@@ -9,16 +9,30 @@ from pathlib import Path
 from serened import listens_on, pg_startup_reachable, reserve_port
 
 from . import proc, reports
-from .scheduler import CRASHED, FAILED, STUCK, Fixture, Result
+from .scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Result
 
 START_TIMEOUT = 300
 
 
+def private_outcome(out, stop, server):
+    if out.status in (STUCK, CRASHED):
+        return out
+    if stop and stop[0] == "stuck":
+        return Outcome(STUCK, "serened did not stop on SIGTERM at the end of the test",
+                       signature="serened stop stuck")
+    if stop and stop[1] not in (0, None):
+        sig = server.crash_signature()
+        return Outcome(CRASHED, f"serened exited with {stop[1]}: {sig}", signature=sig)
+    return out
+
+
 class Server:
     def __init__(self, ctx, home, *, threads=0, listen_ssl=False, http_listeners=(), hba=None,
-                 extra_args=(), extra_env=None, profile_dir=None):
+                 extra_args=(), extra_env=None, profile_dir=None, cwd=None, binary=None):
         self.ctx = ctx
+        self.binary = Path(binary) if binary else ctx.build.bin("serened")
         self.home = Path(home)
+        self.cwd = cwd or ctx.root
         self.profile_dir = profile_dir or ctx.out_dir / "profiles"
         self.threads = threads
         self.listen_ssl = listen_ssl
@@ -52,8 +66,7 @@ class Server:
             listen += f",postgres://127.0.0.1:{self.ssl_port}?sslmode=require&cert={ca}&key={ca}"
         for apis, port in zip(self.http_listeners, self.http_ports):
             listen += f",http://127.0.0.1:{port}?" + "&".join(f"api={a}" for a in apis)
-        args = [str(self.ctx.build.bin("serened")), str(self.datadir), f"--listen={listen}",
-                "--auth_timeout=600s"]
+        args = [str(self.binary), str(self.datadir), f"--listen={listen}", "--auth_timeout=600s"]
         if self.threads:
             args.append(f"--cpu_threads={self.threads}")
         return args + self.extra_args
@@ -74,7 +87,7 @@ class Server:
         self.ssl_port = self._reserve_port() if self.listen_ssl else None
         self.http_ports = [self._reserve_port() for _ in self.http_listeners]
         self.log = self.home / f"log.{self.generation}.txt"
-        self.proc = proc.spawn(self.argv(), env=self.env(), cwd=self.ctx.root, log_path=self.log)
+        self.proc = proc.spawn(self.argv(), env=self.env(), cwd=self.cwd, log_path=self.log)
         if self._wait_ready():
             return self
         raise RuntimeError(f"serened did not start (exit {self.proc.poll()}); log tail:\n"
@@ -308,7 +321,7 @@ class RestartingServer:
             for _ in range(600):
                 if self._stopping.is_set():
                     return
-                s.proc = proc.spawn(s.argv(), env=s.env(), cwd=s.ctx.root, log_path=s.log)
+                s.proc = proc.spawn(s.argv(), env=s.env(), cwd=s.cwd, log_path=s.log)
                 if s._wait_ready() or s.proc.poll() is None:
                     break
                 self.exits.append(s.proc.returncode)

@@ -26,6 +26,7 @@
 #include <array>
 #include <duckdb/common/serializer/binary_deserializer.hpp>
 #include <duckdb/common/serializer/binary_serializer.hpp>
+#include <duckdb/common/serializer/memory_stream.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -33,6 +34,7 @@
 
 #include "iresearch/formats/index/term_dict_block_format.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -46,7 +48,6 @@ constexpr duckdb::field_id_t kTermsSpans = 3;
 constexpr duckdb::field_id_t kTermsBlocksEnd = 4;
 constexpr duckdb::field_id_t kTermsFields = 5;
 constexpr duckdb::field_id_t kTermsOrdinalBytes = 6;
-constexpr duckdb::field_id_t kTermsSeparators = 7;
 
 constexpr duckdb::field_id_t kSpanBlock = 0;
 constexpr duckdb::field_id_t kSpanExtraPages = 1;
@@ -86,15 +87,10 @@ constexpr duckdb::field_id_t kDictSingleValued = 13;
 constexpr duckdb::field_id_t kDictFsst = 14;
 constexpr duckdb::field_id_t kDictLevels = 15;
 constexpr duckdb::field_id_t kDictIndex = 16;
-constexpr duckdb::field_id_t kDictIvf = 17;
 
 constexpr duckdb::field_id_t kTextTotalFreq = 0;
 constexpr duckdb::field_id_t kTextScoreBounds = 1;
 constexpr duckdb::field_id_t kTextNorm = 2;
-
-constexpr duckdb::field_id_t kIvfTree = 0;
-constexpr duckdb::field_id_t kIvfStats = 1;
-constexpr duckdb::field_id_t kIvfRootSize = 2;
 
 [[noreturn]] void Unsupported(std::string_view what, uint64_t value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -103,17 +99,67 @@ constexpr duckdb::field_id_t kIvfRootSize = 2;
 }
 
 void WriteBytes(duckdb::BinarySerializer& out, duckdb::field_id_t id,
-                const char* tag, const std::string& bytes) {
+                const char* tag, bytes_view bytes) {
   SDB_ENSURE(bytes.size() <= std::numeric_limits<uint32_t>::max(),
              "term dictionary: ", tag, " of ", bytes.size(), " bytes");
-  out.WriteProperty(id, tag, bytes);
+  out.WriteProperty(id, tag, bytes.data(), bytes.size());
 }
 
 void WriteOptionalBytes(duckdb::BinarySerializer& out, duckdb::field_id_t id,
-                        const char* tag, const std::string& bytes) {
+                        const char* tag, bytes_view bytes) {
   if (!bytes.empty()) {
     WriteBytes(out, id, tag, bytes);
   }
+}
+
+void WriteRecord(duckdb::BinarySerializer& out, duckdb::field_id_t id,
+                 const TermRecord& record) {
+  WriteBytes(out, id, "record", {record.bytes.data(), record.size});
+}
+
+template<typename Bytes>
+void ReadValue(duckdb::InputFileReader& stream, Bytes& bytes,
+               std::string_view what, field_id field) {
+  const auto size = stream.ReadVarint<uint32_t>();
+  if (size > stream.Available()) {
+    Corrupted(what, field);
+  }
+  bytes.resize_and_overwrite(size, [&](auto* data, size_t n) {
+    stream.ReadData(reinterpret_cast<duckdb::data_ptr_t>(data), n);
+    return n;
+  });
+}
+
+template<typename Bytes>
+void ReadBytes(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+               duckdb::field_id_t id, const char* tag, Bytes& bytes,
+               field_id field) {
+  in.OnPropertyBegin(id, tag);
+  ReadValue(stream, bytes, tag, field);
+  in.OnPropertyEnd();
+}
+
+template<typename Bytes>
+void ReadOptionalBytes(duckdb::BinaryDeserializer& in,
+                       duckdb::InputFileReader& stream, duckdb::field_id_t id,
+                       const char* tag, Bytes& bytes, field_id field) {
+  const bool present = in.OnOptionalPropertyBegin(id, tag);
+  if (present) {
+    ReadValue(stream, bytes, tag, field);
+  }
+  in.OnOptionalPropertyEnd(present);
+}
+
+void ReadRecord(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+                duckdb::field_id_t id, FieldHead& head) {
+  in.OnPropertyBegin(id, "record");
+  const auto size = stream.ReadVarint<uint32_t>();
+  if (size == 0 || size > kMaxRecordBytes || size > stream.Available()) {
+    Corrupted("record", head.id);
+  }
+  stream.ReadData(head.record.bytes.data(), size);
+  head.record.size = size;
+  in.OnPropertyEnd();
 }
 
 bool Empty(const TextHead& text) noexcept {
@@ -124,7 +170,7 @@ bool Empty(const TextHead& text) noexcept {
 void WriteSlot(duckdb::BinarySerializer& out, const FieldHead& head) {
   SDB_ASSERT(head.term_count == 1 && head.features == IndexFeatures::None &&
              head.min.empty() && Empty(head.text) && head.levels.empty());
-  WriteBytes(out, kSlotRecord, "record", head.record);
+  WriteRecord(out, kSlotRecord, head.record);
 }
 
 void WriteText(duckdb::BinarySerializer& out, const TextHead& text) {
@@ -136,7 +182,8 @@ void WriteText(duckdb::BinarySerializer& out, const TextHead& text) {
                                          field_limits::invalid());
 }
 
-void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
+void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head,
+                duckdb::MemoryStream& scratch) {
   SDB_ASSERT(head.member == DictMember::Strings || Empty(head.text));
   SDB_ASSERT(head.member == DictMember::Numbers || head.levels.empty());
   out.WritePropertyWithDefault<uint32_t>(
@@ -149,7 +196,7 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
   out.WritePropertyWithDefault<uint32_t>(kDictWidth, "width", head.width, 0);
   WriteOptionalBytes(out, kDictMin, "min", head.min);
   if (head.term_count == 1) {
-    WriteBytes(out, kDictRecord, "record", head.record);
+    WriteRecord(out, kDictRecord, head.record);
   } else {
     WriteBytes(out, kDictMax, "max", head.max);
     out.WriteProperty<uint32_t>(kDictFirstBlock, "first_block",
@@ -169,7 +216,8 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
                                        head.single_valued, false);
   }
   SDB_ASSERT(head.term_count != 1 || head.fsst_table.empty());
-  WriteOptionalBytes(out, kDictFsst, "fsst_table", head.fsst_table);
+  WriteOptionalBytes(out, kDictFsst, "fsst_table",
+                     ViewCast<byte_type>(std::string_view{head.fsst_table}));
   SDB_ASSERT(
     head.levels.empty() ||
     (IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0));
@@ -178,25 +226,20 @@ void WriteKeyed(duckdb::BinarySerializer& out, const FieldHead& head) {
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       list.WriteObject([&](duckdb::BinarySerializer& level) {
         SDB_ASSERT(head.levels[i].levels.empty());
-        WriteKeyed(level, head.levels[i]);
+        WriteKeyed(level, head.levels[i], scratch);
       });
     });
-  SDB_ASSERT(head.term_count != 1 || head.index.size == 0);
-  out.WritePropertyWithDefault<uint64_t>(kDictIndex, "index", head.index.size,
-                                         0);
-  SDB_ASSERT(!head.ivf || head.member == DictMember::Strings);
-  out.WriteOptionalObject(
-    kDictIvf, "ivf", static_cast<bool>(head.ivf),
-    [&](duckdb::BinarySerializer& ivf) {
-      ivf.WriteProperty<uint64_t>(kIvfTree, "tree", head.ivf->tree);
-      ivf.WriteProperty<uint64_t>(kIvfStats, "stats", head.ivf->stats);
-      ivf.WriteProperty<uint64_t>(kIvfRootSize, "root_size",
-                                  head.ivf->root_size);
-    });
+  SDB_ASSERT(head.term_count != 1 || head.index.trie.Empty());
+  if (!head.index.trie.Empty()) {
+    scratch.Rewind();
+    WriteTrie(scratch, head.index, GatesTerms(head.member, head.width));
+    WriteBytes(out, kDictIndex, "index",
+               {scratch.GetData(), scratch.GetPosition()});
+  }
 }
 
-void WriteField(duckdb::BinarySerializer& out,
-                std::span<const FieldHead> dicts) {
+void WriteField(duckdb::BinarySerializer& out, std::span<const FieldHead> dicts,
+                duckdb::MemoryStream& scratch) {
   const auto layout = dicts.front().layout;
   out.WriteProperty<uint64_t>(kFieldId, "id", dicts.front().id);
   out.WritePropertyWithDefault<uint8_t>(
@@ -209,7 +252,7 @@ void WriteField(duckdb::BinarySerializer& out,
       members.WriteObject(DictProperty(head.member), MemberTag(head.member),
                           [&](duckdb::BinarySerializer& object) {
                             if (IsTermMember(head.member)) {
-                              WriteKeyed(object, head);
+                              WriteKeyed(object, head, scratch);
                             } else {
                               WriteSlot(object, head);
                             }
@@ -218,12 +261,10 @@ void WriteField(duckdb::BinarySerializer& out,
   });
 }
 
-void ReadSlot(duckdb::BinaryDeserializer& in, FieldHead& head) {
+void ReadSlot(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+              FieldHead& head) {
   head.term_count = 1;
-  head.record = in.ReadProperty<std::string>(kSlotRecord, "record");
-  if (head.record.empty()) {
-    Corrupted("record", head.id);
-  }
+  ReadRecord(in, stream, kSlotRecord, head);
 }
 
 void ReadText(duckdb::BinaryDeserializer& in, TextHead& text) {
@@ -235,7 +276,8 @@ void ReadText(duckdb::BinaryDeserializer& in, TextHead& text) {
     kTextNorm, "norm", field_limits::invalid());
 }
 
-void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
+void ReadKeyed(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+               FieldHead& head) {
   const auto features =
     in.ReadPropertyWithExplicitDefault<uint32_t>(kDictFeatures, "features", 0);
   if ((features & ~static_cast<uint32_t>(IndexFeatures::Max)) != 0) {
@@ -252,14 +294,14 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   }
   head.width =
     in.ReadPropertyWithExplicitDefault<uint32_t>(kDictWidth, "width", 0);
-  head.min = in.ReadPropertyWithDefault<std::string>(kDictMin, "min");
+  ReadOptionalBytes(in, stream, kDictMin, "min", head.min, head.id);
   if (head.term_count == 1) {
-    head.record = in.ReadProperty<std::string>(kDictRecord, "record");
-    if (head.record.empty()) {
+    ReadRecord(in, stream, kDictRecord, head);
+  } else {
+    ReadBytes(in, stream, kDictMax, "max", head.max, head.id);
+    if (head.max <= head.min) {
       Corrupted("record", head.id);
     }
-  } else {
-    head.max = in.ReadProperty<std::string>(kDictMax, "max");
     head.first_block =
       in.ReadProperty<uint32_t>(kDictFirstBlock, "first_block");
     head.first_entry = in.ReadPropertyWithExplicitDefault<uint32_t>(
@@ -277,8 +319,8 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
   head.single_valued =
     head.term_count == 1 || in.ReadPropertyWithExplicitDefault<bool>(
                               kDictSingleValued, "single_valued", false);
-  head.fsst_table =
-    in.ReadPropertyWithDefault<std::string>(kDictFsst, "fsst_table");
+  ReadOptionalBytes(in, stream, kDictFsst, "fsst_table", head.fsst_table,
+                    head.id);
   if (head.term_count == 1 && !head.fsst_table.empty()) {
     Corrupted("FSST table", head.id);
   }
@@ -293,35 +335,37 @@ void ReadKeyed(duckdb::BinaryDeserializer& in, FieldHead& head) {
         level.id = head.id;
         level.layout = head.layout;
         level.member = head.member;
-        ReadKeyed(object, level);
+        ReadKeyed(object, stream, level);
         if (level.term_count < 2 || level.width != head.width ||
             level.features != head.features || !level.levels.empty()) {
           Corrupted("range level", head.id);
         }
       });
     });
-  head.index.size =
-    in.ReadPropertyWithExplicitDefault<uint64_t>(kDictIndex, "index", 0);
-  in.ReadOptionalObject(kDictIvf, "ivf", [&](duckdb::BinaryDeserializer& ivf) {
-    head.ivf = IvfHead{
-      .tree = ivf.ReadProperty<uint64_t>(kIvfTree, "tree"),
-      .stats = ivf.ReadProperty<uint64_t>(kIvfStats, "stats"),
-      .root_size = ivf.ReadProperty<uint64_t>(kIvfRootSize, "root_size"),
-    };
-  });
+  const bool indexed = in.OnOptionalPropertyBegin(kDictIndex, "index");
+  if (indexed) {
+    if (head.term_count == 1 || head.last_block <= head.first_block) {
+      Corrupted("dictionary", head.id);
+    }
+    const auto size = stream.ReadVarint<uint64_t>();
+    head.index = ReadTrie(stream, size, head.last_block - head.first_block + 1,
+                          GatesTerms(head.member, head.width), head.id);
+  }
+  in.OnOptionalPropertyEnd(indexed);
   const bool ranged =
     IsSubsetOf(IndexFeatures::Ranges, head.features) && head.width != 0;
   if ((!head.levels.empty() && (!ranged || head.term_count == 1 ||
                                 head.member != DictMember::Numbers)) ||
-      (head.term_count == 1 && head.index.size != 0) ||
+      ((head.term_count == 1 || head.first_block == head.last_block) ==
+       indexed) ||
       (field_limits::valid(head.text.norm) &&
-       !IsSubsetOf(IndexFeatures::Norm, head.features)) ||
-      (head.ivf && head.member != DictMember::Strings)) {
+       !IsSubsetOf(IndexFeatures::Norm, head.features))) {
     Corrupted("dictionary", head.id);
   }
 }
 
-void ReadField(duckdb::BinaryDeserializer& in, std::vector<FieldHead>& fields) {
+void ReadField(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
+               std::vector<FieldHead>& fields) {
   const auto id = in.ReadProperty<uint64_t>(kFieldId, "id");
   if (!fields.empty() && fields.back().id >= id) {
     Corrupted("field order", id);
@@ -342,9 +386,9 @@ void ReadField(duckdb::BinaryDeserializer& in, std::vector<FieldHead>& fields) {
                                      static_cast<DictLayout>(layout);
                                    head.member = member;
                                    if (IsTermMember(member)) {
-                                     ReadKeyed(object, head);
+                                     ReadKeyed(object, stream, head);
                                    } else {
-                                     ReadSlot(object, head);
+                                     ReadSlot(object, stream, head);
                                    }
                                  });
     }
@@ -379,6 +423,7 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
   for (size_t i = 0; i != heads.size(); ++i) {
     fields += i == 0 || heads[i - 1].id != heads[i].id;
   }
+  duckdb::MemoryStream scratch;
   out.WriteList(kTermsFields, "fields", fields,
                 [&, at = size_t{0}](duckdb::BinarySerializer::List& list,
                                     duckdb::idx_t) mutable {
@@ -388,17 +433,16 @@ void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms) {
                     ++end;
                   }
                   list.WriteObject([&](duckdb::BinarySerializer& field) {
-                    WriteField(field, heads.subspan(at, end - at));
+                    WriteField(field, heads.subspan(at, end - at), scratch);
                   });
                   at = end;
                 });
   out.WritePropertyWithDefault<uint32_t>(kTermsOrdinalBytes, "ordinal_bytes",
                                          terms.ordinal_bytes, 1);
-  out.WritePropertyWithDefault<uint64_t>(kTermsSeparators, "separators",
-                                         terms.separators.size, 0);
 }
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size) {
   const auto restart =
     in.ReadProperty<uint32_t>(kTermsRestartInterval, "restart_interval");
   if (restart != kRestartInterval) {
@@ -424,13 +468,11 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   in.ReadList(kTermsFields, "fields",
               [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
                 list.ReadObject([&](duckdb::BinaryDeserializer& field) {
-                  ReadField(field, terms.fields);
+                  ReadField(field, stream, terms.fields);
                 });
               });
   terms.ordinal_bytes = in.ReadPropertyWithExplicitDefault<uint32_t>(
     kTermsOrdinalBytes, "ordinal_bytes", 1);
-  terms.separators.size = in.ReadPropertyWithExplicitDefault<uint64_t>(
-    kTermsSeparators, "separators", 0);
   if (terms.ordinal_bytes == 0 || terms.ordinal_bytes > kMaxOrdinalBytes) {
     Unsupported("ordinal width", terms.ordinal_bytes);
   }
@@ -444,37 +486,7 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size) {
   if (terms.blocks_end > data_size) {
     Corrupted("block directory");
   }
-  if (!PlaceSections(terms, data_size)) {
-    Corrupted("sections");
-  }
   return terms;
-}
-
-bool PlaceSections(TermsMeta& terms, uint64_t end) noexcept {
-  SDB_ASSERT(terms.blocks_end <= end);
-  uint64_t at = terms.blocks_end;
-  const auto place = [&](Section& section) {
-    if (section.size > end - at) {
-      return false;
-    }
-    section.offset = at;
-    at += section.size;
-    return true;
-  };
-  if (!place(terms.separators)) {
-    return false;
-  }
-  for (auto& head : terms.fields) {
-    if (!place(head.index)) {
-      return false;
-    }
-    for (auto& level : head.levels) {
-      if (!place(level.index)) {
-        return false;
-      }
-    }
-  }
-  return true;
 }
 
 }  // namespace irs::term_dict

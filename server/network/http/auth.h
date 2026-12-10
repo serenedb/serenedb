@@ -95,15 +95,15 @@ class HttpAuthenticator {
   bool Enabled() const noexcept { return _credentials != nullptr; }
 
   AuthResult Authenticate(std::string_view authorization_header,
-                          const pg::LoginPeer& peer,
-                          std::string_view database) const;
+                          const pg::LoginPeer& peer, std::string_view database,
+                          pg::hba::HostLookup& host) const;
 
  private:
   AuthResult Basic(std::string_view payload, const pg::LoginPeer& peer,
-                   std::string_view database) const;
+                   std::string_view database, pg::hba::HostLookup& host) const;
   AuthResult Password(std::string_view user, std::string_view password,
-                      const pg::LoginPeer& peer,
-                      std::string_view database) const;
+                      const pg::LoginPeer& peer, std::string_view database,
+                      pg::hba::HostLookup& host) const;
   AuthResult ApiKey(std::string_view payload) const;
   AuthResult Bearer(std::string_view payload) const;
 

@@ -21,7 +21,6 @@
 #include <lz4frame.h>
 #include <zlib.h>
 #include <zstd.h>
-#include <zxc.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -54,7 +53,7 @@ using sdb::network::http::ContentCodingToken;
 using sdb::network::http::ContentEncoder;
 using sdb::network::http::FindContentCoding;
 
-constexpr std::string_view kCodings[] = {"gzip", "zstd", "lz4", "zxc"};
+constexpr std::string_view kCodings[] = {"gzip", "zstd", "lz4"};
 
 struct TextContent {
   std::string type{"text"};
@@ -75,10 +74,10 @@ struct ResultResponse {
 
 template<typename T>
 std::string ToJson(const T& value) {
-  simdjson::builder::string_builder sb;
+  sdb::utils::JsonBuilder sb;
   sdb::utils::JsonSink sink{sb};
   irs::utils::WriteObject(sink, value);
-  return std::string{sb.view().value()};
+  return std::string{sb.View()};
 }
 
 std::string ReadDocResponse(std::string text) {
@@ -138,7 +137,7 @@ std::string Compress(ContentCoding coding, std::string_view body) {
   writer.Commit(false);
   std::string out;
   for (const auto chunk : buffer.Written()) {
-    out.append(static_cast<const char*>(chunk.data()), chunk.size());
+    out.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
   }
   return out;
 }
@@ -168,9 +167,6 @@ std::string Decompress(std::string_view token, std::string_view in,
     size_t src = in.size();
     LZ4F_decompress(dctx, out.data(), &dst, in.data(), &src, nullptr);
     LZ4F_freeDecompressionContext(dctx);
-  } else if (token == "zxc") {
-    out.resize(original_size);
-    zxc_decompress(in.data(), in.size(), out.data(), out.size());
   }
   return out;
 }

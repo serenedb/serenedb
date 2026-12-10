@@ -50,29 +50,15 @@ id	score
 8	0.0777
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pwp_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ And ────────────────────╮             │
-│ ╰─────────────┬────────────╯             │
-│ ╭─ Terms ─────┴────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Values: 'brown', 'quick' │             │
-│ ╰──────────────────────────╯             │
-│ Table Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
 
 query
 SELECT id FROM pwp_text_idx WHERE tableoid @@ to_tsquery('body:"quick brown"') ORDER BY id
@@ -114,30 +100,16 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE body @@ 'quick' AND body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pwp_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ And ────────────────────╮             │
-│ ╰─────────────┬────────────╯             │
-│ ╭─ Terms ─────┴────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Values: 'brown', 'quick' │             │
-│ ╰──────────────────────────╯             │
-│ Table Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
 
 query
 SELECT id FROM pwp_text_idx
@@ -151,33 +123,18 @@ id
 8
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE body @@ ts_phrase('quick brown') AND body @@ ts_phrase('brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────╮
-│ Index: pwp_text_idx                                                              │
-│ Lookup: search                                                                   │
-│ Index Filter:                                                                    │
-│ ╭─ And ───────────────────────────╮                                              │
-│ ╰────────────────┬────────────────╯                                              │
-│ ╭─ Terms ────────┴────────────────╮                                              │
-│ │ Field: body(string)             │                                              │
-│ │ Values: 'brown', 'fox', 'quick' │                                              │
-│ ╰─────────────────────────────────╯                                              │
-│ Table Filter:                                                                    │
-│ ╭─ And ────────────────────────────────╮                                         │
-│ ╰───────────────────┬──────────────────╯                                         │
-│                     ├────────────────────────────────────────╮                   │
-│ ╭─ Phrase ──────────┴──────────────────╮  ╭─ Phrase ─────────┴─────────────────╮ │
-│ │ Field: body(string)                  │  │ Field: body(string)                │ │
-│ │ Parts:                               │  │ Parts:                             │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │  │ Term:brown(0, 0); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                 │  │ Verify: table filter               │ │
-│ ╰──────────────────────────────────────╯  ╰────────────────────────────────────╯ │
-│ Projections: id                                                                  │
-│ ~1 row                                                                           │
-╰──────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    And
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
+      Phrase {Field: body(string); Parts: "Term:brown(0, 0); Term:fox(1, 1);"; Verify: table filter}
 
 query
 SELECT id FROM pwp_text_idx
@@ -189,25 +146,13 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
 ORDER BY BM25(pwp_text_idx.tableoid) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pwp_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: inline                       │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Top: 2                                   │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
 
 query
 SELECT id, constant(pwp_text_idx.tableoid, 2.0) AS score
@@ -221,33 +166,16 @@ id	score
 8	2
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick brown')
 ORDER BY constant(pwp_text_idx.tableoid, 2.0) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pwp_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ And ────────────────────╮             │
-│ │ Merge: max               │             │
-│ ╰─────────────┬────────────╯             │
-│ ╭─ Terms ─────┴────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Values: 'brown', 'quick' │             │
-│ ╰──────────────────────────╯             │
-│ Table Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: constant(value=2)                 │
-│ Top: 2                                   │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Score: constant(value=2); Top: 2; Projections: id
+  Index Filter:
+    And {Merge: max}
+      Terms {Field: body(string); Values: 'brown', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
 
 query
 SELECT id, round(BM25(pwp_text_idx.tableoid)::numeric, 4) AS score
@@ -270,39 +198,19 @@ id	score
 5	1.3347
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE (body @@ ts_phrase('quick brown'))::score('constant(1)') AND body @@ 'fox'
 ORDER BY BM25(pwp_text_idx.tableoid) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────╮
-│ Index: pwp_text_idx                                   │
-│ Lookup: search                                        │
-│ Index Filter:                                         │
-│ ╭─ And ───────────────╮                               │
-│ ╰──────────┬──────────╯                               │
-│            ├───────────────────────────╮              │
-│ ╭─ Terms ──┴──────────╮  ╭─ And ───────┴────────────╮ │
-│ │ Field: body(string) │  │ Merge: max               │ │
-│ │ Values: 'fox'       │  │ Score: constant(value=1) │ │
-│ ╰─────────────────────╯  ╰─────────────┬────────────╯ │
-│                          ╭─ Terms ─────┴────────────╮ │
-│                          │ Field: body(string)      │ │
-│                          │ Values: 'brown', 'quick' │ │
-│                          ╰──────────────────────────╯ │
-│ Table Filter:                                         │
-│ ╭─ Phrase ─────────────────────────────╮              │
-│ │ Field: body(string)                  │              │
-│ │ Parts:                               │              │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │              │
-│ │ Verify: table filter                 │              │
-│ │ Score: constant(value=1)             │              │
-│ ╰──────────────────────────────────────╯              │
-│ Score: bm25(k1=1.2, b=0.75)                           │
-│ Top: 2                                                │
-│ Projections: id                                       │
-│ ~1 row                                                │
-╰───────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox'}
+      And {Merge: max; Score: constant(value=1)}
+        Terms {Field: body(string); Values: 'brown', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter; Score: constant(value=1)}
 
 query
 SELECT id, round(BM25(pwp_text_idx.tableoid)::numeric, 4) AS score
@@ -325,35 +233,17 @@ id	score
 5	0.3347
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE (body @@ ts_phrase('quick brown'))::score(NULL) AND body @@ 'fox'
 ORDER BY BM25(pwp_text_idx.tableoid) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: pwp_text_idx                               │
-│ Lookup: search                                    │
-│ Index Filter:                                     │
-│ ╭─ And ─────────────────────────────────────────╮ │
-│ ╰───────────────────────┬───────────────────────╯ │
-│ ╭─ Terms ───────────────┴───────────────────────╮ │
-│ │ Field: body(string)                           │ │
-│ │ Values:                                       │ │
-│ │ 'brown' [unscored], 'fox', 'quick' [unscored] │ │
-│ ╰───────────────────────────────────────────────╯ │
-│ Table Filter:                                     │
-│ ╭─ Phrase ─────────────────────────────╮          │
-│ │ Field: body(string)                  │          │
-│ │ Parts:                               │          │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │          │
-│ │ Verify: table filter                 │          │
-│ │ Score: unscored                      │          │
-│ ╰──────────────────────────────────────╯          │
-│ Score: bm25(k1=1.2, b=0.75)                       │
-│ Top: 2                                            │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown' [unscored], 'fox', 'quick' [unscored]}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter; Score: unscored}
 
 query
 SELECT id, constant(pwp_text_idx.tableoid, 2.0) AS score
@@ -394,34 +284,17 @@ id	score
 8	2
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE (body @@ 'quick' AND body @@ ts_phrase('quick brown'))::merge('max')
 ORDER BY constant(pwp_text_idx.tableoid, 2.0) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: pwp_text_idx                      │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ And ────────────────────╮             │
-│ │ Merge: max               │             │
-│ ╰─────────────┬────────────╯             │
-│ ╭─ Terms ─────┴────────────╮             │
-│ │ Field: body(string)      │             │
-│ │ Values: 'brown', 'quick' │             │
-│ ╰──────────────────────────╯             │
-│ Table Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: body(string)                  │ │
-│ │ Parts:                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: constant(value=2)                 │
-│ Top: 2                                   │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Score: constant(value=2); Top: 2; Projections: id
+  Index Filter:
+    And {Merge: max}
+      Terms {Field: body(string); Values: 'brown', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter}
 
 query
 SELECT id, constant(pwp_text_idx.tableoid, 2.0) AS score FROM pwp_text_idx
@@ -458,53 +331,28 @@ id	score
 7	1.0494
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE body @@ ts_phrase('quick brown') OR body @@ ts_phrase('lazy dog')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────╮
-│ Index: pwp_text_idx                                                                    │
-│ Lookup: search                                                                         │
-│ Index Filter:                                                                          │
-│ ╭─ Or ─────────────────────────────────╮                                               │
-│ ╰───────────────────┬──────────────────╯                                               │
-│                     ├───────────────────────────────────────────╮                      │
-│ ╭─ Phrase ──────────┴──────────────────╮  ╭─ Phrase ────────────┴────────────────────╮ │
-│ │ Field: body(string)                  │  │ Field: body(string)                      │ │
-│ │ Parts:                               │  │ Parts: Term:lazy(0, 0); Term:dog(1, 1);  │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │  │ Verify: inline                           │ │
-│ │ Verify: inline                       │  ╰──────────────────────────────────────────╯ │
-│ ╰──────────────────────────────────────╯                                               │
-│ Projections: id                                                                        │
-│ ~1 row                                                                                 │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: inline}
+      Phrase {Field: body(string); Parts: "Term:lazy(0, 0); Term:dog(1, 1);"; Verify: inline}
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx
 WHERE body @@ (ts_phrase('quick') ## ts_starts_with('br') ## 'fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────╮
-│ Index: pwp_text_idx                                     │
-│ Lookup: search                                          │
-│ Index Filter:                                           │
-│ ╭─ And ──────────────────╮                              │
-│ ╰────────────┬───────────╯                              │
-│              ├─────────────────────────╮                │
-│ ╭─ Terms ────┴───────────╮  ╭─ Starts With ───────╮     │
-│ │ Field: body(string)    │  │ Field: body(string) │     │
-│ │ Values: 'fox', 'quick' │  │ Prefix: br          │     │
-│ ╰────────────────────────╯  ╰─────────────────────╯     │
-│ Table Filter:                                           │
-│ ╭─ Phrase ────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                 │ │
-│ │ Parts:                                              │ │
-│ │ Term:quick(0, 0); Prefix:br(1, 1); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                                │ │
-│ ╰─────────────────────────────────────────────────────╯ │
-│ Projections: id                                         │
-│ ~1 row                                                  │
-╰─────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox', 'quick'}
+      Starts With {Field: body(string); Prefix: br}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Prefix:br(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 query
 SELECT id FROM pwp_text_idx WHERE body @@ ts_phrase('quick', 1, 'fox') ORDER BY id
@@ -607,31 +455,16 @@ id	score
 8	0.0474
 
 query
-EXPLAIN SELECT id FROM pwp_text_idx WHERE body @@ to_tsquery('"quick fo*"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_text_idx WHERE body @@ to_tsquery('"quick fo*"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: pwp_text_idx                              │
-│ Lookup: search                                   │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Terms ──┴──────────╮  ╭─ Starts With ───────╮ │
-│ │ Field: body(string) │  │ Field: body(string) │ │
-│ │ Values: 'quick'     │  │ Prefix: fo          │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Table Filter:                                    │
-│ ╭─ Phrase ────────────────────────────╮          │
-│ │ Field: body(string)                 │          │
-│ │ Parts:                              │          │
-│ │ Term:quick(0, 0); Prefix:fo(1, 1);  │          │
-│ │ Slop: 2                             │          │
-│ │ Verify: table filter                │          │
-│ ╰─────────────────────────────────────╯          │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_text_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'quick'}
+      Starts With {Field: body(string); Prefix: fo}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Prefix:fo(1, 1);"; Slop: 2; Verify: table filter}
 
 query
 SELECT id FROM pwp_text_idx WHERE body @@ (ts_phrase('quick') ## ts_starts_with('br') ## 'fox') ORDER BY id
@@ -922,29 +755,15 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM pwp_expr_lower WHERE lower(body) @@ ts_phrase('brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_expr_lower WHERE lower(body) @@ ts_phrase('brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: pwp_expr_lower                  │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ And ──────────────────────╮         │
-│ ╰──────────────┬─────────────╯         │
-│ ╭─ Terms ──────┴─────────────╮         │
-│ │ Field: lower(body)(string) │         │
-│ │ Values: 'brown', 'fox'     │         │
-│ ╰────────────────────────────╯         │
-│ Table Filter:                          │
-│ ╭─ Phrase ───────────────────────────╮ │
-│ │ Field: lower(body)(string)         │ │
-│ │ Parts:                             │ │
-│ │ Term:brown(0, 0); Term:fox(1, 1);  │ │
-│ │ Verify: table filter               │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_expr_lower; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: lower(body)(string); Values: 'brown', 'fox'}
+  Table Filter:
+    Phrase {Field: lower(body)(string); Parts: "Term:brown(0, 0); Term:fox(1, 1);"; Verify: table filter}
 
 query
 SELECT id, round(BM25(pwp_expr_lower.tableoid)::numeric, 4) AS score
@@ -977,31 +796,15 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM pwp_expr_concat WHERE lower(title || ' ' || body) @@ ts_phrase('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_expr_concat WHERE lower(title || ' ' || body) @@ ts_phrase('quick brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pwp_expr_concat                                   │
-│ Lookup: search                                           │
-│ Index Filter:                                            │
-│ ╭─ And ───────────────────────────────────╮              │
-│ ╰────────────────────┬────────────────────╯              │
-│ ╭─ Terms ────────────┴────────────────────╮              │
-│ │ Field:                                  │              │
-│ │ lower(((title || ' ') || body))(string) │              │
-│ │ Values: 'brown', 'fox', 'quick'         │              │
-│ ╰─────────────────────────────────────────╯              │
-│ Table Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field:                                               │ │
-│ │ lower(((title || ' ') || body))(string)              │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │ │
-│ │ Verify: table filter                                 │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_expr_concat; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: lower(((title || ' ') || body))(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    Phrase {Field: lower(((title || ' ') || body))(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 query
 SELECT id FROM pwp_expr_lower WHERE lower(body) @@ ts_phrase('brown fox') OR id = 3 ORDER BY id
@@ -1312,23 +1115,12 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM pwp_cars_idx WHERE body @@ to_tsquery('"red aut*"~2')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_cars_idx WHERE body @@ to_tsquery('"red aut*"~2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: pwp_cars_idx                    │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Phrase ───────────────────────────╮ │
-│ │ Field: body(string)                │ │
-│ │ Parts:                             │ │
-│ │ Term:red(0, 0); Prefix:aut(1, 1);  │ │
-│ │ Slop: 2                            │ │
-│ │ Verify: inline                     │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_cars_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Prefix:aut(1, 1);"; Slop: 2; Verify: inline}
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY pwp_shingles AS
@@ -1358,30 +1150,15 @@ id	score
 6	0.5638
 
 query
-EXPLAIN SELECT id FROM pwp_shingled_idx WHERE body @@ ts_phrase('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_shingled_idx WHERE body @@ ts_phrase('quick brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────╮
-│ Index: pwp_shingled_idx                                                            │
-│ Lookup: search                                                                     │
-│ Index Filter:                                                                      │
-│ ╭─ And ──────────────────────────────╮                                             │
-│ ╰──────────────────┬─────────────────╯                                             │
-│ ╭─ Terms ──────────┴─────────────────╮                                             │
-│ │ Field: body(string)                │                                             │
-│ │ Values: 'brown fox', 'quick brown' │                                             │
-│ ╰────────────────────────────────────╯                                             │
-│ Table Filter:                                                                      │
-│ ╭─ Phrase ───────────────────────────────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                                            │ │
-│ │ Parts:                                                                         │ │
-│ │ Shingle:quick brown['quick','brown',](0, 0); Shingle:brown fox['fox',](1, 1);  │ │
-│ │ Separator: ' '                                                                 │ │
-│ │ Verify: table filter                                                           │ │
-│ ╰────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: id                                                                    │
-│ ~1 row                                                                             │
-╰────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pwp_shingled_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown fox', 'quick brown'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Shingle:quick brown['quick','brown',](0, 0); Shingle:brown fox['fox',](1, 1);"; Separator: ' '; Verify: table filter}
 
 query
 SELECT id FROM pwp_shingled_idx WHERE body @@ ts_phrase('quick', 1, 'fox') ORDER BY id
@@ -1732,47 +1509,21 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM pwp_score_idx
+EXPLAIN (FORMAT compact) SELECT id FROM pwp_score_idx
 WHERE (body @@ ts_phrase('quick brown'))::score('constant(1)') AND body @@ 'fox'
   AND (BM25(pwp_score_idx.tableoid) * 115)::TINYINT < 125
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────╮
-│ Projections: #0                                         │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ FILTER ───────────────────┴────────────────────────────╮
-│ Expression:                                             │
-│ CAST((sdb_inverted_index_score * 115) AS TINYINT) < 125 │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
-│ Index: pwp_score_idx                                    │
-│ Lookup: search                                          │
-│ Index Filter:                                           │
-│ ╭─ And ───────────────╮                                 │
-│ ╰──────────┬──────────╯                                 │
-│            ├───────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ And ───────┴────────────╮   │
-│ │ Field: body(string) │  │ Merge: max               │   │
-│ │ Values: 'fox'       │  │ Score: constant(value=1) │   │
-│ ╰─────────────────────╯  ╰─────────────┬────────────╯   │
-│                          ╭─ Terms ─────┴────────────╮   │
-│                          │ Field: body(string)      │   │
-│                          │ Values: 'brown', 'quick' │   │
-│                          ╰──────────────────────────╯   │
-│ Table Filter:                                           │
-│ ╭─ Phrase ─────────────────────────────╮                │
-│ │ Field: body(string)                  │                │
-│ │ Parts:                               │                │
-│ │ Term:quick(0, 0); Term:brown(1, 1);  │                │
-│ │ Verify: table filter                 │                │
-│ │ Score: constant(value=1)             │                │
-│ ╰──────────────────────────────────────╯                │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: id, sdb_inverted_index_score               │
-│ ~1 row                                                  │
-╰─────────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: (CAST((sdb_inverted_index_score * 115) AS TINYINT) < 125)
+    IRESEARCH_SCAN (est=1) Index: pwp_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'fox'}
+          And {Merge: max; Score: constant(value=1)}
+            Terms {Field: body(string); Values: 'brown', 'quick'}
+      Table Filter:
+        Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Verify: table filter; Score: constant(value=1)}
 
 statement ok
 DROP TABLE pwp_score

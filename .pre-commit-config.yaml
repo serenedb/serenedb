@@ -116,6 +116,12 @@ repos:
         entry: python3 scripts/check_fault_points.py
         pass_filenames: false
         always_run: true
+      - id: check-server-file-checks
+        name: Check server files are checked where they are opened
+        language: python
+        entry: python3 scripts/check_server_file_checks.py
+        pass_filenames: false
+        always_run: true
       - id: check-substitution-directive
         name: Check sqllogic substitution directive
         language: python
@@ -170,5 +176,5 @@ repos:
         language: python
         additional_dependencies: [pytest==9.1.1]
         entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|duckdb_family\.sh$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|\.github/workflows/simple\.yml$)
+        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|duckdb_family\.sh$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
         pass_filenames: false

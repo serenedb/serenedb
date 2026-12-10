@@ -1,5 +1,6 @@
 ---
 title: SQL Extensions
+description: "Browse the SQL syntax SereneDB adds beyond PostgreSQL, such as GROUP BY ALL, SELECT * EXCLUDE and ASOF joins, with links to the details."
 split: headings
 ---
 

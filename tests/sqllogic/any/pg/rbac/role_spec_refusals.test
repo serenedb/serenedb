@@ -1,0 +1,64 @@
+statement ok
+DROP ROLE IF EXISTS rsr_parent;
+
+
+statement ok
+DROP ROLE IF EXISTS rsr_self;
+
+
+statement ok
+DROP ROLE IF EXISTS rsr_owner;
+
+
+statement error
+CREATE ROLE rsr_parent ROLE pg_database_owner;
+----
+db error: ERROR: role "pg_database_owner" cannot be a member of any role
+
+
+statement ok
+CREATE ROLE rsr_self LOGIN CREATEROLE PASSWORD 'rsr_pw';
+
+
+connection c_rsr user=rsr_self password=rsr_pw
+statement error
+ALTER ROLE rsr_self RENAME TO rsr_renamed;
+----
+db error: ERROR: session user cannot be renamed
+
+
+statement ok
+CREATE ROLE rsr_owner;
+
+
+statement ok
+SET ROLE rsr_owner;
+
+
+statement error
+ALTER ROLE rsr_owner RENAME TO rsr_renamed;
+----
+db error: ERROR: current user cannot be renamed
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+ALTER TABLE IF EXISTS rsr_no_such_schema.rsr_t OWNER TO rsr_owner;
+
+
+query
+SELECT count(*) AS n FROM pg_roles WHERE rolname IN ('rsr_parent', 'rsr_renamed');
+----
+n
+0
+
+
+statement ok
+DROP ROLE rsr_owner;
+
+
+statement ok
+DROP ROLE rsr_self;

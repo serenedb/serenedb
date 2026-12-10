@@ -3,7 +3,9 @@ blurb: Timestamps represent points in time.
 redirect_from:
     - /docs/preview/sql/data_types/timestamp
     - /docs/stable/sql/data_types/timestamp
-title: Timestamp Types
+title: "Timestamp Types: TIMESTAMP, TIMESTAMPTZ and time zones"
+sidebar_label: Timestamp Types
+description: "Store date and time values in TIMESTAMP or TIMESTAMPTZ, from second to nanosecond precision. Convert strings with time zone names and set the session TimeZone."
 split: headings
 ---
 
@@ -56,9 +58,10 @@ It is a common data cleaning problem to disambiguate such observations, which ma
 
 The conversion between strings _without_ UTC offsets or IANA time zone names and `WITHOUT TIME ZONE` types is unambiguous and straightforward.
 The conversion between strings _with_ UTC offsets or time zone names and `WITH TIME ZONE` types is also unambiguous.
+A time zone name is an IANA name, such as `Europe/Berlin`, or one of the abbreviations [`pg_timezone_abbrevs`](../../compatibility/system-table-compatibility.md) lists, such as `PDT`, `CEST` or `BST`, in any case. The session's `TimeZone` does not change what an abbreviation means: with `TimeZone` set to `Asia/Kolkata`, `IST` is still `+02:00`. An abbreviation stands for one UTC offset all year: `PDT` is `-07:00`, and `PST` is `-08:00` in July too. A few, such as `MSK`, stand for their time zone (`Europe/Moscow`) instead and take its offset at that moment, summer time included: `2005-07-01 10:30 MSK` is `+04:00`, as Moscow kept summer time until 2011. `AT TIME ZONE` and `timezone` take the same names; `SET TimeZone` takes IANA names only.
 
 When strings _without_ UTC offsets or time zone names are converted to a `WITH TIME ZONE` type, the string is interpreted in the configured time zone.
-When strings with UTC offsets or time zone names are passed to a `WITHOUT TIME ZONE` type, the offsets or time zone names are ignored.
+When strings with UTC offsets or time zone names are passed to a `WITHOUT TIME ZONE` type, the offsets or time zone names are ignored; a name must still be one a `TIMESTAMPTZ` accepts, written after the time with or without a space, and any other word is an error.
 
 The time of a timestamp can be followed by `AM` or `PM`, as in `2024-01-02 02:30:00 PM`, and the timestamp by `BC` or `AD`, as in `2024-01-02 10:00:00 BC`, read as for [dates](../../sql/data_types/date.md) and [times](../../sql/data_types/time.md).
 
@@ -152,11 +155,7 @@ To set the time zone, use the `SET TimeZone` command:
 
 Time binning operations for `TIMESTAMPTZ` will then be implemented using the given time zone.
 
-{/* A list of available time zones can be pulled from the `pg_timezone_names()` table function, which is not yet available. See https://github.com/serenedb/serenedb/issues/820
-
-<SqlLogicTest id="sql/data_types/timestamp/example_011" />
-
-You can find a reference table of [available time zones](../../sql/data_types/timezones.md). */}
+To list the time zones you can use, query the `pg_timezone_names()` table function, as [Time Zones](./timezones.md) shows.
 
 ## Calendar Support
 

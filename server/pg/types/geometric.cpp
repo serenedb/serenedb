@@ -23,16 +23,17 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <fast_float/fast_float.h>
 
 #include <array>
 #include <bit>
 #include <cmath>
+#include <duckdb/common/text_parse.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
 #include <duckdb/common/vector/list_vector.hpp>
 #include <duckdb/common/vector/struct_vector.hpp>
 #include <duckdb/common/vector/vector_iterator.hpp>
 #include <duckdb/common/vector/vector_writer.hpp>
+#include <duckdb/formats/value_text.hpp>
 #include <duckdb/function/cast/cast_function_set.hpp>
 #include <duckdb/main/client_context.hpp>
 #include <functional>
@@ -1794,26 +1795,23 @@ class Input {
   }
 
   bool Number(double& value) {
-    static constexpr fast_float::parse_options kOptions{
-      fast_float::chars_format::general |
-      fast_float::chars_format::allow_leading_plus};
     SkipSpaces();
     if (AtEnd()) {
       return Fail();
     }
-    const auto* begin = _text.data() + _pos;
-    const auto [end, error] = fast_float::from_chars_advanced(
-      begin, _text.data() + _text.size(), value, kOptions);
-    if (error == std::errc::result_out_of_range) {
+    const auto rest = _text.substr(_pos);
+    const auto parsed =
+      duckdb::TextParse::FloatPrefix(rest.data(), rest.size(), value);
+    if (parsed.failure == duckdb::TextFailure::RANGE) {
       return Fail(SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-        ERR_MSG("\"", std::string_view{begin, end},
+        ERR_MSG("\"", rest.substr(0, parsed.position),
                 "\" is out of range for type double precision")));
     }
-    if (error != std::errc{}) {
+    if (!parsed.Ok()) {
       return Fail();
     }
-    _pos = static_cast<size_t>(end - _text.data());
+    _pos += parsed.position;
     SkipSpaces();
     return true;
   }
@@ -2154,21 +2152,24 @@ bool Recv(std::string_view data, Polygon& value) {
 
 // Text and binary output.
 
+template<bool kShortest>
 class TextWriter {
  public:
-  TextWriter(int8_t extra_float_digits,
-             absl::FunctionRef<void(std::string_view)> write)
-    : _extra_float_digits{extra_float_digits}, _write{write} {}
+  TextWriter(int digits, absl::FunctionRef<void(std::string_view)> write)
+    : _digits{digits}, _write{write} {}
 
   void Text(std::string_view text) { _write(text); }
 
   void Number(double value) {
     char buffer[kNumberStrMaxLen];
-    _write(
-      {buffer,
-       irs::Resolve(_extra_float_digits > 0, [&]<bool Extra> IRS_FORCE_INLINE {
-         return WriteFloat<Extra>(value, _extra_float_digits, buffer);
-       })});
+    const char* end;
+    if constexpr (kShortest) {
+      end = duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(
+        value, buffer);
+    } else {
+      end = duckdb::WritePostgresFloatDigits(value, _digits, buffer);
+    }
+    _write({buffer, static_cast<size_t>(end - buffer)});
   }
 
   void Pair(const Point& point) {
@@ -2189,13 +2190,17 @@ class TextWriter {
   }
 
  private:
-  int8_t _extra_float_digits;
+  int _digits;
   absl::FunctionRef<void(std::string_view)> _write;
 };
 
-void Write(TextWriter& writer, const Point& point) { writer.Pair(point); }
+template<typename Writer>
+void Write(Writer& writer, const Point& point) {
+  writer.Pair(point);
+}
 
-void Write(TextWriter& writer, const Line& line) {
+template<typename Writer>
+void Write(Writer& writer, const Line& line) {
   writer.Text("{");
   writer.Number(line.a);
   writer.Text(",");
@@ -2205,7 +2210,8 @@ void Write(TextWriter& writer, const Line& line) {
   writer.Text("}");
 }
 
-void Write(TextWriter& writer, const Lseg& lseg) {
+template<typename Writer>
+void Write(Writer& writer, const Lseg& lseg) {
   writer.Text("[");
   writer.Pair(lseg.p[0]);
   writer.Text(",");
@@ -2213,25 +2219,29 @@ void Write(TextWriter& writer, const Lseg& lseg) {
   writer.Text("]");
 }
 
-void Write(TextWriter& writer, const Box& box) {
+template<typename Writer>
+void Write(Writer& writer, const Box& box) {
   writer.Pair(box.high);
   writer.Text(",");
   writer.Pair(box.low);
 }
 
-void Write(TextWriter& writer, const PathView& path) {
+template<typename Writer>
+void Write(Writer& writer, const PathView& path) {
   writer.Text(path.closed ? "(" : "[");
   writer.Points(path.points);
   writer.Text(path.closed ? ")" : "]");
 }
 
-void Write(TextWriter& writer, const PolygonView& polygon) {
+template<typename Writer>
+void Write(Writer& writer, const PolygonView& polygon) {
   writer.Text("(");
   writer.Points(polygon.points);
   writer.Text(")");
 }
 
-void Write(TextWriter& writer, const Circle& circle) {
+template<typename Writer>
+void Write(Writer& writer, const Circle& circle) {
   writer.Text("<");
   writer.Pair(circle.center);
   writer.Text(",");
@@ -2445,21 +2455,18 @@ bool TextToGeometric(duckdb::Vector& source, duckdb::Vector& result,
 }
 
 struct TextCastData final : duckdb::BoundCastData {
-  explicit TextCastData(int8_t extra_float_digits)
-    : extra_float_digits{extra_float_digits} {}
+  explicit TextCastData(GeometricText text) : text{text} {}
 
   duckdb::unique_ptr<duckdb::BoundCastData> Copy() const final {
-    return duckdb::make_uniq<TextCastData>(extra_float_digits);
+    return duckdb::make_uniq<TextCastData>(text);
   }
 
-  int8_t extra_float_digits;
+  GeometricText text;
 };
 
-template<Geometric K>
 bool GeometricToText(duckdb::Vector& source, duckdb::Vector& result,
                      duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto extra_float_digits =
-    parameters.cast_data->Cast<TextCastData>().extra_float_digits;
+  const auto& text_of = parameters.cast_data->Cast<TextCastData>().text;
   duckdb::RecursiveUnifiedVectorFormat values;
   duckdb::Vector::RecursiveToUnifiedFormat(source, values);
   auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
@@ -2471,8 +2478,8 @@ bool GeometricToText(duckdb::Vector& source, duckdb::Vector& result,
       continue;
     }
     text.clear();
-    WriteGeometric(K, values, index, extra_float_digits,
-                   [&](std::string_view part) { text.append(part); });
+    text_of.Write(values, index,
+                  [&](std::string_view part) { text.append(part); });
     writer.WriteValue(duckdb::string_t::Safe(text));
   }
   return true;
@@ -2482,9 +2489,9 @@ template<Geometric K>
 duckdb::BoundCastInfo BindGeometricToText(duckdb::BindCastInput& input,
                                           const duckdb::LogicalType&,
                                           const duckdb::LogicalType&) {
-  return {GeometricToText<K>,
-          duckdb::make_uniq<TextCastData>(static_cast<int8_t>(
-            GetSignedIntSetting(*input.context, "extra_float_digits")))};
+  return {GeometricToText, duckdb::make_uniq<TextCastData>(GeometricTextOf(
+                             K, static_cast<int8_t>(GetSignedIntSetting(
+                                  *input.context, "extra_float_digits"))))};
 }
 
 bool HasNullField(const duckdb::RecursiveUnifiedVectorFormat& value,
@@ -2985,6 +2992,17 @@ std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
   return std::nullopt;
 }
 
+char ArrayDelimiter(const duckdb::LogicalType& element) {
+  switch (element.id()) {
+    case duckdb::LogicalTypeId::GEOMETRY:
+      return ':';
+    case duckdb::LogicalTypeId::STRUCT:
+      return GeometricOf(element) == Geometric::Box ? ';' : ',';
+    default:
+      return ',';
+  }
+}
+
 std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,
                                                     duckdb::Vector& result,
@@ -3012,13 +3030,25 @@ bool RecvGeometric(Geometric kind, std::string_view data,
   });
 }
 
-void WriteGeometric(Geometric kind,
-                    const duckdb::RecursiveUnifiedVectorFormat& value,
-                    duckdb::idx_t index, int8_t extra_float_digits,
-                    absl::FunctionRef<void(std::string_view)> write) {
-  geo::TextWriter writer{extra_float_digits, write};
-  irs::Resolve(kind, [&]<Geometric K>() {
-    geo::Write(writer, geo::Read<typename geo::Kind<K>::View>(value, index));
+namespace geo {
+
+template<Geometric K, bool kShortest>
+void WriteText(const duckdb::RecursiveUnifiedVectorFormat& value,
+               duckdb::idx_t index, int digits,
+               absl::FunctionRef<void(std::string_view)> write) {
+  TextWriter<kShortest> writer{digits, write};
+  Write(writer, Read<typename Kind<K>::View>(value, index));
+}
+
+}  // namespace geo
+
+GeometricText GeometricTextOf(Geometric kind, int8_t extra_float_digits) {
+  const auto digits = duckdb::PostgresFloatDigits<double>(extra_float_digits);
+  return irs::Resolve(kind, [&]<Geometric K>() {
+    return irs::Resolve(
+      duckdb::PostgresFloatShortest(extra_float_digits), [&]<bool kShortest>() {
+        return GeometricText{geo::WriteText<K, kShortest>, digits};
+      });
   });
 }
 

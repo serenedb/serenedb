@@ -161,7 +161,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           ColFilterStateCache& states) {
   _context = &context;
   _states = &states;
-  _col_reader = &segment.Base().Columns();
+  _col_reader = &segment.Base().Reader();
   _cols.clear();
   _rows.clear();
   _cols.reserve(specs.size());

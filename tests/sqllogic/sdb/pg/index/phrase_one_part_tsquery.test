@@ -199,27 +199,12 @@ id	s
 4	1
 
 query
-EXPLAIN SELECT id FROM opt_cars_idx WHERE body @@ to_tsquery('"car"')
+EXPLAIN (FORMAT compact) SELECT id FROM opt_cars_idx WHERE body @@ to_tsquery('"car"')
 ORDER BY BM25(opt_cars_idx.tableoid) DESC, id
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: #1 DESC, id ASC              │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: opt_cars_idx                    │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Or ──────────────────╮              │
-│ │ Merge: max            │              │
-│ ╰───────────┬───────────╯              │
-│ ╭─ Terms ───┴───────────╮              │
-│ │ Field: body(string)   │              │
-│ │ Values: 'auto', 'car' │              │
-│ ╰───────────────────────╯              │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC, id ASC
+  IRESEARCH_SCAN (est=1) Index: opt_cars_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'car'}

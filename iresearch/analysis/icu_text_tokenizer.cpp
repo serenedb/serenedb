@@ -25,6 +25,7 @@
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -36,10 +37,10 @@ using Accept = Options::Accept;
 
 template<Options::Separate S>
 class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
-                                  public IcuTextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit IcuTextAnalyzerImpl(const Options& opts)
-    : TypedTokenizer<IcuTextAnalyzerImpl>{kTraits},
+    : TypedTokenizer<IcuTextAnalyzerImpl>{IcuTextTokenizer::kTraits},
       _accept{opts.accept},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,

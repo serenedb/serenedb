@@ -41,8 +41,8 @@
 #include <tuple>
 #include <vector>
 
-#include "../storage_versions.h"
 #include "catalog/log.h"
+#include "storage_versions.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -149,7 +149,7 @@ class LogTest : public ::testing::Test {
     return {};
   }
 
-  void ExpectRead(const test::VersionCase& c, std::string_view file,
+  void ExpectRead(const ::tests::VersionCase& c, std::string_view file,
                   const std::vector<std::string>& records) {
     if (!c.reads) {
       const auto refusal = Refusal();
@@ -161,7 +161,8 @@ class LogTest : public ::testing::Test {
     }
     Open();
     EXPECT_EQ(_records, records);
-    EXPECT_EQ(_versions, std::vector(records.size(), test::SdbVersion(c.data)));
+    EXPECT_EQ(_versions,
+              std::vector(records.size(), ::tests::SdbVersion(c.data)));
   }
 
   static void Snapshot(Log& log, Lsn covered, bool clean = false,
@@ -381,30 +382,30 @@ TEST_F(LogTest, ADamagedSnapshotIsRefused) {
 }
 
 TEST_F(LogTest, ASnapshotIsReadAcrossBuilds) {
-  for (const auto& c : test::kVersionCases) {
+  for (const auto& c : ::tests::kVersionCases) {
     SCOPED_TRACE(c.name);
     Reset();
     {
-      const test::FakeBuild writer{c.data, c.data, c.data};
+      const ::tests::FakeBuild writer{c.data, c.data, c.data};
       auto log = Open();
       Snapshot(*log, log->Append(Bytes(Payload('A'))), true);
       log->Clear();
     }
-    const test::FakeBuild reader{c.written, c.oldest, c.newest};
+    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
     ExpectRead(c, "snapshot", {Payload('A')});
   }
 }
 
 TEST_F(LogTest, AWalFileIsReadAcrossBuilds) {
-  for (const auto& c : test::kVersionCases) {
+  for (const auto& c : ::tests::kVersionCases) {
     SCOPED_TRACE(c.name);
     Reset();
     {
-      const test::FakeBuild writer{c.data, c.data, c.data};
+      const ::tests::FakeBuild writer{c.data, c.data, c.data};
       Open()->Append(Bytes(Payload('A')));
     }
-    EXPECT_EQ(WalVersion(0), test::SdbVersion(c.data));
-    const test::FakeBuild reader{c.written, c.oldest, c.newest};
+    EXPECT_EQ(WalVersion(0), ::tests::SdbVersion(c.data));
+    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
     ExpectRead(c, "WAL file", {Payload('A')});
   }
 }
@@ -420,46 +421,46 @@ TEST_F(LogTest, EveryWalFileStartsWithTheVersionOfItsBuild) {
 }
 
 TEST_F(LogTest, ABuildAppendsOnlyToAWalFileOfItsVersion) {
-  const auto v1 = test::SdbVersion(1);
-  const auto v2 = test::SdbVersion(2);
+  const auto v1 = ::tests::SdbVersion(1);
+  const auto v2 = ::tests::SdbVersion(2);
   {
-    const test::FakeBuild old{1, 1, 1};
+    const ::tests::FakeBuild old{1, 1, 1};
     auto log = Open();
     Snapshot(*log, log->Append(Bytes(Payload('A'))));
     log->Append(Bytes(Payload('B')));
   }
   {
-    const test::FakeBuild next{2, 1, 2};
+    const ::tests::FakeBuild next{2, 1, 2};
     Open()->Append(Bytes(Payload('C')));
   }
   EXPECT_EQ(WalVersion(0), v1);
   EXPECT_EQ(WalVersion(1), v2);
   {
-    const test::FakeBuild next{2, 1, 2};
+    const ::tests::FakeBuild next{2, 1, 2};
     Open();
     EXPECT_EQ(_records,
               (std::vector{Payload('A'), Payload('B'), Payload('C')}));
     EXPECT_EQ(_versions, (std::vector{v1, v1, v2}));
   }
   {
-    const test::FakeBuild old{1, 1, 1};
+    const ::tests::FakeBuild old{1, 1, 1};
     const auto refusal = Refusal();
     EXPECT_NE(refusal.find(Chunk(1).string()), std::string::npos) << refusal;
   }
   {
-    const test::FakeBuild newer{2, 2, 2};
+    const ::tests::FakeBuild newer{2, 2, 2};
     const auto refusal = Refusal();
     EXPECT_NE(refusal.find("snapshot '"), std::string::npos) << refusal;
   }
   {
-    const test::FakeBuild next{2, 1, 2};
+    const ::tests::FakeBuild next{2, 1, 2};
     auto log = Open();
     Snapshot(*log, log->End());
     log->DropCovered();
   }
   EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
   {
-    const test::FakeBuild newer{2, 2, 2};
+    const ::tests::FakeBuild newer{2, 2, 2};
     Open();
     EXPECT_EQ(_records,
               (std::vector{Payload('A'), Payload('B'), Payload('C')}));

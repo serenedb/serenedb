@@ -81,6 +81,41 @@ SET sdb_faults = 'Segment::CompactOutOfMemory';
 
 
 statement ok
+CREATE TEMPORARY TABLE unindexed (id INT, v INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO unindexed SELECT i, i % 7 FROM range(1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) unindexed;
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+VACUUM (PACK_TABLE) unindexed;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(v) AS v FROM unindexed;
+----
+n	ids	v
+1000	499500	2997
+
+
+statement ok
+DROP TABLE unindexed;
+
+
+statement ok
+SET sdb_faults = 'Segment::CompactOutOfMemory';
+
+
+statement ok
 CREATE TEMPORARY TABLE vectors (pk INTEGER PRIMARY KEY, emb FLOAT[100]) WITH (compaction_interval = 0);
 
 

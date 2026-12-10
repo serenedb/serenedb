@@ -1,0 +1,365 @@
+statement ok
+DROP TABLE IF EXISTS rcgo_t;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_alice;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_bob;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_carol;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_member;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_group;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_reader;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_dropper;
+
+
+statement ok
+DROP ROLE IF EXISTS rcgo_kept;
+
+
+statement ok
+CREATE ROLE rcgo_alice;
+
+
+statement ok
+CREATE ROLE rcgo_dropper;
+
+
+statement ok
+CREATE ROLE rcgo_kept;
+
+
+statement ok
+CREATE ROLE rcgo_bob;
+
+
+statement ok
+CREATE ROLE rcgo_carol;
+
+
+statement ok
+CREATE ROLE rcgo_group;
+
+
+statement ok
+CREATE ROLE rcgo_member;
+
+
+statement ok
+CREATE ROLE rcgo_reader;
+
+
+statement ok
+GRANT rcgo_group TO rcgo_member;
+
+
+statement ok
+CREATE TABLE rcgo_t (a INTEGER);
+
+
+statement ok
+ALTER TABLE rcgo_t OWNER TO rcgo_alice;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_bob;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_bob;
+
+
+statement error
+GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+----
+db error: ERROR: grant options cannot be granted back to your own grantor
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_carol WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_carol;
+
+
+statement error
+GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+----
+db error: ERROR: grant options cannot be granted back to your own grantor
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement error
+REVOKE SELECT ON rcgo_t FROM rcgo_bob;
+----
+db error: ERROR: dependent privileges exist
+HINT: Use CASCADE to revoke them too.
+
+
+statement ok
+REVOKE SELECT ON rcgo_t FROM rcgo_bob CASCADE;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_table_privilege('rcgo_bob', 'rcgo_t', 'SELECT') AS bob, has_table_privilege('rcgo_carol', 'rcgo_t', 'SELECT') AS carol;
+----
+bob	carol
+f	f
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_carol;
+
+
+statement ok
+SET ROLE rcgo_bob;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_alice WITH GRANT OPTION;
+
+
+statement ok
+REVOKE SELECT ON rcgo_t FROM rcgo_alice CASCADE;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_table_privilege('rcgo_bob', 'rcgo_t', 'SELECT WITH GRANT OPTION') AS bob, has_table_privilege('rcgo_carol', 'rcgo_t', 'SELECT') AS carol;
+----
+bob	carol
+t	t
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_group WITH GRANT OPTION;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_member WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_member;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_reader;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+REVOKE GRANT OPTION FOR SELECT ON rcgo_t FROM rcgo_member;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_table_privilege('rcgo_reader', 'rcgo_t', 'SELECT') AS reader, has_table_privilege('rcgo_member', 'rcgo_t', 'SELECT') AS member;
+----
+reader	member
+t	t
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_carol WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_carol;
+
+
+statement error
+GRANT SELECT (a) ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+----
+db error: ERROR: grant options cannot be granted back to your own grantor
+
+
+statement ok
+GRANT SELECT (a) ON rcgo_t TO rcgo_bob;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+REVOKE SELECT ON rcgo_t FROM rcgo_carol CASCADE;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_column_privilege('rcgo_bob', 'rcgo_t', 'a', 'SELECT') AS bob_column, has_table_privilege('rcgo_carol', 'rcgo_t', 'SELECT') AS carol;
+----
+bob_column	carol
+t	f
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT INSERT ON rcgo_t TO rcgo_carol WITH GRANT OPTION;
+
+
+statement ok
+GRANT DELETE ON rcgo_t TO rcgo_reader WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_carol;
+
+
+statement ok
+GRANT INSERT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+REVOKE GRANT OPTION FOR DELETE ON rcgo_t FROM rcgo_reader;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT has_table_privilege('rcgo_bob', 'rcgo_t', 'SELECT WITH GRANT OPTION') AS bob_select, has_table_privilege('rcgo_bob', 'rcgo_t', 'INSERT WITH GRANT OPTION') AS bob_insert, has_table_privilege('rcgo_reader', 'rcgo_t', 'DELETE') AS reader_delete, has_table_privilege('rcgo_reader', 'rcgo_t', 'DELETE WITH GRANT OPTION') AS reader_option;
+----
+bob_select	bob_insert	reader_delete	reader_option
+t	t	t	f
+
+
+statement ok
+GRANT rcgo_group TO rcgo_dropper;
+
+
+statement ok
+SET ROLE rcgo_alice;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_dropper WITH GRANT OPTION;
+
+
+statement ok
+SET ROLE rcgo_dropper;
+
+
+statement ok
+GRANT SELECT ON rcgo_t TO rcgo_kept;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP OWNED BY rcgo_dropper;
+
+
+query
+SELECT has_table_privilege('rcgo_kept', 'rcgo_t', 'SELECT') AS kept;
+----
+kept
+t
+
+
+statement ok
+DROP TABLE rcgo_t;
+
+
+statement ok
+DROP ROLE rcgo_reader;
+
+
+statement ok
+DROP ROLE rcgo_kept;
+
+
+statement ok
+DROP ROLE rcgo_dropper;
+
+
+statement ok
+DROP ROLE rcgo_member;
+
+
+statement ok
+DROP ROLE rcgo_group;
+
+
+statement ok
+DROP ROLE rcgo_carol;
+
+
+statement ok
+DROP ROLE rcgo_bob;
+
+
+statement ok
+DROP ROLE rcgo_alice;

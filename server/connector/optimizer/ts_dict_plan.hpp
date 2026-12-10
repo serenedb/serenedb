@@ -28,15 +28,20 @@
 
 namespace sdb::optimizer {
 
-void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-                              duckdb::LogicalOperator& root, PlanIndex& index,
-                              duckdb::Binder& binder,
-                              duckdb::ClientContext& context);
+void PushdownTsDictAggregates(
+  duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
+  duckdb::ClientContext& context);
 
 void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+                          duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+                          const duckdb::LogicalOperator& root,
                           PlanIndex& index);
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan);
+
+void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op);
 
 void ClaimTsDictFilter(
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters,

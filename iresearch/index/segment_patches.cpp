@@ -32,9 +32,9 @@ std::shared_ptr<const SegmentPatches> SegmentPatches::Unbound() const {
 
 const SegmentPatches::Overlay& SegmentPatches::Get(
   const Segment& segment) const {
-  _built.Call([&] {
-    const auto& base = segment.Columns();
-    auto& overlay = _overlay.emplace();
+  const auto& built = _overlay.Get([&] {
+    const auto& base = segment.Reader();
+    Overlay overlay;
 #ifdef SDB_DEV
     overlay.segment = &segment;
 #endif
@@ -67,11 +67,12 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
         index(*column);
       }
     }
+    return overlay;
   });
 #ifdef SDB_DEV
-  SDB_ASSERT(_overlay->segment == &segment);
+  SDB_ASSERT(built.segment == &segment);
 #endif
-  return *_overlay;
+  return built;
 }
 
 }  // namespace irs

@@ -14,6 +14,7 @@ A user-visible change lands with its documentation in the same PR. New SQL synta
 - **Content:** only what a user can observe or rely on -- what works, what an option does, requirements, errors, trade-offs.
 - **SereneDB on its own terms:** don't cite other databases as design references or as the origin of a dataset. Other systems as data sources (connectors, ATTACH) are product features and belong in the docs.
 - **Style:** SQL keywords in UPPER CASE, multi-line formatted `SELECT`s rather than one-liners, one line per paragraph or list item (no hard wraps).
+- **Check:** `scripts/check_docs.py`, a pre-commit hook, fails a docs change when a page has more than 25% of its 8-word sequences in DuckDB's or PostgreSQL's docs, when no other page links to a page, and when an added line carries history or plan words or continues the paragraph of the line above. `scripts/check_docs.txt` lists the pages that broke the first two rules before the check existed: a page leaves the list once it passes, and no page joins it. serenedb-site's `docs | links` workflow checks `main` every morning against serenedb.com: the same 25% rule against the site's own pages, and the site's links into the docs. A page that moves keeps its old paths in `redirect_from`, which the site answers with a 301.
 
 ## What stays out
 

@@ -1,0 +1,388 @@
+control substitution on
+
+statement ok
+DETACH IF EXISTS shop_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS old_orders_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/shop_${__DATABASE__}.duckdb';
+
+statement ok
+DROP TABLE IF EXISTS shop_${__DATABASE__}.items;
+
+statement ok
+DETACH shop_${__DATABASE__};
+
+# DOCS_TEST: attach
+
+# DOCS_TEST_RAW
+#| ATTACH 'shop.duckdb';
+#|
+#| CREATE TABLE shop.items (id INTEGER, name TEXT);
+#|
+#| INSERT INTO shop.items VALUES (1, 'widget'), (2, 'gadget');
+#|
+#| SELECT id, name
+#| FROM shop.items
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/shop_${__DATABASE__}.duckdb';
+
+statement ok
+CREATE TABLE shop_${__DATABASE__}.items (id INTEGER, name TEXT);
+
+statement ok
+INSERT INTO shop_${__DATABASE__}.items VALUES (1, 'widget'), (2, 'gadget');
+
+query
+SELECT id, name
+FROM shop_${__DATABASE__}.items
+ORDER BY id;
+----
+id	name
+1	widget
+2	gadget
+
+# DOCS_TEST: attach_as
+
+# DOCS_TEST_RAW
+#| ATTACH 'orders_2024.duckdb' AS old_orders;
+#|
+#| ATTACH IF NOT EXISTS 'orders_2024.duckdb' AS old_orders;
+#|
+#| ATTACH OR REPLACE 'orders_2025.duckdb' AS old_orders;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/orders_2024_${__DATABASE__}.duckdb' AS old_orders_${__DATABASE__};
+
+statement ok
+ATTACH IF NOT EXISTS '${__TEST_DIR__}/orders_2024_${__DATABASE__}.duckdb' AS old_orders_${__DATABASE__};
+
+statement ok
+ATTACH OR REPLACE '${__TEST_DIR__}/orders_2025_${__DATABASE__}.duckdb' AS old_orders_${__DATABASE__};
+
+# DOCS_TEST_END
+
+query
+SELECT regexp_extract(path, '[^/]+$') = 'orders_2025_${__DATABASE__}.duckdb' AS replaced
+FROM sdb_databases()
+WHERE database_name = 'old_orders_${__DATABASE__}';
+----
+replaced
+t
+
+statement ok
+DETACH old_orders_${__DATABASE__};
+
+# DOCS_TEST: use
+
+# DOCS_TEST_RAW
+#| USE shop;
+#|
+#| SELECT count(*) AS items
+#| FROM items;
+
+# DOCS_TEST_BODY
+
+statement ok
+USE shop_${__DATABASE__};
+
+query
+SELECT count(*) AS items
+FROM items;
+----
+items
+2
+
+# DOCS_TEST_END
+
+statement ok
+USE ${__DATABASE__};
+
+# DOCS_TEST: read_only
+
+# DOCS_TEST_RAW
+#| DETACH shop;
+#|
+#| ATTACH 'shop.duckdb' (READ_ONLY);
+
+# DOCS_TEST_BODY
+
+statement ok
+DETACH shop_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/shop_${__DATABASE__}.duckdb' (READ_ONLY);
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO shop_${__DATABASE__}.items VALUES (3, 'gizmo');
+----
+db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "shop_<slt:ignore>" which is attached in read-only mode!
+
+
+# DOCS_TEST: detach
+
+# DOCS_TEST_RAW
+#| DETACH shop;
+
+# DOCS_TEST_BODY
+
+statement ok
+DETACH shop_${__DATABASE__};
+
+# DOCS_TEST: read_duckdb
+
+# DOCS_TEST_RAW
+#| SELECT id, name
+#| FROM read_duckdb('shop.duckdb', table_name = 'items')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name
+FROM read_duckdb('${__TEST_DIR__}/shop_${__DATABASE__}.duckdb', table_name = 'items')
+ORDER BY id;
+----
+id	name
+1	widget
+2	gadget
+
+# DOCS_TEST: read_glob
+
+statement ok
+DETACH IF EXISTS numbers_1_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS numbers_2_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/numbers_1_${__DATABASE__}.duckdb';
+
+statement ok
+CREATE OR REPLACE TABLE numbers_1_${__DATABASE__}.numbers AS SELECT 42 AS x;
+
+statement ok
+CREATE OR REPLACE TABLE numbers_1_${__DATABASE__}.letters AS SELECT 'm' AS a;
+
+statement ok
+DETACH numbers_1_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/numbers_2_${__DATABASE__}.duckdb';
+
+statement ok
+CREATE OR REPLACE TABLE numbers_2_${__DATABASE__}.numbers AS SELECT 43 AS x;
+
+statement ok
+DETACH numbers_2_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| SELECT x
+#| FROM read_duckdb('numbers_*.duckdb', table_name = 'numbers')
+#| ORDER BY x;
+
+# DOCS_TEST_BODY
+
+query
+SELECT x
+FROM read_duckdb('${__TEST_DIR__}/numbers_*_${__DATABASE__}.duckdb', table_name = 'numbers')
+ORDER BY x;
+----
+x
+42
+43
+
+# DOCS_TEST: read_single
+
+# DOCS_TEST_RAW
+#| SELECT x
+#| FROM read_duckdb('numbers_2.duckdb');
+
+# DOCS_TEST_BODY
+
+query
+SELECT x
+FROM read_duckdb('${__TEST_DIR__}/numbers_2_${__DATABASE__}.duckdb');
+----
+x
+43
+
+# DOCS_TEST_END
+
+statement error
+SELECT x
+FROM read_duckdb('${__TEST_DIR__}/numbers_1_${__DATABASE__}.duckdb');
+----
+db error: ERROR: Database "<slt:ignore>" has multiple tables
+Select a table using `table_name='<name>'
+Candidates: "letters", "numbers"
+
+
+# DOCS_TEST: from_file
+
+# DOCS_TEST_RAW
+#| SELECT x
+#| FROM 'numbers_2.duckdb';
+
+# DOCS_TEST_BODY
+
+query
+SELECT x
+FROM '${__TEST_DIR__}/numbers_2_${__DATABASE__}.duckdb';
+----
+x
+43
+
+# DOCS_TEST_END
+
+statement ok
+DETACH IF EXISTS views_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/views_${__DATABASE__}.db';
+
+statement ok
+CREATE OR REPLACE TABLE views_${__DATABASE__}.t AS SELECT 7 AS a;
+
+statement ok
+CREATE OR REPLACE VIEW views_${__DATABASE__}.v AS SELECT a + 1 AS b FROM views_${__DATABASE__}.t;
+
+statement ok
+DETACH views_${__DATABASE__};
+
+query
+SELECT a
+FROM '${__TEST_DIR__}/views_${__DATABASE__}.db';
+----
+a
+7
+
+statement error
+SELECT b
+FROM read_duckdb('${__TEST_DIR__}/views_${__DATABASE__}.db', table_name = 'v');
+----
+db error: ERROR: Database "<slt:ignore>" does not have any tables matching table_name="v"
+Candidates: "t"
+
+
+# DOCS_TEST: block_size
+
+statement ok
+DETACH IF EXISTS events_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'events.duckdb' (BLOCK_SIZE 16384, ROW_GROUP_SIZE 2048);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/events_${__DATABASE__}.duckdb' (BLOCK_SIZE 16384, ROW_GROUP_SIZE 2048);
+
+# DOCS_TEST_END
+
+query
+SELECT block_size
+FROM pragma_database_size()
+WHERE database_name = 'events_${__DATABASE__}';
+----
+block_size
+16384
+
+statement ok
+DETACH events_${__DATABASE__};
+
+# DOCS_TEST: storage_version
+
+statement ok
+DETACH IF EXISTS shared_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'shared.duckdb' (STORAGE_VERSION 'v1.2.0');
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/shared_${__DATABASE__}.duckdb' (STORAGE_VERSION 'v1.2.0');
+
+# DOCS_TEST_END
+
+statement ok
+DETACH shared_${__DATABASE__};
+
+statement error
+ATTACH '${__TEST_DIR__}/sdb_version_${__DATABASE__}.duckdb' (STORAGE_VERSION 'sdb_latest');
+----
+db error: ERROR: Cannot attach "<slt:ignore>" at storage version sdb_latest: a SereneDB storage version is for SereneDB databases, a DuckDB database takes a DuckDB storage version
+
+
+# DOCS_TEST: encryption
+
+statement ok
+DETACH IF EXISTS secure_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/secure_${__DATABASE__}.duckdb' AS secure_${__DATABASE__} (ENCRYPTION_KEY 'my-secret-key');
+
+statement ok
+DROP TABLE IF EXISTS secure_${__DATABASE__}.notes;
+
+statement ok
+DETACH secure_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'secure.duckdb' AS secure (ENCRYPTION_KEY 'my-secret-key');
+#|
+#| CREATE TABLE secure.notes (body TEXT);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/secure_${__DATABASE__}.duckdb' AS secure_${__DATABASE__} (ENCRYPTION_KEY 'my-secret-key');
+
+statement ok
+CREATE TABLE secure_${__DATABASE__}.notes (body TEXT);
+
+# DOCS_TEST_END
+
+statement ok
+DETACH secure_${__DATABASE__};
+
+statement error
+ATTACH '${__TEST_DIR__}/secure_${__DATABASE__}.duckdb' AS secure_${__DATABASE__};
+----
+db error: ERROR: Cannot open encrypted database "<slt:ignore>" without a key
+
+
+statement error
+ATTACH '${__TEST_DIR__}/secure_${__DATABASE__}.duckdb' AS secure_${__DATABASE__} (ENCRYPTION_KEY 'wrong-key');
+----
+db error: ERROR: Wrong encryption key used to open the database file
+
+
+# DOCS_TEST: encryption_ctr
+
+statement ok
+DETACH IF EXISTS secure_ctr_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'secure_ctr.duckdb' AS secure_ctr (ENCRYPTION_KEY 'my-secret-key', ENCRYPTION_CIPHER 'CTR');
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/secure_ctr_${__DATABASE__}.duckdb' AS secure_ctr_${__DATABASE__} (ENCRYPTION_KEY 'my-secret-key', ENCRYPTION_CIPHER 'CTR');
+
+# DOCS_TEST_END
+
+statement ok
+DETACH secure_ctr_${__DATABASE__};

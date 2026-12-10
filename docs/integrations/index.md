@@ -1,0 +1,69 @@
+---
+redirect_from:
+    - /docs/clients
+title: Integrations
+description: "Connect to SereneDB with PostgreSQL drivers, SQL clients and tools, query other databases from SereneDB, and see which driver versions are tested."
+sidebar_position: 7
+split: page
+---
+
+# Integrations
+
+SereneDB speaks the PostgreSQL protocol, so PostgreSQL drivers, SQL clients and tools connect to it as they do to PostgreSQL. These pages show how to connect each of them, and how SereneDB queries other databases.
+
+## Drivers
+
+Each guide shows how to install the driver, connect and run queries. The tested version is the one SereneDB's driver tests run with.
+
+| Language | Driver | Tested version | Support | Guide |
+|---|---|---|---|---|
+| Python | psycopg 3 | 3.2.3 | Full | [Python](./drivers/python.md) |
+| Python | psycopg2 | 2.9.10 | Full | [Python](./drivers/python.md) |
+| Java | JDBC | 42.7.4 | Partial | [Java](./drivers/java.md) |
+| JavaScript | node-postgres | 8.13.0 | Full | [JavaScript](./drivers/javascript.md) |
+| Go | pgx | 5.7.1 | Full | [Go](./drivers/go.md) |
+| Go | lib/pq | 1.12.3 | Full | [Go](./drivers/go.md#using-libpq) |
+| C++ | libpqxx | 7.9.1 | Full | [C++](./drivers/cpp.md) |
+| C# | Npgsql | 8.0.4 | Full | [C#](./drivers/csharp.md) |
+| Rust | tokio-postgres | 0.7.17 | Full | [Rust](./drivers/rust.md) |
+| PHP | PDO_PGSQL | Ubuntu 26.04 package | Full | [PHP](./drivers/php.md) |
+| Ruby | pg | latest | Full | [Ruby](./drivers/ruby.md) |
+| R | RPostgres | 1.4.7 | Full | [R](./drivers/r.md) |
+
+## SQL clients
+
+| Client | Tested version | Support | Guide |
+|---|---|---|---|
+| psql | any | Full | [psql](./sql-clients/psql.md) |
+| DBeaver | 24.2.2 | Partial | [DBeaver](./sql-clients/dbeaver.md) |
+| DataGrip | 2024.2.2 | Partial | [DataGrip](./sql-clients/datagrip.md) |
+
+The `serenedb` binary includes two command-line clients: [`serenedb psql`](../clients/serened-psql.md) connects to a running server, and [`serenedb shell`](../clients/serened-shell.md) queries database files without a server.
+
+## Databases
+
+SereneDB queries the tables of other databases and joins them with its own. [Query other databases](./databases/index.md) compares the ways to connect, and each database has its own page:
+
+- [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a database once.
+- [ClickHouse](./databases/clickhouse.md): query, join and write ClickHouse tables through a foreign server or `ATTACH`.
+- [DuckDB database files](./databases/duckdb-files.md): attach a file, or read one table with `read_duckdb`.
+
+## AI tools
+
+- [AI coding agents](./coding-agents.md): give Claude Code, Cursor and other agents the SereneDB docs and a server to run SQL on.
+- [LangChain](./langchain/index.md): the `langchain-serenedb` vector store, with metadata filtering and hybrid search.
+- [Serene Docs Search](./serene-docs-search.mdx): self-hosted search and answers over your documentation.
+
+## Search and observability tools
+
+- [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP. The tested Python `elasticsearch` clients are 8.19 and 9.5, with partial support.
+- [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source.
+- [OpenTelemetry Collector](./opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
+
+## Connection parameters
+
+PostgreSQL connections require a user name. If the startup packet omits the database name or sends an empty one, SereneDB connects to the database named after that user. An explicit database name takes precedence.
+
+Any other parameter in the startup packet, such as `search_path`, `TimeZone` or `role`, is applied as if the session ran `SET` with the user's privileges, after the user's [role defaults](../sql/statements/alter_role/index.md). A parameter the user may not set, such as a `role` the user cannot `SET ROLE` to, refuses the connection. The `options` parameter takes PostgreSQL's `-c name=value` and `--name=value` arguments, applied the same way before the other parameters.
+
+A connection keeps one paged result open at a time. A result fetched a page at a time (a portal executed with a row limit, as JDBC's `setFetchSize`, psycopg's server-side cursors and asyncpg's cursors do) is closed by any other statement run on the same connection, and its next fetch fails with SQLSTATE `22023`. Read such a result to its end before running another statement, or run the other statements on another connection.

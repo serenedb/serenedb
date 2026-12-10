@@ -294,6 +294,37 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
     ResolveLink(Db(), "https://duckdb.org/docs/sql/indexes").has_value());
 }
 
+TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
+  const auto path = [](std::optional<Entry> entry) {
+    return entry ? entry->path : std::string{};
+  };
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "https://serenedb.com/docs/clients/langchain-serenedb")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(Db(), "clients/langchain-serenedb/index.md")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(
+              Db(),
+              "clients/langchain-serenedb/filtering.md#Metadata_Filtering#"
+              "Filter_structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "clients/langchain-serenedb/filtering#filter-structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(
+    path(ResolveLink(
+      Db(),
+      "https://serenedb.com/docs/clients/elasticsearch-api#authentication")),
+    "integrations/elasticsearch-api.md#Elasticsearch_API#Authentication");
+  EXPECT_FALSE(ResolveLink(Db(), "clients/no-such-page").has_value());
+  EXPECT_FALSE(GetRedirects().empty());
+  for (const auto& redirect : GetRedirects()) {
+    EXPECT_TRUE(FindByPath(Db(), redirect.to).has_value()) << redirect.to;
+  }
+}
+
 TEST_F(DocsIndex, CandidatesSurviveATypo) {
   for (const auto* typo : {"tsvecto", "vacum", "hnws"}) {
     EXPECT_FALSE(Candidates(Db(), typo, 10).empty()) << typo;

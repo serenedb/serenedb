@@ -255,6 +255,15 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
     assert is_error
 
 
+def test_read_doc_opens_a_moved_page_by_its_old_path(conn):
+    for path in ("https://serenedb.com/docs/clients/langchain-serenedb/filtering#filter-structure",
+                 "clients/langchain-serenedb/filtering.md#filter-structure"):
+        text, is_error = call_tool(conn, "read_doc", {"path": path})
+        assert not is_error, text
+        assert text.startswith(
+            "path: integrations/langchain/filtering.md#Metadata_Filtering#Filter_structure\n"), text
+
+
 def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
     text, is_error = call_tool(
         conn, "read_doc", {"path": "sql/functions/search/full-text.md#ts_levenshtein"})

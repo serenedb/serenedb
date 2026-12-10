@@ -10,7 +10,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 If you are coming from Elasticsearch or OpenSearch, most search features map onto SereneDB's [inverted index](./index.md) and plain SQL. This page maps the concepts side by side; each Elasticsearch feature links to its reference. The biggest shift is that **search and analytics are both just SQL** — you filter with `@@` and aggregate with `GROUP BY` in the same query, against the same database that holds your relational data.
 
-Existing Elasticsearch clients can also talk to SereneDB directly: the [Elasticsearch API](../../../clients/elasticsearch-api.md) serves index, document and search requests for a subset of the Query DSL.
+Existing Elasticsearch clients can also talk to SereneDB directly: the [Elasticsearch API](../../../integrations/elasticsearch-api.md) serves index, document and search requests for a subset of the Query DSL.
 
 ## Key differences
 

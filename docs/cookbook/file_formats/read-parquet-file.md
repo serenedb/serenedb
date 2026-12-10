@@ -31,7 +31,7 @@ docker run -d --name serenedb -p 7890:7890 \
 psql -h localhost -p 7890 -U postgres
 ```
 
-A file at `./data/events.parquet` on your machine is then `/data/events.parquet` in SQL. Inside the container SereneDB runs as an unprivileged user: it needs read access to your files, and write access to the folder only for the examples below that write files with `COPY … TO`. To read only, skip the `chmod` and mount the folder with `:ro`. See [Docker](../../installation/docker.md) and [psql](../../clients/psql.md) for the other options.
+A file at `./data/events.parquet` on your machine is then `/data/events.parquet` in SQL. Inside the container SereneDB runs as an unprivileged user: it needs read access to your files, and write access to the folder only for the examples below that write files with `COPY … TO`. To read only, skip the `chmod` and mount the folder with `:ro`. See [Docker](../../installation/docker.md) and [psql](../../integrations/sql-clients/psql.md) for the other options.
 
 ### Make a sample file
 
@@ -118,7 +118,7 @@ See [S3 Parquet Import](../network_cloud_storage/s3_import.md), [HTTP Parquet Im
 
 ## Read it from Python or any Postgres client
 
-SereneDB speaks the PostgreSQL wire protocol, so any Postgres driver can read a Parquet file: send the same SQL you would type in `psql`. With [psycopg](../../clients/python.md):
+SereneDB speaks the PostgreSQL wire protocol, so any Postgres driver can read a Parquet file: send the same SQL you would type in `psql`. With [psycopg](../../integrations/drivers/python.md):
 
 ```python
 import psycopg
@@ -140,7 +140,7 @@ for row in rows:
 (5, 'low', 'Typo on the search settings page')
 ```
 
-Write the file path into the SQL text, as above, and pass values such as `product` as query parameters. The same query works from JDBC, Go, Node.js and BI tools such as [DBeaver](../../clients/dbeaver.md). If your code already reads Parquet with pandas or PyArrow, it keeps working on the same files.
+Write the file path into the SQL text, as above, and pass values such as `product` as query parameters. The same query works from JDBC, Go, Node.js and BI tools such as [DBeaver](../../integrations/sql-clients/dbeaver.md). If your code already reads Parquet with pandas or PyArrow, it keeps working on the same files.
 
 ## Keep it in place or load it
 

@@ -1,0 +1,465 @@
+control substitution on
+
+# DOCS_TEST: attach
+
+statement ok
+DETACH IF EXISTS pg_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=5432 dbname=postgres user=postgres' AS pg (TYPE postgres);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);
+
+# DOCS_TEST: query
+
+# DOCS_TEST_RAW
+#| CREATE SCHEMA pg.shop;
+#|
+#| CREATE TABLE pg.shop.products (
+#|   id    INTEGER PRIMARY KEY,
+#|   name  TEXT,
+#|   price NUMERIC(10, 2)
+#| );
+#|
+#| INSERT INTO pg.shop.products VALUES
+#|   (1, 'widget', 9.99),
+#|   (2, 'gadget', 19.99),
+#|   (3, 'gizmo', 4.25);
+#|
+#| SELECT id, name, price
+#| FROM pg.shop.products
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA pg_${__DATABASE__}.s${__DATABASE__}_shop;
+
+statement ok
+CREATE TABLE pg_${__DATABASE__}.s${__DATABASE__}_shop.products (
+  id    INTEGER PRIMARY KEY,
+  name  TEXT,
+  price NUMERIC(10, 2)
+);
+
+statement ok
+INSERT INTO pg_${__DATABASE__}.s${__DATABASE__}_shop.products VALUES
+  (1, 'widget', 9.99),
+  (2, 'gadget', 19.99),
+  (3, 'gizmo', 4.25);
+
+query
+SELECT id, name, price
+FROM pg_${__DATABASE__}.s${__DATABASE__}_shop.products
+ORDER BY id;
+----
+id	name	price
+1	widget	9.99
+2	gadget	19.99
+3	gizmo	4.25
+
+# DOCS_TEST: join_local
+
+# DOCS_TEST_RAW
+#| CREATE TABLE reviews (product_id INTEGER, stars INTEGER);
+#|
+#| INSERT INTO reviews VALUES (1, 5), (1, 4), (3, 2);
+#|
+#| SELECT p.name, count(*) AS reviews, max(r.stars) AS best
+#| FROM pg.shop.products AS p
+#| JOIN reviews AS r ON r.product_id = p.id
+#| GROUP BY p.name
+#| ORDER BY p.name;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE reviews (product_id INTEGER, stars INTEGER);
+
+statement ok
+INSERT INTO reviews VALUES (1, 5), (1, 4), (3, 2);
+
+query
+SELECT p.name, count(*) AS reviews, max(r.stars) AS best
+FROM pg_${__DATABASE__}.s${__DATABASE__}_shop.products AS p
+JOIN reviews AS r ON r.product_id = p.id
+GROUP BY p.name
+ORDER BY p.name;
+----
+name	reviews	best
+gizmo	1	2
+widget	2	5
+
+# DOCS_TEST: read_only
+
+statement ok
+DETACH IF EXISTS pg_ro_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=5432 dbname=postgres user=postgres' AS pg_ro (TYPE postgres, READ_ONLY);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_ro_${__DATABASE__} (TYPE postgres, READ_ONLY);
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO pg_ro_${__DATABASE__}.s${__DATABASE__}_shop.products VALUES (9, 'nine', 9.00);
+----
+db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "pg_ro_<slt:ignore>" which is attached in read-only mode!
+
+
+statement ok
+DETACH pg_ro_${__DATABASE__};
+
+# DOCS_TEST: write
+
+# DOCS_TEST_RAW
+#| INSERT INTO pg.shop.products VALUES (4, 'gear', 14.50);
+#|
+#| UPDATE pg.shop.products SET price = 8.99 WHERE id = 1;
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO pg_${__DATABASE__}.s${__DATABASE__}_shop.products VALUES (4, 'gear', 14.50);
+
+statement ok
+UPDATE pg_${__DATABASE__}.s${__DATABASE__}_shop.products SET price = 8.99 WHERE id = 1;
+
+# DOCS_TEST_END
+
+query
+SELECT id, price
+FROM pg_${__DATABASE__}.s${__DATABASE__}_shop.products
+WHERE id IN (1, 4)
+ORDER BY id;
+----
+id	price
+1	8.99
+4	14.50
+
+# DOCS_TEST: scan_one_table
+
+# DOCS_TEST_RAW
+#| SELECT id, name
+#| FROM postgres_scan('host=localhost port=5432 dbname=postgres user=postgres', 'shop', 'products')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name
+FROM postgres_scan('host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}', 's${__DATABASE__}_shop', 'products')
+ORDER BY id;
+----
+id	name
+1	widget
+2	gadget
+3	gizmo
+4	gear
+
+# DOCS_TEST: create_server
+
+statement ok
+DROP SERVER IF EXISTS pgdocs_inventory_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| CREATE SERVER inventory FOREIGN DATA WRAPPER postgres_fdw
+#|   OPTIONS (host 'localhost', port '5432', database 'postgres', user 'postgres');
+#|
+#| SELECT count(*) AS products
+#| FROM inventory.shop.products;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SERVER pgdocs_inventory_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+query
+SELECT count(*) AS products
+FROM pgdocs_inventory_${__DATABASE__}.s${__DATABASE__}_shop.products;
+----
+products
+4
+
+# DOCS_TEST_END
+
+statement ok
+DROP SERVER pgdocs_inventory_${__DATABASE__};
+
+# DOCS_TEST: copy_database
+
+statement ok
+DETACH IF EXISTS pgdocs_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE IF EXISTS pgdocs_copy_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DROP DATABASE IF EXISTS pgdocs_${__DATABASE__}', use_transaction := false);
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE DATABASE pgdocs_${__DATABASE__}', use_transaction := false);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=pgdocs_${__DATABASE__} user=${PGUSER}' AS pgdocs_src_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdocs_src_${__DATABASE__}', 'CREATE SCHEMA shop');
+
+statement ok
+CALL postgres_execute('pgdocs_src_${__DATABASE__}', 'CREATE TABLE shop.customers (id int PRIMARY KEY, name text)');
+
+statement ok
+CALL postgres_execute('pgdocs_src_${__DATABASE__}', 'INSERT INTO shop.customers VALUES (1, ''alice''), (2, ''bob'')');
+
+statement ok
+DETACH pgdocs_src_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=5432 dbname=shop user=postgres' AS shop_pg (TYPE postgres);
+#|
+#| CREATE DATABASE shop_copy;
+#|
+#| COPY FROM DATABASE shop_pg TO shop_copy;
+#|
+#| SELECT id, name
+#| FROM shop_copy.shop.customers
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=pgdocs_${__DATABASE__} user=${PGUSER}' AS pgdocs_src_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE DATABASE pgdocs_copy_${__DATABASE__};
+
+statement ok
+COPY FROM DATABASE pgdocs_src_${__DATABASE__} TO pgdocs_copy_${__DATABASE__};
+
+query
+SELECT id, name
+FROM pgdocs_copy_${__DATABASE__}.shop.customers
+ORDER BY id;
+----
+id	name
+1	alice
+2	bob
+
+# DOCS_TEST_END
+
+statement ok
+DROP DATABASE pgdocs_copy_${__DATABASE__};
+
+statement ok
+DETACH pgdocs_src_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DROP DATABASE pgdocs_${__DATABASE__}', use_transaction := false);
+
+# DOCS_TEST: copy_table
+
+# DOCS_TEST_RAW
+#| CREATE TABLE products AS
+#| SELECT * FROM pg.shop.products;
+#|
+#| SELECT count(*) AS products
+#| FROM products;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE products AS
+SELECT * FROM pg_${__DATABASE__}.s${__DATABASE__}_shop.products;
+
+query
+SELECT count(*) AS products
+FROM products;
+----
+products
+4
+
+# DOCS_TEST: publication
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = ''pgdocs_orders''');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION IF EXISTS pgdocs_orders_pub; DROP TABLE IF EXISTS pgdocs_orders; END $$');
+
+# DOCS_TEST_RAW
+#| CREATE TABLE orders (
+#|   id       INTEGER PRIMARY KEY,
+#|   customer TEXT,
+#|   total    NUMERIC(10, 2)
+#| );
+#|
+#| INSERT INTO orders VALUES (1, 'alice', 25.00), (2, 'bob', 12.50);
+#|
+#| CREATE PUBLICATION shop_pub FOR TABLE orders;
+
+# DOCS_TEST_BODY
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE TABLE pgdocs_orders (id INTEGER PRIMARY KEY, customer TEXT, total NUMERIC(10, 2))');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'INSERT INTO pgdocs_orders VALUES (1, ''alice'', 25.00), (2, ''bob'', 12.50)');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE PUBLICATION pgdocs_orders_pub FOR TABLE pgdocs_orders');
+
+# DOCS_TEST: subscribe
+
+statement ok
+DROP TABLE IF EXISTS pgdocs_orders;
+
+# DOCS_TEST_RAW
+#| CREATE TABLE orders (
+#|   id       INTEGER PRIMARY KEY,
+#|   customer TEXT,
+#|   total    DECIMAL(10, 2)
+#| );
+#|
+#| CREATE SUBSCRIPTION shop_sub
+#|   CONNECTION 'host=localhost port=5432 dbname=postgres user=replicator password=secret'
+#|   PUBLICATION shop_pub;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE pgdocs_orders (
+  id       INTEGER PRIMARY KEY,
+  customer TEXT,
+  total    DECIMAL(10, 2)
+);
+
+statement ok
+CREATE SUBSCRIPTION pgdocs_orders
+  CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+  PUBLICATION pgdocs_orders_pub;
+
+# DOCS_TEST: new_row
+
+# DOCS_TEST_RAW
+#| INSERT INTO orders VALUES (3, 'carol', 40.00);
+
+# DOCS_TEST_BODY
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'INSERT INTO pgdocs_orders VALUES (3, ''carol'', 40.00)');
+
+# DOCS_TEST: subscribed_rows
+
+# DOCS_TEST_RAW
+#| SELECT id, customer, total
+#| FROM orders
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query ok retry 120 backoff 250ms
+SELECT id, customer, total
+FROM pgdocs_orders
+ORDER BY id;
+----
+id	customer	total
+1	alice	25.00
+2	bob	12.50
+3	carol	40.00
+
+# DOCS_TEST: subscription_status
+
+# DOCS_TEST_RAW
+#| SELECT c.relname, r.srsubstate
+#| FROM pg_subscription AS s
+#| JOIN pg_subscription_rel AS r ON r.srsubid = s.oid
+#| JOIN pg_class AS c ON c.oid = r.srrelid
+#| WHERE s.subname = 'shop_sub';
+#| ----
+#| relname	srsubstate
+#| orders	r
+
+# DOCS_TEST_BODY
+
+query
+SELECT c.relname, r.srsubstate
+FROM pg_subscription AS s
+JOIN pg_subscription_rel AS r ON r.srsubid = s.oid
+JOIN pg_class AS c ON c.oid = r.srrelid
+WHERE s.subname = 'pgdocs_orders';
+----
+relname	srsubstate
+pgdocs_orders	r
+
+# DOCS_TEST: subscription_errors
+
+# DOCS_TEST_RAW
+#| SELECT apply_error_count, sync_error_count
+#| FROM pg_stat_subscription_stats
+#| WHERE subname = 'shop_sub';
+
+# DOCS_TEST_BODY
+
+query
+SELECT apply_error_count, sync_error_count
+FROM pg_stat_subscription_stats
+WHERE subname = 'pgdocs_orders';
+----
+apply_error_count	sync_error_count
+0	0
+
+# DOCS_TEST: drop_subscription
+
+# DOCS_TEST_RAW
+#| DROP SUBSCRIPTION shop_sub;
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP SUBSCRIPTION pgdocs_orders;
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS slots
+FROM postgres_query('pg_${__DATABASE__}', 'SELECT slot_name FROM pg_replication_slots WHERE slot_name = ''pgdocs_orders''');
+----
+slots
+0
+
+statement ok
+DROP TABLE pgdocs_orders;
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION IF EXISTS pgdocs_orders_pub; DROP TABLE IF EXISTS pgdocs_orders; END $$');
+
+# DOCS_TEST: detach
+
+statement ok
+DROP TABLE products;
+
+statement ok
+DROP TABLE reviews;
+
+statement ok
+DROP TABLE pg_${__DATABASE__}.s${__DATABASE__}_shop.products;
+
+statement ok
+DROP SCHEMA pg_${__DATABASE__}.s${__DATABASE__}_shop;
+
+# DOCS_TEST_RAW
+#| DETACH pg;
+
+# DOCS_TEST_BODY
+
+statement ok
+DETACH pg_${__DATABASE__};

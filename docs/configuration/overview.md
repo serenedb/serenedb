@@ -7,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB has a number of configuration options that can be used to change the behavior of the system. The defaults listed here are a server's; `serenedb shell` has other defaults for some options, such as `integer_division` (`false`), `ieee_floating_point_ops` (`true`), `preserve_identifier_case` (`preserve_case`) and the default schema (`main`).
+SereneDB has a number of configuration options that can be used to change the behavior of the system. The defaults listed here are a server's.
 
 The configuration options can be set using either the [`SET` statement](../sql/statements/set/index.md) or the [`PRAGMA` statement](../configuration/pragmas.md). They can be reset to their original values using the [`RESET` statement](../sql/statements/set/index.md#reset).
 
@@ -407,7 +407,7 @@ Local paths, remote object stores and the external file cache.
 
 ### Database connectors
 
-Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` and `clickhouse_configure_pool()` change the pool of a database that is already attached.
+Settings for the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md#what-runs-in-clickhouse) connectors. The `pg_pool_*` and `ch_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` and `clickhouse_configure_pool()` change the pool of a database that is already attached.
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |

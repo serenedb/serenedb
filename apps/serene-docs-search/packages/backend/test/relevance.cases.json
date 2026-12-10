@@ -51,10 +51,10 @@
     { "cat": "semantic", "q": "fix typos in search queries", "expect": ["/docs/cookbook/search/spell-correction", "/docs/cookbook/search/fuzzy-search"] },
     { "cat": "semantic", "q": "combine keyword and vector results", "expect": ["/docs/sql/indexes/inverted/hybrid-search", "/docs/cookbook/search/hybrid-search", "/docs/cookbook/search/reciprocal-rank-fusion"] },
     { "cat": "semantic", "q": "import csv files", "expect": ["/docs/cookbook/file_formats/csv_import", "/docs/data_import_and_export/csv"] },
-    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/cookbook/network_cloud_storage/s3_import", "/docs/cookbook/network_cloud_storage/duckdb_over_https_or_s3", "/docs/cookbook/network_cloud_storage/s3_iceberg_import"] },
+    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/cookbook/network_cloud_storage/s3_import", "/docs/integrations/databases/duckdb-files", "/docs/cookbook/network_cloud_storage/s3_iceberg_import"] },
     { "cat": "semantic", "q": "out of memory errors", "expect": ["/docs/cookbook/performance/oom"] },
     { "cat": "semantic", "q": "why is my query slow", "expect": ["/docs/cookbook/performance/my_workload_is_slow", "/docs/cookbook/performance/profiling", "/docs/cookbook/performance/how_to_tune_workloads"] },
-    { "cat": "semantic", "q": "connect with python", "expect": ["/docs/clients/python"] },
+    { "cat": "semantic", "q": "connect with python", "expect": ["/docs/integrations/drivers/python"] },
     { "cat": "semantic", "q": "upsert rows", "expect": ["/docs/sql/statements/insert", "/docs/sql/statements/merge_into"] },
     { "cat": "semantic", "q": "rank results by relevance", "expect": ["/docs/sql/indexes/inverted/ranking", "/docs/cookbook/search/ranking", "/docs/cookbook/search/boosting", "/docs/sql/functions/search/scoring"] },
 
@@ -69,7 +69,7 @@
     { "cat": "natural", "q": "stemming", "expect": ["/docs/cookbook/search/stemming", "/docs/sql/functions/search/tokenizers/stem_words"] },
     { "cat": "natural", "q": "stop words", "expect": ["/docs/cookbook/search/stemming", "/docs/sql/functions/search/tokenizers/remove_stopwords"] },
     { "cat": "natural", "q": "export to parquet", "expect": ["/docs/cookbook/file_formats/parquet_export"] },
-    { "cat": "natural", "q": "attach postgres database", "expect": ["/docs/sql/statements/attach/postgres", "/docs/cookbook/database_integration/postgres", "/docs/sql/statements/attach"] },
+    { "cat": "natural", "q": "attach postgres database", "expect": ["/docs/integrations/databases/postgresql", "/docs/sql/statements/attach"] },
     { "cat": "natural", "q": "window functions", "expect": ["/docs/sql/query_syntax/window", "/docs/sql/functions/window_functions"] }
   ]
 }

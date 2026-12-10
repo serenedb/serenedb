@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET minio_${__DATABASE__} (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_'
+);
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+DETACH IF EXISTS stations_local_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS stations_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/stations_${__DATABASE__}.duckdb' AS stations_local_${__DATABASE__};
+
+statement ok
+CREATE OR REPLACE TABLE stations_local_${__DATABASE__}.stations AS
+SELECT * FROM (VALUES (1, 'Central'), (2, 'Harbor')) AS t(station_id, station_name);
+
+statement ok
+DETACH stations_local_${__DATABASE__};
+
+statement ok
+COPY (SELECT content FROM read_blob('${__TEST_DIR__}/stations_${__DATABASE__}.duckdb'))
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}_stations.duckdb' (FORMAT blob);
+
+# DOCS_TEST: attach_s3
+
+# DOCS_TEST_RAW
+#| ATTACH 's3://my-bucket/stations.duckdb' AS stations;
+#|
+#| SELECT station_id, station_name
+#| FROM stations.stations
+#| ORDER BY station_id;
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH 's3://${MINIO_BUCKET}/${__DATABASE__}_stations.duckdb' AS stations_${__DATABASE__};
+
+query
+SELECT station_id, station_name
+FROM stations_${__DATABASE__}.stations
+ORDER BY station_id;
+----
+station_id	station_name
+1	Central
+2	Harbor
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO stations_${__DATABASE__}.stations VALUES (3, 'Airport');
+----
+db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "stations_<slt:ignore>" which is attached in read-only mode!
+
+
+statement ok
+DETACH stations_${__DATABASE__};
+
+# DOCS_TEST: read_duckdb_s3
+
+# DOCS_TEST_RAW
+#| SELECT count(*) AS stations
+#| FROM read_duckdb('s3://my-bucket/stations.duckdb', table_name = 'stations');
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS stations
+FROM read_duckdb('s3://${MINIO_BUCKET}/${__DATABASE__}_stations.duckdb', table_name = 'stations');
+----
+stations
+2
+
+# DOCS_TEST_END
+
+statement ok
+DROP SECRET minio_${__DATABASE__};

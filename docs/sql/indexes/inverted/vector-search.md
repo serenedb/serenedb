@@ -52,7 +52,7 @@ The named distance functions [`l2_distance`](../../functions/vector.md), `cosine
 
 <DocCallout type="tip">
 
-Select from the index by name. The same query against the base table returns exact distances from a full scan: its plan shows a `TOP_N` over a sequential scan instead of an `IRESEARCH_SCAN`.
+The same query against the indexed table also uses the vector index and returns approximate neighbors: `EXPLAIN` shows the same `Score` and `Top: k` rows on the table's scan. A query against an indexed [view](./views.md) computes the distance of every row, so select from the view's index by name. With [`sdb_ann_force_exact`](./maintenance.md#session-settings) on, the index and the table return the exact neighbors.
 
 </DocCallout>
 

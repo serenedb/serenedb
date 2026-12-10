@@ -90,6 +90,8 @@ CREATE SECRET (TYPE clickhouse, host 'clickhouse.internal', user 'reader', passw
 ATTACH 'database=events' AS analytics (TYPE clickhouse);
 ```
 
+[ClickHouse](../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
+
 ## Who Uses Secrets
 
 A function that reads files or URLs, such as `read_parquet`, uses secrets only for a superuser: for another role it reads without them, also when the role may read server files and URLs. A view reads with its owner's secrets when its owner is a superuser. A [foreign server](../sql/statements/create_server/index.md) owned by a role that is not a superuser connects without secrets.

@@ -39,7 +39,6 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
@@ -242,7 +241,7 @@ class MergeExecutorTest : public ::testing::Test {
   static std::vector<int64_t> Read(const irs::SegmentView& segment,
                                    irs::field_id id) {
     std::vector<int64_t> out;
-    const auto& columns = segment.Base().Columns();
+    const auto& columns = segment.Base().Reader();
     const auto* column = columns.Column(id);
     if (!column) {
       return out;
@@ -588,16 +587,15 @@ TEST_F(MergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
 }
 
 TEST_F(MergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
-  const auto hold = CountProgress() / 2;
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   const tests::merge::MergeSession session{4};
   absl::Notification inside;
   absl::Notification release;
-  std::atomic<size_t> calls{0};
+  std::atomic<bool> held{false};
   auto merge = Start(session, doc_map, out, [&] {
-    if (calls.fetch_add(1) == hold) {
+    if (!out.Files().empty() && !held.exchange(true)) {
       inside.Notify();
       release.WaitForNotification();
     }

@@ -40,7 +40,7 @@
 
 namespace irs {
 
-class SegmentIndex;
+class SegmentReader;
 
 }  // namespace irs
 namespace irs::term_dict {
@@ -52,10 +52,10 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 duckdb::ReadStream& in,
+  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -112,7 +112,7 @@ class TermReaderImpl final : public TermReader {
   bool Excludes(bytes_view term) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;

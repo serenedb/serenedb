@@ -40,7 +40,6 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/file_names.hpp"
@@ -60,7 +59,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
  public:
   SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
                    duckdb::ObjectCache* cache)
-    : _cs{&reader.Base().Columns()}, _cache{cache} {
+    : _cs{&reader.Base().Reader()}, _cache{cache} {
     for (const auto& key : keys) {
       _columns.emplace_back(
         std::make_unique<Column>(key.type, reader.Column(key.id)));
@@ -163,7 +162,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     out.Reference(value);
   }
 
-  const SegmentColumns* _cs;
+  const SegmentReader* _cs;
   duckdb::ObjectCache* _cache;
   std::vector<std::unique_ptr<Column>> _columns;
 };
@@ -673,7 +672,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec) {
   constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
   SortFootprint footprint{.rows = input.Docs()};
-  const auto& columns = input.Base().Columns();
+  const auto& columns = input.Base().Reader();
   uint64_t null_row = 0;
   for (const auto* column : columns.Columns()) {
     footprint.widest_column = std::max(footprint.widest_column,

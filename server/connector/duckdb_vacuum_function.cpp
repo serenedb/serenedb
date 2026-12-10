@@ -239,8 +239,9 @@ void CompactInvertedStorage(
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const auto& workers = search::GetSearchEngine().ManualWorkers();
   const auto merge = search::MergeWorkersOf(context);
+  const auto workers =
+    search::GetSearchEngine().BackgroundWorkers(merge.threads);
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
@@ -464,7 +465,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
         step.search_data->Settle();
       }
     } else if (action == Action::Pack) {
-      (step.storage ? step.storage : step.search_data)->Pack();
+      step.search_data->Pack();
     } else if (step.storage) {
       CompactInvertedStorage(*step.storage, step.field_options, context,
                              progress);
@@ -481,7 +482,7 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     pg::ProgressMetrics::Add(progress.items_processed, 1);
     for (const auto* store : {step.storage.get(), step.search_data.get()}) {
       if (store) {
-        store->AwaitPublished();
+        store->AwaitStorage();
       }
     }
     SDB_WAIT_ON_FAILURE("pause_vacuum_mid_walk");

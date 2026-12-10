@@ -31,7 +31,6 @@
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
@@ -395,7 +394,7 @@ const NormColumnReader* SourceNormColumn(const MergeSource& source,
   if (!terms || !field_limits::valid(terms->meta().norm)) {
     return nullptr;
   }
-  return source.reader->Base().Index().Norms().Column(terms->meta().norm);
+  return source.reader->Base().Reader().Norms().Column(terms->meta().norm);
 }
 
 class LiveNormStatsItem final : public MergeItem {

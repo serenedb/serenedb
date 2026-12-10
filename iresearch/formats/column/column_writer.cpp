@@ -229,6 +229,9 @@ void RestartLists(ColumnWriteState& state) noexcept {
 void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
+  if (rows != 0) {
+    m.statistics.SetHasNoNullFast();
+  }
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));

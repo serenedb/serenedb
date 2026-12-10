@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/schema
 - /docs/preview/guides/performance/schema
 - /docs/stable/guides/performance/schema
-title: Schema
+title: "Schema: column types and key constraints"
+sidebar_label: Schema
+description: "Pick column types such as TIMESTAMP and BIGINT for SereneDB tables, decide when to declare keys, and add keys after a bulk load."
 split: page
 ---
 

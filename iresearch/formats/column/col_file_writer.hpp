@@ -21,19 +21,19 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/functional/function_ref.h>
+#include <absl/functional/any_invocable.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <exception>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types.hpp"
@@ -47,8 +47,9 @@ class ColFileWriter final {
   static constexpr size_t kMaxQueued = size_t{64} << 20;
 
   using Output = std::unique_ptr<duckdb::BufferedFileWriter>;
+  using Opener = absl::AnyInvocable<Output()>;
 
-  explicit ColFileWriter(Output out);
+  explicit ColFileWriter(Opener open) noexcept : _open{std::move(open)} {}
 
   uint64_t Append(std::string_view bytes);
 
@@ -56,12 +57,7 @@ class ColFileWriter final {
 
   uint64_t AppendString(std::string_view string);
 
-  struct Finished {
-    Output out;
-    uint32_t footer = 0;
-  };
-
-  Finished Finish(absl::FunctionRef<void(duckdb::BinarySerializer&)> footer);
+  Output Finish();
 
  private:
   struct Buffer {
@@ -80,6 +76,7 @@ class ColFileWriter final {
   };
 
   uint64_t Write(uint64_t alignment, std::span<const std::string_view> parts);
+  duckdb::BufferedFileWriter& Out();
   void TakeReady(std::vector<Chunk>& batch)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Fail(std::exception_ptr error) noexcept;
@@ -88,11 +85,12 @@ class ColFileWriter final {
   bool Idle() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool Settled() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
+  Opener _open;
   Output _out;
   Pool _pool{1};
   absl::Mutex _mutex;
-  uint64_t _base ABSL_GUARDED_BY(_mutex);
-  uint64_t _end ABSL_GUARDED_BY(_mutex);
+  uint64_t _base ABSL_GUARDED_BY(_mutex) = 0;
+  uint64_t _end ABSL_GUARDED_BY(_mutex) = 0;
   size_t _queued ABSL_GUARDED_BY(_mutex) = 0;
   size_t _copying ABSL_GUARDED_BY(_mutex) = 0;
   bool _writing ABSL_GUARDED_BY(_mutex) = false;

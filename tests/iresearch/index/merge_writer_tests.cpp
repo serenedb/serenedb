@@ -35,7 +35,6 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/index_features.hpp>
@@ -1613,7 +1612,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   {
     std::unordered_map<std::string, irs::doc_id_t> seen_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *str_col,
+      merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1629,7 +1628,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<int32_t, irs::doc_id_t> seen_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *int_col,
+      merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return seen_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -1643,7 +1642,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<std::string, irs::doc_id_t> seen_texts;
     const bool ok_text = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *text_col,
+      merged.Base().Reader(), *text_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1959,7 +1958,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   {
     std::unordered_map<std::string, irs::doc_id_t> visited_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *str_col,
+      merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1975,7 +1974,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
 
     std::unordered_map<int32_t, irs::doc_id_t> visited_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *int_col,
+      merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return visited_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -1999,7 +1998,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     }
     size_t calls = 0;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *another, [&](irs::doc_id_t, irs::bytes_view) {
+      merged.Base().Reader(), *another, [&](irs::doc_id_t, irs::bytes_view) {
         ++calls;
         return true;
       });
@@ -2191,7 +2190,7 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
       MergeAll(merged_dir, reader, {.field_options = &field_options});
     ASSERT_NE(nullptr, merged.segment);
     ASSERT_EQ(2 * kDocsPerSegment, merged.segment->Docs());
-    const auto& cs = merged.segment->Columns();
+    const auto& cs = merged.segment->Reader();
     const auto* col = cs.Column(kLevelId);
     ASSERT_NE(nullptr, col);
     ASSERT_FALSE(col->DataBlocks().empty());
@@ -2268,7 +2267,7 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
     MergeAll(merged_dir, reader, {.field_options = &field_options});
   ASSERT_NE(nullptr, merged.segment);
   ASSERT_EQ(2 * kDocsPerSegment, merged.segment->Docs());
-  const auto& cs = merged.segment->Columns();
+  const auto& cs = merged.segment->Reader();
   const auto* col = cs.Column(kTextId);
   ASSERT_NE(nullptr, col);
   ASSERT_FALSE(col->DataBlocks().empty());
@@ -2363,7 +2362,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
   const auto* col = segment.Column(kDocStringId);
   ASSERT_NE(nullptr, col);
   EXPECT_EQ(expected.size(), col->RowCount());
-  irs::ReadContext ctx{segment.Base().Columns()};
+  irs::ReadContext ctx{segment.Base().Reader()};
   auto state = col->InitScan(ctx);
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   col->Scan(state, out, col->RowCount());

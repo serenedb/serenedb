@@ -46,9 +46,9 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -128,7 +128,7 @@ bool FixedRows(const duckdb::LogicalType& type) {
 }  // namespace
 
 uint64_t DecodedEstimate(const SegmentView& segment, field_id column) {
-  const auto& columns = segment.Base().Columns();
+  const auto& columns = segment.Base().Reader();
   if (const auto recorded = columns.DecodedBytes(column); recorded != 0) {
     return recorded;
   }

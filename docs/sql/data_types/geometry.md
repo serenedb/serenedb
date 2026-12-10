@@ -1,5 +1,6 @@
 ---
 title: Geometry
+description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 ---
 
@@ -34,6 +35,10 @@ In the following example, we create a `GEOMETRY` column with the 7 different typ
 Geometries can also be cast to and from `BLOB` (`bytea`) in ["Well-Known Binary" (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format: the cast to `BLOB` returns the same bytes as [`ST_AsWKB`](../../sql/functions/geometry.md#st_aswkb-function), and a `BLOB` that holds no valid WKB fails to cast to `GEOMETRY`.
 
 <SqlLogicTest id="sql/data_types/geometry/example_013" />
+
+PostgreSQL clients receive geometries as hexadecimal WKB, in text and in the output of `COPY`: two-dimensional ones as PostGIS sends them, ones with Z or M coordinates as ISO WKB, which marks them in the type code where PostGIS's EWKB sets flag bits. Text in either form is accepted wherever WKT is, so `COPY ... FROM` reads back what `COPY ... TO` writes. In the array syntax `{...}` the elements are separated by colons, because WKT contains commas:
+
+<SqlLogicTest id="sql/data_types/geometry/hex_wkb" />
 
 ## Multi-Dimensional Geometries
 

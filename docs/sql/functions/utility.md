@@ -1,5 +1,7 @@
 ---
-title: Utility Functions
+title: "Utility Functions: coalesce, UUIDs and sequences"
+sidebar_label: Utility Functions
+description: "Replace NULLs with coalesce or ifnull, generate UUIDs and advance sequences with nextval. Read settings with current_setting and list files with glob."
 split: headings
 ---
 
@@ -51,6 +53,7 @@ The functions below are difficult to categorize into specific function types and
 | [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the union of tables given in _`tbl_names`_. If the optional _`by_name`_ parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.                                                                                                                                                  |
 | [`read_blob(source)`](#read_blobsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.                                                                                                                                                                               |
 | [`read_text(source)`](#read_textsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details. |
+| [`set_config(setting_name, new_value, is_local)`](#set_configsetting_name-new_value-is_local)        | Set the configuration setting and return its new value; with `is_local` `true`, until the end of the transaction. |
 | [`sha1(string)`](#sha1string)                                                                        | Returns a `VARCHAR` with the SHA-1 hash of the `string`.                                                                                                                                                                                                                                                                                                                            |
 | [`sha256(string)`](#sha256string)                                                                    | Returns a `VARCHAR` with the SHA-256 hash of the `string`.                                                                                                                                                                                                                                                                                                                          |
 | [`sleep_ms(milliseconds)`](#sleep_msmilliseconds)                                                    | Pause execution for the specified number of milliseconds. Returns `NULL`.                                                                                                                                                                                                                                                                                                           |
@@ -303,6 +306,10 @@ Returns the content from `source` (a filename, a list of filenames, or a glob pa
 Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details.
 
 <SqlLogicTest id="sql/functions/utility/read_text" />
+
+#### `set_config(setting_name, new_value, is_local)`
+
+Sets the configuration setting `setting_name` to `new_value` and returns the new value, as `SET` does, or as `SET LOCAL` does when `is_local` is `true`. A query that calls `set_config` runs on one thread, because the rest of the query reads the settings it changes.
 
 #### `sha1(string)`
 

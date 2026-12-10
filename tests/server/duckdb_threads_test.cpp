@@ -52,8 +52,10 @@
 namespace {
 
 constexpr int64_t kRows = 10'000'000;
+#ifdef __linux__
 constexpr char kWorkerThreadName[] = "sdb_worker";
 constexpr char kBlockingThreadName[] = "sdb_blocking";
+#endif
 
 std::atomic<size_t> gRunning{0};
 std::atomic<size_t> gPeak{0};

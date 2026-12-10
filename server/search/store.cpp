@@ -203,12 +203,12 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
 }
 
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
-                             const irs::MergeWriter::FlushProgress& progress,
-                             const irs::Workers& workers,
-                             const MergeWorkers& merge,
                              bool presorted = true) {
-  const MergeContexts::Lease context{GetSearchEngine().Merges(), merge};
-  return merger.Flush(*context, id, progress, &workers, presorted);
+  auto& engine = GetSearchEngine();
+  const auto merge = engine.BackgroundMerges();
+  const auto workers = engine.BackgroundWorkers(merge.threads);
+  const MergeContexts::Lease context{engine.Merges(), merge};
+  return merger.Flush(*context, id, [] { return true; }, &workers, presorted);
 }
 
 }  // namespace
@@ -548,9 +548,12 @@ void Store::RewriteDirtiest() {
         }
       }
     };
+  auto& engine = GetSearchEngine();
+  const auto merge = engine.BackgroundMerges();
   Merge::Submit(
-    Claim(fold, [] { return true; }, std::move(options), BuildWorkers()),
-    GetSearchEngine().BackgroundMerges(),
+    Claim(fold, [] { return true; }, std::move(options),
+          engine.BackgroundWorkers(merge.threads)),
+    merge,
     [weak = weak_from_this()](const MergeOutcome& outcome) {
       if (!outcome.merged) {
         return;
@@ -578,8 +581,7 @@ bool Store::MergePiecesLocked(
   if (docs < field_options->row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    written = RunMerge(merger, id, [] { return true; }, BuildWorkers(),
-                       GetSearchEngine().BackgroundMerges());
+    written = RunMerge(merger, id);
     if (written.segment) {
       irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                             irs::SegmentFileNames(written.segment->Files()));
@@ -667,9 +669,7 @@ bool Store::WriteOutLocked() {
   irs::MergeWriter merger{_writes,
                           MergeOptions(field_options.get(), /*to_disk=*/true)};
   merger.Reset(views);
-  auto written =
-    RunMerge(merger, id, [] { return true; }, BuildWorkers(),
-             GetSearchEngine().BackgroundMerges(), /*presorted=*/false);
+  auto written = RunMerge(merger, id, /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);
   }
@@ -706,8 +706,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
-      delta.add.push_back(
-        {.files = entry->segment->Files(), .rows = entry->Docs()});
+      delta.add.push_back(entry->segment->Entry());
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -735,7 +734,7 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                   STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
-      irs::ReadContext ctx{entry->segment->Columns()};
+      irs::ReadContext ctx{entry->segment->Reader()};
       std::vector<irs::ColumnReader::ScanState> scans;
       scans.reserve(readers.size());
       for (const auto* reader : readers) {
@@ -1011,8 +1010,8 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   };
   const auto target = std::max<uint32_t>(1, target_segments);
   WriteOut();
-  const auto& workers = GetSearchEngine().ManualWorkers();
   const auto merge = MergeWorkersOf(context);
+  const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {
@@ -1052,7 +1051,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   return CleanupUnsafe().res;
 }
 
-void Store::AwaitPublished() const {
+void Store::AwaitStorage() const {
   catalog::Transactions::Get().AwaitPublished(
     _storage_tick.load(std::memory_order_acquire));
 }

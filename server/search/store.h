@@ -178,7 +178,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     bool keep_deleted);
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
-  irs::WrittenSegment OpenSegment(const LoggedSegment& segment) const;
+  irs::WrittenSegment OpenSegment(const irs::SegmentEntry& segment) const;
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;
@@ -302,9 +302,9 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   bool Settle();
   void Pack();
+  void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
                                            uint32_t target_segments);
-  void AwaitPublished() const;
 
   StoreStats GetStats() const;
 

@@ -41,7 +41,6 @@
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
@@ -796,7 +795,7 @@ void MergePlan::FinishSetup(uint64_t live_docs) {
   for (const auto& input : _doc_map) {
     _sources.push_back(MergeSource{
       .reader = input.reader,
-      .col_reader = &input.reader->Base().Columns(),
+      .col_reader = &input.reader->Base().Reader(),
       .alive_count = static_cast<uint64_t>(input.reader->LiveDocs()),
       .remap = &input.remap,
     });

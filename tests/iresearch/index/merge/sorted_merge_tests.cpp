@@ -33,7 +33,6 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
@@ -453,7 +452,7 @@ TEST_F(SortedMergeTest, CopiedInputsKeepTheirRowGroupsAfterInterleavedOnes) {
   for (uint64_t start = 0; start < 600; start += kSmallRowGroup) {
     expected.push_back(1200 + start);
   }
-  const auto starts = merged->Base().Columns().RowGroupStarts();
+  const auto starts = merged->Base().Reader().RowGroupStarts();
   EXPECT_EQ(expected, std::vector<uint64_t>(starts.begin(), starts.end()));
   EXPECT_EQ("", RowGroupMisfit(*merged, kSmallRowGroup));
 }
@@ -1361,7 +1360,7 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
     const auto merged = Merged(out);
     ASSERT_NE(nullptr, merged);
     blocks[bounded] =
-      merged->Base().Columns().Column(kText)->DataBlocks().size();
+      merged->Base().Reader().Column(kText)->DataBlocks().size();
   }
   EXPECT_LT(peaks[1], peaks[0]);
   EXPECT_LT(blocks[0], blocks[1]);

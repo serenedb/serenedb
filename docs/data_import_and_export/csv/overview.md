@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Reading and Writing CSV Files
+sidebar_label: Overview
+description: Read CSV files with automatic dialect and type detection or explicit read_csv parameters, load them into tables, and write query results to CSV with COPY.
 sidebar_position: 1
 split: headings
 ---

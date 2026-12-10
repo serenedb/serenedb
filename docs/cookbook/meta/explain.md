@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/meta/explain
 - /docs/preview/guides/meta/explain
 - /docs/stable/guides/meta/explain
-title: 'EXPLAIN: Inspect Query Plans'
+title: "EXPLAIN: show query plans as text, JSON or Mermaid"
+sidebar_label: 'EXPLAIN: Inspect Query Plans'
+description: "Show the query plan of a SQL statement with EXPLAIN and choose which plans it prints with explain_output. Render the plan as JSON, YAML or Mermaid."
 split: page
 ---
 

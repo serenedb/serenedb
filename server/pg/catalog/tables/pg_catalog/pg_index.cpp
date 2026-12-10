@@ -159,15 +159,15 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
       for (size_t i = 0; i < attnums.size(); ++i) {
         if (attnums[i] == 0) {
           absl::StrAppend(&texts, texts.empty() ? "" : ", ",
-                          ExpressionText(*expressions[i]));
+                          ExpressionText(row.relation, *expressions[i]));
         }
       }
       return texts;
     }),
     Col<"indpred">([](const auto& row) {
-      return row.index.where_clause
-               ? std::optional{ExpressionText(*row.index.where_clause)}
-               : std::nullopt;
+      return row.index.where_clause ? std::optional{ExpressionText(
+                                        row.relation, *row.index.where_clause)}
+                                    : std::nullopt;
     }));
 
   void Row(const duckdb::TableCatalogEntry& table) {

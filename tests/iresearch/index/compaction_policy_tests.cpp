@@ -809,8 +809,9 @@ TEST(CompactionTierTest, LargeSegmentsMergeOnlyWithMoreDeletesThanAverage) {
   options.max_segments_bytes = 100;
   const auto merged = [&](irs::doc_id_t first_live) {
     Segments meta;
-    AddSegment(meta, "0", 100, first_live, 40);
-    AddSegment(meta, "1", 100, 100, 40);
+    AddSegment(meta, "0", 100, first_live, 30);
+    AddSegment(meta, "1", 100, 100, 30);
+    AddSegment(meta, "2", 100, 100, 30);
     IndexReaderMock reader{meta};
     irs::CompactingSegments compacting_segments;
     irs::Compaction candidates;
@@ -824,8 +825,8 @@ TEST(CompactionTierTest, LargeSegmentsMergeOnlyWithMoreDeletesThanAverage) {
     return ids;
   };
   using Ids = std::vector<uint64_t>;
-  EXPECT_EQ((Ids{1, 2}), merged(100));
-  EXPECT_EQ((Ids{1, 2}), merged(90));
+  EXPECT_EQ((Ids{1, 2, 3}), merged(100));
+  EXPECT_EQ((Ids{1, 2, 3}), merged(90));
   options.large_segment_share = 0.25;
   EXPECT_EQ((Ids{}), merged(100));
   EXPECT_EQ((Ids{1}), merged(90));
@@ -862,6 +863,38 @@ TEST(CompactionTierTest, LargestShareKeepsBigSegmentsOutOfSmallMerges) {
   EXPECT_EQ((Sizes{500, 500}), merged({500, 500}));
   EXPECT_EQ((Sizes{300, 400, 500}), merged({300, 400, 500}));
   EXPECT_EQ((Sizes{1, 2, 3}), merged({1, 2, 3, 700}));
+}
+
+TEST(CompactionTierTest, LargeSegmentsAreNotRewrittenToRemoveOne) {
+  irs::index_utils::CompactionTier options;
+  options.floor_segment_bytes = 10;
+  options.max_segments = 10;
+  options.min_segments = 1;
+  options.max_segments_bytes = 5000;
+  const auto merged = [&](std::vector<size_t> sizes) {
+    Segments meta;
+    for (size_t i = 0; i != sizes.size(); ++i) {
+      AddSegment(meta, std::to_string(i), 100, 100, sizes[i]);
+    }
+    IndexReaderMock reader{meta};
+    irs::CompactingSegments compacting_segments;
+    irs::Compaction candidates;
+    irs::index_utils::MakePolicy(options)(candidates, reader,
+                                          compacting_segments);
+    sizes.clear();
+    for (const auto* candidate : candidates) {
+      sizes.push_back(candidate->Base().Bytes());
+    }
+    absl::c_sort(sizes);
+    return sizes;
+  };
+  using Sizes = std::vector<size_t>;
+  EXPECT_EQ((Sizes{}), merged({2400, 2400}));
+  EXPECT_EQ((Sizes{}), merged({2400, 2400, 2400}));
+  EXPECT_EQ((Sizes{1200, 1300}), merged({1200, 1300}));
+  EXPECT_EQ((Sizes{1600, 1600, 1600}), merged({1600, 1600, 1600}));
+  EXPECT_EQ((Sizes(10, 340)), merged(Sizes(10, 340)));
+  EXPECT_EQ((Sizes{100, 100}), merged({100, 100, 2400, 2400}));
 }
 
 TEST(CompactionTierTest, Defaults) {
@@ -1102,7 +1135,7 @@ TEST(CompactionTierTest, SkewedSegments) {
     IndexReaderMock reader{meta};
 
     const std::vector<std::vector<size_t>> expected_tiers{
-      {0, 1}, {2, 3}, {4, 5}, {6, 7}, {8, 9}};
+      {0, 1}, {2, 3}, {4, 5}, {6, 7}};
 
     for (auto& expected_tier : expected_tiers) {
       irs::Compaction candidates;

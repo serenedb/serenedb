@@ -25,7 +25,7 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/segment_index.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"

@@ -23,7 +23,6 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -226,7 +225,6 @@ class FieldWriter final : public FieldSink {
   bstring _last;
   Separators _separators;
   std::vector<DictSections> _sections;
-  duckdb::MemoryStream _section;
   std::vector<const BasicTermReader*> _clusters;
   size_t _next_cluster = 0;
   PostingMeta _single;

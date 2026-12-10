@@ -18,7 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -27,6 +29,7 @@
 #include <duckdb/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
+#include <vector>
 
 #include "runtime/runtime.h"
 #include "search/engine.h"
@@ -34,36 +37,31 @@
 namespace sdb::search {
 namespace {
 
-TEST(SearchEngineTest, SnapshotWorkersTakeOnlyFreeCompactionSlots) {
+TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
   Runtime runtime{1};
   SearchEngine engine{runtime};
-  const auto slots =
-    static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions());
+  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  absl::Cleanup reset = [&] {
+    connection->Query("RESET GLOBAL compaction_threads");
+  };
+  const auto threads_of_snapshot = [&] {
+    absl::Mutex mutex;
+    std::vector<std::thread::id> threads;
+    engine.ParallelSnapshot(64, [&](size_t) {
+      absl::MutexLock lock{&mutex};
+      threads.push_back(std::this_thread::get_id());
+    });
+    EXPECT_EQ(threads.size(), 64U);
+    absl::c_sort(threads);
+    return std::ranges::unique(threads).begin() - threads.begin();
+  };
 
-  const auto held = engine.AcquireCompactionWorkers(slots + 8, 0);
-  EXPECT_EQ(held, slots + 1);
-  EXPECT_EQ(engine.AcquireCompactionWorkers(4, held), 0U);
-  EXPECT_EQ(engine.AcquireCompactionWorkers(4, 0), 1U);
-
-  engine.ReleaseCompactionWorkers(held);
-  const auto again = engine.AcquireCompactionWorkers(slots + 8, 0);
-  EXPECT_EQ(again, slots + 1);
-  engine.ReleaseCompactionWorkers(again);
-}
-
-TEST(SearchEngineTest, SnapshotRunsOnItsOwnThreadWhenEverySlotIsBusy) {
-  Runtime runtime{1};
-  SearchEngine engine{runtime};
-  const auto busy = engine.AcquireCompactionWorkers(
-    static_cast<uint32_t>(SearchEngine::MaxConcurrentCompactions()) + 1, 0);
-  const auto caller = std::this_thread::get_id();
-  size_t tasks = 0;
-  engine.ParallelSnapshot(16, [&](size_t) {
-    EXPECT_EQ(std::this_thread::get_id(), caller);
-    ++tasks;
-  });
-  EXPECT_EQ(tasks, 16U);
-  engine.ReleaseCompactionWorkers(busy);
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL compaction_threads = 1")->HasError());
+  EXPECT_EQ(threads_of_snapshot(), 1);
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL compaction_threads = 2")->HasError());
+  EXPECT_LE(threads_of_snapshot(), 2);
 }
 
 TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
@@ -107,9 +105,9 @@ TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
     irs::DuckDBEngine::Instance().instance());
   auto connection = irs::DuckDBEngine::Instance().CreateConnection();
   ASSERT_FALSE(
-    connection->Query("SET GLOBAL sdb_compaction_threads = 3")->HasError());
+    connection->Query("SET GLOBAL compaction_threads = 3")->HasError());
   absl::Cleanup reset = [&] {
-    connection->Query("RESET GLOBAL sdb_compaction_threads");
+    connection->Query("RESET GLOBAL compaction_threads");
   };
   const auto background = engine.BackgroundMerges();
   EXPECT_EQ(background.threads, 3U);

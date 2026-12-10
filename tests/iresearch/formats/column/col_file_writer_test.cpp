@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 
@@ -36,7 +35,6 @@
 #include <filesystem>
 #include <functional>
 #include <iresearch/formats/column/col_file_writer.hpp>
-#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iterator>
@@ -53,37 +51,26 @@ namespace {
 
 constexpr std::string_view kFile = "blocks";
 
-constexpr auto kNoFooter = [](duckdb::BinarySerializer&) {};
+irs::ColFileWriter::Opener Creates(tests::IndexDir& dir) {
+  return [&dir] { return dir.Create(kFile); };
+}
+
+irs::ColFileWriter::Opener Given(irs::ColFileWriter::Output out) {
+  return [out = std::move(out)] mutable { return std::move(out); };
+}
 
 std::string ReadAll(const tests::IndexDir& dir) {
   const auto bytes = dir.ReadWhole(kFile);
   return std::string{irs::ViewCast<char>(irs::bytes_view{bytes})};
 }
 
-uint32_t Close(irs::ColFileWriter& file) {
-  auto finished = file.Finish(kNoFooter);
-  finished.out->Close();
-  return finished.footer;
-}
-
-irs::format_utils::Footer ReadFooter(const tests::IndexDir& dir,
-                                     uint32_t footer) {
-  const auto in = dir.Open(kFile, duckdb::MappedFileAccess::SEQUENTIAL);
-  EXPECT_NE(in, nullptr);
-  return irs::format_utils::ReadFooter(
-    *in, kFile, {.file = in->GetSize(), .footer = footer},
-    [](duckdb::BinaryDeserializer&, uint64_t) {});
-}
-
-std::string ReadData(const tests::IndexDir& dir, uint32_t footer) {
-  return ReadAll(dir).substr(0, ReadFooter(dir, footer).data_len);
+void Close(irs::ColFileWriter& file) {
+  const auto out = file.Finish();
+  ASSERT_NE(out, nullptr);
+  out->Close();
 }
 
 class ColFileWriterTest : public tests::DirectoryTestCaseBase {};
-
-uint32_t Crc(std::string_view bytes) {
-  return static_cast<uint32_t>(absl::ComputeCrc32c(bytes));
-}
 
 struct Written {
   uint64_t offset = 0;
@@ -172,7 +159,7 @@ void ExpectLaidOut(std::string_view file, uint64_t begin, uint64_t end,
 }
 
 TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
-  irs::ColFileWriter file{dir().Create(kFile)};
+  irs::ColFileWriter file{Creates(dir())};
   EXPECT_EQ(0U, file.Append("abc"));
   const std::string_view parts[] = {"xy", "z"};
   EXPECT_EQ(8U, file.AppendAligned(parts));
@@ -181,7 +168,7 @@ TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
   EXPECT_EQ(24U, file.AppendAligned(nothing));
   EXPECT_EQ(24U, file.Append("q"));
   EXPECT_EQ(32U, file.AppendAligned(parts));
-  const auto footer_size = Close(file);
+  Close(file);
   std::string expected = "abc";
   expected.append(5, '\0');
   expected += "xyz";
@@ -191,16 +178,16 @@ TEST_P(ColFileWriterTest, AlignedAppendsStartAtMultiplesOfEight) {
   expected += "q";
   expected.append(7, '\0');
   expected += "xyz";
-  EXPECT_EQ(expected, ReadData(dir(), footer_size));
+  EXPECT_EQ(expected, ReadAll(dir()));
 }
 
 TEST_P(ColFileWriterTest, AppendStringWritesItsLengthFirst) {
-  irs::ColFileWriter file{dir().Create(kFile)};
+  irs::ColFileWriter file{Creates(dir())};
   EXPECT_EQ(0U, file.Append("ab"));
   EXPECT_EQ(2U, file.AppendString("hello"));
   EXPECT_EQ(11U, file.AppendString(""));
-  const auto footer_size = Close(file);
-  const auto bytes = ReadData(dir(), footer_size);
+  Close(file);
+  const auto bytes = ReadAll(dir());
   ASSERT_EQ(15U, bytes.size());
   uint32_t length = 0;
   std::memcpy(&length, bytes.data() + 2, sizeof(length));
@@ -211,7 +198,7 @@ TEST_P(ColFileWriterTest, AppendStringWritesItsLengthFirst) {
 }
 
 TEST_P(ColFileWriterTest, OneProducersAppendsFollowEachOther) {
-  irs::ColFileWriter file{dir().Create(kFile)};
+  irs::ColFileWriter file{Creates(dir())};
   EXPECT_EQ(0U, file.Append("head"));
   uint64_t at = 4;
   std::string expected = "head";
@@ -221,15 +208,15 @@ TEST_P(ColFileWriterTest, OneProducersAppendsFollowEachOther) {
     at += bytes.size();
     expected += bytes;
   }
-  const auto footer_size = Close(file);
-  EXPECT_EQ(at, ReadFooter(dir(), footer_size).data_len);
-  EXPECT_EQ(expected, ReadData(dir(), footer_size));
+  Close(file);
+  EXPECT_EQ(expected, ReadAll(dir()));
+  EXPECT_EQ(at, expected.size());
 }
 
 TEST_P(ColFileWriterTest, ConcurrentAppendsKeepEveryBlockWhole) {
   constexpr size_t kThreads = 8;
   constexpr size_t kBlocks = 500;
-  irs::ColFileWriter file{dir().Create(kFile)};
+  irs::ColFileWriter file{Creates(dir())};
   std::vector<std::vector<std::pair<uint64_t, std::string>>> written(kThreads);
   std::vector<std::thread> threads;
   threads.reserve(kThreads);
@@ -247,8 +234,8 @@ TEST_P(ColFileWriterTest, ConcurrentAppendsKeepEveryBlockWhole) {
   for (auto& thread : threads) {
     thread.join();
   }
-  const auto footer_size = Close(file);
-  const auto bytes = ReadData(dir(), footer_size);
+  Close(file);
+  const auto bytes = ReadAll(dir());
   std::vector<std::pair<uint64_t, uint64_t>> ranges;
   for (const auto& blocks_of_thread : written) {
     for (const auto& [offset, block] : blocks_of_thread) {
@@ -265,26 +252,12 @@ TEST_P(ColFileWriterTest, ConcurrentAppendsKeepEveryBlockWhole) {
   }
 }
 
-TEST_P(ColFileWriterTest, ConcurrentProducersWriteEveryByteAndItsChecksum) {
-  irs::ColFileWriter file{dir().Create(kFile)};
+TEST_P(ColFileWriterTest, ConcurrentProducersWriteEveryByte) {
+  irs::ColFileWriter file{Creates(dir())};
   const auto written = AppendConcurrently(file, 4, 60);
-  const auto footer_size = Close(file);
-  const auto footer = ReadFooter(dir(), footer_size);
-  const auto bytes = ReadData(dir(), footer_size);
-  ExpectLaidOut(bytes, 0, footer.data_len, written);
-  EXPECT_EQ(Crc(bytes), footer.data_expected_crc32c);
-}
-
-TEST_P(ColFileWriterTest, TheFooterChecksumCoversEveryAppend) {
-  irs::ColFileWriter file{dir().Create(kFile)};
-  file.Append("dictionary");
-  const std::string_view parts[] = {"block", "-part"};
-  file.AppendAligned(parts);
-  file.Append(Content(1, 2, 3 * irs::ColFileWriter::kChunkSize + 100000));
-  file.AppendString("overflow");
-  file.AppendAligned(parts);
-  const auto footer_size = Close(file);
-  EXPECT_EQ(Crc(ReadData(dir(), footer_size)), ReadFooter(dir(), footer_size).data_expected_crc32c);
+  Close(file);
+  const auto bytes = ReadAll(dir());
+  ExpectLaidOut(bytes, 0, bytes.size(), written);
 }
 
 TEST_P(ColFileWriterTest, AnAppendOfManyUnevenPartsKeepsTheirBytesInOrder) {
@@ -292,7 +265,7 @@ TEST_P(ColFileWriterTest, AnAppendOfManyUnevenPartsKeepsTheirBytesInOrder) {
   constexpr size_t kSizes[] = {
     0, 1, kChunk + 7, 0, 4096, kChunk, 3, 2 * kChunk + 5, 0, 20000,
   };
-  irs::ColFileWriter file{dir().Create(kFile)};
+  irs::ColFileWriter file{Creates(dir())};
   EXPECT_EQ(0U, file.Append("abc"));
   std::vector<std::string> contents;
   std::string expected = "abc";
@@ -302,25 +275,46 @@ TEST_P(ColFileWriterTest, AnAppendOfManyUnevenPartsKeepsTheirBytesInOrder) {
   }
   const std::vector<std::string_view> parts{contents.begin(), contents.end()};
   EXPECT_EQ(8U, file.AppendAligned(parts));
-  const auto footer_size = Close(file);
-  EXPECT_TRUE(ReadData(dir(), footer_size) == expected);
+  Close(file);
+  EXPECT_TRUE(ReadAll(dir()) == expected);
 }
 
-TEST_P(ColFileWriterTest, BytesWrittenBeforeTheBlocksKeepTheirPlace) {
-  auto out = dir().Create(kFile);
-  ASSERT_NE(out, nullptr);
-  const std::string header = "header";
-  out->WriteData(duckdb::const_data_ptr_cast(header.data()), header.size());
-  irs::ColFileWriter file{std::move(out)};
-  const auto written = AppendConcurrently(file, 3, 20);
-  const auto footer_size = Close(file);
-  const auto footer = ReadFooter(dir(), footer_size);
-  const auto bytes = ReadAll(dir());
-  const auto data_end = footer.data_len;
-  EXPECT_EQ(header, bytes.substr(0, header.size()));
-  ExpectLaidOut(bytes, header.size(), data_end, written);
-  EXPECT_EQ(Crc(std::string_view{bytes}.substr(0, data_end)),
-            footer.data_expected_crc32c);
+TEST_P(ColFileWriterTest, TheFileOpensOnTheFirstByte) {
+  size_t opened = 0;
+  irs::ColFileWriter file{[&] {
+    ++opened;
+    return dir().Create(kFile);
+  }};
+  const std::string_view nothing[] = {""};
+  EXPECT_EQ(0U, file.AppendAligned(nothing));
+  EXPECT_EQ(0U, file.Append(""));
+  EXPECT_EQ(0U, opened);
+  EXPECT_EQ(0U, file.Append("abc"));
+  EXPECT_EQ(3U, file.Append(Content(0, 0, 2 * irs::ColFileWriter::kChunkSize)));
+  Close(file);
+  EXPECT_EQ(1U, opened);
+  EXPECT_EQ(3 + 2 * irs::ColFileWriter::kChunkSize, ReadAll(dir()).size());
+}
+
+TEST(ColFileWriterOpenTest, NothingAppendedOpensNoFile) {
+  size_t opened = 0;
+  irs::ColFileWriter file{[&] {
+    ++opened;
+    return irs::ColFileWriter::Output{};
+  }};
+  EXPECT_EQ(0U, file.Append(""));
+  EXPECT_EQ(nullptr, file.Finish());
+  EXPECT_EQ(0U, opened);
+}
+
+TEST(ColFileWriterOpenTest, AFailedOpenFailsEveryLaterAppend) {
+  irs::ColFileWriter file{[]() -> irs::ColFileWriter::Output {
+    throw duckdb::IOException("cannot open");
+  }};
+  const auto chunk = Content(0, 0, irs::ColFileWriter::kChunkSize);
+  EXPECT_THROW(file.Append(chunk), duckdb::IOException);
+  EXPECT_THROW(file.Append("late"), duckdb::IOException);
+  EXPECT_THROW(file.Finish(), duckdb::IOException);
 }
 
 TEST(ColFileWriterWriteErrorTest, AFailedWriteReachesItsWriter) {
@@ -328,7 +322,7 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteReachesItsWriter) {
     GTEST_SKIP() << "no /dev/full";
   }
   tests::IndexDir dev{irs::DuckDBEngine::Instance().instance(), "/dev"};
-  irs::ColFileWriter file{dev.Create("full")};
+  irs::ColFileWriter file{[&dev] { return dev.Create("full"); }};
   const auto chunk = Content(0, 0, irs::ColFileWriter::kChunkSize);
   const auto append = [&] {
     try {
@@ -363,7 +357,7 @@ TEST(ColFileWriterWriterTest,
   constexpr auto kChunks = irs::ColFileWriter::kMaxQueued / kChunk + 1;
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { file.Append(first); }};
   while (!duckdb::FaultPoints::Armed(parked)) {
@@ -387,8 +381,8 @@ TEST(ColFileWriterWriterTest,
   writer.join();
   filler.join();
   EXPECT_TRUE(filled.load());
-  const auto footer_size = Close(file);
-  EXPECT_TRUE(ReadData(dir, footer_size) == expected);
+  Close(file);
+  EXPECT_TRUE(ReadAll(dir) == expected);
 }
 
 TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
@@ -404,7 +398,7 @@ TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk + 3);
   std::thread writer{[&] { file.Append(first); }};
   while (!duckdb::FaultPoints::Armed(parked)) {
@@ -417,8 +411,8 @@ TEST(ColFileWriterWriterTest, AnIdleAppendWritesTheBytesQueuedBeforeItsOwn) {
   const auto last = Content(2, 0, 3 * kChunk);
   const std::string_view parts[] = {last};
   EXPECT_EQ(2 * kChunk + 16, file.AppendAligned(parts));
-  const auto footer_size = Close(file);
-  EXPECT_TRUE(ReadData(dir, footer_size) ==
+  Close(file);
+  EXPECT_TRUE(ReadAll(dir) ==
               first + queued + std::string(3, '\0') + last);
 }
 
@@ -520,8 +514,8 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteFailsEveryLaterOneAndWritesNoMore)
   std::string committed;
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
-  irs::ColFileWriter file{std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed))};
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed)))};
   std::string failed;
   std::string waited;
   std::thread writer{
@@ -551,7 +545,7 @@ TEST(ColFileWriterWriteErrorTest, AFailedWriteFailsEveryLaterOneAndWritesNoMore)
   EXPECT_EQ(kError, failed);
   EXPECT_EQ(kError, waited);
   EXPECT_EQ(kError, ErrorOf([&] { file.Append("late"); }));
-  EXPECT_EQ(kError, ErrorOf([&] { file.Finish(kNoFooter); }));
+  EXPECT_EQ(kError, ErrorOf([&] { file.Finish(); }));
   EXPECT_EQ(0U, committed.size());
 }
 
@@ -560,7 +554,7 @@ TEST(ColFileWriterWriteErrorTest, AFailedAllocationFailsEveryLaterOne) {
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   EXPECT_EQ(0U, file.Append("abc"));
   if (!duckdb::FaultPoints::Arm(kPoint)) {
     GTEST_SKIP() << "built without fault injection";
@@ -570,7 +564,7 @@ TEST(ColFileWriterWriteErrorTest, AFailedAllocationFailsEveryLaterOne) {
     EXPECT_THROW(file.Append(Content(0, 0, kChunk + 10)), std::bad_alloc);
   }
   EXPECT_THROW(file.Append("xyz"), std::bad_alloc);
-  EXPECT_THROW(file.Finish(kNoFooter), std::bad_alloc);
+  EXPECT_THROW(file.Finish(), std::bad_alloc);
 }
 
 TEST(ColFileWriterWriteErrorTest,
@@ -584,7 +578,7 @@ TEST(ColFileWriterWriteErrorTest,
   constexpr auto kChunk = irs::ColFileWriter::kChunkSize;
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   std::thread writer{
     [&] { EXPECT_EQ(0U, file.Append(Content(0, 0, kChunk))); }};
   absl::Cleanup release = [&] {
@@ -603,7 +597,7 @@ TEST(ColFileWriterWriteErrorTest,
   }
   EXPECT_THROW(file.Append("late"), std::bad_alloc);
   std::move(release).Invoke();
-  EXPECT_THROW(file.Finish(kNoFooter), std::bad_alloc);
+  EXPECT_THROW(file.Finish(), std::bad_alloc);
 }
 
 TEST(ColFileWriterWriteErrorTest,
@@ -619,8 +613,8 @@ TEST(ColFileWriterWriteErrorTest,
   std::vector<std::string> calls;
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
-  irs::ColFileWriter file{std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(recorded, calls))};
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "recorded", duckdb::make_uniq<RecordingWriter>(recorded, calls)))};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { EXPECT_EQ(0U, file.Append(first)); }};
   absl::Cleanup release = [&] {
@@ -654,8 +648,8 @@ TEST(ColFileWriterWriteErrorTest,
   std::string committed;
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
-  irs::ColFileWriter file{std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed))};
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "failing", duckdb::make_uniq<FirstCommitFails>(committed)))};
   std::string failed;
   std::thread writer{[&] {
     failed = ErrorOf([&] { file.Append(Content(0, 0, 2 * kChunk)); });
@@ -677,7 +671,7 @@ TEST(ColFileWriterWriteErrorTest,
   std::move(release).Invoke();
   EXPECT_EQ("first commit fails", failed);
   EXPECT_THROW(file.Append("late"), std::bad_alloc);
-  EXPECT_THROW(file.Finish(kNoFooter), std::bad_alloc);
+  EXPECT_THROW(file.Finish(), std::bad_alloc);
 }
 
 TEST(ColFileWriterWriterTest, AppendsInsideTheOpenChunkDoNotWrite) {
@@ -689,7 +683,7 @@ TEST(ColFileWriterWriterTest, AppendsInsideTheOpenChunkDoNotWrite) {
   const auto release = absl::StrCat(kPoint, ":release");
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   std::atomic_bool appended = false;
   std::thread appender{[&] {
     EXPECT_EQ(0U, file.Append("small"));
@@ -708,13 +702,13 @@ TEST(ColFileWriterWriterTest, AppendsInsideTheOpenChunkDoNotWrite) {
   EXPECT_TRUE(WaitFor([&] { return appended.load(); }));
   EXPECT_FALSE(duckdb::FaultPoints::Armed(parked));
   std::move(cleanup).Invoke();
-  const auto footer_size = Close(file);
+  Close(file);
   std::string expected = "small";
   expected.append("\x06\0\0\0", 4);
   expected += "string";
   expected.append(1, '\0');
   expected += "aligned";
-  EXPECT_EQ(expected, ReadData(dir, footer_size));
+  EXPECT_EQ(expected, ReadAll(dir));
 }
 
 TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
@@ -723,8 +717,8 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
   std::vector<std::string> calls;
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
-  irs::ColFileWriter file{std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls))};
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, 10);
   const auto first = Content(1, 0, 3 * kChunk);
   const auto second = Content(2, 0, 2 * kChunk + 5);
@@ -732,8 +726,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsReachTheFileInWholeChunks) {
   EXPECT_EQ(10U, file.Append(first));
   EXPECT_EQ(3 * kChunk + 10, file.Append(second));
   EXPECT_EQ(5 * kChunk + 15, file.AppendString("overflow"));
-  auto finished = file.Finish(kNoFooter);
-  finished.out->Close();
+  Close(file);
   ASSERT_GT(calls.size(), 4U);
   EXPECT_EQ((std::vector<std::string>{
               absl::StrCat("commit 0 ", kChunk),
@@ -757,8 +750,8 @@ TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileInWholeChunk
   std::vector<std::string> calls;
   auto& fs =
     duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
-  irs::ColFileWriter file{std::make_unique<duckdb::BufferedFileWriter>(
-    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls))};
+  irs::ColFileWriter file{Given(std::make_unique<duckdb::BufferedFileWriter>(
+    fs, "recorded", duckdb::make_uniq<RecordingWriter>(written, calls)))};
   const auto head = Content(0, 0, kChunk);
   const auto big = Content(1, 0, 100 << 10);
   const auto small = Content(1, 1, 30 << 10);
@@ -767,8 +760,7 @@ TEST(ColFileWriterWriterTest, LargeAppendsOfSeveralPartsReachTheFileInWholeChunk
   const std::string_view parts[] = {big, small};
   EXPECT_EQ(kChunk, file.AppendAligned(parts));
   EXPECT_EQ(3 * kChunk + 2048, file.Append(last));
-  auto finished = file.Finish(kNoFooter);
-  finished.out->Close();
+  Close(file);
   ASSERT_GT(calls.size(), 5U);
   EXPECT_EQ((std::vector<std::string>{
               absl::StrCat("commit 0 ", kChunk),
@@ -799,7 +791,7 @@ TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks)
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::ColFileWriter file{dir.Create(kFile)};
+  irs::ColFileWriter file{Creates(dir)};
   const auto first = Content(0, 0, kChunk);
   std::thread writer{[&] { file.Append(first); }};
   absl::Cleanup release = [&] {
@@ -835,8 +827,8 @@ TEST(ColFileWriterWriterTest, AnAppendWaitingForRoomLeavesItsWorkerToOtherTasks)
   EXPECT_FALSE(appended.load());
   std::move(release).Invoke();
   ASSERT_TRUE(WaitFor([&] { return appended.load(); }));
-  const auto footer_size = Close(file);
-  EXPECT_TRUE(ReadData(dir, footer_size) == expected);
+  Close(file);
+  EXPECT_TRUE(ReadAll(dir) == expected);
 }
 
 INSTANTIATE_TEST_SUITE_P(ColFileWriter, ColFileWriterTest,

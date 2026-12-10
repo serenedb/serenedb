@@ -1,5 +1,6 @@
 ---
 title: serenedb shell
+description: "Run SQL locally with serenedb shell, without starting a server. Query CSV and Parquet files directly or open a DuckDB database file."
 sidebar_position: 10
 split: headings
 ---

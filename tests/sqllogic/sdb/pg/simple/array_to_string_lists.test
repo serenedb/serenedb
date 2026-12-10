@@ -108,26 +108,26 @@ long_null_string
 
 
 statement ok
-CREATE TABLE array_to_string_plans (nested INT[][], small UTINYINT[], doubles DOUBLE[]);
+CREATE TABLE array_to_string_plans (nested INT[][], small UTINYINT[], doubles DOUBLE[], documents JSON[][]);
 
 
 statement ok
-INSERT INTO array_to_string_plans VALUES (ARRAY[[1, 2], [3]], ARRAY[1, 2]::UTINYINT[], ARRAY[1.5, 2]);
+INSERT INTO array_to_string_plans VALUES (ARRAY[[1, 2], [3]], ARRAY[1, 2]::UTINYINT[], ARRAY[1.5, 2], '{{1,2},{3}}'::json[][]);
 
 
 query
-EXPLAIN (FORMAT compact) SELECT array_to_string(nested, ','), array_to_string(small, ','), array_to_string(doubles, ',') FROM array_to_string_plans;
+EXPLAIN (FORMAT compact) SELECT array_to_string(nested, ','), array_to_string(small, ','), array_to_string(doubles, ','), array_to_string(documents, ',') FROM array_to_string_plans;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: array_to_string(flatten(nested), ','), array_to_string(CAST(small AS INTEGER[]), ','), array_to_string(CAST(doubles AS VARCHAR[]), ',')
-  IRESEARCH_SCAN (est=1) Table: array_to_string_plans; Projections: nested, small, doubles
+PROJECTION (est=1) Projections: array_to_string(flatten(nested), ','), array_to_string(CAST(small AS INTEGER[]), ','), array_to_string(CAST(doubles AS VARCHAR[]), ','), array_to_string(CAST(flatten(documents) AS VARCHAR[]), ',')
+  IRESEARCH_SCAN (est=1) Table: array_to_string_plans; Projections: nested, small, doubles, documents
 
 
 query
-SELECT array_to_string(nested, ',') AS nested, array_to_string(small, ',') AS small, array_to_string(doubles, ',') AS doubles FROM array_to_string_plans;
+SELECT array_to_string(nested, ',') AS nested, array_to_string(small, ',') AS small, array_to_string(doubles, ',') AS doubles, array_to_string(documents, ',') AS documents FROM array_to_string_plans;
 ----
-nested	small	doubles
-1,2,3	1,2	1.5,2
+nested	small	doubles	documents
+1,2,3	1,2	1.5,2	1,2,3
 
 
 statement ok

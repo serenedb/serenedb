@@ -1,0 +1,150 @@
+control substitution on
+
+statement ok
+SET hba = 'local all all peer map=office
+host all all 10.0.0.0/8 ident map=office
+hostssl all all 0.0.0.0/0 cert clientname=DN
+hostssl all +admins 0.0.0.0/0 scram-sha-256 clientcert=verify-ca
+host all all 192.168.0.0/16 ldap ldapserver="ldap1 ldap2" ldapport=1389 ldaptls=1 ldapprefix="uid=" ldapsuffix=",dc=example,dc=com"
+host all all 172.16.0.0/12 ldap "ldapurl=ldaps://ldap.example.com/dc=example,dc=com?uid?one"
+host all all ::/0 oauth issuer=https://issuer.example.com scope="openid db" map=office
+host all all db.example.com trust
+host all all samenet reject
+host all all 100.64.0.0/10 radius radiusservers="r1, r2" radiussecrets=shared radiusports=1812 radiusidentifiers="sdb1,sdb2"';
+
+query
+SELECT rule_number, line_number, type, user_name, address, netmask, auth_method, options
+FROM pg_hba_file_rules WHERE line_number IS NOT NULL ORDER BY rule_number;
+----
+rule_number	line_number	type	user_name	address	netmask	auth_method	options
+4	1	local	{all}	NULL	NULL	peer	{map=office}
+5	2	host	{all}	10.0.0.0	255.0.0.0	ident	{map=office}
+6	3	hostssl	{all}	0.0.0.0	0.0.0.0	cert	{clientcert=verify-full}
+7	4	hostssl	{+admins}	0.0.0.0	0.0.0.0	scram-sha-256	{clientcert=verify-ca}
+8	5	host	{all}	192.168.0.0	255.255.0.0	ldap	{"ldapserver=ldap1 ldap2",ldapport=1389,ldaptls=true,ldapprefix=uid=,"ldapsuffix=,dc=example,dc=com",ldapscope=2}
+9	6	host	{all}	172.16.0.0	255.240.0.0	ldap	{ldapserver=ldap.example.com,ldapscheme=ldaps,"ldapbasedn=dc=example,dc=com",ldapsearchattribute=uid,ldapscope=1}
+10	7	host	{all}	::	::	oauth	{map=office,issuer=https://issuer.example.com,"scope=openid db"}
+11	8	host	{all}	db.example.com	NULL	trust	NULL
+12	9	host	{all}	samenet	NULL	reject	NULL
+13	10	host	{all}	100.64.0.0	255.192.0.0	radius	{"radiusservers=r1,r2",radiussecrets=shared,"radiusidentifiers=sdb1,sdb2",radiusports=1812}
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 radius radiusservers="r1,r2,r3" radiussecrets=s radiusports="1812,1813"';
+----
+db error: ERROR: invalid hba ruleset: line 1: the number of RADIUS ports (2) must be 1 or the same as the number of RADIUS servers (3)
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 gss';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid authentication method "gss": not supported by this build
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 md5 map=office';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, and oauth
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 trust clientcert=verify-ca';
+----
+db error: ERROR: invalid hba ruleset: line 1: clientcert can only be configured for "hostssl" rows
+
+
+statement error
+SET hba = 'hostssl all all 0.0.0.0/0 cert clientcert=verify-ca';
+----
+db error: ERROR: invalid hba ruleset: line 1: clientcert only accepts "verify-full" when using "cert" authentication
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 ldap ldapserver=ldap1';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication method "ldap" requires argument "ldapbasedn", "ldapprefix", or "ldapsuffix" to be set
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 ldap ldapserver=ldap1 ldapprefix=uid= ldapbasedn=dc=x';
+----
+db error: ERROR: invalid hba ruleset: line 1: cannot mix options for simple bind and search+bind modes
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 oauth scope=db';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication method "oauth" requires argument "issuer" to be set
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 oauth issuer=https://i scope=db validator=lib';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication option "validator" needs an OAuth validator library, which this build does not load
+
+
+statement error
+SET hba = 'host all all 0.0.0.0/0 trust bogus=1';
+----
+db error: ERROR: invalid hba ruleset: line 1: unrecognized authentication option name: "bogus"
+
+
+statement error
+SET hba = 'include missing.conf';
+----
+db error: ERROR: invalid hba ruleset: line 1: could not open file "<slt:ignore>/missing.conf": No such file or directory
+
+
+statement ok
+SET sdb_ident = 'office alice hba_methods_alice
+office /^(.*)@corp\.example$ \1';
+
+statement error
+SET sdb_ident = 'office alice';
+----
+db error: ERROR: invalid ident map: line 1: missing entry at end of line
+
+
+query
+SELECT map_number, line_number, map_name, sys_name, pg_username, error
+FROM pg_ident_file_mappings ORDER BY map_number;
+----
+map_number	line_number	map_name	sys_name	pg_username	error
+1	1	office	alice	hba_methods_alice	NULL
+2	2	office	/^(.*)@corp\\.example$	\\1	NULL
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS rules FROM pg_hba_file_rules WHERE line_number IS NOT NULL;
+----
+rules
+10
+
+connection after_crash
+query
+SELECT map_name, sys_name, pg_username FROM pg_ident_file_mappings
+ORDER BY map_number;
+----
+map_name	sys_name	pg_username
+office	alice	hba_methods_alice
+office	/^(.*)@corp\\.example$	\\1
+
+connection after_crash
+statement ok
+RESET hba;
+
+connection after_crash
+statement ok
+RESET sdb_ident;
+
+connection after_crash
+query
+SELECT count(*) AS mappings FROM pg_ident_file_mappings;
+----
+mappings
+0

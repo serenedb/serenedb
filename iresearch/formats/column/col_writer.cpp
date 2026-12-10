@@ -26,7 +26,6 @@
 #include <cstddef>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/main/database.hpp>
 #include <iterator>
@@ -35,7 +34,6 @@
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -85,22 +83,13 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      WriteTier tier)
-  : _tracker{tracker}, _db{&db}, _tier{tier} {}
+  : _tracker{tracker},
+    _db{&db},
+    _tier{tier},
+    _file{[&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
+    _write_ctx{db.GetBufferManager(), _file} {}
 
-ColWriter::~ColWriter() {
-  if (_file && !_committed) {
-    Rollback();
-  }
-}
-
-void ColWriter::EnsureOut() {
-  if (_file) {
-    return;
-  }
-  _file = std::make_unique<ColFileWriter>(
-    format_utils::PrepareOutput(_tracker, kColFile));
-  _write_ctx = std::make_unique<WriteContext>(_db->GetBufferManager(), *_file);
-}
+ColWriter::~ColWriter() = default;
 
 void ColWriter::SetFieldOptions(
   const IndexFieldOptions* field_options) noexcept {
@@ -113,9 +102,6 @@ void ColWriter::SetFieldOptions(
 ColWriter::Column& ColWriter::AddColumn(field_id id, uint32_t parts,
                                         bool whole) {
   SDB_ASSERT(whole || !_deferred);
-  if (!_deferred) {
-    EnsureOut();
-  }
   const bool added = _by_id.try_emplace(id, _columns.size()).second;
   SDB_ASSERT(added);
   return *_columns.emplace_back(std::make_unique<Column>(parts, whole));
@@ -224,8 +210,6 @@ ColumnMeta ColWriter::Assemble(Column& column) {
 
 void ColWriter::Rollback() noexcept {
   _reader.reset();
-  _write_ctx.reset();
-  _file.reset();
 }
 
 void ColWriter::Reorder(uint64_t rows, std::span<const uint32_t> new2old) {
@@ -289,14 +273,12 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   if (!new2old.empty()) {
     Reorder(target_row, new2old);
   }
-  ColFooter footer;
-  if (_columns.empty() && !_file) {
-    _reader =
-      std::make_shared<const SegmentColumns>(*_db, nullptr, ColFooter{});
+  SegmentMeta meta;
+  if (_columns.empty()) {
+    _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
     _committed = true;
     return true;
   }
-  EnsureOut();
   for (auto& column : _columns) {
     auto& entry = column->parts.front();
     if (!column->whole || !entry.writer) {
@@ -310,34 +292,18 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
-  footer.row_group_starts.assign(_row_group_starts.begin(),
-                                 _row_group_starts.begin() + row_groups);
-  footer.columns.reserve(_columns.size());
+  meta.row_group_starts.assign(_row_group_starts.begin(),
+                               _row_group_starts.begin() + row_groups);
+  meta.columns.reserve(_columns.size());
   for (auto& column : _columns) {
-    footer.columns.push_back(Assemble(*column));
+    meta.columns.push_back(Assemble(*column));
   }
-  auto finished = _file->Finish([&](duckdb::BinarySerializer& out) {
-    out.WriteOptionalList(
-      kColFieldColumns, "columns", footer.columns.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteObject([&](duckdb::BinarySerializer& obj) {
-          SerializeColumnMeta(obj, footer.columns[i]);
-        });
-      });
-    out.WriteOptionalList(
-      kColFieldRowGroupStarts, "row_group_starts",
-      footer.row_group_starts.size(),
-      [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-        list.WriteElement(footer.row_group_starts[i]);
-      });
-  });
-  auto file = format_utils::CloseOutput(*finished.out, _tracker, kColFile,
-                                        finished.footer);
-  _file.reset();
-  auto reader =
-    std::make_shared<SegmentColumns>(*_db, std::move(file), std::move(footer));
-  reader->SetDecodedBytes(_decoded);
-  _reader = std::move(reader);
+  const auto out = _file.Finish();
+  auto file =
+    out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
+  _reader =
+    std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
+  _reader->SetDecodedBytes(_decoded);
   _committed = true;
   return true;
 }

@@ -32,14 +32,14 @@
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
 #include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -477,7 +477,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     } else {
       writer.end();
     }
-    idx.Commit({}, {});
+    dir().Seal(kSegment, idx.Commit({}, {}).meta);
     Open(dir());
   }
 
@@ -505,19 +505,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
   }
 
   irs::term_dict::TermsMeta TakeTerms() {
-    const auto name = irs::FileName(kSegment, irs::kIdxFormatExt);
-    const auto file = dir().Open(name, duckdb::MappedFileAccess::RANDOM);
-    irs::term_dict::TermsMeta terms;
-    irs::format_utils::ReadFooter(
-      *file, name, dir().Sizes(kSegment, irs::kIdxFile),
-      [&](duckdb::BinaryDeserializer& in, uint64_t data_size) {
-        in.ReadOptionalObject(irs::kIdxFieldTerms, "terms",
-                              [&](duckdb::BinaryDeserializer& object) {
-                                terms =
-                                  irs::term_dict::ReadTerms(object, data_size);
-                              });
-      });
-    return terms;
+    return dir().ReadMeta(kSegment).terms;
   }
 
   void RewriteTerms(const irs::term_dict::TermsMeta& terms) {
@@ -528,37 +516,10 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   void RewriteTermsWith(
     absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
-    RewriteFile(std::numeric_limits<uint64_t>::max(), {}, write);
-  }
-
-  void RewriteFile(uint64_t keep, irs::bytes_view tail,
-                   absl::FunctionRef<void(duckdb::BinarySerializer&)> write) {
     _reader.reset();
-    const auto name = absl::StrCat(kSegment, ".", irs::kIdxFormatExt);
-    irs::bstring data;
-    {
-      const auto file = dir().Open(name, duckdb::MappedFileAccess::RANDOM);
-      ASSERT_TRUE(file);
-      duckdb::InputFileReader in{*file};
-      const uint64_t length = file->GetSize();
-      const uint64_t footer = dir().Sizes(kSegment, irs::kIdxFile).footer;
-      data.resize(
-        std::min(keep, length - irs::format_utils::kFooterCrcLen - footer));
-      in.Seek(0);
-      in.ReadData(data.data(), data.size());
-    }
-    data.append(tail);
-    ASSERT_TRUE(dir().Remove(name));
-    auto out = dir().Create(name);
-    ASSERT_NE(nullptr, out);
-    out->WriteData(data.data(), data.size());
-    const auto footer =
-      irs::format_utils::WriteFooter(*out, [&](duckdb::BinarySerializer& meta) {
-        meta.WriteObject(irs::kIdxFieldTerms, "terms", write);
-      });
-    dir().Adopt(kSegment, irs::kIdxFile,
-                {.file = out->Position(), .footer = footer});
-    out->Close();
+    dir().Seal(kSegment, [&](duckdb::BinarySerializer& meta) {
+      meta.WriteObject(irs::kSegTerms, "terms", write);
+    });
   }
 
   static std::vector<irs::bstring> Probes(const std::vector<Entry>& entries) {
@@ -1070,7 +1031,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
-  std::unique_ptr<irs::SegmentIndex> _reader;
+  std::unique_ptr<irs::SegmentReader> _reader;
   irs::doc_id_t _docs = 0;
   uint64_t _steps = 0;
 };
@@ -1258,7 +1219,7 @@ TEST_P(TermDictTest, fixed_keys_stay_within_their_samples_reach) {
   AssertField(Blocks(*Get(field)), field.entries);
 }
 
-TEST_P(TermDictTest, one_term_dictionaries_live_in_the_footer) {
+TEST_P(TermDictTest, one_term_dictionaries_live_in_the_index_meta) {
   const irs::bstring slot_term{irs::kSlotTerm};
   const Field fields[]{
     {.id = 1,
@@ -1817,7 +1778,7 @@ TEST_P(TermDictTest, small_fields_read_their_block_in_place) {
   }
 }
 
-TEST_P(TermDictTest, open_takes_the_terms_from_the_footer) {
+TEST_P(TermDictTest, open_takes_the_terms_from_the_index_meta) {
   std::vector<std::pair<int64_t, irs::doc_id_t>> values;
   for (irs::doc_id_t doc = 1; doc <= 50000; ++doc) {
     values.emplace_back(int64_t{doc} * 7, doc);
@@ -2389,7 +2350,7 @@ TEST(TermDictRecordsTest, runs_refuse_records_their_columns_lack) {
   }
 }
 
-TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
+TEST_P(TermDictTest, index_meta_refuses_corrupt_fields) {
   std::vector<std::pair<int64_t, irs::doc_id_t>> values;
   for (irs::doc_id_t doc = 1; doc <= 5000; ++doc) {
     values.emplace_back(int64_t{doc} * 3, doc);
@@ -2426,10 +2387,17 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     ERRCODE_FEATURE_NOT_SUPPORTED);
   refused([](Terms& t) { t.fields[1].term_count = 0; },
           ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[1].index.clear(); }, ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[1].index.push_back('x'); },
+  refused([](Terms& t) { t.fields[1].index = {}; }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].index.masks.push_back(0); },
           ERRCODE_INDEX_CORRUPTED);
-  refused([](Terms& t) { t.fields[2].record.clear(); },
+  refused([](Terms& t) { t.fields[1].index.bits[0] = 64; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[1].last_block = t.fields[1].first_block; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[2].record.size = 0; },
+          ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { ++t.fields[2].record.size; }, ERRCODE_INDEX_CORRUPTED);
+  refused([](Terms& t) { t.fields[2].width = irs::term_dict::kMaxStride + 1; },
           ERRCODE_INDEX_CORRUPTED);
   refused([](Terms& t) { t.ordinal_bytes = 0; }, ERRCODE_FEATURE_NOT_SUPPORTED);
   refused(
@@ -2488,11 +2456,13 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     serializer.Begin();
     irs::term_dict::WriteTerms(serializer, copy);
     serializer.End();
-    stream.Rewind();
-    duckdb::BinaryDeserializer deserializer{stream};
+    duckdb::InputFileReader reader{
+      std::span{stream.GetData(), stream.GetPosition()}};
+    duckdb::BinaryDeserializer deserializer{reader};
     deserializer.Begin();
-    ASSERT_SQL_ERROR(irs::term_dict::ReadTerms(deserializer, copy.blocks_end),
-                     ERRCODE_INDEX_CORRUPTED);
+    ASSERT_SQL_ERROR(
+      irs::term_dict::ReadTerms(deserializer, reader, copy.blocks_end),
+      ERRCODE_INDEX_CORRUPTED);
   }
 
   const auto refused_field = [&](auto&& write_field,
@@ -2606,7 +2576,7 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
     field.WriteProperty<uint64_t>(0, "id", 1);
     member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
       single_record(dict);
-      dict.WriteProperty<uint64_t>(16, "index", 6);
+      dict.WriteProperty(16, "index", std::string{"index"});
     });
   });
   refused_field(
@@ -2616,6 +2586,81 @@ TEST_P(TermDictTest, footer_refuses_corrupt_fields) {
       member(field, 0, "string", single_record);
     },
     ERRCODE_FEATURE_NOT_SUPPORTED);
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(4, "min", 1U << 20);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
+      single_record(dict);
+      dict.WriteProperty<uint32_t>(14, "fsst_table", 1U << 20);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty(5, "record",
+                         std::string(irs::term_dict::kMaxRecordBytes + 1, 'r'));
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(
+        5, "record", static_cast<uint32_t>(irs::term_dict::kMaxRecordBytes));
+    });
+  });
+  constexpr auto kRanges = static_cast<uint32_t>(irs::IndexFeatures::Ranges);
+  const auto level_of = [](uint32_t features) {
+    return [features](duckdb::BinarySerializer& dict) {
+      dict.WriteList(
+        15, "levels", 1,
+        [features](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+          list.WriteObject([features](duckdb::BinarySerializer& level) {
+            level.WriteProperty<uint32_t>(0, "features", features);
+            level.WriteProperty<uint64_t>(1, "term_count", 2);
+            level.WriteProperty<uint64_t>(2, "doc_count", 1);
+            level.WriteProperty<uint32_t>(3, "width", 8);
+            level.WriteProperty(6, "max", std::string{"b"});
+            level.WriteProperty<uint32_t>(7, "first_block", 0);
+            level.WriteProperty<uint32_t>(10, "last_block", 0);
+            level.WriteProperty<uint32_t>(11, "last_entry", 0);
+          });
+        });
+    };
+  };
+  refused_field([&](duckdb::BinarySerializer& field) {
+    numeric(field, [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      single_record(dict);
+      level_of(0)(dict);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    numeric(field, [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(0, "features", kRanges);
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      single_record(dict);
+      level_of(kRanges)(dict);
+    });
+  });
+  refused_field([&](duckdb::BinarySerializer& field) {
+    field.WriteProperty<uint64_t>(0, "id", 1);
+    member(field, 0, "string", [&](duckdb::BinarySerializer& dict) {
+      dict.WriteProperty<uint32_t>(0, "features", kRanges);
+      dict.WriteProperty<uint64_t>(1, "term_count", 2);
+      dict.WriteProperty<uint64_t>(2, "doc_count", 1);
+      dict.WriteProperty<uint32_t>(3, "width", 8);
+      dict.WriteProperty(6, "max", std::string{"b"});
+      dict.WriteProperty<uint32_t>(7, "first_block", 0);
+      dict.WriteProperty<uint32_t>(10, "last_block", 0);
+      dict.WriteProperty<uint32_t>(11, "last_entry", 0);
+      level_of(kRanges)(dict);
+    });
+  });
 
   RewriteTerms(terms);
   Open(dir());
@@ -3633,8 +3678,8 @@ TEST_P(TermDictTest, walks_cross_long_shared_prefixes) {
 
   for (const std::string_view pattern : {"a{20}b.*", "a{40}q", "c{50}q.*"}) {
     SCOPED_TRACE(testing::Message("dead pattern ") << pattern);
-    auto it = reader->iterator(
-      irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(pattern)});
+    const irs::RegexpAcceptor acceptor{irs::ViewCast<irs::byte_type>(pattern)};
+    auto it = reader->iterator(acceptor);
     ASSERT_FALSE(it->next());
   }
 
@@ -4046,7 +4091,10 @@ TEST_P(TermDictTest, split_dictionaries_read_back_like_whole_ones) {
     EXPECT_EQ(lhs.text.total_freq, rhs.text.total_freq);
     EXPECT_EQ(lhs.min, rhs.min);
     EXPECT_EQ(lhs.max, rhs.max);
-    EXPECT_EQ(lhs.record, rhs.record);
+    EXPECT_EQ(irs::ViewCast<char>(
+                irs::bytes_view{lhs.record.bytes.data(), lhs.record.size}),
+              irs::ViewCast<char>(
+                irs::bytes_view{rhs.record.bytes.data(), rhs.record.size}));
     EXPECT_EQ(lhs.fsst_table, rhs.fsst_table);
   }
   EXPECT_EQ(nullptr, Get(fields[4]));
@@ -4288,15 +4336,17 @@ std::unique_ptr<Prefixed> MakePrefixed(std::vector<irs::bstring> terms,
   auto& head = out->head;
   head.id = 7;
   head.term_count = out->terms.size();
-  head.min = irs::ViewCast<char>(irs::bytes_view{out->terms.front()});
-  head.max = irs::ViewCast<char>(irs::bytes_view{out->terms.back()});
+  head.min = out->terms.front();
+  head.max = out->terms.back();
   constexpr auto kAll = ~uint64_t{0};
+  const auto blocks = out->blocks.back() + 1;
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    head, key_prefix, out->blocks.back() + 1, out->separators,
-    irs::term_dict::DictSections{
-      .draft = builder.Finish(),
-      .held = {.words = {kAll, kAll, kAll, kAll}},
-    });
+    key_prefix, irs::bstring{head.min}, irs::bstring{head.max}, blocks, true,
+    irs::term_dict::BuildTrie(head, key_prefix, blocks, out->separators,
+                              irs::term_dict::DictSections{
+                                .draft = builder.Finish(),
+                                .held = {.words = {kAll, kAll, kAll, kAll}},
+                              }));
   return out;
 }
 
@@ -4590,16 +4640,25 @@ void AssertSeparatorRouting(std::vector<irs::bstring> separators,
   head.id = 9;
   head.member = irs::DictMember::Numbers;
   head.term_count = views.size() + 1;
-  head.min = irs::ViewCast<char>(min);
-  head.max = irs::ViewCast<char>(max);
+  head.min = min;
+  head.max = max;
   const auto blocks = static_cast<uint32_t>(views.size() + 1);
-  const irs::term_dict::DictIndex written{head, {}, blocks, owned, {}};
+  const auto trie = irs::term_dict::BuildTrie(head, {}, blocks, owned, {});
   duckdb::MemoryStream stream;
-  written.Write(stream);
+  irs::term_dict::WriteTrie(stream, trie, false);
   const auto size = stream.GetPosition();
-  stream.Rewind();
-  const irs::term_dict::DictIndex read{head, {}, blocks, stream};
-  ASSERT_EQ(size, stream.GetPosition());
+  duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
+  const irs::term_dict::DictIndex written{
+    {},    irs::bstring{head.min},        irs::bstring{head.max}, blocks,
+    false, irs::term_dict::DictTrie{trie}};
+  const irs::term_dict::DictIndex read{
+    {},
+    irs::bstring{head.min},
+    irs::bstring{head.max},
+    blocks,
+    false,
+    irs::term_dict::ReadTrie(reader, size, blocks, false, head.id)};
+  ASSERT_EQ(0, reader.Available());
   ASSERT_EQ(Describe(written.Trie()), Describe(read.Trie()));
   const auto chain = min.substr(0, irs::CommonPrefixLength(min, max));
   ASSERT_EQ(chain, written.Trie().Chain());
@@ -4777,11 +4836,14 @@ std::unique_ptr<MaskedIndex> IndexBlocks(
   auto& head = out->head;
   head.id = 7;
   head.term_count = terms;
-  head.min = irs::ViewCast<char>(irs::bytes_view{blocks.front().front()});
-  head.max = irs::ViewCast<char>(irs::bytes_view{blocks.back().back()});
+  head.min = blocks.front().front();
+  head.max = blocks.back().back();
+  const auto count = static_cast<uint32_t>(blocks.size());
+  head.index = irs::term_dict::BuildTrie(head, {}, count, out->separators,
+                                         builder.Finish());
   out->index = std::make_unique<irs::term_dict::DictIndex>(
-    head, irs::bytes_view{}, static_cast<uint32_t>(blocks.size()),
-    out->separators, builder.Finish());
+    irs::bytes_view{}, irs::bstring{head.min}, irs::bstring{head.max}, count,
+    true, irs::term_dict::DictTrie{head.index});
   return out;
 }
 
@@ -4859,14 +4921,31 @@ TEST(TermDictIndexTest, an_index_reads_back_as_written) {
          wide,
        }) {
     const auto dict = IndexBlocks(blocks);
+    const auto& head = dict->head;
     const auto& written = *dict->index;
     duckdb::MemoryStream stream;
-    written.Write(stream);
+    irs::term_dict::WriteTrie(stream, head.index, true);
     const auto size = stream.GetPosition();
-    stream.Rewind();
+    duckdb::InputFileReader reader{std::span{stream.GetData(), size}};
     const irs::term_dict::DictIndex read{
-      dict->head, {}, written.Blocks(), stream};
-    ASSERT_EQ(size, stream.GetPosition());
+      {},
+      irs::bstring{head.min},
+      irs::bstring{head.max},
+      written.Blocks(),
+      true,
+      irs::term_dict::ReadTrie(reader, size, written.Blocks(), true, head.id)};
+    ASSERT_EQ(0, reader.Available());
+    {
+      duckdb::InputFileReader shorter{std::span{stream.GetData(), size}};
+      ASSERT_SQL_ERROR(irs::term_dict::ReadTrie(
+                         shorter, size + 1, written.Blocks(), true, head.id),
+                       ERRCODE_INDEX_CORRUPTED);
+      stream.Write<uint8_t>(0);
+      duckdb::InputFileReader longer{std::span{stream.GetData(), size + 1}};
+      ASSERT_SQL_ERROR(irs::term_dict::ReadTrie(
+                         longer, size + 1, written.Blocks(), true, head.id),
+                       ERRCODE_INDEX_CORRUPTED);
+    }
     ASSERT_EQ(written.Trie().Nodes(), read.Trie().Nodes());
     ASSERT_EQ(written.Trie().Chain(), read.Trie().Chain());
     ASSERT_EQ(written.Trie().Separators(), read.Trie().Separators());

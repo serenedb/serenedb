@@ -1,5 +1,6 @@
 ---
 title: ALTER TABLE
+description: "Use ALTER TABLE to add or drop columns, change a column's type or default, and add or drop constraints. Rename a table or move it to another schema."
 split: headings
 ---
 

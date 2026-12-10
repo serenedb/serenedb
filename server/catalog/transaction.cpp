@@ -646,6 +646,7 @@ void Transactions::Commit(SessionTransaction& transaction,
     }
   });
   writes.BeforePublish();
+  SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_publish");
   Publish(commit, !transaction.Changes().empty(), true);
   for (const auto& update : transaction.LsnUpdates()) {
     ApplyLsnUpdate(update, commit);
@@ -816,10 +817,10 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
       "Checkpoint aborted before truncate because of debug_checkpoint_abort");
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
-                      checkpoint->segments, checkpoint->records, &CatalogPart,
+                      checkpoint->file_ids, checkpoint->records, &CatalogPart,
                       &CompactHistory, false);
   if (pinned) {
-    (*pinned)(checkpoint->segments);
+    (*pinned)(checkpoint->file_ids);
   }
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
@@ -844,7 +845,7 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   checkpoint.oids = NextOid();
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records = search::SnapshotRecords(tables, context);
-  checkpoint.segments = search::SnapshotSegments(tables);
+  checkpoint.file_ids = search::SnapshotFileIds(tables);
   _log->Sync(checkpoint.covered);
   return checkpoint;
 }
@@ -878,7 +879,7 @@ bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
     }
     return clean;
   }
-  _log->WriteSnapshot(final.covered, final.oids, final.segments, final.records,
+  _log->WriteSnapshot(final.covered, final.oids, final.file_ids, final.records,
                       &CatalogPart, &CompactHistory, clean);
   if (clean) {
     _log->Clear();

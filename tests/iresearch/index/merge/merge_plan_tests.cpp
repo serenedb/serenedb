@@ -33,12 +33,12 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iterator>
 #include <numeric>
@@ -479,7 +479,7 @@ irs::ColumnOptionsProvider Lz4Column(irs::field_id column) {
   };
 }
 
-std::vector<std::string> DictionariesByBlock(const irs::SegmentColumns& cs,
+std::vector<std::string> DictionariesByBlock(const irs::SegmentReader& cs,
                                              const irs::ColumnReader& col) {
   std::vector<std::string> out;
   irs::ReadContext ctx{cs};
@@ -493,7 +493,7 @@ std::vector<std::string> DictionariesByBlock(const irs::SegmentColumns& cs,
 
 std::vector<std::string> DictionariesByBlock(const irs::SegmentView& segment,
                                              irs::field_id id) {
-  const auto& cs = segment.Base().Columns();
+  const auto& cs = segment.Base().Reader();
   const auto* col = cs.Column(id);
   if (col == nullptr) {
     return {};
@@ -754,7 +754,7 @@ std::string ValueText(const duckdb::Value& value) {
   return value.IsNull() ? std::string{"NULL"} : value.ToString();
 }
 
-std::vector<std::string> ScannedValues(const irs::SegmentColumns& cs,
+std::vector<std::string> ScannedValues(const irs::SegmentReader& cs,
                                        const irs::ColumnReader& col) {
   std::vector<std::string> out;
   irs::ReadContext ctx{cs};
@@ -774,7 +774,7 @@ std::vector<std::string> ScannedValues(const irs::SegmentColumns& cs,
 
 void ExpectGathersMatchScans(const irs::SegmentView& segment,
                              irs::field_id id) {
-  const auto* cs = &segment.Base().Columns();
+  const auto* cs = &segment.Base().Reader();
   const auto* col = cs->Column(id);
   ASSERT_NE(nullptr, col);
   const auto scanned = ScannedValues(*cs, *col);
@@ -833,7 +833,7 @@ class NestedTextSplitTest : public ColumnSplitTest {
     ASSERT_NE(nullptr, col);
     ASSERT_NE(nullptr, col->Child());
     const auto& values = col->Child()->StructField(1);
-    const auto blocks = DictionariesByBlock(merged->Base().Columns(), values);
+    const auto blocks = DictionariesByBlock(merged->Base().Reader(), values);
     ASSERT_LT(3, blocks.size());
     const auto quarter = blocks.size() / 4;
     EXPECT_TRUE(std::any_of(blocks.begin(), blocks.begin() + quarter,
@@ -1095,7 +1095,7 @@ TEST_F(ColumnCopyTest, CopiesKeepTheirRowGroupsBetweenReencodedInputs) {
   const auto dir_a = MemoryDir();
   const auto out = MemoryDir();
   const auto a = MergeWritten(dir_a, FillRowWithNulls);
-  const auto kept = a->Base().Columns().RowGroupStarts();
+  const auto kept = a->Base().Reader().RowGroupStarts();
   ASSERT_FALSE(kept.empty());
   constexpr uint64_t kSmall = 100;
   AddSegment(kSmall, FillRowWithNulls);
@@ -1112,7 +1112,7 @@ TEST_F(ColumnCopyTest, CopiesKeepTheirRowGroupsBetweenReencodedInputs) {
     expected.push_back(kSmall + start);
   }
   expected.push_back(kSmall + a->LiveDocs());
-  const auto starts = merged->Base().Columns().RowGroupStarts();
+  const auto starts = merged->Base().Reader().RowGroupStarts();
   EXPECT_EQ(expected, std::vector<uint64_t>(starts.begin(), starts.end()));
   EXPECT_EQ("", RowGroupMisfit(*merged, kRowGroup));
   EXPECT_EQ("", FirstDifference(ExpectedMerge(_inputs), Dump(*merged)));
@@ -1153,7 +1153,7 @@ TEST_F(ColumnCopyTest, StretchesBetweenCopiesCostTheirOwnInputs) {
   std::vector<uint64_t> rows;
   std::vector<uint64_t> bytes;
   for (const auto* input : inputs) {
-    const auto* cs = &input->Base().Columns();
+    const auto* cs = &input->Base().Reader();
     ASSERT_EQ(1, cs->Columns().size());
     rows.push_back(input->LiveDocs());
     bytes.push_back(irs::StoredBytes(*cs->Column(kNumber)));
@@ -1230,7 +1230,7 @@ TEST_F(ColumnCopyTest, CheapNeighbouringRangesShareAPart) {
   std::vector<uint64_t> rows;
   std::vector<uint64_t> bytes;
   for (const auto* input : inputs) {
-    const auto* cs = &input->Base().Columns();
+    const auto* cs = &input->Base().Reader();
     ASSERT_EQ(1, cs->Columns().size());
     rows.push_back(input->LiveDocs());
     bytes.push_back(irs::StoredBytes(*cs->Column(kNumber)));

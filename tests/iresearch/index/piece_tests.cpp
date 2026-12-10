@@ -28,10 +28,10 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -468,7 +468,7 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
     auto piece = trx.Seal();
     trx.Abort();
     ASSERT_NE(nullptr, piece.segment);
-    const auto& columns = piece.segment->Columns();
+    const auto& columns = piece.segment->Reader();
     const auto* column = columns.Column(kLabel);
     ASSERT_NE(nullptr, column);
     ReadContext ctx{columns};
@@ -491,7 +491,7 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
   ASSERT_NE(nullptr, merged.segment);
-  const auto* column = merged.segment->Columns().Column(kLabel);
+  const auto* column = merged.segment->Reader().Column(kLabel);
   ASSERT_NE(nullptr, column);
   EXPECT_LE(bytes, utils::downCast<HotColumnReader>(*column).Bytes());
 }
@@ -528,7 +528,7 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
     auto piece = trx.Seal();
     trx.Abort();
     ASSERT_NE(nullptr, piece.segment);
-    ASSERT_EQ(nullptr, piece.segment->Columns().Column(kLabel));
+    ASSERT_EQ(nullptr, piece.segment->Reader().Column(kLabel));
     pieces.push_back(std::move(piece));
   }
 
@@ -541,7 +541,7 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
   ASSERT_NE(nullptr, merged.segment);
-  const auto& columns = merged.segment->Columns();
+  const auto& columns = merged.segment->Reader();
   const auto* column = columns.Column(kLabel);
   ASSERT_NE(nullptr, column);
   ReadContext ctx{columns};
@@ -580,7 +580,7 @@ TEST(PieceTest, MergedPiecesKnowTheirDecodedColumnSizes) {
     return piece;
   };
   const auto decoded = [](const WrittenSegment& written, field_id id) {
-    return written.segment->Columns().DecodedBytes(id);
+    return written.segment->Reader().DecodedBytes(id);
   };
   const auto merge = [&](const WrittenSegment& first,
                          const WrittenSegment& second) {
@@ -711,7 +711,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
     auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
     EXPECT_EQ(3, norms->Get(doc_limits::min()));
-    const ReadContext context{piece.Base().Columns(), /*random_access=*/false};
+    const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }

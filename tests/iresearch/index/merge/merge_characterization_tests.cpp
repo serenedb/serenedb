@@ -25,7 +25,6 @@
 #include <duckdb/common/types/value.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
@@ -365,7 +364,7 @@ TEST(MergeColumnsTest, SketchesStartAtTheMerge) {
   const auto out = MemoryDir();
   const auto merged = RunMerge(out, inputs, &field_options);
   ASSERT_TRUE(merged.flushed);
-  const auto* cs = &merged.reader->Base().Columns();
+  const auto* cs = &merged.reader->Base().Reader();
   ASSERT_NE(nullptr, cs->Column(kFirstColumn)->Distinct());
   ASSERT_NE(nullptr, cs->Column(kFirstColumn + 2)->Distinct());
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged.reader)));

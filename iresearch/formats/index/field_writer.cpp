@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <utility>
@@ -33,7 +32,6 @@
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::term_dict {
@@ -388,18 +386,18 @@ void FieldWriter::EndSplit() {
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = ViewCast<char>(bytes_view{split.min});
+  head.min = split.min;
   if (split.terms == 1) {
-    RecordOutput record;
+    RecordOutput record{head.record};
     _pw.Encode(record, split.single);
-    head.record = ViewCast<char>(record.View());
+    head.record.size = record.Size();
     return;
   }
   SDB_ASSERT(split.pending.empty() && !split.ordinal.empty());
   if (split.fsst_used) {
     head.fsst_table = split.fsst->table;
   }
-  head.max = ViewCast<char>(bytes_view{_last}.substr(split.ordinal.size()));
+  head.max = bytes_view{_last}.substr(split.ordinal.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -463,16 +461,16 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   if (meta.docs_count == 0) {
     return;
   }
-  RecordOutput record;
-  _pw.Encode(record, meta);
-  _heads.push_back({
+  auto& head = _heads.emplace_back(FieldHead{
     .id = id,
     .layout = _dict.layout,
     .member = _dict.member,
     .term_count = 1,
     .doc_count = meta.docs_count,
-    .record = std::string{ViewCast<char>(record.View())},
   });
+  RecordOutput record{head.record};
+  _pw.Encode(record, meta);
+  head.record.size = record.Size();
 }
 
 void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
@@ -600,7 +598,7 @@ bool FieldWriter::StepLevels(uint64_t& budget) {
     dict.term_count = count;
     dict.doc_count = head.doc_count;
     dict.width = head.width;
-    dict.min = ViewCast<char>(bytes_view{_min});
+    dict.min = _min;
     EndKeyed(dict);
     _assembler.CloseRun();
     if (++_levels.level == _ranges.Height()) {
@@ -729,11 +727,11 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
     head.text.has_score_bounds = stats.has_score_bounds;
   }
   head.width = _width;
-  head.min = ViewCast<char>(bytes_view{_min});
+  head.min = _min;
   if (_terms == 1) {
-    RecordOutput record;
+    RecordOutput record{head.record};
     _pw.Encode(record, _single);
-    head.record = ViewCast<char>(record.View());
+    head.record.size = record.Size();
     return;
   }
   head.fsst_table = _assembler.TakeFsstTable();
@@ -742,7 +740,7 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
 
 void FieldWriter::EndKeyed(FieldHead& head) {
   const uint32_t last = _assembler.Count() - 1;
-  head.max = ViewCast<char>(_assembler.Key(last).substr(_key_prefix.size()));
+  head.max = _assembler.Key(last).substr(_key_prefix.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
@@ -794,7 +792,7 @@ void FieldWriter::BeginIndexes() {
   _pw.End();
   _indexes = {};
   if (!_heads.empty()) {
-    _indexes.blocks_end = Out().Position();
+    _indexes.blocks_end = _out ? _out->Position() : 0;
   }
   _phase = Phase::Indexes;
 }
@@ -819,11 +817,8 @@ bool FieldWriter::StepIndexes(uint64_t& budget) {
       if (GatesTerms(dict.member, dict.width)) {
         sections = std::move(_sections[_indexes.gated++]);
       }
-      _section.Rewind();
-      DictIndex{dict, prefix, blocks, _separators, std::move(sections)}.Write(
-        _section);
-      dict.index.assign(reinterpret_cast<const char*>(_section.GetData()),
-                        _section.GetPosition());
+      dict.index =
+        BuildTrie(dict, prefix, blocks, _separators, std::move(sections));
       budget -= std::min<uint64_t>(budget, blocks);
     }
     if (_indexes.level++ == head.levels.size()) {

@@ -21,7 +21,6 @@
 
 #include "search/engine.h"
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
@@ -55,14 +54,14 @@
 #include "server/utils/number_of_cores.h"
 
 namespace sdb::search {
+namespace {
 
-int SearchEngine::MaxConcurrentCompactions() noexcept {
-  return std::max<int>(1, static_cast<int>(CountLogicalCores()) / 4 - 1);
+size_t FlushBuildWorkers() noexcept {
+  return static_cast<size_t>(std::clamp<int64_t>(
+    static_cast<int64_t>(CountLogicalCores()) / 4 - 1, 1, 16));
 }
 
-uint32_t SearchEngine::MaxAnnBuildWorkers() noexcept {
-  return static_cast<uint32_t>(std::max<int64_t>(1, CountLogicalCores()));
-}
+}  // namespace
 
 const irs::Workers& BuildWorkers() { return GetSearchEngine().BuildWorkers(); }
 
@@ -73,9 +72,8 @@ SearchEngine::SearchEngine(Runtime& runtime)
         irs::DuckDBEngine::Instance().instance()),
       .account = runtime.Background().Account(),
       .queue = duckdb::TaskSchedulerType::ASYNC,
-      .width = MaxAnnWorkersPerBuild(),
+      .width = FlushBuildWorkers(),
     },
-    _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())},
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
   gInstance = this;
@@ -147,10 +145,7 @@ void MergeContexts::Close() {
 
 void SearchEngine::ParallelSnapshot(size_t count,
                                     absl::FunctionRef<void(size_t)> body) {
-  const auto held = AcquireCompactionWorkers(
-    static_cast<uint32_t>(std::min<size_t>(count, MaxAnnBuildWorkers())), 0);
-  absl::Cleanup release = [&] { ReleaseCompactionWorkers(held); };
-  irs::ParallelFor(BackgroundWorkers(held), count, body);
+  irs::ParallelFor(BackgroundWorkers(BackgroundMerges().threads), count, body);
 }
 
 bool SearchEngine::EnterMerge() {

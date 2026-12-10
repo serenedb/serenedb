@@ -37,7 +37,6 @@
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
@@ -50,6 +49,7 @@
 #include "iresearch/index/merge/postings_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/segment_directory.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/parallel_for.hpp"
@@ -184,7 +184,7 @@ class MergePlan {
 
   doc_id_t Docs() const noexcept { return _docs; }
 
-  std::shared_ptr<const SegmentColumns> TakeColumns() noexcept {
+  std::shared_ptr<SegmentReader> TakeColumns() noexcept {
     return std::move(_col_reader);
   }
 
@@ -301,7 +301,7 @@ class MergePlan {
   std::vector<MergeUnit> _units;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::optional<IndexWriter> _idx;
-  std::shared_ptr<const SegmentColumns> _col_reader;
+  std::shared_ptr<SegmentReader> _col_reader;
   WrittenNorms _norms;
   PostingsInputs _postings;
   IndexInputs _inputs;

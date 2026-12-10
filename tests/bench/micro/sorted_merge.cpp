@@ -49,7 +49,6 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
@@ -586,7 +585,7 @@ void BM_ReadKeys(benchmark::State& state) {
   const auto& inputs = InputsOf(static_cast<Layout>(state.range(0)));
   for (auto _ : state) {
     for (const auto& segment : inputs.reader) {
-      const auto* columns = &segment.Base().Columns();
+      const auto* columns = &segment.Base().Reader();
       const auto* column = columns->Column(kKey);
       auto scan =
         column->InitScan(std::make_shared<irs::ReadContext>(*columns));

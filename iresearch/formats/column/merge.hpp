@@ -32,11 +32,11 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/misc.hpp"
@@ -45,7 +45,7 @@ namespace irs {
 
 struct MergeSource {
   const SegmentView* reader;
-  const SegmentColumns* col_reader;
+  const SegmentReader* col_reader;
   uint64_t alive_count;
   const DocRemap* remap = nullptr;
 };

@@ -1,5 +1,6 @@
 ---
 title: REVOKE
+description: "Take privileges or role membership away with REVOKE, or remove only the right to grant them to others with GRANT OPTION FOR."
 split: headings
 ---
 

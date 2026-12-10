@@ -450,6 +450,11 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
           continue;
         }
 
+        if (candidate.count > 1 && candidate.size / (candidate.count - 1) >
+                                     too_big_segments_threshold) {
+          continue;
+        }
+
         candidate.score =
           tier::CompactionScore(candidate, max_segments_per_tier,
                                 floor_segment_bytes, min_singleton_removals,

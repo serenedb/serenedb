@@ -32,7 +32,6 @@
 #include <new>
 #include <utility>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -122,9 +121,6 @@ ColFileWriter::Buffer::ptr ColFileWriter::Buffer::make() {
   return std::make_unique_for_overwrite<Buffer>();
 }
 
-ColFileWriter::ColFileWriter(Output out)
-  : _out{std::move(out)}, _base{_out->Position()}, _end{_base} {}
-
 uint64_t ColFileWriter::Append(std::string_view bytes) {
   return Write(1, {&bytes, 1});
 }
@@ -142,8 +138,7 @@ uint64_t ColFileWriter::AppendString(std::string_view string) {
   return Write(1, parts);
 }
 
-ColFileWriter::Finished ColFileWriter::Finish(
-  absl::FunctionRef<void(duckdb::BinarySerializer&)> footer) {
+ColFileWriter::Output ColFileWriter::Finish() {
   Pool::ptr open;
   uint64_t end = 0;
   uint64_t tail = 0;
@@ -161,14 +156,21 @@ ColFileWriter::Finished ColFileWriter::Finish(
     _queued = 0;
     _writing = true;
   }
-  if (open) {
-    _out->WriteData(open->bytes.data(), tail);
+  if (tail != 0) {
+    Out().WriteData(open->bytes.data(), tail);
   }
-  SDB_ASSERT(_out->Position() == end);
+  SDB_ASSERT(_out ? _out->Position() == end : end == 0);
   open.reset();
   _pool.clear();
-  const auto length = format_utils::WriteFooter(*_out, footer);
-  return {.out = std::move(_out), .footer = length};
+  return std::move(_out);
+}
+
+duckdb::BufferedFileWriter& ColFileWriter::Out() {
+  if (!_out) [[unlikely]] {
+    _out = _open();
+    SDB_ASSERT(_out->Position() == 0);
+  }
+  return *_out;
 }
 
 uint64_t ColFileWriter::Write(uint64_t alignment,
@@ -260,17 +262,18 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
     const duckdb::TaskScheduler::BlockingScope blocking;
     if (direct) {
       SDB_PARK_ONCE_ON_FAILURE("irs::ColFileWriter::Write");
-      SDB_ASSERT(_out->Position() == base);
+      auto& out = Out();
+      SDB_ASSERT(out.Position() == base);
       if (head) {
-        _out->WriteData(head->bytes.data(), kChunkSize);
+        out.WriteData(head->bytes.data(), kChunkSize);
       }
-      WriteChunks(*_out, bytes, aligned - start - head_size, [&] {
+      WriteChunks(out, bytes, aligned - start - head_size, [&] {
         if (!head) {
           head = _pool.emplace();
         }
         return head->bytes.data();
       });
-      SDB_ASSERT(_out->Position() == aligned);
+      SDB_ASSERT(out.Position() == aligned);
       if (tail) {
         bytes.CopyTo(tail, end - aligned);
       }
@@ -280,8 +283,9 @@ uint64_t ColFileWriter::Write(uint64_t alignment,
     }
     while (!batch.empty()) {
       SDB_PARK_ONCE_ON_FAILURE("irs::ColFileWriter::Write");
+      auto& out = Out();
       for (const auto& chunk : batch) {
-        _out->WriteData(chunk.data->bytes.data(), kChunkSize);
+        out.WriteData(chunk.data->bytes.data(), kChunkSize);
       }
       const auto written = batch.size() * kChunkSize;
       batch.clear();

@@ -55,6 +55,7 @@ DUCKDB_PARK_FAULTS = frozenset(
         "block_unload_before_temporary_write",
         "catalog_all_schemas_listed",
         "commit_appended",
+        "copy_file_opened",
         "duckdb_databases_listed",
         "read_duckdb_reader_attached",
         "recursive_cte_wait",

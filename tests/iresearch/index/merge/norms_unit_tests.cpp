@@ -24,7 +24,6 @@
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/norms_writer.hpp>
 #include <iresearch/formats/column/segment_norms.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
@@ -88,7 +87,7 @@ irs::field_id NormColumnOf(const irs::SegmentView& segment) {
 
 const irs::NormColumnReader* NormColumn(const irs::SegmentView& segment,
                                         irs::field_id id) {
-  return segment.Base().Index().Norms().Column(id);
+  return segment.Base().Reader().Norms().Column(id);
 }
 
 std::vector<uint32_t> DecodeAll(const irs::NormColumnReader& column,
@@ -165,7 +164,7 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     for (const auto& input : _doc_map) {
       _sources.push_back(irs::MergeSource{
         .reader = input.reader,
-        .col_reader = &input.reader->Base().Columns(),
+        .col_reader = &input.reader->Base().Reader(),
         .alive_count = input.reader->LiveDocs(),
         .remap = &input.remap,
       });
@@ -211,7 +210,7 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
   for (const auto& input : map) {
     sources.push_back(irs::MergeSource{
       .reader = input.reader,
-      .col_reader = &input.reader->Base().Columns(),
+      .col_reader = &input.reader->Base().Reader(),
       .alive_count = input.reader->LiveDocs(),
       .remap = &input.remap,
     });
@@ -272,7 +271,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   for (const auto* input : inputs) {
     sources.push_back(
       irs::MergeSource{.reader = input,
-                       .col_reader = &input->Base().Columns(),
+                       .col_reader = &input->Base().Reader(),
                        .alive_count = input->LiveDocs()});
     starts.push_back(live.size());
     auto norms = input->Norms(NormColumnOf(*input));
@@ -373,7 +372,7 @@ TEST(NormItemsTest, LiveStatsDecodeAtMostAStepOfDeletedDocsAtATime) {
   ASSERT_EQ(1, inputs.size());
   const auto deleted = AllDeleted(*inputs.front());
   const std::vector<irs::MergeSource> sources{
-    {.reader = deleted.get(), .col_reader = &deleted->Base().Columns()}};
+    {.reader = deleted.get(), .col_reader = &deleted->Base().Reader()}};
   irs::LiveNormStats stats;
   const auto item = irs::CountLiveNorms(kNormField, sources, stats);
   size_t steps = 0;

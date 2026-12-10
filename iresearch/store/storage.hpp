@@ -88,14 +88,14 @@ class FileTracker : private util::Noncopyable {
   uint64_t Bytes() const noexcept {
     return _bytes.load(std::memory_order_relaxed);
   }
-  const SegmentFileSizes& Files() const noexcept { return _files; }
+  SegmentFiles Written(uint64_t id) const noexcept;
 
   void Add(uint8_t kind) noexcept {
     _kinds.fetch_or(kind, std::memory_order_relaxed);
   }
-  void Closed(uint8_t kind, FileSizes sizes) noexcept {
-    _files[KindIndex(kind)] = sizes;
-    _bytes.fetch_add(sizes.file, std::memory_order_relaxed);
+  void Closed(uint8_t kind, uint64_t size) noexcept {
+    _files[KindIndex(kind)] = size;
+    _bytes.fetch_add(size, std::memory_order_relaxed);
   }
   void Remove() noexcept;
   void Disown() noexcept { _kinds.store(0, std::memory_order_relaxed); }
@@ -105,9 +105,9 @@ class FileTracker : private util::Noncopyable {
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
-  SegmentFileSizes _files;
+  SegmentFileSizes _files{};
   std::atomic<uint64_t> _bytes{0};
-  std::atomic<uint8_t> _kinds;
+  std::atomic<uint8_t> _kinds{0};
 };
 
 duckdb::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,

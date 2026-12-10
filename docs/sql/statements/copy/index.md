@@ -1,5 +1,6 @@
 ---
 title: COPY
+description: "Load CSV, Parquet or JSON files into a table with COPY FROM, and write tables or query results to files with COPY TO. Stream rows over STDIN and STDOUT."
 split: headings
 ---
 
@@ -509,6 +510,8 @@ Type casts the string value `foo` to the `BLOB` data type and outputs the result
 <SqlLogicTest id="sql/statements/copy/index/example_051" />
 
 ## Limitations
+
+`COPY ... FROM STDIN` and `COPY ... TO STDOUT` take at most 14,996 columns; see [Limits](../../../configuration/limits.md).
 
 `COPY` does not support copying between tables. To copy between tables, use an [`INSERT statement`](../insert/index.md):
 

@@ -37,14 +37,14 @@ inline constexpr std::string_view kSearchBackfillGroupBytesSetting =
   "search_backfill_group_bytes";
 inline constexpr std::string_view kOptimizeTopKSetting = "optimize_top_k";
 inline constexpr std::string_view kSegmentDocsMaxSetting = "segment_docs_max";
+inline constexpr std::string_view kCompactionThreadsSetting =
+  "compaction_threads";
 inline constexpr std::string_view kCompactionMaxSegmentsSetting =
   "compaction_max_segments";
 inline constexpr std::string_view kCompactionMaxSegmentsBytesSetting =
   "compaction_max_segments_bytes";
 inline constexpr std::string_view kCompactionFloorSegmentBytesSetting =
   "compaction_floor_segment_bytes";
-inline constexpr std::string_view kCompactionThreadsSetting =
-  "sdb_compaction_threads";
 inline constexpr std::string_view kWalReceiverTimeoutSetting =
   "wal_receiver_timeout";
 inline constexpr std::string_view kWalReceiverStatusIntervalSetting =

@@ -1,5 +1,6 @@
 ---
 title: CREATE SERVER
+description: "Connect to PostgreSQL or ClickHouse through a foreign server with CREATE SERVER. It survives restarts, and USAGE privileges control who can query it."
 split: headings
 ---
 
@@ -153,7 +154,7 @@ SELECT id FROM archive.public.docs WHERE body @@ 'invoice';
 
 `path` is required and names the server directory, the directory the other server was started with. `database` names the database to attach and defaults to `postgres`. `ATTACH '<path>' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')` attaches the same database until `DETACH` or a restart of the server.
 
-A copy of the server directory is complete when it holds `PG_VERSION`, `snapshot`, `wal` and `segments`, which holds the index files of the database's tables and of the inverted indexes on its views. A server started with `--wal_directory` keeps its write-ahead log (WAL) elsewhere: copy it into `wal`. A database whose files are not all there is refused, and the error names the missing file. To copy the directory of a running server, take a [backup](../../../operations/backup.md): run `pg_backup_start`, copy `PG_VERSION`, `backups` and `segments`, run `pg_backup_stop`, and write the `labelfile` it returns as `backup_label` in the copy. Such a copy is attached as it was when `pg_backup_start` returned, from the snapshot in `backups` that the label names, without `snapshot` and `wal`.
+A copy of the server directory is complete when it holds `PG_VERSION`, `snapshot`, `wal` and `segments`, which holds the index files of the database's tables and of the inverted indexes on its views. A server started with `--wal_directory` keeps its write-ahead log (WAL) elsewhere: copy it into `wal`. A database whose files are not all there is refused, and the error names the missing file, except for the files in `segments`: a missing or damaged one fails only the queries that read its table or inverted index, and their error names the file. To copy the directory of a running server, take a [backup](../../../operations/backup.md): run `pg_backup_start`, copy `PG_VERSION`, `backups` and `segments`, run `pg_backup_stop`, and write the `labelfile` it returns as `backup_label` in the copy. Such a copy is attached as it was when `pg_backup_start` returned, from the snapshot in `backups` that the label names, without `snapshot` and `wal`.
 
 Tables and inverted indexes are read from the server directory only. A database is refused when one of its tables or inverted indexes is placed in a [tablespace](../create_tablespace/index.md) other than the database's own. A database created in a tablespace keeps the index files of its tables and indexes in `segments` at the tablespace's location: copy them into the `segments` of the copy to attach it.
 

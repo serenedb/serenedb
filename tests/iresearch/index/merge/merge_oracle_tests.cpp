@@ -23,9 +23,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
@@ -237,12 +239,18 @@ uint64_t ScoredMergeBytes(std::span<const irs::SegmentView* const> inputs,
   std::ranges::sort(files);
   std::string bytes;
   for (const auto& file : files) {
-    if (file.ends_with(".col")) {
+    if (file.ends_with(".col") || file.ends_with(".seg")) {
       continue;
     }
     EXPECT_TRUE(out.Has(file)) << file;
     bytes += irs::ViewCast<char>(irs::bytes_view{out.ReadWhole(file)});
   }
+  const auto meta = out.ReadMeta(irs::FileName(merged->Base().Id()));
+  const auto index =
+    irs::format_utils::Serialized([&](duckdb::BinarySerializer& serializer) {
+      irs::WriteSegmentIndex(serializer, meta);
+    });
+  bytes += irs::format_utils::View(index);
   return Fnv1a(bytes);
 }
 

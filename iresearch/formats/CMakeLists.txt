@@ -24,7 +24,6 @@ target_sources(
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
         column/col_file_writer.cpp
-        column/segment_columns.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -44,7 +43,6 @@ target_sources(
         format_utils.cpp
         index/field_writer.cpp
         index/index_writer.cpp
-        index/segment_index.cpp
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp

@@ -208,9 +208,11 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   if (quiet_claims != 0 && store->Settle()) {
     GetTargets().settle_log.store(true, std::memory_order_release);
   }
+  auto& engine = GetSearchEngine();
+  const auto workers = engine.BackgroundMerges();
   auto merge =
     store->Claim(MakeTierPolicy(settings, quiet_claims), [] { return true; },
-                 std::move(options), BuildWorkers());
+                 std::move(options), engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -219,7 +221,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
       target->merging = true;
     }
   }
-  Store::Merge::Submit(std::move(merge), GetSearchEngine().BackgroundMerges(),
+  Store::Merge::Submit(std::move(merge), workers,
                        [weak = std::weak_ptr{target},
                         id = store->GetId()](const MergeOutcome& outcome) {
                          Merged(weak, id, outcome);

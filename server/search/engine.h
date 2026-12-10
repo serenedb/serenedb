@@ -26,10 +26,7 @@
 #include <absl/status/status.h>
 #include <absl/synchronization/mutex.h>
 
-#include <algorithm>
-#include <atomic>
 #include <cstddef>
-#include <cstdint>
 #include <duckdb/main/client_context.hpp>
 #include <duckdb/main/connection.hpp>
 #include <duckdb/parallel/task_scheduler.hpp>
@@ -93,14 +90,6 @@ class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
 
-  static uint32_t MaxAnnBuildWorkers() noexcept;
-  static uint32_t MaxAnnWorkersPerBuild() noexcept {
-    return std::clamp<uint32_t>(
-      static_cast<uint32_t>(MaxConcurrentCompactions()), 1, 16);
-  }
-
-  static int MaxConcurrentCompactions() noexcept;
-
   explicit SearchEngine(Runtime& runtime);
   ~SearchEngine() { gInstance = nullptr; }
 
@@ -120,21 +109,7 @@ class SearchEngine final {
     };
   }
   const irs::Workers& BuildWorkers() const noexcept { return _build_workers; }
-  const irs::Workers& ManualWorkers() const noexcept { return _manual_workers; }
   void ParallelSnapshot(size_t count, absl::FunctionRef<void(size_t)> body);
-
-  uint32_t AcquireCompactionWorkers(uint32_t want, uint32_t held) noexcept {
-    uint32_t grant = held == 0 ? 1U : 0U;
-    while (grant < want && TryAcquireCompaction()) {
-      ++grant;
-    }
-    return grant;
-  }
-  void ReleaseCompactionWorkers(uint32_t held) noexcept {
-    for (uint32_t worker = 1; worker < held; ++worker) {
-      ReleaseCompaction();
-    }
-  }
 
   MergeWorkers BackgroundMerges() const;
   MergeContexts& Merges() noexcept { return _merges; }
@@ -143,31 +118,13 @@ class SearchEngine final {
   void LeaveMerge() noexcept;
 
  private:
-  bool TryAcquireCompaction() noexcept {
-    const int cap = MaxConcurrentCompactions();
-    auto cur = _running_compactions.load(std::memory_order_relaxed);
-    while (cur < cap) {
-      if (_running_compactions.compare_exchange_weak(
-            cur, cur + 1, std::memory_order_acq_rel,
-            std::memory_order_relaxed)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  void ReleaseCompaction() noexcept {
-    _running_compactions.fetch_sub(1, std::memory_order_release);
-  }
-
   Runtime& _runtime;
   irs::Workers _build_workers;
-  irs::Workers _manual_workers;
   duckdb::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;
   absl::Mutex _merging_mutex;
   size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;
   bool _merging_closed ABSL_GUARDED_BY(_merging_mutex) = false;
-  std::atomic<int> _running_compactions{0};
   yaclib::WaitGroup<> _loops{1};
 };
 

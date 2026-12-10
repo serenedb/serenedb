@@ -1,5 +1,6 @@
 ---
 title: psql
+description: "Connect to SereneDB with psql, the PostgreSQL terminal client. Run SQL, describe tables and load CSV files with COPY."
 sidebar_position: 8
 split: page
 ---

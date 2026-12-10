@@ -33,11 +33,10 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/formats/column/segment_norms.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <map>
 #include <numeric>
@@ -76,7 +75,7 @@ std::vector<uint32_t> DumpNorms(const irs::SegmentView& segment,
       !irs::field_limits::valid(meta.norm)) {
     return out;
   }
-  const auto* norms = segment.Base().Index().Norms().Column(meta.norm);
+  const auto* norms = segment.Base().Reader().Norms().Column(meta.norm);
   if (norms == nullptr) {
     return out;
   }
@@ -133,7 +132,7 @@ std::string ValueString(const duckdb::Value& value) {
   return value.IsNull() ? std::string{"NULL"} : value.ToString();
 }
 
-DumpColumn DumpOneColumn(const irs::SegmentColumns& cs,
+DumpColumn DumpOneColumn(const irs::SegmentReader& cs,
                          const irs::ColumnReader& col,
                          std::span<const irs::doc_id_t> renumber) {
   DumpColumn out{.id = col.Id(), .type = col.Type().ToString()};
@@ -291,7 +290,7 @@ std::vector<duckdb::Value> LiveValues(const irs::SegmentView& segment,
                                       irs::field_id id) {
   const auto renumber = Renumber(segment);
   std::vector<duckdb::Value> out;
-  const auto& cs = segment.Base().Columns();
+  const auto& cs = segment.Base().Reader();
   const auto* col = cs.Column(id);
   uint64_t rows = 0;
   if (col != nullptr) {
@@ -331,7 +330,7 @@ SegmentDump Dump(const irs::SegmentView& segment) {
     }
   }
   std::ranges::sort(out.fields, {}, &DumpField::id);
-  const auto& cs = segment.Base().Columns();
+  const auto& cs = segment.Base().Reader();
   for (const auto* col : cs.Columns()) {
     out.columns.push_back(DumpOneColumn(cs, *col, renumber));
   }
@@ -622,7 +621,7 @@ std::string FirstDifference(const SegmentDump& expected,
 
 std::string RowGroupMisfit(const irs::SegmentView& segment,
                            uint64_t row_group_size) {
-  const auto* cs = &segment.Base().Columns();
+  const auto* cs = &segment.Base().Reader();
   const uint64_t rows = segment.Docs();
   std::vector<uint64_t> starts{cs->RowGroupStarts().begin(),
                                cs->RowGroupStarts().end()};

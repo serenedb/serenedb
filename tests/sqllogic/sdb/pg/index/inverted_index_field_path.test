@@ -1,0 +1,131 @@
+# An index key or predicate on a field path such as meta.x uses the column
+# meta, not a column x.
+
+statement ok
+CREATE TABLE fp_drop (id INT, meta VARIANT, other INT)
+
+statement ok
+CREATE INDEX fp_drop_idx ON fp_drop USING inverted (id, ((meta.x)::VARCHAR))
+
+statement error
+ALTER TABLE fp_drop ALTER COLUMN meta TYPE VARCHAR
+----
+db error: ERROR: Cannot change the type of column "meta": index "fp_drop_idx" depends on it
+
+
+statement ok
+ALTER TABLE fp_drop DROP COLUMN meta
+
+query
+SELECT count(*) AS indexes FROM pg_indexes WHERE tablename = 'fp_drop'
+----
+indexes
+0
+
+statement ok
+INSERT INTO fp_drop VALUES (2, 2)
+
+query
+SELECT id, other FROM fp_drop ORDER BY id
+----
+id	other
+2	2
+
+# A column x beside meta is not what the index reads.
+
+statement ok
+CREATE TABLE fp_doc (id INT, meta VARIANT, x VARCHAR)
+
+statement ok
+CREATE INDEX fp_doc_key ON fp_doc USING inverted (id, ((meta.x)::VARCHAR)) WHERE (meta.x)::VARCHAR = 'a'
+
+statement ok
+CREATE INDEX fp_doc_qualified ON fp_doc USING inverted (id, ((fp_doc.meta.x)::VARCHAR))
+
+query
+SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
+----
+indexdef
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR))) WHERE (CAST(meta.x AS VARCHAR) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(meta.x AS VARCHAR)))
+
+query
+SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid WHERE d.objid = 'fp_doc_key'::regclass ORDER BY 1
+----
+attname
+id
+meta
+
+statement ok
+ALTER TABLE fp_doc ALTER COLUMN x TYPE TEXT
+
+statement ok
+CREATE VIEW fp_doc_v AS SELECT (meta.x)::VARCHAR AS mx, (fp_doc.meta.x)::VARCHAR AS qx, meta.x AS bare, x FROM fp_doc
+
+statement ok
+ALTER TABLE fp_doc RENAME COLUMN meta TO m2
+
+query
+SELECT indexdef FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
+----
+indexdef
+CREATE INDEX fp_doc_key ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR))) WHERE (CAST(m2.x AS VARCHAR) = 'a')
+CREATE INDEX fp_doc_qualified ON public.fp_doc USING inverted (id, (CAST(m2.x AS VARCHAR)))
+
+statement ok
+INSERT INTO fp_doc VALUES (1, '{"x": "a"}'::JSON::VARIANT, 'b'), (2, '{"x": "c"}'::JSON::VARIANT, 'a')
+
+query
+SELECT mx, qx, bare, x FROM fp_doc_v ORDER BY mx
+----
+mx	qx	bare	x
+a	a	"a"	b
+c	c	"c"	a
+
+query
+SELECT id FROM fp_doc_key WHERE (m2.x)::VARCHAR = 'a' ORDER BY id
+----
+id
+1
+
+statement ok
+DROP VIEW fp_doc_v
+
+statement ok
+ALTER TABLE fp_doc DROP COLUMN x
+
+query
+SELECT indexname FROM pg_indexes WHERE tablename = 'fp_doc' ORDER BY indexname
+----
+indexname
+fp_doc_key
+fp_doc_qualified
+
+statement ok
+ALTER TABLE fp_doc DROP COLUMN m2
+
+query
+SELECT count(*) AS indexes FROM pg_indexes WHERE tablename = 'fp_doc'
+----
+indexes
+0
+
+# A struct field key is an expression, not the column f.
+
+statement ok
+CREATE TABLE fp_struct (id INT, s STRUCT(f VARCHAR), f VARCHAR)
+
+statement ok
+CREATE INDEX fp_struct_idx ON fp_struct USING inverted (id, (s.f))
+
+query
+SELECT pg_get_indexdef('fp_struct_idx'::regclass) AS def, pg_get_indexdef('fp_struct_idx'::regclass, 2, false) AS key
+----
+def	key
+CREATE INDEX fp_struct_idx ON public.fp_struct USING inverted (id, (s.f))	(s.f)
+
+query
+SELECT indkey::TEXT AS indkey, indexprs IS NULL AS no_exprs FROM pg_index WHERE indexrelid = 'fp_struct_idx'::regclass
+----
+indkey	no_exprs
+1 0	f

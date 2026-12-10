@@ -26,12 +26,12 @@
 #include <algorithm>
 #include <duckdb/common/types/vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/merge/doc_map.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -420,13 +420,22 @@ MaskedSegment::MaskedSegment(irs::doc_id_t docs, uint64_t every)
     irs::SegmentView{irs::WrittenSegment::View()} {}
 
 WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
-  : ColumnlessBase{std::make_shared<const irs::Segment>(
-      source.Id(), source.Docs(), source.Base().Bytes(),
-      std::make_shared<const irs::SegmentColumns>(
-        irs::DuckDBEngine::Instance().instance(),
-        std::vector<std::unique_ptr<irs::ColumnReader>>{}),
-      std::shared_ptr<const irs::SegmentIndex>{std::shared_ptr<const void>{},
-                                               &source.Base().Index()})},
+  : ColumnlessBase{[&] {
+      const auto& base = source.Base();
+      const auto& directory = base.Directory();
+      auto files = base.Files();
+      auto meta = irs::ReadSegment(directory.Db(), directory.Fs(),
+                                   directory.Root(), files);
+      meta.columns.clear();
+      meta.row_group_starts.clear();
+      files.kinds &= ~irs::kColFile;
+      files.sizes[irs::KindIndex(irs::kColFile)] = 0;
+      return std::make_shared<const irs::Segment>(
+        base.Id(), base.Docs(), base.Bytes(),
+        std::make_shared<const irs::SegmentReader>(
+          directory.Db(), directory.Fs(), directory.Root(), files,
+          std::move(meta), directory.Hnsw()));
+    }()},
     irs::SegmentView{*segment, source.Deleted(), nullptr, 0} {}
 
 }  // namespace tests::merge

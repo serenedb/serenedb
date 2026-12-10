@@ -26,8 +26,8 @@
 #include <limits>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -174,7 +174,7 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
 
 }  // namespace
 
-PieceTermReader::PieceTermReader(const SegmentIndex& owner, FieldMeta meta,
+PieceTermReader::PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                                  uint32_t width) noexcept
   : _owner{&owner}, _meta{std::move(meta)} {
   key_width = width;

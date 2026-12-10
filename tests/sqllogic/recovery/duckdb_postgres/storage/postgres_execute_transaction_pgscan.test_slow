@@ -1,0 +1,76 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test interactions of postgres_execute and transactions
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s.postgres_execute_attempt(i INTEGER);
+
+statement ok
+BEGIN
+
+query
+CALL postgres_query('s', 'SELECT 42')
+----
+42
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO postgres_execute_attempt VALUES (42)')
+
+statement ok
+ROLLBACK
+
+query
+FROM s.postgres_execute_attempt
+----
+
+statement ok
+BEGIN
+
+query
+CALL postgres_query('s', 'SELECT 42')
+----
+42
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO postgres_execute_attempt VALUES (42), (84)')
+
+statement ok
+COMMIT
+
+query rowsort
+FROM s.postgres_execute_attempt
+----
+42
+84
+
+statement ok
+CALL enable_logging('PostgresQueryLog');
+
+statement ok
+DESCRIBE
+
+mode skip
+query
+SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'
+----
+1
+
+query
+SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query = 'COMMIT'
+----
+1

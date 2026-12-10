@@ -1,0 +1,42 @@
+statement error __internal_row_compare is for internal use only
+SELECT __internal_row_compare(1, 2);
+
+
+statement ok
+CREATE MACRO rci_pick(p) AS CASE p WHEN 5 THEN 'five' WHEN 1 THEN 'one' END;
+
+
+statement ok
+CREATE SEQUENCE rci_pick_seq;
+
+
+query
+SELECT rci_pick(nextval('rci_pick_seq')) AS r;
+----
+r
+one
+
+
+query
+SELECT currval('rci_pick_seq') AS c;
+----
+c
+1
+
+
+statement ok
+CREATE TABLE rci_div (a int, b int);
+
+
+statement ok
+INSERT INTO rci_div VALUES (1, 0);
+
+
+statement ok
+CREATE MACRO rci_twice(p, q) AS ROW(p, q) < ROW(1, 5) OR ROW(p, q) < ROW(0, 0);
+
+
+statement error
+SELECT rci_twice(a, 10 / b) FROM rci_div;
+----
+db error: ERROR: Division by zero in expression (10 // b). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.

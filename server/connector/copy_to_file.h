@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/formats/copy_rows_writer.hpp>
-#include <duckdb/formats/value_codecs.hpp>
-#include <duckdb/function/copy_function.hpp>
+#include <iresearch/formats/copy_rows_writer.hpp>
+#include <iresearch/formats/value_codecs.hpp>
+#include <iresearch/function/copy_function.hpp>
 #include <string_view>
 
 namespace sdb::connector {

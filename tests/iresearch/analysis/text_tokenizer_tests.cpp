@@ -25,10 +25,10 @@
 #include <iresearch/analysis/text/words/ascii.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/icu/text/text_break_iterator.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/utf8_character_tables.hpp>
 #include <memory>
-#include <text_break_iterator.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"

@@ -233,78 +233,6 @@ SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
 LISTENERS_FAULT = "listeners_start_throws"
-CHMOD_FAULT = "server_directory_chmod_fails"
-
-
-def test_a_directory_open_to_other_users_is_made_private(tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    datadir.mkdir(mode=0o755)
-    datadir.chmod(0o755)
-    _run_until_ready(datadir)
-    assert datadir.stat().st_mode & 0o777 == 0o700
-
-
-@pytest.mark.faults
-def test_a_directory_the_server_cannot_make_private_still_starts(
-        tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    datadir.mkdir(mode=0o775)
-    datadir.chmod(0o775)
-    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
-    try:
-        assert server.wait_ready(), server.output()
-    finally:
-        server.stop()
-    assert f"directory '{datadir}' stays accessible to other users" in \
-        server.output(), server.output()
-    assert datadir.stat().st_mode & 0o777 == 0o775
-
-
-@pytest.mark.faults
-def test_a_directory_every_user_can_write_stops_the_start(
-        tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    datadir.mkdir(mode=0o777)
-    datadir.chmod(0o777)
-    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
-    try:
-        assert server.proc.wait(timeout=60) == 1, server.output()
-    finally:
-        server.stop()
-    assert "which every user can write to, private to the server's user" in \
-        server.output(), server.output()
-    assert "ready for business" not in server.output(), server.output()
-
-
-@pytest.mark.faults
-def test_a_planted_pg_version_does_not_count_as_a_server(
-        tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    datadir.mkdir(mode=0o777)
-    datadir.chmod(0o777)
-    (datadir / "PG_VERSION").symlink_to("/proc/self/environ")
-    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
-    try:
-        assert server.proc.wait(timeout=60) == 1, server.output()
-    finally:
-        server.stop()
-    assert "which every user can write to, private to the server's user" in \
-        server.output(), server.output()
-
-
-@pytest.mark.faults
-def test_a_server_already_in_a_directory_every_user_can_write_starts(
-        tmp_path: Path) -> None:
-    datadir = tmp_path / "data"
-    _run_until_ready(datadir)
-    datadir.chmod(0o777)
-    server = _Server(datadir, env={"SDB_FAULTS": CHMOD_FAULT})
-    try:
-        assert server.wait_ready(), server.output()
-    finally:
-        server.stop()
-    assert f"directory '{datadir}' stays accessible to other users" in \
-        server.output(), server.output()
 
 
 @pytest.mark.faults
@@ -321,6 +249,54 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "serened terminated because of an exception" in output, output
     assert "SereneDB is shut down" in output, output
     assert "ready for business" not in output, output
+
+
+PRELOAD_FAULT = "search_preload_skipped"
+
+
+def _segment_files(datadir: Path) -> set[str]:
+    return {path.name for path in (datadir / "segments").iterdir()}
+
+
+def _execute(server: _Server, *statements: str) -> None:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres", autocommit=True) as conn:
+        for statement in statements:
+            conn.execute(statement)
+
+
+@pytest.mark.faults
+def test_dropping_an_unread_segment_removes_every_file_it_lists(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE kept (id BIGINT, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO kept SELECT i, 'w' || i FROM range(0, 1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) kept")
+        columns = {name for name in _segment_files(datadir)
+                   if name.endswith(".col")}
+        _execute(server, "CREATE INDEX kept_idx ON kept USING inverted (body)")
+    finally:
+        server.stop()
+    assert len(columns) == 1
+    written = _segment_files(datadir)
+    assert columns < written, written
+    assert any(name.endswith(".idx") for name in written), written
+
+    server = _Server(datadir, env={"SDB_FAULTS": PRELOAD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "DROP TABLE kept")
+        deadline = time.monotonic() + 30
+        while _segment_files(datadir) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert _segment_files(datadir) == set(), server.output()
+    finally:
+        server.stop()
 
 
 def _setting(server: _Server, name: str) -> str:

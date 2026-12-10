@@ -28,7 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -683,10 +683,10 @@ BENCHMARK(Bench<Mode::Score>)->Apply(Args);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Fixtures().clear();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

@@ -1,5 +1,6 @@
 ---
 title: Rust
+description: "Connect to SereneDB from Rust with tokio-postgres, an async PostgreSQL client. Add the crate to Cargo.toml, insert rows with parameters and read query results."
 sidebar_position: 6
 split: page
 ---

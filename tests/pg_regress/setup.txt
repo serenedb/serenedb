@@ -1,0 +1,34 @@
+multirangetypes rangetypes
+geometry point lseg line box path polygon circle
+horology date time timetz timestamp timestamptz interval
+select create_index
+inherit create_index
+create_am create_index
+select_distinct create_index
+select_distinct_on create_index
+subselect create_index
+union create_index
+join create_misc create_index
+aggregates create_index create_aggregate
+portals create_index
+btree_index create_index
+brin create_index
+groupingsets create_index
+brin_bloom create_index
+brin_multi create_index
+incremental_sort create_index
+psql create_am
+amutils geometry create_index create_index_spgist hash_index brin
+select_parallel create_misc create_index
+select_views create_view
+window create_index
+limit create_index
+alter_table create_index
+rowtypes create_index
+with create_misc create_index
+explain create_index
+memoize create_index
+stats *
+event_trigger create_am
+copy2 create_type
+misc_functions create_index

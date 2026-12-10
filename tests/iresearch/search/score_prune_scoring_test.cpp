@@ -34,18 +34,18 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
   return os << "(" << p.first << ", " << p.second << ")";
 }
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/formats/posting/score_bound_writer.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/detail/window.hpp>

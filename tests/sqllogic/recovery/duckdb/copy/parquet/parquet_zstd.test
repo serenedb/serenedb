@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read a parquet file with ZSTD
+
+statement ok
+SET default_null_order='nulls_first';
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/zstd.parquet') order by 1
+----
+NULL	bar	f
+-1	foo	t
+2.5	baz	t

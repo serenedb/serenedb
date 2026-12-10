@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: TRY_CAST of VARCHAR to MAP with null keys or missing values
+
+query
+SELECT TRY_CAST('{null=1,k=2}' AS MAP(VARCHAR, INTEGER));
+----
+NULL
+
+query
+SELECT TRY_CAST('{a=1,null=2,c=3}' AS MAP(VARCHAR, INTEGER));
+----
+NULL
+
+query
+SELECT TRY_CAST('{a=' AS MAP(VARCHAR, INTEGER));
+----
+NULL
+
+query
+SELECT TRY_CAST('{a=1,b=' AS MAP(VARCHAR, INTEGER));
+----
+NULL
+
+query rowsort
+SELECT TRY_CAST(s AS MAP(VARCHAR, INTEGER)) FROM (VALUES ('{a=1}'), ('{null=1,k=2}'), ('{a=1,b='), ('{x=5, y=6}')) t(s);
+----
+NULL
+NULL
+{"(a,1)"}
+{"(x,5)","(y,6)"}
+
+statement error can't be cast to the destination type
+SELECT CAST('{null=1,k=2}' AS MAP(VARCHAR, INTEGER));

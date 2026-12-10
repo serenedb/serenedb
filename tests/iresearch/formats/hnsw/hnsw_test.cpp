@@ -26,17 +26,17 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/hnsw/hnsw_reader.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
@@ -577,7 +577,7 @@ TEST_P(HnswIndexTest, QueryVectorFindsItself) {
   EXPECT_EQ(12U, found);
 }
 
-TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
+TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   constexpr size_t kRows = 200;
   const auto vecs = MakeVectors(kRows, 17);
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
@@ -589,13 +589,10 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
   const auto name =
     irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt);
   ASSERT_EQ(1U, reader.size());
-  const auto sizes =
-    segment.Base().Files().sizes[irs::KindIndex(irs::kIdxFile)];
+  const auto size = segment.Base().Files().Size(irs::kIdxFile);
   auto bytes = dir.ReadWhole(name);
-  ASSERT_EQ(sizes.file, bytes.size());
-  absl::c_fill_n(bytes,
-                 bytes.size() - irs::format_utils::kFooterCrcLen - sizes.footer,
-                 irs::byte_type{0});
+  ASSERT_EQ(size, bytes.size());
+  absl::c_fill(bytes, irs::byte_type{0});
   tests::IndexDir zeroed{irs::DuckDBEngine::Instance().instance(),
                          TestEnv::MemoryRoot()};
   {
@@ -603,16 +600,25 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheFooter) {
     out->WriteData(bytes.data(), bytes.size());
     out->Close();
   }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  const irs::SegmentIndex idx{zeroed.Db(),   zeroed.Fs(),
-                              zeroed.Root(), irs::FileName(segment.Id()),
-                              files,         zeroed.Directory()->Hnsw()};
+  irs::SegmentFiles files{.id = segment.Id()};
+  files.Add(irs::kIdxFile, segment.Id(), size);
+  auto meta =
+    irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
+  const irs::SegmentReader idx{zeroed.Db(),
+                               zeroed.Fs(),
+                               zeroed.Root(),
+                               files,
+                               {
+                                 .terms = std::move(meta.terms),
+                                 .norms = std::move(meta.norms),
+                                 .hnsw = std::move(meta.hnsw),
+                                 .ivf = std::move(meta.ivf),
+                               },
+                               zeroed.Directory()->Hnsw()};
   const auto& header = idx.Hnsw(kVec)->Header();
   EXPECT_EQ(kDim, header.d);
   EXPECT_EQ(Metric(), header.metric);
   EXPECT_EQ(Quant(), header.quant);
-  EXPECT_EQ(64U, header.ef_construction);
   EXPECT_EQ(kRows, header.rows);
   EXPECT_EQ(built.record_size, header.record_size);
   EXPECT_EQ(built.rotated, header.rotated);
@@ -756,52 +762,129 @@ TEST(HnswGraphFormatTest, AGraphWithoutLevelsIsCorrupted) {
   constexpr std::string_view kSegment = "corrupted";
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::FileSizes sizes;
-  {
-    auto out = dir.Create(irs::FileName(kSegment, irs::kIdxFormatExt));
-    sizes.footer = irs::format_utils::WriteFooter(
-      *out, [](duckdb::BinarySerializer& footer) {
-        footer.WriteList(
-          irs::kIdxFieldHnsw, "hnsw", 1,
-          [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
-            list.WriteObject([](duckdb::BinarySerializer& obj) {
-              obj.WriteProperty<uint64_t>(0, "id", kVec);
-              obj.WriteProperty<uint64_t>(1, "offset", 0);
-              obj.WriteProperty<uint32_t>(3, "d", kDim);
-              obj.WriteProperty<uint8_t>(
-                4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
-              obj.WriteProperty<uint8_t>(
-                5, "quant",
-                static_cast<uint8_t>(irs::VectorQuantization::None));
-              obj.WriteProperty<uint32_t>(6, "ef_construction", 64);
-              obj.WriteProperty<uint32_t>(7, "record_size", 0);
-              obj.WriteProperty<uint64_t>(8, "rows", 1);
-              obj.WriteProperty<bool>(9, "rotated", false);
-              obj.WriteObject(
-                irs::kHnswMetaGraphCompression, "graph_compression",
-                [](duckdb::BinarySerializer& graph) {
-                  for (const auto& [field, tag] :
-                       {std::pair{irs::kHnswGraphLevels, "levels"},
-                        std::pair{irs::kHnswGraphBase, "base"},
-                        std::pair{irs::kHnswGraphUpper, "upper"}}) {
-                    graph.WriteObject(field, tag,
-                                      [](duckdb::BinarySerializer& frames) {
-                                        irs::compression::WriteFrames(
-                                          frames, irs::compression::Frames{});
-                                      });
-                  }
-                });
-            });
+  dir.Seal(kSegment, [](duckdb::BinarySerializer& out) {
+    out.WriteList(
+      irs::kSegHnsw, "hnsw", 1,
+      [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+        list.WriteObject([](duckdb::BinarySerializer& obj) {
+          obj.WriteProperty<uint64_t>(0, "id", kVec);
+          obj.WriteProperty<uint64_t>(1, "offset", 0);
+          obj.WriteProperty<uint64_t>(2, "size", 0);
+          obj.WriteProperty<uint32_t>(3, "d", kDim);
+          obj.WriteProperty<uint8_t>(
+            4, "metric", static_cast<uint8_t>(irs::VectorMetric::L2Sqr));
+          obj.WriteProperty<uint8_t>(
+            5, "quant", static_cast<uint8_t>(irs::VectorQuantization::None));
+          obj.WriteProperty<uint32_t>(6, "record_size", 0);
+          obj.WriteProperty<uint64_t>(7, "rows", 1);
+          obj.WriteProperty<bool>(8, "rotated", false);
+          obj.WriteObject(9, "graph", [](duckdb::BinarySerializer& graph) {
+            for (const auto& [field, tag] :
+                 {std::pair{irs::kHnswGraphLevels, "levels"},
+                  std::pair{irs::kHnswGraphBase, "base"},
+                  std::pair{irs::kHnswGraphUpper, "upper"}}) {
+              graph.WriteObject(field, tag,
+                                [](duckdb::BinarySerializer& frames) {
+                                  irs::compression::WriteFrames(
+                                    frames, irs::compression::Frames{});
+                                });
+            }
           });
+        });
       });
-    sizes.file = out->Position();
-    out->Close();
+  });
+  ASSERT_SQL_ERROR(dir.OpenIndex(kSegment), ERRCODE_DATA_CORRUPTED);
+}
+
+std::string Refusal(absl::FunctionRef<void()> open, int code) {
+  try {
+    open();
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(code, e.error().errcode) << e.what();
+    return e.what();
   }
-  irs::SegmentFileSizes files{};
-  files[irs::KindIndex(irs::kIdxFile)] = sizes;
-  ASSERT_SQL_ERROR((irs::SegmentIndex{dir.Db(), dir.Fs(), dir.Root(), kSegment,
-                                      files, dir.Directory()->Hnsw()}),
-                   ERRCODE_DATA_CORRUPTED);
+  ADD_FAILURE() << "expected irs::SqlException";
+  return {};
+}
+
+std::string OpenRefusal(uint64_t size, uint8_t metric, uint8_t quant,
+                        int code) {
+  constexpr std::string_view kSegment = "refused";
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  dir.Seal(kSegment, [&](duckdb::BinarySerializer& out) {
+    out.WriteList(irs::kSegHnsw, "hnsw", 1,
+                  [&](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
+                    list.WriteObject([&](duckdb::BinarySerializer& obj) {
+                      obj.WriteProperty<uint64_t>(0, "id", kVec);
+                      obj.WriteProperty<uint64_t>(1, "offset", 0);
+                      obj.WriteProperty<uint64_t>(2, "size", size);
+                      obj.WriteProperty<uint32_t>(3, "d", kDim);
+                      obj.WriteProperty<uint8_t>(4, "metric", metric);
+                      obj.WriteProperty<uint8_t>(5, "quant", quant);
+                      obj.WriteProperty<uint32_t>(6, "record_size", 0);
+                      obj.WriteProperty<uint64_t>(7, "rows", 1);
+                      obj.WriteProperty<bool>(8, "rotated", false);
+                    });
+                  });
+  });
+  return Refusal([&] { dir.OpenIndex(kSegment); }, code);
+}
+
+TEST(HnswGraphFormatTest, AnIndexOutsideTheIndexFileIsCorrupted) {
+  constexpr auto kL2 = static_cast<uint8_t>(irs::VectorMetric::L2Sqr);
+  constexpr auto kNone = static_cast<uint8_t>(irs::VectorQuantization::None);
+  const auto past_end = OpenRefusal(16, kL2, kNone, ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos,
+            past_end.find("HNSW index of field 1 out of range (offset 0, "
+                          "size 16)"))
+    << past_end;
+  const auto missing = OpenRefusal(0, kL2, kNone, ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos, missing.find("refers to a missing `.idx` file"))
+    << missing;
+}
+
+TEST(HnswGraphFormatTest, AnUnknownMetricOrQuantizationIsRefused) {
+  constexpr auto kL2 = static_cast<uint8_t>(irs::VectorMetric::L2Sqr);
+  constexpr auto kNone = static_cast<uint8_t>(irs::VectorQuantization::None);
+  const auto metric = OpenRefusal(0, 200, kNone, ERRCODE_FEATURE_NOT_SUPPORTED);
+  EXPECT_NE(std::string::npos,
+            metric.find("HNSW index of field 1 has metric 200, which this "
+                        "release of SereneDB does not have"))
+    << metric;
+  const auto quant = OpenRefusal(0, kL2, 200, ERRCODE_FEATURE_NOT_SUPPORTED);
+  EXPECT_NE(std::string::npos,
+            quant.find("HNSW index of field 1 has quant 200, which this "
+                       "release of SereneDB does not have"))
+    << quant;
+}
+
+TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  const auto reader =
+    BuildIndex(dir, MakeVectors(200, 17), irs::VectorMetric::L2Sqr,
+               irs::VectorQuantization::None);
+  ASSERT_EQ(1U, reader.size());
+  const auto& segment = reader[0].Base();
+  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files());
+  ASSERT_EQ(1U, meta.hnsw.size());
+  --meta.hnsw.front().meta.size;
+  const irs::SegmentReader shorter{dir.Db(),
+                                   dir.Fs(),
+                                   dir.Root(),
+                                   segment.Files(),
+                                   {
+                                     .terms = std::move(meta.terms),
+                                     .norms = std::move(meta.norms),
+                                     .hnsw = std::move(meta.hnsw),
+                                     .ivf = std::move(meta.ivf),
+                                   },
+                                   dir.Directory()->Hnsw()};
+  const auto message = Refusal([&] { shorter.Hnsw(kVec)->Load(irs::Serial); },
+                               ERRCODE_INDEX_CORRUPTED);
+  EXPECT_NE(std::string::npos, message.find("HNSW index of field 1 ends at"))
+    << message;
 }
 
 INSTANTIATE_TEST_SUITE_P(

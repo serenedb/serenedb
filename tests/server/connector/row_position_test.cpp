@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <limits>
 #include <vector>
 

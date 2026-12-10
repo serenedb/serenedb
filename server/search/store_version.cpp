@@ -25,12 +25,12 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/type_util.hpp>
-#include <duckdb/common/types/hyperloglog.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/type_util.hpp>
+#include <iresearch/common/types/hyperloglog.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 
@@ -60,7 +60,7 @@ uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
 }
 
 bool Opened(const irs::SegmentView& segment) noexcept {
-  return segment.Base().ColumnsOpened() && segment.Base().IndexOpened();
+  return segment.Base().Opened();
 }
 
 enum class Bound : bool {
@@ -414,28 +414,16 @@ void StoreVersion::RecomputeLost(
   }
 }
 
-void StoreVersion::Open(bool columns, bool index) const {
-  const auto closed = [&](const irs::SegmentView& view) {
-    return (columns && !view.Base().ColumnsOpened()) ||
-           (index && !view.Base().IndexOpened());
-  };
-  if (absl::c_none_of(_views, closed)) {
+void StoreVersion::Open() const {
+  if (absl::c_all_of(_views, Opened)) {
     return;
   }
-  const size_t parts = size_t{columns} + size_t{index};
   irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
-                   parts * _views.size(), [&](size_t i) {
-                     const auto& segment = _views[i / parts].Base();
-                     if (columns && (parts == 1 || i % 2 == 0)) {
-                       segment.Columns();
-                     } else {
-                       segment.Index();
-                     }
-                   });
+                   _views.size(), [&](size_t i) { _views[i].Base().Reader(); });
 }
 
 StoreVersion::Columns StoreVersion::BuildColumns() const {
-  OpenColumns();
+  Open();
   Columns columns;
   for (const auto& view : _views) {
     AddColumns(columns, view);
@@ -445,7 +433,7 @@ StoreVersion::Columns StoreVersion::BuildColumns() const {
 }
 
 StoreVersion::Terms StoreVersion::BuildTerms() const {
-  OpenIndex();
+  Open();
   Terms terms;
   for (const auto& view : _views) {
     AddTerms(terms, view, /*keep_sorted=*/false);

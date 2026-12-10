@@ -155,6 +155,16 @@
           "categoryLabel": "Server"
         },
         {
+          "name": "ident_config",
+          "flag": "--ident_config",
+          "type": "",
+          "defaultValue": "",
+          "description": "Path to the user name map file (pg_ident.conf syntax). Empty (the default) uses <server directory>/pg_ident.conf; a relative path is resolved against the server directory.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
           "name": "idle_session_timeout",
           "flag": "--idle_session_timeout",
           "type": "",

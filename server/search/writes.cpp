@@ -27,16 +27,16 @@
 #include <absl/hash/hash.h>
 
 #include <bitset>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/sql_identifier.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sql_identifier.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -700,13 +700,13 @@ void Writes::RewriteOwn(
   }
 }
 
-void Writes::TakeIndexedPatches(
+void Writes::TakePatches(
   duckdb::ClientContext& context, Store& store,
+  absl::FunctionRef<bool(const SegmentPatch&)> take,
   absl::FunctionRef<void(const StoreVersion&, size_t, const irs::DocumentMask&)>
     feed) {
   auto* w = FindStoreWrites(store.GetId());
-  const auto config = store.Config();
-  if (!w || !config) {
+  if (!w) {
     return;
   }
   const auto& pin = EnsurePin(context, *w);
@@ -716,7 +716,7 @@ void Writes::TakeIndexedPatches(
     auto& patches = w->changes.patches;
     const auto kept =
       absl::c_stable_partition(patches, [&](const SegmentPatch& patch) {
-        return Owned(*w, patch.segment) || !ReadsPatchedColumn(*config, patch);
+        return Owned(*w, patch.segment) || !take(patch);
       });
     taken.assign(std::make_move_iterator(kept),
                  std::make_move_iterator(patches.end()));
@@ -1525,7 +1525,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       .held = KeyProbe{spec.key.field},
       .proposed = std::make_unique<ProposedKeys>(),
     });
-    reader.OpenIndex();
+    reader.Open();
     for (uint32_t i = 0; i < reader.Segments().size(); ++i) {
       arbiter.held.Add({.id = i, .sub = reader.Segments()[i]});
     }

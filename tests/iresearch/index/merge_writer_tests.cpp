@@ -1498,7 +1498,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
   {
     std::unordered_map<std::string, irs::doc_id_t> seen_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *str_col,
+      merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1514,7 +1514,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<int32_t, irs::doc_id_t> seen_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *int_col,
+      merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return seen_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -1528,7 +1528,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns) {
 
     std::unordered_map<std::string, irs::doc_id_t> seen_texts;
     const bool ok_text = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *text_col,
+      merged.Base().Reader(), *text_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1844,7 +1844,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
   {
     std::unordered_map<std::string, irs::doc_id_t> visited_strings;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *str_col,
+      merged.Base().Reader(), *str_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         const auto* p = payload.data();
         const auto len = irs::vread<uint32_t>(p);
@@ -1860,7 +1860,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
 
     std::unordered_map<int32_t, irs::doc_id_t> visited_ints;
     const bool ok_int = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *int_col,
+      merged.Base().Reader(), *int_col,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         duckdb::MemoryReader in{payload};
         return visited_ints.emplace(irs::ReadZV32(in), doc).second;
@@ -1884,7 +1884,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_columns_remove) {
     }
     size_t calls = 0;
     const bool ok = irs::tests::VisitBlobColumn(
-      merged.Base().Columns(), *another, [&](irs::doc_id_t, irs::bytes_view) {
+      merged.Base().Reader(), *another, [&](irs::doc_id_t, irs::bytes_view) {
         ++calls;
         return true;
       });

@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: SQL Functions
+sidebar_label: Overview
+description: How to call SQL functions in SereneDB, chain calls with the dot operator, and list every built-in function with sdb_functions().
 redirect_from:
 - /docs/sql/functions/overview
 split: headings

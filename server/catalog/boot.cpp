@@ -23,22 +23,22 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
-#include <duckdb/storage/temporary_file_manager.hpp>
 #include <filesystem>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -550,6 +550,8 @@ void InitCatalog(const CatalogStart& start) {
       return InstanceCatalog(context, id);
     };
     transactions.SetReplaying(true);
+    const auto role = context.security.current_role_id;
+    context.security.SetCurrentRole(context, duckdb::DConstants::INVALID_INDEX);
     const auto replayed = log->Replay(
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
@@ -560,6 +562,7 @@ void InitCatalog(const CatalogStart& start) {
       duckdb::DatabaseManager::Get(instance).ClaimOid(oids - 1);
     }
     transactions.SetReplaying(false);
+    context.security.SetCurrentRole(context, role);
     initialized = replayed.snapshot;
     clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
     try {

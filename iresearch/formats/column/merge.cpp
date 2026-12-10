@@ -24,8 +24,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -35,8 +35,8 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 

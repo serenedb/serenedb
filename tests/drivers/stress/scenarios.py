@@ -17,7 +17,6 @@ class WorkerState:
         self.tokenizers = []
         self.servers = []
         self.databases = []
-        self.attachments = []
         # break_everything mixes populations the single-purpose scenarios each
         # assume are uniform: a ddl_churn view is SELECT id, v with no body
         # column, an iceberg view has one, and an ART index is over label. The
@@ -91,8 +90,7 @@ class WorkerState:
     def note_dropped(self, op):
         for key in list(op.drops) + list(op.cascade):
             for bucket in (self.tables, self.sequences, self.views, self.indexes,
-                           self.tokenizers, self.servers, self.databases,
-                           self.attachments):
+                           self.tokenizers, self.servers, self.databases):
                 if key in bucket:
                     bucket.remove(key)
             self.serial.discard(key)
@@ -125,12 +123,6 @@ class WorkerState:
             if key[0] == ops.TABLE:
                 self.rows[key] = set(getattr(state, "rows", ()) or ())
         return len(live)
-
-    def note_attachment(self, op):
-        if op.kind == "attach_duckdb" and op.key not in self.attachments:
-            self.attachments.append(op.key)
-        elif op.kind == "detach_duckdb" and op.key in self.attachments:
-            self.attachments.remove(op.key)
 
     def searchable_indexes(self):
         return [k for k in self.indexes if k in self.search_col]
@@ -242,17 +234,12 @@ def pick_foreign_servers(rng, st):
 
 
 def pick_attach_churn(rng, st):
-    root = st.env.get("attach_root")
     choices = [("catalog_read", 2)]
     if len(st.databases) < 6:
         choices.append(("create_database", 8))
     if st.databases:
         choices.extend([("drop_database", 6), ("cross_db_create_table", 6),
                         ("cross_db_read", 4)])
-    if root and len(st.attachments) < 4:
-        choices.append(("attach_duckdb", 6))
-    if st.attachments:
-        choices.extend([("attachment_write", 5), ("detach_duckdb", 5)])
     return _build(rng, st, rng.weighted(choices))
 
 
@@ -279,7 +266,7 @@ def pick_server_race(rng, st):
 def pick_break_everything(rng, st):
     # Everything at once, on shared names wherever a race is the point.
     lane = rng.weighted([
-        ("ddl", 8), ("dml", 5), ("index", 5), ("db", 4), ("attach", 3),
+        ("ddl", 8), ("dml", 5), ("index", 5), ("db", 7),
         ("server", 3), ("iceberg", 3), ("maint", 2), ("read", 2),
     ])
     if lane == "ddl":
@@ -292,8 +279,6 @@ def pick_break_everything(rng, st):
         if len(st.indexes) < st.other_cap:
             return ops.create_index(st.names, rng.choice(st.tables))
     if lane == "db":
-        return pick_attach_churn(rng, st)
-    if lane == "attach" and st.env.get("attach_root"):
         return pick_attach_churn(rng, st)
     if lane == "server":
         return pick_server_race(rng, st)
@@ -456,12 +441,6 @@ def _build(rng, st, what):
         return ops.cross_db_create_table(n, rng.choice(st.databases))
     if what == "cross_db_read":
         return ops.cross_db_read(rng.choice(st.databases))
-    if what == "attach_duckdb":
-        return ops.attach_duckdb(n, st.env["attach_root"])
-    if what == "detach_duckdb":
-        return ops.detach_duckdb(rng.choice(st.attachments))
-    if what == "attachment_write":
-        return ops.attachment_write(rng.choice(st.attachments))
     if what == "catalog_read":
         return ops.catalog_read()
     raise AssertionError(f"unhandled op {what}")

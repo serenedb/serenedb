@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test QUALIFY clause in the subquery of a macro function
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
+
+# create a macro
+statement ok
+CREATE MACRO plus1(x) AS (x + (SELECT COUNT(*) FROM (SELECT b, SUM(test.a) FROM test GROUP BY b QUALIFY row_number() OVER (PARTITION BY b) = 1)))
+
+# use the macro
+query
+SELECT plus1(3)
+----
+5
+
+loop i 0 2
+
+# restart the system
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT plus1(5)
+----
+7
+
+# drop the macro again
+statement ok
+DROP MACRO plus1
+
+statement error
+SELECT plus1(2)
+
+# after recreating the macro we can use it again
+statement ok
+CREATE MACRO plus1(x) AS (x + (SELECT COUNT(*) FROM (SELECT b, SUM(test.a) FROM test GROUP BY b QUALIFY row_number() OVER (PARTITION BY b) = 1)))
+
+endloop

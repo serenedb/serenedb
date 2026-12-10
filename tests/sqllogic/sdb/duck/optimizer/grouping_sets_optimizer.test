@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the GroupingSetsOptimizer - cascading ROLLUP/CUBE/GROUPING SETS aggregations
+
+statement ok
+CREATE TABLE sales (region VARCHAR, product VARCHAR, amount INTEGER);
+
+statement ok
+INSERT INTO sales VALUES
+	('eu', 'fish', 1),
+	('eu', 'bread', 2),
+	('us', 'fish', 3),
+	('us', NULL, 4),
+	(NULL, 'bread', 5),
+	('eu', 'fish', 10),
+	('us', 'bread', NULL);
+
+# the optimizer should kick in for a ROLLUP - verify the plan contains a materialized CTE
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT region, product, SUM(amount) FROM sales GROUP BY ROLLUP(region, product);
+----
+physical_plan	<REGEX>:.*CTE.*
+
+# .. but not when it is disabled
+statement ok
+SET disabled_optimizers='grouping_sets';
+
+query
+EXPLAIN SELECT region, product, SUM(amount) FROM sales GROUP BY ROLLUP(region, product);
+----
+physical_plan	<!REGEX>:.*CTE.*
+
+statement ok
+SET disabled_optimizers='';

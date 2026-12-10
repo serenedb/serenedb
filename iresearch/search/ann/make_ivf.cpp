@@ -20,7 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"

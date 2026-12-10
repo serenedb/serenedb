@@ -28,8 +28,9 @@
 #include <absl/random/random.h>
 #include <faiss/utils/distances.h>
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
@@ -744,7 +745,7 @@ TEST_P(IndexTestCase, serene_demo_docs) {
 TEST_P(IndexTestCase, check_attributes_order) {
   // The legacy test exercised `segment.columns()` -- a name-ordered
   // iterator over columnstore attributes. The new typed columnstore
-  // (`irs::SegmentColumns`) addresses columns by `field_id`, not
+  // (`irs::SegmentReader`) addresses columns by `field_id`, not
   // name, and exposes no equivalent ordered iterator. The original
   // assertion (alphabetical iteration / `seek(name)`) has no analogue
   // in the new API.

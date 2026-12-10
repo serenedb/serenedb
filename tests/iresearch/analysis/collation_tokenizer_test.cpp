@@ -20,13 +20,13 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <collation_collator.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/icu/collation/collation_collator.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <span>
 #include <string>
-#include <text_locale.hpp>
 #include <vector>
 
 #include "test_resources.hpp"

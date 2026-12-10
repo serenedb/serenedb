@@ -22,13 +22,12 @@
 #include "app/server.h"
 
 #include <absl/flags/flag.h>
-#include <sys/stat.h>
 
 #include <cstddef>
 #include <cstdlib>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -63,7 +62,6 @@ namespace sdb::app {
 namespace {
 
 int RunServer(int argc, char* argv[]) {
-  ::umask(S_IRWXG | S_IRWXO);
   return RunWithEngine(argc, argv, Serve);
 }
 

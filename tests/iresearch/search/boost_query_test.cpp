@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>

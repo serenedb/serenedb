@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Test COLLATE in individual expressions
+
+statement ok
+CREATE TABLE collate_test(s VARCHAR)
+
+statement ok
+INSERT INTO collate_test VALUES ('hEllO'), ('WöRlD'), ('wozld')
+
+query
+SELECT 'hëllo' COLLATE NOACCENT='hello'
+----
+t
+
+query
+SELECT 'hëllo' COLLATE POSIX='hello'
+----
+f
+
+query
+SELECT 'hëllo' COLLATE C='hello'
+----
+f
+
+statement ok
+SELECT * FROM collate_test WHERE s='hello'
+
+query
+SELECT * FROM collate_test WHERE s='hello' COLLATE NOCASE
+----
+hEllO
+
+query
+SELECT * FROM collate_test WHERE s COLLATE NOCASE='hello'
+----
+hEllO
+
+statement error
+SELECT * FROM collate_test WHERE s COLLATE NOCASE='hello' COLLATE NOACCENT
+
+query
+SELECT * FROM collate_test ORDER BY s COLLATE NOCASE
+----
+hEllO
+wozld
+WöRlD
+
+query
+SELECT * FROM collate_test ORDER BY s COLLATE NOCASE.NOACCENT
+----
+hEllO
+WöRlD
+wozld

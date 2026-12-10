@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads Iceberg schemas with field ids, element and key/value ids, and arrays of key/value records with logicalType map
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/field_ids.avro'))
+----
+id	BIGINT
+id_map	MAP(INTEGER, BIGINT)
+nums	BIGINT[]
+point	STRUCT(x INTEGER, y INTEGER)
+props	MAP(VARCHAR, VARCHAR)
+str_map	MAP(VARCHAR, STRUCT(z INTEGER))
+word	VARCHAR
+
+query
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/field_ids.avro') ORDER BY id
+----
+1	a	(1,2)	{1,2,3}	{"(p,q)","(n,)"}	{"(1,10)","(2,)"}	{"(k,\\"(5)\\")","(l,\\"(-5)\\")"}
+2	NULL	(-1,-2)	{}	{}	{}	NULL
+3	c	(0,0)	{-9223372036854775808}	{"(only,one)"}	{"(-2147483648,9223372036854775807)"}	{}
+
+query
+SELECT id, id_map[1], id_map[2], str_map['l'].z FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/field_ids.avro') ORDER BY id
+----
+1	10	NULL	-5
+2	NULL	NULL	NULL
+3	NULL	NULL	NULL

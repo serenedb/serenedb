@@ -24,12 +24,12 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <format>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <set>
 

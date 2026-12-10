@@ -1,6 +1,6 @@
 ---
-layout: docu
 title: HTTP Compression
+description: "Send compressed request bodies to the SereneDB HTTP listener and get compressed responses with zstd, gzip or another coding at a level you choose."
 split: page
 ---
 

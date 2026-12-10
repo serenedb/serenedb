@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <optional>
 #include <string>
 #include <string_view>

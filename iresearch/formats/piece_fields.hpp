@@ -37,11 +37,11 @@
 
 namespace irs {
 
-class SegmentIndex;
+class SegmentReader;
 
 class PieceTermReader final : public TermReader {
  public:
-  PieceTermReader(const SegmentIndex& owner, FieldMeta meta,
+  PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                   uint32_t width) noexcept;
 
   void Add(bytes_view term, const PostingRecord& record);
@@ -103,7 +103,7 @@ class PieceTermReader final : public TermReader {
     PostingRecord record;
   };
 
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
   std::vector<Entry> _entries;
@@ -113,7 +113,7 @@ class PieceTermReader final : public TermReader {
 
 class PieceFieldWriter final : public FieldSink {
  public:
-  PieceFieldWriter(SegmentIndex& fields, bool compaction) noexcept
+  PieceFieldWriter(SegmentReader& fields, bool compaction) noexcept
     : _fields{&fields}, _compaction{compaction} {}
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
@@ -130,7 +130,7 @@ class PieceFieldWriter final : public FieldSink {
   void EndSlot(PieceTermReader& field, const PostingRecord& posting);
 
   PostingsWriter _pw;
-  SegmentIndex* _fields;
+  SegmentReader* _fields;
   const bool _compaction;
 };
 

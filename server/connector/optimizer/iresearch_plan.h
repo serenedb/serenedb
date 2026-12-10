@@ -22,10 +22,10 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/vector.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/logical_operator.hpp>
+#include <iresearch/common/vector.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <span>
@@ -41,7 +41,7 @@ class BoundFunctionExpression;
 class ClientContext;
 class DatabaseInstance;
 class LogicalGet;
-class FunctionData;
+struct FunctionData;
 
 }  // namespace duckdb
 namespace sdb::optimizer {

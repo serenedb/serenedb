@@ -21,10 +21,10 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/index/term_dict_index_walk.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
@@ -423,7 +423,7 @@ class AcceptorIterator : public SeekTermIterator {
     _cur = Cur::kNone;
     _bound.assign(field.KeyPrefix());
     _bound.append(term);
-    if (bytes_view{_bound} > field.Index().MaxKey()) {
+    if (term > field.Index().MaxTerm()) {
       return false;
     }
     return _trie ? StartTrie() : StartBlocks();
@@ -678,7 +678,8 @@ class AcceptorIterator : public SeekTermIterator {
       return false;
     }
     if (_exit == Exit::kBeyond) {
-      if (_targets.Key() > field.Index().MaxKey() || _at + 1 >= blocks) {
+      if (_targets.Key().substr(_k) > field.Index().MaxTerm() ||
+          _at + 1 >= blocks) {
         return false;
       }
       _probe.Assign(_targets.Key());

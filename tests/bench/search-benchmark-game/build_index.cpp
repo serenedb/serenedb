@@ -30,11 +30,12 @@
 #include <iresearch/utils/remap_executable.hpp>
 #include <thread>
 
+#include "commands.h"
 #include "executor.h"
 #include "index_builder.h"
 #include "insert_field.hpp"
 
-int main(int argc, const char* argv[]) {
+int bench::BuildIndex(int argc, const char* argv[]) {
   size_t threads = 1;
   if (argc > 1 && (!absl::SimpleAtoi(argv[1], &threads) || threads == 0)) {
     absl::FPrintF(stderr, "usage: %s [indexer threads] < corpus\n", argv[0]);
@@ -89,7 +90,7 @@ int main(int argc, const char* argv[]) {
     absl::FPrintF(stderr, "fatal: %s\n", ex.what());
     exit_code = 1;
   }
-  // MUST run before main() returns -- see comment at top of main().
+  // MUST run before BuildIndex() returns -- see the comment at its top.
   irs::DuckDBEngine::Instance().Shutdown();
   return exit_code;
 }

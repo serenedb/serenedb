@@ -22,7 +22,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <latch>
 #include <random>

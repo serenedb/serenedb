@@ -254,6 +254,6 @@ TEST_F(index_death_test_formats_15, open_reader) {
 // Failure-injection coverage for the `.col` columnstore. The
 // `irs::ColWriter` emits one `<segment>.col` file per segment
 // (see `kColFormatExt` in
-// iresearch/formats/column/segment_columns.hpp), so
+// iresearch/index/segment_reader.hpp), so
 // per-segment columnstore failures register against `_N.col`.
 // =======================================================================

@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/hits/make.hpp>
@@ -126,7 +126,7 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
   return kept;
 }
 
-void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
+void PushHits(ScanGlobalState& g, StreamLocalState& l) {
   auto& batcher = *l.hit_batcher;
   const auto& sampling = g.sampling;
   const bool sample_vectors =
@@ -150,6 +150,9 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
       l.next_row = row;
       l.unit_done = true;
       return;
+    }
+    if (row >= l.ahead_check) [[unlikely]] {
+      MoveReadAhead(g, l, row);
     }
     const auto span = batcher.OpenWindow(row);
     if (span == 0) {

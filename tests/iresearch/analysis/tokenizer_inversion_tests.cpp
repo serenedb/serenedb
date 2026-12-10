@@ -24,10 +24,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/inverter/fields_inverter.hpp>
 #include <iresearch/index/segment_session.hpp>

@@ -22,14 +22,14 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/storage/external_file_cache/read_ahead_window.hpp>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/storage/external_file_cache/read_ahead_window.hpp>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
@@ -226,7 +226,8 @@ class Cursor {
       _entries.Next();
       return;
     }
-    _entries.LowerBound(_probe.Assign(_field->Index().MinKey()));
+    _entries.LowerBound(
+      _probe.Assign(_field->KeyPrefix(), _field->Index().MinTerm()));
     SDB_ASSERT(_entries.Entry() == _field->FirstEntry());
   }
 

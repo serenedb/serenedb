@@ -1,0 +1,69 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Power expressions use numeric statistics for row-group pruning
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE power_pruning AS
+SELECT CASE WHEN i < 122880 THEN 1 ELSE 100 END::INTEGER AS x
+FROM range(245760) tbl(i);
+
+statement ok
+CREATE TABLE power_stats(x INTEGER);
+
+statement ok
+INSERT INTO power_stats VALUES (-3), (2);
+
+# Even powers have an interior minimum when the input range crosses zero
+query
+SELECT s.min, s.max FROM (SELECT stats(power(x, 2)) s FROM power_stats LIMIT 1);
+----
+0	9
+
+# Odd powers are increasing over the complete input range
+query
+SELECT s.min, s.max FROM (SELECT stats(power(x, 3)) s FROM power_stats LIMIT 1);
+----
+-27	8
+
+# Any non-NULL input raised to zero is one
+query
+SELECT s.min, s.max FROM (SELECT stats(power(x, 0)) s FROM power_stats LIMIT 1);
+----
+1	1
+
+statement ok
+CREATE TABLE power_zero AS
+SELECT CASE WHEN i < 122880 THEN 'inf'::DOUBLE ELSE 1.0 END AS x
+FROM range(245760) tbl(i);
+
+# Zero powers do not require finite base statistics
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM power_zero WHERE power(x, 0) > 1;
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM power_zero WHERE power(x, 0) > 1;
+----
+0
+
+statement ok
+CREATE TABLE negative_power_stats(x INTEGER);
+
+statement ok
+INSERT INTO negative_power_stats VALUES (-3), (-2);
+
+# Even powers reverse the bounds of a negative-only input range
+query
+SELECT s.min, s.max FROM (SELECT stats(power(x, 2)) s FROM negative_power_stats LIMIT 1);
+----
+4	9

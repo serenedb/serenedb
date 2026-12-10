@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <span>

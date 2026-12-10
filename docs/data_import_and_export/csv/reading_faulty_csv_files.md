@@ -1,5 +1,7 @@
 ---
-title: Reading Faulty CSV Files
+title: "Reading Faulty CSV Files: skip or store bad lines"
+sidebar_label: Reading Faulty CSV Files
+description: "Read CSV files with bad rows: see the errors read_csv reports, skip faulty lines with ignore_errors, or save them to rejects tables with store_rejects."
 split: headings
 ---
 

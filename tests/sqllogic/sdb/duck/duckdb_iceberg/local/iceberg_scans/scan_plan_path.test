@@ -1,0 +1,67 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: iceberg_scan_plan accepts a table location, with the same options as iceberg_scan
+
+# A table that is not in a catalog is planned from its metadata, as iceberg_scan reads it.
+query
+SELECT count(*) FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+----
+2
+
+query
+SELECT file_format, record_count > 0, len(delete_files) > 0, snapshot_id IS NOT NULL
+FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+ORDER BY file_path;
+----
+PARQUET	t	t	t
+PARQUET	t	t	t
+
+# The planned tasks read back exactly what iceberg_scan reads, deletes applied.
+statement ok
+SET VARIABLE path_tasks = (SELECT list(task) FROM (SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')) task);
+
+query
+SELECT id, name, bir FROM iceberg_scan_tasks(getvariable('path_tasks')) ORDER BY id;
+----
+4	d	2025-01-04
+5	e	2025-01-05
+
+query
+SELECT count(*) FROM (
+    (SELECT * FROM iceberg_scan_tasks(getvariable('path_tasks')))
+    EXCEPT ALL
+    (SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable'))
+);
+----
+0
+
+# Identity partition values travel as partition constants for files that omit the column.
+query
+SELECT partition_spec_id, partition_constants FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_integer') ORDER BY file_path;
+----
+0	(1337)
+0	(42)
+
+# The location options of iceberg_scan: an explicit metadata version, and a snapshot.
+query
+SELECT count(*) FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/name_mapping/warehouse_1/mydb/t1', version = '3', snapshot_from_id = 6597550917742534971);
+----
+1
+
+statement ok
+SET VARIABLE mapped_tasks = (SELECT list(task) FROM (SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/name_mapping/warehouse_1/mydb/t1', version = '3', snapshot_from_id = 6597550917742534971)) task);
+
+query
+SELECT count(*) FROM iceberg_scan_tasks(getvariable('mapped_tasks'));
+----
+10000
+
+# A row filter prunes files and travels with the tasks, as for a catalog table.
+query
+SELECT count(*) FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', row_filter = 'id > 100');
+----
+0

@@ -20,7 +20,7 @@
 
 #include "pg/types/aclitem.h"
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string>

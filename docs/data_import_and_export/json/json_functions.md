@@ -1,5 +1,6 @@
 ---
 title: JSON Functions
+description: "Reference for SereneDB's JSON functions: extract values with -> and ->> or JSONPath, aggregate rows into JSON, and expand JSON into rows and nested types."
 sidebar_position: 6
 split: headings
 ---

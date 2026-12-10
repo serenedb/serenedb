@@ -20,7 +20,7 @@
 
 #include "catalog/entry/role.h"
 
-#include <duckdb/catalog/permissions.hpp>
+#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>

@@ -25,13 +25,13 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

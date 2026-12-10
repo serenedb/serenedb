@@ -1,5 +1,6 @@
 ---
 title: Documentation Functions
+description: "Search and read the documentation built into the SereneDB server with SQL, using sdb_docs.search and sdb_docs.docs, or serve it to AI agents over MCP."
 split: headings
 ---
 
@@ -36,7 +37,7 @@ chain of headings that leads to the section:
 
 ```text
 sql/indexes/index.md#Indexes
-sql/functions/timestamp.md#Timestamp_Functions#Scalar_Timestamp_Functions#date_trunc(part,_timestamp)
+sql/statements/select/index.md#SELECT#Syntax#FROM_Clause
 ```
 
 Spaces in a heading become underscores and a literal `#` in a heading is escaped as

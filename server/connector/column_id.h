@@ -22,10 +22,10 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/column_definition.hpp>
-#include <duckdb/planner/column_binding.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>

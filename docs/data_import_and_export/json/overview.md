@@ -1,6 +1,7 @@
 ---
 title: Working with JSON
 sidebar_label: Overview
+description: "Get started with JSON in SereneDB: load JSON files with read_json, store values in JSON columns, and extract fields with the -> and ->> operators."
 sidebar_position: 1
 split: page
 ---

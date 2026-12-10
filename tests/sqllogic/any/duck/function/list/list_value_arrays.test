@@ -1,0 +1,182 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+
+# description: Test the list_value function with ARRAYS
+
+query
+SELECT list_value([3, 2, 1]::INTEGER[3], [4, 5, 6]::INTEGER[3]);
+----
+{{3,2,1},{4,5,6}}
+
+query
+SELECT list_value(['a', 'b', 'c']::VARCHAR[3], ['d', 'e', 'f']::VARCHAR[3]);
+----
+{{a,b,c},{d,e,f}}
+
+query
+SELECT list_value([DATE '2022-01-01', DATE '2022-01-02']::DATE[2], [DATE '2022-01-03', DATE '2022-01-04']::DATE[2]);
+----
+{{2022-01-01,2022-01-02},{2022-01-03,2022-01-04}}
+
+# different types
+query
+SELECT list_value([1, 2]::INTEGER[2], [1.5, 2.5]::DOUBLE[2]);
+----
+{{1,2},{1.5,2.5}}
+
+query
+SELECT list_value([1, 2]::INTEGER[2], [3, 4]::DOUBLE[2], [5, 6]::INTEGER[2]);
+----
+{{1,2},{3,4},{5,6}}
+
+query
+SELECT list_value([1.5, 2.5]::DOUBLE[2], [3, 4]::INTEGER[2], [5, 6]::INTEGER[2]);
+----
+{{1.5,2.5},{3,4},{5,6}}
+
+query
+SELECT list_value([1, 2]::INTEGER[2], [3, 4]::INTEGER[2], [5.6, 7.8]::DOUBLE[2]);
+----
+{{1,2},{3,4},{5.6,7.8}}
+
+# ----------------------------------------------------------------------------------------
+# nulls
+# ----------------------------------------------------------------------------------------
+query
+SELECT list_value([1, 2, 3]::INTEGER[3], NULL::INTEGER[3], [4, 5, 6]::INTEGER[3]);
+----
+{{1,2,3},NULL,{4,5,6}}
+
+query
+SELECT list_value([1, NULL, 3]::INTEGER[3], [3, 2, 1]::INTEGER[3]);
+----
+{{1,NULL,3},{3,2,1}}
+
+query
+SELECT list_value(['a', 'b', 'c']::VARCHAR[3], ['d', 'e', 'f']::VARCHAR[3], NULL::VARCHAR[3]);
+----
+{{a,b,c},{d,e,f},NULL}
+
+query
+SELECT list_value(['a', NULL, 'c']::VARCHAR[3], ['d', 'e', 'f']::VARCHAR[3]);
+----
+{{a,NULL,c},{d,e,f}}
+
+# ----------------------------------------------------------------------------------------
+# nested
+# ----------------------------------------------------------------------------------------
+query
+SELECT list_value([ROW(1, 'a'), ROW(2, 'b')]::ROW(i INTEGER, s VARCHAR)[], [ROW(3, 'c'), ROW(4, 'd')]::ROW(i INTEGER, s VARCHAR)[]);
+----
+{{"(1,a)","(2,b)"},{"(3,c)","(4,d)"}}
+
+query
+SELECT list_value([[1, 2], [3, 4]]::INTEGER[][], [[5, 6], [7, 8]]::INTEGER[][]);
+----
+{{{1,2},{3,4}},{{5,6},{7,8}}}
+
+query
+SELECT list_contains(list_value([1, 2]::INTEGER[2], [3, 4]::INTEGER[2]), [1, 2]::INTEGER[2]);
+----
+t
+
+query
+SELECT list_contains(list_value([1, 2]::INTEGER[2], [3, 4]::INTEGER[2]), [5, 6]::INTEGER[2]);
+----
+f
+
+# ----------------------------------------------------------------------------------------
+# tables
+# ----------------------------------------------------------------------------------------
+statement ok
+CREATE TABLE array_table (a INTEGER[3], b INTEGER[3], c INTEGER[3]);
+
+statement ok
+INSERT INTO array_table VALUES ([1, 2, 3], [4, 5, 6], [7, 8, 9]);
+
+statement ok
+INSERT INTO array_table VALUES ([10, 11, 12], NULL, [13, 14, 15]);
+
+statement ok
+INSERT INTO array_table VALUES ([NULL, NULL, 16], NULL, [17, 18, 19]);
+
+query rowsort
+SELECT list_value(a, b, c) FROM array_table;
+----
+{{1,2,3},{4,5,6},{7,8,9}}
+{{10,11,12},NULL,{13,14,15}}
+{{NULL,NULL,16},NULL,{17,18,19}}
+
+statement ok
+drop table array_table;
+
+statement ok
+CREATE TABLE array_table (a STRING[3], b STRING[3], c STRING[3]);
+
+statement ok
+INSERT INTO array_table VALUES (['a', 'b', 'c'], ['d', 'e', 'f'], ['g', 'h', 'i']);
+
+statement ok
+INSERT INTO array_table VALUES (['j', 'k', 'l'], NULL, ['m', 'n', 'o']);
+
+statement ok
+INSERT INTO array_table VALUES ([NULL, NULL, 'p'], NULL, ['q', 'r', 's']);
+
+query rowsort
+SELECT list_value(a, b, c) FROM array_table;
+----
+{{NULL,NULL,p},NULL,{q,r,s}}
+{{a,b,c},{d,e,f},{g,h,i}}
+{{j,k,l},NULL,{m,n,o}}
+
+statement ok
+drop table array_table;
+
+# nested table
+statement ok
+CREATE TABLE nested_array_table (a INTEGER[2][2], b INTEGER[2][2], c INTEGER[2][2]);
+
+statement ok
+INSERT INTO nested_array_table VALUES ([[1, 2], [3, 4]], [[5, 6], [7, 8]], [NULL, [11, 12]]);
+
+statement ok
+INSERT INTO nested_array_table VALUES ([[13, 14], [15, 16]], NULL, [[17, 18], [19, 20]]);
+
+statement ok
+INSERT INTO nested_array_table VALUES ([[21, NULL], [23, 24]], [[25, 26], [27, 28]], NULL);
+
+query rowsort
+SELECT list_value(a, b, c) FROM nested_array_table;
+----
+{{{1,2},{3,4}},{{5,6},{7,8}},{NULL,{11,12}}}
+{{{13,14},{15,16}},NULL,{{17,18},{19,20}}}
+{{{21,NULL},{23,24}},{{25,26},{27,28}},NULL}
+
+# ----------------------------------------------------------------------------------------
+# errors
+# ----------------------------------------------------------------------------------------
+
+onlyif duckdb
+statement error
+SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
+----
+Conversion Error: Cannot cast array of size 2 to array of size 3
+
+LINE 1: SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
+                                ^^^^^^^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Cannot cast array of size 2 to array of size 3\n\nLINE 1: SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);\n                                ^^^^^^^^^^^^
+skipif duckdb
+statement error
+SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
+
+
+statement ok
+CREATE TABLE mixed_array_table (a INTEGER[2], b VARCHAR[2], c DOUBLE[2]);
+
+statement ok
+INSERT INTO mixed_array_table VALUES ([1, 2], ['a', 'b'], [1.5, 2.5]);
+
+statement error Cannot deduce template type
+SELECT list_value(a, b, c) FROM mixed_array_table;

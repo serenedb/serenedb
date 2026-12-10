@@ -1,0 +1,10 @@
+show-column-names false
+
+statement error Empty table name not supported
+CREATE TABLE '' AS SELECT 42;
+
+statement ok
+create schema s1;
+
+statement error zero-length delimited identifier
+CREATE TABLE s1.""(i INTEGER);

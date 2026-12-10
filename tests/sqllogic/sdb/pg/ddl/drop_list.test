@@ -104,42 +104,6 @@ DROP TEXT SEARCH DICTIONARY IF EXISTS dropl_d1, dropl_d2;
 
 
 statement ok
-CREATE SERVER dropl_srv1_${__DATABASE__} FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:');
-
-
-statement ok
-CREATE SERVER dropl_srv2_${__DATABASE__} FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:');
-
-
-statement error
-DROP SERVER dropl_srv1_${__DATABASE__}, dropl_srv_missing_${__DATABASE__};
-----
-db error: ERROR: server "dropl_srv_missing_<slt:ignore>" does not exist
-
-
-query
-SELECT count(*) AS n FROM pg_foreign_server WHERE srvname IN ('dropl_srv1_${__DATABASE__}', 'dropl_srv2_${__DATABASE__}');
-----
-n
-2
-
-
-statement ok
-DROP SERVER dropl_srv1_${__DATABASE__}, dropl_srv2_${__DATABASE__};
-
-
-query
-SELECT count(*) AS n FROM pg_foreign_server WHERE srvname IN ('dropl_srv1_${__DATABASE__}', 'dropl_srv2_${__DATABASE__}');
-----
-n
-0
-
-
-statement ok
-DROP SERVER IF EXISTS dropl_srv1_${__DATABASE__}, dropl_srv2_${__DATABASE__};
-
-
-statement ok
 CREATE FUNCTION dropl_cycle_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL RETURN x;
 
 

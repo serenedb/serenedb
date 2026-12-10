@@ -1,5 +1,7 @@
 ---
-title: Profiling Queries
+title: "Profiling Queries: EXPLAIN and EXPLAIN ANALYZE"
+sidebar_label: Profiling Queries
+description: "Show a query plan with estimated row counts using EXPLAIN, or run the query with EXPLAIN ANALYZE to see actual row counts and time per operator."
 split: headings
 ---
 

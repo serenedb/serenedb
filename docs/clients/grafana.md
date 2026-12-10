@@ -1,5 +1,6 @@
 ---
 title: Grafana
+description: "Visualize SereneDB data in Grafana with the built-in PostgreSQL data source. Set up the connection and build dashboard panels from raw SQL queries."
 sidebar_position: 13
 split: page
 ---

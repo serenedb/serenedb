@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Issue 527
+
+# Query with JOIN and WHERE condition unexpectedly fetches a value not present in the table
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE TABLE t1(c0 INT);
+
+statement ok
+INSERT INTO t0 VALUES (0);
+
+statement ok
+INSERT INTO t1 VALUES (1), (1);
+
+query rowsort
+SELECT t0.c0 FROM t0 JOIN t1 ON t0.c0=(t1.c0 IS NULL) WHERE t0.c0 NOT IN (t1.c0);
+----
+0
+0
+
+query rowsort
+SELECT t0.c0 FROM t0 JOIN t1 ON t0.c0=(t1.c0 IS NULL);
+----
+0
+0

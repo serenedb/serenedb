@@ -1,0 +1,292 @@
+show-column-names false
+
+# description: Test GLOB statement
+
+# scalar glob
+query
+SELECT 'aaa' GLOB 'bbb'
+----
+f
+
+query
+SELECT 'aaa' GLOB 'aaa'
+----
+t
+
+query
+SELECT 'aaa' GLOB '*'
+----
+t
+
+query
+SELECT 'aaa' GLOB '*a'
+----
+t
+
+query
+SELECT 'aaa' GLOB '*b'
+----
+f
+
+query
+SELECT 'aaa' GLOB 'a*'
+----
+t
+
+query
+SELECT 'aaa' GLOB 'b*'
+----
+f
+
+query
+SELECT 'aaa' GLOB 'a?a'
+----
+t
+
+query
+SELECT 'aaa' GLOB 'a?'
+----
+f
+
+query
+SELECT 'aaa' GLOB '??*'
+----
+t
+
+query
+SELECT 'aaa' GLOB '????*'
+----
+f
+
+query
+SELECT 'ababac' GLOB '*abac'
+----
+t
+
+# bracket matching
+query
+SELECT '3' GLOB '[0-9]'
+----
+t
+
+query
+SELECT 'a' GLOB '[0-9]'
+----
+f
+
+# multiple brackets in a row
+query
+SELECT '012' GLOB '[0-9][0-9][0-9]'
+----
+t
+
+# trailing in pattern after brackets
+query
+SELECT '012' GLOB '[0-9][0-9][0-9]a'
+----
+f
+
+# trailing in string after brackets
+query
+SELECT '012a' GLOB '[0-9][0-9][0-9]'
+----
+f
+
+# more complicated brackets
+query
+SELECT 'b3' GLOB '[abc0-9][abc0-9]'
+----
+t
+
+query
+SELECT 'd3' GLOB '[abc0-9][abc0-9]'
+----
+f
+
+# inverse brackets
+query
+SELECT 'a' GLOB '[!0-9]'
+----
+t
+
+query
+SELECT '1' GLOB '[!0-9]'
+----
+f
+
+# escapes
+query
+SELECT '*' GLOB '\*'
+----
+t
+
+query
+SELECT 'a' GLOB '\*'
+----
+f
+
+# escaped escape
+query
+SELECT '\' GLOB '\\'
+----
+t
+
+# '
+query
+SELECT 'a' GLOB '\\'
+----
+f
+
+# bracket in a bracket
+# this is valid as long as the closing bracket is the first non-exclamation mark character
+query
+SELECT '3]' GLOB '[]3][]]'
+----
+t
+
+query
+SELECT '3]' GLOB '[]3][]]'
+----
+t
+
+# bracket is not properly closed
+query
+SELECT '3' GLOB '[3'
+----
+f
+
+# trailing range
+query
+SELECT '3' GLOB '[3-'
+----
+f
+
+# trailing escape
+query
+SELECT '3' GLOB '\\'
+----
+f
+
+query
+SELECT '3' GLOB '\'
+----
+f
+
+# a bunch of asterisks
+query
+SELECT '3' GLOB '3***'
+----
+t
+
+query
+SELECT '1245' GLOB '**1***2*******4*5***'
+----
+t
+
+query
+SELECT 'aaaaaaaaaaaaaaaaaaaaaaa' GLOB '*a'
+----
+t
+
+# special characters in brackets
+query
+SELECT '?' GLOB '[?]'
+----
+t
+
+query
+SELECT '3' GLOB '[?]'
+----
+f
+
+query
+SELECT '*' GLOB '[*]'
+----
+t
+
+query
+SELECT '3' GLOB '[*]'
+----
+f
+
+# multiple ranges in a bracket
+query
+SELECT '6' GLOB '[1-35-7]'
+----
+t
+
+query
+SELECT '4' GLOB '[1-35-7]'
+----
+f
+
+# trailing bracket
+query
+SELECT '4' GLOB '['
+----
+f
+
+# star backtracking against bracket with end of string constraint
+query
+SELECT 'abac' GLOB '*a[bc]'
+----
+t
+
+query
+SELECT 'abad' GLOB '*a[bc]'
+----
+f
+
+# star backtracking against escaped literal
+query
+SELECT 'xx*' GLOB '*\*'
+----
+t
+
+query
+SELECT 'xxa' GLOB '*\*'
+----
+f
+
+# star backtracking against question mark with end of string constraint
+query
+SELECT 'ab' GLOB '*?'
+----
+t
+
+# invalid bracket after star
+query
+SELECT 'abc' GLOB '*['
+----
+f
+
+# many-star glob should complete quickly and return false
+query
+SELECT repeat('a', 35) || 'c' GLOB '*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b'
+----
+f
+
+# like with table
+statement ok
+CREATE TABLE strings(s STRING, pat STRING);
+
+statement ok
+INSERT INTO strings VALUES ('abab', 'ab*'), ('aaa', 'a?a'), ('aaa', '*b*')
+
+query
+SELECT s FROM strings WHERE s GLOB 'ab*'
+----
+abab
+
+query rowsort
+SELECT s FROM strings WHERE 'aba' GLOB pat
+----
+aaa
+aaa
+abab
+
+query rowsort
+SELECT s FROM strings WHERE s GLOB pat
+----
+aaa
+abab

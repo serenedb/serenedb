@@ -1,5 +1,6 @@
 ---
 title: FILTER
+description: "Add FILTER (WHERE ...) to an aggregate to count or sum only some rows. Use it to pivot rows into columns and to keep NULLs out of first and list."
 sidebar_position: 14
 split: headings
 ---

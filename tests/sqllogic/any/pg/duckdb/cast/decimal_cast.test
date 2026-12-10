@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3012
+# description: Test decimal-to-decimal casting with scale reduction
+
+query
+SELECT '9.90'::DECIMAL(4,3)::DECIMAL(3,2);
+----
+numeric
+9.90
+
+query
+SELECT '1.10'::DECIMAL(4,3)::DECIMAL(3,2);
+----
+numeric
+1.10
+
+query
+SELECT '9.90000000'::DECIMAL(9,8)::DECIMAL(8,7);
+----
+numeric
+9.9000000
+
+query
+SELECT '9.90000000000000000'::DECIMAL(18,17)::DECIMAL(17,16);
+----
+numeric
+9.9000000000000000
+
+query
+SELECT '9.9000000000000000000000000000000000000'::DECIMAL(38,37)::DECIMAL(37,36);
+----
+numeric
+9.900000000000000000000000000000000000
+
+statement error
+SELECT '9.995'::DECIMAL(4,3)::DECIMAL(3,2);
+----
+<slt:ignore>db error: ERROR: numeric field overflow
+DETAIL: A field with precision 3, scale 2 must round to an absolute value less than 10^1.<slt:ignore>
+
+
+statement error
+SELECT '9.99999995'::DECIMAL(9,8)::DECIMAL(8,7);
+----
+<slt:ignore>db error: ERROR: numeric field overflow
+DETAIL: A field with precision 8, scale 7 must round to an absolute value less than 10^1.<slt:ignore>

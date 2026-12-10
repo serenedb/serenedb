@@ -1,6 +1,7 @@
 ---
 title: Geo Functions
 sidebar_label: Geo Functions
+description: "Find indexed shapes that intersect or contain a region, or lie within a distance of a point. Covers ST_Intersects, ST_Contains and ST_Distance_Between."
 sidebar_position: 4
 split: headings
 ---

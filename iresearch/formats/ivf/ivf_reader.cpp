@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <limits>
 #include <span>
 #include <utility>

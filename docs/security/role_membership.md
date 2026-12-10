@@ -1,5 +1,6 @@
 ---
 title: Role Membership
+description: "Group SereneDB roles so members inherit privileges granted to the group. Grant membership, switch roles with SET ROLE and delegate with ADMIN OPTION."
 sidebar_position: 3
 split: page
 ---

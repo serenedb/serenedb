@@ -1,0 +1,65 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Try cast BLOB values
+
+# unterminated escape
+query
+SELECT TRY_CAST('\\' AS BLOB)
+----
+NULL
+
+query
+SELECT TRY_CAST('\\x3' AS BLOB)
+----
+NULL
+
+# invalid hex escape
+query
+SELECT TRY_CAST('\\b12' AS BLOB)
+----
+NULL
+
+query
+SELECT TRY_CAST('\\xx2' AS BLOB)
+----
+NULL
+
+query
+SELECT TRY_CAST('\\x2x' AS BLOB)
+----
+NULL
+
+# unescaped ascii
+query
+SELECT TRY_CAST('ü' AS BLOB)
+----
+NULL
+
+query
+SELECT TRY_CAST('\x12' AS BLOB)
+----
+\\x12
+
+statement error
+SELECT '\\'::BLOB
+
+statement error
+SELECT '\\x3'::BLOB
+
+statement error
+SELECT '\\b12'::BLOB
+
+statement error
+SELECT '\\xx2'::BLOB
+
+statement error
+SELECT '\\x2x'::BLOB
+
+statement error
+SELECT 'ü'::BLOB
+
+query
+SELECT CAST('\x12' AS BLOB)
+----
+\\x12

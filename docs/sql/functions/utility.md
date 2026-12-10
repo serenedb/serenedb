@@ -1,5 +1,7 @@
 ---
-title: Utility Functions
+title: "Utility Functions: coalesce, UUIDs and sequences"
+sidebar_label: Utility Functions
+description: "Replace NULLs with coalesce or ifnull, generate UUIDs and advance sequences with nextval. Read settings with current_setting and list files with glob."
 split: headings
 ---
 

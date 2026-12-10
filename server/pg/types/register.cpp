@@ -20,7 +20,7 @@
 
 #include "pg/types/register.h"
 
-#include <duckdb/main/config.hpp>
+#include <iresearch/main/config.hpp>
 
 #include "pg/types/aclitem.h"
 #include "pg/types/bytea.h"

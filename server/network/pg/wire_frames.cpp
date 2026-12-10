@@ -25,8 +25,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/number_text.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/number_text.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
 #include <vector>

@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/sql_features/merge
 - /docs/preview/guides/sql_features/merge
 - /docs/stable/guides/sql_features/merge
-title: Merge Statement for SCD Type 2
+title: "Merge Statement for SCD Type 2: upserts and history"
+sidebar_label: Merge Statement for SCD Type 2
+description: "Keep the history of changing rows in a Slowly Changing Dimension Type 2 table with MERGE INTO, and write plain upserts with WHEN MATCHED clauses."
 split: page
 ---
 

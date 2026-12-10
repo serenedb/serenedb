@@ -1,5 +1,6 @@
 ---
 title: Tuple
+description: "The TUPLE type holds a fixed sequence of unnamed values of different types. Build tuples with row(), read fields by position, and cast them to STRUCT."
 split: headings
 ---
 

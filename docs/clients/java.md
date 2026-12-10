@@ -1,5 +1,6 @@
 ---
 title: Java
+description: "Connect to SereneDB from Java with the PostgreSQL JDBC driver. Add the Maven dependency, run queries and bulk-load CSV files with CopyManager."
 sidebar_position: 2
 split: page
 ---

@@ -14,6 +14,7 @@ control substitution on
 statement ok
 CREATE OR REPLACE SECRET gcs_import_${__DATABASE__} (
     TYPE gcs,
+    SCOPE 'gs://docs-example-gcs-import',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
 );

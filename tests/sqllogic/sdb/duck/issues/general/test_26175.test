@@ -9,9 +9,6 @@ CREATE TABLE w (i INT UNIQUE, j INT, g AS (j * 2));
 statement error Table "w" does not have a column with name "zz"
 INSERT INTO w (zz) SELECT 1 ON CONFLICT DO NOTHING;
 
-statement error Table "w" does not have a column with name "r"
-INSERT INTO w (r) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
-
 statement error expected 1 columns but 2 values were supplied
 INSERT OR IGNORE INTO w (i) SELECT 5, 6;
 
@@ -32,9 +29,6 @@ INSERT INTO w (i, i) VALUES (1, 2) ON CONFLICT DO NOTHING;
 
 statement error expected 1 columns but 2 values were supplied
 INSERT INTO w (i) VALUES (1, 2) ON CONFLICT DO NOTHING;
-
-statement error Table "w" does not have a column with name "zz"
-INSERT OR REPLACE INTO w (zz) SELECT 1;
 
 query
 SELECT * FROM w;

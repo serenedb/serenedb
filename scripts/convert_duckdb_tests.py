@@ -61,6 +61,7 @@ REMOVED = {
         "storage/storage_versions.test", "storage/wal/wal_autocheckpoint_entries.test",
         "storage/wal/wal_replay_unbound_index_shutdown_checkpoint.test",
         "storage/wal/wal_torn_uncommitted_row_group.test"),
+    "DuckDB in-memory databases": ("connect/connect_string_ephemeral.test", "connect/connect_syntax.test"),
 }
 AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),

@@ -50,6 +50,40 @@ calls
 
 
 statement ok
+CREATE SEQUENCE volatile_aggregate_alias_q;
+
+
+statement ok
+CREATE TABLE volatile_aggregate_alias_rows (x int);
+
+
+statement ok
+INSERT INTO volatile_aggregate_alias_rows VALUES (1), (2), (3);
+
+
+query
+SELECT (SELECT max(r.x * 0 + nextval('volatile_aggregate_alias_q')) AS m HAVING m > 0) AS m FROM volatile_aggregate_alias_rows r;
+----
+m
+3
+
+
+query
+SELECT currval('volatile_aggregate_alias_q') AS calls;
+----
+calls
+3
+
+
+statement ok
+DROP TABLE volatile_aggregate_alias_rows;
+
+
+statement ok
+DROP SEQUENCE volatile_aggregate_alias_q;
+
+
+statement ok
 DROP SEQUENCE volatile_aggregate_alias_h;
 
 

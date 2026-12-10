@@ -51,6 +51,9 @@ SELECT t5.c0 FROM q t5 JOIN q t6 ON t5.c0 = t6.c0;
 1
 
 statement ok
+SET threads=1;
+
+statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok

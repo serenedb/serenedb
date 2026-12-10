@@ -10,6 +10,9 @@ control substitution on
 # every later row group is scheduled with a recycled state that has seen a fully-selective filter, and must
 # switch from whole_group to prefetch_filters. depth is pinned so the strategy sequence is machine-independent.
 statement ok
+SET threads=1
+
+statement ok
 SET read_ahead_depth=4
 
 statement ok

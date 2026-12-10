@@ -66,6 +66,9 @@ statement ok
 SET force_download=true;
 
 statement ok
+SET threads=1
+
+statement ok
 create table user_info as SELECT * FROM PARQUET_SCAN('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/userdata1.parquet')
 UNION ALL SELECT * FROM PARQUET_SCAN('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/userdata1.parquet')
 UNION ALL SELECT * FROM PARQUET_SCAN('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/userdata1.parquet')
@@ -83,6 +86,9 @@ COPY (from user_info) TO 's3://test-bucket/${__DATABASE__}/row-user-data.parquet
 
 statement ok
 COPY (from user_info limit 100) TO 's3://test-bucket/${__DATABASE__}/row-user-data_1.parquet' (FORMAT PARQUET,  ROW_GROUP_SIZE 4096);
+
+statement ok
+PRAGMA threads=10
 
 query
 explain analyze SELECT id, first_name, last_name, email FROM PARQUET_SCAN('s3://test-bucket/${__DATABASE__}/row-user-data.parquet')

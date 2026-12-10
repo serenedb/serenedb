@@ -6,6 +6,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+SET threads=1;
+
 query rowsort
 SELECT 1 x UNION ALL SELECT 2 x WHERE false;
 ----

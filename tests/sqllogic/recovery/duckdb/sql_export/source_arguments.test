@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: SQL export preserves runtime settings and named or nested source arguments
 
 statement ok
+SET threads=1;
+
+statement ok
 SET default_collation='nocase';
 
 foreach mode none explain_sql_strict

@@ -5,6 +5,9 @@ control substitution on
 
 # description: SET async_threads=0 while multi-file read-ahead scans are in flight must not wedge them
 
+statement ok
+SET threads=2
+
 # keep every scan scheduling real async I/O, a cache hit schedules none
 statement ok
 SET enable_external_file_cache=false

@@ -5,6 +5,9 @@ control substitution on
 
 # description: Parquet writer memory usage
 
+statement ok
+set threads=1
+
 foreach memory_limit,row_group_size 1.0mib,20480 2.0mib,40960
 
 statement ok

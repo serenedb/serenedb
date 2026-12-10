@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: A block whose spill fails must stay in the eviction queue, so it can be evicted once the temp directory has room again
 
 statement ok
+SET threads=1;
+
+statement ok
 SET memory_limit='200MB';
 
 statement ok

@@ -3,6 +3,9 @@ show-column-names false
 # description: Test cross product with parallelism
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 CREATE TABLE integers AS SELECT * FROM range(0, 5000) tbl(i)
 
 # test if order remains the same

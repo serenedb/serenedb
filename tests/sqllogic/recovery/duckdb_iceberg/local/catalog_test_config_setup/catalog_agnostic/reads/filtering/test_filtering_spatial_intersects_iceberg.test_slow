@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -188,6 +187,9 @@ drop table spatial_intersects_source;
 endloop
 
 statement ok
+set threads=1;
+
+statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.spatial_intersects_row_groups;
 
 statement ok
@@ -258,3 +260,6 @@ reset disabled_optimizers;
 
 statement ok
 drop table my_datalake.default_${__DATABASE__}.spatial_intersects_row_groups;
+
+statement ok
+reset threads;

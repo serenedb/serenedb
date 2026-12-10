@@ -5,6 +5,9 @@ control substitution on
 # description: FILTER_FALSE_OR_NULL prunes segments in native scans
 
 statement ok
+SET threads = 1
+
+statement ok
 CREATE TABLE integers AS
 SELECT CASE WHEN range % 2 = 0 THEN range::INTEGER ELSE NULL END AS x
 FROM range(100000);

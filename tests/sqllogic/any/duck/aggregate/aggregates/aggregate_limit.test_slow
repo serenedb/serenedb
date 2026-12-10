@@ -3,6 +3,9 @@ show-column-names false
 # description: Test running a limit over a big aggregate
 
 statement ok
+SET threads=8
+
+statement ok
 CREATE TABLE big_tbl AS SELECT i, concat('thisisalongstring', i) as str FROM range(10000000) t(i);
 
 loop i 0 10

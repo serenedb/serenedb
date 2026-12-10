@@ -7,6 +7,9 @@ control substitution on
 statement ok
 COPY (SELECT i FROM range(0, 2000000) t(i)) TO '${__TEST_DIR__}/uaf.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 10000)
 
+statement ok
+SET threads=32
+
 loop iter 0 50
 
 statement error

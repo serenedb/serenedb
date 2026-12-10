@@ -125,4 +125,7 @@ LIMIT 1;
 ----
 INTEGER[]	BIGINT[]	INTEGER[]
 
+statement ok
+PRAGMA threads=1
+
 endloop

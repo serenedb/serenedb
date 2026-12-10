@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE MEASURES - variable scoped references, aggregates, CLASSIFIER, MATCH_NUMBER
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table ev(i integer, v integer);
 
 # PATTERN (A B+) matches rows 1-3 and 4-5; row 6 starts no match

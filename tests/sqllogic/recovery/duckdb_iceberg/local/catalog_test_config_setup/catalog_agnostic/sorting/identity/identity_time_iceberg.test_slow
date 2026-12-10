@@ -13,6 +13,9 @@ statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
+set threads=1;
+
+statement ok
 CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
 
 statement ok

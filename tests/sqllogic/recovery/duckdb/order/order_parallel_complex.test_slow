@@ -12,6 +12,9 @@ SET default_null_order='nulls_first';
 
 # we run this with an uneven amount of threads to force the merge sort to have an odd amount of blocks to merge
 statement ok
+PRAGMA threads=3
+
+statement ok
 SET default_null_order='nulls_first';
 
 # internal/external, different memory limits

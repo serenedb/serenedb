@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
@@ -6,6 +5,9 @@ control comparemode duckdb
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side';
+
+statement ok
+PRAGMA threads=4;
 
 # A CTE can directly feed the hash join build side.
 query
@@ -271,6 +273,9 @@ EXECUTE cte_hash_join;
 1000
 
 endloop
+
+statement ok
+PRAGMA threads=1;
 
 statement ok
 SET memory_limit='64MB';

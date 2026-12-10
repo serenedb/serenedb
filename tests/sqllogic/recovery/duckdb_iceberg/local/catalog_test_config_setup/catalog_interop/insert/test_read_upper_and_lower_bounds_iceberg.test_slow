@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
@@ -22,6 +21,9 @@ set logging_level='debug'
 
 statement ok
 SET TimeZone = 'UTC';
+
+statement ok
+pragma threads=1;
 
 # Start transaction to keep necessary credentials in scope
 statement ok

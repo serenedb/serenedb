@@ -3,6 +3,9 @@ show-column-names false
 # description: Reuse invariant recursive CTE builds only when they are repeatable
 
 statement ok
+SET threads=1
+
+statement ok
 SET enable_caching_operators=true
 
 # A volatile projection on an otherwise invariant hash-join build must execute every recursive iteration.
@@ -66,6 +69,9 @@ SELECT list(x ORDER BY i), currval('nested_build_sequence') FROM r;
 {NULL,1,6,11}	16
 
 # Parallel build execution must make the same repeatability decision.
+statement ok
+SET threads=8
+
 statement ok
 CREATE SEQUENCE parallel_build_sequence START 1
 

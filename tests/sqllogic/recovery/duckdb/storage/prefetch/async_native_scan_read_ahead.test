@@ -26,6 +26,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
+SET threads=4
+
+statement ok
 SET async_threads=4
 
 statement ok
@@ -85,6 +88,9 @@ SELECT count(*), sum(i) FROM integers
 900000	450000000000
 
 # repeatable percentage samples use the regular scan path instead of splitting their RNG stream across jobs
+statement ok
+SET threads=1
+
 statement ok
 SET read_ahead_depth=0
 

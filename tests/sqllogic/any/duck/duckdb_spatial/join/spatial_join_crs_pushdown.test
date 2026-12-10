@@ -9,6 +9,9 @@ statement ok
 LOAD spatial
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE cprobe (geom GEOMETRY('OGC:CRS84'));
 
 statement ok

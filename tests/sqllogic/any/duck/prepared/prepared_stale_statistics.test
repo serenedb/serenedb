@@ -4,6 +4,9 @@ show-column-names false
 # description: Prepared statements must not reuse plan-time table statistics after data changes
 
 statement ok
+PRAGMA threads=1;
+
+statement ok
 CREATE TABLE filter_t(i INTEGER);
 
 statement ok

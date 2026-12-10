@@ -8,6 +8,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET threads=16
+
+statement ok
 CREATE TABLE t AS SELECT range AS i FROM range(2000000)
 
 query

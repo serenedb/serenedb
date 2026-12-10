@@ -9,6 +9,9 @@ control comparemode duckdb
 # one row numbering.
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table wide as select i::int as i, (i%7)::int as v from range(0,5000) t(i);
 
 # every seventh row matches, well past the first vector

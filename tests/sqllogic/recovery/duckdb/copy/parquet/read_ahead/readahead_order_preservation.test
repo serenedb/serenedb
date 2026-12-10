@@ -7,6 +7,9 @@ control substitution on
 # description: Concurrent read-ahead producers must admit jobs in batch order, preserving insertion order
 
 statement ok
+SET threads=8
+
+statement ok
 COPY (SELECT range AS i FROM range(0, 100000)) TO '${__TEST_DIR__}/ord_0.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048)
 
 statement ok

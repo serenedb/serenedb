@@ -1,6 +1,8 @@
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: MATCH_RECOGNIZE - partitions are matched by whichever thread takes them
 
 # Partitions are independent, so the threads that reach the window's Finalize take them from a shared
@@ -24,6 +26,9 @@ CREATE TABLE expected AS
     )
 
 foreach threads 1 2 4 8
+
+statement ok
+PRAGMA threads=${threads}
 
 query
 SELECT * FROM (
@@ -49,6 +54,9 @@ SELECT count(*) FROM runs MATCH_RECOGNIZE (
 576
 
 endloop
+
+statement ok
+PRAGMA threads=4
 
 # ALL ROWS PER MATCH writes one membership per (row, match), from every thread at once
 query
@@ -79,3 +87,6 @@ SELECT count(*) FROM runs MATCH_RECOGNIZE (
 )
 ----
 576
+
+statement ok
+PRAGMA threads=1

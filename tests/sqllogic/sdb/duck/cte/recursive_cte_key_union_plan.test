@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Physical plans for direct recurring-state probes with USING KEY UNION
 
 statement ok
+SET threads=1;
+
+statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok

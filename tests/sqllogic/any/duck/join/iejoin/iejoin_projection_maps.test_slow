@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 
 control substitution on
@@ -6,6 +5,9 @@ control substitution on
 hash-threshold 12
 
 # description: Test IEJoin projection mapping
+
+statement ok
+PRAGMA threads=1
 
 statement ok
 SELECT setseed(0.8765309);

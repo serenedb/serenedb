@@ -6,6 +6,9 @@ control comparemode duckdb
 statement ok
 SET memory_limit='256MB';
 
+statement ok
+SET threads=4;
+
 # disable spilling so the memory limit assertion below is deterministic, not a race against the
 # radix hash table's spill-to-disk speed
 statement ok

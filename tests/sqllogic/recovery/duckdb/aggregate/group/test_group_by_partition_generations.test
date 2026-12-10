@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
 # description: Hash aggregates whose threads grow their partitions several times while sinking: fixed-width and string keys, aggregates with destructors, and partitions scanned twice
+
+statement ok
+SET threads=8
 
 statement ok
 CREATE TABLE g AS SELECT i, i % 1000000 AS k, (i % 1000000)::VARCHAR || '_a_string_longer_than_twelve_bytes' AS s FROM range(4000000) t(i)

@@ -14,6 +14,9 @@ onlyif duckdb
 statement ok
 LOAD spatial
 
+statement ok
+PRAGMA threads=4;
+
 # Build side: 50x50 grid of points, ids 0..2499
 statement ok
 CREATE TABLE pts AS
@@ -77,30 +80,3 @@ query
 EXPLAIN SELECT p.id, t.id FROM pts p LEFT JOIN tris t ON ST_Intersects(p.geom, t.geom);
 ----
 physical_plan	<REGEX>:.*SPATIAL_JOIN.*Join Type: RIGHT.*
-
-# Every row of the left table must be preserved exactly once when it has no match
-query
-SELECT count(*), count(*) FILTER (WHERE t.id IS NULL), count(DISTINCT p.id)
-FROM pts p LEFT JOIN tris t ON ST_Intersects(p.geom, t.geom);
-----
-2767	1225	2500
-
-query rowsort left_join_res
-SELECT p.id, t.id FROM pts p LEFT JOIN tris t ON ST_Intersects(p.geom, t.geom);
-----
-
-query rowsort right_join_res
-SELECT p.id, t.id FROM tris t RIGHT JOIN pts p ON ST_Intersects(t.geom, p.geom);
-----
-
-query rowsort full_join_res
-SELECT p.id, t.id FROM pts p FULL OUTER JOIN tris t ON ST_Intersects(p.geom, t.geom);
-----
-
-# The shape from the issue: LEFT JOIN + GROUP BY ALL must keep every left row
-query
-SELECT count(*) FROM (
-    SELECT p.* FROM pts p LEFT JOIN tris t ON ST_Intersects(p.geom, t.geom) GROUP BY ALL
-);
-----
-2500

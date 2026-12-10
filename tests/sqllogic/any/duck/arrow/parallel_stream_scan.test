@@ -16,6 +16,9 @@ statement ok
 COPY (FROM read_arrow('${__TEST_DIR__}/claims.arrows')) TO '${__TEST_DIR__}/claims_zstd.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 10000, COMPRESSION 'zstd');
 
 statement ok
+SET threads = 4;
+
+statement ok
 CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 
 statement ok

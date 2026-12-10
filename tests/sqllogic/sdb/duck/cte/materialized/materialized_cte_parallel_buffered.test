@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
 
 statement ok

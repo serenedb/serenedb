@@ -5,6 +5,9 @@ control substitution on
 # description: Test clustered sum aggregate over a dictionary Parquet zero payload
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 COPY (
     SELECT (i % 2)::INTEGER AS g, 0::BIGINT AS v
     FROM range(4096) t(i)

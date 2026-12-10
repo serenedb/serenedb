@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +12,9 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set threads=1;
 
 statement ok
 CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};

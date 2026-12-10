@@ -7,6 +7,9 @@ control substitution on
 # description: Test parallel read CSV function on TPCH
 
 statement ok
+pragma threads=4
+
+statement ok
 CALL dbgen(sf=1, suffix='_og');
 
 foreach tpch_tbl orders customer lineitem nation part partsupp region supplier

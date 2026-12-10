@@ -5,6 +5,9 @@ control substitution on
 # description: Test file rotation for partitioned COPY
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE partitioned_rotation_source AS
 SELECT
 	(i % 4)::INTEGER AS p,

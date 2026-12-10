@@ -73,6 +73,9 @@ statement ok
 DROP DATABASE tmp;
 
 statement ok
+SET threads TO 1
+
+statement ok
 SET explain_output_format = 'CLI'
 
 query

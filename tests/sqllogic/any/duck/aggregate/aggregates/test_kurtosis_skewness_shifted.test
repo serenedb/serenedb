@@ -30,6 +30,9 @@ SELECT round(kurtosis(x), 9) FROM (VALUES (435090932899640449::DOUBLE), (4350909
 ----
 4
 
+statement ok
+SET threads=8;
+
 query
 SELECT kurtosis(x), skewness(x) FROM (SELECT 435090932899640449::DOUBLE AS x FROM range(2000000));
 ----

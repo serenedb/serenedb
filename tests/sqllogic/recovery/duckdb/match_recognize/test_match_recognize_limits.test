@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: MATCH_RECOGNIZE - what the matcher accounts for, and what it refuses to spend
 
+statement ok
+pragma threads=1
+
 # the record the matcher keeps counts against the memory limit
 statement ok
 SET memory_limit='20MB';

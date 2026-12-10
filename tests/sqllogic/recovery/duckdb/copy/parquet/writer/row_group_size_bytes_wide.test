@@ -72,6 +72,9 @@ SET partitioned_write_flush_threshold=1
 foreach threads 1 4
 
 statement ok
+SET threads=${threads}
+
+statement ok
 COPY skewed TO '${__TEST_DIR__}/skewed_${threads}' (FORMAT parquet, COMPRESSION uncompressed, ROW_GROUP_SIZE_BYTES 1000000, PARTITION_BY (p))
 
 query
@@ -103,6 +106,9 @@ query
 SELECT max(row_group_bytes) < 1300000 FROM parquet_metadata('${__TEST_DIR__}/skewed_sorted/*.parquet')
 ----
 t
+
+statement ok
+RESET threads
 
 statement ok
 RESET partitioned_write_flush_threshold

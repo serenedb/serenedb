@@ -4,6 +4,9 @@ control substitution on
 
 # description: Published recursive CTE research workloads
 
+statement ok
+SET threads=4;
+
 # BFS
 statement ok
 SET VARIABLE recursive_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/smoke/bfs.sql'));

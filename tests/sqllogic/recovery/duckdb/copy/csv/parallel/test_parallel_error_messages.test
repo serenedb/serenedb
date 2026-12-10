@@ -5,6 +5,9 @@ control substitution on
 
 # description: Test auto-detect with plus symbols
 
+statement ok
+SET threads=4
+
 foreach batched true false
 
 statement ok

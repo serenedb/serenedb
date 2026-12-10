@@ -9,6 +9,9 @@ control substitution on
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+statement ok
+SET threads=4
+
 foreach codec null deflate snappy zstandard
 
 statement ok

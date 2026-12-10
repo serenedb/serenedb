@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET threads=4;
+
+statement ok
 CREATE TABLE mode_rewrite(g INTEGER, v VARCHAR, ord INTEGER, keep BOOLEAN);
 
 statement ok

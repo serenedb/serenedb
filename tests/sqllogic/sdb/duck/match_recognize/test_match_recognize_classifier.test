@@ -9,6 +9,9 @@ control comparemode duckdb
 # down.
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table t(rn integer, x integer, p varchar);
 
 statement ok

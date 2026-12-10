@@ -6,6 +6,9 @@ control substitution on
 # description: values that do not convert are reported from the parallel ranges with the lines, positions and texts of their rows, and dropped with ignore_errors
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 COPY (SELECT i AS id, CASE WHEN i % 1000 = 7 THEN 'x' || i ELSE i::VARCHAR END AS v, 'text' || i AS t FROM range(300000) t(i)) TO '${__TEST_DIR__}/cast_errors.csv' (FORMAT csv, HEADER true);
 
 statement ok
@@ -45,6 +48,9 @@ DROP TABLE reject_errors;
 
 statement ok
 DROP TABLE reject_scans;
+
+statement ok
+PRAGMA threads=1
 
 statement error CSV Error on Line: 9
 FROM read_csv('${__TEST_DIR__}/cast_errors.csv', columns = cast_columns(), header = true, auto_detect = false);

@@ -10,6 +10,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET threads=4
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok

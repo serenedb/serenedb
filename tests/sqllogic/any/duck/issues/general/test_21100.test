@@ -3,6 +3,9 @@ show-column-names false
 # description: Issue 21100 - duckdb 1.5: Issue with struct and write ahead log
 
 statement ok
+set threads=1;
+
+statement ok
 CREATE TABLE tl(
     data INT[]
 )

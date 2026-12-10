@@ -5,6 +5,9 @@ control substitution on
 # description: A buffer loaded in parallel pieces while sniffing holds the bytes of the file
 
 statement ok
+SET threads = 4;
+
+statement ok
 COPY (SELECT i, md5(i::VARCHAR) AS h FROM range(100000) t(i)) TO '${__TEST_DIR__}/parallel_load.csv' (HEADER true);
 
 query

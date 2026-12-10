@@ -7,6 +7,9 @@ control substitution on
 # description: newline-delimited JSON read in parallel ranges or streamed chunks gives what one sequential read gives
 
 statement ok
+SET threads = 8;
+
+statement ok
 CREATE TABLE src AS SELECT i AS id, repeat('x', (i * 7919) % 400) AS s, CASE WHEN i % 5 = 0 THEN NULL ELSE i * 1.5 END AS d FROM range(60000) t(i);
 
 statement ok
@@ -70,6 +73,9 @@ SELECT count(*), count(DISTINCT id), sum(id), sum(length(s)) FROM read_ndjson('$
 ----
 60000	60000	1799970000	8970000
 
+statement ok
+SET threads = 1;
+
 query
 SELECT count(*), count(DISTINCT id), sum(id), sum(length(s)) FROM read_ndjson('${__TEST_DIR__}/spaced.ndjson', columns = json_columns());
 ----
@@ -77,6 +83,9 @@ SELECT count(*), count(DISTINCT id), sum(id), sum(length(s)) FROM read_ndjson('$
 
 statement ok
 CREATE TABLE sequential AS SELECT id, file_row_number FROM read_ndjson('${__TEST_DIR__}/spaced.ndjson', columns = json_columns());
+
+statement ok
+SET threads = 8;
 
 query
 SELECT count(*) FROM (

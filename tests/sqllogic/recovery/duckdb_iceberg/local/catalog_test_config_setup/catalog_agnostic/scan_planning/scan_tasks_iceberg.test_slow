@@ -160,6 +160,9 @@ prepare replay_scan_tasks as select count(*), sum(id) from iceberg_scan_tasks(ge
 
 loop threads 1 5
 
+statement ok
+set threads=${threads};
+
 query
 execute replay_scan_tasks;
 ----

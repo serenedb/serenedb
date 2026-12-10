@@ -5,6 +5,9 @@ control substitution on
 # description: Stress sortedness within each file for COPY with PARTITION_BY and ORDER_BY
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 SET partitioned_write_flush_threshold=2048;
 
 statement ok

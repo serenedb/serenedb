@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Parallel DELETE of transaction-local rows, followed by a commit of the remaining rows
 
+statement ok
+PRAGMA threads=8
+
 # the committed rows give the scan enough threads to also scan the local rows in parallel
 loop iteration 0 5
 

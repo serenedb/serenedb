@@ -7,6 +7,9 @@ control substitution on
 # description: Compressed CSV scans fall back to the per-thread path regardless of the read-ahead depth
 
 statement ok
+SET threads=8
+
+statement ok
 COPY (SELECT range AS i FROM range(0, 100000)) TO '${__TEST_DIR__}/csv_ra_0.csv.gz' (FORMAT csv, COMPRESSION gzip)
 
 statement ok

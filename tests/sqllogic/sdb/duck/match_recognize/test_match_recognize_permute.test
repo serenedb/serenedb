@@ -4,6 +4,9 @@ control comparemode duckdb
 
 # description: MATCH_RECOGNIZE PATTERN PERMUTE
 
+statement ok
+pragma threads=1;
+
 # PERMUTE(A, B) stands for every order its parts can be matched in, tried in the order the list is
 # written: PERMUTE(A, B) is (A B | B A), so A B is preferred where both fit.
 

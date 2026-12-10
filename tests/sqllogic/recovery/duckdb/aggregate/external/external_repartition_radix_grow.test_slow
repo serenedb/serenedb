@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -14,6 +13,9 @@ control comparemode duckdb
 # tight memory limit + many threads) and asserts the result stays correct.
 
 # many threads: the repartition path is only taken above the grow-strategy thread threshold
+statement ok
+set threads=8
+
 # don't compress the materialized rows, otherwise the size estimates don't reflect what we want to test
 statement ok
 set disabled_optimizers to 'compressed_materialization'

@@ -14,6 +14,9 @@ control comparemode duckdb
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+statement ok
+SET threads TO 1;
+
 # positive: plain column sort key - the dynamic filter is pushed and results stay correct
 statement ok
 CREATE TABLE t AS SELECT i AS k FROM range(0, 100000) t(i);

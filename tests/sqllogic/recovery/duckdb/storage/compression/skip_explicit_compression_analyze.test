@@ -6,6 +6,9 @@ control substitution on
 
 # description: Test Analyze handling for explicitly compressed columns
 
+statement ok
+SET threads=1
+
 # Exercise explicit compression methods with different Analyze requirements.
 statement ok
 CREATE TABLE test(

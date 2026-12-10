@@ -15,6 +15,9 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 # description: rewrite_data_files writes physical row order from the current table sort order
 
 statement ok
+set threads=1;
+
+statement ok
 CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
 
 statement ok

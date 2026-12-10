@@ -24,6 +24,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
+SET threads=10
+
+statement ok
 CREATE TABLE long_wal AS SELECT a FROM tbl1 WHERE a not in (select b from tbl2)
 
 query

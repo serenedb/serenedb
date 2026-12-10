@@ -4,6 +4,9 @@ control substitution on
 
 # description: Test parallel reads on multiple parquet files
 
+statement ok
+PRAGMA threads=4
+
 query
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t?.parquet')
 ----

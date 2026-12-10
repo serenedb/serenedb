@@ -3,6 +3,9 @@ show-column-names false
 # description: Test errors happening in pipelines
 
 statement ok
+PRAGMA threads=16
+
+statement ok
 create table varchars as select i::varchar i from range(1000000) tbl(i);
 
 statement ok

@@ -4,6 +4,9 @@ show-column-names false
 # description: Test TPC-H SF0.01 Q1 with unions
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 CALL dbgen(sf=0.1);
 
 query

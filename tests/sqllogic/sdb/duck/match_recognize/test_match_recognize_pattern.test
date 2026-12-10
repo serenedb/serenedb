@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE PATTERN semantics - quantifiers, alternation, grouping
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table seq(i integer, v integer);
 
 # A holds on offsets 0,1,3,4,5 and B holds on offset 2

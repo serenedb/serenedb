@@ -3,6 +3,9 @@ show-column-names false
 # description: threads that read the shared Top-N bound while others tighten it keep exactly the first rows
 
 statement ok
+SET threads = 8
+
+statement ok
 CREATE TABLE t AS SELECT i, (i * 7919) % 2000003 AS k, ((i * 104729) % 1000)::VARCHAR AS s FROM range(2000000) r(i)
 
 query

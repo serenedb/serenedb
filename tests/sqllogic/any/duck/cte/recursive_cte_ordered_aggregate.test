@@ -1,8 +1,13 @@
 show-column-names false
 
+control substitution on
+
 # description: Test ordered aggregates in recursive CTEs
 
 foreach threads 1 8
+
+statement ok
+SET threads=${threads};
 
 statement ok
 PREPARE recursive_sorted_aggregate AS

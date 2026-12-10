@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+PRAGMA threads=1;
+
+statement ok
 SET partitioned_write_flush_threshold=2048;
 
 statement ok
@@ -97,6 +100,9 @@ WHERE file_row_number > 0
 0
 
 # Parallel sinking uses the same implicit partition
+statement ok
+SET threads=4;
+
 statement ok
 SET partitioned_write_flush_threshold=2048;
 

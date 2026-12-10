@@ -6,6 +6,9 @@ control substitution on
 # description: Adapted recursive Advent of Code 2022 SQL workloads
 
 statement ok
+SET threads=2;
+
+statement ok
 SET max_execution_time=30000;
 
 # Day 9: chained rope-following recursion

@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: Check Parquet Prefetching gap adapts to measured network latency/bandwidth (over remote files)
 
 statement ok
+SET threads=1
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok

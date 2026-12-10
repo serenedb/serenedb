@@ -3,6 +3,9 @@ show-column-names false
 # description: Window reparitioning at scale
 
 statement ok
+PRAGMA threads=10
+
+statement ok
 create table df as 
 	select d, i v1 
 	from 

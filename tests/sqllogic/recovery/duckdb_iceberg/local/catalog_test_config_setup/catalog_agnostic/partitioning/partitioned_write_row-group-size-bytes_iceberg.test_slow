@@ -13,6 +13,9 @@ statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
+SET threads=1;
+
+statement ok
 SET preserve_insertion_order=false;
 
 statement ok

@@ -10,6 +10,9 @@ statement ok
 LOAD arrow
 
 statement ok
+SET threads=4
+
+statement ok
 SET preserve_insertion_order=false
 
 # Big enough for a parallel scan, and small row groups make the threads append often

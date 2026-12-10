@@ -3,6 +3,9 @@ show-column-names false
 # description: Drain the final USING KEY state without re-executing the recursive member
 
 statement ok
+SET threads=1;
+
+statement ok
 SET enable_caching_operators=true;
 
 # Final-state chunks must not trigger additional recursive epochs. The volatile build executes once.

@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: Structured PhysicalOperator logging for recursive CTE runtime metrics
 
 statement ok
+SET threads=8;
+
+statement ok
 CALL disable_logging();
 
 statement ok
@@ -665,6 +668,9 @@ CALL truncate_sdb_logs();
 # Duplicate-heavy epochs activate preaggregation after streaming at most the current frontier.
 # The bounded classifier can stream multiple sample batches, so validate the attribution invariant rather than an
 # exact local-versus-residual split that depends on vector layout.
+statement ok
+SET threads=1;
+
 query
 WITH RECURSIVE t(k, v) USING KEY (k, min(v)) AS (
 	SELECT i, 3
@@ -698,6 +704,9 @@ FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class = 'PhysicalRecursiveCTE' AND event = 'EpochSummary';
 ----
 1	1	1	1	1	1	1	1	1	1	1	1	1
+
+statement ok
+SET threads=8;
 
 statement ok
 CALL enable_logging('PhysicalOperator');

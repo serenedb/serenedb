@@ -4,6 +4,9 @@ control substitution on
 
 # description: scan blocks from a single Avro object container in parallel
 
+statement ok
+SET threads=4
+
 # COPY flushes an Avro block for every input chunk, producing many independently decodable blocks.
 statement ok
 COPY (

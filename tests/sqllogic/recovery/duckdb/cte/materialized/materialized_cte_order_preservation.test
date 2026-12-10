@@ -9,6 +9,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
 
 statement ok
@@ -260,6 +263,9 @@ WITH t(i, j) AS MATERIALIZED (
 SELECT count(*) FROM t;
 ----
 10000
+
+statement ok
+SET threads=1;
 
 query rowsort
 WITH t(i) AS MATERIALIZED (

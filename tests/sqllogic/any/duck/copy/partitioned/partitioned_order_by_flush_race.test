@@ -5,6 +5,9 @@ control substitution on
 # description: Regression test for intermittent hang in partitioned COPY ORDER_BY intermediate flushing
 
 statement ok
+PRAGMA threads=6;
+
+statement ok
 SET partitioned_write_flush_threshold=2048;
 
 # Intentionally high parallelism + many iterations: this amplifies the

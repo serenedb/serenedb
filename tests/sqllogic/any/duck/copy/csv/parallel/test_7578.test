@@ -25,6 +25,9 @@ from  read_csv('${TEST_RESOURCES}/duckdb/data/csv/bug_7578.csv', delim='\t', quo
 
 # FIXME: this fails randomly
 mode skip flaky
+statement ok
+pragma threads=2
+
 statement error
 select *
 from  read_csv('${TEST_RESOURCES}/duckdb/data/csv/bug_7578.csv', delim='\t',  columns={

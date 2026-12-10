@@ -34,6 +34,9 @@ statement ok
 set disabled_optimizers to 'compressed_materialization'
 
 statement ok
+set threads=4
+
+statement ok
 pragma memory_limit='400mb'
 
 query

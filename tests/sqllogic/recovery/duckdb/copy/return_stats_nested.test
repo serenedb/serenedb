@@ -154,6 +154,9 @@ SELECT s, ll FROM range(2048), nested_containers;
 # Accumulate over chunks and row groups in both COPY execution modes.
 foreach THREADS 1 4
 
+statement ok
+SET threads=${THREADS};
+
 foreach PRESERVE_INSERTION_ORDER true false
 
 statement ok

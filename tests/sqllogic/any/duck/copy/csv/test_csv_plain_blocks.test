@@ -95,6 +95,9 @@ ORDER BY b;
 110	zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz	3
 
 statement ok
+SET threads = 8;
+
+statement ok
 COPY (SELECT '"' || repeat(chr(97 + (i % 26)::INTEGER), 300) || '",' || i AS line FROM range(40) t(i))
 TO '${__TEST_DIR__}/quoted_rows.csv' (HEADER false, DELIMITER '|', QUOTE '~');
 

@@ -6,6 +6,9 @@ control substitution on
 # description: Generated recursive CTE programs from Flummi
 
 statement ok
+SET threads=4;
+
+statement ok
 SET max_execution_time=30000;
 
 # Counter
@@ -189,6 +192,9 @@ DROP TABLE nodes;
 
 # High thread counts must retain the frontier parallelism that the available work can amortize.
 statement ok
+SET threads=32;
+
+statement ok
 CREATE TABLE nodes AS SELECT i::INTEGER id FROM range(120000) nodes(i);
 
 statement ok
@@ -229,6 +235,9 @@ DROP TABLE edges;
 
 statement ok
 DROP TABLE nodes;
+
+statement ok
+SET threads=4;
 
 # Recursive k-means
 statement ok
@@ -293,10 +302,16 @@ SET VARIABLE flummi_sql = (
 	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_k_core_using_key.sql')
 );
 
+statement ok
+SET threads=1;
+
 query
 SELECT * FROM query(getvariable('flummi_sql'));
 ----
 500	1	794	198750
+
+statement ok
+SET threads=4;
 
 query
 SELECT * FROM query(getvariable('flummi_sql'));
@@ -324,6 +339,9 @@ statement ok
 DROP VIEW nodes;
 
 # Cellular automata
+statement ok
+SET threads=2;
+
 statement ok
 CALL enable_logging('PhysicalOperator', storage='memory');
 
@@ -406,6 +424,9 @@ WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics';
 1
 
 statement ok
+SET threads=4;
+
+statement ok
 CALL enable_logging('PhysicalOperator', storage='memory');
 
 statement ok
@@ -433,6 +454,9 @@ FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics';
 ----
 1
+
+statement ok
+SET threads=2;
 
 statement ok
 SET VARIABLE flummi_sql = (SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/flummi_life.sql'));

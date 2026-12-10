@@ -5,6 +5,9 @@ control substitution on
 # description: delay flushing skewed small partitions in hive-partitioned COPY
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 SET partitioned_write_flush_threshold=64;
 
 statement ok

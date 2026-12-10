@@ -6,6 +6,9 @@ control comparemode duckdb
 statement ok
 CREATE TABLE integers AS FROM range(10000000) t(i);
 
+statement ok
+SET GLOBAL threads=1
+
 # 10M bigints is ~75MB uncompressed
 statement ok
 SET memory_limit='8MB';

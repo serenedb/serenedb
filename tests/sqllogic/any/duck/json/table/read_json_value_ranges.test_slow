@@ -16,6 +16,12 @@ COPY (SELECT '[' || string_agg(to_json(src)::VARCHAR, ',' ORDER BY i) || ']' FRO
 statement ok
 CREATE MACRO src_columns() AS {i: 'BIGINT', s: 'VARCHAR', n: 'STRUCT(a BIGINT[], b STRUCT(c VARCHAR))'};
 
+statement ok
+SET threads = 1;
+
+statement ok
+SET threads = 8;
+
 foreach file array_lines array_one_line
 
 endloop
@@ -107,6 +113,12 @@ statement ok
 COPY (SELECT encode('[' || string_agg('{"id":' || CASE WHEN i IN (18390, 26000) THEN '"x"' ELSE i::VARCHAR END || ',"pad":"' || repeat('p', 40) || '"}', ',' ORDER BY i) || ']') FROM range(60000) t(i)) TO '${__TEST_DIR__}/uncastable.json' (FORMAT BLOB);
 
 statement ok
+SET threads = 1;
+
+statement ok
+SET threads = 8;
+
+statement ok
 COPY (SELECT encode('[' || repeat('{"s":"' || repeat('c', 100) || '"},', 15000) || '{"s":"last"}]' || repeat(' ', 1500000) || 'x')) TO '${__TEST_DIR__}/junk.json' (FORMAT BLOB);
 
 # unstructured files: top-level values one after another, objects spread over lines
@@ -133,3 +145,6 @@ SELECT count(*), count(DISTINCT json) FROM read_json_objects('${__TEST_DIR__}/${
 30000	30000
 
 endloop
+
+statement ok
+SET threads = 1;

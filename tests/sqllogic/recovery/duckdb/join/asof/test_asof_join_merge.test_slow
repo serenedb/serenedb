@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -8,6 +7,9 @@ control substitution on
 
 statement ok
 PRAGMA memory_limit='400M'
+
+statement ok
+PRAGMA threads=4
 
 statement ok
 SET temp_directory='${__TEST_DIR__}/temp.tmp'

@@ -9,6 +9,9 @@ control substitution on
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
 
+statement ok
+set threads=1
+
 # creates a new file after every chunk, 5 chunks in total, so 5 parquet files
 statement ok
 COPY bigdata TO '${__TEST_DIR__}/row_groups_per_file1' (FORMAT PARQUET, ROW_GROUP_SIZE 2000, ROW_GROUPS_PER_FILE 1)

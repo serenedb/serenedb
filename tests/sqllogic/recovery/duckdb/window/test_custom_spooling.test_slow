@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 control comparemode duckdb
 
@@ -17,6 +16,9 @@ statement ok
 PRAGMA memory_limit='100MB'
 
 # Limit threads to improve stability
+statement ok
+PRAGMA threads=4;
+
 # MODE is very unstable on this data
 query
 SELECT SUM(s), SUM(q), SUM(m)

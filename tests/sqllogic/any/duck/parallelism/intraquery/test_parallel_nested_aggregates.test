@@ -5,6 +5,9 @@ control substitution on
 # description: Test parallel aggregations
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 PRAGMA enable_profiling
 
 statement ok

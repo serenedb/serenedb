@@ -6,6 +6,9 @@ control substitution on
 # description: Read quoted values that straddle buffer boundaries with many different buffer sizes
 
 statement ok
+SET threads=8
+
+statement ok
 COPY (SELECT i, 'v' || i AS s, i % 7 AS k FROM range(5000) r(i)) TO '${__TEST_DIR__}/quoted_boundary.csv' (FORCE_QUOTE (s));
 
 loop buf 20 64

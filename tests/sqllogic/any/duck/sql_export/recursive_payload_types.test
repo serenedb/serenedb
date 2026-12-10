@@ -5,6 +5,9 @@ control substitution on
 
 # description: SQL export preserves recursive key collations and polymorphic payload aggregates
 
+statement ok
+SET threads=1;
+
 query
 WITH RECURSIVE c(x) USING KEY(x) AS (SELECT (x) COLLATE nocase FROM (VALUES ('A'),('a'),(NULL))v(x) UNION SELECT x FROM c WHERE false) SELECT x FROM c ORDER BY x NULLS LAST;
 ----

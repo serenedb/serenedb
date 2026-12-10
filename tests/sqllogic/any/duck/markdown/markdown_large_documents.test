@@ -10,6 +10,9 @@ statement ok
 LOAD markdown
 
 statement ok
+SET threads = 1
+
+statement ok
 CREATE TABLE docs AS SELECT n, CASE WHEN n % 3 = 0 THEN repeat('word ', 300000) ELSE repeat('# Section' || chr(10) || chr(10) || 'Some *emphasis*, a [link](https://example.com/page) and ![img](pic.png) with `code`.' || chr(10) || chr(10) || '| a | b |' || chr(10) || '|---|---|' || chr(10) || '| 1 | 2 |' || chr(10) || chr(10) || '```python' || chr(10) || 'print(1)' || chr(10) || '```' || chr(10) || chr(10) || '- item one' || chr(10) || '- item two' || chr(10) || chr(10), CASE n WHEN 1 THEN 20000 WHEN 2 THEN 3 WHEN 4 THEN 40000 ELSE 1 END) END AS md FROM range(1, 7) t(n)
 
 query

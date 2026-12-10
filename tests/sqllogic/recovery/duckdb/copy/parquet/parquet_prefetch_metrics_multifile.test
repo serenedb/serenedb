@@ -7,6 +7,9 @@ control substitution on
 # description: ParquetPrefetch metrics across files within a multi-file scan
 
 statement ok
+SET threads=1
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok

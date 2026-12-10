@@ -3,6 +3,9 @@ show-column-names false
 # description: DISTINCT and count(DISTINCT) inputs with runs of repeated rows, NULL runs and keys that change at different rates
 
 statement ok
+SET threads = 4
+
+statement ok
 CREATE TABLE t AS SELECT i, i // 7 AS u, (i // 3) % 5 AS r, CASE WHEN (i // 11) % 4 = 0 THEN NULL ELSE i // 11 END AS n, ((i // 5) % 1000)::VARCHAR || repeat('x', 20) AS s, (i // 13)::HUGEINT AS h, (i // 2)::DOUBLE AS d FROM range(1000000) r(i)
 
 query

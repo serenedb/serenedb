@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Test that checkpointing compresses the version info of vectors fully deleted across transactions
 
+statement ok
+SET threads=1
+
 # prevent automatic checkpoints on commit so that the explicit CHECKPOINT below performs the compression
 # 60 vectors in a single row group
 statement ok

@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -16,6 +15,9 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
 SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set threads=1;
 
 statement ok
 set enable_logging=true

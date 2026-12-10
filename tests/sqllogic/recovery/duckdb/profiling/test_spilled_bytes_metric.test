@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3085
 show-column-names false
 control comparemode duckdb
 
@@ -12,6 +11,9 @@ control substitution on
 # rather than failing with an out-of-memory error.
 statement ok
 PRAGMA temp_directory = '${__TEST_DIR__}/spilled_bytes_tmp';
+
+statement ok
+SET threads = 1;
 
 statement ok
 SET preserve_insertion_order = false;

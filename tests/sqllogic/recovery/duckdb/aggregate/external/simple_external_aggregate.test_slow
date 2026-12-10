@@ -7,6 +7,9 @@ statement ok
 create table random as select hash(range + 42) % 10_000_000 rand from range(10_000_000)
 
 statement ok
+pragma threads=4
+
+statement ok
 create table t1 (c0 bigint, c1 bigint, c2 bigint, c3 varchar)
 
 # materialized rows should be >1GB

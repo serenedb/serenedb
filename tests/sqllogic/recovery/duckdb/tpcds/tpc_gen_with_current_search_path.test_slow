@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3093
 show-column-names false
 control comparemode duckdb
 
 # description: Test that TPCH and TPCDS generation respects the current search path.
+
+statement ok
+SET threads = 1;
 
 # Both in the same catalog + schema: expect conflict.
 

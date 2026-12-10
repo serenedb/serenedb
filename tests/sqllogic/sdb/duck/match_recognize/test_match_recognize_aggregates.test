@@ -9,6 +9,9 @@ control comparemode duckdb
 # (ISO/IEC 19075-5 5.5). Every answer below was checked against another engine before it was written
 # down.
 
+statement ok
+pragma threads=1;
+
 # an aggregate in a condition and a union variable both travel with the matcher's bind data, so
 # every plan below is also taken through the serializer and back
 # 5.3's worked example, whose Table 12 the standard prints: prices 10, 16, 13 and 9, with A defined

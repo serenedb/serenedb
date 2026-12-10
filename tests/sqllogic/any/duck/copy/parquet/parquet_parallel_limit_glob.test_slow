@@ -77,6 +77,9 @@ query rowsort
 4978325
 4978326
 
+statement ok
+SET threads=32
+
 loop iter 0 50
 
 query rowsort

@@ -6,6 +6,9 @@ control substitution on
 # description: Consumers starved by a small read-ahead depth park and wake without losing or duplicating jobs
 
 statement ok
+SET threads=4
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok

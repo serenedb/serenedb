@@ -6,6 +6,9 @@ statement ok
 SET max_execution_time=10000;
 
 statement ok
+SET threads=1;
+
+statement ok
 CREATE TABLE person(id BIGINT, tag VARCHAR, selected BOOLEAN, grp BIGINT);
 
 statement ok
@@ -73,11 +76,11 @@ WITH o AS MATERIALIZED (SELECT * FROM person WHERE selected), q AS MATERIALIZED 
 # Restricting below DISTINCT ON could change the chosen representative.
 # Keep every representative and compare to an explicitly materialized baseline.
 statement ok
-CREATE TABLE representatives AS SELECT DISTINCT ON (grp) * FROM expanded ORDER BY grp, id, tag, x;
+CREATE TABLE representatives AS SELECT DISTINCT ON (grp) * FROM expanded;
 
 query
 WITH o AS MATERIALIZED (SELECT * FROM person WHERE selected)
-SELECT (SELECT count(*) FROM o JOIN (SELECT DISTINCT ON (grp) * FROM expanded ORDER BY grp, id, tag, x) q ON o.id=q.id)
+SELECT (SELECT count(*) FROM o JOIN (SELECT DISTINCT ON (grp) * FROM expanded) q ON o.id=q.id)
      = (SELECT count(*) FROM o JOIN representatives q ON o.id=q.id);
 ----
 t

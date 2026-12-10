@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test the dict-surviving hash join - a global dictionary build-side DICTIONARY_VECTOR is stored as a narrow row-store index and re-emitted at probe time
 
 # force multi-threaded build so thread-local dictionaries reconcile through Merge
+statement ok
+PRAGMA threads=4
+
 # keep the written join order so the dictionary lands on the downstream build side
 statement ok
 SET disabled_optimizers='join_order'

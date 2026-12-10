@@ -6,6 +6,9 @@ control substitution on
 # description: COPY TO a compressed CSV or JSON file from many threads, in and out of order
 
 statement ok
+SET threads=8;
+
+statement ok
 CREATE TABLE pieces AS SELECT i, 'row ' || i || repeat('x', i % 50) AS s FROM range(400000) t(i);
 
 foreach compression gzip zstd

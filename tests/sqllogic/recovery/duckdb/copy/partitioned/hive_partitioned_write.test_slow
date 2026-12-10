@@ -46,3 +46,6 @@ PRAGMA tpch(${i})
 <FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
 
 endloop
+
+statement ok
+pragma threads=1;

@@ -16,6 +16,9 @@ statement ok
 PRAGMA profiling_mode = detailed
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 CALL dbgen(sf=0.1);
 
 loop i 1 9

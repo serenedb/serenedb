@@ -16,6 +16,9 @@ statement ok
 SET logging_storage = 'memory';
 
 statement ok
+SET threads=4;
+
+statement ok
 CALL enable_logging('FileSystem');
 
 # A read of the boolean column alone never touches the 680 KB dictionary

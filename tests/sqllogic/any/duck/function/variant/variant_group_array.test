@@ -2,6 +2,11 @@ show-column-names false
 
 # description: Test variant_group_array
 
+# list order is only deterministic single-threaded - with multiple threads the combine order of the
+# thread-local states is arbitrary (relevant for small vector sizes, where even small inputs span many chunks)
+statement ok
+SET threads=1;
+
 # An empty group returns SQL NULL
 
 query

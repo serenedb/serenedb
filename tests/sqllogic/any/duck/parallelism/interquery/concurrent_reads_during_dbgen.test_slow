@@ -5,6 +5,9 @@ show-column-names false
 
 # keep the commits free of automatic checkpoints
 statement ok
+SET threads = 4;
+
+statement ok
 CALL dbgen(sf=0.1);
 
 statement ok

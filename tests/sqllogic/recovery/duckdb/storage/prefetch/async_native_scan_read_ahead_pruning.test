@@ -24,6 +24,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
+SET threads=4
+
+statement ok
 SET async_threads=4
 
 statement ok

@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Test skipping hash table lookups when nearly all groups are unique
 
+statement ok
+SET threads = 3;
+
 # Lookup adaptation starts after 1048576 rows and requires more than two threads.
 query
 SELECT count(*), sum(group_count)

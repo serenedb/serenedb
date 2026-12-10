@@ -12,6 +12,9 @@ statement ok
 insert into data select * from read_csv_auto('${TEST_RESOURCES}/duckdb/test/sql/window/walmart.csv.gz');
 
 statement ok
+PRAGMA threads=4
+
+statement ok
   SELECT
   *,
   lag(Weekly_Sales, 1) OVER(PARTITION BY "Store", "Dept" ORDER BY "Date" ASC) AS Lag_1,

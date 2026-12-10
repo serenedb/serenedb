@@ -6,6 +6,9 @@ show-column-names false
 statement ok
 CREATE TABLE my_table(i INTEGER, j INTEGER);
 
+statement ok
+SET threads TO 42;
+
 # ==============================================================================
 # Default (show_behavior = 'auto'): describe a table if one exists, else resolve a setting
 # ==============================================================================
@@ -14,18 +17,18 @@ CREATE TABLE my_table(i INTEGER, j INTEGER);
 query
 SHOW threads
 ----
-192
+42
 
 # Quoted identifiers and casing resolve to the same setting (settings are case-insensitive)
 query
 SHOW "threads"
 ----
-192
+42
 
 query
 SHOW THREADS
 ----
-192
+42
 
 # A name that is a table describes the table (deprecated - emits a warning)
 query rowsort
@@ -75,7 +78,7 @@ SET show_behavior='setting'
 query
 SHOW threads
 ----
-192
+42
 
 # ==============================================================================
 # show_behavior = 'table': "SHOW name" only ever describes a table
@@ -125,7 +128,7 @@ SET show_behavior='setting'
 query
 SHOW threads
 ----
-192
+42
 
 statement ok
 SET show_behavior='auto'

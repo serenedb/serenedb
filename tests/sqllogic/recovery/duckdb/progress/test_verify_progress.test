@@ -10,6 +10,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+SET threads=1
+
 statement error
 SET debug_verify_progress='unknown'
 ----
@@ -86,10 +89,16 @@ SELECT count(*) FROM (SELECT * FROM read_text('${TEST_RESOURCES}/duckdb/test/sql
 statement ok
 CREATE TABLE small_integers AS SELECT i FROM range(30000) t(i)
 
+statement ok
+SET threads=4
+
 query
 SELECT sum(i) FROM (SELECT i FROM small_integers WHERE i % 2 = 0 LIMIT 5000 OFFSET 10)
 ----
 25095000
+
+statement ok
+SET threads=1
 
 query
 SELECT sum(i) FROM (SELECT i FROM range(1000000) t(i) ORDER BY i DESC LIMIT 5000 OFFSET 10)

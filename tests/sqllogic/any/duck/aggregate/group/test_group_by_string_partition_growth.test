@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Hash aggregates over many distinct string keys, enough data per thread to grow the partitions more than once
 
+statement ok
+SET threads=8
+
 query
 SELECT count(*), sum(c), sum(length(s)) FROM (SELECT md5(i::VARCHAR) || '_a_longer_string_payload' AS s, count(*) AS c FROM range(3000000) t(i) GROUP BY s)
 ----

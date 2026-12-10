@@ -89,6 +89,9 @@ SELECT quantile_cont(r, []) FROM quantiles
 ----
 {}
 
+statement ok
+pragma threads=4
+
 # single GROUP
 query
 SELECT quantile_cont(r, [0.25, 0.5, 0.75]) FROM quantiles

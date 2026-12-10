@@ -1,10 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Arena-backed aggregate states export to spillable storage instead of failing under a memory limit
+
+statement ok
+SET threads=4;
 
 statement ok
 SET memory_limit='256MB';

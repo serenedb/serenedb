@@ -19,6 +19,9 @@ control comparemode duckdb
 # aggregate, and a lambda. Those two are covered by the queries at the end.
 
 statement ok
+pragma threads=1;
+
+statement ok
 CREATE TABLE events(
     id VARCHAR, session_id VARCHAR, client_id VARCHAR, item_id VARCHAR,
     occurred_at TIMESTAMP, action_type VARCHAR, ms_since_open BIGINT, attributes JSON

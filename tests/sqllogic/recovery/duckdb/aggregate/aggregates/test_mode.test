@@ -302,6 +302,9 @@ VALUES
 
 # Parallel combine with UTF-8 strings (use-after-free bug in Combine)
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE mode_utf8 AS
 SELECT g, (['চৌদ্দগ্রাম', 'São Paulo', '東京都', 'Região Geográfica'])[1 + (g+s) % 4] AS v
 FROM generate_series(0,100000) _(g), generate_series(0,2) __(s);

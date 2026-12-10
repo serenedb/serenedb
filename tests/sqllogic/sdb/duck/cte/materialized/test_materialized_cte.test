@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
@@ -98,6 +97,9 @@ SELECT * FROM t LIMIT 5;
 3
 4
 
+statement ok
+PRAGMA threads=1
+
 query
 WITH d AS MATERIALIZED (
   SELECT
@@ -140,6 +142,9 @@ SELECT (SELECT sum(c00 + c01 + c02 + c03 + c04 + c05 + c06 + c07 +
         FROM (SELECT * FROM d LIMIT 10));
 ----
 720	720
+
+statement ok
+PRAGMA threads=4
 
 query
 WITH d AS (

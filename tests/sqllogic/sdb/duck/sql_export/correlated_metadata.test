@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: SQL export accepts decorrelated CTE references and guards grouped MARK semantics
 
 statement ok
+SET threads=1;
+
+statement ok
 CREATE TABLE lhs(k DOUBLE,x INTEGER);
 
 statement ok

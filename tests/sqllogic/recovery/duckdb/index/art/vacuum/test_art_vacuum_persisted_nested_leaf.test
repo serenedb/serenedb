@@ -6,6 +6,9 @@ control substitution on
 # description: In-place VACUUM on a non-unique ART must mark relocated nested leaf destination buffers as dirty
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE DATABASE leaf_db WITH (BLOCK_SIZE = 16384);
 
 statement ok

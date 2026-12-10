@@ -10,6 +10,9 @@ CREATE  TABLE "data" ("Store" INTEGER, "Dept" INTEGER, "Date" DATE, "Weekly_Sale
 statement ok
 insert into data select * from read_csv_auto('${TEST_RESOURCES}/duckdb/test/sql/window/walmart.csv.gz');
 
+statement ok
+PRAGMA threads=4
+
 query
 SELECT "Store", "Weekly_Sales"
 FROM (

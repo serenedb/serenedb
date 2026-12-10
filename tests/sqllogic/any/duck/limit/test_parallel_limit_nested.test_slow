@@ -6,6 +6,9 @@ control substitution on
 # description: Test parallel limit execution with basic nested types
 
 statement ok
+PRAGMA threads=8
+
+statement ok
 CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 94824 UNION ALL SELECT 177979 UNION ALL SELECT 477979;
 
 foreach table_type TABLE VIEW

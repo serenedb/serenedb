@@ -49,6 +49,9 @@ statement ok
 set max_temp_directory_size='4MB'
 
 statement ok
+pragma threads=2;
+
+statement ok
 set preserve_insertion_order=true;
 
 # This is 1600000 bytes of DOUBLE data, which is roughly 6.1 blocks

@@ -4,6 +4,9 @@ control substitution on
 
 # description: Interrupting a COPY with PER_THREAD_OUTPUT must not free file state that other threads still use
 
+statement ok
+SET threads=6;
+
 loop i 0 8
 
 foreach t 100 200 300 500 700

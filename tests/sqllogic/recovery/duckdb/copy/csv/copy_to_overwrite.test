@@ -5,6 +5,9 @@ control substitution on
 
 # description: Test copy to overwriting behavior
 
+statement ok
+SET threads=1;
+
 # run with and without preservation of insertion order
 loop i 0 2
 

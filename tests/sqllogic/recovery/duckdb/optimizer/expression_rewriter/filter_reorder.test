@@ -369,6 +369,9 @@ SELECT count(*) FROM big WHERE length(s) >= 3 OR b = c OR c = d OR a::TINYINT <>
 
 
 statement ok
+SET threads = 1
+
+statement ok
 CALL enable_logging('AdaptiveFilter')
 
 statement ok

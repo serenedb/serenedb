@@ -6,6 +6,9 @@ control substitution on
 # description: an ordered COPY flushes batches prepared for one file into the file that rotation opens after it
 
 statement ok
+SET threads=8
+
+statement ok
 CREATE TABLE src AS SELECT i AS some_long_column_name, i::VARCHAR AS other_column_name FROM range(0, 400000) t(i)
 
 statement ok

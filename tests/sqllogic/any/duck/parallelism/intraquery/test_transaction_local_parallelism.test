@@ -5,6 +5,9 @@ control substitution on
 
 # description: Parallel scans of tables whose rows are (mostly) transaction-local
 
+statement ok
+PRAGMA threads=8
+
 foreach parallelism_pragma disable_verify_parallelism verify_parallelism
 
 statement ok

@@ -19,12 +19,18 @@ endloop
 statement ok
 SET memory_limit='4MB'
 
+statement ok
+SET threads=2
+
 loop x 0 15
 
 statement maybe .*
 SELECT max(s) FROM '${__TEST_DIR__}/err_io_*.parquet'
 
 endloop
+
+statement ok
+SET threads=4
 
 loop x 0 15
 

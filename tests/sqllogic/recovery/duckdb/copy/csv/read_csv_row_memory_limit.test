@@ -6,6 +6,9 @@ control substitution on
 # description: a local file is read in place through its mapping, so a row larger than memory_limit takes none of it; the window that holds a row of an unmapped input counts against the limit (test_row_ranges.cpp)
 
 statement ok
+SET threads = 1;
+
+statement ok
 COPY (SELECT CASE WHEN i = 1000 THEN repeat('x', 20000000) ELSE 'y' || i END AS s FROM range(2000000) t(i)) TO '${__TEST_DIR__}/big_row.csv' (FORMAT csv, HEADER false);
 
 statement ok

@@ -1,6 +1,9 @@
 show-column-names false
 
 statement ok
+SET threads=8
+
+statement ok
 CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER)
 
 statement ok

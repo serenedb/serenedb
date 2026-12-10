@@ -18,6 +18,10 @@ copy (select 42 duck from range(10000)) to '${__TEST_DIR__}/my_file.json' (array
 statement ok
 copy (select list(range) from range(10)) to '${__TEST_DIR__}/my_file.json' (format csv, quote '', HEADER 0)
 
+# lower thread count so the next tests don't OOM on many-core machines
+statement ok
+SET threads=2
+
 # test that we can read a JSON list that spans more than one buffer size
 # the JSON is 55 bytes, and the minimum buffer size is 32MB
 # let's do 50k to be safe

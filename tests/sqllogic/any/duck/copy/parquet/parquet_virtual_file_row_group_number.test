@@ -85,6 +85,9 @@ select i, j, file_row_group_number from '${__TEST_DIR__}/rg.parquet' where i in 
 # (single threaded so the reported per-operator counts are deterministic)
 #-------------------------------------------------------------------------------
 
+statement ok
+set threads=1;
+
 # filtering on a single row group reads only that one (1) and considers all 5 (skips 4)
 statement ok
 PRAGMA enable_profiling = 'json';

@@ -21,6 +21,9 @@ set logging_level='debug'
 statement ok
 SET TimeZone = 'UTC';
 
+statement ok
+pragma threads=1;
+
 # create table needed to test pyiceberg can read duckdb upper and lower bounds
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test_metadata_for_pyiceberg;

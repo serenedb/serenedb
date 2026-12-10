@@ -5,6 +5,9 @@ control substitution on
 # description: Nasty user test that stresses ValidEnd vectorisation.
 
 # This only reproduced in release because debug wrote garbage instead of 0s...
+statement ok
+pragma threads=2;
+
 loop i 1 100
 
 query

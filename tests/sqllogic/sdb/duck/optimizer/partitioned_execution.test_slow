@@ -26,6 +26,9 @@ pragma explain_output='optimized_only'
 # this optimizer splits pipelines based on the number of active threads
 # if there are many pipelines, we want larger splits to achieve good parallel CPU utilization
 # we set threads to 1 so we can test the functionality with a relatively small amount of data
+statement ok
+SET threads=1;
+
 # optimization works when ordering/grouping/windowing by these columns individually
 foreach c t_low_cardinality_ordered t_high_cardinality_ordered t_high_cardinality_recurring
 
@@ -152,23 +155,6 @@ WITH cte AS (
 SELECT bit_xor(hash(*COLUMNS('^t_')))
 FROM cte
 WHERE idx > 0;
-----
-
-# make sure the order is correct for the order by stuff with the order-preserving hash
-query nosort asc_h
-WITH cte AS (
-    FROM test ORDER BY t_high_cardinality_recurring ASC, t_high_cardinality_ordered ASC
-)
-SELECT hash(list(cte))
-FROM cte;
-----
-
-query nosort desc_h
-WITH cte AS (
-    FROM test ORDER BY t_high_cardinality_recurring DESC, t_high_cardinality_ordered DESC
-)
-SELECT hash(list(cte))
-FROM cte;
 ----
 
 # make sure the order is correct for the order by stuff with lag

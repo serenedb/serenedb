@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Hashing and parallel execution
 
+statement ok
+PRAGMA threads=4
+
 # Create a table large enough to fill the partitions
 statement ok
 create table integers as select range i from range(0, 1000000);

@@ -11,6 +11,9 @@ control comparemode duckdb
 # rebaselined guess.
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table tiers(i integer, tier varchar, amt integer);
 
 # ten rows in three tiers, arranged so that each shape below has something to find and something to

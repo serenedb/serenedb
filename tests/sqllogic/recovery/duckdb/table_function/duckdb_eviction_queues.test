@@ -1,10 +1,12 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
 # description: Test duckdb_eviction_queues table function
 
 # limit threads to limit memory usage
+statement ok
+SET threads=4
+
 # fudge factor for approximate_size drift
 statement ok
 CREATE MACRO fudge() AS (20);

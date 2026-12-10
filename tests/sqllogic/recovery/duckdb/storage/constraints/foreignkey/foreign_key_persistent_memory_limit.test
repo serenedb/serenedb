@@ -7,6 +7,9 @@ statement ok
 SET memory_limit = '1792kB';
 
 statement ok
+SET threads = 2;
+
+statement ok
 CREATE TABLE pk_integers (i INTEGER PRIMARY KEY);
 
 statement ok

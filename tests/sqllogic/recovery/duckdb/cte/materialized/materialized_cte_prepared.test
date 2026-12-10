@@ -25,6 +25,9 @@ endloop
 
 # Prepared exchanges release their queue, shared spool, and pooled chunks after execution.
 statement ok
+SET threads=8
+
+statement ok
 SET memory_limit='128MB'
 
 statement ok

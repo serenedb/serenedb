@@ -31,6 +31,9 @@ SELECT count(*), min(i), max(i) FROM t;
 
 # a duplicate in a large insert with multiple threads enabled
 statement ok
+SET threads = 4;
+
+statement ok
 CREATE TABLE parallel(i BIGINT PRIMARY KEY DEFERRED);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key

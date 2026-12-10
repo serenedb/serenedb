@@ -14,6 +14,9 @@ SET temp_directory = ''
 statement ok
 SET memory_limit = '2GiB'
 
+statement ok
+SET threads = 4
+
 # we don't want this to mess up our tests
 statement ok
 SET disabled_optimizers TO 'common_subplan'

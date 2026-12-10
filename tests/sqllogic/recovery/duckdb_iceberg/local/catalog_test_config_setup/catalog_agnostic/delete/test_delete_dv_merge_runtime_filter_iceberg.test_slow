@@ -90,6 +90,9 @@ DROP TABLE my_datalake.default_${__DATABASE__}.test_positional_delete_filter_pus
 # Partition metadata and deletion vectors must remain available through several
 # pushed-down views of the same bind-time list.
 statement ok
+SET threads=4;
+
+statement ok
 DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_partitioned_dv_filter_pushdown;
 
 statement ok

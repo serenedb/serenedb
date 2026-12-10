@@ -7,6 +7,9 @@ control substitution on
 # description: COPY ... TO (FORMAT AVRO) from many threads: in parallel, in ordered batches, from one thread, and into rotated or partitioned files
 
 statement ok
+SET threads=8;
+
+statement ok
 CREATE TABLE src AS SELECT
 	i,
 	'value_' || i AS s,
@@ -81,6 +84,9 @@ SELECT count(*) FROM (SELECT i, s, l, st FROM src EXCEPT SELECT i, s, l, st FROM
 0
 
 # One thread appends a block whenever its buffer fills.
+statement ok
+SET threads=1;
+
 statement ok
 COPY src TO '${__TEST_DIR__}/single_thread.avro' (FORMAT AVRO);
 

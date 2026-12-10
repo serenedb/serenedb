@@ -18,6 +18,9 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+statement ok
+set threads=1;
+
 # Perform an INSERT and COMMIT it
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_insert;

@@ -3,6 +3,9 @@ show-column-names false
 # description: a GROUP BY or DISTINCT under a LIMIT, or under an ORDER BY of its groups with a LIMIT, aggregates only the groups it can return, completely
 
 statement ok
+SET threads = 8
+
+statement ok
 CREATE TABLE t AS SELECT i, (i % 1000) * 1000000007 AS g, (i % 7)::VARCHAR AS s, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 5 END AS n FROM range(2000000) r(i)
 
 statement ok

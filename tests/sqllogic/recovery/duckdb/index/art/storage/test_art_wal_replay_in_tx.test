@@ -6,6 +6,9 @@ control substitution on
 # description: Test replaying the WAL after creating an index in a transaction.
 
 statement ok
+SET threads=1;
+
+statement ok
 CREATE TABLE test (a INTEGER);
 
 statement ok

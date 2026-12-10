@@ -4,6 +4,9 @@ control comparemode duckdb
 
 # description: MATCH_RECOGNIZE - reading the collected rows a condition navigates, across chunks and threads
 
+statement ok
+pragma threads=1
+
 # A condition that depends on the match is decided against the collected rows themselves rather than
 # against a copy of them, so the rows it reads have to survive being read out of order, across the
 # chunk boundaries of the collection, and from more than one place at once.
@@ -63,6 +66,9 @@ SELECT count(*), sum(n) FROM (
 1334	11999
 
 # the rows of one partition are read while another thread reads another partition's
+statement ok
+pragma threads=4;
+
 query
 SELECT count(*), sum(n), sum(hash(c)) FROM (
     SELECT * FROM (SELECT i % 37 AS p, i AS x, (i * 7) % 11 AS v FROM range(60000) t(i)) t
@@ -74,3 +80,6 @@ SELECT count(*), sum(n), sum(hash(c)) FROM (
 )
 ----
 43543	195811	304588192825445155531597
+
+statement ok
+pragma threads=1;

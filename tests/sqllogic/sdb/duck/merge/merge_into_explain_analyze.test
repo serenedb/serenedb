@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Test EXPLAIN ANALYZE of MERGE INTO
 
 statement ok
+SET threads=4;
+
+statement ok
 CREATE TABLE target(i INTEGER);
 
 statement ok

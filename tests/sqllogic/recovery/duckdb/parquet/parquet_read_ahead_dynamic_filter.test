@@ -5,6 +5,9 @@ control substitution on
 
 # description: A row group read ahead is checked against the dynamic filters again when it is decoded - their bounds tightened after its reads were scheduled
 
+statement ok
+SET threads = 1
+
 # the reads of every row group are scheduled before the first one is decoded
 statement ok
 SET read_ahead_depth = 16

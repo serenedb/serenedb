@@ -11,6 +11,9 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 # Alternative verify disables the offset pruning in the optimizer rule
 statement ok
+SET threads TO 1
+
+statement ok
 CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok

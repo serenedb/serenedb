@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -7,6 +6,9 @@ control comparemode duckdb
 # later...
 # statement ok
 # PRAGMA enable_verification
+
+statement ok
+pragma threads=1;
 
 statement ok
 create table test (p integer, o integer, v double, v2 double);

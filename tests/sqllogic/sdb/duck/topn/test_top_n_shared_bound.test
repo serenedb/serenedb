@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: a Top-N whose limit takes many vectors to fill bounds its input from all threads' partial heaps, and still returns exactly its rows
 
 statement ok
+SET threads = 8
+
+statement ok
 CREATE TABLE t AS SELECT x, x % 13 AS y, CASE WHEN x % 1009 = 0 THEN NULL ELSE x END AS z FROM (SELECT (i * 7919) % 6000000 AS x FROM range(6000000) r(i))
 
 statement ok

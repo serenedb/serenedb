@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE with NULLs in the conditions, the measures and the keys
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table n(i integer, v integer);
 
 statement ok

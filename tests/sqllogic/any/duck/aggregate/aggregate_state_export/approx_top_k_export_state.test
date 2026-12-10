@@ -6,6 +6,9 @@ show-column-names false
 # approx_top_k's parallel combine is approximate (it overestimates counts for values not present in
 # both partial states), so results are only deterministic with a single state - force single-threaded
 # execution so the exact-value comparisons below are stable across vector sizes
+statement ok
+SET threads=1;
+
 # empty input exports a NULL state
 query
 SELECT approx_top_k(x, 3) EXPORT_STATE FROM (SELECT 'a' AS x WHERE false) t;

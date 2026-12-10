@@ -10,6 +10,9 @@ statement ok
 CALL enable_logging('PhysicalOperator')
 
 # force external so we can see the external log message being added
+statement ok
+set threads=1
+
 # trigger external join, order result by i so we have good and predictable zone maps
 statement ok
 copy (

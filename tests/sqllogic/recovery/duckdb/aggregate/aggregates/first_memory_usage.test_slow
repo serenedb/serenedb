@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Issue 14132 - Out of memory on basic hash aggregations with large values/aggregates
 
 statement ok
+set threads=1;
+
+statement ok
 set memory_limit='500mb';
 
 # this query uses the first() aggregate, which used to use too much memory (it did redundant allocation in Combine)

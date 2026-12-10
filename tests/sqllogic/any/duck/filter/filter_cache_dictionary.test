@@ -4,6 +4,9 @@ show-column-names false
 
 # persistent + dict compression so the VARCHAR reaches the filter as a dictionary vector with a stable id
 # single-threaded so one filter operator state spans the whole scan and sees the segment boundaries
+statement ok
+PRAGMA threads=1
+
 # no pushdown so a real filter operator remains, feeding the dictionary column into its cache
 statement ok
 SET disabled_optimizers='filter_pushdown,compressed_materialization'

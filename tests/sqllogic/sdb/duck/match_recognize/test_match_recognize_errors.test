@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE error handling and unimplemented features
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table q(i integer, j integer);
 
 statement ok

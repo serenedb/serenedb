@@ -6,6 +6,9 @@ statement ok
 SET disabled_optimizers='filter_pushdown,join_order';
 
 statement ok
+SET threads=4;
+
+statement ok
 CREATE TABLE src(vp_rowid BIGINT PRIMARY KEY, c0 BOOLEAN, c1 BOOLEAN, c2 BIGINT);
 
 statement ok

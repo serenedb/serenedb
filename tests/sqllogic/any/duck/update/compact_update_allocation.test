@@ -3,6 +3,9 @@ show-column-names false
 # description: Compact UpdateInfo allocation - memory footprint and correctness
 
 # disable auto-checkpoint so updates stay in-memory
+statement ok
+SET threads=1
+
 # --- Memory footprint test ---
 # Create a table with multiple row groups (each ~122K rows with vectors of 2048)
 statement ok

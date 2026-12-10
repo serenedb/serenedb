@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: MATCH_RECOGNIZE - names: what the clause generates, what the input calls its columns, and qualification
 
+statement ok
+pragma threads=1
+
 # the alias list renames the columns, as it does for any other table reference
 query
 SELECT n FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (

@@ -1,8 +1,13 @@
 show-column-names false
 
+control substitution on
+
 # description: Test ORDER BY inside recursive members across epochs, executor reuse, and key types
 
 foreach threads 1 8
+
+statement ok
+SET threads=${threads};
 
 # A plain key: the sort specification is bound once and reused for every epoch.
 statement ok

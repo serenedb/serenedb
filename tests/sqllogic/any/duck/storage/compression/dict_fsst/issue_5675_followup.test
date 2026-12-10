@@ -3,6 +3,9 @@ show-column-names false
 # description: Issue #5675: Follow up test to cover issue when the 1+th segment of a rowgroup is flushed with 1 value
 
 statement ok
+pragma threads=1
+
+statement ok
 CREATE TABLE TEST (col VARCHAR);
 
 # This will fill up a segment completely with 1 value

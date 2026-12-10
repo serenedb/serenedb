@@ -6,6 +6,9 @@ control comparemode duckdb
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+statement ok
+PRAGMA threads=4
+
 # EXPLAIN: DISTINCT + LIMIT + OFFSET shows LIMITED_DISTINCT
 statement ok
 SET explain_output_format = 'CLI'

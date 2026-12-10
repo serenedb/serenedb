@@ -3,6 +3,9 @@ show-column-names false
 # description: fix for issue #5675
 
 statement ok
+pragma threads=1
+
+statement ok
 CREATE TABLE TEST (col VARCHAR);
 
 # A very long random string -> this will compress very poorly

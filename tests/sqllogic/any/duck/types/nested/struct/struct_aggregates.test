@@ -37,6 +37,9 @@ select min(i), max(i), from struct_int;
 (1,0)	(,)
 
 # single thread for vsize=2
+statement ok
+set threads=1
+
 query
 select min(i), max(i), first(i) from struct_int;
 ----

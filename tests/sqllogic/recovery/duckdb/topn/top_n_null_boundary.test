@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3046
 show-column-names false
 control comparemode duckdb
 
@@ -28,6 +27,9 @@ INSERT INTO p SELECT range % 1000 FROM range(2048)
 
 statement ok
 INSERT INTO p SELECT range % 1000 FROM range(2048)
+
+statement ok
+SET threads TO 1
 
 # Scan the row groups in storage order so the NULL group is sunk first
 statement ok

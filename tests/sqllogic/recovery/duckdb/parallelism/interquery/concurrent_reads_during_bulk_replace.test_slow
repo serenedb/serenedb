@@ -8,6 +8,9 @@ control substitution on
 # keep the commits free of automatic checkpoints
 # with one thread, inserts mark their rows with the transaction id from the start
 statement ok
+SET threads = 4;
+
+statement ok
 CREATE TABLE t AS SELECT range AS id FROM range(250000);
 
 statement ok

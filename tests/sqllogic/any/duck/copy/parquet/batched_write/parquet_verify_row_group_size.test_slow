@@ -27,4 +27,7 @@ DROP TABLE integers
 
 endloop
 
+statement ok
+SET threads=1
+
 endloop

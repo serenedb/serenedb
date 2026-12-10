@@ -9,6 +9,9 @@ control substitution on
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10_000) tbl(i);
 
+statement ok
+set threads=1
+
 # parameter in bytes
 statement ok
 COPY (FROM bigdata) TO '${__TEST_DIR__}/file_size_bytes_csv1' (FORMAT CSV, FILE_SIZE_BYTES 1_000);
@@ -75,6 +78,9 @@ statement ok
 INSERT INTO bigdata SELECT bigdata.* FROM bigdata, range(9)
 
 # now we crank up the threads
+statement ok
+pragma threads=4;
+
 # with parallelism we do best-effort to get to the specified file size, but we are more likely to overshoot
 # this file would be ~950MB if written to a single file, what if we set a 500kb limit
 statement ok

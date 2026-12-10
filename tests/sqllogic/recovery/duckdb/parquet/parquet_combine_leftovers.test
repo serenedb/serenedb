@@ -4,6 +4,9 @@ control comparemode duckdb
 control substitution on
 
 statement ok
+set threads=1;
+
+statement ok
 set preserve_insertion_order=false;
 
 statement ok

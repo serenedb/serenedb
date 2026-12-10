@@ -6,6 +6,9 @@ control substitution on
 # description: Test JSON memory usage (internal issue #1683)
 
 statement ok
+SET threads=8;
+
+statement ok
 SET memory_limit='200MiB';
 
 query rowsort

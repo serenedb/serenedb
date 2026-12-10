@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Perfect hash aggregate over a wide key range where few groups are touched
 
 statement ok
+SET threads=4
+
+statement ok
 PRAGMA perfect_ht_threshold=20;
 
 statement ok

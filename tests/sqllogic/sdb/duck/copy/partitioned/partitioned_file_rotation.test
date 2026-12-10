@@ -7,6 +7,9 @@ control substitution on
 # description: Test file rotation for partitioned COPY
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE partitioned_rotation_source AS
 SELECT
 	(i % 4)::INTEGER AS p,
@@ -33,6 +36,9 @@ TO '${__TEST_DIR__}/partitioned_rotation_ordered'
 (FORMAT PARQUET, PARTITION_BY (p), ORDER_BY (v), ROW_GROUP_SIZE 1024, ROW_GROUPS_PER_FILE 1);
 
 # RETURN_FILES and RETURN_STATS include all rotated partition files
+statement ok
+SET threads=1;
+
 statement ok
 CREATE TABLE partitioned_rotation_metadata_source AS
 SELECT

@@ -7,6 +7,9 @@ control substitution on
 # description: a predicate on a struct field or a JSON path gives what it gives above the scan, for every leaf type the walk evaluates and every path and expression shape it leaves to the scan
 
 statement ok
+SET threads = 2;
+
+statement ok
 CREATE TABLE src AS SELECT i AS id,
 	CASE WHEN i % 11 = 0 THEN NULL ELSE {'ti': (i % 100 - 50)::TINYINT, 'si': ((i * 7) % 1000 - 500)::SMALLINT, 'ii': ((i * 13) % 100000)::INTEGER, 'ut': (i % 200)::UTINYINT, 'us': ((i * 3) % 60000)::USMALLINT, 'ui': ((i * 1000003) % 4000000000)::UINTEGER, 'h': i::HUGEINT, 'b': i % 3 = 0, 'd': (i * 0.5)::DOUBLE, 'v': 'v' || (i % 10), 'n': {'x': i % 5}} END AS st,
 	[{'a': i % 4}] AS ls,

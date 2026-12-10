@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -6,6 +5,9 @@ control comparemode duckdb
 
 statement ok
 PRAGMA temp_directory=''
+
+statement ok
+PRAGMA threads=1
 
 statement ok
 PRAGMA memory_limit='2MB'

@@ -3,6 +3,9 @@ show-column-names false
 
 # description: A constant timestamp range whose step has no months is generated on all threads, in order
 
+statement ok
+SET threads=16
+
 query
 SELECT count(*), min(t), max(t) FROM range(TIMESTAMP '2024-01-01', TIMESTAMP '2024-08-01', INTERVAL '1 second') g(t)
 ----

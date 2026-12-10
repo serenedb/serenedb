@@ -5,6 +5,9 @@ control substitution on
 # description: A runtime error while a FILE_SIZE_BYTES COPY rotates files must not free the file state other threads still prepare into
 
 statement ok
+SET threads=4;
+
+statement ok
 CREATE TABLE src AS
   SELECT i,
          CASE WHEN i % 100003 = 50000 THEN 250::UTINYINT ELSE (i % 100)::UTINYINT END AS u8,

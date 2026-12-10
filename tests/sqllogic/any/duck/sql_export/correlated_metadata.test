@@ -2,6 +2,9 @@ show-column-names false
 
 # description: SQL export accepts decorrelated CTE references and guards grouped MARK semantics
 
+statement ok
+SET threads=1;
+
 query rowsort
 SELECT i, (WITH c AS MATERIALIZED (SELECT i x) SELECT count(*) FROM c) FROM range(3) t(i);
 ----

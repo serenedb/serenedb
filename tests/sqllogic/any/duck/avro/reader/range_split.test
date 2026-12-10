@@ -4,6 +4,9 @@ control substitution on
 
 # description: read_avro splits a file into byte ranges by sync marker - a block much larger than a range belongs to the range it starts in, a sync marker inside a block's data does not start a block, and a range without a block start yields nothing, also when its search ends on a copy of the marker's first byte
 
+statement ok
+SET threads=16
+
 query
 SELECT count(*), sum(id), sum(octet_length(payload)), count(DISTINCT id) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/big_block.avro')
 ----

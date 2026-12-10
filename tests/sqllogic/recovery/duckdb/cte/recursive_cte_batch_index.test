@@ -8,6 +8,9 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
+SET threads=4;
+
+statement ok
 SET preserve_insertion_order=true;
 
 # Regression from the Python replacement scan test, expressed with a reused materialized CTE.

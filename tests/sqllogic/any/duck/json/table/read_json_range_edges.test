@@ -5,6 +5,9 @@ control substitution on
 # description: a newline-delimited range finishes a last record or a run of spaces that ends the file without a line break past its end, and a parallel scan reports the first bad line of the file
 
 statement ok
+SET threads = 2;
+
+statement ok
 COPY (SELECT encode('{"s":"' || repeat('x', 1114104) || '"}')) TO '${__TEST_DIR__}/tail_record.ndjson' (FORMAT BLOB);
 
 query
@@ -19,6 +22,9 @@ query
 SELECT a FROM read_ndjson('${__TEST_DIR__}/tail_spaces.ndjson', columns := {a: 'INTEGER'}, records := true);
 ----
 1
+
+statement ok
+SET threads = 4;
 
 statement ok
 COPY (

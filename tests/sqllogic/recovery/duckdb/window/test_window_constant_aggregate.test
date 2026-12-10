@@ -200,6 +200,9 @@ ORDER BY ALL
 1	19	19,18,17,16,15,14,13,12,11,10
 
 # Test hash group with two partitions and blocks
+statement ok
+pragma threads=2
+
 loop i 0 20
 
 query

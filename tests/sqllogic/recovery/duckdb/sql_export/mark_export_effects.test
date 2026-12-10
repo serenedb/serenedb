@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Grouped MARK export never evaluates volatile or throwing projections
 
 statement ok
+SET threads=1;
+
+statement ok
 SET max_streaming_buffer_size='1b';
 
 statement ok

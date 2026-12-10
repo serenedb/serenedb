@@ -2,6 +2,9 @@ show-column-names false
 
 # description: STRING_AGG allocation size overflow
 
+statement ok
+SET threads=1;
+
 query
 SELECT length(string_agg(s, ''))
 FROM (SELECT repeat('A', 100000000) AS s FROM range(30)) t;

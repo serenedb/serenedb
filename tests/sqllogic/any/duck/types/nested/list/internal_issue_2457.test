@@ -4,6 +4,9 @@ show-column-names false
 
 # this is just so the results always show up in the same order
 statement ok
+set threads=1
+
+statement ok
 CREATE OR REPLACE TABLE t1 (i INT, l INT[]);
 
 statement ok

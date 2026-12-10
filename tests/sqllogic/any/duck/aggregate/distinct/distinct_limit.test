@@ -5,6 +5,9 @@ show-column-names false
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+statement ok
+PRAGMA threads=4
+
 # basic DISTINCT with LIMIT
 query
 SELECT COUNT(*) FROM (SELECT DISTINCT i % 100 FROM range(1000000) t(i) LIMIT 10)

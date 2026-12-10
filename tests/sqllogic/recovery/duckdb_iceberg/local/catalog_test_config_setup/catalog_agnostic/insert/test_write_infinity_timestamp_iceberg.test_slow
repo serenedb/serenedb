@@ -22,6 +22,9 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
+pragma threads=1;
+
+statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok

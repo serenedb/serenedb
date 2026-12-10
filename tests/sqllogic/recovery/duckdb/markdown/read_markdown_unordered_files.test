@@ -9,6 +9,9 @@ onlyif duckdb
 statement ok
 LOAD markdown
 
+statement ok
+SET threads = 8;
+
 loop f 0 64
 
 statement ok

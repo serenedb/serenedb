@@ -2,10 +2,15 @@ mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: SQL export preserves sampling placement, seeds and evaluation counts
 
 foreach threads 1 4
 
+statement ok
+SET threads=${threads};
+
 foreach mode none explain_sql_strict
 
 statement ok
@@ -259,6 +264,9 @@ reset label sample_result
 reset label sample_result_effects
 
 endloop
+
+statement ok
+SET threads=1;
 
 foreach mode none explain_sql_strict
 

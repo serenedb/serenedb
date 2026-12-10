@@ -6,6 +6,9 @@ control substitution on
 # description: Issue 11280: Table size COUNT(*) for VIEWs is larger than that for TABLE created using the same VIEW from partitioned parquet dataset on s3
 
 statement ok
+set threads=1;
+
+statement ok
 pragma disable_optimizer;
 
 statement ok

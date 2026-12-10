@@ -181,11 +181,17 @@ RESET preserve_insertion_order;
 statement ok
 RESET late_materialization_lookup_max_rows;
 
+statement ok
+SET threads = 1;
+
 query
 SELECT id, s.b, l[3] FROM lj ORDER BY id DESC LIMIT 2;
 ----
 19999	v19999	20001
 19998	v19998	20000
+
+statement ok
+RESET threads;
 
 statement ok
 BEGIN;
@@ -228,6 +234,9 @@ statement ok
 INSERT INTO lj_local SELECT i, i, repeat('x', 100) || i::VARCHAR FROM range(5000) t(i);
 
 statement ok
+SET threads = 1;
+
+statement ok
 SET late_materialization_lookup_max_rows = 10000;
 
 query
@@ -245,6 +254,9 @@ SELECT count(*), count(*) FILTER (WHERE id BETWEEN 2048 AND 2200) FROM lj_local;
 
 statement ok
 RESET late_materialization_lookup_max_rows;
+
+statement ok
+RESET threads;
 
 statement ok
 ROLLBACK;

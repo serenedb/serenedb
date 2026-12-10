@@ -7,6 +7,9 @@ control substitution on
 # description: Report runtime metrics for retained invariant recursive CTE builds
 
 statement ok
+SET threads=8
+
+statement ok
 SET enable_caching_operators=true
 
 # Unseeded sampling is non-repeatable and cannot be frozen in an invariant build.
@@ -224,6 +227,9 @@ SELECT i AS src, i + 1 AS dst FROM range(491520) t(i);
 foreach threads 1 4
 
 statement ok
+SET threads=${threads};
+
+statement ok
 CALL truncate_sdb_logs();
 
 statement ok
@@ -262,3 +268,6 @@ WHERE class = 'PhysicalRecursiveCTE' AND event = 'EpochSummary'
 1	1
 
 endloop
+
+statement ok
+RESET threads;

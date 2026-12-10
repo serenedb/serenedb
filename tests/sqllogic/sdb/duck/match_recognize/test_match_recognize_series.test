@@ -9,6 +9,9 @@ control comparemode duckdb
 # matches rather than the particular readings.
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table instrument_tape(ticker varchar, observed_at timestamp, quote decimal(8,2));
 
 statement ok

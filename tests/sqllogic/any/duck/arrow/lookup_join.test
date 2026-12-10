@@ -13,6 +13,9 @@ statement ok
 LOAD arrow
 
 statement ok
+SET threads = 4;
+
+statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok

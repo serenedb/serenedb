@@ -18,7 +18,13 @@ statement ok
 CREATE MACRO src_columns() AS {i: 'BIGINT', s: 'VARCHAR', n: 'STRUCT(a BIGINT[], b STRUCT(c VARCHAR))'};
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE sequential AS SELECT i, file_row_number FROM read_json('${__TEST_DIR__}/array_one_line.json', format = 'array', columns = src_columns());
+
+statement ok
+SET threads = 8;
 
 foreach file array_lines array_one_line
 
@@ -78,7 +84,13 @@ statement ok
 COPY (SELECT encode('[' || string_agg('{"id":' || CASE WHEN i IN (18390, 26000) THEN '"x"' ELSE i::VARCHAR END || ',"pad":"' || repeat('p', 40) || '"}', ',' ORDER BY i) || ']') FROM range(60000) t(i)) TO '${__TEST_DIR__}/uncastable.json' (FORMAT BLOB);
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE uncastable AS SELECT id, file_row_number FROM read_json('${__TEST_DIR__}/uncastable.json', format = 'array', columns = {id: 'BIGINT', pad: 'VARCHAR'}, ignore_errors = true);
+
+statement ok
+SET threads = 8;
 
 query
 SELECT count(*) FROM (
@@ -112,7 +124,13 @@ foreach file values_lines values_one_line
 endloop
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE sequential_values AS SELECT i, file_row_number FROM read_json('${__TEST_DIR__}/values_lines.json', format = 'unstructured', columns = src_columns());
+
+statement ok
+SET threads = 8;
 
 query
 SELECT count(*) FROM (

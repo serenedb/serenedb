@@ -3,6 +3,9 @@ show-column-names false
 # description: Test scan with large deletions
 
 statement ok
+pragma threads=2
+
+statement ok
 CREATE TABLE a AS SELECT * FROM range(0, 10000, 1) t1(i);
 
 query

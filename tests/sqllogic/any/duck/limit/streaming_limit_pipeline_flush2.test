@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Test that pipeline correctly flushes operators, see https://github.com/duckdb/duckdb/issues/25306
 
+statement ok
+SET threads = 1;
+
 query
 SELECT count(*), sum(x)
          FROM (

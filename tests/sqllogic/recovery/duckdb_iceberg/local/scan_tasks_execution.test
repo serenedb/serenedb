@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -241,6 +240,9 @@ create temp table many_tasks as select t.* from range(2050), equality_tasks t;
 loop threads 1 5
 
 statement ok
+set threads=${threads};
+
+statement ok
 set variable scan_task_list_16 = (select list(task) from (select * from many_tasks) task);
 
 query
@@ -277,6 +279,9 @@ select * from iceberg_scan_tasks(getvariable('scan_task_list_20'));
 # Cache identity must include the descriptor, even for the same Parquet path.
 # The second task must validate its own record count rather than reuse the first load.
 statement ok
+set threads=1;
+
+statement ok
 set variable scan_task_list_21 = (select list(task) from (select * from equality_tasks
  union all select * replace(list_transform(delete_files, lambda d: struct_update(d, record_count := 0::bigint)) as delete_files) from equality_tasks) task);
 
@@ -284,6 +289,9 @@ statement error contains more rows than its record count
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_21'));
 
 # Failed batched loads must wake all workers sharing those descriptors.
+statement ok
+set threads=5;
+
 statement ok
 set variable scan_task_list_22 = (select list(task) from (select * replace(list_transform(delete_files,
  lambda d: struct_update(d, record_count := 0::bigint)) as delete_files) from many_tasks) task);
@@ -350,6 +358,9 @@ statement ok
 set variable null_task_list = (select [case when true then NULL else t end] from parallel_tasks t);
 
 loop threads 1 5
+
+statement ok
+set threads=${threads};
 
 query
 select count(*), sum(id) from iceberg_scan_tasks(getvariable('parallel_task_list'));
@@ -809,6 +820,9 @@ set variable bitmap_shared_tasks = (select list(t) from (
 
 foreach threads 1 4
 
+statement ok
+set threads=${threads};
+
 query
 with actual as (select id from iceberg_scan_tasks(getvariable('bitmap_task_list'))),
  differences as (
@@ -836,3 +850,6 @@ select count(*) from differences;
 0
 
 endloop
+
+statement ok
+reset threads;

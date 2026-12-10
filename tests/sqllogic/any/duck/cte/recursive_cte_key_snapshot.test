@@ -2,6 +2,9 @@ show-column-names false
 
 # description: USING KEY recurring scans observe a frozen hash-state snapshot
 
+statement ok
+SET threads=8;
+
 # Reading and replacing the same key advances once per epoch, never within the active epoch.
 query
 WITH RECURSIVE t(k, v) USING KEY (k) AS (

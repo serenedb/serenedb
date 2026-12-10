@@ -3,6 +3,9 @@ show-column-names false
 # description: A pushed down SYSTEM sample must still be applied when the scan can use an index
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE t0(c1 BOOLEAN);
 
 statement ok

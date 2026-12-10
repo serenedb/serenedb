@@ -189,6 +189,9 @@ SELECT quantile_cont(r, 0.1, 50) FROM quantile
 <REGEX>:.*No function matches.*'quantile_cont.*
 
 
+statement ok
+pragma threads=4
+
 # single GROUP
 query
 SELECT quantile_cont(r, 0.25), quantile_cont(r, 0.5), quantile_cont(r, 0.75) from quantile

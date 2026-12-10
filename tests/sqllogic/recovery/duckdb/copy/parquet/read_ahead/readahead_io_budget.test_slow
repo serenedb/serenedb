@@ -7,6 +7,9 @@ control substitution on
 # description: In automatic mode the scheduled-ahead I/O is byte-budgeted, bounded by the memory limit and not by the job depth
 
 statement ok
+SET threads=1
+
+statement ok
 SET memory_limit='10MB'
 
 loop i 0 8

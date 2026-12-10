@@ -7,6 +7,9 @@ control substitution on
 # description: Partitioned COPY bounds the next input run while a flush is active
 
 statement ok
+SET threads=4;
+
+statement ok
 SET memory_limit='1GB';
 
 statement ok

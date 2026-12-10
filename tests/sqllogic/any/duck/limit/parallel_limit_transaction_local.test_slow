@@ -4,6 +4,9 @@ show-column-names false
 # description: Test correct behavior of parallel limit in the presence of transaction-local data
 
 statement ok
+PRAGMA threads=8
+
+statement ok
 CREATE TABLE integers AS SELECT * FROM range(5000000) tbl(i);
 
 statement ok

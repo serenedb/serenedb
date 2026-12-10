@@ -5,6 +5,9 @@ control substitution on
 
 # description: test compressed CSV FILE_SIZE_BYTES accounting
 
+statement ok
+SET threads=1;
+
 # Compressed output rotates based on physical bytes rather than the uncompressed CSV size
 statement ok
 COPY (SELECT repeat('x', 200) AS payload FROM range(100_000))

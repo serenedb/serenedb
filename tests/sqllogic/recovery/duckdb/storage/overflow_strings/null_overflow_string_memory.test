@@ -6,6 +6,9 @@ control substitution on
 # description: Scanning an uncompressed VARCHAR column with NULLs interleaved with an overflow string must not allocate O(vector_size * string_size) memory
 
 # the memory limit below is calibrated for the default 256KB block size
+statement ok
+SET threads=1
+
 # one 2MB overflow string at row 0, every other row NULL
 statement ok
 CREATE TABLE t AS
@@ -24,6 +27,9 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+statement ok
+SET threads=1
 
 # disable spilling so the memory limit actually bites (OVERFLOW_STRINGS is non-spillable regardless)
 statement ok

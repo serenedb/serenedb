@@ -30,6 +30,9 @@ statement ok
 pragma tpch(9);
 
 statement ok
+set threads=1;
+
+statement ok
 set memory_limit='100mb';
 
 statement ok

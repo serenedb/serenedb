@@ -5,6 +5,9 @@ control substitution on
 # description: parallel STRUCT->JSON cast races on the shared StructNames vectors
 
 statement ok
+SET threads=8;
+
+statement ok
 CREATE TABLE base AS
 SELECT range::BIGINT AS id,
        'svc-' || (range % 97)::VARCHAR AS svc,

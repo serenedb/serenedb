@@ -332,6 +332,9 @@ DELETE FROM delete_using_indexed USING range(100) source(i) WHERE source.i = 0 R
 
 # Verify that deduplicated row IDs stay aligned with delete-index keys
 statement ok
+SET threads=1;
+
+statement ok
 PRAGMA disable_optimizer;
 
 statement ok

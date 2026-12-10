@@ -5,6 +5,9 @@ control substitution on
 # description: a range lexed before the ranges ahead of it confirm its start finishes its last row once they do, even when that row breaks a quoting rule an unconfirmed range refuses
 
 statement ok
+SET threads = 4
+
+statement ok
 COPY (SELECT encode(repeat('aaaa,bbbb,c' || chr(10), 174760) || 'aaaa,"' || repeat('x', 40) || chr(10) || repeat('y', 20) || '",ab"cd' || chr(10) || repeat('aaaa,bbbb,c' || chr(10), 5000))) TO '${__TEST_DIR__}/verified_range.csv' (FORMAT BLOB);
 
 query

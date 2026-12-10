@@ -10,6 +10,9 @@ control comparemode duckdb
 # whose later leg is measured against the greatest value an earlier leg reached. Every answer here
 # was checked against two other engines before it was written down.
 
+statement ok
+pragma threads=1;
+
 # ---------------------------------------------------------------- a later leg reads an earlier one
 
 # a rise that has to clear the highest point of an earlier rise, and a fall that has to break below

@@ -1,6 +1,9 @@
 mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
+statement ok
+PRAGMA threads = 1
+
 # Duckfuzz Issue #1434
 # Caused by not calculating the correct number of child elements when hashing a constant array vector.
 statement ok

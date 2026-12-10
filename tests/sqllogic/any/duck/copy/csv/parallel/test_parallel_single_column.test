@@ -4,6 +4,9 @@ control substitution on
 
 # description: a file with one column is read in parallel ranges, where an empty line is a row with a NULL when '' is a null string and is dropped otherwise, for each kind of line break
 
+statement ok
+PRAGMA threads=4
+
 foreach name,new_line lf,\n crlf,\r\n cr,\r
 
 statement ok

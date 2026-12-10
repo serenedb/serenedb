@@ -7,6 +7,9 @@ control substitution on
 # description: newline-delimited records decoded straight from the parser give what the array reader's node path gives
 
 statement ok
+SET threads = 4;
+
+statement ok
 CREATE TABLE src AS SELECT i AS id,
 	CASE WHEN i % 7 = 0 THEN NULL ELSE i % 3 = 0 END AS b,
 	CASE WHEN i % 5 = 0 THEN NULL ELSE (i * 37) % 1000 - 500 END AS n,

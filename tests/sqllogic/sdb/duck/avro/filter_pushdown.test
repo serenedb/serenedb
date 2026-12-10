@@ -7,6 +7,9 @@ control substitution on
 # description: filters pushed into read_avro decode the filtered columns first and the others only for surviving rows
 
 statement ok
+SET threads=4
+
+statement ok
 COPY (SELECT i AS id, 'value_' || i AS s, CASE WHEN i % 10 = 0 THEN NULL ELSE [i, i + 1] END AS l, {'a': i % 3, 'b': 'x' || (i % 5)} AS r, (i % 7)::DOUBLE AS d FROM range(300000) t(i)) TO '${__TEST_DIR__}/filter.avro' (FORMAT avro, CODEC 'deflate');
 
 statement ok
@@ -72,6 +75,9 @@ query
 SELECT count(*), sum(id) FROM read_avro('${__TEST_DIR__}/filter.avro') WHERE file_row_number >= (SELECT file_row_number FROM read_avro('${__TEST_DIR__}/filter.avro') WHERE id = 299990)
 ----
 10	2999945
+
+statement ok
+SET threads=1
 
 query
 SELECT count(*), sum(id) FROM read_avro('${__TEST_DIR__}/filter.avro') WHERE id % 3 = 1

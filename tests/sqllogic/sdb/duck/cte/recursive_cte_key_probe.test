@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Complete-key probes over frozen USING KEY recursive state
 
 statement ok
+SET threads=8;
+
+statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
@@ -95,6 +98,13 @@ SET enable_caching_operators=false;
 statement ok
 RESET enable_caching_operators;
 
+# Reused complete-key probe state rebinds to each nested recursive CTE hash table.
+statement ok
+SET threads=1;
+
+statement ok
+SET threads=8;
+
 # A proper subset of a composite key uses the epoch-stable partial-key index.
 query
 EXPLAIN WITH RECURSIVE t(k1, k2, v) USING KEY (k1, k2) AS (
@@ -170,6 +180,10 @@ EXPLAIN WITH RECURSIVE t(k, v) USING KEY (k) AS (
 SELECT * FROM t;
 ----
 physical_plan	<REGEX>:.*HASH_JOIN.*
+
+# Separate fallback scans share the frozen state but not their scan-global locks.
+statement ok
+SET threads=8;
 
 # Casted partial keys retain the fallback because the index requires direct bound references.
 query

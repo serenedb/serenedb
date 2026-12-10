@@ -7,6 +7,9 @@ control substitution on
 # description: Test parallel TPC-H SF0.1
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 CALL dbgen(sf=0.1);
 
 loop i 1 9

@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
@@ -31,6 +30,9 @@ SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 statement ok
 CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i);
+
+statement ok
+set threads=1
 
 # parameter in bytes
 statement ok

@@ -7,6 +7,9 @@ control substitution on
 # description: Test JSON COPY using TPC-H
 
 statement ok
+set threads=4
+
+statement ok
 PRAGMA temp_directory='${__TEST_DIR__}/json_copy_tpch.tmp'
 
 statement ok

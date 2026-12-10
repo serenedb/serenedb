@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: USING KEY UNION emits finalized rows only for effectively changed keys
 
+statement ok
+SET threads=1;
+
 # Reproducing the current value produces an empty delta and terminates recursion.
 query
 WITH RECURSIVE t(k, v) USING KEY (k) AS (
@@ -365,6 +368,9 @@ TABLE outer_cte;
 1	4
 
 # USING KEY still combines both inputs when neither side references the CTE.
+statement ok
+SET threads=1;
+
 query
 WITH RECURSIVE t(k, v) USING KEY (k) AS (
 	VALUES (1, 1), (1, 2)
@@ -685,6 +691,9 @@ TABLE t;
 1	3
 
 # Delta construction remains correct when candidate production is parallel.
+statement ok
+SET threads=4;
+
 query
 WITH RECURSIVE t(k, v) USING KEY (k, min(v)) AS (
 	SELECT i, 100 FROM range(10000) r(i)

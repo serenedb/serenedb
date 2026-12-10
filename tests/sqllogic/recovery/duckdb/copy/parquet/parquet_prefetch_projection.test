@@ -7,6 +7,9 @@ control substitution on
 # description: Check prefetch with projection
 
 statement ok
+SET threads=1
+
+statement ok
 SET parquet_prefetch_column_gap=16384
 
 statement ok

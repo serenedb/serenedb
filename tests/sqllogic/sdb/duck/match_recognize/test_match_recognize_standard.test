@@ -8,6 +8,9 @@ control comparemode duckdb
 # against Oracle 23ai. The data is theirs too, so the answers can be compared with a real one.
 
 statement ok
+pragma threads=1
+
+statement ok
 CREATE TABLE events(seq INTEGER, price INTEGER)
 
 statement ok
@@ -124,6 +127,12 @@ SELECT n FROM events MATCH_RECOGNIZE (
 statement error RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE
 SELECT * FROM events WHERE FINAL count(*) > 0
 
+# a column named like one of them is still a column
+query
+SELECT running FROM (SELECT 1 AS running)
+----
+1
+
 # What ALL ROWS PER MATCH does with a match covering no rows, and with a row covering no match.
 
 query
@@ -204,3 +213,12 @@ SELECT x FROM range(6) t(x) MATCH_RECOGNIZE (
 ----
 1
 4
+
+# ONE ROW PER MATCH takes none of them
+statement error
+SELECT count(*) FROM events MATCH_RECOGNIZE (
+    ORDER BY seq MEASURES count(*) AS n ONE ROW PER MATCH OMIT EMPTY MATCHES
+    PATTERN (A*) DEFINE A AS price > 0
+)
+----
+<REGEX>:.*syntax error.*

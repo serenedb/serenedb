@@ -69,6 +69,9 @@ ORDER BY
     l_linestatus;
 
 statement ok
+PRAGMA threads=4
+
+statement ok
 SELECT
     l_returnflag,
     l_linestatus,

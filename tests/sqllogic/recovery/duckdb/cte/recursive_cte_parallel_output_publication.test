@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: Parallel correlated recursive workers publish private output without binding a shared append state
 
 statement ok
+SET threads=2;
+
+statement ok
 SET max_execution_time=10000;
 
 statement ok

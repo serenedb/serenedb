@@ -5,6 +5,9 @@ control substitution on
 # description: exercise final-drain partition finalization for partitioned COPY
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 SET partitioned_write_max_open_files=1024;
 
 statement ok

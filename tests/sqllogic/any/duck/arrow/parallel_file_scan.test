@@ -13,6 +13,9 @@ LOAD arrow
 statement ok
 COPY (SELECT i, i % 7 AS k, md5(i::VARCHAR) AS s FROM range(300000) t(i)) TO '${__TEST_DIR__}/claims.arrow' (FORMAT ARROW, ROW_GROUP_SIZE 10000);
 
+statement ok
+SET threads = 4;
+
 # Claims go out in file order, so the table keeps the insertion order
 statement ok
 CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrow');

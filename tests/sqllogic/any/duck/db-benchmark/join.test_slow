@@ -4,6 +4,9 @@ show-column-names false
 # description: Join benchmark (0.5GB - small dataset) from h2oai db-benchmark (https://github.com/h2oai/db-benchmark)
 
 statement ok
+pragma threads=16
+
+statement ok
 CREATE TABLE x AS SELECT * FROM read_csv_auto('https://github.com/duckdb/duckdb-data/releases/download/v1.0/J1_1e7_NA_0_0.csv.gz');
 
 statement ok
@@ -42,7 +45,7 @@ CREATE TABLE ans AS SELECT x.*, small.id4 AS small_id4, v2 FROM x JOIN small USI
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
-8998860	450015153.5773346	347720187.39415324
+8998860	450015153.57733434	347720187.3953415
 
 statement ok
 DROP TABLE ans;
@@ -56,7 +59,7 @@ control comparemode duckdb
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
-8998412	449954076.02630824	449999844.93748534
+8998412	449954076.0263079	449999844.9375064
 
 control comparemode exact
 
@@ -72,7 +75,7 @@ control comparemode duckdb
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
-10000000	500043740.75236803	449999844.9374875
+10000000	500043740.7523635	449999844.93750495
 
 control comparemode exact
 
@@ -88,7 +91,7 @@ control comparemode duckdb
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
-8998412	449954076.0263078	449999844.93746966
+8998412	449954076.02630806	449999844.9375061
 
 control comparemode exact
 
@@ -104,7 +107,7 @@ control comparemode duckdb
 query
 SELECT COUNT(*), SUM(v1) AS v1, SUM(v2) AS v2 FROM ans;
 ----
-9000000	450032091.8405196	449860428.6155603
+9000000	450032091.8405193	449860428.61556286
 
 control comparemode exact
 

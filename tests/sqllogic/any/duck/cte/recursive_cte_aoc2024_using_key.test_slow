@@ -5,6 +5,9 @@ control substitution on
 # description: USING KEY reformulations of recursive Advent of Code 2024 workloads
 
 statement ok
+SET threads=2;
+
+statement ok
 SET max_execution_time=30000;
 
 # Day 16: retain only the cheapest directional state for each grid position.

@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Hash aggregates whose fixed-width partitions are finalized in slices
 
+statement ok
+SET threads=8
+
 query
 SELECT count(*), sum(c), min(c), max(c) FROM (SELECT i % 3000000 AS k, count(*) AS c FROM range(12000000) t(i) GROUP BY k)
 ----

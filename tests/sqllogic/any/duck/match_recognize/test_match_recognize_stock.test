@@ -9,6 +9,9 @@ control substitution on
 # at the bottom, and a run of those repeating.
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table quotes as select * from '${TEST_RESOURCES}/duckdb/data/match_recognize/dax.parquet';
 
 query

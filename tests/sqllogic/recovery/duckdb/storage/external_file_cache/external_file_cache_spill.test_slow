@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +12,9 @@ statement ok
 SET memory_limit='200MB';
 
 # per-thread buffers grow past the memory limit with more threads
+statement ok
+SET threads=16
+
 statement ok
 SET temp_directory='${__TEST_DIR__}/external_file_cache_spill';
 

@@ -1,7 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: Streaming window functions evaluate volatile arguments once per row
+
+statement ok
+SET threads=1;
 
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};

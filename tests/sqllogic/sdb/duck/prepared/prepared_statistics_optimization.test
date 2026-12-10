@@ -4,6 +4,9 @@ control comparemode duckdb
 
 # description: Data-dependent optimizations are retained while prepared plans are rebound
 
+statement ok
+PRAGMA threads=1;
+
 # Plans without mutable database inputs remain cached.
 statement ok
 PREPARE cached_constant AS SELECT 42;

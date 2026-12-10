@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/3058
-
 show-column-names false
 control comparemode duckdb
 
@@ -30,6 +29,9 @@ DETACH s
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, ISOLATION_LEVEL 'READ COMMITTED')
+
+statement ok
+SET threads=10
 
 statement ok
 SET pg_pages_per_task=1

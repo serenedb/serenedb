@@ -12,6 +12,9 @@ nums	INTEGER[]
 opt	BIGINT
 word	VARCHAR
 
+statement ok
+SET threads=8
+
 query
 SELECT count(*), count(DISTINCT id), sum(id), min(id), max(id) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/parallel.avro')
 ----
@@ -45,6 +48,9 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/parallel.avro
 7919	w0	{919,920,921,922}	23757
 149999	w7457	{999,1000,1001,1002}	449997
 299999	w6996	{999,1000,1001,1002}	899997
+
+statement ok
+SET threads=1
 
 query
 SELECT count(*), count(DISTINCT id), sum(id), min(id), max(id) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/parallel.avro')

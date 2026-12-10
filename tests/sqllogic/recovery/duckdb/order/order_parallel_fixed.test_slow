@@ -8,6 +8,9 @@ hash-threshold 1
 # description: Test ORDER BY keyword with multiple threads (internal and external sorting)
 
 # we run this with an uneven amount of threads to force the merge sort to have an odd amount of blocks to merge
+statement ok
+PRAGMA threads=3
+
 # do one asc test to hit some coverage, the rest is desc
 statement ok
 create table test as (select range i from range(100000) order by i desc);

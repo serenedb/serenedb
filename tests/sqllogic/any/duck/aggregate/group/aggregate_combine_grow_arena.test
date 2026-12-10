@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Grow arena-backed aggregate states copied from another hash table
 
+statement ok
+SET threads = 4
+
 query
 SELECT sum(list_sum(top2))
 FROM (

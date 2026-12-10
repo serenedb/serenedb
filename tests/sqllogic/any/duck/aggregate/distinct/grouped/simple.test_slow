@@ -28,9 +28,15 @@ SELECT b, SUM(distinct a), SUM(distinct a+2), AVG(a) FROM test GROUP BY b ORDER 
 statement ok
 create table distinct_sum as select ((random() * 100) % 2)::BIGINT as i, (i % 10) as j from range(1000000) tbl(i);
 
+statement ok
+pragma threads=8;
+
 query nosort test1
 SELECT sum(distinct i) from distinct_sum group by j order by j;
 ----
+
+statement ok
+pragma threads=1;
 
 query nosort test1
 SELECT sum(distinct i) from distinct_sum group by j order by j;

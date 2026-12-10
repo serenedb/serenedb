@@ -27,6 +27,9 @@ statement ok
 USE s
 
 # set the number of active threads very high
+statement ok
+SET threads=1000
+
 # set the amount of pages processed per task very low
 statement ok
 SET pg_pages_per_task=1
@@ -61,6 +64,9 @@ query
 SELECT COUNT(*) FROM connection_pool
 ----
 1000000
+
+statement ok
+RESET threads
 
 statement ok
 USE ${__DATABASE__}

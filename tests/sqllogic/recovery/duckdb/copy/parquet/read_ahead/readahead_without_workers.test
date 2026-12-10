@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -12,6 +11,9 @@ SET SESSION preserve_insertion_order = true;
 
 statement ok
 COPY (SELECT i FROM range(10000) t(i)) TO '${__TEST_DIR__}/readahead_without_workers.parquet' (ROW_GROUP_SIZE 2048)
+
+statement ok
+SET GLOBAL threads=1
 
 statement ok
 SET async_threads=4

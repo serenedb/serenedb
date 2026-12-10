@@ -7,6 +7,9 @@ control substitution on
 # description: ParquetPrefetch logs whether each row group was fully filtered out
 
 statement ok
+SET threads=1
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok

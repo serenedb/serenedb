@@ -3,6 +3,9 @@ show-column-names false
 # description: SQL export preserves scalar and grouped MARK results
 
 statement ok
+SET threads=1;
+
+statement ok
 CREATE TABLE mark_probe(id INTEGER,label VARCHAR,a INTEGER,c INTEGER);
 
 statement ok

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3024
 show-column-names false
 control comparemode duckdb
 
@@ -6,6 +5,9 @@ control comparemode duckdb
 
 statement ok
 CALL dbgen(sf=1)
+
+statement ok
+SET threads=4;
 
 statement ok
 SET memory_limit='1GB';

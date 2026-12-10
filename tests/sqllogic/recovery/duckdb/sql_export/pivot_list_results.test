@@ -6,6 +6,9 @@ control substitution on
 # description: List PIVOT results, errors and list ordering settings
 
 statement ok
+SET threads=1;
+
+statement ok
 SET pivot_filter_threshold=0;
 
 foreach threshold 0 3

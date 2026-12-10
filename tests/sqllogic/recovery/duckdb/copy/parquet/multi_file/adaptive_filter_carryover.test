@@ -10,6 +10,9 @@ control substitution on
 # depends on block size
 # Deterministic file order
 statement ok
+SET threads=1
+
+statement ok
 SET read_ahead_depth=1
 
 statement ok
@@ -152,6 +155,9 @@ t
 # Now lets do a parallel test
 statement ok
 CALL truncate_sdb_logs()
+
+statement ok
+SET threads=2
 
 query
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet']) WHERE a > 100 AND b > 3 AND c < 50

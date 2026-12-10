@@ -7,6 +7,9 @@ control substitution on
 # load the DB from disk
 # This needs to be single-threaded to be consistent (because of floating point issues)
 statement ok
+pragma threads=1
+
+statement ok
 call dbgen(sf=1, suffix='_original');
 
 # Test both DOUBLE and FLOAT

@@ -31,6 +31,9 @@ FROM read_text('${__TEST_DIR__}/blocks_chunks.md');
 t	t
 
 statement ok
+SET threads = 1;
+
+statement ok
 COPY (SELECT kind, element_type, content, level, encoding, attributes FROM blk ORDER BY ord) TO '${__TEST_DIR__}/blocks_per_thread' (FORMAT MARKDOWN, markdown_mode 'blocks', PER_THREAD_OUTPUT true);
 
 statement ok

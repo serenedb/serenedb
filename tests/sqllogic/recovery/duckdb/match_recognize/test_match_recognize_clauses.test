@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE clauses - PARTITION BY, ORDER BY, ROWS PER MATCH, AFTER MATCH SKIP
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table q(i integer);
 
 statement ok

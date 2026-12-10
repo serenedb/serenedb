@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: CTE producers can change dictionaries after a hash join has chosen its build layout
 
 statement ok
@@ -27,6 +29,9 @@ UNION ALL
 SELECT f.k, d.label FROM large_fact f JOIN large_dim d ON f.dk=d.k
 
 foreach threads 1 4
+
+statement ok
+SET threads=${threads}
 
 # Both branches produce global dictionaries, but the second needs wider indices.
 query

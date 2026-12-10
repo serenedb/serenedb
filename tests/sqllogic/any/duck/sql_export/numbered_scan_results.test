@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 
 control substitution on
@@ -6,6 +5,9 @@ control substitution on
 # description: SQL export preserves visible row numbers and offsets after deletes and checkpoints
 
 foreach threads 1 4
+
+statement ok
+SET threads=${threads};
 
 statement ok
 DROP TABLE IF EXISTS numbered_scan;

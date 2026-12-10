@@ -10,6 +10,9 @@ copy (select uuid() sw_id, uuid()::varchar sw_system_object, uuid()::varchar sou
 to '${__TEST_DIR__}/external_ids_generated.parquet';
 
 statement ok
+SET threads = 48;
+
+statement ok
 SET preserve_insertion_order = false;
 
 statement ok

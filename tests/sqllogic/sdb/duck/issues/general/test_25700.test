@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Streaming window functions evaluate volatile arguments once per row
 
 statement ok
+SET threads=1;
+
+statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok

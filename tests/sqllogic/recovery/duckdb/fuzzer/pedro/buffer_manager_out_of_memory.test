@@ -7,6 +7,9 @@ statement ok
 PRAGMA MEMORY_LIMIT='10MB';
 
 statement ok
+SET threads=8;
+
+statement ok
 SELECT ((SELECT 1::VARCHAR) EXCEPT (SELECT (from_hex('F18596BA')::BLOB)::VARCHAR GROUP BY 1 ORDER BY 1));
 
 statement ok

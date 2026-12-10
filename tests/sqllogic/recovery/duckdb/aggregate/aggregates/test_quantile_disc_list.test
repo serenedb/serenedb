@@ -113,6 +113,9 @@ SELECT quantile_disc(('2021-01-01'::TIMESTAMP + interval (r) hour)::TIMESTAMPTZ,
 ----
 {"2021-02-11 15:00:00+00","2021-07-28 07:00:00+00","2022-01-10 23:00:00+00"}
 
+statement ok
+pragma threads=4
+
 # single GROUP
 query
 SELECT quantile_disc(r, [0.1, 0.5, 0.9]) FROM quantiles

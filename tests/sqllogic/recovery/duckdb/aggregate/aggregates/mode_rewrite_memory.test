@@ -1,8 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
 # description: MODE aggregate rewrite memory usage
+
+statement ok
+SET threads=4;
 
 statement ok
 SET memory_limit='32MB';

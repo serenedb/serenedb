@@ -7,6 +7,9 @@ statement ok
 SET default_null_order='nulls_first';
 
 # otherwise sorting order of lists is undefined
+statement ok
+PRAGMA threads=1
+
 # scalar nested lists
 query
 SELECT [{'i': 1,'j': [2, 3]}, NULL, {'i': 1, 'j': [2, 3]}];

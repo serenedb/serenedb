@@ -14,6 +14,9 @@ control comparemode duckdb
 # and a NULL.
 
 statement ok
+pragma threads=1;
+
+statement ok
 CREATE TABLE ticks (sym VARCHAR(4), ts INTEGER, price INTEGER);
 
 statement ok

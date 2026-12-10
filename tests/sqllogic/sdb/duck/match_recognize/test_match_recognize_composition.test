@@ -5,6 +5,9 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE as an ordinary table reference - stacked, grouped, joined and unioned
 
 statement ok
+pragma threads=1;
+
+statement ok
 create table ev(g integer, i integer, v integer);
 
 statement ok
@@ -194,14 +197,8 @@ statement ok
 create table parallel_input as
     SELECT (i // 7)::INTEGER AS p, i::INTEGER AS i, (hash(i) % 5)::INTEGER AS v FROM range(0, 7000) t(i);
 
-query
-SELECT count(*), sum(len), max(len) FROM parallel_input MATCH_RECOGNIZE(
-    PARTITION BY p ORDER BY i MEASURES count(*) AS len
-    ONE ROW PER MATCH AFTER MATCH SKIP PAST LAST ROW
-    PATTERN (A B+) DEFINE A AS v = 0, B AS B.v > PREV(B.v)
-)
-----
-912	2082	5
+statement ok
+pragma threads=1;
 
 query
 SELECT count(*), sum(len), max(len) FROM parallel_input MATCH_RECOGNIZE(
@@ -211,6 +208,21 @@ SELECT count(*), sum(len), max(len) FROM parallel_input MATCH_RECOGNIZE(
 )
 ----
 912	2082	5
+
+statement ok
+pragma threads=4;
+
+query
+SELECT count(*), sum(len), max(len) FROM parallel_input MATCH_RECOGNIZE(
+    PARTITION BY p ORDER BY i MEASURES count(*) AS len
+    ONE ROW PER MATCH AFTER MATCH SKIP PAST LAST ROW
+    PATTERN (A B+) DEFINE A AS v = 0, B AS B.v > PREV(B.v)
+)
+----
+912	2082	5
+
+statement ok
+pragma threads=1;
 
 # the matcher's state is not part of the result, so a second clause over the first sees only x
 query

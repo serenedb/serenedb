@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3029
 show-column-names false
 control comparemode duckdb
 
@@ -412,6 +411,9 @@ NULL	{{d,d,d}}
 
 # lists longer than STANDARD_VECTOR_SIZE
 # need single thread since order within list is otherwise undefined
+statement ok
+PRAGMA threads=1
+
 statement ok
 CREATE TABLE test9 AS (SELECT range % 4 i, range j FROM range(5000));
 

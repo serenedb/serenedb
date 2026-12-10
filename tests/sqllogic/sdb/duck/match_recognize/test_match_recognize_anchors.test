@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: MATCH_RECOGNIZE PATTERN anchors - ^ and $
 
+statement ok
+pragma threads=1;
+
 # ^ and $ hold at the ends of the partition and take no row of their own, so they say where a match
 # may begin and end rather than what it matches.
 

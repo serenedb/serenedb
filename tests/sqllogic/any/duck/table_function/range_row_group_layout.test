@@ -4,6 +4,9 @@ show-column-names false
 # description: An ordered insert from a parallel range fills whole row groups
 
 statement ok
+SET threads=16
+
+statement ok
 CREATE TABLE t AS SELECT range AS v FROM range(300000)
 
 query

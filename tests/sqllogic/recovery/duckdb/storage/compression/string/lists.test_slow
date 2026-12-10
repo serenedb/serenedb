@@ -19,6 +19,9 @@ statement ok
 USE db_v13
 
 statement ok
+pragma threads=1
+
+statement ok
 CREATE TABLE test (id INTEGER, l VARCHAR[]);
 
 statement ok

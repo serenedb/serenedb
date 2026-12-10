@@ -10,6 +10,9 @@ statement ok
 LOAD arrow
 
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE TABLE size_source AS
 SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE 42::INTEGER END AS n
 FROM range(4099) t(i);

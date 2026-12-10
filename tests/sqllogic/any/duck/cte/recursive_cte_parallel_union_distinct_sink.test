@@ -2,6 +2,9 @@ show-column-names false
 
 # description: Partition-owned duplicate elimination for recursive UNION DISTINCT
 
+statement ok
+SET threads=8;
+
 # A CPU-heavy broad frontier promotes its persistent visited set to partition-owned hash tables.
 query
 WITH RECURSIVE t(i, digest, level) AS (
@@ -53,6 +56,9 @@ SELECT count(*), min(i), max(i) FROM t;
 4096	0	4095
 
 # Small and single-thread recursions retain the serial visited-set path.
+statement ok
+SET threads=1;
+
 query
 WITH RECURSIVE t(i) AS (
 	SELECT 1
@@ -64,6 +70,9 @@ SELECT sum(i) FROM t;
 500500
 
 # Disabling executor reuse does not change partition ownership or results.
+statement ok
+SET threads=8;
+
 statement ok
 SET enable_caching_operators=false;
 

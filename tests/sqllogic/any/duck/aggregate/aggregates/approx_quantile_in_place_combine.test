@@ -2,6 +2,9 @@ show-column-names false
 
 # description: approx_quantile digests grown while several threads combine partitions in place
 
+statement ok
+PRAGMA threads=16;
+
 loop i 0 3
 
 query

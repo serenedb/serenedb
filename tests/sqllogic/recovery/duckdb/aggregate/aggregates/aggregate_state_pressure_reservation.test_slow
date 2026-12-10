@@ -4,6 +4,9 @@ control comparemode duckdb
 # description: Arena-backed aggregate states under state pressure grow the reservation before exporting
 
 statement ok
+SET threads=32;
+
+statement ok
 SET preserve_insertion_order=false;
 
 query

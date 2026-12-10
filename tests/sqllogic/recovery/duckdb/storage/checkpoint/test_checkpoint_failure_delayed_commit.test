@@ -5,6 +5,9 @@ control comparemode duckdb
 
 # Alternative verification disables checkpointing on shutdown.
 statement ok
+SET threads = 1;
+
+statement ok
 CREATE DATABASE db;
 
 statement ok

@@ -28,6 +28,9 @@ select (-100)::DOUBLE::DECIMAL(3,0);
 statement ok
 call dbgen(sf=0.1)
 
+statement ok
+pragma threads=1
+
 query rowsort q0
 select l_extendedprice, l_discount, l_tax from lineitem
 ----

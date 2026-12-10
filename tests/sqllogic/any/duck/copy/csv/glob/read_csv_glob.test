@@ -270,6 +270,9 @@ SELECT * FROM read_csv_auto(NULL::VARCHAR) ORDER BY 1
 statement error NULL
 SELECT * FROM read_csv_auto(NULL::VARCHAR[]) ORDER BY 1
 
+statement ok
+SET threads=1;
+
 statement error
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/*.csv');
 ----

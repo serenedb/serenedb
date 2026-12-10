@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Worker-local UNION ALL output is combined at recursive epoch boundaries
 
+statement ok
+SET threads=8;
+
 query
 WITH RECURSIVE t(i, level) AS (
 	SELECT i, 0 FROM range(8192) r(i)

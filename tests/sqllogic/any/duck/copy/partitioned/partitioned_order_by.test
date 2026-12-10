@@ -5,6 +5,9 @@ control substitution on
 # description: Test sortedness within each file for COPY with PARTITION_BY and ORDER_BY
 
 statement ok
+PRAGMA threads=1;
+
+statement ok
 SET partitioned_write_flush_threshold=2048;
 
 statement ok
@@ -114,6 +117,9 @@ TO '${__TEST_DIR__}/ordered_partitioned_return_files'
 (FORMAT PARQUET, PARTITION_BY (p), ORDER_BY (v DESC), RETURN_FILES);
 ----
 16384	<REGEX>:.*ordered_partitioned_return_files.*p=0.*data_0[.]parquet.*ordered_partitioned_return_files.*p=0.*data_1[.]parquet.*
+
+statement ok
+set threads=4
 
 # larger test to check order within a file is proper
 statement ok

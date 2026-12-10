@@ -24,6 +24,9 @@ SELECT COUNT(*) FROM parquet_scan('${__TEST_DIR__}/empty.parquet')
 ----
 0
 
+statement ok
+SET threads=4;
+
 # empty result set, multi thread
 statement ok
 COPY (SELECT * FROM empty) TO '${__TEST_DIR__}/empty_multithread' (FORMAT 'parquet', PER_THREAD_OUTPUT True)

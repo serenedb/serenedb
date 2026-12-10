@@ -225,6 +225,9 @@ SELECT quantile_disc(r, 0.1, 50) FROM quantile
 statement error
 SELECT quantile_cont(r, q) FROM quantile
 
+statement ok
+pragma threads=4
+
 # single GROUP
 query
 SELECT quantile_disc(r, 0.1), quantile_disc(r, 0.5), quantile_disc(r, 0.9) from quantile

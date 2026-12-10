@@ -20,6 +20,9 @@ SELECT * FROM summary((SELECT * FROM a))
 [1.0, 10.0]	1	10
 [42.0, 420.0]	42	420
 
+statement ok
+pragma threads=4
+
 query rowsort
 SELECT * FROM summary((SELECT * FROM a))
 ----

@@ -111,6 +111,9 @@ statement error
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/notglob/*.parquet')
 
 # parallel testing
+statement ok
+PRAGMA threads=4
+
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*')
 ----

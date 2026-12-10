@@ -7,6 +7,9 @@ control substitution on
 # description: Recursive workloads adapted from Advanced SQL WS 2025/26
 
 statement ok
+SET threads=2;
+
+statement ok
 SET max_execution_time=30000;
 
 # CYK parsing with two recursive self-references
@@ -157,10 +160,16 @@ WHERE class = 'PhysicalRecursiveCTE' AND event = 'RuntimeMetrics';
 64	1
 
 # The keyed final state is stable in single-threaded execution.
+statement ok
+SET threads=1;
+
 query
 SELECT * FROM query(getvariable('asql_sql'));
 ----
 60	64	124	0.010751	5.570112	01e7dfe76b584e74d7b94e6b02ae4675
+
+statement ok
+SET threads=2;
 
 # Marching Squares over loop-invariant spatial CTEs
 statement ok

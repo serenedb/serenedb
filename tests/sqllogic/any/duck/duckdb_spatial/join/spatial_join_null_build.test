@@ -9,6 +9,9 @@ statement ok
 LOAD spatial
 
 statement ok
+PRAGMA threads=4;
+
+statement ok
 CREATE TABLE probe AS SELECT ST_Point(x, y) AS geom FROM range(0, 10) r1(x), range(0, 10) r2(y);
 
 statement ok

@@ -10,6 +10,9 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 # Test read_csv with user defined variable
 
 statement ok
+pragma threads=4
+
+statement ok
 PRAGMA enable_profiling
 
 statement ok

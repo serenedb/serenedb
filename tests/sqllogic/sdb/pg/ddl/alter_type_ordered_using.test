@@ -40,13 +40,17 @@ n	total
 1000000	5888890
 
 statement ok
-ALTER TABLE atou_conf ADD COLUMN IF NOT EXISTS y TEXT DEFAULT set_config('application_name', 'c', false);
+CREATE SEQUENCE atou_c;
+
+statement ok
+ALTER TABLE atou_conf ADD COLUMN IF NOT EXISTS y TEXT DEFAULT set_config('application_name', nextval('atou_c')::TEXT, false);
 
 query
-SELECT count(*) AS n, count(*) FILTER (WHERE y = 'c') AS c FROM atou_conf;
+SELECT count(*) AS n, count(*) FILTER (WHERE step <> 1) AS out_of_order
+FROM (SELECT y::BIGINT - lag(y::BIGINT) OVER (ORDER BY rowid) AS step FROM atou_conf) s;
 ----
-n	c
-1000000	1000000
+n	out_of_order
+1000000	0
 
 statement ok
 RESET application_name;

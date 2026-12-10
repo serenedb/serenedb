@@ -54,7 +54,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM logs_idx
 WHERE body @@ 'connection' AND service = 'frontend' AND sev >= 13;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Index or Column Filter: (service = 'frontend'), (sev >= 13); Projections: id
   Index Filter:
     And
       Terms {Field: body(string); Values: 'connection'}

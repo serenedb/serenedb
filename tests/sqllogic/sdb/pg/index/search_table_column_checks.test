@@ -1,0 +1,209 @@
+# A conjunction over several columns checks its dense conjuncts on the
+# candidates' column values, segment by segment: in the first segment k = 7 is
+# rare and the dense range, term and prefix are checked on columns; in the
+# second k = 7 matches half the rows and every conjunct stays on the index.
+# Each count matches the same predicate evaluated per row, before and after
+# deletions.
+
+statement ok
+CREATE TABLE ct (id INT PRIMARY KEY, k INT, d INT, f INT, s VARCHAR)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX ct_idx ON ct USING inverted (id, k, d, f, s)
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+INSERT INTO ct
+SELECT i, i % 100,
+       CASE WHEN i % 97 = 0 THEN NULL ELSE i % 1000 END,
+       CASE WHEN i % 20 = 0 THEN 1 ELSE 0 END,
+       CASE WHEN i % 10 = 0 THEN 'q/' || i ELSE 'p/' || (i % 3000) END
+FROM generate_series(1, 20000) g(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ct
+
+
+statement ok
+INSERT INTO ct
+SELECT i, CASE WHEN i % 2 = 0 THEN 7 ELSE i % 100 END,
+       CASE WHEN i % 97 = 0 THEN NULL ELSE i % 1000 END,
+       CASE WHEN i % 20 = 0 THEN 1 ELSE 0 END,
+       CASE WHEN i % 10 = 0 THEN 'q/' || i ELSE 'p/' || (i % 3000) END
+FROM generate_series(20001, 30000) g(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ct
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+
+query
+EXPLAIN (FORMAT compact)
+SELECT count(*) FROM ct WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=6000) Table: ct; Index or Column Filter: (d BETWEEN 0 AND 900), (f = 0), (k = 7); Output: row-count only
+    Index Filter:
+      And
+        Terms {Field: k(numeric); Values: 7}
+        Terms {Field: f(numeric); Values: 0}
+        Granular Range {Field: d(numeric); Range: >=0, <900}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM ct WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=6000, rows=4277, time=0.000000s) Table: ct; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          And {Estimated Matches: 4,539; Total: 0µs; Time: 0µs}
+            Terms {Field: k(numeric); Values: 7}
+            Terms {Field: f(numeric); Values: 0}
+            Granular Range {Field: d(numeric); Range: >=0, <900; Posting Lists: 124; Estimated Matches: 26,722; Postings: 3,278; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,277
+          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,099}
+          count::Walk<detail::PostingLead> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 178}
+        Column Filter: Rows: 200; Rows Removed: 22; Time: 0µs
+          And
+            Column {Field: d; Check: d BETWEEN 0 AND 900; Segments: 1}
+            Column {Field: f; Check: f = 0; Segments: 1}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM ct WHERE s LIKE 'p/%' AND f = 0 AND k = 7
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=6000, rows=4300, time=0.000000s) Table: ct; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          And {Estimated Matches: 4,561; Total: 0µs; Time: 0µs}
+            Terms {Field: k(numeric); Values: 7}
+            Terms {Field: f(numeric); Values: 0}
+            Starts With {Field: s(string); Prefix: p/; Posting Lists: 5,400; Estimated Matches: 27,000; Postings: 27,000; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,300
+          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,100}
+          count::Walk<detail::PostingLead> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 200}
+        Column Filter: Rows: 200; Rows Removed: 0; Time: 0µs
+          And
+            Column {Field: f; Check: f = 0; Segments: 1}
+            Column {Field: s; Check: prefix(s, 'p/'); Segments: 1}
+
+
+statement ok
+RESET threads
+
+
+query
+SELECT
+  (SELECT count(*) FROM ct WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0)
+    AS range_term,
+  (SELECT count(*) FROM ct WHERE s LIKE 'p/%' AND f = 0 AND k = 7)
+    AS prefix_term,
+  (SELECT count(*) FROM ct WHERE k = 7 AND d BETWEEN 0 AND 899 AND s <> '')
+    AS not_empty,
+  (SELECT count(*) FROM ct WHERE k = 7 AND NOT (d < 100) AND f = 0)
+    AS negated,
+  (SELECT count(*) FROM ct WHERE k = 7 AND (d < 100 OR f = 1) AND s LIKE 'p/%')
+    AS disjunction
+----
+range_term	prefix_term	not_empty	negated	disjunction
+4277	4300	4722	4275	426
+
+
+query
+SELECT
+  count(*) FILTER (WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0) AS range_term,
+  count(*) FILTER (WHERE s LIKE 'p/%' AND f = 0 AND k = 7) AS prefix_term,
+  count(*) FILTER (WHERE k = 7 AND d BETWEEN 0 AND 899 AND s <> '')
+    AS not_empty,
+  count(*) FILTER (WHERE k = 7 AND NOT (d < 100) AND f = 0) AS negated,
+  count(*) FILTER (WHERE k = 7 AND (d < 100 OR f = 1) AND s LIKE 'p/%')
+    AS disjunction
+FROM ct
+----
+range_term	prefix_term	not_empty	negated	disjunction
+4277	4300	4722	4275	426
+
+
+query
+SELECT id, d, s FROM ct WHERE k = 7 AND d < 900 AND f = 0 ORDER BY id LIMIT 4
+----
+id	d	s
+7	7	p/7
+107	107	p/107
+207	207	p/207
+307	307	p/307
+
+
+query
+SELECT f, count(*), min(d), max(d) FROM ct
+WHERE k = 7 AND d >= 100 AND s LIKE 'p/%'
+GROUP BY f ORDER BY f
+----
+f	count	min	max
+0	3830	102	998
+
+
+statement ok
+PREPARE column_checks(INT, INT) AS
+SELECT count(*) FROM ct WHERE k = $1 AND d >= 0 AND d < $2 AND f = 0
+
+
+query
+EXECUTE column_checks(7, 900)
+----
+count
+4277
+
+
+query
+EXECUTE column_checks(7, 100)
+----
+count
+476
+
+
+statement ok
+DELETE FROM ct WHERE id % 13 = 0
+
+
+query
+SELECT
+  (SELECT count(*) FROM ct WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0)
+    AS range_term,
+  (SELECT count(*) FROM ct WHERE s LIKE 'p/%' AND f = 0 AND k = 7)
+    AS prefix_term
+----
+range_term	prefix_term
+3949	3970
+
+
+query
+SELECT
+  count(*) FILTER (WHERE k = 7 AND d >= 0 AND d < 900 AND f = 0) AS range_term,
+  count(*) FILTER (WHERE s LIKE 'p/%' AND f = 0 AND k = 7) AS prefix_term
+FROM ct
+----
+range_term	prefix_term
+3949	3970

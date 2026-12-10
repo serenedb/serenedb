@@ -108,13 +108,16 @@ void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves) {
+  bool prepare_leaves, uint64_t groups) {
   out.segment_dead = false;
   out.active.clear();
   if (filters.empty()) {
     return;
   }
   for (const auto& cf : filters) {
+    if ((groups >> cf.group & 1) == 0) {
+      continue;
+    }
     irs::ColFilterSpec spec{
       .field = cf.field,
       .filter = cf.filter,
@@ -194,7 +197,15 @@ void ClassifySegmentColFilters(
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+         !g.GroupsClaims() && RowsOnlySegment(seg);
+}
+
+uint64_t CheckedGroups(ScanGlobalState& g, ScanLocalState& l, uint32_t seg) {
+  if (g.GroupsClaims()) {
+    EnsureSegmentQuery(g, &l, seg);
+    return g.segments[seg].checked;
+  }
+  return UsesColumnForms(g, g.reader[seg]) ? ~uint64_t{0} : 0;
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
@@ -204,9 +215,11 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
   const auto& segment = g.reader[seg];
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
                             true);
-  if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
+  if (const auto groups =
+        seg_cls.segment_dead ? 0 : CheckedGroups(g, *this, seg);
+      groups != 0) {
     ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
-                              column_form_cls, true);
+                              column_form_cls, true, groups);
     if (column_form_cls.segment_dead) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();

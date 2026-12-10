@@ -89,7 +89,7 @@ EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx
 WHERE body @@ ts_phrase('cat') AND dual IS NOT NULL;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Index or Column Filter: (dual IS NOT NULL); Projections: pk, dual
   Index Filter:
     Bool
       Must
@@ -114,7 +114,7 @@ EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx
 WHERE body @@ ts_phrase('cat') AND dual IS NULL;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Index or Column Filter: (dual IS NULL); Projections: pk, dual
   Index Filter:
     And
       Terms {Field: body(string); Values: 'cat'}

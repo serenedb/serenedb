@@ -526,7 +526,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_ledger WHERE region = 1 AND tier = 10;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: vedernikoff_ledger; Projections: pid, note
+IRESEARCH_SCAN (est=1) Table: vedernikoff_ledger; Index or Column Filter: (region = 1), (tier = 10); Projections: pid, note
   Index Filter:
     And
       Terms {Field: region(numeric); Values: 1}
@@ -1033,7 +1033,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 AND b = 1 AND c = 1;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: vedernikoff_tri_uniq; Projections: pid, note
+IRESEARCH_SCAN (est=1) Table: vedernikoff_tri_uniq; Index or Column Filter: (a = 1), (b = 1), (c = 1); Projections: pid, note
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}
@@ -1176,7 +1176,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 and b IS NULL and c IS NULL;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=3) Table: vedernikoff_tri_uniq; Projections: pid, note
+IRESEARCH_SCAN (est=3) Table: vedernikoff_tri_uniq; Index or Column Filter: (a = 1), (b IS NULL), (c IS NULL); Projections: pid, note
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}

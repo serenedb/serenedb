@@ -185,12 +185,21 @@ Info ScanProfile::Render() const {
     info["Index Filter"] = duckdb::ExplainValue{};
   }
   const auto& columns = _query.Checks().columns;
-  const bool draws_duals =
-    !_checks.duals.empty() &&
-    (_checks.duals_on_rows || columns.batches.calls != 0 ||
-     columns.rows.calls != 0);
   auto nodes = _checks.nodes;
-  if (draws_duals) {
+  if (_checks.grouped) {
+    for (size_t i = 0; i != _checks.duals.size(); ++i) {
+      const uint64_t segments = _group_segments[_checks.dual_groups[i]];
+      if (segments != 0) {
+        auto& node = nodes.emplace_back(_checks.duals[i]);
+        node.attributes["Segments"] = Count(segments);
+      }
+    }
+    if (nodes.size() != _checks.nodes.size()) {
+      info["Index or Column Filter"] = duckdb::ExplainValue{};
+    }
+  } else if (!_checks.duals.empty() &&
+             (_checks.duals_on_rows || columns.batches.calls != 0 ||
+              columns.rows.calls != 0)) {
     nodes.insert(nodes.end(), _checks.duals.begin(), _checks.duals.end());
     info["Index or Column Filter"] = duckdb::ExplainValue{};
   }

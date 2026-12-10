@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <duckdb/common/explain_value.hpp>
 #include <duckdb/common/time_point.hpp>
@@ -42,7 +44,9 @@ inline uint64_t ElapsedTicks(int64_t start) noexcept {
 struct ScanChecks {
   std::vector<duckdb::ExplainNode> nodes;
   std::vector<duckdb::ExplainNode> duals;
+  std::vector<uint8_t> dual_groups;
   bool duals_on_rows = false;
+  bool grouped = false;
 };
 
 class ScanProfile {
@@ -62,6 +66,13 @@ class ScanProfile {
 
   void AddStats(uint64_t ticks) noexcept {
     _stats_ticks.fetch_add(ticks, std::memory_order_relaxed);
+  }
+
+  void AddCheckedGroups(uint64_t groups) noexcept {
+    for (; groups != 0; groups &= groups - 1) {
+      _group_segments[std::countr_zero(groups)].fetch_add(
+        1, std::memory_order_relaxed);
+    }
   }
 
   void AddLookup(uint64_t ticks, uint64_t rows, uint64_t dropped) noexcept {
@@ -90,6 +101,7 @@ class ScanProfile {
   uint64_t _segments_kept = 0;
   uint64_t _segments_total = 0;
   std::atomic_uint64_t _stats_ticks = 0;
+  std::array<std::atomic_uint64_t, irs::ClauseGroups::kMax> _group_segments{};
   std::atomic_uint64_t _lookup_ticks = 0;
   std::atomic_uint64_t _lookup_rows = 0;
   std::atomic_uint64_t _lookup_dropped = 0;

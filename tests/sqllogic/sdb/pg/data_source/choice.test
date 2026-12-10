@@ -111,7 +111,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice_cpk WHERE a = 3 AND b = 4;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Projections: a, b, val
+IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Index or Column Filter: (a = 3), (b = 4); Projections: a, b, val
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 3}
@@ -199,7 +199,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_choice_cpk WHERE a=1 AND (b=2 OR b=4) O
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: a ASC, b ASC
-  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Projections: a, b, val
+  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Index or Column Filter: ((b = 2) OR (b = 4)), (a = 1); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -275,7 +275,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_choice_cpk WHERE (a=1 and b=2) OR (1=2)
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: a ASC, b ASC
-  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Projections: a, b, val
+  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Index or Column Filter: (a = 1), (b = 2); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -299,7 +299,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_choice_cpk WHERE a IN (1,3) AND b IN (2
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: a ASC, b ASC
-  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Projections: a, b, val
+  IRESEARCH_SCAN (est=1) Table: t_choice_cpk; Index or Column Filter: (a IN (1, 3)), (b IN (2, 6)); Projections: a, b, val
     Index Filter:
       And
         Or
@@ -352,17 +352,17 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM t_big4pk WHERE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=2928) Table: t_big4pk; Output: row-count only
+  IRESEARCH_SCAN (est=2928) Table: t_big4pk; Index or Column Filter: (a IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (b IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (c IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (d IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)); Output: row-count only
     Index Filter:
       And
         Or
           Terms {Field: a(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
-          Terms {Field: d(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+          Terms {Field: b(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
           Terms {Field: c(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
-          Terms {Field: b(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+          Terms {Field: d(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 
 
 onlyif serenedb
@@ -376,17 +376,17 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM t_big4pk WHERE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=2928) Table: t_big4pk; Output: row-count only
+  IRESEARCH_SCAN (est=2928) Table: t_big4pk; Index or Column Filter: (a IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (b IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (c IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (d IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)); Output: row-count only
     Index Filter:
       And
         Or
           Terms {Field: a(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
-          Terms {Field: d(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+          Terms {Field: b(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
           Terms {Field: c(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
         Or
-          Terms {Field: b(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+          Terms {Field: d(numeric); Values: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 
 statement ok
 DROP TABLE t_big4pk;
@@ -419,7 +419,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM t_not_all_pk WHERE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4) Table: t_not_all_pk; Column Filter: (c <= 10); Output: row-count only
+  IRESEARCH_SCAN (est=4) Table: t_not_all_pk; Column Filter: (c <= 10); Index or Column Filter: (a IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)), (b IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)); Output: row-count only
     Index Filter:
       And
         Or
@@ -551,7 +551,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_neq_cpk WHERE NOT (a != 1 OR b != 2);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_neq_cpk; Projections: a, b, val
+IRESEARCH_SCAN (est=1) Table: t_neq_cpk; Index or Column Filter: (a = 1), (b = 2); Projections: a, b, val
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}
@@ -707,7 +707,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b > 5 ORDER BY b;
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 1), (b > 5); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -728,7 +728,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b >= 5 ORDER BY b
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 1), (b >= 5); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -749,7 +749,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 2 AND b < 7 ORDER BY b;
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 2), (b < 7); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 2}
@@ -770,7 +770,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b >= 3 AND b <= 7
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 1), (b BETWEEN 3 AND 7); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -791,7 +791,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b > 1 AND b < 9 O
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 1), (b BETWEEN 1 AND 9); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -813,7 +813,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND (b < 3 OR b > 7) 
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: ((b < 3) OR (b > 7)), (a = 1); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -838,7 +838,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE (a=1 AND b >= 3 AND b <= 7)
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (((b >= 3) AND (b <= 7)) OR ((b >= 5) AND (b <= 9))), (a = 1); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -996,7 +996,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a > 1 AND b > 5 ORDER BY a,
 ----
 QUERY PLAN
 ORDER_BY (est=2) Order By: a ASC, b ASC
-  IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+  IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a > 1), (b > 5); Projections: a, b, val
     Index Filter:
       And
         Granular Range {Field: a(numeric); Range: >1}
@@ -1028,7 +1028,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 1 AND b >= 5 AND b <= 5;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=2) Table: t_range; Projections: a, b, val
+IRESEARCH_SCAN (est=2) Table: t_range; Index or Column Filter: (a = 1), (b = 5); Projections: a, b, val
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}
@@ -1068,7 +1068,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_range WHERE a = 4 AND b > 5;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=3) Table: t_range; Projections: a, b, val
+IRESEARCH_SCAN (est=3) Table: t_range; Index or Column Filter: (a = 4), (b > 5); Projections: a, b, val
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 4}
@@ -1105,7 +1105,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range3 WHERE a = 1 AND b = 2 AND c > 3 
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: c ASC
-  IRESEARCH_SCAN (est=1) Table: t_range3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=1) Table: t_range3; Index or Column Filter: (a = 1), (b = 2), (c > 3); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -1128,7 +1128,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range3 WHERE a = 1 AND b = 2 ORDER BY c
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: c ASC
-  IRESEARCH_SCAN (est=1) Table: t_range3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=1) Table: t_range3; Index or Column Filter: (a = 1), (b = 2); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -1149,7 +1149,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range3 WHERE a = 1 AND c > 3 ORDER BY b
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: b ASC, c ASC
-  IRESEARCH_SCAN (est=1) Table: t_range3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=1) Table: t_range3; Index or Column Filter: (a = 1), (c > 3); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -1187,7 +1187,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_range3 WHERE (a=1 AND b=2 AND c>5) OR (
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=1) Table: t_range3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=1) Table: t_range3; Index or Column Filter: (((a = 1) AND (c > 5)) OR ((a = 2) AND (c < 5))), ((a = 1) OR (a = 2)), ((c > 5) OR (c < 5)), (b = 2); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: b(numeric); Values: 2}
@@ -1467,7 +1467,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_not2 WHERE NOT (NOT (a = 1 AND b > 2)) 
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: a ASC, b ASC
-  IRESEARCH_SCAN (est=1) Table: t_not2; Projections: a, b, val
+  IRESEARCH_SCAN (est=1) Table: t_not2; Index or Column Filter: (a = 1), (b > 2); Projections: a, b, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -1573,7 +1573,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_complex WHERE region = 1 AND priority = 10 AND name = 'alice';
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_complex; Projections: region, priority, name, score
+IRESEARCH_SCAN (est=1) Table: t_complex; Index or Column Filter: (name = 'alice'), (priority = 10), (region = 1); Projections: region, priority, name, score
   Index Filter:
     And
       Terms {Field: region(numeric); Values: 1}
@@ -1594,7 +1594,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_complex WHERE region = 1 AND priority =
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: name ASC
-  IRESEARCH_SCAN (est=1) Table: t_complex; Projections: region, priority, name, score
+  IRESEARCH_SCAN (est=1) Table: t_complex; Index or Column Filter: (name <= 'bob'), (priority = 10), (region = 1); Projections: region, priority, name, score
     Index Filter:
       And
         Terms {Field: region(numeric); Values: 1}
@@ -1615,7 +1615,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_complex WHERE region = 1 AND priority >
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: priority ASC, name ASC
-  IRESEARCH_SCAN (est=1) Table: t_complex; Projections: region, priority, name, score
+  IRESEARCH_SCAN (est=1) Table: t_complex; Index or Column Filter: (priority > 15), (region = 1); Projections: region, priority, name, score
     Index Filter:
       And
         Terms {Field: region(numeric); Values: 1}
@@ -1705,7 +1705,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_complex WHERE region = 2 AND NOT (prior
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: priority ASC, name ASC
-  IRESEARCH_SCAN (est=1) Table: t_complex; Projections: region, priority, name, score
+  IRESEARCH_SCAN (est=1) Table: t_complex; Index or Column Filter: (priority <= 20), (region = 2); Projections: region, priority, name, score
     Index Filter:
       And
         Terms {Field: region(numeric); Values: 2}
@@ -1726,7 +1726,7 @@ EXPLAIN (FORMAT compact) SELECT * FROM t_complex WHERE (region = 1 AND priority 
 ----
 QUERY PLAN
 ORDER_BY (est=1) Order By: region ASC, priority ASC, name ASC
-  IRESEARCH_SCAN (est=1) Table: t_complex; Projections: region, priority, name, score
+  IRESEARCH_SCAN (est=1) Table: t_complex; Index or Column Filter: ((region = 1) OR (region = 3)), (priority <= 10); Projections: region, priority, name, score
     Index Filter:
       And
         Or
@@ -1977,7 +1977,7 @@ EXPLAIN (FORMAT compact) SELECT COUNT(*) FROM t_sweep3 WHERE (a=2 AND b < 2) OR 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Output: row-count only
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((b < 2) OR (b > 1)), (a = 2); Output: row-count only
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 2}
@@ -2000,7 +2000,7 @@ EXPLAIN (FORMAT compact) SELECT COUNT(*) FROM t_sweep3 WHERE (a=1 AND b <= 2) OR
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Output: row-count only
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((b <= 2) OR (b > 2)), (a = 1); Output: row-count only
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -2106,7 +2106,7 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: (a = 3), (b = 3), (c = 3); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 3}
@@ -2129,7 +2129,7 @@ EXPLAIN (FORMAT compact) SELECT COUNT(*) FROM t_sweep3
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Output: row-count only
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((c <= 2) OR (c > 2)), (a = 1), (b = 1); Output: row-count only
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -2160,7 +2160,7 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((b <= 2) OR (b > 2)), (a = 2), (c = 1); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 2}
@@ -2227,7 +2227,7 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((c < 2) OR (c > 2)), (a = 1), (b = 2); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -2555,7 +2555,7 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((a = 1) OR (a = 3)), ((b = 1) OR (b = 3)), (c = 2); Projections: a, b, c, val
     Index Filter:
       And
         Terms {Field: c(numeric); Values: 2}
@@ -2589,13 +2589,13 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((c = 1) OR (c = 3)), (a BETWEEN 1 AND 2), (b BETWEEN 2 AND 3); Projections: a, b, c, val
     Index Filter:
       And
         Or
           Terms {Field: c(numeric); Values: 1, 3}
-        Granular Range {Field: b(numeric); Range: >=2, <=3}
         Granular Range {Field: a(numeric); Range: >=1, <=2}
+        Granular Range {Field: b(numeric); Range: >=2, <=3}
 
 # OR on a (point), neq on b, range on c -> prefix=2 (a equality + b range), c beyond.
 # Scan uses {a=1,b<2},{a=1,b>2},{a=2,b<2},{a=2,b>2} with remaining filter.
@@ -2622,15 +2622,15 @@ EXPLAIN (FORMAT compact) SELECT a, b, c, val FROM t_sweep3
 ----
 QUERY PLAN
 ORDER_BY (est=5) Order By: a ASC, b ASC, c ASC
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Projections: a, b, c, val
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((a = 1) OR (a = 2)), ((b < 2) OR (b > 2)), (c >= 2); Projections: a, b, c, val
     Index Filter:
       And
         Or
           Terms {Field: a(numeric); Values: 1, 2}
-        Granular Range {Field: c(numeric); Range: >=2}
         Or
           Granular Range {Field: b(numeric); Range: <2}
           Granular Range {Field: b(numeric); Range: >2}
+        Granular Range {Field: c(numeric); Range: >=2}
 
 # Tautological per-column ORs -> always true -> full scan.
 # (x > 1 OR x < 2) is true for every integer x.
@@ -2648,18 +2648,18 @@ EXPLAIN (FORMAT compact) SELECT COUNT(*) FROM t_sweep3
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=5) Table: t_sweep3; Output: row-count only
+  IRESEARCH_SCAN (est=5) Table: t_sweep3; Index or Column Filter: ((a > 1) OR (a < 2)), ((b > 1) OR (b < 2)), ((c > 1) OR (c < 2)); Output: row-count only
     Index Filter:
       And
         Or
           Granular Range {Field: a(numeric); Range: >1}
           Granular Range {Field: a(numeric); Range: <2}
         Or
-          Granular Range {Field: c(numeric); Range: >1}
-          Granular Range {Field: c(numeric); Range: <2}
-        Or
           Granular Range {Field: b(numeric); Range: >1}
           Granular Range {Field: b(numeric); Range: <2}
+        Or
+          Granular Range {Field: c(numeric); Range: >1}
+          Granular Range {Field: c(numeric); Range: <2}
 
 statement ok
 DROP TABLE t_sweep3;
@@ -2741,7 +2741,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_between_cpk WHERE a = 1 AND b BETWEEN 3 AND 6;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_between_cpk; Projections: a, b, val
+IRESEARCH_SCAN (est=1) Table: t_between_cpk; Index or Column Filter: (a = 1), (b BETWEEN 3 AND 6); Projections: a, b, val
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}
@@ -2996,7 +2996,7 @@ EXPLAIN (FORMAT compact) UPDATE t_dml_cpk SET val = 99 WHERE a = 2 AND b = 4;
 QUERY PLAN
 UPDATE Table: t_dml_cpk; Row Ids: ASSUME_UNIQUE; Patched Columns: val
   PROJECTION (est=1) Projections: 99, rowid
-    IRESEARCH_SCAN (est=1) Table: t_dml_cpk; Projections: rowid
+    IRESEARCH_SCAN (est=1) Table: t_dml_cpk; Index or Column Filter: (a = 2), (b = 4); Projections: rowid
       Index Filter:
         And
           Terms {Field: a(numeric); Values: 2}
@@ -3021,7 +3021,7 @@ EXPLAIN (FORMAT compact) DELETE FROM t_dml_cpk WHERE a = 1 AND b >= 3;
 ----
 QUERY PLAN
 DELETE Table: t_dml_cpk; Row Ids: ASSUME_UNIQUE
-  IRESEARCH_SCAN (est=1) Table: t_dml_cpk
+  IRESEARCH_SCAN (est=1) Table: t_dml_cpk; Index or Column Filter: (a = 1), (b >= 3)
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 1}
@@ -3067,7 +3067,7 @@ EXPLAIN (FORMAT compact) DELETE FROM t_dml_cpk WHERE a = 2 AND b BETWEEN 2 AND 4
 ----
 QUERY PLAN
 DELETE Table: t_dml_cpk; Row Ids: ASSUME_UNIQUE
-  IRESEARCH_SCAN (est=1) Table: t_dml_cpk
+  IRESEARCH_SCAN (est=1) Table: t_dml_cpk; Index or Column Filter: (a = 2), (b BETWEEN 2 AND 4)
     Index Filter:
       And
         Terms {Field: a(numeric); Values: 2}

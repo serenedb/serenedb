@@ -28,6 +28,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -60,6 +61,30 @@ namespace irs {
 struct PreparedStateVisitor;
 class QueryProfile;
 
+struct ClauseGroups {
+  static constexpr uint8_t kNone = std::numeric_limits<uint8_t>::max();
+  static constexpr uint32_t kMax = 64;
+
+  struct Field {
+    field_id field;
+    uint8_t group;
+  };
+
+  std::vector<Field> fields;
+  std::vector<uint8_t> must;
+  std::vector<uint8_t> must_not;
+  uint8_t count = 0;
+  uint64_t checkable = 0;
+};
+
+uint8_t GroupOf(const ClauseGroups& groups, field_id field) noexcept;
+
+struct ColumnChoice {
+  const ClauseGroups* groups = nullptr;
+  uint64_t skipped = 0;
+  uint64_t* checked = nullptr;
+};
+
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   IResourceManager& memory = IResourceManager::gNoop;
@@ -69,6 +94,7 @@ struct PrepareContext {
   bool needs_terms = false;
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
+  const ColumnChoice* columns = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

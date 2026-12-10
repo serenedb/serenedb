@@ -76,7 +76,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM mt WHERE body @@ ts_phrase('module
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=4) Table: mt; Output: row-count only
+  IRESEARCH_SCAN (est=4) Table: mt; Index or Column Filter: (svc = 'svc0'); Output: row-count only
     Index Filter:
       And
         Terms {Field: svc(string); Values: 'svc0'}
@@ -113,7 +113,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM mt_pk WHERE id = 3 AND svc = 'svc0';
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: mt_pk; Projections: id
+IRESEARCH_SCAN (est=1) Table: mt_pk; Index or Column Filter: (id = 3), (svc = 'svc0'); Projections: id
   Index Filter:
     And
       Terms {Field: id(numeric); Values: 3}

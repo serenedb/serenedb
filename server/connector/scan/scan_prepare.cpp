@@ -49,12 +49,22 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     }
     const auto& segment = g.reader[seg_idx];
     const auto parallel = irs::On(*g.client_context);
+    irs::ColumnChoice choice;
+    if (g.GroupsClaims()) {
+      const auto& groups = *g.ClaimedGroups();
+      choice = {
+        .groups = &groups,
+        .skipped = RowsOnlySegment(segment) ? groups.checkable : 0,
+        .checked = &g.segments[seg_idx].checked,
+      };
+    }
     const irs::PrepareContext ctx{
       .collector = collector,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
-      .parallel = parallel};
+      .parallel = parallel,
+      .columns = choice.groups ? &choice : nullptr};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only
@@ -62,6 +72,9 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
     g.queries[seg_idx] = g.vector_scorer == nullptr
                            ? irs::PrepareMasked(filter, segment, ctx)
                            : irs::PrepareFilter(*g.filter, segment, ctx);
+    if (g.profile) {
+      g.profile->AddCheckedGroups(g.segments[seg_idx].checked);
+    }
     if (g.head_prefetch_min != 0) {
       irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min);
     }

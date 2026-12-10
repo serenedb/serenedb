@@ -168,7 +168,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=20000, rows=2223, time=0.000000s) Index: queries_idx; Lookup: search; Projections: id
+    TABLE_SCAN (est=20000, rows=2223, time=0.000000s) Index: queries_idx; Lookup: search; Index or Column Filter: (year BETWEEN 2005 AND 2010); Projections: id
       Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         Bool {Posting Lists: 1; Estimated Matches: 1,149; Postings: 88,888; Total: 0µs; Time: 0µs}
           Must

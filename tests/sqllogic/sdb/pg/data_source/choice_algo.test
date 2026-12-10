@@ -46,7 +46,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE cat = 20 AND score > 50;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 20), (score > 50); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: cat(numeric); Values: 20}
@@ -71,7 +71,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE cat IN (10, 20, 30) AND code = 200;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat IN (10, 20, 30)), (code = 200); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: code(numeric); Values: 200}
@@ -97,7 +97,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid > 2 AND score > 100;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (pid > 2), (score > 100); Projections: pid, cat, code, score
   Index Filter:
     And
       Granular Range {Field: pid(numeric); Range: >2}
@@ -121,7 +121,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid = 1 AND cat = 10;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 10), (pid = 1); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: pid(numeric); Values: 1}
@@ -145,7 +145,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid IN (1, 2, 3) AND code = 200;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=3) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=3) Table: t_choice; Index or Column Filter: (code = 200), (pid IN (1, 2, 3)); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: code(numeric); Values: 200}
@@ -169,7 +169,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid > 2 AND cat = 30;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 30), (pid > 2); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: cat(numeric); Values: 30}
@@ -197,7 +197,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE score = 150 AND cat > 5;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat > 5), (score = 150); Projections: pid, cat, code, score
   Index Filter:
     And
       Terms {Field: score(numeric); Values: 150}

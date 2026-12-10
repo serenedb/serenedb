@@ -32,6 +32,7 @@
 #include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/planner/binder.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
+#include <duckdb/planner/expression_iterator.hpp>
 #include <duckdb/planner/filter/expression_filter.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
@@ -41,6 +42,7 @@
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -781,6 +783,157 @@ std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
   return KeyValueCount(filter);
 }
 
+namespace {
+
+bool AddGroupField(irs::ClauseGroups& groups, irs::field_id field,
+                   uint8_t group) {
+  const auto known = irs::GroupOf(groups, field);
+  if (known == irs::ClauseGroups::kNone) {
+    groups.fields.push_back({field, group});
+    return true;
+  }
+  return known == group;
+}
+
+bool TakeGroupClause(irs::BooleanFilter& root, irs::ClauseGroups& groups,
+                     irs::Filter::ptr filter, irs::Occur occur, uint8_t group) {
+  if (filter->type() == irs::Type<irs::All>::id() &&
+      occur == irs::Occur::Must) {
+    return true;
+  }
+  if (filter->type() == irs::Type<irs::ByTerm>::id()) {
+    if (!AddGroupField(groups,
+                       irs::utils::downCast<irs::ByTerm>(*filter).field_id(),
+                       group)) {
+      return false;
+    }
+  } else {
+    (occur == irs::Occur::Must ? groups.must : groups.must_not)
+      .push_back(group);
+  }
+  root.Add(std::move(filter), occur);
+  return true;
+}
+
+}  // namespace
+
+std::optional<GroupedClaim> GroupClaim(
+  std::span<const ClaimedColumns> conjuncts,
+  absl::FunctionRef<std::unique_ptr<irs::BooleanFilter>(size_t)> make,
+  const irs::OptimizeContext& optimize) {
+  std::vector<size_t> parent(conjuncts.size());
+  for (size_t i = 0; i != parent.size(); ++i) {
+    parent[i] = i;
+  }
+  const auto find = [&](size_t i) {
+    while (parent[i] != i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  irs::containers::FlatHashMap<ColumnId, size_t> owners;
+  for (size_t i = 0; i != conjuncts.size(); ++i) {
+    for (const auto column : conjuncts[i].columns) {
+      const auto [it, inserted] = owners.try_emplace(column, i);
+      if (!inserted) {
+        parent[find(i)] = find(it->second);
+      }
+    }
+  }
+  std::vector<size_t> order(conjuncts.size());
+  for (size_t i = 0; i != order.size(); ++i) {
+    order[i] = i;
+  }
+  absl::c_stable_sort(order, [&](size_t l, size_t r) {
+    return conjuncts[l].key < conjuncts[r].key;
+  });
+  GroupedClaim out;
+  out.conjunct_groups.resize(conjuncts.size());
+  irs::containers::FlatHashMap<size_t, uint8_t> ids;
+  for (const auto i : order) {
+    const auto [it, inserted] =
+      ids.try_emplace(find(i), static_cast<uint8_t>(ids.size()));
+    if (ids.size() > irs::ClauseGroups::kMax) {
+      return std::nullopt;
+    }
+    out.conjunct_groups[i] = it->second;
+  }
+  const auto count = static_cast<uint8_t>(ids.size());
+  if (count < 2) {
+    return std::nullopt;
+  }
+  uint64_t checkable = count == irs::ClauseGroups::kMax
+                         ? ~uint64_t{0}
+                         : (uint64_t{1} << count) - 1;
+  for (size_t i = 0; i != conjuncts.size(); ++i) {
+    if (!conjuncts[i].checkable) {
+      checkable &= ~(uint64_t{1} << out.conjunct_groups[i]);
+    }
+  }
+  if (checkable == 0) {
+    return std::nullopt;
+  }
+  std::vector<std::unique_ptr<irs::BooleanFilter>> nodes(count);
+  for (auto& node : nodes) {
+    node = std::make_unique<irs::BooleanFilter>();
+  }
+  for (const auto i : order) {
+    auto part = make(i);
+    if (!part) {
+      return std::nullopt;
+    }
+    auto& node = *nodes[out.conjunct_groups[i]];
+    if (part->Transparent()) {
+      part->SpliceInto(node);
+    } else {
+      node.Add(std::move(part), irs::Occur::Must);
+    }
+  }
+  auto root = std::make_unique<irs::BooleanFilter>();
+  auto groups = std::make_shared<irs::ClauseGroups>();
+  groups->count = count;
+  groups->checkable = checkable;
+  for (uint8_t g = 0; g != count; ++g) {
+    irs::Filter::ptr filter = std::move(nodes[g]);
+    EnsureIncludeSides(*filter);
+    irs::Optimize(filter, optimize);
+    if (filter->type() == irs::Type<irs::Empty>::id()) {
+      return std::nullopt;
+    }
+    if (filter->type() != irs::Type<irs::BooleanFilter>::id() ||
+        !irs::utils::downCast<irs::BooleanFilter>(*filter).Transparent()) {
+      if (!TakeGroupClause(*root, *groups, std::move(filter), irs::Occur::Must,
+                           g)) {
+        return std::nullopt;
+      }
+      continue;
+    }
+    auto& node = irs::utils::downCast<irs::BooleanFilter>(*filter);
+    for (const auto occur : {irs::Occur::Must, irs::Occur::MustNot}) {
+      auto& bucket = node.Bucket(occur);
+      for (auto& term : bucket.terms) {
+        if (!AddGroupField(*groups, term.field, g)) {
+          return std::nullopt;
+        }
+        root->Add(std::move(term), occur);
+      }
+      for (auto& child : bucket.filters) {
+        if (!TakeGroupClause(*root, *groups, std::move(child), occur, g)) {
+          return std::nullopt;
+        }
+      }
+    }
+  }
+  if (root->Size(irs::Occur::Must) == 0) {
+    root->Add(std::make_unique<irs::All>(), irs::Occur::Must);
+    groups->must.push_back(irs::ClauseGroups::kNone);
+  }
+  out.filter = std::move(root);
+  out.groups = std::move(groups);
+  return out;
+}
+
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
                                   const search::StoreVersion& reader) {
@@ -797,6 +950,8 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   conjuncts.reserve(claim.conjuncts.size());
   const bool keeps_columns =
     scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments();
+  std::vector<ClaimedColumns> claimed;
+  std::vector<size_t> dual_conjuncts;
   const auto keep_column_form = [&](const duckdb::Expression& conjunct) {
     auto form = optimizer::RowFormOf(conjunct);
     if (!form) {
@@ -814,10 +969,26 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     row.filter =
       duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(form->expr));
     out.dual_filters.push_back(std::move(row));
+    dual_conjuncts.push_back(conjuncts.size());
     return true;
   };
+  const bool groups = scan.GroupsClaimsByColumn();
   const auto to_index = [&](duckdb::unique_ptr<duckdb::Expression> conjunct) {
-    if (keeps_columns && !keep_column_form(*conjunct)) {
+    auto& columns = claimed.emplace_back();
+    if (groups) {
+      duckdb::ExpressionIterator::VisitExpression<
+        duckdb::BoundColumnRefExpression>(
+        *conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+          if (const auto it =
+                claim.columns->find(MakeBindingKey(ref.Binding()));
+              it != claim.columns->end()) {
+            columns.columns.push_back(it->second.column);
+          }
+        });
+      columns.key = conjunct->ToString();
+    }
+    columns.checkable = keeps_columns && keep_column_form(*conjunct);
+    if (keeps_columns && !columns.checkable) {
       index_only.push_back(conjunct->Copy());
     }
     conjuncts.push_back(std::move(conjunct));
@@ -840,16 +1011,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     [](const duckdb::Expression&) -> std::optional<SearchColumnInfo> {
     return std::nullopt;
   };
-  auto root = std::make_unique<irs::BooleanFilter>();
   FilterScorers scorers;
-  const auto status =
-    MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
-  if (!status.ok()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(status.message()));
-  }
-  irs::Filter::ptr filter = std::move(root);
-  EnsureIncludeSides(*filter);
   const auto scorer =
     scan.score.text ? search::MakeScorer(*scan.score.text) : nullptr;
   irs::OptimizeContext ctx{.scored = static_cast<bool>(scan.score.text),
@@ -857,11 +1019,45 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   ctx.analyzed_fields.insert(claim.analyzed_fields.begin(),
                              claim.analyzed_fields.end());
   irs::Deferral deferral{.segments = reader.Segments()};
-  if (scan.DefersChecks()) {
-    ctx.deferral = &deferral;
+  std::optional<GroupedClaim> grouped;
+  if (groups && !out.dual_filters.empty()) {
+    irs::Deferral grouped_deferral{.segments = reader.Segments()};
+    auto grouped_ctx = ctx;
+    if (scan.DefersChecks()) {
+      grouped_ctx.deferral = &grouped_deferral;
+    }
+    grouped = GroupClaim(
+      claimed,
+      [&](size_t i) {
+        return MakeConjunctFilter(conjuncts[i], getter, context, expr_getter,
+                                  &scorers);
+      },
+      grouped_ctx);
+    if (grouped) {
+      deferral = std::move(grouped_deferral);
+    }
   }
-  irs::Optimize(filter, ctx);
-  out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
+  if (grouped) {
+    OrderDuals(out.dual_filters, dual_conjuncts, claimed, *grouped);
+    out.filter = std::move(grouped->filter);
+    out.groups = std::move(grouped->groups);
+  } else {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    const auto status = MakeSearchFilter(*root, conjuncts, getter, context,
+                                         expr_getter, &scorers);
+    if (!status.ok()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(status.message()));
+    }
+    irs::Filter::ptr filter = std::move(root);
+    EnsureIncludeSides(*filter);
+    if (scan.DefersChecks()) {
+      ctx.deferral = &deferral;
+    }
+    irs::Optimize(filter, ctx);
+    ctx.deferral = nullptr;
+    out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
+  }
   out.scorers = std::move(scorers);
   out.checks = MakeChecks(std::move(deferral));
   if (!out.dual_filters.empty() && !index_only.empty()) {

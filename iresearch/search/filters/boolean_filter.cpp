@@ -23,9 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/posting/doc_input.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
+#include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
@@ -434,36 +438,37 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
   return fetching;
 }
 
-QueryBuilder::ptr BooleanFilter::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx) const {
-  SDB_ASSERT(Valid());
-  auto* compound = ctx.collector
-                     ? &irs::utils::downCast<CompoundCollector>(*ctx.collector)
-                     : nullptr;
-  const auto composite_boost = ctx.boost * GetBoost();
+namespace {
 
-  BooleanBuilder builder{segment,         ctx.memory,  _min_should_match,
-                         composite_boost, _merge_type, compound,
-                         ctx.needs_terms};
-
+template<typename TermBuilder, typename FilterBuilder>
+void PrepareClauses(const BooleanFilter& node, const SegmentView& segment,
+                    const PrepareContext& ctx, score_t composite_boost,
+                    CompoundCollector* compound, TermBuilder&& term_builder,
+                    FilterBuilder&& filter_builder) {
   PrepareContext child = ctx;
+  child.columns = nullptr;
   uint32_t idx = 0;
+  std::array<uint32_t, kNumOccur> filter_idx{};
   const auto advance = [&] {
     child.collector = compound ? compound->Child(idx++) : nullptr;
   };
   const TermClause* opened = nullptr;
   const TermReader* reader = nullptr;
   WalkClauses(
-    *this,
+    node,
     [&](std::span<const TermClause> run, Occur occur) {
       advance();
+      auto* const builder = term_builder(run.front(), occur);
+      if (!builder) {
+        return;
+      }
       if (!opened || !SameField(*opened, run.front())) {
         opened = &run.front();
         reader = segment.Field(opened->field, opened->dict);
       }
       if (!reader) {
         for (size_t i = 0; i != run.size(); ++i) {
-          builder.AddTerm(nullptr, kNoPosting, kNoBoost, occur, {});
+          builder->AddTerm(nullptr, kNoPosting, kNoBoost, occur, {});
         }
         return;
       }
@@ -476,7 +481,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
         collector->Field(ctx.thread).Collect(*reader);
       }
       const auto add = [&](size_t i, const PostingMeta& meta) {
-        builder.AddTerm(
+        builder->AddTerm(
           reader, meta,
           occur == Occur::MustNot ? kNoBoost : composite_boost * run[i].boost,
           occur,
@@ -508,10 +513,138 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
     },
     [&](const Filter& filter, Occur occur) {
       advance();
+      auto* const builder =
+        filter_builder(filter_idx[OccurIndex(occur)]++, occur);
+      if (!builder) {
+        return;
+      }
       child.boost = composite_boost;
-      builder.Add(PrepareFilter(filter, segment, child), occur);
+      builder->Add(PrepareFilter(filter, segment, child), occur);
     });
+}
 
+uint64_t ChooseChecked(std::span<const QueryBuilder::ptr> groups,
+                       uint64_t checkable, uint32_t docs) {
+  std::array<uint8_t, ClauseGroups::kMax> order;
+  size_t size = 0;
+  for (size_t g = 0; g != groups.size(); ++g) {
+    if (groups[g] && groups[g]->Kind() != QueryKind::All) {
+      order[size++] = static_cast<uint8_t>(g);
+    }
+  }
+  absl::c_sort(std::span{order.data(), size}, [&](uint8_t l, uint8_t r) {
+    return groups[l]->EstimateMatches() < groups[r]->EstimateMatches();
+  });
+  const auto all = static_cast<double>(docs);
+  double candidates = all;
+  uint64_t checked = 0;
+  for (size_t i = 0; i != size; ++i) {
+    const auto g = order[i];
+    const auto& query = *groups[g];
+    if (i != 0 && (checkable >> g & 1) != 0) {
+      const auto index =
+        std::min(static_cast<double>(query.Postings()),
+                 candidates * static_cast<double>(query.Leaves()) *
+                   static_cast<double>(detail::kProbePostings));
+      if (candidates * static_cast<double>(detail::kColumnCheck) < index) {
+        checked |= uint64_t{1} << g;
+        continue;
+      }
+    }
+    candidates *= all == 0 ? 0.0 : query.EstimateMatches() / all;
+  }
+  return checked;
+}
+
+QueryBuilder::ptr PrepareGrouped(const BooleanFilter& node,
+                                 const SegmentView& segment,
+                                 const PrepareContext& ctx) {
+  SDB_ASSERT(!ctx.collector && node.MinShouldMatch() == 0 &&
+             node.Size(Occur::Should) == 0);
+  const auto& choice = *ctx.columns;
+  const auto& groups = *choice.groups;
+  const auto boost = ctx.boost * node.GetBoost();
+  std::vector<BooleanBuilder> builders;
+  builders.reserve(groups.count);
+  for (uint8_t g = 0; g != groups.count; ++g) {
+    builders.emplace_back(segment, ctx.memory, 0, boost, node.MergeType(),
+                          nullptr, ctx.needs_terms);
+  }
+  uint64_t included = 0;
+  const auto route = [&](uint8_t g, Occur occur) -> BooleanBuilder* {
+    if (g == ClauseGroups::kNone || (choice.skipped >> g & 1) != 0) {
+      return nullptr;
+    }
+    if (occur == Occur::Must) {
+      included |= uint64_t{1} << g;
+    }
+    return &builders[g];
+  };
+  PrepareClauses(
+    node, segment, ctx, boost, nullptr,
+    [&](const TermClause& term, Occur occur) {
+      return route(GroupOf(groups, term.field), occur);
+    },
+    [&](uint32_t i, Occur occur) {
+      return route(occur == Occur::Must ? groups.must[i] : groups.must_not[i],
+                   occur);
+    });
+  std::vector<QueryBuilder::ptr> queries(groups.count);
+  for (uint8_t g = 0; g != groups.count; ++g) {
+    if ((choice.skipped >> g & 1) != 0) {
+      continue;
+    }
+    if ((included >> g & 1) == 0) {
+      builders[g].Add(MakeAllQuery(segment, ctx, kNoBoost), Occur::Must);
+    }
+    queries[g] = builders[g].Finish();
+    if (QueryBuilder::IsEmpty(*queries[g])) {
+      *choice.checked = choice.skipped;
+      return QueryBuilder::Empty();
+    }
+  }
+  const auto checked =
+    ChooseChecked(queries, groups.checkable & ~choice.skipped,
+                  static_cast<uint32_t>(segment.Docs())) |
+    choice.skipped;
+  *choice.checked = checked;
+  BooleanBuilder out{segment, ctx.memory,     0, boost, node.MergeType(),
+                     nullptr, ctx.needs_terms};
+  for (uint8_t g = 0; g != groups.count; ++g) {
+    if ((checked >> g & 1) == 0 && queries[g]->Kind() != QueryKind::All) {
+      out.Add(std::move(queries[g]), Occur::Must);
+    }
+  }
+  return out.Finish();
+}
+
+}  // namespace
+
+uint8_t GroupOf(const ClauseGroups& groups, field_id field) noexcept {
+  const auto it = absl::c_find_if(
+    groups.fields,
+    [&](const ClauseGroups::Field& f) { return f.field == field; });
+  return it == groups.fields.end() ? ClauseGroups::kNone : it->group;
+}
+
+QueryBuilder::ptr BooleanFilter::PrepareSegment(
+  const SegmentView& segment, const PrepareContext& ctx) const {
+  SDB_ASSERT(Valid());
+  if (ctx.columns) {
+    return PrepareGrouped(*this, segment, ctx);
+  }
+  auto* compound = ctx.collector
+                     ? &irs::utils::downCast<CompoundCollector>(*ctx.collector)
+                     : nullptr;
+  const auto composite_boost = ctx.boost * GetBoost();
+
+  BooleanBuilder builder{segment,         ctx.memory,  _min_should_match,
+                         composite_boost, _merge_type, compound,
+                         ctx.needs_terms};
+  PrepareClauses(
+    *this, segment, ctx, composite_boost, compound,
+    [&](const TermClause&, Occur) { return &builder; },
+    [&](uint32_t, Occur) { return &builder; });
   return builder.Finish();
 }
 

@@ -26,7 +26,7 @@ WHERE (a = 1 OR b = 2 OR c = 3)
   AND t @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 1) OR (b = 2) OR (c = 3)), ((a = 4) OR (b = 5)), ((a = 7) OR (c = 8) OR (b = 9) OR (a = 10)); Projections: id
   Index Filter:
     And
       Terms {Field: t(string); Values: 'alpha'}
@@ -73,7 +73,7 @@ WHERE (a = 1 OR b = 2 OR c = 3 OR a = 4 OR b = 5)
   AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 1) OR (b = 2) OR (c = 3) OR (a = 4) OR (b = 5)), (a != 7), (b != 8), (c != 6); Projections: id
   Index Filter:
     Bool
       Must
@@ -129,7 +129,7 @@ WHERE a = 1
   AND NOT (a = 7 OR b = 8);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 4) OR (b = 5) OR (c = 6)), (a = 1), (b = 2), (c = 3); Projections: id
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 1}
@@ -152,7 +152,7 @@ WHERE (a < 10 OR a > 20)
   AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a < 10) OR (a > 20)), (a != 7); Projections: id
   Index Filter:
     Bool
       Must

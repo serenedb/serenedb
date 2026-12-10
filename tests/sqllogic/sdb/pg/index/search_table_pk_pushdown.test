@@ -160,7 +160,7 @@ query
 EXPLAIN (FORMAT compact) SELECT a, b, s FROM tec WHERE a = 3 AND b = 300;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=2) Table: tec; Projections: a, b, s
+IRESEARCH_SCAN (est=2) Table: tec; Index or Column Filter: (a = 3), (b = 300); Projections: a, b, s
   Index Filter:
     And
       Terms {Field: a(numeric); Values: 3}

@@ -29,17 +29,17 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/multi_file/table_function_multi_file.hpp>
-#include <duckdb/execution/operator/csv_scanner/csv_buffer_manager.hpp>
-#include <duckdb/execution/operator/csv_scanner/csv_reader_options.hpp>
-#include <duckdb/formats/copy_from.hpp>
-#include <duckdb/formats/range_lines.hpp>
-#include <duckdb/formats/row_chain.hpp>
-#include <duckdb/formats/row_input.hpp>
-#include <duckdb/formats/row_ranges.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/multi_file/table_function_multi_file.hpp>
+#include <iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp>
+#include <iresearch/execution/operator/csv_scanner/csv_reader_options.hpp>
+#include <iresearch/formats/copy_from.hpp>
+#include <iresearch/formats/range_lines.hpp>
+#include <iresearch/formats/row_chain.hpp>
+#include <iresearch/formats/row_input.hpp>
+#include <iresearch/formats/row_ranges.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -342,7 +342,7 @@ class BinaryRanges {
     const auto begin = intake.claim.begin;
     const auto& bytes = *window.bytes;
     const std::string_view view{bytes.data, window.read_to - bytes.offset};
-    auto at = begin - bytes.offset;
+    size_t at = begin - bytes.offset;
     const auto stop = pg::WalkBinaryRows(view, at, view.size());
     if (const auto end = bytes.offset + at; end > begin) {
       intake.Cut(end);
@@ -409,7 +409,7 @@ class BinaryRanges {
 
   void Ensure(duckdb::RowWindow& window, size_t keep, size_t to) {
     const auto size = _ranges->Size();
-    while (window.read_to < std::min(to, size)) {
+    while (window.read_to < std::min<duckdb::idx_t>(to, size)) {
       const auto before = window.read_to;
       window.Read(keep, std::max<duckdb::idx_t>(duckdb::RowWindow::PIECE,
                                                 to - window.read_to));
@@ -434,7 +434,7 @@ class BinaryRanges {
     }
     const auto limit = _ranges->RangeEnd(range);
     Ensure(window, window.bytes ? window.bytes->offset : from.offset,
-           std::max(from.offset, limit) + kProbeBytes);
+           std::max<duckdb::idx_t>(from.offset, limit) + kProbeBytes);
     bool stopped = false;
     stop = Walk(window, from.offset, limit, &error, &stopped);
     return {from.offset, stopped ? kNoPos : stop, true};
@@ -455,7 +455,7 @@ class BinaryRanges {
     while (pos < limit) {
       const auto& bytes = *window.bytes;
       const std::string_view view{bytes.data, window.read_to - bytes.offset};
-      auto at = pos - bytes.offset;
+      size_t at = pos - bytes.offset;
       const auto stop = pg::WalkBinaryRows(view, at, limit - bytes.offset);
       pos = bytes.offset + at;
       if (pos >= limit) {

@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #77 - PostgreSQL array dimension detection fails for empty arrays
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+loop i 0 2
+
+query rowsort
+SELECT id, my_ints,e FROM duckdb_arr_test;
+----
+123	{11,22,33}	42
+234	{}	42
+456	{44,55,66}	42
+
+statement ok
+USE ${__DATABASE__}
+
+endloop

@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# This partition spec has evolved over time to add a second partition field
+# First partitioned on 'event_date', adding:
+# - 2024-01-02	67890	purchase
+# - 2024-01-01	12345	click
+
+# Then partitioned extra on 'event_type', adding:
+# - 2024-01-03	13579	view
+# - 2024-01-03	24680	click
+# - 2024-01-04	97531	purchase
+# - 2024-01-04	86420	view
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table') order by all;
+----
+2024-01-01	12345	click
+2024-01-02	67890	purchase
+2024-01-03	13579	view
+2024-01-03	24680	click
+2024-01-04	86420	view
+2024-01-04	97531	purchase
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table') WHERE event_date = '2024-01-02';
+----
+67890

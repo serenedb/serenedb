@@ -1,5 +1,6 @@
 ---
 title: CREATE MACRO
+description: "Define scalar and table macros with CREATE MACRO, and SQL functions with CREATE FUNCTION and LANGUAGE sql. Overload them by the number or types of parameters."
 split: headings
 ---
 

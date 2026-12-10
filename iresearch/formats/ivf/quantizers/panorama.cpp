@@ -22,7 +22,7 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 

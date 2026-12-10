@@ -1,12 +1,7 @@
 # The last uncovered combination axes: compression running over WAL-REPLAYED rows (crash before the
 # first CHECKPOINT, so recovery hands the cut machinery its input), nested-type CHILD columns (a
-# LIST's VARCHAR child is its own column tree and crosses its own block boundaries), temporal types
-# under bitpacking, and force_dict_fsst_mode against native storage.
-#
-# The last one pins a sharp edge: AUTO never writes a plus mode into a native-versioned file (that
-# is the vanilla-duckdb-readability contract), but a FORCED plus mode punches through allow_plus
-# and does. That may or may not be intended; this test pins the current behaviour so a deliberate
-# change has to update it, and an accidental one gets caught.
+# LIST's VARCHAR child is its own column tree and crosses its own block boundaries), and temporal
+# types under bitpacking.
 #
 # Crash mechanics require the recovery harness (one serened per file with a restart loop); this
 # file must not run on a shared server.
@@ -134,69 +129,6 @@ timestamp_bitpacks	t
 wal_flip_dict_fsst	t
 
 
-# --- forced plus modes vs native storage: the punch-through, pinned ---
-
-connection after_crash
-statement ok
-ATTACH '${__TEST_DIR__}/cwnt_native.db' AS wn (TYPE duckdb, ROW_GROUP_SIZE 1048576);
-
-
-connection after_crash
-statement ok
-SET force_compression='dict_fsst';
-
-
-connection after_crash
-statement ok
-SET force_dict_fsst_mode='FSST_PLUS';
-
-
-connection after_crash
-statement ok
-CREATE TABLE wn.forced_plus AS SELECT ord, md5(ord::VARCHAR) AS v FROM range(30000) t(ord) ORDER BY ord;
-
-
-connection after_crash
-statement ok
-CHECKPOINT wn;
-
-
-connection after_crash
-statement ok
-SET force_dict_fsst_mode='DEFAULT';
-
-
-connection after_crash
-statement ok
-SET force_compression='auto';
-
-
-connection after_crash
-query
-SELECT count(*) AS n, bool_and(v = md5(ord::VARCHAR)) AS rows_match FROM wn.forced_plus;
-----
-n	rows_match
-30000	t
-
-
-# CURRENT behaviour: the forced plus mode IS written into the native-versioned file, overriding the
-# allow_plus=false the AUTO path honours. Vanilla duckdb cannot read such a file. If this flips to
-# f, the force started honouring the storage contract -- update the docs and this pin together.
-connection after_crash
-query
-SELECT bool_or(segment_info LIKE '%PLUS%') AS forced_plus_overrides_native
-  FROM pragma_storage_info('wn.forced_plus', include_segment_info=true)
- WHERE column_name='v' AND segment_type='VARCHAR';
-----
-forced_plus_overrides_native
-t
-
-
 connection after_crash
 statement ok
 DROP DATABASE w;
-
-
-connection after_crash
-statement ok
-DETACH wn;

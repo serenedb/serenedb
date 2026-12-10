@@ -26,11 +26,11 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -44,7 +44,7 @@
 #include "catalog/cluster.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
-#include "network/pg/hba.h"
+#include "network/pg/login.h"
 #include "network/tls_context.h"
 
 ABSL_FLAG(
@@ -166,9 +166,8 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
-  if (auto text = network::pg::hba::LoadPersistedHba(); !text.empty()) {
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance())
-      .SetOptionByName("hba", duckdb::Value{std::move(text)});
+  for (const auto& error : network::pg::ReloadAuthConfig()) {
+    SDB_ERROR(GENERAL, error, " -- keeping default");
   }
 }
 

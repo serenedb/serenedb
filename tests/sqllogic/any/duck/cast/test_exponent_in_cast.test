@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Test exponents in cast
+
+statement error
+SELECT CAST('e1' AS INTEGER);
+
+statement error
+SELECT CAST('  e1' AS INTEGER);
+
+statement error
+SELECT CAST('  E1' AS INTEGER);
+
+statement error
+SELECT CAST('e1' AS DOUBLE);
+
+statement error
+SELECT CAST('  e1' AS DOUBLE);
+
+statement error
+SELECT CAST('  E1' AS DOUBLE);
+
+query
+SELECT CAST('1e1' AS INTEGER);
+----
+10
+
+query
+SELECT CAST('  1e1' AS INTEGER);
+----
+10
+
+query
+SELECT CAST('1e1' AS DOUBLE);
+----
+10
+
+query
+SELECT CAST('   1e1' AS DOUBLE);
+----
+10

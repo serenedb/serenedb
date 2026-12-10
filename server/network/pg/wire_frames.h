@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/formats/copy_options.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/formats/copy_options.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <span>

@@ -143,16 +143,16 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH IF EXISTS db13;
+DROP DATABASE IF EXISTS db13;
 
 statement ok
-DETACH IF EXISTS db14;
+DROP DATABASE IF EXISTS db14;
 
 statement ok
-ATTACH ':memory:' AS db13;
+CREATE DATABASE db13;
 
 statement ok
-ATTACH ':memory:' AS db14;
+CREATE DATABASE db14;
 
 statement ok
 CREATE TABLE db13.tbl1 AS SELECT 42 AS x, 3 AS y;
@@ -719,10 +719,10 @@ INSERT INTO tbl2
 # DOCS_TEST_END
 
 statement ok
-DETACH IF EXISTS db13;
+DROP DATABASE IF EXISTS db13;
 
 statement ok
-DETACH IF EXISTS db14;
+DROP DATABASE IF EXISTS db14;
 
 # DOCS_TEST: value_error
 

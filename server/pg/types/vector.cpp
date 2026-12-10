@@ -25,10 +25,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/common/operator/cast_operators.hpp>
-#include <duckdb/common/text_parse.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
+#include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

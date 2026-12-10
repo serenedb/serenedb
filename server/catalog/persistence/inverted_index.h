@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/types.hpp>

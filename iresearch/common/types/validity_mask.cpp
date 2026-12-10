@@ -1,0 +1,244 @@
+#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/limits.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/serializer/write_stream.hpp"
+#include "iresearch/common/serializer/read_stream.hpp"
+#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/enums/vector_type.hpp"
+#include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+
+namespace duckdb {
+
+void ValidityMask::Combine(const Vector &other, idx_t count) {
+	if (other.GetVectorType() == VectorType::FLAT_VECTOR) {
+		// combine validity masks directly
+		Combine(FlatVector::Validity(other), count);
+		return;
+	}
+	if (other.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+		if (ConstantVector::IsNull(other)) {
+			// other is constant NULL - result is constant NULl
+			SetAllInvalid(count);
+		}
+		// other is not NULL - skip
+		return;
+	}
+	auto validity = other.Validity();
+	if (validity.CannotHaveNull()) {
+		// no NULL values - we can skip this
+		return;
+	}
+	for (idx_t r = 0; r < count; r++) {
+		if (!validity.IsValid(r)) {
+			SetInvalid(r);
+		}
+	}
+}
+
+void ValidityMask::Combine(const ValidityMask &other, idx_t count) {
+	if (other.CannotHaveNull()) {
+		// X & 1 = X
+		return;
+	}
+	if (CannotHaveNull()) {
+		// 1 & Y = Y
+		Initialize(other);
+		return;
+	}
+	if (validity_mask == other.validity_mask) {
+		// X & X == X
+		return;
+	}
+	// have to merge
+	// create a new validity mask that contains the combined mask
+	auto owned_data = std::move(validity_data);
+	auto data = GetData();
+	auto other_data = other.GetData();
+
+	Initialize(count);
+	auto result_data = GetData();
+
+	auto entry_count = ValidityData::EntryCount(count);
+	for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
+		result_data[entry_idx] = data[entry_idx] & other_data[entry_idx];
+	}
+}
+
+// LCOV_EXCL_STOP
+
+void ValidityMask::Resize(idx_t new_size) {
+	idx_t old_size = capacity;
+	if (new_size <= old_size) {
+		return;
+	}
+	capacity = new_size;
+	if (validity_mask) {
+		auto new_size_count = EntryCount(new_size);
+		auto old_size_count = EntryCount(old_size);
+		auto new_validity_data = make_buffer<ValidityBuffer>(new_size);
+		auto new_owned_data = new_validity_data->owned_data.get();
+		for (idx_t entry_idx = 0; entry_idx < old_size_count; entry_idx++) {
+			new_owned_data[entry_idx] = validity_mask[entry_idx];
+		}
+		for (idx_t entry_idx = old_size_count; entry_idx < new_size_count; entry_idx++) {
+			new_owned_data[entry_idx] = ValidityData::MAX_ENTRY;
+		}
+		validity_data = std::move(new_validity_data);
+		validity_mask = validity_data->owned_data.get();
+	}
+}
+
+idx_t ValidityMask::Capacity() const {
+	return capacity;
+}
+
+void ValidityMask::Slice(const ValidityMask &other, idx_t source_offset, idx_t count) {
+	if (other.CannotHaveNull()) {
+		Reset(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		return;
+	}
+	if (source_offset == 0) {
+		Initialize(other);
+		return;
+	}
+	ValidityMask new_mask(count);
+	new_mask.SliceInPlace(other, 0, source_offset, count);
+	Initialize(new_mask);
+}
+
+bool ValidityMask::IsAligned(idx_t count) {
+	return count % BITS_PER_VALUE == 0;
+}
+
+void ValidityMask::CopySel(const ValidityMask &other, const SelectionVector &sel, idx_t source_offset,
+                           idx_t target_offset, idx_t copy_count) {
+	if (!other.IsMaskSet() && !IsMaskSet()) {
+		// no need to copy anything if neither has any null values
+		return;
+	}
+
+	if (!sel.IsSet()) {
+		SliceInPlace(other, target_offset, source_offset, copy_count);
+		return;
+	}
+	const auto source = other.GetData();
+	for (idx_t i = 0; i < copy_count;) {
+		const idx_t row = target_offset + i;
+		const idx_t shift = row % BITS_PER_VALUE;
+		const idx_t take = MinValue<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
+		const validity_t span =
+		    take == BITS_PER_VALUE ? ValidityBuffer::MAX_ENTRY : (validity_t(1) << take) - validity_t(1);
+		validity_t bits = span;
+		if (source) {
+			bits = 0;
+			for (idx_t k = 0; k < take; k++) {
+				const auto source_idx = sel.get_index(source_offset + i + k);
+				bits |= ((source[source_idx / BITS_PER_VALUE] >> (source_idx % BITS_PER_VALUE)) & validity_t(1)) << k;
+			}
+		}
+		i += take;
+		if (!validity_mask) {
+			if (bits == span) {
+				continue;
+			}
+			Initialize(capacity);
+		}
+		auto &entry = validity_mask[row / BITS_PER_VALUE];
+		entry = (entry & ~(span << shift)) | (bits << shift);
+	}
+}
+
+void ValidityMask::SliceInPlace(const ValidityMask &other, idx_t target_offset, idx_t source_offset, idx_t count) {
+	if (CannotHaveNull() && other.CannotHaveNull()) {
+		// Both validity masks are uninitialized, nothing to do
+		return;
+	}
+	EnsureWritable();
+	const idx_t ragged = count % BITS_PER_VALUE;
+	const idx_t entire_units = count / BITS_PER_VALUE;
+	if (IsAligned(source_offset) && IsAligned(target_offset)) {
+		auto target_validity = GetData();
+		auto source_validity = other.GetData();
+		auto source_offset_entries = EntryCount(source_offset);
+		auto target_offset_entries = EntryCount(target_offset);
+		if (!source_validity) {
+			// if source has no validity mask - set all bytes to 1
+			memset(target_validity + target_offset_entries, 0xFF, sizeof(validity_t) * entire_units);
+		} else {
+			memcpy(target_validity + target_offset_entries, source_validity + source_offset_entries,
+			       sizeof(validity_t) * entire_units);
+		}
+		if (ragged) {
+			auto src_entry =
+			    source_validity ? source_validity[source_offset_entries + entire_units] : ValidityBuffer::MAX_ENTRY;
+			src_entry &= (ValidityBuffer::MAX_ENTRY >> (BITS_PER_VALUE - ragged));
+
+			target_validity += target_offset_entries + entire_units;
+			auto tgt_entry = *target_validity;
+			tgt_entry &= (ValidityBuffer::MAX_ENTRY << ragged);
+
+			*target_validity = tgt_entry | src_entry;
+		}
+		return;
+	} else if (IsAligned(target_offset) && other.GetData()) {
+		//	Simple common case where we are shifting into an aligned mask (e.g., 0 in Slice above)
+		const idx_t tail = source_offset % BITS_PER_VALUE;
+		const idx_t head = BITS_PER_VALUE - tail;
+		auto source_validity = other.GetData() + (source_offset / BITS_PER_VALUE);
+		auto target_validity = this->GetData() + (target_offset / BITS_PER_VALUE);
+		auto src_entry = *source_validity++;
+		for (idx_t i = 0; i < entire_units; ++i) {
+			//	Start with head of previous src
+			validity_t tgt_entry = src_entry >> tail;
+			src_entry = *source_validity++;
+			// 	Add in tail of current src
+			tgt_entry |= (src_entry << head);
+			*target_validity++ = tgt_entry;
+		}
+		//	Finish last ragged entry
+		if (ragged) {
+			//	Start with head of previous src
+			validity_t tgt_entry = (src_entry >> tail);
+			//  Add in the tail of the next src, if head was too small
+			if (head < ragged) {
+				src_entry = *source_validity++;
+				tgt_entry |= (src_entry << head);
+			}
+			//  Mask off the bits that go past the ragged end
+			tgt_entry &= (ValidityBuffer::MAX_ENTRY >> (BITS_PER_VALUE - ragged));
+			//	Restore the ragged end of the target
+			tgt_entry |= *target_validity & (ValidityBuffer::MAX_ENTRY << ragged);
+			*target_validity++ = tgt_entry;
+		}
+		return;
+	}
+
+	auto source_validity = other.GetData();
+	auto target_validity = GetData();
+	idx_t done = 0;
+	while (done < count) {
+		const idx_t tgt_bit = target_offset + done;
+		const idx_t tgt_shift = tgt_bit % BITS_PER_VALUE;
+		const idx_t n = MinValue<idx_t>(count - done, BITS_PER_VALUE - tgt_shift);
+		validity_t bits = ValidityBuffer::MAX_ENTRY;
+		if (source_validity) {
+			const idx_t src_bit = source_offset + done;
+			const idx_t src_entry = src_bit / BITS_PER_VALUE;
+			const idx_t src_shift = src_bit % BITS_PER_VALUE;
+			bits = source_validity[src_entry] >> src_shift;
+			if (src_shift != 0 && src_shift + n > BITS_PER_VALUE) {
+				bits |= source_validity[src_entry + 1] << (BITS_PER_VALUE - src_shift);
+			}
+		}
+		const validity_t n_mask =
+		    n == BITS_PER_VALUE ? ValidityBuffer::MAX_ENTRY : ((static_cast<validity_t>(1) << n) - 1);
+		auto &tgt = target_validity[tgt_bit / BITS_PER_VALUE];
+		tgt = (tgt & ~(n_mask << tgt_shift)) | ((bits & n_mask) << tgt_shift);
+		done += n;
+	}
+}
+
+} // namespace duckdb

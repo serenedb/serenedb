@@ -20,9 +20,9 @@
 
 #include <array>
 #include <bit>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
+#include <iresearch/common/explain_value.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <memory>

@@ -1,5 +1,6 @@
 ---
 title: Releases
+description: "Browse SereneDB database releases published on GitHub. Each stable release ships as a Docker image and through the install script."
 split: page
 ---
 

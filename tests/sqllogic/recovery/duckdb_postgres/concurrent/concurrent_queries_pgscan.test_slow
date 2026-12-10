@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Run queries concurrently over different connections
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# concurrent table creation
+concurrentloop i 0 10
+
+statement maybe .*
+CREATE OR REPLACE TABLE s.concurrent(i INTEGER);
+
+endloop
+
+# just run a bunch of queries - these may or may not work but they at least should not crash
+concurrentloop i 0 10
+
+loop k 0 10
+
+statement ok
+INSERT INTO s.concurrent VALUES (${i} + ${k})
+
+endloop
+
+endloop
+
+query
+SELECT SUM(i), COUNT(*) FROM s.concurrent
+----
+900	100
+
+# query a non-existent table concurrently
+concurrentloop i 0 10
+
+statement error xxxxxxzzz
+SELECT * FROM s.xxxxxxzzz
+
+endloop

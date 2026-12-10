@@ -1,0 +1,64 @@
+show-column-names false
+
+# description: Simplify NULL in root OR predicates
+
+statement ok
+CREATE TABLE t(x INTEGER NOT NULL);
+
+statement ok
+INSERT INTO t SELECT range FROM range(0, 100);
+
+# non-root expressions must preserve three-valued logic
+query
+SELECT x, x = 5 OR NULL FROM t WHERE x IN (4, 5) ORDER BY x;
+----
+4	NULL
+5	t
+
+query
+SELECT count(*) FROM t WHERE NOT (x = 5 OR NULL);
+----
+0
+
+query
+SELECT count(*) FROM t WHERE (x = 5 OR NULL) IS FALSE;
+----
+0
+
+query
+SELECT count(*) FROM t WHERE COALESCE(x = 5 OR NULL, true);
+----
+100
+
+# preserve volatile expression evaluations
+statement ok
+CREATE SEQUENCE s;
+
+statement ok
+CREATE TABLE volatile_t(a BOOLEAN);
+
+statement ok
+INSERT INTO volatile_t VALUES (false), (true);
+
+query
+SELECT count(*) FROM volatile_t WHERE nextval('s') > 0 OR NULL;
+----
+2
+
+query
+SELECT currval('s');
+----
+2
+
+# preserve throwing expressions
+statement error expected
+SELECT count(*) FROM volatile_t WHERE error('expected')::BOOLEAN OR NULL;
+
+# a comparison join operand is not itself a predicate root
+query
+SELECT count(*)
+FROM (VALUES (4), (5)) l(x)
+JOIN (VALUES (false)) r(y)
+  ON (l.x = 5 OR NULL) = r.y;
+----
+0

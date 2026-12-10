@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE DATABASE variant;
+
+statement ok
+use variant;
+
+statement error
+create table all_types as select struct_pack(*COLUMNS(*))::VARIANT test from test_all_types();
+----
+<slt:ignore>VARIANT columns are not supported in storage versions prior to v1.5.0<slt:ignore>
+
+
+statement error
+create table t1 (v VARIANT);
+----
+<slt:ignore>VARIANT columns are not supported in storage versions prior to v1.5.0<slt:ignore>
+
+
+statement error
+create table t2 as select '1'::VARIANT v;
+----
+<slt:ignore>VARIANT columns are not supported in storage versions prior to v1.5.0<slt:ignore>
+
+
+statement ok
+create table t3 (i INT);
+
+statement error
+alter table t3 add column v VARIANT;
+----
+<slt:ignore>VARIANT columns are not supported in storage versions prior to v1.5.0<slt:ignore>
+
+
+statement error
+alter table t3 alter column i set type VARIANT;
+----
+<slt:ignore>VARIANT columns are not supported in storage versions prior to v1.5.0<slt:ignore>

@@ -55,6 +55,8 @@ id	name
 #|
 #| ATTACH IF NOT EXISTS 'orders_2024.duckdb' AS old_orders;
 #|
+#| ATTACH IF NOT EXISTS 'shop.duckdb';
+#|
 #| ATTACH OR REPLACE 'orders_2025.duckdb' AS old_orders;
 
 # DOCS_TEST_BODY
@@ -64,6 +66,9 @@ ATTACH '${__TEST_DIR__}/orders_2024_${__DATABASE__}.duckdb' AS old_orders_${__DA
 
 statement ok
 ATTACH IF NOT EXISTS '${__TEST_DIR__}/orders_2024_${__DATABASE__}.duckdb' AS old_orders_${__DATABASE__};
+
+statement ok
+ATTACH IF NOT EXISTS '${__TEST_DIR__}/shop_${__DATABASE__}.duckdb';
 
 statement ok
 ATTACH OR REPLACE '${__TEST_DIR__}/orders_2025_${__DATABASE__}.duckdb' AS old_orders_${__DATABASE__};
@@ -129,6 +134,28 @@ INSERT INTO shop_${__DATABASE__}.items VALUES (3, 'gizmo');
 db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "shop_<slt:ignore>" which is attached in read-only mode!
 
 
+# DOCS_TEST: list_databases
+
+# DOCS_TEST_RAW
+#| SHOW DATABASES;
+#|
+#| SELECT database_name, type, readonly
+#| FROM sdb_databases()
+#| WHERE database_name = 'shop';
+
+# DOCS_TEST_BODY
+
+statement ok
+SHOW DATABASES;
+
+query
+SELECT replace(database_name, '_${__DATABASE__}', '') AS database_name, type, readonly
+FROM sdb_databases()
+WHERE database_name = 'shop_${__DATABASE__}';
+----
+database_name	type	readonly
+shop	duckdb	t
+
 # DOCS_TEST: detach
 
 # DOCS_TEST_RAW
@@ -156,6 +183,29 @@ ORDER BY id;
 id	name
 1	widget
 2	gadget
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS attached
+FROM sdb_databases()
+WHERE path LIKE '%/shop_${__DATABASE__}.duckdb';
+----
+attached
+0
+
+statement ok
+ATTACH '${__TEST_DIR__}/shop_${__DATABASE__}.duckdb';
+
+statement error
+SELECT id
+FROM read_duckdb('${__TEST_DIR__}/shop_${__DATABASE__}.duckdb', table_name = 'items');
+----
+db error: ERROR: Unique file handle conflict: Cannot attach "<slt:ignore>" - the database file "<slt:ignore>" is already attached by database "shop_<slt:ignore>"
+
+
+statement ok
+DETACH shop_${__DATABASE__};
 
 # DOCS_TEST: read_glob
 
@@ -301,6 +351,128 @@ block_size
 statement ok
 DETACH events_${__DATABASE__};
 
+statement ok
+DETACH IF EXISTS quoted_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS computed_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/quoted_${__DATABASE__}.duckdb' (TYPE duckdb, BLOCK_SIZE '16384', READ_ONLY false);
+
+statement ok
+ATTACH '${__TEST_DIR__}/computed_${__DATABASE__}.duckdb' (BLOCK_SIZE 8192 * 2, READ_WRITE);
+
+query
+SELECT replace(database_name, '_${__DATABASE__}', '') AS database_name, block_size
+FROM pragma_database_size()
+WHERE database_name IN ('quoted_${__DATABASE__}', 'computed_${__DATABASE__}')
+ORDER BY database_name;
+----
+database_name	block_size
+computed	16384
+quoted	16384
+
+query
+SELECT replace(database_name, '_${__DATABASE__}', '') AS database_name, type, readonly
+FROM sdb_databases()
+WHERE database_name IN ('quoted_${__DATABASE__}', 'computed_${__DATABASE__}')
+ORDER BY database_name;
+----
+database_name	type	readonly
+computed	duckdb	f
+quoted	duckdb	f
+
+statement ok
+DETACH computed_${__DATABASE__};
+
+statement error
+ATTACH '${__TEST_DIR__}/computed_${__DATABASE__}.duckdb' (BLOCK_SIZE 32768);
+----
+db error: ERROR: block size parameter does not match the file's block size, got 32768, expected 16384
+
+
+statement ok
+DETACH quoted_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/quoted_${__DATABASE__}.duckdb' (READ_WRITE false);
+
+query
+SELECT readonly
+FROM sdb_databases()
+WHERE database_name = 'quoted_${__DATABASE__}';
+----
+readonly
+t
+
+statement ok
+DETACH quoted_${__DATABASE__};
+
+statement error
+ATTACH '${__TEST_DIR__}/compressed_${__DATABASE__}.duckdb' (COMPRESS);
+----
+db error: ERROR: COMPRESS can only be set for in-memory databases
+
+
+statement ok
+DETACH IF EXISTS compressed_${__DATABASE__};
+
+statement ok
+ATTACH ':memory:' AS compressed_${__DATABASE__} (COMPRESS);
+
+statement ok
+DETACH compressed_${__DATABASE__};
+
+# DOCS_TEST: recovery_mode
+
+statement ok
+DETACH IF EXISTS staging_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS journal_${__DATABASE__};
+
+# DOCS_TEST_RAW
+#| ATTACH 'staging.duckdb' (RECOVERY_MODE no_wal_writes);
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/staging_${__DATABASE__}.duckdb' (RECOVERY_MODE no_wal_writes);
+
+# DOCS_TEST_END
+
+statement ok
+ATTACH '${__TEST_DIR__}/journal_${__DATABASE__}.duckdb';
+
+statement ok
+CREATE OR REPLACE TABLE staging_${__DATABASE__}.t (a INTEGER);
+
+statement ok
+INSERT INTO staging_${__DATABASE__}.t VALUES (1), (2);
+
+statement ok
+CREATE OR REPLACE TABLE journal_${__DATABASE__}.t (a INTEGER);
+
+statement ok
+INSERT INTO journal_${__DATABASE__}.t VALUES (1), (2);
+
+query
+SELECT regexp_extract(file, '(staging|journal)') AS file, count(*) AS wal_files
+FROM glob('${__TEST_DIR__}/*_${__DATABASE__}.duckdb.wal')
+WHERE regexp_extract(file, '(staging|journal)') <> ''
+GROUP BY ALL
+ORDER BY file;
+----
+file	wal_files
+journal	1
+
+statement ok
+DETACH staging_${__DATABASE__};
+
+statement ok
+DETACH journal_${__DATABASE__};
+
 # DOCS_TEST: storage_version
 
 statement ok
@@ -324,6 +496,96 @@ ATTACH '${__TEST_DIR__}/sdb_version_${__DATABASE__}.duckdb' (STORAGE_VERSION 'sd
 ----
 db error: ERROR: Cannot attach "<slt:ignore>" at storage version sdb_latest: a SereneDB storage version is for SereneDB databases, a DuckDB database takes a DuckDB storage version
 
+
+statement ok
+DETACH IF EXISTS limits_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/limits_${__DATABASE__}.duckdb' AS limits_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS limits_${__DATABASE__}.archive;
+
+statement error
+ALTER SCHEMA limits_${__DATABASE__}.archive RENAME TO old_archive;
+----
+db error: ERROR: Altering schemas is not yet supported
+
+
+statement ok
+DETACH limits_${__DATABASE__};
+
+statement ok
+DETACH IF EXISTS memory_${__DATABASE__};
+
+statement ok
+ATTACH ':memory:' AS memory_${__DATABASE__};
+
+statement ok
+CREATE TABLE memory_${__DATABASE__}.items (id INTEGER, price INTEGER, total INTEGER GENERATED ALWAYS AS (price * 2) STORED);
+
+statement ok
+CREATE VIEW memory_${__DATABASE__}.item_ids WITH (security_invoker = true) AS SELECT id FROM memory_${__DATABASE__}.items;
+
+statement ok
+CREATE TABLE memory_${__DATABASE__}.events (id INTEGER, kind TEXT);
+
+statement ok
+CREATE INDEX memory_events_id ON memory_${__DATABASE__}.events (id) WHERE id > 0;
+
+statement ok
+CREATE INDEX memory_events_id_ops ON memory_${__DATABASE__}.events (id int4_ops);
+
+statement ok
+ALTER INDEX memory_${__DATABASE__}.memory_events_id RENAME TO memory_events_positive_id;
+
+statement ok
+ALTER TABLE memory_${__DATABASE__}.events RENAME TO logs;
+
+statement ok
+ALTER TABLE memory_${__DATABASE__}.logs RENAME COLUMN kind TO category;
+
+statement ok
+CREATE TABLE memory_${__DATABASE__}.tags (name TEXT);
+
+statement ok
+ALTER TABLE memory_${__DATABASE__}.tags ADD UNIQUE (name);
+
+statement ok
+ALTER TABLE memory_${__DATABASE__}.tags ALTER COLUMN name SET COMPRESSION zstd;
+
+statement ok
+CREATE SEQUENCE memory_${__DATABASE__}.tag_ids;
+
+statement ok
+ALTER SEQUENCE memory_${__DATABASE__}.tag_ids RENAME TO label_ids;
+
+statement ok
+CREATE ROLE duckdb_files_reader_${__DATABASE__};
+
+statement ok
+GRANT SELECT ON memory_${__DATABASE__}.tags TO duckdb_files_reader_${__DATABASE__};
+
+statement ok
+REVOKE SELECT ON memory_${__DATABASE__}.tags FROM duckdb_files_reader_${__DATABASE__};
+
+statement ok
+ALTER TABLE memory_${__DATABASE__}.tags OWNER TO duckdb_files_reader_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA memory_${__DATABASE__}.archive;
+
+statement error
+ALTER SCHEMA memory_${__DATABASE__}.archive RENAME TO old_archive;
+----
+db error: ERROR: Altering schemas is not yet supported
+
+
+statement ok
+DETACH memory_${__DATABASE__};
+
+statement ok
+DROP ROLE duckdb_files_reader_${__DATABASE__};
 
 # DOCS_TEST: encryption
 

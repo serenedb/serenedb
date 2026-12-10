@@ -35,6 +35,8 @@ Each guide shows how to install the driver, connect and run queries. The tested 
 | Client | Tested version | Support | Guide |
 |---|---|---|---|
 | psql | any | Full | [psql](./sql-clients/psql.md) |
+| `serenedb psql` | included in `serenedb` | Full | [serenedb psql](../clients/serened-psql.md) |
+| `serenedb shell` | included in `serenedb` | Full | [serenedb shell](../clients/serened-shell.md) |
 | DBeaver | 24.2.2 | Partial | [DBeaver](./sql-clients/dbeaver.md) |
 | DataGrip | 2024.2.2 | Partial | [DataGrip](./sql-clients/datagrip.md) |
 
@@ -51,13 +53,13 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 ## AI tools
 
 - [AI coding agents](./coding-agents.md): give Claude Code, Cursor and other agents the SereneDB docs and a server to run SQL on.
-- [LangChain](./langchain/index.md): the `langchain-serenedb` vector store, with metadata filtering and hybrid search.
-- [Serene Docs Search](./serene-docs-search.mdx): self-hosted search and answers over your documentation.
+- [LangChain](./langchain/index.md): `langchain-serenedb`, a vector store for LangChain in Python. It stores embeddings, filters by metadata and combines BM25 with vector retrieval.
+- [Serene Docs Search](./serene-docs-search.mdx): self-hosted full-text, hybrid and AI-assisted search over your documentation.
 
 ## Search and observability tools
 
-- [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP. The tested Python `elasticsearch` clients are 8.19 and 9.5, with partial support.
-- [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source.
+- [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP to the part of the Elasticsearch REST API that SereneDB serves. The tested Python `elasticsearch` clients are 8.19 and 9.5, with partial support.
+- [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source. The tested Grafana version is 10.4.2, with partial support.
 - [OpenTelemetry Collector](./opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
 
 ## Connection parameters

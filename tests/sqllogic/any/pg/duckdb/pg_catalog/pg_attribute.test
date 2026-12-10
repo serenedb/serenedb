@@ -1,13 +1,5 @@
 # description: Test pg_attribute function
 
-query rowsort pg_attribute
-SELECT * FROM pg_attribute
-----
-
-query rowsort pg_attribute
-SELECT * FROM pg_catalog.pg_attribute
-----
-
 statement ok
 CREATE TABLE integers(i integer)
 

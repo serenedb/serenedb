@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Catalog conflicts with schemas
 
 connection con1

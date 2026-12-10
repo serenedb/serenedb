@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Test parquet file exported from snowflake
 
 statement ok

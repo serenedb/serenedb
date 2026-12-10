@@ -1,4 +1,6 @@
 mode skip https://github.com/serenedb/serenedb/issues/3095
+show-column-names false
+
 # description: Test index with pending updates
 
 # we cannot create an index with pending updates
@@ -38,12 +40,10 @@ connection con1
 query
 SELECT COUNT(*) FROM integers WHERE i=4
 ----
-count
 1
 
 connection con2
 query
 SELECT COUNT(*) FROM integers WHERE i=4
 ----
-count
 1

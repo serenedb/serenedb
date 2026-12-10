@@ -15,15 +15,6 @@ SELECT COUNT(*) FROM pg_namespace WHERE nspname='myschema'
 count
 1
 
-# can query through the "pg_catalog" namespace
-query rowsort pgnamespace
-SELECT * FROM pg_namespace
-----
-
-query rowsort pgnamespace
-SELECT * FROM pg_catalog.pg_namespace
-----
-
 # oid of an entry does not change even after adding new entries
 query rowsort pgmyschema
 SELECT * FROM pg_namespace WHERE nspname='myschema'

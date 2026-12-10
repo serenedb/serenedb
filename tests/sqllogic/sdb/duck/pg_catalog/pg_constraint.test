@@ -4,6 +4,10 @@ control comparemode duckdb
 
 # description: Test pg_constraint function
 
+query rowsort pg_constraint
+SELECT * FROM pg_constraint
+----
+
 statement ok
 create table a (id int , primary key (id));
 

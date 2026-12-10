@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: FOREIGN KEY and concurency
 
 connection con1

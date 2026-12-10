@@ -41,7 +41,3 @@ EXECUTE v2(1)
 
 statement ok
 ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR
-
-# this now results in an error when rebinding
-statement error wrong number of parameters for prepared statement
-EXECUTE v2

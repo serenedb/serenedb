@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Test sniff_csv functions over httpfs with auto-detection on compression
 
 statement ok

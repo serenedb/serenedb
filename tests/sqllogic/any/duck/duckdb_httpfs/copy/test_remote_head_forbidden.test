@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Test Force download with server that doesn't want to give us the head
 
 statement ok

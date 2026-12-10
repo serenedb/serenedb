@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Deleting with DELETE USING causes a segmentation fault
 
 statement ok
@@ -19,5 +21,4 @@ DELETE FROM Person_likes_Comment USING Person_Delete_candidates WHERE Person_Del
 query
 SELECT COUNT(*) FROM Person_likes_Comment, Person_Delete_candidates WHERE Person_Delete_candidates.id = Person_likes_Comment.id;
 ----
-count
 0

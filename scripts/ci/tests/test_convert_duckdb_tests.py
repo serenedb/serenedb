@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,6 +81,8 @@ FAKE_RUNNER = r"""#!/usr/bin/env python3
 import re
 import sys
 
+if "--override" not in sys.argv:
+    sys.exit(0)
 path, engine = sys.argv[1], sys.argv[sys.argv.index("--fake") + 1]
 blocks = []
 for block in open(path).read().rstrip("\n").split("\n\n"):
@@ -406,6 +409,36 @@ def test_a_statement_postgresql_blocks_on_fails_even_where_duckdb_expects_an_err
     other = "statement error\nINSERT INTO t VALUES (1)\n----\ndb error: ERROR: duplicate key value\n"
     assert conv.record_outcomes(source, blocked, set())[0] == ["fail"]
     assert conv.record_outcomes(source, other, set())[0] == ["values"]
+
+
+def test_a_record_duckdb_answers_with_a_missing_extension_fails_there(conv):
+    source = "statement error\nATTACH 'dbname=x' AS d (TYPE POSTGRES, CONNECT_DISPLAY NULL)\n----\nnot supported\n"
+    missing = ('statement error\nATTACH \'dbname=x\' AS d (TYPE POSTGRES, CONNECT_DISPLAY NULL)\n----\n'
+               'IO Error: Extension "/opt/duckdb/postgres_scanner.duckdb_extension" not found.\n')
+    assert conv.record_outcomes(source, missing, set())[0] == ["fail"]
+
+
+def test_postgresql_s_reference_checks_the_extended_protocol_on_what_the_simple_one_wrote(conv, tmp_path):
+    args = SimpleNamespace(pg="--host h --port 1 --engine postgres --label postgres")
+    assert conv.extended_args(args) == ["--host", "h", "--port", "1", "--engine", "postgres-extended", "--label",
+                                        "postgres"]
+    log = tmp_path / "f.log"
+    status = conv.run_one(["sh", "-c", "echo simple"], None, log, 10, ["sh", "-c", "echo extended; exit 1"])
+    assert status["rc"] == 0 and status["check_rc"] == 1
+    assert log.read_text() == "simple\n" and conv.check_log(log).read_text() == "extended\n"
+    status = conv.run_one(["sh", "-c", "echo simple"], None, log, 10)
+    assert "check_rc" not in status and log.read_text() == "simple\n" and not conv.check_log(log).exists()
+
+
+def test_an_extended_failure_marks_the_record_it_hit_in_the_rewritten_file(conv, tmp_path):
+    in_text = "query I\nSELECT 1\n----\nx\n\nstatement error\nEXECUTE v\n"
+    out_text = "query I\nSELECT 1\n----\n1\n2\n3\n\nstatement error\nEXECUTE v\n"
+    path = tmp_path / "f.test"
+    log = tmp_path / "f.log"
+    conv.check_log(log).write_text(f"failed\n    at {path}:8\n")
+    assert conv.check_failures(log, path, in_text, out_text) == {6}
+    outcomes, _, _ = conv.record_outcomes(in_text, out_text, conv.check_failures(log, path, in_text, out_text))
+    assert outcomes == ["values", "fail"]
 
 
 def test_an_incomplete_run_leaves_every_record_unknown(conv):
@@ -963,6 +996,7 @@ def test_neighbouring_queries_with_float_noise_share_one_tolerant_region(conv):
 
 def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path, monkeypatch):
     monkeypatch.setattr(conv.Path, "home", lambda: Path("/home/someone"))
+    monkeypatch.setattr(conv.tempfile, "gettempdir", lambda: "/scratch/tmp")
     (tmp_path / "meta.json").write_text(json.dumps({"duckdb": "/src/duckdb"}))
     work = str(tmp_path.resolve())
     text = ("statement error\nSELECT * FROM read_csv(['x'])\n----\nBinder Error: list\n\n"
@@ -972,6 +1006,7 @@ def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path
             "                      ^\n\n\n"
             f"statement error\nSELECT 1\n----\nIO Error: Cannot open file \"{work}/x.csv\": gone\n\n\n"
             "statement error\nLOAD postgres\n----\nIO Error: Extension \"/home/someone/ext/postgres.ext\" not found.\n\n\n"
+            "statement error\nSELECT 3\n----\nIO Error: Cannot read \"/scratch/tmp/.tmpAb/x.avro\"\n\n\n"
             "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n"
             "/home/someone/lib/libduckdb.so(f) [0x1]\n/lib/libc.so.6(+0x9c874) [0x2]\n\nThis error signals a bug\n")
     assert conv.finalize_reference(text, text, tmp_path) == (
@@ -980,6 +1015,7 @@ def test_a_reference_keeps_no_path_of_the_machine_that_printed_it(conv, tmp_path
         "                      ^\n\n\n"
         "statement error\nSELECT 1\n----\nIO Error: Cannot open file \"<slt:ignore>\": gone\n\n\n"
         "statement error\nLOAD postgres\n----\nIO Error: Extension \"<slt:ignore>\" not found.\n\n\n"
+        "statement error\nSELECT 3\n----\nIO Error: Cannot read \"<slt:ignore>\"\n\n\n"
         "statement error\nSELECT 2\n----\nINTERNAL Error: boom\n\nStack Trace:\n\n<slt:ignore>\n\n"
         "This error signals a bug\n")
 
@@ -1136,6 +1172,17 @@ def test_a_section_that_lists_every_databases_catalog_runs_on_a_server_of_its_ow
     persistent = convert_text(conv, tmp_path, "load __TEST_DIR__/p.db\n\n" + LISTING +
                               "\nrestart\n\nquery I\nSELECT count(*) FROM t\n----\n0\n", rel="x/persistent.test")
     assert persistent.persistent and not any("listing" in o.tags for o in persistent.records)
+
+
+@pytest.mark.parametrize("sql, listed", [
+    ("SELECT * FROM pg_database", True),
+    ("SELECT * FROM pg_catalog.pg_tablespace", True),
+    ("SELECT rolname FROM pg_roles", True),
+    ("SELECT pg_database_size(current_database())", False),
+])
+def test_what_the_whole_cluster_shares_is_listed_on_a_server_of_its_own(conv, tmp_path, sql, listed):
+    out = convert_text(conv, tmp_path, f"query I\n{sql}\n----\n1\n")
+    assert any("listing" in o.tags for o in out.records) == listed
 
 
 def test_a_secret_or_catalog_expected_to_fail_keeps_the_shared_server(conv, tmp_path):

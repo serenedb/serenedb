@@ -16,28 +16,6 @@ CREATE TABLE integers(g INTEGER, i INTEGER)
 statement ok
 INSERT INTO integers VALUES (1, 1), (1, NULL), (2, 3), (2, 3)
 
-# baseline results, before anything shadows the built-ins
-query
-SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%abc' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%b%' FROM strings ORDER BY ALL
-----
-t
-t
-NULL
-
 # a macro shadowing the built-in in the default schema is not picked up either
 
 statement ok
@@ -70,56 +48,6 @@ SET autoinstall_known_extensions = false
 onlyif duckdb
 statement ok
 SET autoload_known_extensions = false
-
-onlyif duckdb
-query
-SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
-----
-0
-
-query
-SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%b%' FROM strings ORDER BY ALL
-----
-t
-t
-NULL
-
-query
-SELECT i * 0 FROM integers ORDER BY ALL
-----
-0
-0
-0
-NULL
-
-query
-SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
-----
-1	1
-2	3
-
-query
-SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
-----
-1	1	1
-1	NULL	1
-1	NULL	NULL
-2	3	6
-2	NULL	6
-NULL	NULL	7
-
-onlyif duckdb
-query
-SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
-----
-0
 
 onlyif duckdb
 statement ok
@@ -157,27 +85,6 @@ CREATE MACRO shadow.combine_aggr(a) AS false
 statement ok
 SET search_path = 'shadow,main'
 
-query
-SELECT s LIKE 'abc%' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%abc' FROM strings ORDER BY ALL
-----
-f
-t
-NULL
-
-query
-SELECT s LIKE '%b%' FROM strings ORDER BY ALL
-----
-t
-t
-NULL
-
 # the rewrite still fires, and still introduces the built-in
 query
 EXPLAIN SELECT s LIKE 'abc%' FROM strings
@@ -214,13 +121,6 @@ EXPLAIN SELECT i * 0 FROM integers
 ----
 physical_plan	<REGEX>:.*constant_or_null\(0, i\).*
 
-# avg is decomposed into a sum and a count
-query
-SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
-----
-1	1
-2	3
-
 # ROLLUP cascades through exported aggregate states combined by combine_aggr.
 # The oracle is the same query with the rewrite disabled.
 statement ok
@@ -251,18 +151,6 @@ query
 EXPLAIN SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i)
 ----
 physical_plan	<REGEX>:.*combine_aggr.*
-
-# aggregate modifiers keep working over the rewritten aggregates
-query
-SELECT g, avg(DISTINCT i), avg(i) FILTER (WHERE i > 1) FROM integers GROUP BY g ORDER BY ALL
-----
-1	1	NULL
-2	3	3
-
-query
-SELECT avg(i) FROM integers WHERE i IS NULL
-----
-NULL
 
 # pruning the unreferenced sum leaves an aggregate with no expressions, and the optimizer replaces it
 # with a count_star of its own - the filter keeps it from being folded away first

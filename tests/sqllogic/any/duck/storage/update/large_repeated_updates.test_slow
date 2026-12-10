@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Test repeated updates on big table
 
 statement ok
@@ -9,7 +11,6 @@ create table integers as select * from generate_series(0, 10000000, 1) tbl(i);
 query
 select sum(i) from integers
 ----
-sum
 50000005000000
 
 statement ok
@@ -18,7 +19,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000015000001
 
 statement ok
@@ -27,7 +27,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000025000002
 
 statement ok
@@ -36,7 +35,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000035000003
 
 statement ok
@@ -45,7 +43,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000045000004
 
 statement ok
@@ -54,7 +51,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000055000005
 
 statement ok
@@ -63,7 +59,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000065000006
 
 statement ok
@@ -72,7 +67,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000075000007
 
 statement ok
@@ -81,7 +75,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000085000008
 
 statement ok
@@ -90,7 +83,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000095000009
 
 statement ok
@@ -99,7 +91,6 @@ update integers set i=i+1;
 query
 select sum(i) from integers
 ----
-sum
 50000105000010
 
 statement ok
@@ -108,5 +99,4 @@ commit;
 query
 select sum(i) from integers
 ----
-sum
 50000105000010

@@ -1,4 +1,7 @@
 mode skip https://github.com/serenedb/serenedb/issues/3034
+show-column-names false
+control comparemode duckdb
+
 # description: Test pg_index function
 
 statement ok

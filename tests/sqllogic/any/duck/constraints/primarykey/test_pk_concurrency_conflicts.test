@@ -1,4 +1,6 @@
 mode skip https://github.com/serenedb/serenedb/issues/3066
+show-column-names false
+
 # description: PRIMARY KEY and concurency conflicts
 
 connection con1
@@ -60,7 +62,6 @@ connection con1
 query
 SELECT * FROM integers ORDER BY i
 ----
-i
 1
 2
 3
@@ -69,7 +70,6 @@ connection con2
 query
 SELECT * FROM integers ORDER BY i
 ----
-i
 1
 4
 5
@@ -84,7 +84,6 @@ connection con1
 query
 SELECT * FROM integers ORDER BY i
 ----
-i
 1
 4
 5
@@ -93,7 +92,6 @@ connection con2
 query
 SELECT * FROM integers ORDER BY i
 ----
-i
 1
 4
 5

@@ -26,6 +26,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -285,7 +286,10 @@ CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|T
 LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
 CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
                              r"sequences|types|functions|dependencies|triggers|approx_database_count)\b|"
-                             r"sql_auto_complete\s*\()", re.I)
+                             r"sql_auto_complete\s*\(|"
+                             r"pg_(?:database|tablespace|authid|roles|user|shadow|group|auth_members|db_role_setting|"
+                             r"shdepend|shdescription|shseclabel|stat_database|replication_origin|subscription)\b)",
+                             re.I)
 EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource(?:_type)?|(?:create|destroy)_external_resource|"
                                 r"(?:duckdb|sdb)_external_resource(?:s|_types))\s*\(", re.I)
 LISTING = "lists every database's catalog"
@@ -2450,28 +2454,59 @@ def runner_env(args, work):
     return env
 
 
-def run_one(cmd, env, log, timeout):
+def run_one(cmd, env, log, timeout, check=None):
     start = time.monotonic()
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "w") as fh:
-        try:
-            rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=timeout,
-                                cwd=ROOT / SQLLOGIC).returncode
-        except subprocess.TimeoutExpired:
-            rc = "timeout"
-    return {"rc": rc, "seconds": round(time.monotonic() - start, 2)}
+    check_log(log).unlink(missing_ok=True)
+    status = {}
+    for key, command, path in (("rc", cmd, log), ("check_rc", check, check_log(log))):
+        if not command or status.get("rc") == "timeout":
+            continue
+        with open(path, "w") as fh:
+            try:
+                status[key] = subprocess.run(command, stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=timeout,
+                                             cwd=ROOT / SQLLOGIC).returncode
+            except subprocess.TimeoutExpired:
+                status[key] = "timeout"
+    return {**status, "seconds": round(time.monotonic() - start, 2)}
+
+
+def check_log(log):
+    return log.with_name(log.name + ".extended")
+
+
+def check_failures(log, path, in_text, out_text):
+    extended = check_log(log)
+    if not extended.is_file():
+        return set()
+    lines = failed_record_lines(read_text(extended), path)
+    if not lines:
+        return set()
+    ins, outs = parse_slt(in_text), parse_slt(out_text)
+    if len(ins) != len(outs):
+        return {r.start for r in ins if r.kind in RUNNABLE}
+    return {a.start for a, b in zip(ins, outs) if any(b.start <= line <= b.end for line in lines)}
+
+
+def extended_args(args):
+    words = shlex.split(args.pg)
+    at = words.index("--engine") if "--engine" in words else len(words)
+    return words[:at] + ["--engine", "postgres-extended"] + words[at + 2:]
 
 
 def run_engine(args, work, engine, jobs_in):
     env = runner_env(args, work)
     names = "true" if engine == "pg" else "false"
-    base = [str(args.runner), "--jobs", "1", "--override", "--shutdown-timeout", "30",
-            "--show-column-names", names, "--color", "never"] + engine_args(args, engine)
+    common = [str(args.runner), "--jobs", "1", "--shutdown-timeout", "30", "--show-column-names", names, "--color",
+              "never"]
+    base = common[:3] + ["--override"] + common[3:] + engine_args(args, engine)
+    check = common + extended_args(args) if engine == "pg" else None
     status = {}
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         futures = {}
         for key, path, log in jobs_in:
-            futures[pool.submit(run_one, base[:1] + [str(path)] + base[1:], env, log, args.timeout)] = key
+            futures[pool.submit(run_one, base[:1] + [str(path)] + base[1:], env, log, args.timeout,
+                                check and check[:1] + [str(path)] + check[1:])] = key
         for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
             status[futures[future]] = future.result()
             if done % 500 == 0:
@@ -2553,7 +2588,8 @@ def load_run(root, rel, status):
     out_text = read_text(root / "out" / rel)
     log = read_text(root / "log" / (rel + ".log"))
     complete = status["rc"] == 0 or (status["rc"] != "timeout" and "left as they are" in log)
-    failed = failed_record_lines(log, root / "out" / rel)
+    failed = failed_record_lines(log, root / "out" / rel) | check_failures(root / "log" / (rel + ".log"),
+                                                                          root / "out" / rel, in_text, out_text)
     outcomes, ins, outs = record_outcomes(in_text, out_text if complete else None, failed)
     return {"status": status, "outcomes": outcomes, "ins": ins, "outs": outs, "in_text": in_text,
             "out_text": out_text, "complete": complete}
@@ -2678,7 +2714,7 @@ def finalize_reference(in_text, text, work):
         text = text.replace(prefix, "<slt:ignore>")
     text = STACK_TRACE.sub(r"\1<slt:ignore>\n", text)
     home = [str(Path.home())] if len(Path.home().parts) > 2 else []
-    roots = sorted({*home, str(work.resolve()), real}, key=len, reverse=True)
+    roots = sorted({*home, str(work.resolve()), real, tempfile.gettempdir()}, key=len, reverse=True)
     text = re.sub("(?:" + "|".join(map(re.escape, roots)) + r")(?:/[^\s'\"]*|\.\.\.)?", "<slt:ignore>", text)
     return shorten_errors(cut_path_contexts(text))
 
@@ -2828,8 +2864,9 @@ def place(args):
                 in_text = read_text(work / "parts" / dest / "in" / rel)
                 out_text = read_text(path)
                 ok = status[rel]["rc"] == 0
-                outcomes, _, _ = record_outcomes(in_text, out_text if ok else None,
-                                                 failed_record_lines(log, path))
+                failed = failed_record_lines(log, path) | check_failures(
+                    work / "parts" / dest / "log" / (rel + ".log"), path, in_text, out_text)
+                outcomes, _, _ = record_outcomes(in_text, out_text if ok else None, failed)
                 verified[(dest, rel)] = ok and all(o in ("same", "values", "n/a") for o in outcomes)
     for rel, (outs, split, refs, result, out_rel) in pending.items():
         duck_map = refs.get("duck", (None, {}))[1]
@@ -3127,12 +3164,13 @@ def failure_entry(outcome, rec, got, names):
 
 
 MISSING_KINDS = {"syntax", "missing function", "missing table function", "missing type", "missing relation",
-                 "lock wait"}
+                 "lock wait", "missing extension"}
 
 
 def error_kind(message):
     m = message.lower()
     for key, words in (("lock wait", ("lock timeout",)),
+                       ("missing extension", ('extension "', "not found")),
                        ("missing function", ("function", "does not exist")),
                        ("missing function", ("scalar function", "does not exist")),
                        ("missing table function", ("table function", "does not exist")),

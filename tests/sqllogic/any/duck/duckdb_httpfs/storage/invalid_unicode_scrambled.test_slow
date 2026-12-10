@@ -1,3 +1,5 @@
+show-column-names false
+
 # description: Issue #1650 - "invalid unicode detected in segment statistics" when inserting structs with strings and NULL values
 
 statement ok

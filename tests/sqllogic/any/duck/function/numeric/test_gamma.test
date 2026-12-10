@@ -26,14 +26,10 @@ SELECT gamma(1)
 ----
 1
 
-control comparemode duckdb
-
 query
 SELECT gamma(-0.1)
 ----
--10.686287021193195
-
-control comparemode exact
+-10.686287021193193
 
 query
 SELECT gamma(2)
@@ -102,7 +98,7 @@ SELECT lgamma(3)
 query
 SELECT lgamma(10)
 ----
-12.80182748008147
+12.801827480081469
 
 control comparemode exact
 

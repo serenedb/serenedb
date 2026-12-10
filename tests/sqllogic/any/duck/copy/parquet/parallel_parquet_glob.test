@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parallel reads on multiple parquet files
+
+statement ok
+PRAGMA threads=4
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t?.parquet')
+----
+2
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*')
+----
+2
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/*.parquet')
+----
+2
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/*.parquet')
+----
+3
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/t1.parquet')
+----
+2
+
+statement ok
+SET parquet_metadata_cache=true
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/t1.parquet')
+----
+2
+
+query
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/g*/t1.parquet')
+----
+2

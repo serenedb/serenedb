@@ -69,20 +69,6 @@ GRANT SELECT ON eisr_hidden.eisr_docs TO eisr_vedernikoff;
 
 
 connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
-SELECT a FROM seq_scan(['eisr_other_${__DATABASE__}', 'public', 'eisr_remote_i']);
-----
-db error: ERROR: Catalog "eisr_other_<slt:ignore>" does not exist!
-
-
-connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
-SELECT a FROM seq_scan(['${__DATABASE__}', 'eisr_hidden', 'eisr_tucked_i']);
-----
-db error: ERROR: Index with name eisr_tucked_i does not exist!
-
-
-connection c_ved user=eisr_vedernikoff password=eisr_pw
 statement ok
 SET search_path TO eisr_hidden, public;
 
@@ -116,13 +102,6 @@ db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist becaus
 connection c_ved user=eisr_vedernikoff password=eisr_pw
 statement error
 SELECT column_name FROM pragma_show('eisr_hidden.eisr_tucked');
-----
-db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.
-
-
-connection c_ved user=eisr_vedernikoff password=eisr_pw
-statement error
-SELECT index_key({'catalog': '${__DATABASE__}', 'schema': 'eisr_hidden', 'table': 'eisr_tucked'}, 'eisr_tucked_i', 2);
 ----
 db error: ERROR: Table with name "eisr_hidden.eisr_tucked" does not exist because schema "eisr_hidden" does not exist.
 

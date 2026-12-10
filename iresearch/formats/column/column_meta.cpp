@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/types.hpp>
 #include <memory>
 #include <utility>
 #include <vector>

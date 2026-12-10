@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test LIKE statement with custom ESCAPE
+
+# Test LIKE statement with ESCAPE in the middle of the pattern
+statement ok
+CREATE TABLE strings(s STRING, pat STRING);
+
+statement ok
+INSERT INTO strings VALUES ('abab', 'ab%'), ('aaa', 'a*_a'), ('aaa', '*%b'), ('bbb', 'a%');
+
+# Empty ESCAPE disables escaping; it must be distinct from a NUL escape byte.
+query
+SELECT '%' LIKE (chr(0) || '%') ESCAPE chr(0),
+       '%' LIKE (chr(0) || '%') ESCAPE '',
+       (chr(0) || 'abc') LIKE (chr(0) || '%') ESCAPE ''
+----
+t	f	t
+
+query
+SELECT 'abc' LIKE 'abc%%' ESCAPE '%', 'abc%' LIKE 'abc%%' ESCAPE '%'
+----
+f	t
+
+statement error LIKE pattern must not end with escape character
+SELECT 'abcd' LIKE 'abc#' ESCAPE '#';
+
+query
+SELECT 'abc' LIKE 'abc#' ESCAPE '#';
+----
+f
+
+query
+SELECT 'xyz' LIKE 'abc#' ESCAPE '#'
+----
+f
+
+query
+SELECT 'ab' LIKE 'ab%' ESCAPE '%';
+----
+f
+
+query
+SELECT '' LIKE '%' ESCAPE '%';
+----
+f

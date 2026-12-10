@@ -25,8 +25,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/formats/row_stream.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/formats/row_stream.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <span>
 

@@ -24,10 +24,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parallel/interrupt.hpp>
 #include <exception>
 #include <functional>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

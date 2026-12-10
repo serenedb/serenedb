@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test Issue 19119 - Regression: combination of window functions and RAISE_EVEN raises "Not implemented Error: Unimplemented expression class"
+
+statement ok
+CREATE TABLE t (x INT);
+
+statement ok
+INSERT INTO t (x) VALUES (1), (2);
+
+statement ok
+SELECT ROUND_EVEN(SUM(x) OVER (), 0) AS y FROM t;

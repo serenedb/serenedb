@@ -1,5 +1,7 @@
 ---
-title: SQL Introduction
+title: "SQL Introduction: create, query and join tables"
+sidebar_label: SQL Introduction
+description: "A step-by-step SQL tutorial for SereneDB: create a table, insert rows, and query them with joins and aggregate functions."
 sidebar_position: 1
 split: headings
 ---

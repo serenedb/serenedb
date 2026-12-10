@@ -22,10 +22,10 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/buffer/buffer_pool_reservation.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

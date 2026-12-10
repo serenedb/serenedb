@@ -24,9 +24,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <memory>
 #include <span>
 #include <string>

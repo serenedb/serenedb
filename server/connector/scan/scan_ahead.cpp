@@ -22,11 +22,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <span>

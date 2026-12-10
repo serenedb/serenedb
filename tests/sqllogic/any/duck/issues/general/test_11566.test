@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Issue 11566: Assertion failure when using DISTINCT ON + ORDER BY with JSON column
+
+query
+SELECT typeof(arg_min({foo: 'bar'}::JSON, 1));
+----
+JSON
+
+query
+SELECT DISTINCT ON (my_row_id) my_row_id, value FROM (SELECT * FROM (VALUES ('1', {foo: 'bar'}::JSON, 1), ('1', {foo: 'baz'}::JSON, 2), ) AS t(my_row_id, value, idx)) ORDER BY idx;
+----
+1	{"foo":"bar"}

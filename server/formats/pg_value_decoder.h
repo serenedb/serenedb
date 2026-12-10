@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/formats/value_codecs.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/formats/value_codecs.hpp>
+#include <iresearch/main/client_context.hpp>
 
 namespace sdb::formats {
 

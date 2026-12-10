@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/indexing
 - /docs/preview/guides/performance/indexing
 - /docs/stable/guides/performance/indexing
-title: Indexing
+title: "Indexing: zonemaps and when to use CREATE INDEX"
+sidebar_label: Indexing
+description: "Speed up selective filters by inserting data in sorted order or by creating an index with CREATE INDEX, and see what it costs on writes."
 split: page
 ---
 

@@ -17,6 +17,7 @@ control substitution on
 statement ok
 CREATE OR REPLACE SECRET fastly_import_secret (
     TYPE s3,
+    SCOPE 's3://docs-example-fastly',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     URL_STYLE 'path',

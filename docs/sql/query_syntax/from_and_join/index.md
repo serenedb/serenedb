@@ -1,5 +1,6 @@
 ---
 title: FROM / JOIN
+description: "Query tables, files and table functions in the FROM clause, and join them with outer, LATERAL or ASOF joins. Write FROM-first queries without SELECT."
 sidebar_position: 2
 split: headings
 ---

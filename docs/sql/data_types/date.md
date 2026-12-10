@@ -1,5 +1,6 @@
 ---
 title: Date
+description: "The DATE type stores a calendar day. Write dates as YYYY-MM-DD, mark dates before the common era with BC, and use the special values epoch and infinity."
 split: headings
 ---
 

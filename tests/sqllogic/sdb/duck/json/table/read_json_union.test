@@ -1,0 +1,26 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read json files with unions straight to columnar data
+
+query rowsort
+SELECT data FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/union.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})
+----
+5
+Frank
+f
+
+statement error Found object containing unknown key, instead of union
+SELECT * FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/malformed/union/bad_key.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})
+
+statement error Found empty object, instead of union
+SELECT * FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/malformed/union/empty_object.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})
+
+statement error Expected an object representing a union, got sint
+SELECT * FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/malformed/union/non_object.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})
+
+statement error Found object containing more than one key, instead of union
+SELECT * FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/malformed/union/too_many_keys.ndjson', columns={data: 'UNION(name VARCHAR, age INT, veteran BOOL)'})

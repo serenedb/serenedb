@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Check that debug and deprecated settings are mutually exclusive
+
+query
+SELECT list_count(
+    list_intersect(
+        (SELECT list(name) FROM sdb_settings(debug := true)),
+        (SELECT list(name) FROM sdb_settings(debug := false))
+    )
+);
+----
+0
+
+query
+SELECT list_count(
+    list_intersect(
+        (SELECT list(name) FROM sdb_settings(deprecated := true)),
+        (SELECT list(name) FROM sdb_settings(deprecated := false))
+    )
+);
+----
+0
+
+query
+SELECT name FROM sdb_settings(debug := true) WHERE name = 'debug_enable_caching_operators';
+----
+debug_enable_caching_operators
+
+query
+SELECT count(*) != 0 FROM sdb_settings(debug := true);
+----
+t
+
+query
+SELECT count(*) != 0 FROM sdb_settings(deprecated := true);
+----
+t

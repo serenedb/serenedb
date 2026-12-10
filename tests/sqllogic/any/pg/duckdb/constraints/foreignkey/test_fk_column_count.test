@@ -1,0 +1,30 @@
+mode skip https://github.com/serenedb/serenedb/issues/3066
+# description: Column-level foreign keys must reference exactly one column
+
+statement ok
+CREATE TABLE composite_pk(a INTEGER, b INTEGER, PRIMARY KEY(a, b));
+
+statement error
+CREATE TABLE child(x INTEGER REFERENCES composite_pk(a, b));
+----
+db error: ERROR: number of referencing and referenced columns for foreign key disagree
+
+
+statement ok
+CREATE TABLE single_pk(a INTEGER PRIMARY KEY, b INTEGER);
+
+statement error
+CREATE TABLE child(x INTEGER REFERENCES single_pk(a, b));
+----
+db error: ERROR: there is no unique constraint matching given keys for referenced table "single_pk"
+
+
+# self-references are rejected the same way
+statement error
+CREATE TABLE self_ref(a INTEGER, b INTEGER, x INTEGER REFERENCES self_ref(a, b), PRIMARY KEY(a, b));
+----
+db error: ERROR: number of referencing and referenced columns for foreign key disagree
+
+
+statement ok
+CREATE TABLE child(x INTEGER REFERENCES single_pk(a));

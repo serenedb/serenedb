@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_decimal_bigint') order by all;
+----
+-9876.54321098765	222333	view
+-5432.10987654321	654321	swipe
+-0.12345678901	888999	drag
+0.00000000000	987654	pinch
+0.00000000001	444555	scroll
+1.23456789012	67890	purchase
+42.56378901234	12345	click
+123.45678901234	123456	drop
+1234.54321098765	111213	delete
+9999.99999999999	666777	hover
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_decimal_bigint') WHERE partition_col = 123.45678901234;
+----
+123456

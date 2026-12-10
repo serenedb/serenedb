@@ -1,0 +1,157 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: SQL row filters prune planning and survive materialized task execution
+
+# Manifest-pruning log assertions require client-side planning.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.scan_row_filter;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.scan_row_filter(id integer, part integer, amount decimal(9,2))
+partitioned by (part) with ('format-version' = 2);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_row_filter select i, 1, i::decimal(9,2) from range(10) t(i);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_row_filter select i, 2, i::decimal(9,2) from range(10,20) t(i);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.scan_row_filter select i, 2, i::decimal(9,2) from range(20,30) t(i);
+
+statement ok
+set iceberg_use_server_side_scan_planning=false;
+
+statement ok
+begin;
+
+statement ok
+create temp table unfiltered_plan as select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter');
+
+query
+select count(*) from unfiltered_plan;
+----
+3
+
+statement ok
+call enable_logging('Iceberg');
+
+statement ok
+call truncate_sdb_logs();
+
+# Partition summaries eliminate a manifest before reading its entries.
+statement ok
+create temp table filtered_plan as
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='part = 2 AND id >= 17');
+
+query
+select count(*), sum(record_count) from filtered_plan;
+----
+2	20
+
+query
+select count(*) > 0 from sdb_logs()
+where type = 'Iceberg' and contains(message, 'skipped ''manifest_file''');
+----
+t
+
+statement ok
+call disable_logging();
+
+# Manifest/file pruning leaves id=10..16 in a candidate file; the residual must remove them.
+statement ok
+set variable filtered_scan_tasks = (select list(task) from filtered_plan task);
+
+query
+select count(*), min(id), max(id) from iceberg_scan_tasks(getvariable('filtered_scan_tasks'));
+----
+13	17	29
+
+query
+select distinct row_filter from filtered_plan;
+----
+part = 2 AND id >= 17
+
+# A nonpartition predicate prunes files by their metrics.
+query
+select count(*), sum(record_count)
+from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id >= 25');
+----
+1	10
+
+# SQL typed literals and Boolean expressions survive task transport.
+statement ok
+set variable filtered_scan_tasks = (select list(task) from (
+ select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter',
+ row_filter='amount >= 27.50 OR id IN (1, 2)')) task);
+
+query
+select id from iceberg_scan_tasks(getvariable('filtered_scan_tasks')) order by id;
+----
+1
+2
+28
+29
+
+# Contradictions are handled before discovery.
+query
+select count(*) from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id > 20 AND id < 10');
+----
+0
+
+query
+select count(*) from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='false');
+----
+0
+
+# Turning on server planning must preserve the predicate and exact row results,
+# whether the catalog supplies a plan or falls back to client planning.
+statement ok
+set iceberg_use_server_side_scan_planning=true;
+
+statement ok
+set variable filtered_scan_tasks = (select list(task) from (
+ select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='part = 2 AND id >= 17')) task);
+
+query
+select count(*), min(id), max(id) from iceberg_scan_tasks(getvariable('filtered_scan_tasks'));
+----
+13	17	29
+
+statement ok
+commit;
+
+statement ok
+reset iceberg_use_server_side_scan_planning;
+
+statement error row_filter cannot be NULL
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter=NULL);
+
+statement error not found
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='missing = 1');
+
+statement error subqueries, parameters and function calls are not supported
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id = (select 1)');
+
+statement error subqueries, parameters and function calls are not supported
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id = ?');
+
+statement error exactly one Boolean expression
+select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='true, false');
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.scan_row_filter;

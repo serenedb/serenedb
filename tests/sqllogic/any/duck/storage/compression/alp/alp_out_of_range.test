@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test ALP compression of values outside the int64 range
+
+statement ok
+CREATE TABLE integers(v DOUBLE);
+
+statement ok
+INSERT INTO integers SELECT 9223372036854775807.0 FROM range(3000);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*), count(*) FILTER (WHERE v != 9223372036854775807.0) FROM integers;
+----
+3000	0

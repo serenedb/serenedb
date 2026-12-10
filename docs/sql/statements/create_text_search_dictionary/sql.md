@@ -1,5 +1,6 @@
 ---
 title: "sql"
+description: "Turn an SQL expression into a text search analyzer with the sql template: a function call or a lambda that returns one token or a list of them."
 split: headings
 ---
 

@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    SUPPORT_NESTED_NAMESPACES true
+);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.a;
+
+# First in a transaction, to verify transaction-local tables and scans work
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE IF NOT EXISTS my_datalake.default_${__DATABASE__}.a AS FROM my_datalake.default_${__DATABASE__}.empty_table WITH NO DATA;
+
+query
+select * from my_datalake.default_${__DATABASE__}.a;
+----
+
+statement ok
+ABORT;
+
+# Now outside of a transaction
+statement ok
+CREATE TABLE IF NOT EXISTS my_datalake.default_${__DATABASE__}.a AS FROM my_datalake.default_${__DATABASE__}.empty_table WITH NO DATA;
+
+query
+select * from my_datalake.default_${__DATABASE__}.a;
+----
+
+# Now the table already exists, making the create a no-op
+statement ok
+CREATE TABLE IF NOT EXISTS my_datalake.default_${__DATABASE__}.a AS FROM my_datalake.default_${__DATABASE__}.empty_table WITH NO DATA;
+
+query
+select * from my_datalake.default_${__DATABASE__}.a;
+----
+
+# FIXME:
+# This needs a DROP 'my_datalake.default.a' to make this test rerunnable.

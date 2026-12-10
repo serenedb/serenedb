@@ -26,15 +26,14 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
@@ -105,8 +104,7 @@ void ForeignServerCatalogEntry::Attach(
   const bool restricted = !owner.is_superuser;
   const std::string_view type = absl::StripSuffix(_fdw_name, "_fdw");
   const auto storage = duckdb::StorageExtension::Find(
-    duckdb::DBConfig::GetConfig(context),
-    duckdb::ExtensionHelper::ApplyExtensionAlias(std::string{type}));
+    duckdb::DBConfig::GetConfig(context), std::string{type});
   if (restricted) {
     CheckRestrictedOwner(storage.get());
   }
@@ -123,15 +121,14 @@ void ForeignServerCatalogEntry::Attach(
     if (type == "iceberg") {
       auto warehouse = info.options.extract("warehouse");
       info.path = warehouse ? warehouse.mapped().ToString() : "";
-    } else if (type == "duckdb" || type == "serenedb") {
+    } else if (type == "serenedb") {
       auto path = info.options.extract("path");
       if (!path) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
                         ERR_MSG("option \"path\" is required for ", _fdw_name));
       }
       info.path = path.mapped().ToString();
-      access_mode = type == "serenedb" ? duckdb::AccessMode::READ_ONLY
-                                       : duckdb::AccessMode::AUTOMATIC;
+      access_mode = duckdb::AccessMode::READ_ONLY;
     }
     if (restricted) {
       for (const auto& [key, value] : storage->user_forced_options) {

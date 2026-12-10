@@ -27,14 +27,14 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/file_system.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/segment_list.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>

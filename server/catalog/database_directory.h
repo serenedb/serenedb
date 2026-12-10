@@ -23,7 +23,7 @@
 #include <absl/functional/any_invocable.h>
 
 #include <atomic>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

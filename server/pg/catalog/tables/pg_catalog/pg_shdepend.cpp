@@ -20,7 +20,7 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <string>
 
 #include "pg/catalog/engine/system_table.h"

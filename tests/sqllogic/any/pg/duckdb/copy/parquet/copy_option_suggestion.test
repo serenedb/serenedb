@@ -1,0 +1,13 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+# description: Test suggestion of unknown copy options
+
+statement error
+copy (select 42) to 'file.parquet' (partition_b (a));
+----
+db error: ERROR: option "partition_b" not recognized
+
+
+statement error
+copy (select 42) to 'file.csv' (partition_b (a));
+----
+db error: ERROR: option "partition_b" not recognized

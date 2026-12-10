@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ART creation with the same index already existing
+
+statement ok
+CREATE TABLE tbl AS SELECT range AS i FROM range(100);
+
+# Trigger write-write conflict.
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
+
+connection con2
+statement ok
+BEGIN;
+
+# DUCKDB_ERROR: <REGEX>:.*write-write.*
+connection con2
+statement error
+CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
+
+
+connection con1
+statement ok
+COMMIT;
+
+connection con2
+statement ok
+COMMIT;
+
+query
+SELECT COUNT(*) FROM sdb_indexes;
+----
+1
+
+statement ok
+DROP INDEX my_idx;
+
+# Trigger early-out.
+
+statement ok
+CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
+
+statement ok
+CREATE INDEX IF NOT EXISTS my_idx ON tbl(i);
+
+statement error
+CREATE INDEX my_idx ON tbl(i);
+----
+<REGEX>:.*already exists.*
+
+
+query
+SELECT COUNT(*) FROM sdb_indexes;
+----
+1
+
+statement ok
+DROP INDEX my_idx;

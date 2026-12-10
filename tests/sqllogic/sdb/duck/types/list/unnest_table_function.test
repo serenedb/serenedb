@@ -1,0 +1,141 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test UNNEST in a table function
+
+# standard usage of unnest
+query rowsort
+SELECT * FROM UNNEST(ARRAY[1, 2, 3]);
+----
+1
+2
+3
+
+query rowsort
+SELECT * FROM UNNEST([1, 2, 3]::INT ARRAY);
+----
+1
+2
+3
+
+query rowsort
+SELECT i FROM UNNEST(ARRAY[1, 2, 3]) AS tbl(i);
+----
+1
+2
+3
+
+# list
+query rowsort
+SELECT i FROM UNNEST([[1, 2], [3, 4], NULL, [4, 5, 6, 7]]) AS tbl(i);
+----
+NULL
+{1,2}
+{3,4}
+{4,5,6,7}
+
+# nested nested
+query rowsort
+SELECT i FROM UNNEST([{'a': [1, 2, 3], 'b': [4, 5, 6]}, {'a': [4, 5], 'b': [7, 8, 9, 10]}]) AS tbl(i);
+----
+("{1,2,3}","{4,5,6}")
+("{4,5}","{7,8,9,10}")
+
+# bigger than vector size
+
+query
+SELECT COUNT(*) FROM UNNEST((SELECT LIST(range) FROM range(4000))) AS tbl(i);
+----
+4000
+
+# empty list
+query
+SELECT i FROM UNNEST([]::INT[]) AS tbl(i);
+----
+
+# unnest from a subquery
+# postgres returns an error here
+statement error More than one row returned by a subquery used as an expression
+SELECT * FROM UNNEST((SELECT ARRAY[1,2,3] UNION ALL SELECT ARRAY[1,2,3]));
+
+statement ok
+SET scalar_subquery_error_on_multiple_rows=false
+
+query rowsort
+SELECT * FROM UNNEST((SELECT ARRAY[1,2,3] UNION ALL SELECT ARRAY[1,2,3]));
+----
+1
+2
+3
+
+statement ok
+CREATE TABLE lists AS SELECT [1,2,3] l UNION ALL SELECT [4,5] UNION ALL SELECT [] UNION ALL SELECT [NULL] UNION ALL SELECT [7, 8];
+
+query
+SELECT u FROM lists, UNNEST(l) AS unnest(u) ORDER BY l, u;
+----
+1
+2
+3
+4
+5
+7
+8
+NULL
+
+# unnest with a prepared statement parameter
+statement ok
+PREPARE v1 AS SELECT * FROM UNNEST(?::INT[]);
+
+query rowsort
+EXECUTE v1([1,2,3,4,5]);
+----
+1
+2
+3
+4
+5
+
+# multiple parameters: PostgreSQL's zip form (ROWS FROM), so the second list is a second column
+query rowsort
+SELECT i FROM UNNEST([1, 2], [3, 4]) AS tbl(i);
+----
+1
+2
+
+# issue 7927
+
+statement ok
+CREATE TABLE tbl AS
+SELECT * FROM (VALUES
+	('a', array[4, 5, 5], array[5, 7]),
+	('b', array[2, 3], array[1, 2, 3, 4]),
+	('c', array[2, 3], array[4])
+) t(k, a,b);
+
+query
+SELECT list_sort(array(
+	SELECT list_contains(b, ax)
+	FROM UNNEST(a) ta(ax)
+)) ab_intersect
+FROM tbl
+ORDER BY ALL;
+----
+{f,f}
+{f,t,t}
+{t,t}
+
+query
+SELECT k, a, b,
+	list_sort(ARRAY(
+		SELECT DISTINCT ax
+			FROM UNNEST(a) ta(ax)
+			WHERE ax = any(b)
+			ORDER BY ALL
+	)) ab_intersect
+	FROM tbl
+	ORDER BY k;
+----
+a	{4,5,5}	{5,7}	{5}
+b	{2,3}	{1,2,3,4}	{2,3}
+c	{2,3}	{4}	{}

@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# Can use Dictionary for a VARCHAR column
+statement ok
+CREATE OR REPLACE TABLE t(
+	x VARCHAR USING COMPRESSION Dictionary
+);
+
+statement error Can't compress using user-provided compression type 'DICT_FSST', that type is not available yet
+create table foo (str VARCHAR USING COMPRESSION 'dict_fsst');

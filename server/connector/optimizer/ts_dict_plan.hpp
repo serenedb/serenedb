@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/logical_operator.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/logical_operator.hpp>
 #include <memory>
 
 #include "connector/optimizer/plan_index.h"

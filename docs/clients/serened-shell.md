@@ -7,30 +7,22 @@ split: headings
 
 # serenedb shell
 
-`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries directly against a DuckDB database file — or an in-memory database — **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet, DuckDB), scripting, and formatting SQL.
+`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries in its own in-memory database **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet), scripting, and formatting SQL.
 
 To connect to a running SereneDB server instead, use [`serenedb psql`](./serened-psql.md).
 
 ## Usage
 
 ```sh
-serenedb shell [OPTION]... [FILENAME [SQL]]
+serenedb shell [OPTION]... [:memory: [SQL]]
 ```
 
-`FILENAME` is the path to a DuckDB database file; a new file is created if it does not exist. Without it, or with `:memory:` in its place, the shell works in its own in-memory database `postgres`. The optional `SQL` argument is run before the interactive prompt starts.
+The shell works in its in-memory database `postgres` and opens no database files: a path in place of `:memory:` is refused. The optional `SQL` argument is run before the interactive prompt starts.
 
-The file becomes the default database, named after the file without its extension (`my_data.db` is `my_data`). A file named `postgres` or `temp`, like the shell's own databases, gets `_db` appended: `postgres.db` is `postgres_db`. `.open` closes the file opened before it.
-
-Open an in-memory shell:
+Open the shell:
 
 ```sh
 serenedb shell
-```
-
-Open a database file:
-
-```sh
-serenedb shell my_data.db
 ```
 
 ## Running a single command
@@ -78,11 +70,11 @@ echo "SELECT 'piped' AS src;" | serenedb shell
 
 The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.
 
-What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, search, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in, and the shell never installs or loads one on demand.
+What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, search, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, attaching database files, remote URLs), the dot commands `.shell`, `.system`, `.open`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
@@ -96,7 +88,7 @@ Files under the listed directories and URL prefixes can be read and written; eve
 
 ## Creating objects
 
-Objects are created in the default database: the opened file, or the in-memory database `postgres` when there is no file. What `postgres` holds is gone when the shell exits.
+Objects are created in the default database, the in-memory database `postgres`. What it holds is gone when the shell exits.
 
 ```sh
 serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SELECT count(*) AS rows FROM t;"
@@ -389,7 +381,6 @@ one and `.docs --kind command` lists them all.
 | `.multiline` | | Render in multi-line mode. |
 | `.nullvalue` | `STRING` | Show `STRING` in place of `NULL` values. |
 | `.once` | `?FILE?` | Send the output of the next SQL command only to `FILE`. |
-| `.open` | `?OPTIONS? ?FILE?` | Close the current database and open `FILE`. |
 | `.output` | `?FILE?` | Send output to `FILE`, or to standard output when `FILE` is omitted. |
 | `.pager` | `OPTIONS` | Control when output goes through the pager. |
 | `.print` | `STRING...` | Print `STRING` literally. |
@@ -412,7 +403,6 @@ one and `.docs --kind command` lists them all.
 | `.tables` | `?TABLE?` | List the tables whose names match the `LIKE` pattern `TABLE`. |
 | `.thousand_sep` | `SEP` | Set the thousands separator used to render numbers in `duckbox` mode. |
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |
-| `.ui_command` | `[command]` | Set the command that opens the web interface. |
 | `.version` | | Show the version. |
 | `.width` | `NUM1 NUM2 ...` | Set the minimum column widths for columnar output. |
 
@@ -598,11 +588,7 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 
 | Option                   | Description                                          |
 | :----------------------- | :--------------------------------------------------- |
-| `--readonly`             | Open the database read-only                          |
 | `--safe`                 | Start in [safe mode](#safe-mode)                     |
-| `--storage-version=VER`  | Storage compatibility version for new database files |
-| `--unsigned`             | Allow loading unsigned extensions                    |
-| `--ui`                   | Launch a web interface via the `ui` extension        |
 
 :::note
 The flags `-h`, `-s` and `--list` differ from [`serenedb psql`](./serened-psql.md): in the shell, `-h` shows the help message, `-s` is an alias for `-c`, and `--list` selects the `list` output mode. `-l` lists the databases in both.

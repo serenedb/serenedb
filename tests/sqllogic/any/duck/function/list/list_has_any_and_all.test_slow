@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test list_has_any and list_has_all functions on Large Lists
+
+statement ok
+create table large_lists(l1 int[], l2 int[]);
+
+statement ok
+insert into large_lists values (range(1, 3000), range(2000, 3000));
+
+statement ok
+insert into large_lists values (range(3000), range(3000));
+
+query rowsort
+select list_has_any(l1, l2) from large_lists;
+----
+t
+t
+
+query rowsort
+select list_has_all(l1, l2) from large_lists;
+----
+t
+t

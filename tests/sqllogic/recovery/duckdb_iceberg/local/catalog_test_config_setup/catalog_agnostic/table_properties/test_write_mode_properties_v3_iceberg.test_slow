@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: UPDATE and MERGE honor write.update.mode and write.merge.mode on v3 tables, which use deletion vectors
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.write_modes_v3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.write_modes_v3 (id INTEGER, v VARCHAR) WITH ('format-version'='3');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.write_modes_v3 VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.write_modes_v3',
+    {'write.update.mode': 'copy-on-write', 'write.merge.mode': 'copy-on-write'});
+
+statement error
+UPDATE my_datalake.default_${__DATABASE__}.write_modes_v3 SET v = 'z' WHERE id = 2;
+----
+<REGEX>:.*write.update.mode.*copy-on-write.*
+
+
+statement error
+MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 2 AS id) AS s ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET v = 'z';
+----
+<REGEX>:.*write.merge.mode.*copy-on-write.*
+
+
+statement error
+MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 2 AS id) AS s ON t.id = s.id
+WHEN MATCHED THEN DELETE;
+----
+<REGEX>:.*write.merge.mode.*copy-on-write.*
+
+
+# an insert-only MERGE is an append, so it is allowed and writes no deletion vectors
+
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 4 AS id, 'd' AS v) AS s ON t.id = s.id
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v);
+
+query
+SELECT operation FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.write_modes_v3') ORDER BY sequence_number DESC LIMIT 1;
+----
+append
+
+query
+SELECT content, status, count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.write_modes_v3') GROUP BY ALL ORDER BY ALL;
+----
+DATA	ADDED	2
+
+# with write.merge.mode set to merge-on-read, the same MERGE is allowed and writes a deletion vector
+
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.write_modes_v3', {'write.merge.mode': 'merge-on-read'});
+
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 2 AS id) AS s ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET v = 'z';
+
+query
+SELECT count(*) > 0 FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.write_modes_v3') WHERE content = 'POSITION_DELETES';
+----
+t
+
+query
+SELECT id, v FROM my_datalake.default_${__DATABASE__}.write_modes_v3 ORDER BY id;
+----
+1	a
+2	z
+3	c
+4	d

@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Sample works for #5250
+
+query
+select count(*) from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/page_namespacepage_title_sample.csv', SAMPLE_SIZE = -1)
+----
+3993

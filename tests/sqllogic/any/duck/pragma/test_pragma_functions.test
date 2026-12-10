@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test PRAGMA functions
+
+statement ok
+PRAGMA functions

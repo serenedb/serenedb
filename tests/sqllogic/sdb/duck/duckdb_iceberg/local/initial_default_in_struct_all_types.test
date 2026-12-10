@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+SET Calendar='gregorian';
+
+statement ok
+SET TimeZone='Europe/Amsterdam';
+
+query
+select a from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/add_columns_with_defaults_in_struct/default.db/add_columns_with_defaults_in_struct/metadata/00003-21a957f9-c2ee-431a-9d18-bf257b561198.metadata.json') order by all;
+----
+(test,f,453243,328725092345834,23.34342,23.343424523423433,3423434.23,0011-03-05,12:06:45,"0011-03-05 12:06:45",,World,,,"\\\\x80\\\\x00\\\\x80")
+(test,t,342342,-9223372036854775808,0.34234,0.342343242342342,12345.00,2003-10-20,00:00:00.012345,"1970-01-01 00:00:00.012345","1970-01-01 01:00:00.012345+01",HELLO,f79c3e09-677c-4bbd-a479-3f349cb785e7,"\\\\x01\\\\x02\\\\x03\\\\xFF\\\\x03","\\\\x01\\\\x02")

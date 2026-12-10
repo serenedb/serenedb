@@ -1,0 +1,16 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #5836: Test database oid
+
+statement ok
+CREATE TEMP TABLE x (x INT);
+
+statement ok
+CREATE TABLE x (x INT);
+
+query
+SELECT COUNT(DISTINCT database_oid) FROM sdb_tables();
+----
+2

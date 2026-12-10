@@ -1,0 +1,368 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the glob "**" in s3
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+## Require that these environment variables are also set
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# create a table
+statement ok
+CREATE TABLE mytable AS SELECT i as a, (i*2) as b, power(i,2) as c from range(0,10) tbl(i);
+
+# Clear files left by a retry of this test.
+statement ok
+COPY (SELECT * FROM mytable LIMIT 0) TO 's3://test-bucket/${__DATABASE__}/glob_ss' (FORMAT PARQUET, PARTITION_BY (a), OVERWRITE);
+
+# sanity check: the bucket is empty
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*');
+----
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+----
+
+# one file at the top
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/t0.csv';
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*');
+----
+s3://test-bucket/glob_ss/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+----
+s3://test-bucket/glob_ss/t0.csv
+
+# and 1 file at depth 1 in dir 'a'
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/t0.csv';
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv');
+----
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/a/**');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv');
+----
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+# add 1 file at depth 2 in dir 'a/b/'
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/t0.csv';
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/*/t0.csv');
+----
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/a/**');
+----
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv');
+----
+
+query
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv');
+----
+s3://test-bucket/glob_ss/a/t0.csv
+
+### these next 3 require 'first_wildcard_pos == string::npos' to not trigger a return
+# #   sanity check
+# query I
+# FROM GLOB('s3://test-bucket/glob_ss/partitioned');
+# ----
+
+# #   sanity check
+# query I
+# SELECT COUNT(*) FROM GLOB('s3://test-bucket/glob_ss/partitioned');
+# ----
+# 0
+
+# #   sanity check
+# query I
+# SELECT COUNT(*) FROM GLOB('s3://test-bucket/glob_ss/partitioned/');
+# ----
+# 0
+
+#   sanity check
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/*');
+----
+0
+
+#	partitioned mytable
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/partitioned' (FORMAT PARQUET, PARTITION_BY (a, b));
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**');
+----
+10
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/*/**');
+----
+10
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*');
+----
+10
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*.parquet');
+----
+s3://test-bucket/glob_ss/partitioned/a=0/b=0/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=3/b=6/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=4/b=8/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=5/b=10/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=7/b=14/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=8/b=16/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/*.parquet');
+----
+s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
+
+#	use multiple **
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/**/*.parquet');
+----
+s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
+
+#	fun stuff
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/t0.csv';
+
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/t0.csv';
+
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/a/t0.csv';
+
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/a/b/t0.csv';
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
+----
+16
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
+----
+17
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/*');
+----
+3
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b/*');
+----
+3
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/[a-b]/*');
+----
+6
+
+statement ok
+COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv';
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b/**/*');
+----
+s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/**/*');
+----
+s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/partitioned/a=0/b=0/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=3/b=6/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=4/b=8/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=5/b=10/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=7/b=14/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=8/b=16/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/*/**/*');
+----
+s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/*/**/*');
+----
+s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/t0.csv
+
+query rowsort
+FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/**/*');
+----
+s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/a/b/t0.csv
+s3://test-bucket/glob_ss/a/b/a/t0.csv
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/partitioned/a=0/b=0/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=3/b=6/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=4/b=8/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=5/b=10/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=7/b=14/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=8/b=16/data_0.parquet
+s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
+
+query
+SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+----
+18

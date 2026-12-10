@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test reading procfs files with a reported size of zero
+
+query
+SELECT size, length(content) > 0 FROM read_text('/proc/self/status');
+----
+0	t

@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/crypto/md5.hpp>
+#include <iresearch/common/crypto/md5.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>

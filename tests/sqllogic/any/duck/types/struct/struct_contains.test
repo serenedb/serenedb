@@ -1,0 +1,261 @@
+show-column-names false
+
+# ==========================================================
+# Unnamed struct
+# ==========================================================
+query
+SELECT struct_contains(ROW(1, 2), 2);
+----
+t
+
+query
+SELECT struct_contains(ROW(1, 2), 3);
+----
+f
+
+query
+SELECT struct_contains(ROW(1, 2), NULL);
+----
+NULL
+
+query
+SELECT struct_contains(ROW(1, NULL), 1);
+----
+t
+
+query
+SELECT struct_contains(ROW(1, NULL), NULL);
+----
+NULL
+
+query
+SELECT struct_contains(NULL, 1);
+----
+NULL
+
+query
+SELECT struct_contains(ROW(1), NULL);
+----
+NULL
+
+query
+SELECT struct_contains(ROW(NULL), NULL);
+----
+NULL
+
+query
+SELECT struct_contains(ROW('test', 'notest'), 'notest');
+----
+t
+
+query
+SELECT struct_contains(ROW('test', 'notest'), 'a');
+----
+f
+
+# ==========================================================
+# cast to max logical type
+# ==========================================================
+query
+SELECT struct_contains(ROW(1, 2, 3), TRUE);
+----
+t
+
+query
+SELECT struct_contains(ROW(1, 2, 3), 1.0);
+----
+t
+
+query
+SELECT struct_contains(ROW(1.0, 2.0, 3.0), 2);
+----
+t
+
+# ==========================================================
+# tables
+# ==========================================================
+statement ok
+CREATE TABLE t1 (c0 INT, c1 INT, c2 INT, c3 VARCHAR);
+
+statement ok
+INSERT INTO t1 VALUES (1, 2, 3, 'a'), (4, 5, 6, 'b'), (7, 8, 9, 'c'), (NULL, 10, 11, 'd'), (12, 13, 14, NULL);
+
+query rowsort
+SELECT struct_contains(ROW(c0, c1, c2), 1) FROM t1;
+----
+f
+f
+f
+f
+t
+
+query rowsort
+SELECT struct_contains(ROW(c0, c1, c2), NULL) FROM t1;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT struct_contains(ROW(c0, c1, c2, c3), 1) FROM t1;
+----
+f
+f
+f
+f
+t
+
+query rowsort
+SELECT struct_contains(ROW(c0, c1, c2, c3), 'a') FROM t1;
+----
+f
+f
+f
+f
+t
+
+query rowsort
+SELECT ROW(c0, c1, c2, c3), c0, struct_contains(ROW(c0, c1, c2, c3), c0) FROM t1;
+----
+(,10,11,d)	NULL	NULL
+(1,2,3,a)	1	t
+(12,13,14,)	12	t
+(4,5,6,b)	4	t
+(7,8,9,c)	7	t
+
+# ==========================================================
+# Target type does have match in struct type
+# ==========================================================
+
+query
+SELECT struct_contains(row(1, TRUE, 1.0), '1');
+----
+f
+
+statement ok
+CREATE TABLE mixed_types(c0 INT, c1 BOOL, c2 DECIMAL(10, 2), val VARCHAR);
+
+statement ok
+INSERT INTO mixed_types VALUES (1, TRUE, 1.0, '1'), (2, FALSE, 2.0, '2'), (3, TRUE, 3.0, NULL), (NULL, NULL, NULL, '4');
+
+query rowsort
+SELECT ROW(c0, c1, c2), val, struct_contains(ROW(c0, c1, c2), val) FROM mixed_types;
+----
+(,,)	4	f
+(1,t,1.00)	1	f
+(2,f,2.00)	2	f
+(3,t,3.00)	NULL	NULL
+
+# ==========================================================
+# Nested structs
+# ==========================================================
+
+query
+SELECT struct_contains(ROW(ROW(1, 2), ROW(3, 4)), ROW(1, 2));
+----
+t
+
+query
+SELECT struct_contains(ROW([1, 2], 3), [1, 2]);
+----
+t
+
+query
+SELECT struct_contains(ROW(ROW(1, 2), [1,2]), ROW(5, 6));
+----
+f
+
+query
+SELECT struct_contains(ROW(ROW(1, 2), [1,2]), ROW(1, 2));
+----
+t
+
+query
+SELECT struct_contains(ROW(ROW(1, 2), [1,2]), [1, 2]);
+----
+t
+
+query
+SELECT struct_contains(ROW(ROW(NULL), [1,2]), ROW(NULL));
+----
+t
+
+query
+SELECT struct_contains(ROW(MAP([1], [2])), MAP([1], [2]));
+----
+t
+
+query
+SELECT struct_contains(ROW(MAP([1], [2])), MAP([1], [3]));
+----
+f
+
+query rowsort
+SELECT struct_contains(ROW(ROW(c0, c1), [c0, c1]), ROW(1, 2)) FROM t1;
+----
+f
+f
+f
+f
+t
+
+query rowsort
+SELECT struct_contains(ROW(ROW(c0, c1), [c0, c1]), [1, 2]) FROM t1;
+----
+f
+f
+f
+f
+t
+
+query rowsort
+SELECT struct_contains(NULL, row(c1, c2)) FROM t1;
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+
+# ==========================================================
+# IN keyword (calls struct_contains)
+# ==========================================================
+query
+SELECT 1 in x FROM (SELECT (1, 2) AS x);
+----
+t
+
+statement ok
+CREATE TABLE t0 (c0 INT, c1 INT);
+
+statement ok
+INSERT INTO t0 VALUES (1, 2), (3, 4), (5, 6);
+
+query
+SELECT c0, c0 IN x FROM (SELECT [c0, c1] AS x FROM t0) AS y, t0 ORDER BY c0, x;
+----
+1	t
+1	f
+1	f
+3	f
+3	t
+3	f
+5	f
+5	f
+5	t
+
+# mixed numeric member types
+query
+SELECT struct_contains(ROW(1.0::FLOAT, 2.0::DOUBLE), 1.0::FLOAT), struct_contains(ROW(1::INT, 2::BIGINT), 1::INT);
+----
+t	t
+
+# ==========================================================
+# Errors
+# ==========================================================
+statement error
+SELECT struct_contains({'a': 1, 'b': 2}, 2);
+----
+<REGEX>:.*"struct_contains" can only be used on unnamed structs.*

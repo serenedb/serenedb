@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test deleting many rows from a large table
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+DROP TABLE IF EXISTS s.large_delete;
+
+statement ok
+CREATE TABLE s.large_delete(i INTEGER);
+
+statement ok
+INSERT INTO s.large_delete SELECT * FROM generate_series(0,999999);
+
+query
+SELECT COUNT(*) FROM s.large_delete;
+----
+1000000
+
+statement count 500000
+DELETE FROM s.large_delete WHERE i%2=0;
+
+query
+SELECT COUNT(*) FROM s.large_delete;
+----
+500000
+
+query
+SELECT SUM(i) FROM s.large_delete;
+----
+250000000000

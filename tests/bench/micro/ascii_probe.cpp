@@ -31,8 +31,8 @@
 #include <simdutf.h>
 
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
 #include <iresearch/analysis/text/classify/block_masks.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <random>
 #include <span>
 #include <string>

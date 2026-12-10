@@ -46,6 +46,7 @@ void CSVBuffer::Load(CSVFileHandle &file_handle, shared_ptr<CSVBuffer> recycled)
 		// We keep reading until this block is full
 		actual_buffer_size += file_handle.Read(&buffer[actual_buffer_size], requested_size - actual_buffer_size);
 	}
+	handle.GetMemory().SetUsedSize(actual_buffer_size);
 	last_buffer = file_handle.FinishedReading();
 }
 
@@ -94,6 +95,7 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle &file_handle, bool parallel) {
 		}
 		ReadConcurrently(TaskScheduler::GetScheduler(context), file_handle.Handle(), reads, context);
 	}
+	loaded.GetMemory().SetUsedSize(actual_buffer_size);
 	Adopt(std::move(loaded));
 }
 

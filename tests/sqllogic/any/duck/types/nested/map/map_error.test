@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test map queries triggering various error messages
@@ -18,10 +17,17 @@ SELECT MAP(NULL)
 <slt:ignore>No function matches the given name and argument types 'map("NULL")'<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT MAP 'a'
 ----
 <REGEX>:.*Type \"MAP\" requires type parameters.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Type \"MAP\" requires type parameters.*
+skipif duckdb
+statement error
+SELECT MAP 'a'
 
 
 statement ok

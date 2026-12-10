@@ -579,12 +579,13 @@ unique_ptr<CatalogEntry> DefaultTypeGenerator::CreateDefaultEntry(ClientContext 
 	if (!entry || entry->type.id() == LogicalTypeId::INVALID) {
 		return nullptr;
 	}
+	const Identifier name(entry->name);
 	CreateTypeInfo info;
-	info.SetTypeName(entry_name);
+	info.SetTypeName(name);
 	info.type = LogicalType(entry->type);
 	info.internal = true;
 	info.temporary = true;
-	info.constructors = GetConstructors(*entry, entry_name);
+	info.constructors = GetConstructors(*entry, name);
 	return make_uniq_base<CatalogEntry, TypeCatalogEntry>(catalog, schema, info);
 }
 

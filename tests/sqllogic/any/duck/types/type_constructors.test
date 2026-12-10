@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test overload resolution of type constructors
@@ -36,10 +35,17 @@ SELECT NULL::DECIMAL(99);
 <REGEX>:.*DECIMAL type width must be between 1 and 38.*
 
 
+onlyif duckdb
 statement error
 SELECT NULL::MAP;
 ----
 <REGEX>:.*Type "MAP" requires type parameters.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Type "MAP" requires type parameters.*
+skipif duckdb
+statement error
+SELECT NULL::MAP;
 
 
 # variadic constructors

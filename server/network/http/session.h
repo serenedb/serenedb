@@ -292,8 +292,6 @@ class HttpSession final
     return _prepared[index];
   }
 
-  std::string_view User() const final { return _identity.user; }
-
   yaclib::Task<std::string> Ldap(const pg::hba::LdapOptions& options,
                                  std::string_view user,
                                  std::string_view password) {
@@ -412,29 +410,16 @@ class HttpSession final
     _conn.reset();
   }
 
-  void BindUser(http::AuthContext identity, SessionScope scope) {
+  void BindUser(SessionScope scope) {
     if (_conn &&
-        (scope == SessionScope::Request || _conn_identity != identity)) {
+        (scope == SessionScope::Request || _conn_identity != _identity)) {
       ReleaseConnection();
     }
-    _identity = std::move(identity);
   }
 
-  yaclib::Task<http::AuthResult> Authenticate(std::string_view authorization) {
-    std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
-    SHA256(reinterpret_cast<const uint8_t*>(authorization.data()),
-           authorization.size(), digest.data());
-    if (_authorized.role && ConstantTimeEqual(digest, _authorization) &&
-        pg::ReadRoleLogin(_authorized.user).oid == _authorized.role) {
-      co_return http::AuthResult{.context = _authorized};
-    }
-    auto result = co_await http::Authenticate(_credentials, authorization,
-                                              _peer, _database, _host, *this);
-    if (result.status == http::HttpStatus::None) {
-      _authorization = digest;
-      _authorized = result.context;
-    }
-    co_return result;
+  bool KnownLogin(std::span<const uint8_t> digest) const {
+    return _identity.role && ConstantTimeEqual(digest, _authorization) &&
+           pg::ReadRoleLogin(_identity.user).oid == _identity.role;
   }
 
   // Incremental llhttp feed over the recv channel. Returns the head event or
@@ -489,7 +474,6 @@ class HttpSession final
   http::AuthContext _identity;
   http::AuthContext _conn_identity;
   std::array<uint8_t, SHA256_DIGEST_LENGTH> _authorization{};
-  http::AuthContext _authorized;
 };
 
 template<SocketKind Kind>
@@ -826,20 +810,31 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
         }
 
-        http::AuthResult auth;
+        auto refused = http::HttpStatus::None;
         if (_login) {
-          auth =
-            co_await Authenticate(request.Header(HttpHeader::Authorization));
+          const auto authorization = request.Header(HttpHeader::Authorization);
+          std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
+          SHA256(reinterpret_cast<const uint8_t*>(authorization.data()),
+                 authorization.size(), digest.data());
+          if (!KnownLogin(digest)) {
+            auto login = co_await http::Authenticate(
+              _credentials, authorization, _peer, _database, _host, *this);
+            refused = login.status;
+            if (refused == http::HttpStatus::None) {
+              _authorization = digest;
+              _identity = std::move(login.context);
+            }
+          }
         }
-        if (auth.status != http::HttpStatus::None) {
-          writer.Fixed(auth.status, http::kJsonContentType,
+        if (refused != http::HttpStatus::None) {
+          writer.Fixed(refused, http::kJsonContentType,
                        R"({"error":"unauthorized"})",
                        "WWW-Authenticate: Basic realm=\"serenedb\"\r\n");
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
         } else if (const auto route = _router.Match(request); route.handler) {
-          BindUser(std::move(auth.context), route.session);
+          BindUser(route.session);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {

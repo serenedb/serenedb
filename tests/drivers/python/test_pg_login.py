@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import socket
+import ssl
+import struct
+from pathlib import Path
+
+import psycopg
+import pytest
+from serened import Serened  # type: ignore[import-untyped]
+
+SERENED_BIN = os.environ.get(
+    "SDB_DRV_SERENED_BIN",
+    str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
+)
+
+pytestmark = pytest.mark.skipif(
+    not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)),
+    reason=f"serened binary not found or not executable: {SERENED_BIN}",
+)
+
+PASSWORD = "drv-pg-login-pw"
+CERT = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
+
+RULES = """
+hostssl all drv_pg_login_cert 127.0.0.1/32 scram-sha-256 clientcert=verify-ca
+host all drv_pg_login_scram 127.0.0.1/32 scram-sha-256
+host all drv_pg_login_md5 127.0.0.1/32 md5
+host all drv_pg_login_password 127.0.0.1/32 password
+host all drv_pg_login_radius 127.0.0.1/32 radius radiusservers=127.0.0.1 radiussecrets=secret
+host all drv_pg_login_oauth 127.0.0.1/32 oauth issuer=https://issuer.invalid scope=openid
+"""
+
+
+class _TlsOptional(Serened):
+    def argv(self):
+        return [self.binary, self.datadir,
+                f"--listen=postgres://{self.host}:{self.port}"
+                f"?sslmode=prefer&cert={CERT}&key={CERT}"]
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    root = tmp_path_factory.mktemp("pg_login")
+    serened = _TlsOptional(SERENED_BIN, datadir_root=str(root),
+                           log_path=str(root / "serened.log"))
+    serened.start()
+    try:
+        with psycopg.connect(serened.dsn(), autocommit=True) as conn:
+            for role in ("drv_pg_login_scram", "drv_pg_login_password",
+                         "drv_pg_login_radius", "drv_pg_login_oauth",
+                         "drv_pg_login_cert"):
+                conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{PASSWORD}'")
+            md5 = hashlib.md5(f"{PASSWORD}drv_pg_login_md5".encode()).hexdigest()
+            conn.execute(
+                f"CREATE ROLE drv_pg_login_md5 LOGIN PASSWORD 'md5{md5}'")
+            conn.execute(f"SET hba = $rules${RULES}$rules$")
+        yield serened
+    finally:
+        serened.stop()
+
+
+class _Wire:
+    def __init__(self, server: Serened, user: str, tls: bool = False) -> None:
+        self._sock = socket.create_connection(("127.0.0.1", server.port),
+                                              timeout=30)
+        if tls:
+            self._sock.sendall(struct.pack("!II", 8, 80877103))
+            assert self._sock.recv(1) == b"S"
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            self._sock = context.wrap_socket(self._sock)
+        params = f"user\0{user}\0database\0postgres\0\0".encode()
+        self._sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+
+    def __enter__(self) -> _Wire:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._sock.close()
+
+    def _exact(self, n: int) -> bytes:
+        data = b""
+        while len(data) < n:
+            chunk = self._sock.recv(n - len(data))
+            assert chunk, "the server closed the connection"
+            data += chunk
+        return data
+
+    def _read(self) -> tuple[bytes, bytes]:
+        kind = self._exact(1)
+        (length,) = struct.unpack("!I", self._exact(4))
+        return kind, self._exact(length - 4)
+
+    def request(self) -> tuple[int, bytes]:
+        kind, body = self._read()
+        assert kind == b"R", (kind, body)
+        return struct.unpack("!I", body[:4])[0], body[4:]
+
+    def error(self) -> tuple[str, str]:
+        kind, body = self._read()
+        assert kind == b"E", (kind, body)
+        fields = {chr(f[0]): f[1:].decode() for f in body.split(b"\0") if f}
+        return fields["C"], fields["M"]
+
+    def send(self, kind: bytes, payload: bytes) -> None:
+        self._sock.sendall(kind + struct.pack("!I", len(payload) + 4) + payload)
+
+
+def _sasl(mechanism: bytes, data: bytes) -> bytes:
+    return mechanism + b"\0" + struct.pack("!i", len(data)) + data
+
+
+SCRAM_FIRST = _sasl(b"SCRAM-SHA-256", b"n,,n=,r=nonce")
+NO_PROOF = base64.b64encode(bytes(32)).decode()
+
+
+@pytest.mark.parametrize("message, error", [
+    (_sasl(b"", b"n,,n=,r=nonce"),
+     ("08P01", "malformed SASL initial response")),
+    (_sasl(b"SCRAM-SHA-1", b"n,,n=,r=nonce"),
+     ("08P01", "unsupported SASL mechanism: SCRAM-SHA-1")),
+    (_sasl(b"SCRAM-SHA-256-PLUS", b"n,,n=,r=nonce"),
+     ("08P01", "unsupported SASL mechanism: SCRAM-SHA-256-PLUS")),
+    (_sasl(b"SCRAM-SHA-256", b"n=,r=nonce"),
+     ("08P01", "malformed SCRAM message")),
+    (_sasl(b"SCRAM-SHA-256", b"p=tls-server-end-point,,n=,r=nonce"),
+     ("08P01", "unsupported SCRAM channel binding type")),
+    (_sasl(b"SCRAM-SHA-256", b"q,,n=,r=nonce"),
+     ("08P01", "malformed SCRAM channel binding flag")),
+    (_sasl(b"SCRAM-SHA-256", b"n,a=drv_pg_login_scram,n=,r=nonce"),
+     ("0A000", "authorization identity not supported")),
+    (_sasl(b"SCRAM-SHA-256", b"n,,n="),
+     ("08P01", "malformed SCRAM message")),
+], ids=["no mechanism", "unknown mechanism", "plus without tls",
+        "no gs2 header", "channel binding without plus", "unknown binding flag",
+        "authorization identity", "no nonce"])
+def test_a_malformed_scram_first_message_is_refused(server, message, error):
+    with _Wire(server, "drv_pg_login_scram") as wire:
+        assert wire.request()[0] == 10
+        wire.send(b"p", message)
+        assert wire.error() == error
+
+
+@pytest.mark.parametrize("message, error", [
+    (_sasl(b"SCRAM-SHA-256-PLUS", b"n,,n=,r=nonce"),
+     ("08P01", "SCRAM-SHA-256-PLUS selected without channel binding")),
+    (_sasl(b"SCRAM-SHA-256", b"y,,n=,r=nonce"),
+     ("08P01", "channel binding required")),
+], ids=["plus without binding", "binding declined"])
+def test_a_scram_exchange_over_tls_refuses_a_downgrade(server, message, error):
+    with _Wire(server, "drv_pg_login_scram", tls=True) as wire:
+        assert wire.request()[0] == 10
+        wire.send(b"p", message)
+        assert wire.error() == error
+
+
+def test_a_client_certificate_rule_without_a_ca_is_refused(server):
+    with _Wire(server, "drv_pg_login_cert", tls=True) as wire:
+        assert wire.error() == (
+            "F0000", "client certificates can only be checked if a root "
+            "certificate store is available")
+
+
+@pytest.mark.parametrize("final, error", [
+    ("c=biws", ("08P01", "malformed SCRAM message")),
+    ("c=biws,r=other,p=" + NO_PROOF, ("08P01", "SCRAM nonce mismatch")),
+    ("c=Zm9v,r={nonce},p=" + NO_PROOF,
+     ("08P01", "SCRAM channel binding check failed")),
+    ("c=biws,r={nonce},p=AAAA", ("08P01", "malformed SCRAM proof")),
+], ids=["no proof", "other nonce", "other channel binding", "short proof"])
+def test_a_malformed_scram_final_message_is_refused(server, final, error):
+    with _Wire(server, "drv_pg_login_scram") as wire:
+        assert wire.request()[0] == 10
+        wire.send(b"p", SCRAM_FIRST)
+        code, server_first = wire.request()
+        assert code == 11
+        nonce = dict(field.split("=", 1)
+                     for field in server_first.decode().split(","))["r"]
+        wire.send(b"p", final.format(nonce=nonce).encode())
+        assert wire.error() == error
+
+
+@pytest.mark.parametrize("role, steps, what", [
+    ("drv_pg_login_md5", [5], "password"),
+    ("drv_pg_login_scram", [10, SCRAM_FIRST, 11], "SASL"),
+    ("drv_pg_login_oauth", [10], "SASL"),
+    ("drv_pg_login_oauth",
+     [10, _sasl(b"OAUTHBEARER", b"n,,\x01auth=Bearer not-a-jwt\x01\x01"), 11],
+     "SASL"),
+], ids=["md5", "scram final", "oauth token", "oauth refusal"])
+def test_a_query_inside_a_login_exchange_is_refused(server, role, steps, what):
+    with _Wire(server, role) as wire:
+        for step in steps:
+            if isinstance(step, int):
+                assert wire.request()[0] == step
+            else:
+                wire.send(b"p", step)
+        wire.send(b"Q", b"SELECT 1\0")
+        assert wire.error() == (
+            "08P01", f"expected {what} response, got message type 81")
+
+
+@pytest.mark.parametrize("role", ["drv_pg_login_password", "drv_pg_login_radius"])
+def test_a_cleartext_login_over_plain_tcp_is_refused(server, role):
+    with _Wire(server, role) as wire:
+        assert wire.error() == (
+            "28000", "cleartext password authentication requires TLS")

@@ -20,9 +20,9 @@
 
 #include "pg/types/reg.h"
 
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string_view>

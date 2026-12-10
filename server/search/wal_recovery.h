@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>

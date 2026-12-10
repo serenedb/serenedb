@@ -1,0 +1,20 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS meepo_fdw_poof_srv;
+
+
+statement ok
+CREATE SERVER meepo_fdw_poof_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+query
+SELECT w.fdwname FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw WHERE s.srvname = 'meepo_fdw_poof_srv';
+----
+fdwname
+postgres_fdw
+
+
+statement ok
+DROP SERVER meepo_fdw_poof_srv;

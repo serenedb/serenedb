@@ -25,8 +25,8 @@
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
@@ -40,6 +40,7 @@ namespace {
 
 constexpr size_t kChecksumBytes = sizeof(uint32_t);
 
+#ifndef IRESEARCH_NO_VECTOR
 constexpr duckdb::field_id_t kHnswId = 0;
 constexpr duckdb::field_id_t kHnswOffset = 1;
 constexpr duckdb::field_id_t kHnswSize = 2;
@@ -58,6 +59,7 @@ constexpr duckdb::field_id_t kIvfStats = 3;
 constexpr duckdb::field_id_t kIvfD = 4;
 constexpr duckdb::field_id_t kIvfMetric = 5;
 constexpr duckdb::field_id_t kIvfLevel = 6;
+#endif
 
 std::string SegFileName(const SegmentFiles& files) {
   return FileName(FileName(files.Id(kSegFile)), kSegExt);
@@ -109,14 +111,6 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   }
 }
 
-void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
-                     uint64_t size, uint64_t idx_size) {
-  if (!InRange(offset, size, idx_size)) [[unlikely]] {
-    ThrowCorruptedMeta(".idx metadata: ", what, " of field ", id,
-                       " out of range (offset ", offset, ", size ", size, ")");
-  }
-}
-
 void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
                  uint64_t size, SegmentMeta& meta) {
   in.Set<duckdb::DatabaseInstance&>(db);
@@ -144,6 +138,14 @@ void ReadColumns(duckdb::BinaryDeserializer& in, duckdb::DatabaseInstance& db,
 }
 
 #ifndef IRESEARCH_NO_VECTOR
+void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
+                     uint64_t size, uint64_t idx_size) {
+  if (!InRange(offset, size, idx_size)) [[unlikely]] {
+    ThrowCorruptedMeta(".idx metadata: ", what, " of field ", id,
+                       " out of range (offset ", offset, ", size ", size, ")");
+  }
+}
+
 void WriteGraphFrames(duckdb::BinarySerializer& graph,
                       const HnswGraphFrames& frames) {
   graph.WriteObject(kHnswGraphLevels, "levels",

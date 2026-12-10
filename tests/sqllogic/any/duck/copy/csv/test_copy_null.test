@@ -1,0 +1,149 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test NULL option of copy statement
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# generate CSV file with default delimiter
+# create a table
+statement ok
+CREATE TABLE test_null_option (col_a INTEGER, col_b VARCHAR(10), col_c VARCHAR(10), col_d VARCHAR(10), col_e VARCHAR);
+
+# test COPY ... FROM ...
+# implicitly using default NULL value
+statement count 3
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'NULL');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	(empty)	test	null	NULL
+1	(empty)	test	null	NULL
+2	(empty)	test	null	NULL
+
+statement ok
+DELETE FROM test_null_option;
+
+# explicitly using default NULL value
+statement count 3
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL '');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	NULL	test	null	NULL
+1	NULL	test	null	NULL
+2	NULL	test	null	NULL
+
+statement ok
+DELETE FROM test_null_option;
+
+# make sure a quoted null string is not interpreted as a null value
+statement count 3
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'test');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	(empty)	NULL	null	NULL
+1	(empty)	NULL	null	NULL
+2	(empty)	NULL	null	NULL
+
+statement ok
+DELETE FROM test_null_option;
+
+# setting specific NULL value
+statement count 3
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	(empty)	test	NULL	NULL
+1	(empty)	test	NULL	NULL
+2	(empty)	test	NULL	NULL
+
+# invalid parameter type
+statement error NULL is not supported
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL null);
+
+# delimiter must not appear in the NULL specification
+statement error DELIMITER must not appear in the NULL specification and vice versa
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null,', DELIMITER ',');
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'null');
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (DELIMITER 'null', NULL 'nu');
+
+# no parameter type
+statement error
+COPY test_null_option FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL);
+----
+<slt:ignore>CSV Reader function option "null" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+# empty integer column with non-default NULL string
+statement ok
+CREATE TABLE test_null_option_2 (col_a INTEGER, col_b INTEGER, col_c VARCHAR(10), col_d VARCHAR(10));
+
+statement error It was not possible to automatically detect the CSV parsing dialect
+COPY test_null_option_2 FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_option.csv' (NULL 'null');
+
+# test COPY ... TO ...
+# implicitly using default NULL value
+statement count 3
+COPY test_null_option TO '${__TEST_DIR__}/test_null_option_2.csv';
+
+statement ok
+DELETE FROM test_null_option;
+
+statement count 3
+COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_2.csv';
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	NULL	test	NULL	NULL
+1	NULL	test	NULL	NULL
+2	NULL	test	NULL	NULL
+
+# explicitly using default NULL value
+statement count 3
+COPY test_null_option TO '${__TEST_DIR__}/test_null_option_3.csv' (NULL '');
+
+statement ok
+DELETE FROM test_null_option;
+
+statement count 3
+COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_3.csv' (NULL '');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	NULL	test	NULL	NULL
+1	NULL	test	NULL	NULL
+2	NULL	test	NULL	NULL
+
+# setting specific NULL value
+statement count 3
+COPY test_null_option TO '${__TEST_DIR__}/test_null_option_4.csv' (NULL 'null');
+
+statement ok
+DELETE FROM test_null_option;
+
+statement count 3
+COPY test_null_option FROM '${__TEST_DIR__}/test_null_option_4.csv' (NULL 'null');
+
+query
+SELECT * FROM test_null_option ORDER BY 1 LIMIT 3;
+----
+0	NULL	test	NULL	NULL
+1	NULL	test	NULL	NULL
+2	NULL	test	NULL	NULL

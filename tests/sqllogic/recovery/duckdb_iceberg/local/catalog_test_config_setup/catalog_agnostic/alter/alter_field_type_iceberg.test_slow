@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_struct_field;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.alter_struct_field(
+	col STRUCT(
+		a VARCHAR,
+		b FLOAT,
+		nested STRUCT(d DATE),
+		also_nested STRUCT(e VARCHAR, f BIGINT)
+	),
+	not_a_struct BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_struct_field VALUES (
+	{
+		'a': 'test',
+		'b': 0.213123,
+		'nested': {
+			'd': '2012/8/19'::DATE
+		},
+		'also_nested': {
+			'e': 'test',
+			'f': 42
+		}
+	},
+	false
+);

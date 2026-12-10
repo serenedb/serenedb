@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Issue 491
+
+# PRAGMA table_info provides no output
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+PRAGMA table_info('t0');
+
+query
+SELECT * FROM pragma_table_info('t0');
+----
+0	c0	INTEGER	f	NULL	f

@@ -1,0 +1,56 @@
+show-column-names false
+
+# description: Test that invalid ca_cert_file causes SSL connection to fail
+
+query
+SELECT current_setting('ca_cert_file');
+----
+(empty)
+
+statement ok
+SET enable_server_cert_verification = true;
+
+statement error NULL is not a valid option for ca_cert_file
+SET ca_cert_file = NULL;
+
+statement ok
+SET ca_cert_file = 'README.md';
+
+# FIXME: There are some inconsistencies between curl global options set by spatial AND httpfs on Windows, to be investigated
+# Also, the test relies now on path that are inconsisten on Windows machines
+query
+SELECT current_setting('ca_cert_file') ILIKE '%/README.md';
+----
+t
+
+statement ok
+RESET ca_cert_file;
+
+query
+SELECT current_setting('ca_cert_file');
+----
+(empty)
+
+statement ok
+SET ca_cert_file = 'README.md';
+
+query
+SELECT current_setting('ca_cert_file') ILIKE '%/README.md';
+----
+t
+
+statement ok
+SET ca_cert_file = '';
+
+query
+SELECT current_setting('ca_cert_file');
+----
+(empty)
+
+statement ok
+SET ca_cert_file = 'README.md';
+
+statement error
+FROM read_blob('https://duckdb.org/')
+----
+<REGEX>:.*SSL.*

@@ -17,6 +17,7 @@ BENCH = "bench"
 ORDER = ("perf", "dev", "asan", "tsan", "msan", BENCH)
 CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
+UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
 
 
@@ -101,6 +102,24 @@ def _code(text):
     return f"`{text}`" if text and "`" not in text else text
 
 
+def budgeted_summary(summary):
+    lines = []
+    for line in summary.splitlines():
+        prefix = "uncovered: "
+        if line.startswith(prefix) and len(line) > UNCOVERED_CHARS:
+            files = line[len(prefix):].split("  ")
+            kept, size = [], len(prefix)
+            for f in files:
+                if size + len(f) + 2 > UNCOVERED_CHARS:
+                    break
+                kept.append(f)
+                size += len(f) + 2
+            line = (prefix + "  ".join(kept) + f"  ... and {len(files) - len(kept)} more files "
+                    "(full list: the run's report artifact)")
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def uncovered_row(d):
     what = {"line": "line", "function": "function never called",
             "branch": f"branch never {d.get('direction')}",
@@ -172,7 +191,8 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
     if BENCH in failed or any(k[0] == BENCH for k in red):
         verdict += " · benchmarks ❌"
     if coverage:
-        lines += ["", "**Coverage of the change**", "", "```", *(c["summary"] for c in coverage), "```"]
+        lines += ["", "**Coverage of the change**", "", "```", *(budgeted_summary(c["summary"]) for c in coverage),
+                  "```"]
         uncovered = [d for c in coverage for d in c["uncovered"]]
         if uncovered:
             lines += ["", f"<details><summary>{len(uncovered)} uncovered</summary>", "",
@@ -264,15 +284,15 @@ def post_comment(pr, report_body, entry):
     repo = os.environ.get("GITHUB_REPOSITORY", "serenedb/serenedb")
     out = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments",
                           "--jq", f'.[] | select(.body | startswith("{MARKER}")) | {{id, body}}'],
-                         capture_output=True, text=True, check=True)
+                         stdout=subprocess.PIPE, text=True, check=True)
     found = [json.loads(line) for line in out.stdout.splitlines() if line.strip()]
     body = render_comment(report_body, updated_history(found[0]["body"] if found else "", entry))
     if found:
         subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/comments/{found[0]['id']}",
-                        "-F", "body=@-"], input=body, text=True, check=True, capture_output=True)
+                        "-F", "body=@-"], input=body, text=True, check=True, stdout=subprocess.DEVNULL)
     else:
         subprocess.run(["gh", "api", f"repos/{repo}/issues/{pr}/comments", "-F", "body=@-"],
-                       input=body, text=True, check=True, capture_output=True)
+                       input=body, text=True, check=True, stdout=subprocess.DEVNULL)
 
 
 def main():

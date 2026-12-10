@@ -28,8 +28,8 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/formats/block_codecs.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/formats/block_codecs.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 

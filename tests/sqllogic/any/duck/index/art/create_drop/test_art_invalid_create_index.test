@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+show-column-names false
+
+# description: Test triggering different exceptions
+
+statement ok
+CREATE TABLE integers(i integer, j integer, k BOOLEAN)
+
+statement error
+CREATE INDEX ON integers(i)
+----
+<REGEX>:.*provide an index name.*
+
+
+statement error
+CREATE INDEX i_index ON integers(i COLLATE "NOCASE")
+----
+<REGEX>:.*Index with collation not supported yet.*
+
+
+statement error
+CREATE INDEX i_index ON integers(i COLLATE "de_DE")
+----
+<REGEX>:.*Index with collation not supported yet.*
+
+
+onlyif duckdb
+statement error
+CREATE INDEX i_index ON integers using blabla(i)
+----
+<REGEX>:.*Unknown index type.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
+skipif duckdb
+statement error
+CREATE INDEX i_index ON integers using blabla(i)
+
+
+statement error
+CREATE INDEX i_index ON integers(f)
+----
+<REGEX>:.*does not have a column.*
+
+
+# index on list columns
+statement ok
+create table lists(id int, l int[]);
+
+statement error
+create index i_index on lists(l);
+----
+<REGEX>:.*Invalid type for index key.*
+
+
+statement error
+create index i_index on lists(id, l);
+----
+<REGEX>:.*Invalid type for index key.*
+
+
+# index on constant columns
+statement error
+create index i_index on integers(('hello'));
+----
+<REGEX>:.*does not refer to any columns.*

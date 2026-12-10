@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+# description: Test NaN and inf as aggregate groups
+
+# grouping by inf and nan
+foreach type FLOAT DOUBLE
+
+statement ok
+create table floats(f ${type}, i int);
+
+statement ok
+insert into floats values ('inf', 1), ('inf', 7), ('-inf', 3), ('nan', 7), ('nan', 19), ('-inf', 2)
+
+query
+SELECT f, SUM(i) FROM floats GROUP BY f ORDER BY f;
+----
+-Infinity	5
+Infinity	8
+NaN	26
+
+query
+select sum(f) from floats where 0 < f and f != 'nan'::DOUBLE;
+----
+Infinity
+
+query
+select sum(f) from floats where 0 > f;
+----
+-Infinity
+
+query
+select sum(f) from floats
+----
+NaN
+
+statement ok
+DROP TABLE floats
+
+endloop
+
+# still need to catch overflows during sum operation
+mode skip instable
+statement ok
+create table floats_doubles (f FLOAT, d DOUBLE);
+
+statement ok
+insert into floats_doubles VALUES (2e38, 1e308), (2e38, 1e308), (-1e38, 0), (-1e38, 0);
+
+statement error
+select sum(f) from floats_doubles where f > 0
+
+statement error
+select sum(d) from floats_doubles where d > 0

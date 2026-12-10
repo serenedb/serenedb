@@ -32,6 +32,8 @@ void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
 	func.execution_mode = ExecutionMode;
 
 	loader.RegisterFunction(func);
+	func.SetName("md");
+	loader.RegisterFunction(func);
 }
 
 //===--------------------------------------------------------------------===//

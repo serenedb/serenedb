@@ -1,0 +1,11 @@
+# name: test/sql/storage/compression/rle.test
+# description: DuckDB's storage internals
+# group: [compression]
+
+statement ok
+PRAGMA force_compression='rle'
+
+query I
+SELECT 1
+----
+1

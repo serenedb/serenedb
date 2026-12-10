@@ -26,8 +26,10 @@
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
 
+#include <duckdb/catalog/permissions.hpp>
 #include <duckdb/common/extension_type_info.hpp>
 #include <duckdb/common/value_operations/value_operations.hpp>
+#include <duckdb/function/cast/default_casts.hpp>
 #include <duckdb/function/scalar/regexp.hpp>
 #include <duckdb/planner/expression/bound_between_expression.hpp>
 #include <duckdb/planner/expression/bound_cast_expression.hpp>
@@ -503,7 +505,8 @@ catalog::Tokenizer::TokenizerWrapper ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
   auto wrapper =
-    AcquireTokenizer(ctx.client_context, name, FieldInput(column_info));
+    AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path, name,
+                     FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -1647,7 +1650,7 @@ absl::Status FromFunctionExpression(
     // evaluated outside @@" error -- losing the specific cause. Throw
     // at this boundary so users see the actual reason + a hint.
     SDB_ASSERT(args.size() == 2);
-    FromTSQueryMatch(filter, ctx, *args[0], *args[1]);
+    FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
     return absl::OkStatus();
   }
   if (TryDispatchGeoFunction(filter, ctx, func)) {
@@ -2449,10 +2452,15 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
 absl::Status FromComparisonExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& cmp) {
-  const auto& left = duckdb::BoundComparisonExpression::Left(cmp);
-  const auto& right = duckdb::BoundComparisonExpression::Right(cmp);
-  const auto cmp_type = cmp.GetExpressionType();
-  if (ctx.expr_getter && !TryGetConstant(left) && !TryGetConstant(right)) {
+  const auto* left = &duckdb::BoundComparisonExpression::Left(cmp);
+  const auto* right = &duckdb::BoundComparisonExpression::Right(cmp);
+  auto cmp_type = cmp.GetExpressionType();
+  if (TryGetConstant(*left)) {
+    if (!TryGetConstant(*right)) {
+      std::swap(left, right);
+      cmp_type = duckdb::FlipComparisonExpression(cmp_type);
+    }
+  } else if (ctx.expr_getter && !TryGetConstant(*right)) {
     if (FindColumnInfoForExpr(ctx, cmp)) {
       const duckdb::BoundConstantExpression value{duckdb::Value::BOOLEAN(true)};
       return FromBinaryEq<true>(filter, ctx, cmp, value, false);
@@ -2466,15 +2474,15 @@ absl::Status FromComparisonExpression(
   }
   switch (cmp_type) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
-      return FromBinaryEq<true>(filter, ctx, left, right, false);
+      return FromBinaryEq<true>(filter, ctx, *left, *right, false);
     case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return FromBinaryEq<true>(filter, ctx, left, right, true);
+      return FromBinaryEq<true>(filter, ctx, *left, *right, true);
     case duckdb::ExpressionType::COMPARE_LESSTHAN:
     case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
     case duckdb::ExpressionType::COMPARE_GREATERTHAN:
     case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO: {
       auto op = GetComparisonOp(cmp_type);
-      return FromComparison<true>(filter, ctx, left, right, op);
+      return FromComparison<true>(filter, ctx, *left, *right, op);
     }
     default:
       return absl::UnimplementedError(absl::StrCat(
@@ -2737,6 +2745,13 @@ bool IsLosslessWidening(const duckdb::LogicalType& from,
          (!target->is_signed && target->bits == source->bits);
 }
 
+bool KeepsValue(const duckdb::Expression& cast) {
+  const auto& bound = duckdb::BoundCastExpression::GetBoundCast(
+    cast.Cast<duckdb::BoundFunctionExpression>());
+  return bound.UsesFunction(duckdb::DefaultCasts::NopCast) ||
+         bound.UsesFunction(duckdb::DefaultCasts::ReinterpretCast);
+}
+
 }  // namespace
 
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
@@ -2794,6 +2809,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
       } else if (cast_type.id() != duckdb::LogicalTypeId::BLOB) {
         return nullptr;
       }
+    } else if (!irs::IsJson(info->layout) && !KeepsValue(expr)) {
+      return nullptr;
     }
   }
 
@@ -3571,6 +3588,7 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
+    .role = &duckdb::Role(context),
     .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };

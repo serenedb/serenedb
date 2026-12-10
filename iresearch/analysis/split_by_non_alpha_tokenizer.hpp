@@ -53,8 +53,7 @@ class SplitByNonAlphaTokenizer final
             .keeps_ascii = true};
   }
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept
-    : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
+  explicit SplitByNonAlphaTokenizer(Options opts) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -77,6 +76,8 @@ class SplitByNonAlphaTokenizer final
  private:
   Options _options;
 };
+
+extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
 
 }  // namespace irs::analysis
 namespace magic_enum {

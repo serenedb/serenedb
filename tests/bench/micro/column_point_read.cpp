@@ -33,11 +33,14 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -57,7 +60,6 @@ enum class Codec {
   NullsSparse,
   NullsDense,
   Lz4,
-  Zxc,
   Fsst,
   DictLz4,
   DictZstd,
@@ -88,7 +90,6 @@ duckdb::LogicalType TypeOf(Codec c) {
     case Codec::DictFsst:
     case Codec::Zstd:
     case Codec::Lz4:
-    case Codec::Zxc:
     case Codec::Fsst:
     case Codec::DictLz4:
     case Codec::DictZstd:
@@ -119,8 +120,6 @@ duckdb::CompressionType CompressionOf(Codec c) {
       return COMPRESSION_ZSTD;
     case Codec::Lz4:
       return COMPRESSION_LZ4;
-    case Codec::Zxc:
-      return COMPRESSION_ZXC;
     case Codec::Fsst:
       return COMPRESSION_FSST;
     case Codec::DictLz4:
@@ -182,7 +181,6 @@ struct Generator {
       case Codec::DictFsst:
       case Codec::Zstd:
       case Codec::Lz4:
-      case Codec::Zxc:
       case Codec::Fsst:
       case Codec::DictLz4:
       case Codec::DictZstd:
@@ -256,7 +254,7 @@ std::filesystem::path BenchDir(Codec codec) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
 };
 
@@ -273,7 +271,8 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   const auto root = BenchDir(codec).string();
   const auto rows = Rows();
   const auto type = TypeOf(codec);
-  irs::FileSizes sizes;
+  irs::SegmentMeta meta;
+  uint64_t col_size = 0;
   {
     irs::FileTracker tracker{fs, root, kSeg};
     irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
@@ -292,10 +291,20 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
       pos += take;
     }
     w.Commit(rows);
-    sizes = tracker.Files()[irs::KindIndex(irs::kColFile)];
+    const auto reader = w.TakeReader();
+    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                                 irs::format_utils::View(irs::WriteSegment(
+                                   tracker, [&](duckdb::BinarySerializer& out) {
+                                     irs::WriteSegmentColumns(out, *reader);
+                                   })));
+    col_size = tracker.Written(0).Size(irs::kColFile);
   }
-  seg->reader = std::make_unique<irs::SegmentColumns>(
-    CsDb(), fs, root, kSeg, sizes, duckdb::MappedFileAccess::SEQUENTIAL);
+  seg->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(),
+    irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
+                                 col_size,
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   seg->col = seg->reader->Column(kField);
   if (!seg->col) {
     std::fprintf(stderr, "BuildSeg: column missing\n");
@@ -428,7 +437,6 @@ void DenseWarm(benchmark::State& state, Codec codec) {
   BENCHMARK_CAPTURE(fn, dict_fsst, Codec::DictFsst);                     \
   BENCHMARK_CAPTURE(fn, zstd, Codec::Zstd);                              \
   BENCHMARK_CAPTURE(fn, lz4, Codec::Lz4);                                \
-  BENCHMARK_CAPTURE(fn, zxc, Codec::Zxc);                                \
   BENCHMARK_CAPTURE(fn, fsst, Codec::Fsst);                              \
   BENCHMARK_CAPTURE(fn, dict_lz4, Codec::DictLz4);                       \
   BENCHMARK_CAPTURE(fn, dict_zstd, Codec::DictZstd);                     \

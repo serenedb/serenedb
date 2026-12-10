@@ -37,8 +37,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
+#include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
@@ -46,9 +48,13 @@
 #include "network/cpu_resumer.h"
 #include "network/gate.h"
 #include "network/io_context.h"
+#include "network/pg/login.h"
+#include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
 #include "network/socket.h"
+#include "pg/progress_registry.h"
+#include "runtime/runtime.h"
 #include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
@@ -114,12 +120,16 @@ class Transport : public TransportBase {
  public:
   explicit Transport(IoExecutor& exec)
     requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
-    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   Transport(IoExecutor& exec, asio_ns::ssl::context& ssl)
     requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
              Kind == SocketKind::Client)
-    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {}
+    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
@@ -141,6 +151,13 @@ class Transport : public TransportBase {
   }
 
  protected:
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func) {
+    auto future = Runtime::Get().Run(std::move(func));
+    co_await yaclib::AwaitOn(*_ioexec, future);
+    co_return co_await std::move(future);
+  }
+
   void ReleaseWriters() {
     if (!_send_gate.Blocked()) {
       return;
@@ -239,12 +256,18 @@ class Transport : public TransportBase {
 
   // HAProxy PROXY-protocol preface (v1/v2), consumed raw before any
   // TLS/framing; bytes read past the header are injected back into _recv for
-  // the normal read path. Off is a no-op. Returns false to reject
-  // (require-but-absent, malformed, or EOF before the header). Not used on Ssl
-  // listeners (header precedes TLS).
-  yaclib::Task<bool> ReadProxyPreface(ProxyMode mode) {
+  // the normal read path. Off is a no-op. Not used on Ssl listeners (header
+  // precedes TLS).
+  yaclib::Task<bool> ReadProxyPreface(
+    ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
     if (mode == ProxyMode::Off) {
       co_return true;
+    }
+    if constexpr (Kind != SocketKind::Unix) {
+      const auto peer = ClientAddress();
+      if (!peer || !pg::hba::Contains(proxies, *peer)) {
+        co_return mode == ProxyMode::Optional;
+      }
     }
     std::array<uint8_t, 256> tmp;
     size_t have = 0;
@@ -276,6 +299,7 @@ class Transport : public TransportBase {
         co_return true;
       }
       _proxy_client = r.source_addr;
+      _proxy_port = r.source_port;
       if (have > r.length) {
         InjectRecv(tmp.data() + r.length, have - r.length);
       }
@@ -285,18 +309,67 @@ class Transport : public TransportBase {
 
   std::optional<asio_ns::ip::address> ClientAddress() {
     asio_ns::error_code ec;
-    const auto address = _proxy_client
-                           ? asio_ns::ip::make_address(*_proxy_client, ec)
-                           : _socket.Lowest().remote_endpoint(ec).address();
+    asio_ns::ip::address address;
+    if (_proxy_client) {
+      address = asio_ns::ip::make_address(*_proxy_client, ec);
+    } else if constexpr (Kind == SocketKind::Unix ||
+                         Kind == SocketKind::Client) {
+      return std::nullopt;
+    } else {
+      address = _socket.Lowest().remote_endpoint(ec).address();
+    }
     if (ec) {
       return std::nullopt;
     }
-    if (address.is_v6()) {
-      if (const auto v6 = address.to_v6(); v6.is_v4_mapped()) {
-        return asio_ns::ip::make_address_v4(asio_ns::ip::v4_mapped, v6);
+    return pg::hba::Canonical(address);
+  }
+
+  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
+    std::string_view hostname) {
+    auto network = std::make_shared<sdb::pg::ClientNetwork>();
+    if (const auto address = ClientAddress()) {
+      network->address = address->to_string();
+      network->hostname = hostname;
+      network->port = _proxy_port;
+    }
+    if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+      asio_ns::error_code ec;
+      if (const auto remote = _socket.Lowest().remote_endpoint(ec);
+          !ec && !_proxy_client) {
+        network->port = remote.port();
+      }
+      if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
+        network->server_address =
+          pg::hba::Canonical(local.address()).to_string();
+        network->server_port = local.port();
       }
     }
-    return address;
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (_socket.IsTls()) {
+        auto status = pg::ReadSslStatus(_socket.TlsStream().native_handle());
+        network->ssl = true;
+        network->ssl_version = status.version;
+        network->ssl_cipher = status.cipher;
+        network->ssl_bits = status.bits;
+        network->ssl_client_dn = std::move(status.client_dn);
+        network->ssl_client_serial = std::move(status.client_serial);
+        network->ssl_issuer_dn = std::move(status.issuer_dn);
+      }
+    }
+    return network;
+  }
+
+  pg::LoginPeer Peer() {
+    const auto address = ClientAddress();
+    pg::LoginPeer peer{.address = address ? *address : asio_ns::ip::address{},
+                       .is_local = Kind == SocketKind::Unix && !_proxy_client,
+                       .is_ssl = _socket.IsTls()};
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (peer.is_ssl) {
+        peer.ssl = _socket.TlsStream().native_handle();
+      }
+    }
+    return peer;
   }
 
   void InjectRecv(const uint8_t* data, size_t len) {
@@ -361,6 +434,7 @@ class Transport : public TransportBase {
   // Non-owning: this session's io worker, which IS the IoExecutor.
   IoExecutor* _ioexec;
 
+  message::ChunkPool _recv_chunks{0};
   message::Buffer _recv{kReadBlock, kWireChunkMax};
   message::Buffer _send{
     kWireChunkMin, kWireChunkMax, kSendFlushSize,
@@ -385,6 +459,7 @@ class Transport : public TransportBase {
   SendGate _send_gate{_send_written, *_task};
   bool _handed_off = false;
   std::optional<std::string> _proxy_client;
+  uint16_t _proxy_port = 0;
 
  private:
   static duckdb::shared_ptr<CpuResumer> MakeResumer() {

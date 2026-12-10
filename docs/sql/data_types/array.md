@@ -1,5 +1,6 @@
 ---
 title: Array
+description: "Store embeddings and other fixed-length vectors in an ARRAY column. Declare it as INTEGER[3], build values with array_value, and read elements by index."
 sidebar_position: 2
 split: headings
 ---

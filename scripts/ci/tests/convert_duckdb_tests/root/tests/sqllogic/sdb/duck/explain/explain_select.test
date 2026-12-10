@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Query plans are serened's own
+
+query
+EXPLAIN SELECT 1
+----
+physical_plan	<REGEX>:.*PROJECTION.*

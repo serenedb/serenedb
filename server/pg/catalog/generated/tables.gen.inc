@@ -892,6 +892,16 @@ inline constexpr SystemSqlColumn kPgHbaFileRulesColumns[] = {
   {"error", kText, 0, false, false, 100, 0, SystemKey::None},
 };
 inline constexpr SystemSql kPgHbaFileRulesSql{kPgHbaFileRulesFunction, "pg_catalog", "pg_hba_file_rules", 0, 0, 0, '\0', '\0', true, 0x0, false, kPgHbaFileRulesColumns};
+inline constexpr SystemSqlColumn kPgIdentFileMappingsColumns[] = {
+  {"map_number", kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"file_name", kText, 0, false, false, 100, 0, SystemKey::None},
+  {"line_number", kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"map_name", kText, 0, false, false, 100, 0, SystemKey::None},
+  {"sys_name", kText, 0, false, false, 100, 0, SystemKey::None},
+  {"pg_username", kText, 0, false, false, 100, 0, SystemKey::None},
+  {"error", kText, 0, false, false, 100, 0, SystemKey::None},
+};
+inline constexpr SystemSql kPgIdentFileMappingsSql{kPgIdentFileMappingsFunction, "pg_catalog", "pg_ident_file_mappings", 0, 0, 0, '\0', '\0', true, 0x0, false, kPgIdentFileMappingsColumns};
 inline constexpr SystemSqlColumn kPgPreparedStatementColumns[] = {
   {"name", kText, 0, false, false, 100, 0, SystemKey::None},
   {"statement", kText, 0, false, false, 100, 0, SystemKey::None},

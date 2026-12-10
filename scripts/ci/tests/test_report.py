@@ -85,6 +85,36 @@ def test_a_failed_job_finds_its_arm64_and_check_results():
     assert "- ❌ **tsan**: failure before any test result" in body
 
 
+def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_path, monkeypatch):
+    shards = [shard("perf"), shard("bench")]
+    needs = {"perf": {"result": "success"}, "bench": {"result": "failure"}}
+    body, summary = report.build_report(shards, [unit("perf", "passed"), unit("bench", "failed")],
+                                        needs, "https://example.com/runs/1")
+    assert summary["verdict"] == "✅ · benchmarks ❌"
+    assert "- ❌ **bench/x86_64**: 0 passed, 1 failed" in body
+    assert report.statuses(needs) == {"tests": "success", "bench": "failure"}
+    needs = {"perf": {"result": "failure"}, "bench": {"result": "success"}}
+    _, summary = report.build_report(shards, [unit("perf", "failed"), unit("bench", "passed")],
+                                     needs, "https://example.com/runs/1")
+    assert summary["verdict"] == "❌ 1 failed"
+    assert report.statuses(needs) == {"tests": "failure", "bench": "success"}
+    assert report.statuses({"prepare": {"result": "cancelled"}, "bench": {"result": "skipped"}}) == (
+        {"tests": "failure", "bench": "failure"})
+    _, summary = report.build_report([], [], {"bench": {"result": "failure"}}, "https://example.com/runs/1")
+    assert summary["verdict"] == "✅ · benchmarks ❌"
+
+    (tmp_path / "results").mkdir()
+    outputs = tmp_path / "outputs"
+    outputs.write_text("earlier=1\n")
+    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}, "bench": {"result": "failure"}}')
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"),
+                                      "--status", str(outputs), "--out", str(tmp_path / "report.md")])
+    report.main()
+    assert outputs.read_text() == "earlier=1\ntests=success\nbench=failure\n"
+
+
 def test_the_coverage_comes_from_the_coverage_job_or_the_dev_results_and_never_a_test_summary(tmp_path):
     results = tmp_path / "results" / "results-dev-linux-amd64"
     (results / "test-dev-1of1").mkdir(parents=True)

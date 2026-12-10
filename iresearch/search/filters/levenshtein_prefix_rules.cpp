@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "iresearch/search/filters/boolean_filter.hpp"
@@ -45,7 +46,8 @@ struct LevenshteinPrefixFusionRule {
 
 bool SplitsCharacter(const ByEditDistanceOptions& opts, bytes_view target,
                      size_t cut) noexcept {
-  return !opts.bytes && cut < target.size() && (target[cut] & 0xC0) == 0x80;
+  return !opts.bytes && cut < target.size() &&
+         duckdb::Utf8Proc::IsContinuation(target[cut]);
 }
 
 struct PrefixEntry {

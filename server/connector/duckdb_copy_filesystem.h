@@ -24,13 +24,11 @@
 #include <duckdb/common/file_system.hpp>
 #include <string_view>
 
-namespace sdb::message {
-
-class Buffer;
-}
+#include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 
+inline constexpr std::string_view kDevStdin = "/dev/stdin";
 inline constexpr std::string_view kDevStdout = "/dev/stdout";
 
 class CopyOutput {
@@ -82,7 +80,5 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
   duckdb::idx_t SeekPosition(duckdb::FileHandle& handle) final;
   duckdb::FileType GetFileType(duckdb::FileHandle& handle) final;
 };
-
-void DrainToHandle(message::Buffer& buffer, duckdb::FileHandle& handle);
 
 }  // namespace sdb::connector

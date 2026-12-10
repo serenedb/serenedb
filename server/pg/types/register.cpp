@@ -34,6 +34,7 @@
 #include "pg/types/range.h"
 #include "pg/types/reg.h"
 #include "pg/types/tid.h"
+#include "pg/types/time_zone.h"
 #include "pg/types/vector.h"
 #include "pg/types/xml.h"
 
@@ -55,6 +56,7 @@ void RegisterTypes(duckdb::DatabaseInstance& db) {
   RegisterXml(casts, functions);
   RegisterRange(casts, functions);
   RegisterGeometric(casts, functions);
+  RegisterTimeZoneAbbreviations();
   RegisterFunctions(db, std::move(functions));
 }
 

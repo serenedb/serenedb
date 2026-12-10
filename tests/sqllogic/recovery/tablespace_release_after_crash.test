@@ -1,0 +1,56 @@
+control substitution on
+
+
+statement ok
+CREATE TABLESPACE trc_space LOCATION '${__TEST_DIR__}/trc_space';
+
+
+statement ok
+SET sdb_faults = 'pause_location_release';
+
+
+statement ok
+DROP TABLESPACE trc_space;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_location_release:parked';
+
+
+statement ok
+CREATE TABLE trc_rows (id BIGINT, body TEXT);
+
+
+statement ok
+INSERT INTO trc_rows SELECT i, 'row ' || i FROM range(0, 1000000) t(i);
+
+
+skipif pg-wire-extended
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+skipif pg-wire-extended
+statement error connection closed
+SELECT 1;
+
+
+onlyif pg-wire-extended
+statement error connection closed
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS stored FROM trc_rows;
+----
+stored
+1000000
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/trc_space/OWNER');
+----
+owners
+0

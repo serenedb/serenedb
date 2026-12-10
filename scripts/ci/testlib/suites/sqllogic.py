@@ -8,10 +8,12 @@ import services
 
 from .. import reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
-from ..servers import RestartingServer, Server, ServerPool
+from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import plan, skipped
+from .duckdb import THREADS
 
 ENGINES = ("pg-wire-simple", "pg-wire-extended")
+DUCK_ENGINE = "duckdb"
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
 INFERENCE_CPUS = {"svc:ollama": 8, "svc:kev": 8}
@@ -42,8 +44,9 @@ def runner_binary(ctx):
             return bundled
         target = Path(os.environ.get("CARGO_TARGET_DIR", ctx.root / ".cache" / "cargo-target"))
         manifest = ctx.root / "third_party" / "sqllogictest-rs" / "sqllogictest-bin" / "Cargo.toml"
+        features = ["--features", "duckdb"] if os.environ.get("DUCKDB_LIB_DIR") else []
         subprocess.run(["cargo", "build", "--manifest-path", str(manifest), "--target-dir",
-                        str(target), "--release", "--quiet"], check=True)
+                        str(target), "--release", "--quiet", *features], check=True)
         _runner_path = target / "release" / "sqllogictest"
         return _runner_path
 
@@ -300,6 +303,41 @@ def postgres_units(ctx, args, skips):
     return units
 
 
+def duck_units(ctx, args, skips):
+    bundled = ctx.build.dir and ctx.build.bin("sqllogictest").is_file()
+    if not bundled and not os.environ.get("DUCKDB_LIB_DIR"):
+        raise SystemExit("the duck suite runs on DuckDB's library: set DUCKDB_LIB_DIR to the directory of "
+                         "DuckDB 2.0.1's libduckdb.so (tests/sqllogic/README.md)")
+    base = sqllogic_dir(ctx)
+    generated_tests(ctx, "write")
+    units = []
+    for path in find_tests(base / "duck", args.fast):
+        rel = str(path.relative_to(base))
+        uid = f"duck:{DUCK_ENGINE}:{rel}"
+        skip = skipped(skips, uid)
+        if skip:
+            ctx.skips.append((uid, skip))
+            continue
+        cost, timeout = plan(ctx, uid, default_seconds(path, rel))
+        units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
+                          timeout=unit_timeout(args, timeout, path), group=f"duck:{rel}"))
+    return units
+
+
+def _duck_run(ctx, args, rel):
+    def run(r):
+        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
+                "--shutdown-timeout", "60"]
+        if args.override:
+            argv += ["--override"]
+        out = r.outcome(r.exec(argv, env=THREADS, cwd=sqllogic_dir(ctx)))
+        if out.status == FAILED and not out.signature:
+            out.detail = _runner_failure(r.log) or out.detail
+        return out
+
+    return run
+
+
 def _private_run(ctx, args, rel, engine, part):
     def run(r):
         server = Server(ctx, r.dir / "server", listen_ssl=True, profile_dir=r.profile_dir,
@@ -310,15 +348,9 @@ def _private_run(ctx, args, rel, engine, part):
                          cwd=sqllogic_dir(ctx))
         finally:
             stop = server.stop()
-        out = r.outcome(res, san_dirs=(server.san_dir,))
+        out = private_outcome(r.outcome(res, san_dirs=(server.san_dir,)), stop, server)
         if out.status in (STUCK, CRASHED):
             return out
-        if stop and stop[0] == "stuck":
-            return Outcome(STUCK, "serened did not stop on SIGTERM at the end of the test",
-                           signature="serened stop stuck")
-        if stop and stop[1] not in (0, None):
-            sig = server.crash_signature()
-            return Outcome(CRASHED, f"serened exited with {stop[1]}: {sig}", signature=sig)
         if out.status == FAILED and not out.signature:
             out.detail = _runner_failure(r.log) or out.detail
         return out

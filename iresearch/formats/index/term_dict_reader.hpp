@@ -40,7 +40,7 @@
 
 namespace irs {
 
-class SegmentIndex;
+class SegmentReader;
 
 }  // namespace irs
 namespace irs::term_dict {
@@ -52,10 +52,10 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 const Separators& separators, duckdb::ReadStream& in,
+  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -95,7 +95,7 @@ class TermReaderImpl final : public TermReader {
                                TermPostings::ptr reuse) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
-  bool Small() const noexcept { return _index.Small(); }
+  bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
   const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
@@ -112,12 +112,11 @@ class TermReaderImpl final : public TermReader {
   bool Excludes(bytes_view term) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
-  const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

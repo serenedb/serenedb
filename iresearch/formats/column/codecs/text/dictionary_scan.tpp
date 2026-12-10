@@ -26,6 +26,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <duckdb/common/bit_utils.hpp>
 #include <duckdb/common/types/selection_vector.hpp>
 #include <duckdb/common/vector/dictionary_vector.hpp>
 #include <duckdb/common/vector/flat_vector.hpp>
@@ -378,7 +379,8 @@ class FilterVerdicts {
         }
       }
       U8x8 lanes;
-      std::memcpy(&lanes, kBitsetByteTable[accepts].data(), sizeof(lanes));
+      std::memcpy(&lanes, duckdb::SET_BIT_POSITIONS[accepts].data(),
+                  sizeof(lanes));
       const U32x8 kept_eight = first + __builtin_convertvector(lanes, U32x8);
       std::memcpy(kept_rows + kept, &kept_eight, sizeof(kept_eight));
       kept += std::popcount(accepts);
@@ -495,7 +497,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
+        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
         duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
     }

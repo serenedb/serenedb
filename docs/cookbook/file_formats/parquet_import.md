@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/parquet_import
 - /docs/guides/import/parquet_import
 - /docs/preview/guides/file_formats/parquet_import
 - /docs/stable/guides/file_formats/parquet_import
-title: Parquet Import
+title: "Parquet Import: load files with read_parquet and COPY"
+sidebar_label: Parquet Import
+description: "Import a Parquet file into SereneDB with read_parquet, CREATE TABLE AS or COPY, and add columns missing from the file with UNION ALL BY NAME."
 split: page
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: VACUUM
+description: "Use VACUUM options to flush recent writes, or compact tables and their inverted indexes to reclaim space. Plain VACUUM is accepted for PostgreSQL compatibility."
 split: headings
 ---
 
@@ -32,6 +33,8 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 `VACUUM FULL` is not supported:
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_005" />
+
+`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it or ownership of it. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing.
 
 ## Table and Index Maintenance
 

@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+CREATE TABLE events(worker INTEGER, step INTEGER)
+
+concurrentloop worker 0 4
+loop step 0 3
+statement ok
+INSERT INTO events VALUES (${worker}, ${step})
+
+endloop
+endloop
+
+query
+SELECT count(*) AS n, count(DISTINCT worker) AS workers, sum(step) AS steps FROM events
+----
+n	workers	steps
+12	4	12
+
+statement ok
+CREATE TABLE names(name VARCHAR)
+
+concurrentforeach name alpha beta gamma
+statement ok
+INSERT INTO names VALUES ('${name}')
+
+endloop
+
+query
+SELECT string_agg(name, ',' ORDER BY name) AS names FROM names
+----
+names
+alpha,beta,gamma
+
+concurrentloop reader 0 3
+query nosort counted
+SELECT count(*) AS n FROM events
+----
+
+endloop
+
+query nosort counted
+SELECT 12 AS n
+----

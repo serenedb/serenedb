@@ -103,6 +103,11 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
 // distinguishes, and every file error into io_error.
 int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   const auto& extra = error.ExtraInfo();
+  if (const auto sqlstate = extra.find("sqlstate");
+      sqlstate != extra.end() && sqlstate->second.size() == 5) {
+    const auto& code = sqlstate->second;
+    return MAKE_SQLSTATE(code[0], code[1], code[2], code[3], code[4]);
+  }
   if (const auto it = extra.find("errno");
       it != extra.end() && error.Type() == duckdb::ExceptionType::IO) {
     const auto& text = it->second;
@@ -132,6 +137,24 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   }
   if (subtype == "FEATURE_NOT_SUPPORTED") {
     return ERRCODE_FEATURE_NOT_SUPPORTED;
+  }
+  if (subtype == "CANT_CHANGE_RUNTIME_PARAM") {
+    return ERRCODE_CANT_CHANGE_RUNTIME_PARAM;
+  }
+  if (subtype == "RESERVED_NAME") {
+    return ERRCODE_RESERVED_NAME;
+  }
+  if (subtype == "INVALID_NAME") {
+    return ERRCODE_INVALID_NAME;
+  }
+  if (subtype == "INVALID_GRANT_OPERATION") {
+    return ERRCODE_INVALID_GRANT_OPERATION;
+  }
+  if (subtype == "OBJECT_IN_USE") {
+    return ERRCODE_OBJECT_IN_USE;
+  }
+  if (subtype == "AMBIGUOUS_FUNCTION") {
+    return ERRCODE_AMBIGUOUS_FUNCTION;
   }
   if (subtype == "STATEMENT_TOO_COMPLEX") {
     return ERRCODE_STATEMENT_TOO_COMPLEX;
@@ -166,7 +189,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
     if (kind.find("Function") != std::string_view::npos) {
       return dup ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
     }
-    if (kind == "Type" || kind == "Constraint") {
+    if (kind == "Type" || kind == "Constraint" || kind == "Role" ||
+        kind == "Foreign Data Wrapper" || kind == "Foreign Server" ||
+        kind == "Subscription" || kind == "Tokenizer" || kind == "Tablespace") {
       return dup ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
     }
     if (kind == "prepared statement") {
@@ -300,6 +325,10 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
   }
   if (auto it = error.ExtraInfo().find("hint"); it != error.ExtraInfo().end()) {
     data.errhint = it->second;
+  }
+  if (auto it = error.ExtraInfo().find("context");
+      it != error.ExtraInfo().end()) {
+    data.context = it->second;
   }
   return data;
 }

@@ -20,12 +20,16 @@
 
 #include "connector/view_index_bind.h"
 
+#include <absl/algorithm/container.h>
+
+#include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/multi_file/multi_file_reader.hpp>
 #include <duckdb/common/multi_file/multi_file_states.hpp>
 #include <duckdb/parser/parsed_data/create_view_info.hpp>
 #include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <duckdb/planner/expression_binder/index_binder.hpp>
 #include <duckdb/planner/expression_iterator.hpp>
+#include <duckdb/planner/logical_operator_visitor.hpp>
 #include <duckdb/planner/operator/logical_create_index.hpp>
 #include <duckdb/planner/operator/logical_empty_result.hpp>
 #include <duckdb/planner/operator/logical_filter.hpp>
@@ -99,6 +103,17 @@ const duckdb::LogicalType& ColumnType(duckdb::LogicalGet& leaf,
   return leaf.GetColumnType(column);
 }
 
+bool Consistent(duckdb::LogicalOperator& op) {
+  bool consistent = true;
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](duckdb::unique_ptr<duckdb::Expression>* expression) {
+      consistent = consistent && (*expression)->IsConsistent();
+    });
+  return consistent && absl::c_all_of(op.children, [](const auto& child) {
+           return Consistent(*child);
+         });
+}
+
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& op,
                               duckdb::ColumnBinding binding,
                               const duckdb::LogicalType& type) {
@@ -143,10 +158,22 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
                     ERR_MSG("plain indexes on views are not supported; use an "
                             "inverted index instead"));
   }
+  bool checked = info->source_index.empty() || view.immutable_indexes;
+  SDB_IF_FAILURE("view_index_definition_unchecked") { checked = false; }
+  if (checked && !Consistent(*plan)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG("functions in the definition of an indexed view must be marked "
+              "IMMUTABLE"),
+      ERR_DETAIL("View \"", view.name.GetIdentifierName(),
+                 "\" calls a function whose result depends on the session or "
+                 "the query, so its index would hold one reader's rows."));
+  }
 
   auto view_info = view.GetInfo();
   auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
   const auto fp = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                      view.BindsAsOwner(),
                                       catalog::ParseKeyColumns(info->options));
   duckdb::optional_ptr<duckdb::LogicalGet> leaf;
   std::vector<duckdb::unique_ptr<duckdb::Expression>> pk_refs;
@@ -207,7 +234,8 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();
-    bound_where = where_binder.Bind(where_copy);
+    bound_where = checked ? where_binder.BindKey(where_copy)
+                          : where_binder.Bind(where_copy);
   }
 
   const auto top = plan->GetColumnBindings();
@@ -284,12 +312,29 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("only inverted indexes are supported on a table"));
   }
+  auto& home = table.ParentSchema(context);
+  for (size_t i = 0; i < info->expressions.size(); ++i) {
+    binder.QualifyUserFunctions(home, *info->expressions[i]);
+    binder.QualifyUserFunctions(home, *info->parsed_expressions[i]);
+  }
+  if (info->where_clause) {
+    binder.QualifyUserFunctions(home, *info->where_clause);
+  }
   auto& dependencies = info->dependencies;
   auto& catalog = table.ParentCatalog();
   duckdb::catalog_entry_callback_t lookup_callback =
     [&dependencies, &catalog](duckdb::CatalogEntry& entry) {
       if (&catalog == &entry.ParentCatalog()) {
         dependencies.AddDependency(entry);
+      } else if (!entry.internal &&
+                 (entry.type == duckdb::CatalogType::MACRO_ENTRY ||
+                  entry.type == duckdb::CatalogType::TABLE_MACRO_ENTRY)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("cross-database references are not implemented: \"",
+                  entry.ParentCatalog().GetName().GetIdentifierName(), ".",
+                  entry.ParentSchemaName().GetIdentifierName(), ".",
+                  entry.name.GetIdentifierName(), "\""));
       }
     };
   duckdb::IndexBinder index_binder(binder, context, &table, info.get());

@@ -37,6 +37,7 @@ class Runtime;
 struct StorageConfig {
   catalog::ServerDirectory layout;
   std::string hba_config;
+  std::string ident_config;
   bool default_database = true;
   bool require_existing = false;
   std::string abandon_wal;

@@ -10,6 +10,7 @@ from pg_catalog import claims  # noqa: E402
 EXEMPT = {
     # A subscription lists its tables only once it has reached its publisher.
     "pg_subscription_rel",
+    "pg_ident_file_mappings",
 }
 
 FIXTURE = [
@@ -39,6 +40,7 @@ FIXTURE = [
     "COMMENT ON TABLE stc_parent IS 'fixture parent'",
     "COMMENT ON COLUMN stc_parent.name IS 'fixture column'",
     "CREATE ROLE stc_role",
+    "COMMENT ON ROLE stc_role IS 'fixture role'",
     "CREATE ROLE stc_member",
     "GRANT stc_role TO stc_member",
     "GRANT SELECT ON stc_parent TO stc_role",

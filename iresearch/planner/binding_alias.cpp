@@ -104,6 +104,26 @@ bool BindingAlias::Matches(const BindingAlias &other) const {
 	return true;
 }
 
+vector<BindingAlias> BindingAlias::TableQualifications(const vector<Identifier> &names, idx_t table_index) {
+	vector<BindingAlias> result;
+	auto &table = names[table_index];
+	if (table_index >= 1) {
+		// interpret names[0] as the catalog and names[1..table_index-1] as the schema path
+		vector<Identifier> schema_path;
+		for (idx_t i = 1; i < table_index; i++) {
+			schema_path.push_back(names[i]);
+		}
+		result.emplace_back(names[0], std::move(schema_path), table);
+	}
+	// interpret all qualifiers as a (nested) schema path with no catalog
+	vector<Identifier> schema_path;
+	for (idx_t i = 0; i < table_index; i++) {
+		schema_path.push_back(names[i]);
+	}
+	result.emplace_back(Identifier(), std::move(schema_path), table);
+	return result;
+}
+
 bool BindingAlias::operator==(const BindingAlias &other) const {
 	return catalog == other.catalog && qualified_name == other.qualified_name;
 }

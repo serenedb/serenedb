@@ -39,6 +39,9 @@ struct BindingAlias {
 
 	//! Whether the (possibly less specific) `other` reference matches this (fully-qualified) binding alias
 	bool Matches(const BindingAlias &other) const;
+	//! Build the candidate table-qualification interpretations for a reference "[qualifiers...].table", in precedence
+	//! order (most top-level first): "catalog + schema path" before "schema path only".
+	static vector<BindingAlias> TableQualifications(const vector<Identifier> &names, idx_t table_index);
 	bool operator==(const BindingAlias &other) const;
 	string ToString() const;
 

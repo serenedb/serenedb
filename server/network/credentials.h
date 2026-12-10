@@ -119,7 +119,7 @@ bool VerifyClientProof(const ScramVerifier& verifier,
 // StoredKey, constant-time compare). Lets HTTP Basic auth share the same
 // credential store as the pg wire's SCRAM exchange.
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
-                                 std::string_view password, bool cached);
+                                 std::string_view password);
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
                      std::string_view password, bool cached);

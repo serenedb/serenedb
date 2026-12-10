@@ -39,7 +39,7 @@ bool HashesEmptyPassword(std::string_view role, std::string_view password) {
     return network::VerifyCleartextAgainstMd5(password, role, "");
   }
   const auto verifier = network::ParseScramVerifier(password);
-  return verifier && network::VerifyCleartextAgainstScram(*verifier, "", false);
+  return verifier && network::VerifyCleartextAgainstScram(*verifier, "");
 }
 
 }  // namespace

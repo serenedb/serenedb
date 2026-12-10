@@ -42,16 +42,6 @@ bool TakeScheme(std::string_view& header, std::string_view scheme) {
   return true;
 }
 
-bool PasswordMatches(const Credential& stored, pg::hba::Method method,
-                     std::string_view user, std::string_view password,
-                     bool cached) {
-  if (method == pg::hba::Method::Scram) {
-    return stored.scram &&
-           VerifyCleartextAgainstScram(*stored.scram, password, cached);
-  }
-  return VerifyCleartext(stored, user, password, cached);
-}
-
 }  // namespace
 
 std::optional<std::string> DecodeAuthorization(std::string_view authorization) {
@@ -66,7 +56,8 @@ std::optional<std::string> DecodeAuthorization(std::string_view authorization) {
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
                                                    bool doomed) {
   const auto verify = [&](const Credential& stored) {
-    return PasswordMatches(stored, method, _user, _password, !doomed);
+    return (method != pg::hba::Method::Scram || stored.scram) &&
+           VerifyCleartext(stored, _user, _password, !doomed);
   };
   const auto credential = _credentials.LookupCredential(_user);
   const bool ok = credential ? verify(*credential)

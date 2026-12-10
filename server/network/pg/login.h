@@ -20,16 +20,21 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
 #include <openssl/ssl.h>
 
 #include <cstdint>
+#include <iresearch/utils/system_compiler.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <yaclib/coro/await.hpp>
+#include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/task.hpp>
 
 #include "network/pg/hba.h"
+#include "network/pg/ident_map.h"
 #include "network/pg/tls_peer.h"
 #include "server/utils/asio_ns.h"
 
@@ -80,32 +85,124 @@ struct LoginResult {
   std::string system_user;
 };
 
-class LoginSecrets {
- public:
-  virtual ~LoginSecrets() = default;
-  virtual yaclib::Task<std::optional<std::string>> Password() = 0;
-  virtual yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed) = 0;
-  virtual yaclib::Task<std::optional<std::string>> Token() = 0;
-  virtual yaclib::Task<bool> RefuseToken(const hba::OauthOptions& options) = 0;
-};
-
-class LoginServices {
- public:
-  virtual ~LoginServices() = default;
-  virtual yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,
-                                         std::string_view user,
-                                         std::string_view password) = 0;
-  virtual yaclib::Task<bool> Radius(const hba::RadiusOptions& options,
-                                    std::string_view user,
-                                    std::string_view password) = 0;
-  virtual yaclib::Task<std::string> Ident() = 0;
-  virtual yaclib::Task<std::string> PeerName() = 0;
-  virtual yaclib::Task<std::string> Oauth(const hba::OauthOptions& options,
-                                          std::string_view token) = 0;
-};
-
+template<typename Secrets, typename Services>
 yaclib::Task<LoginResult> Login(const hba::Decision& decision,
                                 const LoginPeer& peer, std::string_view user,
-                                LoginSecrets& secrets, LoginServices& services);
+                                Secrets& secrets, Services& services) {
+  using hba::Method;
+  const auto method = decision.method;
+  if (method == Method::ImplicitReject) {
+    co_return LoginResult{.status = LoginStatus::kNoRule};
+  }
+  if (method == Method::Reject) {
+    co_return LoginResult{.status = LoginStatus::kRejected};
+  }
+  const auto& rule = *decision.rule;
+  PeerCertificate cert;
+  if (rule.clientcert != hba::ClientCert::Off) {
+    if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
+      co_return LoginResult{.status = LoginStatus::kNoCertificateStore};
+    }
+    cert = ReadPeerCertificate(peer.ssl);
+    if (!cert.verified) {
+      co_return LoginResult{.status = LoginStatus::kNoCertificate};
+    }
+  }
+  const bool certificate_matches =
+    rule.clientcert != hba::ClientCert::VerifyFull ||
+    CertificateMatches(rule, cert, user);
+  const auto verdict = [](bool ok) {
+    return ok ? LoginStatus::kOk : LoginStatus::kFailed;
+  };
+  const auto mapped = [&](std::string_view identity) {
+    return verdict(!identity.empty() &&
+                   hba::CheckUserMap(rule.map, user, identity, IsRoleMember));
+  };
+  std::string authn_id;
+  auto status = LoginStatus::kOk;
+  switch (method) {
+    case Method::Trust:
+      break;
+    case Method::Password:
+    case Method::Md5:
+    case Method::Scram: {
+      const bool doomed =
+        !certificate_matches || ReadRoleLogin(user).password_expired;
+      status = co_await secrets.Prove(method, doomed);
+      if (doomed && status == LoginStatus::kOk) {
+        status = LoginStatus::kFailed;
+      }
+      authn_id = user;
+      break;
+    }
+    case Method::Peer:
+      authn_id = co_await services.PeerName();
+      status = mapped(authn_id);
+      break;
+    case Method::Ident:
+      authn_id = co_await services.Ident();
+      status = mapped(authn_id);
+      break;
+    case Method::Ldap: {
+      const auto password = co_await secrets.Password();
+      if (!password) {
+        status = LoginStatus::kAnswered;
+        break;
+      }
+      if (!password->empty()) {
+        authn_id = co_await services.Ldap(rule.ldap, user, *password);
+      }
+      status = verdict(!authn_id.empty());
+      break;
+    }
+    case Method::Radius: {
+      const auto password = co_await secrets.Password();
+      if (!password) {
+        status = LoginStatus::kAnswered;
+        break;
+      }
+      status = verdict(!password->empty() &&
+                       co_await services.Radius(rule.radius, user, *password));
+      authn_id = user;
+      break;
+    }
+    case Method::Cert:
+      authn_id = cert.dn;
+      break;
+    case Method::Oauth: {
+      const auto token = co_await secrets.Token();
+      if (!token) {
+        status = LoginStatus::kAnswered;
+        break;
+      }
+      authn_id = co_await services.Oauth(rule.oauth, *token);
+      status = mapped(authn_id);
+      if (status == LoginStatus::kFailed &&
+          !co_await secrets.RefuseToken(rule.oauth)) {
+        status = LoginStatus::kAnswered;
+      }
+      break;
+    }
+    case Method::ImplicitReject:
+    case Method::Reject:
+    case Method::Gss:
+    case Method::Sspi:
+    case Method::Pam:
+    case Method::Bsd:
+      SDB_UNREACHABLE();
+  }
+  if (status == LoginStatus::kOk && !certificate_matches) {
+    status = LoginStatus::kFailed;
+  }
+  if (status != LoginStatus::kOk) {
+    co_return LoginResult{.status = status};
+  }
+  co_return LoginResult{
+    .status = LoginStatus::kOk,
+    .system_user = authn_id.empty()
+                     ? std::string{}
+                     : absl::StrCat(hba::MethodName(method), ":", authn_id),
+  };
+}
 
 }  // namespace sdb::network::pg

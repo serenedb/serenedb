@@ -119,10 +119,10 @@ bool VerifyClientProof(const ScramVerifier& verifier,
 // StoredKey, constant-time compare). Lets HTTP Basic auth share the same
 // credential store as the pg wire's SCRAM exchange.
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
-                                 std::string_view password);
+                                 std::string_view password, bool cached);
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
-                     std::string_view password);
+                     std::string_view password, bool cached);
 
 // ServerSignature = HMAC(ServerKey, AuthMessage), for the server-final v=.
 std::array<uint8_t, kScramKeyLen> ScramServerSignature(

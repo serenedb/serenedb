@@ -1061,13 +1061,20 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
                                                      bool doomed) {
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
+  const auto mock = [&] {
+    return _credentials ? _credentials->MockScram(UserName())
+                        : MockScramVerifier(UserName(), {});
+  };
   if (method == hba::Method::Password) {
     const auto password = co_await Password();
     if (!password) {
       co_return LoginStatus::kAnswered;
     }
-    const bool ok = !doomed && credential &&
-                    VerifyCleartext(*credential, UserName(), *password);
+    const auto verify = [&](const Credential& stored) {
+      return VerifyCleartext(stored, UserName(), *password, !doomed);
+    };
+    const bool ok =
+      credential ? verify(*credential) : verify({.scram = mock()});
     co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
   }
   if (method == hba::Method::Md5 && credential && credential->md5) {
@@ -1076,10 +1083,7 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
   if (credential && credential->scram) {
     co_return co_await AuthenticateScram(*credential->scram, doomed);
   }
-  co_return co_await AuthenticateScram(_credentials
-                                         ? _credentials->MockScram(UserName())
-                                         : MockScramVerifier(UserName(), {}),
-                                       true);
+  co_return co_await AuthenticateScram(mock(), true);
 }
 
 template<SocketKind Kind>

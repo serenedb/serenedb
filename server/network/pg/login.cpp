@@ -20,7 +20,6 @@
 
 #include "network/pg/login.h"
 
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
@@ -33,8 +32,6 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/coro.hpp>
 #if defined(__APPLE__)
 #include <pwd.h>
 #include <unistd.h>
@@ -195,123 +192,6 @@ RoleLogin ReadRoleLogin(std::string_view user) {
         duckdb::Timestamp::GetCurrentTimestamp().value >= role.ValidUntil();
     });
   return login;
-}
-
-yaclib::Task<LoginResult> Login(const hba::Decision& decision,
-                                const LoginPeer& peer, std::string_view user,
-                                LoginSecrets& secrets,
-                                LoginServices& services) {
-  using hba::Method;
-  const auto method = decision.method;
-  if (method == Method::ImplicitReject) {
-    co_return LoginResult{.status = LoginStatus::kNoRule};
-  }
-  if (method == Method::Reject) {
-    co_return LoginResult{.status = LoginStatus::kRejected};
-  }
-  const auto& rule = *decision.rule;
-  PeerCertificate cert;
-  if (rule.clientcert != hba::ClientCert::Off) {
-    if (!peer.ssl || !VerifiesClientCertificates(peer.ssl)) {
-      co_return LoginResult{.status = LoginStatus::kNoCertificateStore};
-    }
-    cert = ReadPeerCertificate(peer.ssl);
-    if (!cert.verified) {
-      co_return LoginResult{.status = LoginStatus::kNoCertificate};
-    }
-    if (rule.clientcert == hba::ClientCert::VerifyFull &&
-        !CertificateMatches(rule, cert, user)) {
-      co_return LoginResult{.status = LoginStatus::kFailed};
-    }
-  }
-  const auto verdict = [](bool ok) {
-    return ok ? LoginStatus::kOk : LoginStatus::kFailed;
-  };
-  const auto mapped = [&](std::string_view identity) {
-    return verdict(!identity.empty() &&
-                   hba::CheckUserMap(rule.map, user, identity, IsRoleMember));
-  };
-  std::string authn_id;
-  auto status = LoginStatus::kOk;
-  switch (method) {
-    case Method::Trust:
-      break;
-    case Method::Password:
-    case Method::Md5:
-    case Method::Scram: {
-      const bool expired = ReadRoleLogin(user).password_expired;
-      status = co_await secrets.Prove(method, expired);
-      if (status == LoginStatus::kOk && expired) {
-        status = LoginStatus::kFailed;
-      }
-      authn_id = user;
-      break;
-    }
-    case Method::Peer:
-      authn_id = co_await services.PeerName();
-      status = mapped(authn_id);
-      break;
-    case Method::Ident:
-      authn_id = co_await services.Ident();
-      status = mapped(authn_id);
-      break;
-    case Method::Ldap: {
-      const auto password = co_await secrets.Password();
-      if (!password) {
-        status = LoginStatus::kAnswered;
-        break;
-      }
-      if (!password->empty()) {
-        authn_id = co_await services.Ldap(rule.ldap, user, *password);
-      }
-      status = verdict(!authn_id.empty());
-      break;
-    }
-    case Method::Radius: {
-      const auto password = co_await secrets.Password();
-      if (!password) {
-        status = LoginStatus::kAnswered;
-        break;
-      }
-      status = verdict(!password->empty() &&
-                       co_await services.Radius(rule.radius, user, *password));
-      authn_id = user;
-      break;
-    }
-    case Method::Cert:
-      authn_id = cert.dn;
-      break;
-    case Method::Oauth: {
-      const auto token = co_await secrets.Token();
-      if (!token) {
-        status = LoginStatus::kAnswered;
-        break;
-      }
-      authn_id = co_await services.Oauth(rule.oauth, *token);
-      status = mapped(authn_id);
-      if (status == LoginStatus::kFailed &&
-          !co_await secrets.RefuseToken(rule.oauth)) {
-        status = LoginStatus::kAnswered;
-      }
-      break;
-    }
-    case Method::ImplicitReject:
-    case Method::Reject:
-    case Method::Gss:
-    case Method::Sspi:
-    case Method::Pam:
-    case Method::Bsd:
-      SDB_UNREACHABLE();
-  }
-  if (status != LoginStatus::kOk) {
-    co_return LoginResult{.status = status};
-  }
-  co_return LoginResult{
-    .status = LoginStatus::kOk,
-    .system_user = authn_id.empty()
-                     ? std::string{}
-                     : absl::StrCat(hba::MethodName(method), ":", authn_id),
-  };
 }
 
 }  // namespace sdb::network::pg

@@ -120,7 +120,6 @@ class HttpSession final
   : public Transport<Kind, HttpSession<Kind>>,
     public duckdb::enable_shared_from_this<HttpSession<Kind>>,
     public http::ResponseSink,
-    public pg::LoginServices,
     public RequestContext {
  public:
   using Deps = HttpServerContext;
@@ -132,7 +131,7 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials},
+      _credentials{ctx.credentials},
       _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
@@ -152,7 +151,7 @@ class HttpSession final
       _io{exec.Context()},
       _deadline{exec.Context()},
       _router{ctx.router},
-      _auth{ctx.credentials},
+      _credentials{ctx.credentials},
       _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
@@ -294,25 +293,24 @@ class HttpSession final
 
   yaclib::Task<std::string> Ldap(const pg::hba::LdapOptions& options,
                                  std::string_view user,
-                                 std::string_view password) final {
+                                 std::string_view password) {
     return this->RunOnIo(
       pg::LdapLogin(_io, options, user, password, _auth_timeout));
   }
 
   yaclib::Task<bool> Radius(const pg::hba::RadiusOptions& options,
-                            std::string_view user,
-                            std::string_view password) final {
+                            std::string_view user, std::string_view password) {
     return this->RunOnIo(pg::RadiusLogin(_io, options, user, password));
   }
 
-  yaclib::Task<std::string> Ident() final {
+  yaclib::Task<std::string> Ident() {
     return this->RunOnIo(this->QueryClientIdent(_auth_timeout));
   }
 
-  yaclib::Task<std::string> PeerName() final { co_return {}; }
+  yaclib::Task<std::string> PeerName() { co_return {}; }
 
   yaclib::Task<std::string> Oauth(const pg::hba::OauthOptions& options,
-                                  std::string_view token) final {
+                                  std::string_view token) {
     return this->OffTask(
       [&options, token] { return pg::ValidateBearer(options, token); });
   }
@@ -431,8 +429,8 @@ class HttpSession final
         pg::ReadRoleLogin(_authorized.user).oid == _authorized.role) {
       co_return http::AuthResult{.context = _authorized};
     }
-    auto result = co_await _auth.Authenticate(authorization, _peer, _database,
-                                              _host, *this);
+    auto result = co_await http::Authenticate(_credentials, authorization,
+                                              _peer, _database, _host, *this);
     if (result.status == http::HttpStatus::None) {
       _authorization = authorization;
       _authorized = result.context;
@@ -456,7 +454,7 @@ class HttpSession final
   asio_ns::io_context& _io;
   asio_ns::steady_timer _deadline;
   HttpRouter& _router;
-  http::HttpAuthenticator _auth;
+  const CredentialProvider* _credentials = nullptr;
   bool _login = true;
   std::atomic<uint32_t>* _active = nullptr;
   CancelRegistry* _cancel = nullptr;
@@ -546,8 +544,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   if (co_await Negotiate()) {
     _peer = this->Peer();
     if (const auto ruleset = pg::hba::GetHbaRuleset();
-        _login && _auth.Enabled() && !_peer.is_local &&
-        ruleset->resolves_host) {
+        _login && _credentials && !_peer.is_local && ruleset->resolves_host) {
       co_await this->OffIo(
         [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
     }

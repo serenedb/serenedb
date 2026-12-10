@@ -235,8 +235,8 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
 }
 
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
-                                 std::string_view password) {
-  if (Verified().Contains(verifier, password)) {
+                                 std::string_view password, bool cached) {
+  if (cached && Verified().Contains(verifier, password)) {
     return true;
   }
   const std::string prepared = SaslPrep(password);
@@ -254,7 +254,7 @@ bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
   SHA256(client_key, kScramKeyLen, computed_stored);
   const bool ok =
     ConstantTimeEqual({computed_stored, kScramKeyLen}, verifier.stored_key);
-  if (ok) {
+  if (ok && cached) {
     Verified().Add(verifier, password);
   }
   return ok;
@@ -348,9 +348,9 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
 }
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
-                     std::string_view password) {
+                     std::string_view password, bool cached) {
   if (stored.scram) {
-    return VerifyCleartextAgainstScram(*stored.scram, password);
+    return VerifyCleartextAgainstScram(*stored.scram, password, cached);
   }
   return stored.md5 &&
          VerifyCleartextAgainstMd5(*stored.md5, username, password);

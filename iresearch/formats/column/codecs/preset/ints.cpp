@@ -764,6 +764,7 @@ constexpr double kBpDirect = 8;
 constexpr double kBpUnpack = 0.25;
 constexpr double kPatchHeadBits = 2 * 24 * 8;
 constexpr double kPatchHeadBytes = 4;
+constexpr double kPatchNs = 3;
 constexpr double kPrefixRow = 0.3;
 constexpr double kResolveRow = 1.0;
 constexpr double kLookbackHeads = 0.95;
@@ -803,6 +804,9 @@ struct Stream {
   double width = 0;
   double patched = std::numeric_limits<double>::infinity();
   double patched_width = 0;
+  std::array<float, 65> patched_bytes_at;
+  std::array<float, 65> exceptions_at;
+  unsigned patched_top = 0;
   BinsEstimate bins;
 };
 
@@ -824,7 +828,12 @@ double LeafNs(const Stream& s, Leaf leaf, uint32_t page) {
     return s.count * (kBpLatent + kBpBit * s.width);
   }
   if (leaf == Leaf::Patched) {
-    return s.count * (kBpLatent + kBpBit * s.patched_width);
+    const auto width = static_cast<unsigned>(s.patched_width);
+    const double exceptions = std::isfinite(s.patched) && width <= s.patched_top
+                                ? s.exceptions_at[width]
+                                : 0;
+    return s.count * (kBpLatent + kBpBit * s.patched_width) +
+           exceptions * kPatchNs;
   }
   if (s.bins.bins <= 1) {
     return s.count * kSingleBin;
@@ -885,6 +894,19 @@ LeafPick BestLeaf(const Stream& s, const Weights& w, bool direct) {
   for (const auto leaf : kChoices) {
     if ((w.direct || w.plain) && leaf != Leaf::Bitpack &&
         leaf != Leaf::Patched) {
+      continue;
+    }
+    if (leaf == Leaf::Patched && w.lambda > 0 && std::isfinite(s.patched)) {
+      const auto access = LatentAccess(s, leaf, w.page, direct);
+      for (unsigned width = 0; width <= s.patched_top; ++width) {
+        const double bytes = s.patched_bytes_at[width];
+        const auto ns = s.count * (kBpLatent + kBpBit * width) +
+                        s.exceptions_at[width] * kPatchNs;
+        if (w.Cost(bytes, ns, access) < cost) {
+          cost = w.Cost(bytes, ns, access);
+          best = {leaf, bytes, ns, access, static_cast<uint8_t>(width)};
+        }
+      }
       continue;
     }
     const auto bytes = (leaf == Leaf::Bitpack   ? s.bp
@@ -1090,21 +1112,27 @@ void FitPatched(const Histogram& hist, Stream& s) {
   while (top > 0 && hist[top] == 0) {
     --top;
   }
-  const auto row_bits = static_cast<double>(std::bit_width(kMini - 1));
+  const auto row_bits = static_cast<double>(kPatchRowBits);
+  const auto extra = s.count / kMini + kPatchHeadBytes;
   double best = s.count * top;
   unsigned width = top;
   uint64_t above = 0;
+  s.patched_top = top;
+  s.patched_bytes_at[top] = static_cast<float>(best / 8 + extra);
+  s.exceptions_at[top] = 0;
   for (auto w = top; w-- > 0;) {
     above += hist[w + 1];
     const auto cost = s.count * w +
                       static_cast<double>(above) * (row_bits + (top - w)) +
                       s.count / kMini * 8 + kPatchHeadBits;
+    s.patched_bytes_at[w] = static_cast<float>(cost / 8 + extra);
+    s.exceptions_at[w] = static_cast<float>(above);
     if (cost < best) {
       best = cost;
       width = w;
     }
   }
-  s.patched = best / 8 + s.count / kMini + kPatchHeadBytes;
+  s.patched = best / 8 + extra;
   s.patched_width = width;
 }
 
@@ -1112,7 +1140,7 @@ void FitPatchedMinis(const Histogram& hist, double hist_count,
                      std::span<const uint64_t> lows,
                      std::span<const uint64_t> highs, uint64_t count,
                      Stream& s) {
-  constexpr unsigned kRowBits = 10;
+  constexpr unsigned kRowBits = kPatchRowBits;
   unsigned top = 64;
   while (top > 0 && hist[top] == 0) {
     --top;
@@ -1132,9 +1160,11 @@ void FitPatchedMinis(const Histogram& hist, double hist_count,
   }
   const auto scale =
     hist_count == 0 ? 0 : static_cast<double>(count) / hist_count;
+  const auto extra = static_cast<double>(minis) + kPatchHeadBytes;
   double best = kInf;
   unsigned width = top;
   double above = 0;
+  s.patched_top = top;
   for (auto w = top + 1; w-- > 0;) {
     if (w < top) {
       above += static_cast<double>(hist[w + 1]) * scale;
@@ -1145,12 +1175,14 @@ void FitPatchedMinis(const Histogram& hist, double hist_count,
     }
     const auto bits = base + above * (kRowBits + (top - w)) +
                       static_cast<double>(minis) * 8 + kPatchHeadBits;
+    s.patched_bytes_at[w] = static_cast<float>(bits / 8 + extra);
+    s.exceptions_at[w] = static_cast<float>(above);
     if (bits < best) {
       best = bits;
       width = w;
     }
   }
-  s.patched = best / 8 + static_cast<double>(minis) + kPatchHeadBytes;
+  s.patched = best / 8 + extra;
   s.patched_width = width;
 }
 
@@ -1172,6 +1204,8 @@ Stream Trivial(double count) {
   s.count = count;
   s.bp = static_cast<double>(BitpackSize({}, {}, 0));
   s.patched = s.bp + kPatchHeadBytes;
+  s.patched_bytes_at[0] = static_cast<float>(s.patched);
+  s.exceptions_at[0] = 0;
   s.bins.huf = s.bins.fse = s.bp;
   return s;
 }
@@ -3465,6 +3499,14 @@ uint64_t ValueReader::At(uint64_t i) {
   return Values(k, j + 1)[j];
 }
 
+template<typename T>
+bool ValueReader::ReadTo(uint64_t begin, std::span<T> out) {
+  if (static_cast<Kind>(_kind) != Kind::For) {
+    return false;
+  }
+  return _leaf.ReadTo(begin, out, _base, _gcd);
+}
+
 void ValueReader::Read(uint64_t begin, std::span<uint64_t> out) {
   if (static_cast<Kind>(_kind) == Kind::For) {
     _leaf.Read(begin, out);
@@ -3561,9 +3603,23 @@ void IntReader::ReadRuns(uint64_t begin, T* out, size_t n) {
 template<typename T>
 void IntReader::ReadAs(uint64_t begin, std::span<T> out,
                        std::vector<int64_t>& wide) {
-  if (static_cast<Kind>(_kind) == Kind::Rle) {
+  const auto kind = static_cast<Kind>(_kind);
+  if (kind == Kind::Rle) {
     ReadRuns(begin, out.data(), out.size());
     return;
+  }
+  if (kind == Kind::For && _values.ReadTo(begin, out)) {
+    return;
+  }
+  if (kind == Kind::Dict || kind == Kind::DictFreq) {
+    _codes_buf.resize(out.size());
+    if (_codes.ReadTo(begin, std::span<uint32_t>{_codes_buf}, 0, 1)) {
+      const auto* dict = _dict.data();
+      for (size_t i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<T>(dict[_codes_buf[i]]);
+      }
+      return;
+    }
   }
   if constexpr (sizeof(T) == sizeof(int64_t)) {
     Read(begin, {reinterpret_cast<int64_t*>(out.data()), out.size()});

@@ -53,7 +53,6 @@ constexpr unsigned kFseMaxLog = 12;
 constexpr double kBinHeaderBits = 48;
 constexpr unsigned kNarrowBits = 57;
 constexpr double kPatchHeadBits = 3 * 8 * 8;
-constexpr unsigned kLocalBits = 10;
 constexpr uint64_t kDenseMiniblock = 32;
 constexpr uint64_t kLaneBatch = 64;
 
@@ -300,7 +299,7 @@ unsigned PatchedWidth(const std::array<uint64_t, 65>& hist, size_t count) {
     --top;
   }
   const auto n = static_cast<double>(count);
-  const auto row_bits = static_cast<double>(BitWidth(kMiniblock - 1));
+  const auto row_bits = static_cast<double>(kPatchRowBits);
   double best = n * top;
   unsigned width = top;
   uint64_t above = 0;
@@ -415,9 +414,6 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out,
     for (const auto c : counts) {
       w.Put(c, count_width);
     }
-    for (const auto row : rows) {
-      w.Put(row % kMiniblock, kLocalBits);
-    }
     for (const auto high : highs) {
       w.Put(high, high_width);
     }
@@ -426,15 +422,25 @@ void EncodePatched(std::span<const uint64_t> latents, std::string& out,
   PutVarint(out, bits.size());
   out += bits;
   out.append(kPadding, '\0');
+  for (const auto row : rows) {
+    const auto local = static_cast<uint16_t>(row % kMiniblock);
+    out.append(reinterpret_cast<const char*>(&local), sizeof(local));
+  }
 }
 
 struct PatchLayout {
   const uint8_t* bits = nullptr;
   unsigned count_width = 0;
   unsigned high_width = 0;
-  uint64_t locals = 0;
   uint64_t highs = 0;
+  const uint8_t* rows = nullptr;
 };
+
+uint64_t PatchRow(const uint8_t* rows, uint64_t k) noexcept {
+  uint16_t local;
+  std::memcpy(&local, rows + k * sizeof(local), sizeof(local));
+  return local;
+}
 
 const uint8_t* ReadPatchLayout(const uint8_t* p, uint64_t count,
                                uint64_t exceptions, PatchLayout& layout) {
@@ -443,9 +449,9 @@ const uint8_t* ReadPatchLayout(const uint8_t* p, uint64_t count,
   const auto size = GetVarint(p);
   layout.bits = p;
   const auto minis = (count + kMiniblock - 1) / kMiniblock;
-  layout.locals = minis * layout.count_width;
-  layout.highs = layout.locals + exceptions * kLocalBits;
-  return p + size + kPadding;
+  layout.highs = minis * layout.count_width;
+  layout.rows = p + size + kPadding;
+  return layout.rows + exceptions * sizeof(uint16_t);
 }
 
 template<typename T>
@@ -472,9 +478,7 @@ size_t DecodePatched(const uint8_t* in, std::span<T> latents, uint64_t offset,
       const auto n =
         ReadBits(layout.bits, m * layout.count_width, layout.count_width);
       for (const auto end = k + n; k < end; ++k) {
-        const auto row =
-          m * kMiniblock +
-          ReadBits(layout.bits, layout.locals + k * kLocalBits, kLocalBits);
+        const auto row = m * kMiniblock + PatchRow(layout.rows, k);
         latents[row] = static_cast<T>(
           latents[row] +
           (ReadBits(layout.bits, layout.highs + k * layout.high_width,
@@ -1910,7 +1914,7 @@ const uint8_t* LeafCursor::Open(const uint8_t* in, uint64_t page) {
       p = ReadPatchLayout(p, _count, exceptions, layout);
       _patch_bits = layout.bits;
       _patch_high_width = layout.high_width;
-      _patch_locals = layout.locals;
+      _patch_rows = layout.rows;
       _patch_highs = layout.highs;
       _patch_starts.resize(n + 1);
       _patch_starts[0] = 0;
@@ -2075,7 +2079,7 @@ void LeafCursor::Unpack(uint64_t begin, std::span<uint64_t> out) {
     dst += take;
     pos += take;
   }
-  Patch(begin, out);
+  Patch(begin, out, 1);
 }
 
 std::span<const uint64_t> LeafCursor::Page(size_t k) {
@@ -2132,7 +2136,60 @@ bool LeafCursor::Constant(uint64_t& value) const noexcept {
   return true;
 }
 
-void LeafCursor::Patch(uint64_t begin, std::span<uint64_t> out) const {
+template<typename T>
+bool LeafCursor::ReadTo(uint64_t begin, std::span<T> out, uint64_t base,
+                        uint64_t scale) {
+  if (!Packed()) {
+    return false;
+  }
+  auto* dst = out.data();
+  const auto end = begin + out.size();
+  for (auto pos = begin; pos < end;) {
+    const auto m = pos / kMiniblock;
+    const auto first = m * kMiniblock;
+    const auto n = std::min<uint64_t>(kMiniblock, _count - first);
+    const auto take = std::min(end, first + n) - pos;
+    const unsigned width = _widths[m];
+    if (pos == first && take == n) {
+      DecodeMini(_data + _offsets[m], n, width, base + Base(m) * scale, scale,
+                 dst);
+    } else {
+      if (_mini != m) {
+        _mini_buf.resize(kMiniblock);
+        DecodeMini(_data + _offsets[m], n, width, Base(m), 1, _mini_buf.data());
+        _mini = m;
+      }
+      const auto* from = _mini_buf.data() + (pos - first);
+      for (size_t j = 0; j < take; ++j) {
+        dst[j] = static_cast<T>(base + from[j] * scale);
+      }
+    }
+    dst += take;
+    pos += take;
+  }
+  Patch(begin, out, scale);
+  return true;
+}
+
+template bool LeafCursor::ReadTo(uint64_t, std::span<int8_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<int16_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<int32_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<int64_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<uint8_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<uint16_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<uint32_t>, uint64_t,
+                                 uint64_t);
+template bool LeafCursor::ReadTo(uint64_t, std::span<uint64_t>, uint64_t,
+                                 uint64_t);
+
+template<typename T>
+void LeafCursor::Patch(uint64_t begin, std::span<T> out, uint64_t scale) const {
   if (_patch_bits == nullptr || out.empty()) {
     return;
   }
@@ -2146,17 +2203,18 @@ void LeafCursor::Patch(uint64_t begin, std::span<uint64_t> out) const {
         lo = PatchBound(lo, hi, begin - first);
       }
       const bool partial = first + kMiniblock > end;
-      auto local_bit = _patch_locals + lo * kLocalBits;
       auto high_bit = _patch_highs + lo * _patch_high_width;
       for (auto k = lo; k < hi; ++k) {
-        const auto local = ReadBits<false>(_patch_bits, local_bit, kLocalBits);
+        const auto local = PatchRow(_patch_rows, k);
         if (partial && first + local >= end) {
           break;
         }
-        out[first + local - begin] +=
-          ReadBits<kWide>(_patch_bits, high_bit, _patch_high_width)
-          << _patch_width;
-        local_bit += kLocalBits;
+        auto& slot = out[first + local - begin];
+        slot = static_cast<T>(
+          static_cast<uint64_t>(slot) +
+          (ReadBits<kWide>(_patch_bits, high_bit, _patch_high_width)
+           << _patch_width) *
+            scale);
         high_bit += _patch_high_width;
       }
     }
@@ -2198,9 +2256,7 @@ void LeafCursor::GatherSorted(std::span<const uint32_t> rows,
       const auto local = rows[j] - begin;
       auto v = base + LaneValue(data, width, local);
       uint64_t at = 0;
-      while (k < end &&
-             (at = ReadBits(_patch_bits, _patch_locals + k * kLocalBits,
-                            kLocalBits)) < local) {
+      while (k < end && (at = PatchRow(_patch_rows, k)) < local) {
         ++k;
       }
       if (k < end && at == local) {
@@ -2219,9 +2275,7 @@ uint64_t LeafCursor::PatchBound(uint64_t lo, uint64_t hi,
   if (n == 0) {
     return lo;
   }
-  const auto at = [&](uint64_t k) {
-    return ReadBits(_patch_bits, _patch_locals + k * kLocalBits, kLocalBits);
-  };
+  const auto at = [&](uint64_t k) { return PatchRow(_patch_rows, k); };
   while (n > 1) {
     const auto half = n / 2;
     lo = Pick(at(lo + half) < local, lo + half, lo);
@@ -2235,8 +2289,7 @@ uint64_t LeafCursor::PatchAt(uint64_t i) const noexcept {
   const auto local = i % kMiniblock;
   const auto hi = _patch_starts[m + 1];
   const auto k = PatchBound(_patch_starts[m], hi, local);
-  if (k == hi || ReadBits(_patch_bits, _patch_locals + k * kLocalBits,
-                          kLocalBits) != local) {
+  if (k == hi || PatchRow(_patch_rows, k) != local) {
     return 0;
   }
   return ReadBits(_patch_bits, _patch_highs + k * _patch_high_width,
@@ -2271,9 +2324,7 @@ std::pair<uint64_t, uint64_t> LeafCursor::Pair(uint64_t i) {
   if (_patch_bits != nullptr) {
     const auto local = i % kMiniblock;
     const auto hi = _patch_starts[m + 1];
-    const auto at = [&](uint64_t k) {
-      return ReadBits(_patch_bits, _patch_locals + k * kLocalBits, kLocalBits);
-    };
+    const auto at = [&](uint64_t k) { return PatchRow(_patch_rows, k); };
     const auto high = [&](uint64_t k) {
       return ReadBits(_patch_bits, _patch_highs + k * _patch_high_width,
                       _patch_high_width)

@@ -224,6 +224,7 @@ void EncodeLeaf(Leaf leaf, std::span<const uint64_t> latents, std::string& out,
                 uint32_t page = 0, uint8_t width = kAnyWidth);
 
 inline constexpr uint32_t kBitpackMiniblock = 1024;
+inline constexpr unsigned kPatchRowBits = 16;
 
 class BitpackSizer {
  public:
@@ -351,6 +352,8 @@ class LeafCursor {
   uint64_t At(uint64_t i);
   std::pair<uint64_t, uint64_t> Pair(uint64_t i);
   void Read(uint64_t begin, std::span<uint64_t> out);
+  template<typename T>
+  bool ReadTo(uint64_t begin, std::span<T> out, uint64_t base, uint64_t scale);
   bool Bounds(uint64_t begin, uint64_t count, uint64_t& lo,
               uint64_t& hi) const noexcept;
   bool Packed() const noexcept;
@@ -359,7 +362,8 @@ class LeafCursor {
 
  private:
   void Unpack(uint64_t begin, std::span<uint64_t> out);
-  void Patch(uint64_t begin, std::span<uint64_t> out) const;
+  template<typename T>
+  void Patch(uint64_t begin, std::span<T> out, uint64_t scale) const;
   uint64_t Base(uint64_t m) const noexcept;
   uint64_t BitStart(size_t k) const noexcept;
 
@@ -370,7 +374,7 @@ class LeafCursor {
   unsigned _patch_width = 0;
   const uint8_t* _patch_bits = nullptr;
   unsigned _patch_high_width = 0;
-  uint64_t _patch_locals = 0;
+  const uint8_t* _patch_rows = nullptr;
   uint64_t _patch_highs = 0;
   std::vector<uint64_t> _patch_starts;
   bool _paged = false;
@@ -410,6 +414,8 @@ class ValueReader {
   uint64_t At(uint64_t i);
   std::pair<uint64_t, uint64_t> Pair(uint64_t i);
   void Read(uint64_t begin, std::span<uint64_t> out);
+  template<typename T>
+  bool ReadTo(uint64_t begin, std::span<T> out);
   bool GatherSorted(std::span<const uint32_t> rows, std::span<int64_t> out);
   std::span<const uint64_t> Values(size_t k, size_t count);
   uint64_t PageSize() const noexcept { return _page; }
@@ -480,6 +486,7 @@ class IntReader {
   uint64_t _next = 0;
   std::vector<uint64_t> _pending;
   std::vector<uint32_t> _run_ends;
+  std::vector<uint32_t> _codes_buf;
   std::vector<uint64_t> _run_values;
   std::vector<uint64_t> _run_narrow;
   size_t _run_page = SIZE_MAX;

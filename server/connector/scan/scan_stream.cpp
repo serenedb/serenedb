@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/hits/make.hpp>

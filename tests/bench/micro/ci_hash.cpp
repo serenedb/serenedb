@@ -51,8 +51,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "duckdb/common/case_insensitive_map.hpp"
-#include "duckdb/common/string_util.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace {
 

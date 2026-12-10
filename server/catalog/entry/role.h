@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <string>
 #include <string_view>
 

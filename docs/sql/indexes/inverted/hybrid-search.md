@@ -1,5 +1,6 @@
 ---
 title: Hybrid Search
+description: "Combine BM25 full-text ranking with vector similarity in one query. Filter with @@ and order by vector distance, or merge rankings with Reciprocal Rank Fusion."
 sidebar_position: 8
 split: headings
 ---
@@ -49,4 +50,4 @@ Each branch caps its contribution with a per-branch `LIMIT` (the window size), a
 
 - [Vector Search](./vector-search.md) · [Full-Text Search](./full-text-search.md)
 - [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) — RRF theory and tuning
-- [BM25/TFIDF Ranking](../../../cookbook/search/ranking.md)
+- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md)

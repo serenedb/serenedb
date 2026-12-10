@@ -1,5 +1,6 @@
 ---
 title: Security
+description: "Overview of SereneDB access control: roles, privileges and client authentication. Make the first connection as postgres and set a password for remote access."
 sidebar_position: 1
 split: page
 ---

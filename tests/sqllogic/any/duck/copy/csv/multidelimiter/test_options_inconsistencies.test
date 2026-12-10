@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+# description: Test dialect inconsisntecies throw
+
+statement error QUOTE must not appear in the DELIMITER specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aaa_delim.csv', delim = '"\', quote ='"')
+
+statement error ESCAPE must not appear in the DELIMITER specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aaa_delim.csv', delim = '\\', escape ='\')
+
+statement error COMMENT must not appear in the DELIMITER specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/multidelimiter/aaa_delim.csv', delim = '|#', comment ='#', auto_detect = false, columns = {'a': 'varchar'})

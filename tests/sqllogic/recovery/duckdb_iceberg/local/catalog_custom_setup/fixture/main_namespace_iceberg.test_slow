@@ -1,0 +1,141 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: namespaces are resolved verbatim - 'main' is an ordinary namespace and is never an alias for the catalog's default namespace
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CREATE SECRET storage_secret(
+	TYPE S3,
+	KEY_ID '${MINIO_ACCESS_KEY}',
+	SECRET '${MINIO_SECRET_KEY}',
+	ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+	URL_STYLE 'path',
+	USE_SSL 0
+);
+
+statement ok
+CREATE SECRET iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	URI '${ICEBERG_REST_URL}'
+);
+
+# setup - fully qualified throughout, so no default namespace is needed yet
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret
+);
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.main_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.bronze_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.main_${__DATABASE__}.T;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.bronze_${__DATABASE__}.T;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.bronze_${__DATABASE__}.T2;
+
+statement ok
+DETACH my_datalake;
+
+# attach with a default namespace that is neither 'main' nor 'default'
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret,
+	DEFAULT_SCHEMA 'bronze_${__DATABASE__}'
+);
+
+# before: neither name resolves to a table
+statement error
+SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
+----
+<REGEX>:.*does not exist.*
+
+
+statement error
+SELECT * FROM my_datalake.main_${__DATABASE__}.T;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+CREATE TABLE my_datalake.main_${__DATABASE__}.T AS SELECT 42;
+
+# after: the table is in 'main', as written
+query
+SELECT * FROM my_datalake.main_${__DATABASE__}.T;
+----
+42
+
+# and ONLY there. Without the fix 'main' aliased to the catalog's default namespace, so both
+# names resolved to the same table and this query returned 42.
+statement error
+SELECT * FROM my_datalake.bronze_${__DATABASE__}.T;
+----
+<REGEX>:.*does not exist.*
+
+
+# an unqualified name still resolves to the default namespace
+statement ok
+CREATE TABLE my_datalake.T2 AS SELECT 43;
+
+query
+SELECT * FROM my_datalake.bronze_${__DATABASE__}.T2;
+----
+43
+
+# 'main' can itself be the default namespace, still without any aliasing
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret,
+	DEFAULT_SCHEMA 'main_${__DATABASE__}'
+);
+
+# unqualified now resolves to 'main'
+query
+SELECT * FROM my_datalake.T;
+----
+42
+
+# while 'bronze' is still reachable as an ordinary namespace
+query
+SELECT * FROM my_datalake.bronze_${__DATABASE__}.T2;
+----
+43
+
+statement ok
+DROP TABLE my_datalake.main_${__DATABASE__}.T;
+
+statement ok
+DROP TABLE my_datalake.bronze_${__DATABASE__}.T2;
+
+# 'main' is deliberately left behind: DROP SCHEMA on a namespace named 'main' trips a duckdb assertion
+# (physical_drop.cpp, D_ASSERT(name != DEFAULT_SCHEMA)) - in a duckdb catalog 'main' is an undroppable
+# internal entry, which does not hold for an Iceberg namespace. The test re-creates it with IF NOT EXISTS.
+statement ok
+DROP SCHEMA my_datalake.bronze_${__DATABASE__};
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+DROP SECRET iceberg_secret;
+
+statement ok
+DROP SECRET storage_secret;

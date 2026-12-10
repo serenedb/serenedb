@@ -20,9 +20,9 @@
 
 #include "pg/catalog/functions/functions.h"
 
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_function_info.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 namespace sdb::pg {

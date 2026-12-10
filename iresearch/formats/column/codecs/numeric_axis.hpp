@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/uhugeint.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/uhugeint.hpp>
 #include <utility>
 
 #include "iresearch/utils/dispatch.hpp"

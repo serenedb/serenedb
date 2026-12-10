@@ -1,0 +1,21 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test empty numeric
+
+statement ok
+CREATE TABLE numerics(i NUMERIC(), j NUMERIC)
+
+statement ok
+INSERT INTO numerics VALUES (0176030871715840, 2.2)
+
+query
+SELECT * FROM numerics
+----
+176030871715840.000	2.200
+
+# Test cast
+query
+SELECT 1.25::FLOAT::NUMERIC, 1.25::FLOAT::NUMERIC()
+----
+1.250	1.250

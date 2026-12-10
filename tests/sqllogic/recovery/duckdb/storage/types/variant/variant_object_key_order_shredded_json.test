@@ -1,0 +1,52 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: the JSON cast renders equal VARIANT values identically in shredded and unshredded row groups
+
+statement ok
+CREATE TABLE t(id BIGINT, v VARIANT);
+
+statement ok
+INSERT INTO t SELECT i, {'o': {'x': 42}, 'l': [42]}::VARIANT FROM range(0, 3000) tt(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+INSERT INTO t SELECT i, {'o': {'x': 42}, 'l': [42]}::VARIANT FROM range(100000, 100005) tt(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT vector_type(v) FROM t WHERE id = 1;
+----
+SHREDDED_VECTOR
+
+query
+SELECT vector_type(v) FROM t WHERE id = 100000;
+----
+FLAT_VECTOR
+
+query
+SELECT count(DISTINCT CAST(v AS JSON)), count(*) FROM t;
+----
+1	3005
+
+query
+SELECT id, CAST(v AS JSON), CAST(v AS VARCHAR) FROM t WHERE id IN (1, 100000) ORDER BY id;
+----
+1	{"l":[42],"o":{"x":42}}	{'l': [42], 'o': {'x': 42}}
+100000	{"l":[42],"o":{"x":42}}	{'l': [42], 'o': {'x': 42}}

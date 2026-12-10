@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH with multiple joins
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+USE s1
+
+statement ok
+CREATE OR REPLACE TABLE test1(id TEXT PRIMARY KEY);
+
+statement ok
+CREATE OR REPLACE TABLE test2(id TEXT PRIMARY KEY);
+
+statement ok
+CREATE OR REPLACE TABLE test3(id TEXT PRIMARY KEY);
+
+query
+select * from test1 a left join test2 b on a.id = b.id left join test3 c on a.id = c.id;
+----
+
+statement ok
+SET pg_connection_limit=2
+
+query
+select * from test1 a left join test2 b on a.id = b.id left join test3 c on a.id = c.id;
+----
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO test1 VALUES (1)
+
+statement ok
+INSERT INTO test2 VALUES (1)
+
+statement ok
+INSERT INTO test3 VALUES (1)
+
+query
+select * from test1 a left join test2 b on a.id = b.id left join test3 c on a.id = c.id;
+----
+1	1	1

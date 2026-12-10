@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Tests url with plus
+
+statement ok
+FROM read_csv('https://d37ci6vzurychx.cloudfront.net/misc/taxi+_zone_lookup.csv');

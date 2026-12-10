@@ -20,15 +20,15 @@
 
 #include "network/pg/wire_collector.h"
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/execution/operator/helper/physical_execute.hpp>
-#include <duckdb/execution/operator/helper/physical_result_collector.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/execution/operator/helper/physical_execute.hpp>
+#include <iresearch/execution/operator/helper/physical_result_collector.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <optional>
 #include <vector>
 

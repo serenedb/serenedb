@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test shared scan over a union
+
+statement ok
+PRAGMA threads=4
+
+statement ok
+CREATE TABLE tbl AS SELECT * FROM range(10000) tbl(i) UNION ALL SELECT NULL
+
+query
+SELECT SUM(i) FROM tbl
+UNION ALL
+SELECT COUNT(i) FROM tbl
+UNION ALL
+SELECT AVG(i) FROM tbl
+UNION ALL
+SELECT AVG(i) + SUM(i) FROM tbl
+ORDER BY 1
+----
+4999.5
+10000
+49995000
+49999999.5

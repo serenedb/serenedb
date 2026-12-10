@@ -1,5 +1,6 @@
 ---
 title: Indexing External Data
+description: "Add full-text search to Parquet, CSV or JSON files on S3 or local disk: create an inverted index over a view of the files and refresh it with REINDEX."
 sidebar_position: 32
 split: page
 ---

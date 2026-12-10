@@ -1,5 +1,6 @@
 ---
 title: Computed Values
+description: "Index an expression such as lower(name) as a functional index, or index a generated column, and search the computed values in SQL."
 sidebar_position: 30
 split: page
 ---

@@ -1,0 +1,13 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE FUNCTION first_unnested(x INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT x + unnest([1, 2])';
+
+statement ok
+CREATE FUNCTION first_generated(x INTEGER) RETURNS INTEGER LANGUAGE sql AS 'SELECT x + generate_series(1, 2)';
+
+query
+SELECT first_unnested(10), first_generated(20)
+----
+11	21

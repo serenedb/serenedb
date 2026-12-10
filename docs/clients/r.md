@@ -1,6 +1,7 @@
 ---
 title: R with RPostgres
 sidebar_label: R
+description: "Connect to SereneDB from R with RPostgres and DBI. Install RPostgres, query into a data.frame and bulk-load tables with dbWriteTable."
 sidebar_position: 7
 split: page
 ---

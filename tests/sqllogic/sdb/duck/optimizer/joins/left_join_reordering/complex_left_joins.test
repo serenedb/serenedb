@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Complex combinations of LEFT/SEMI/ANTI/INNER joins with equality, inequality, and arbitrary predicates
+
+statement ok
+pragma disabled_optimizers='build_side_probe_side';
+
+# t1(a): {1,2,3,4}   t2(b): {1,2,3}   t3(c): {2,3,4}   t4(d): {2,3}
+
+statement ok
+create table t1 as from values (1), (2), (3), (4) t(a);
+
+statement ok
+create table t2 as from values (1), (2), (3) t(b);
+
+statement ok
+create table t3 as from values (2), (3), (4) t(c);
+
+statement ok
+create table t4 as from values (2), (3) t(d);
+
+# A post-LEFT SEMI join must not be reconstructed as a filter, which would preserve RHS duplicates.
+statement ok
+CREATE TABLE semi_l(id INTEGER);
+
+statement ok
+INSERT INTO semi_l VALUES (1), (2);
+
+statement ok
+CREATE TABLE semi_r(id INTEGER);
+
+statement ok
+INSERT INTO semi_r VALUES (1);
+
+statement ok
+CREATE TABLE semi_s(id INTEGER);
+
+statement ok
+INSERT INTO semi_s VALUES (1), (1), (NULL), (NULL);
+
+# A post-LEFT ANTI join must retain its join type during reconstruction.
+statement ok
+CREATE TABLE anti_s(id INTEGER);
+
+statement ok
+INSERT INTO anti_s VALUES (1), (1);
+
+# An actual INNER join above a LEFT join must remain a join rather than a cross product plus filter.
+statement ok
+CREATE TABLE inner_s(id INTEGER);
+
+statement ok
+INSERT INTO inner_s VALUES (1), (2);
+
+query
+SELECT l.id, r.id, s.id
+FROM (semi_l l LEFT JOIN semi_r r ON l.id = r.id)
+JOIN inner_s s ON coalesce(r.id, l.id) = s.id
+ORDER BY ALL;
+----
+1	1	1
+2	NULL	2
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT l.id, r.id, s.id
+FROM (semi_l l LEFT JOIN semi_r r ON l.id = r.id)
+JOIN inner_s s ON coalesce(r.id, l.id) = s.id;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*INNER.*HASH_JOIN.*LEFT.*

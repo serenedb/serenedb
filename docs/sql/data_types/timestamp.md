@@ -3,7 +3,9 @@ blurb: Timestamps represent points in time.
 redirect_from:
     - /docs/preview/sql/data_types/timestamp
     - /docs/stable/sql/data_types/timestamp
-title: Timestamp Types
+title: "Timestamp Types: TIMESTAMP, TIMESTAMPTZ and time zones"
+sidebar_label: Timestamp Types
+description: "Store date and time values in TIMESTAMP or TIMESTAMPTZ, from second to nanosecond precision. Convert strings with time zone names and set the session TimeZone."
 split: headings
 ---
 
@@ -153,11 +155,7 @@ To set the time zone, use the `SET TimeZone` command:
 
 Time binning operations for `TIMESTAMPTZ` will then be implemented using the given time zone.
 
-{/* A list of available time zones can be pulled from the `pg_timezone_names()` table function, which is not yet available. See https://github.com/serenedb/serenedb/issues/820
-
-<SqlLogicTest id="sql/data_types/timestamp/example_011" />
-
-You can find a reference table of [available time zones](../../sql/data_types/timezones.md). */}
+To list the time zones you can use, query the `pg_timezone_names()` table function, as [Time Zones](./timezones.md) shows.
 
 ## Calendar Support
 

@@ -1,4 +1,5 @@
 ---
+description: "Check how SereneDB supports each built-in PostgreSQL data type, with the differences in casts, output and indexing listed per type."
 split: headings
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: Inverted Index over External Data
 sidebar_label: Indexing External Data
+description: "Search Parquet, CSV or Iceberg data on local disk or S3 through an inverted index over a view. Attached PostgreSQL and ClickHouse tables work the same way."
 sidebar_position: 11
 split: headings
 ---
@@ -37,7 +38,6 @@ The same applies to data that lives in another **database** rather than in files
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
 | Avro | `read_avro` | Single file or glob; block-position PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../../statements/create_server/index.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
-| Attached DuckDB | `ATTACH … ; SELECT … FROM db.schema.t` | Read through the live attachment |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
 | Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |

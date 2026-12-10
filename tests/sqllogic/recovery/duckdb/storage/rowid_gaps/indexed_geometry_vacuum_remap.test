@@ -1,0 +1,64 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: vacuum remap works for a GEOMETRY-keyed ART created on current storage
+
+statement ok
+CREATE DATABASE remap_geom WITH (ROW_GROUP_SIZE = 2048);
+
+onlyif duckdb
+statement ok
+SET max_vacuum_tasks = 99;
+
+statement ok
+CREATE TABLE remap_geom.t(i INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO remap_geom.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2048) tbl(i);
+
+statement ok
+CHECKPOINT remap_geom;
+
+statement ok
+INSERT INTO remap_geom.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2048, 3048) tbl(i);
+
+statement ok
+CHECKPOINT remap_geom;
+
+statement ok
+CREATE UNIQUE INDEX t_i_idx ON remap_geom.t(i);
+
+statement ok
+CREATE INDEX t_geom_idx ON remap_geom.t(geom);
+
+# Before vacuum
+query
+SELECT rowid, i FROM remap_geom.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
+----
+1500	1500
+
+query
+SELECT rowid, i FROM remap_geom.t WHERE i = 2048;
+----
+2048	2048
+
+statement ok
+DELETE FROM remap_geom.t WHERE i < 1000;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM remap_geom.t;
+----
+0	2047	2048
+
+query
+SELECT rowid, i FROM remap_geom.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
+----
+500	1500
+
+query
+SELECT rowid, i FROM remap_geom.t WHERE i = 2048;
+----
+1048	2048

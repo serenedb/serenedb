@@ -1,5 +1,6 @@
 ---
 title: VALUES
+description: "Write rows inline with the VALUES clause. Use it as a query of its own, as a table in FROM with column names, or as input to INSERT INTO."
 sidebar_position: 13
 split: headings
 ---

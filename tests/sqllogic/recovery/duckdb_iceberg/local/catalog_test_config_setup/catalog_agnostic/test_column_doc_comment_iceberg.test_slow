@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Iceberg schema field 'doc' is surfaced as a DuckDB column comment
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.column_doc_comment;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.column_doc_comment (id BIGINT, population BIGINT, name VARCHAR);
+
+statement ok
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.column_doc_comment.id IS 'Primary identifier';
+
+statement ok
+COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.column_doc_comment.population IS 'Resident count, 2024 census';
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.column_doc_comment VALUES (1, 1000, 'alpha'), (2, 2000, 'beta');
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Resolve the table so its full schema is loaded. Until a table is resolved the
+# catalog only exposes a lazy placeholder column (see #515), so column comments
+# are not available in a bare listing.
+statement ok
+describe my_datalake.default_${__DATABASE__}.column_doc_comment;
+
+# The Iceberg field 'doc' is mapped to the DuckDB column comment. Fields without
+# a 'doc' (e.g. 'name') have a NULL comment.
+query
+select column_name, comment from sdb_columns()
+where database_name = 'my_datalake' and table_name = 'column_doc_comment'
+order by column_index;
+----
+id	Primary identifier
+population	Resident count, 2024 census
+name	NULL

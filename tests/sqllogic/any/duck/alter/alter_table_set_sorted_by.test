@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test ALTER TABLE SET SORTED BY
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement error not supported
+ALTER TABLE tbl SET SORTED BY (i DESC NULLS FIRST)
+
+statement error not supported
+ALTER TABLE tbl RESET SORTED BY;

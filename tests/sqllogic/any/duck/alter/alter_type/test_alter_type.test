@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: Test ALTER TABLE ALTER TYPE.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+query
+SELECT * FROM test ORDER BY ALL
+----
+1	1
+2	2
+
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE INTEGER
+
+# Fail on non-existent column.
+statement error
+ALTER TABLE test ALTER not_a_column SET DATA TYPE INTEGER
+----
+<REGEX>:.*does not have a column with name.*
+
+
+# Test ALTER TYPE USING
+
+statement ok
+CREATE TABLE tbl (col STRUCT(i INT));
+
+statement ok
+INSERT INTO tbl SELECT {'i': range} FROM range(5000);
+
+statement ok
+ALTER TABLE tbl ALTER col TYPE USING struct_insert(col, a := 42, b := NULL::VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES ({'i': 10000, 'a': NULL, 'b': 'hello'});
+
+query
+SELECT col FROM tbl ORDER BY col DESC LIMIT 3;
+----
+(10000,,hello)
+(4999,42,)
+(4998,42,)
+
+statement error
+ALTER TABLE tbl ALTER col TYPE;
+----
+<REGEX>:.*Omitting the type is only possible in combination with USING.*

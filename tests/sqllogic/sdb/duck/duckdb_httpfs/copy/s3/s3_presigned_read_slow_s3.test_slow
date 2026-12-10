@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Read large csv/parquet files from S3 Presigned URL.
+
+# Require that these environment variables are also set
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+statement ok
+set http_timeout=120000;
+
+# More retries (longest wait will be 25600ms)
+statement ok
+set http_retries=6;
+
+query
+SELECT
+    sum(l_extendedprice * l_discount) AS revenue
+FROM
+    '${S3_LARGE_PARQUET_PRESIGNED_URL}'
+WHERE
+    l_shipdate >= CAST('1994-01-01' AS date)
+    AND l_shipdate < CAST('1995-01-01' AS date)
+    AND l_discount BETWEEN 0.05
+    AND 0.07
+    AND l_quantity < 24;
+----
+123141078.2283

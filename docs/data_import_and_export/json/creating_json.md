@@ -1,5 +1,7 @@
 ---
-title: Creating JSON
+title: "Creating JSON: to_json, json_object and json_array"
+sidebar_label: Creating JSON
+description: "Create JSON values in SereneDB with to_json, json_array and json_object, and merge two JSON documents into one with json_merge_patch."
 sidebar_position: 2
 split: page
 ---

@@ -28,12 +28,12 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/formats/protobuf.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/formats/protobuf.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>

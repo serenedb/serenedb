@@ -27,50 +27,49 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/dependency_list.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/exception/binder_exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/comment_on_column_info.hpp>
-#include <duckdb/parser/parsed_data/create_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/constraints/bound_check_constraint.hpp>
-#include <duckdb/planner/constraints/bound_not_null_constraint.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_binder/alter_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/operator/logical_update.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/storage_info.hpp>
-#include <duckdb/storage/table/row_group_collection.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/dependency_list.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/exception/binder_exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
+#include <iresearch/parser/parsed_data/create_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/constraints/bound_check_constraint.hpp>
+#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/alter_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/operator/logical_update.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -562,7 +561,7 @@ duckdb::vector<duckdb::ColumnSegmentInfo> SearchTableEntry::ColumnSegmentRows(
     const auto& sub = segments[segment];
     std::optional<irs::ReadContext> read;
     if (segment_info) {
-      read.emplace(sub.Base().Columns());
+      read.emplace(sub.Base().Reader());
     }
     for (const auto* column : sub.Columns()) {
       const auto column_id = locate(column->Id());
@@ -805,29 +804,81 @@ void SearchTableEntry::RequireCurrentSchema() const {
   }
 }
 
-void SearchTableEntry::InternalAppend(
-  duckdb::ClientContext& context, duckdb::ColumnDataCollection& collection) {
-  connector::SearchSinkTable target{.store = _storage,
-                                    .catalog = &catalog,
-                                    .table_id = oid,
-                                    .buffer_bytes = _storage->InlineRowsMax()};
-  for (const auto& column : GetColumns().Physical()) {
-    target.column_ids.emplace_back(connector::TableColumnId(column));
-    target.types.push_back(column.Type());
+namespace {
+
+class SearchAppend;
+
+class SearchAppendSink final : public duckdb::TableAppendSink {
+ public:
+  explicit SearchAppendSink(SearchAppend& append) : _append{append} {}
+
+  void Append(duckdb::DataChunk& chunk) final;
+  void Seal() final { _rows.Seal(); }
+
+  connector::SearchSinkRows& Rows() noexcept { return _rows; }
+
+ private:
+  SearchAppend& _append;
+  connector::SearchSinkRows _rows;
+};
+
+class SearchAppend final : public duckdb::TableAppend {
+ public:
+  SearchAppend(duckdb::ClientContext& context, SearchTableEntry& table,
+               std::shared_ptr<search::Store> store, search::Writes& writes)
+    : _context{context}, _table{table}, _writes{writes} {
+    _target.store = std::move(store);
+    _target.catalog = &table.catalog;
+    _target.table_id = table.oid;
+    _target.buffer_bytes = _target.store->InlineRowsMax();
+    for (const auto& column : table.GetColumns().Physical()) {
+      _target.column_ids.emplace_back(connector::TableColumnId(column));
+      _target.types.push_back(column.Type());
+    }
+    _constraints =
+      duckdb::Binder::CreateBinder(context)->BindConstraints(table);
   }
+
+  duckdb::unique_ptr<duckdb::TableAppendSink> NewSink() final {
+    return duckdb::make_uniq<SearchAppendSink>(*this);
+  }
+
+  void Append(connector::SearchSinkRows& rows, duckdb::DataChunk& chunk) {
+    duckdb::TableCatalogEntry::VerifyRowConstraints(_context, _table,
+                                                    _constraints, chunk);
+    rows.Append(_context, _target, chunk);
+  }
+
+  void Combine(duckdb::TableAppendSink& sink) final {
+    irs::utils::downCast<SearchAppendSink>(sink).Rows().Combine(
+      _context, _target, _writes);
+  }
+
+  void Finish() final {
+    connector::FinishSearchSink(_context, _target, _writes);
+  }
+
+ private:
+  duckdb::ClientContext& _context;
+  SearchTableEntry& _table;
+  search::Writes& _writes;
+  connector::SearchSinkTable _target;
+  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> _constraints;
+};
+
+void SearchAppendSink::Append(duckdb::DataChunk& chunk) {
+  _append.Append(_rows, chunk);
+}
+
+}  // namespace
+
+duckdb::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
+  duckdb::ClientContext& context) {
   auto& transaction = SessionOf(context, catalog);
-  transaction.SearchTxn().RegisterWriter(target.store, *this);
+  transaction.SearchTxn().RegisterWriter(_storage, *this);
   RequireCurrentSchema();
-  const auto constraints =
-    duckdb::Binder::CreateBinder(context)->BindConstraints(*this);
-  connector::SearchSinkRows rows;
-  for (auto& chunk : collection.Chunks()) {
-    duckdb::DataTable::VerifyRowConstraints(context, *this, constraints, chunk);
-    rows.Append(context, target, chunk);
-  }
-  auto& writes = transaction.SearchTxn();
-  rows.Combine(context, target, writes);
-  connector::FinishSearchSink(context, target, writes);
+  return duckdb::make_uniq<SearchAppend>(context, *this, _storage,
+                                         transaction.SearchTxn());
 }
 
 namespace {
@@ -1797,7 +1848,7 @@ void SearchTableEntry::VerifyExistingRows(
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};
   const auto rows = RowsWithOwn(context);
-  rows.Version().OpenColumns();
+  rows.Version().Open();
   for (const auto& segment : rows.Version().Segments()) {
     connector::ScanLiveRows(
       context, segment, 0, segment.Docs(), projections, filter_states,

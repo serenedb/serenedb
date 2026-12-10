@@ -1,10 +1,11 @@
 ---
-layout: docu
 railroad: statements/samples.js
 redirect_from:
 - /docs/preview/sql/samples
 - /docs/stable/sql/samples
-title: Samples
+title: "Samples: random rows with USING SAMPLE and TABLESAMPLE"
+sidebar_label: Samples
+description: "Sample random rows from a table with USING SAMPLE or TABLESAMPLE. Choose reservoir, bernoulli or system sampling and a size in rows or percent."
 split: headings
 ---
 

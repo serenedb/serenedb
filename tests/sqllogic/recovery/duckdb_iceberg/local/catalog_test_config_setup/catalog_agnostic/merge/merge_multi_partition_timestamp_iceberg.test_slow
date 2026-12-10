@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: MERGE with multiple timestamp partition transforms produces incorrect partition values
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.t;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.t (id INTEGER, ts TIMESTAMP);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.t SET PARTITIONED BY (year(ts), month(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.t VALUES (1, '2025-01-15');
+
+# MERGE a new row with ts='2025-03-20' (year=2025, month=3)
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.t USING (SELECT 2 as id, '2025-03-20'::TIMESTAMP as ts) AS src ON my_datalake.default_${__DATABASE__}.t.id = src.id
+WHEN NOT MATCHED THEN INSERT *;
+
+# Verify data is correct
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.t ORDER BY id
+----
+1	2025-01-15 00:00:00
+2	2025-03-20 00:00:00
+
+query
+select partition_field_name, lower_bound, upper_bound from iceberg_partition_stats('my_datalake.default_${__DATABASE__}.t') order by all
+----
+month_ts_2	660	660
+month_ts_2	662	662
+year_ts_2	55	55
+year_ts_2	55	55

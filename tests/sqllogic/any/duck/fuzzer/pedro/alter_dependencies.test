@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+
+# description: Issue #4696: Alter table dependency conflict
+
+statement ok
+CREATE TABLE t1 (c2 INT, c1 INT);
+
+statement ok
+CREATE INDEX i1 ON t1 (c1);
+
+statement ok
+START TRANSACTION;
+
+statement error Cannot alter
+ALTER TABLE t1 ALTER c2 TYPE BOOLEAN;
+
+# committing triggers a rollback
+statement ok
+COMMIT;
+
+statement error Cannot alter
+ALTER TABLE t1 ALTER c2 SET NOT NULL;

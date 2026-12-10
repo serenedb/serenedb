@@ -29,12 +29,12 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/http_util.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/function.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context_state.hpp>
 #include <exception>
+#include <iresearch/common/http_util.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/function.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context_state.hpp>
 #include <limits>
 #include <memory>
 #include <optional>

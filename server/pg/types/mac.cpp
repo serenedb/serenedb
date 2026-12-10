@@ -25,9 +25,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

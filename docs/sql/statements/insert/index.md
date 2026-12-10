@@ -1,5 +1,6 @@
 ---
 title: INSERT
+description: "Add rows to a table with INSERT INTO from values or a query, upsert with ON CONFLICT DO UPDATE, and get inserted rows back with RETURNING."
 split: headings
 ---
 

@@ -1,0 +1,27 @@
+mode skip https://github.com/serenedb/serenedb/issues/3039
+show-column-names false
+control comparemode duckdb
+
+# description: Test system sampling with row counts
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# Create test table with 10000 rows
+statement ok
+CREATE TABLE test_table AS SELECT i FROM range(10000) tbl(i);
+
+# Verify sampling actually happens at the scan level
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM test_table USING SAMPLE 100 ROWS (system);
+----
+physical_plan	<REGEX>:.*SEQ_SCAN.*System: 100 rows.*
+
+# Verify with repeatable seed
+query
+EXPLAIN SELECT * FROM test_table USING SAMPLE 500 ROWS (system, 42);
+----
+physical_plan	<REGEX>:.*SEQ_SCAN.*System: 500 rows.*

@@ -33,7 +33,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/local_file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/crash_handler.hpp>

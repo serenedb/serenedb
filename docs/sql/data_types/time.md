@@ -1,5 +1,6 @@
 ---
 title: Time
+description: "The TIME, TIMETZ and TIME_NS types hold a time of day. Write times in ISO 8601 or with AM and PM, and give TIMETZ a UTC offset or a time zone name."
 split: headings
 ---
 

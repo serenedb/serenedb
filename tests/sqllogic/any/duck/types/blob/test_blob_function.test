@@ -1,0 +1,83 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: BLOB with Functions
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+statement ok
+INSERT INTO blobs VALUES ('a'::BYTEA)
+
+# conventional concat
+query
+SELECT b || 'ZZ'::BYTEA FROM blobs
+----
+\\x615a5a
+
+query
+SELECT 'abc '::BYTEA || from_hex('6B6C6D202AEFBFBD54')::BYTEA
+----
+\\x616263206b6c6d202aefbfbd54
+
+statement ok
+INSERT INTO blobs VALUES (from_hex('616263206B6C6D202AEFBFBD54')::BYTEA)
+
+query
+SELECT COUNT(*) FROM blobs
+----
+2
+
+# octet_length
+query rowsort
+SELECT OCTET_LENGTH(b) FROM blobs
+----
+1
+13
+
+# HEX strings
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES (from_hex('FF')::BYTEA)
+
+query
+SELECT b || 'ZZ'::BYTEA FROM blobs
+----
+\\xff5a5a
+
+query
+SELECT b || from_hex('5A5A')::BYTEA FROM blobs
+----
+\\xff5a5a
+
+# BLOB || VARCHAR is not allowed, should fail
+query
+SELECT b || '5A5A'::VARCHAR FROM blobs
+----
+\\xFF5A5A
+
+# Octet Length tests
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES (from_hex('FF')::BYTEA)
+
+statement ok
+INSERT INTO blobs VALUES ('FF'::BYTEA)
+
+statement ok
+INSERT INTO blobs VALUES (from_hex('55AAFF55AAFF55AAFF01')::BYTEA)
+
+statement ok
+INSERT INTO blobs VALUES ('55AAFF55AAFF55AAFF01'::BYTEA)
+
+query rowsort
+SELECT OCTET_LENGTH(b) FROM blobs
+----
+1
+10
+2
+20

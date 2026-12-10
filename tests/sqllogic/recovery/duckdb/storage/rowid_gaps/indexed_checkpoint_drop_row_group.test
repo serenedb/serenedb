@@ -1,0 +1,58 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: checkpoint vacuum preserves indexed rowid gaps
+
+# With indexes, checkpoint/vacuum may drop a fully deleted row group, but it
+# must not merge live row groups across the gap because that would remap the
+# rowids stored in the index.
+
+statement ok
+CREATE DATABASE rowid_gap_vacuum_idx WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE rowid_gap_vacuum_idx.t AS SELECT i FROM range(6144) tbl(i);
+
+statement ok
+CHECKPOINT rowid_gap_vacuum_idx;
+
+statement ok
+CREATE INDEX t_i_idx ON rowid_gap_vacuum_idx.t(i);
+
+statement ok
+DELETE FROM rowid_gap_vacuum_idx.t WHERE i >= 2048 AND i < 4096;
+
+statement ok
+CHECKPOINT rowid_gap_vacuum_idx;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_vacuum_idx.t;
+----
+0	6143	4096
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM rowid_gap_vacuum_idx.t WHERE i >= 4096;
+----
+4096	6143	2048
+
+query
+SELECT count(*) FROM rowid_gap_vacuum_idx.t WHERE rowid >= 2048 AND rowid < 4096;
+----
+0
+
+query
+SELECT rowid, i FROM rowid_gap_vacuum_idx.t WHERE i = 4096;
+----
+4096	4096

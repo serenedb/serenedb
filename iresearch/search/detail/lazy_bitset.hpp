@@ -89,7 +89,9 @@ class LazyBitset {
   void SkipTo(doc_id_t begin) {
     const auto skip = std::min(BitsetStorage::WindowMin(begin), _set.End());
     if (skip > _filled) {
-      _skip = skip;
+#ifdef SDB_DEV
+      _dropped = skip;
+#endif
       _filled = skip;
       _empty_to = std::max(_empty_to, skip);
     }
@@ -134,8 +136,7 @@ class LazyBitset {
       }
       _filled = std::min<doc_id_t>(min + kWindowDocs, end);
       _empty_to =
-        next >= end ? end
-                    : std::max(_filled, BitsetStorage::WindowMin(next));
+        next >= end ? end : std::max(_filled, BitsetStorage::WindowMin(next));
     } while (_filled < upto);
     if (_filled >= end) {
       Finish();
@@ -143,17 +144,19 @@ class LazyBitset {
   }
 
   uint64_t Count() {
+    CheckRead(kMin);
     const auto end = _set.End();
     Reach(end);
-    if (end <= _skip) {
+    if (end <= kMin) {
       return 0;
     }
-    return CountBitRange(_set.Words(), _skip - kMin, end - kMin);
+    return CountBitRange(_set.Words(), 0, end - kMin);
   }
 
   bool Contains(doc_id_t doc) {
     SDB_ASSERT(doc_limits::valid(doc));
-    if (doc < _skip || (doc >= _filled && doc < _empty_to)) {
+    CheckRead(doc);
+    if (doc >= _filled && doc < _empty_to) {
       return false;
     }
     Reach(doc + 1);
@@ -164,8 +167,8 @@ class LazyBitset {
   doc_id_t Probe(doc_id_t target) { return Probe(target, _set.End()); }
 
   doc_id_t Probe(doc_id_t target, doc_id_t stop) {
+    CheckRead(target);
     stop = std::min(stop, _set.End());
-    target = std::max(target, _skip);
     for (;;) {
       if (target >= stop) {
         return doc_limits::eof();
@@ -188,6 +191,12 @@ class LazyBitset {
   }
 
  private:
+#ifdef SDB_DEV
+  void CheckRead(doc_id_t doc) const noexcept { SDB_ASSERT(doc >= _dropped); }
+#else
+  void CheckRead(doc_id_t) const noexcept {}
+#endif
+
   static doc_id_t NextIn(const uint64_t* IRS_RESTRICT words, doc_id_t from,
                          doc_id_t stop) noexcept {
     if (from >= stop) {
@@ -234,7 +243,9 @@ class LazyBitset {
   TableFilter* _table = nullptr;
   doc_id_t _filled = kMin;
   doc_id_t _empty_to = kMin;
-  doc_id_t _skip = kMin;
+#ifdef SDB_DEV
+  doc_id_t _dropped = kMin;
+#endif
 };
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,

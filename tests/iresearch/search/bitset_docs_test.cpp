@@ -804,13 +804,13 @@ TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
 
   set.SkipTo(50000);
   ASSERT_EQ(70000, set.Probe(50000));
-  for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
+  for (irs::doc_id_t doc = 50000; doc <= kDocs; ++doc) {
     ASSERT_EQ(doc == 70000, set.Contains(doc)) << doc;
   }
 }
 
-// Windows the clause holds nothing in read empty without being opened, a
-// skip drops what lies below it, and what is counted starts at the skip.
+// Windows the clause holds nothing in read empty without being opened, before
+// a skip and after it.
 TEST(lazy_bitset_test, gaps_and_skips_read_empty_over_reused_memory) {
   constexpr irs::doc_id_t kDocs = 100000;
   const std::vector<irs::doc_id_t> docs{3, 20000, 20001, 70000, 99999};
@@ -837,12 +837,11 @@ TEST(lazy_bitset_test, gaps_and_skips_read_empty_over_reused_memory) {
   ASSERT_EQ(2, windows);
 
   set.SkipTo(60000);
-  ASSERT_FALSE(set.Contains(3));
-  ASSERT_FALSE(set.Contains(20000));
-  ASSERT_EQ(70000, set.Probe(4));
+  ASSERT_FALSE(set.Contains(60000));
+  ASSERT_EQ(2, windows);
+  ASSERT_EQ(70000, set.Probe(60000));
   ASSERT_EQ(3, windows);
-  ASSERT_EQ(uint64_t{2}, set.Count());
-  for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
+  for (irs::doc_id_t doc = 60000; doc <= kDocs; ++doc) {
     ASSERT_EQ(doc == 70000 || doc == 99999, set.Contains(doc)) << doc;
   }
 }

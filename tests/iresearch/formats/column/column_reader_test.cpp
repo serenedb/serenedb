@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <sys/mman.h>
@@ -5991,11 +5992,12 @@ TEST_F(ColumnReaderTest,
   constexpr irs::field_id kId = 31;
   constexpr uint32_t kRowGroup = 16384;
   SetShreddingSize(Db(), -1);
-  {
-    duckdb::Connection con{Db()};
-    auto set = con.Query("SET disabled_compression_methods = 'fsst,dict_fsst'");
-    ASSERT_FALSE(set->HasError()) << set->GetError();
-  }
+  duckdb::Connection con{Db()};
+  absl::Cleanup enable_all = [&] {
+    con.Query("RESET disabled_compression_methods");
+  };
+  auto set = con.Query("SET disabled_compression_methods = 'fsst,dict_fsst'");
+  ASSERT_FALSE(set->HasError()) << set->GetError();
   const std::string clustered =
     "repeat(md5(((hash(i) % 4000) // 4)::VARCHAR), 6) || '/' || "
     "((hash(i) % 4000) % 4)";

@@ -1162,8 +1162,9 @@ void TestTopRangeMatchesWhole(const tests::Reader& reader,
         irs::LoserScoreCollector collector{threshold, hits, TestAlloc()};
         const auto bounds = WindowBounds(max_doc, window);
         for (size_t i = 1; i != bounds.size(); ++i) {
+          irs::PlanMemory split_memory{TestAlloc().Budget()};
           TestFetcher fetcher;
-          auto split_plan = query->PlanTop({.memory = plan_memory,
+          auto split_plan = query->PlanTop({.memory = split_memory,
                                             .scorer = scorer,
                                             .fetcher = fetcher,
                                             .prune = false,

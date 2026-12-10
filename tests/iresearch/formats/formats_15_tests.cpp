@@ -323,11 +323,12 @@ class Format15TestCase : public tests::FormatTestCase {
   }
 
  protected:
-  tests::SeekPostings::ptr GetIterator(irs::PostingsReader& reader,
-                                       irs::IndexFeatures field_features,
-                                       irs::IndexFeatures features,
-                                       const irs::PostingMeta& meta) const {
-    return tests::MakeSeekPostings(_memory, meta, reader.Handles(),
+  static tests::SeekPostings::ptr GetIterator(irs::PlanMemory& memory,
+                                              irs::PostingsReader& reader,
+                                              irs::IndexFeatures field_features,
+                                              irs::IndexFeatures features,
+                                              const irs::PostingMeta& meta) {
+    return tests::MakeSeekPostings(memory, meta, reader.Handles(),
                                    field_features, features,
                                    HasScoreBounds(field_features));
   }
@@ -356,8 +357,6 @@ class Format15TestCase : public tests::FormatTestCase {
   static bool HasScoreBounds(irs::IndexFeatures field_features) noexcept {
     return irs::IndexFeatures::None != (field_features & kFreq);
   }
-
-  mutable irs::PlanMemory _memory{TestAlloc().Budget()};
 };
 
 Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
@@ -463,7 +462,8 @@ void Format15TestCase::AssertBackwardsNext(irs::PostingsReader& reader,
     const auto& doc = docs[docs.size() - 1 - back];
     TestPostings expected{docs, features};
 
-    auto actual = GetIterator(reader, field_features, features, meta);
+    irs::PlanMemory memory{TestAlloc().Budget()};
+    auto actual = GetIterator(memory, reader, field_features, features, meta);
     ASSERT_NE(nullptr, actual);
 
     ASSERT_FALSE(irs::doc_limits::valid(actual->Value()));
@@ -490,7 +490,8 @@ void Format15TestCase::AssertDocsRandom(irs::PostingsReader& reader,
                                         size_t seed, size_t inc) {
   TestPostings expected{docs, features};
 
-  auto actual = GetIterator(reader, field_features, features, meta);
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto actual = GetIterator(memory, reader, field_features, features, meta);
   ASSERT_NE(nullptr, actual);
 
   ASSERT_FALSE(irs::doc_limits::valid(actual->Value()));
@@ -522,7 +523,8 @@ void Format15TestCase::AssertDocsSeq(irs::PostingsReader& reader, DocsView docs,
                                      const irs::PostingMeta& meta) {
   TestPostings expected{docs, features};
 
-  auto actual = GetIterator(reader, field_features, features, meta);
+  irs::PlanMemory memory{TestAlloc().Budget()};
+  auto actual = GetIterator(memory, reader, field_features, features, meta);
   ASSERT_NE(nullptr, actual);
 
   ASSERT_FALSE(irs::doc_limits::valid(actual->Value()));
@@ -581,9 +583,10 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
                                          irs::IndexFeatures field_features,
                                          irs::IndexFeatures features,
                                          const irs::PostingMeta& meta) {
+  irs::PlanMemory memory{TestAlloc().Budget()};
   // next + seek to eof
   {
-    auto it = GetIterator(reader, field_features, features, meta);
+    auto it = GetIterator(memory, reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
     ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
     ASSERT_EQ(docs.front().first, it->Value());
@@ -592,7 +595,7 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
 
   // Seek to irs::doc_limits::invalid()
   {
-    auto it = GetIterator(reader, field_features, features, meta);
+    auto it = GetIterator(memory, reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
     ASSERT_FALSE(irs::doc_limits::valid(it->Seek(irs::doc_limits::invalid())));
     ASSERT_TRUE(!irs::doc_limits::eof(it->Next()));
@@ -601,7 +604,7 @@ void Format15TestCase::AssertCornerCases(irs::PostingsReader& reader,
 
   // Seek to irs::doc_limits::eof()
   {
-    auto it = GetIterator(reader, field_features, features, meta);
+    auto it = GetIterator(memory, reader, field_features, features, meta);
     ASSERT_FALSE(irs::doc_limits::valid(it->Value()));
     ASSERT_TRUE(irs::doc_limits::eof(it->Seek(irs::doc_limits::eof())));
     ASSERT_FALSE(!irs::doc_limits::eof(it->Next()));

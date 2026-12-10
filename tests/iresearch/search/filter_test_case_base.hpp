@@ -524,12 +524,16 @@ class PreparedFilter {
   }
 
   std::unique_ptr<LeadCursor> Execute(size_t i) const {
+    return Execute(i, _plan_memory);
+  }
+
+  std::unique_ptr<LeadCursor> Execute(size_t i, irs::PlanMemory& memory) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       return std::make_unique<LeadCursor>(
-        irs::MakeArenaUnique<LeadEmpty>(_plan_memory));
+        irs::MakeArenaUnique<LeadEmpty>(memory));
     }
-    auto node = query->PlanLead({.memory = _plan_memory});
+    auto node = query->PlanLead({.memory = memory});
     if (!node) {
       return nullptr;
     }
@@ -538,13 +542,19 @@ class PreparedFilter {
 
   std::unique_ptr<LeadCursor> ExecuteScored(
     size_t i, irs::ColumnArgsFetcher& fetcher) const {
+    return ExecuteScored(i, fetcher, _plan_memory);
+  }
+
+  std::unique_ptr<LeadCursor> ExecuteScored(size_t i,
+                                            irs::ColumnArgsFetcher& fetcher,
+                                            irs::PlanMemory& memory) const {
     const auto& query = _queries[i];
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       return std::make_unique<LeadCursor>(
-        irs::MakeArenaUnique<ScoredEmpty>(_plan_memory));
+        irs::MakeArenaUnique<ScoredEmpty>(memory));
     }
     auto node = query->PlanLead({
-      .memory = _plan_memory,
+      .memory = memory,
       .scorer = _scorer,
       .fetcher = &fetcher,
     });

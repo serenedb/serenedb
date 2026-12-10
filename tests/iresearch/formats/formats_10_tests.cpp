@@ -191,7 +191,8 @@ class Format10TestCase : public tests::FormatTestCase {
         {
           for (auto doc = docs.rbegin(), end = docs.rend(); doc != end; ++doc) {
             TestPostings expected(docs, field.index_features);
-            auto it = tests::MakeSeekPostings(memory, read_meta, handles,
+            irs::PlanMemory doc_memory{TestAlloc().Budget()};
+            auto it = tests::MakeSeekPostings(doc_memory, read_meta, handles,
                                               field.index_features, features,
                                               /*has_score_bounds=*/false);
             ASSERT_FALSE(irs::doc_limits::valid(it->Value()));

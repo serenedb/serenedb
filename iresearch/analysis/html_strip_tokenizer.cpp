@@ -399,6 +399,9 @@ class TextRuns {
 
   IRS_FORCE_INLINE void Append(const char* first, const char* last) {
     const auto n = static_cast<size_t>(last - first);
+    if (n == 0) {
+      return;
+    }
     std::memcpy(Grow(n), first, n);
   }
 

@@ -97,7 +97,8 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     result_costs.emplace_back(prepared.Estimate(i));
 
     while (!irs::doc_limits::eof(sequential_docs->Next())) {
-      auto stateless_random_docs = prepared.Execute(i);
+      irs::PlanMemory stateless_memory{TestAlloc().Budget()};
+      auto stateless_random_docs = prepared.Execute(i, stateless_memory);
       ASSERT_NE(nullptr, stateless_random_docs);
       ASSERT_EQ(sequential_docs->Value(),
                 random_docs->Seek(sequential_docs->Value()));
@@ -145,8 +146,10 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     result_costs.emplace_back(prepared.Estimate(i));
 
     while (!irs::doc_limits::eof(sequential_docs->Next())) {
+      irs::PlanMemory stateless_memory{TestAlloc().Budget()};
       TestFetcher stateless_fetcher;
-      auto stateless_random_docs = prepared.ExecuteScored(i, stateless_fetcher);
+      auto stateless_random_docs =
+        prepared.ExecuteScored(i, stateless_fetcher, stateless_memory);
       auto stateless_random_score = stateless_random_docs->PrepareScore();
 
       ASSERT_NE(nullptr, stateless_random_docs);

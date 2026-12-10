@@ -22,7 +22,7 @@
 
 #include <cstdint>
 #include <cstring>
-#include <duckdb/formats/arena_span.hpp>
+#include <iresearch/formats/arena_span.hpp>
 #include <memory>
 #include <optional>
 #include <string>

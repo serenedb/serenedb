@@ -1,5 +1,6 @@
 ---
 title: Encryption
+description: "Write and read encrypted Parquet files in SereneDB: add a named key with PRAGMA add_parquet_key, then pass it as footer_key in ENCRYPTION_CONFIG."
 split: page
 ---
 

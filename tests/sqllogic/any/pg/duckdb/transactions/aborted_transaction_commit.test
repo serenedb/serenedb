@@ -1,0 +1,45 @@
+# description: Commiting an aborted transaction turns it into a rollback.
+
+statement ok
+CREATE TABLE keys(i INTEGER PRIMARY KEY);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO keys VALUES (1);
+
+statement error
+INSERT INTO keys VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "keys_pkey"
+DETAIL: Key (i)=(1) already exists.
+
+
+# Implicit ROLLBACK.
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*) FROM keys
+----
+count
+0
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO keys VALUES (1);
+
+statement error
+INSERT INTO keys VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "keys_pkey"
+DETAIL: Key (i)=(1) already exists.
+
+
+statement error
+SELECT 42;
+----
+<REGEX>:.*transaction is aborted.*

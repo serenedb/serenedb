@@ -70,7 +70,7 @@ mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO
 	-v "$CARGO_HOME_CACHE:/cargo-home" \
 	-v "$CARGO_TARGET_CACHE:/cargo-target" \
 	-w /serenedb \
-	"$BUILD_IMAGE" cargo build --release --quiet \
+	"$BUILD_IMAGE" cargo build --release --quiet --features duckdb \
 	--manifest-path third_party/sqllogictest-rs/sqllogictest-bin/Cargo.toml --target-dir /cargo-target
 
 python3 scripts/ci/ci.py stage --config "$CONFIG" --arch "$ARCH" --digest "$digest" \

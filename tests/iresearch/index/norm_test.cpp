@@ -23,7 +23,8 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
@@ -314,7 +315,7 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
     const auto* field = segment.Field(FieldIdFor(kName));
     ASSERT_NE(nullptr, field);
     const auto* column =
-      segment.Base().Index().Norms().Column(field->meta().norm);
+      segment.Base().Reader().Norms().Column(field->meta().norm);
     ASSERT_NE(nullptr, column);
     bool exceptions = false;
     for (size_t r = 0; r < column->RegionCount(); ++r) {

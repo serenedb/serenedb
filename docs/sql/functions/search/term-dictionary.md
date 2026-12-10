@@ -1,6 +1,7 @@
 ---
 title: Faceted Search & Term Dictionary
 sidebar_label: Term Dictionary
+description: "Compute facet counts, distinct values and autocomplete suggestions from an inverted index's term dictionary with ts_dict_agg and related aggregates."
 sidebar_position: 3
 split: headings
 ---
@@ -67,6 +68,7 @@ Each `WHERE` condition does one of three things, depending on what it reads:
 What is rejected, with a hint:
 
 - A condition on a column's value that the index can't answer and that uses `IN`, `OR` or a subquery.
+- A condition on a column's value that calls `random()`, `nextval()` or another volatile function.
 - On an index over a [view](../../indexes/inverted/views.md), a condition on a column that isn't [`INCLUDE`d](../../indexes/inverted/modeling.md#indexed-vs-included-columns).
 - `@@` or one of its [shorthands](./full-text.md#convenience-predicates) inside another expression, such as `CASE WHEN body @@ 'err' THEN 1 ELSE 0 END = 1`.
 - With aggregates over several columns, a condition that filters the returned terms, except on a keyword column.
@@ -97,7 +99,7 @@ For keyword-analyzed columns on the index relation, ordinary aggregates are answ
 | `SELECT col ... GROUP BY col` | keyword column |
 | `GROUP BY GROUPING SETS ((a), (b), ...)` | distinct single-column sets over `NOT NULL` keyword columns |
 
-Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results), and any `WHERE` must reference the grouped column only. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
+A keyword column here is a `VARCHAR` column; on a `JSON` column these queries read the documents. Every aggregate of the query must be one of these (adding `count(*)` without a `GROUP BY`, `sum(id)` or a second group key makes the query read the documents, with unchanged results). A `WHERE` may hold conditions on the aggregated or grouped column and `@@` matches on any indexed column; a `GROUP BY` also takes the other conditions the index evaluates and conditions on `INCLUDE`d columns, at most one of which computes over its column (such as `abs(amount) >= 100`). Any other condition, and any condition calling a volatile function such as `random()` or `nextval()`, makes the query read the documents. `EXPLAIN` shows `TsDict:` on the scan when the dictionary answers the query.
 
 `GROUPING SETS` of single-column sets are answered together, counting every dimension's marginal in one pass over the dictionaries — the [faceted sidebar](../../../cookbook/search/faceted-search.md#count-every-dimension-in-one-query) shape. Combining columns inside one set (`GROUP BY a, b`) asks for the cross-product, which the per-column dictionaries cannot answer, so that query reads the documents.
 

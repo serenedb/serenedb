@@ -1,5 +1,7 @@
 ---
-title: Interval Functions
+title: "Interval Functions: add, extract and build intervals"
+sidebar_label: Interval Functions
+description: "Add intervals to dates and timestamps, build them with make_interval or to_days, and convert an interval to seconds with epoch."
 split: headings
 ---
 

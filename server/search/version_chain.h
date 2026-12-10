@@ -26,7 +26,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/common/constants.hpp>
 #include <memory>
 #include <span>
 #include <vector>

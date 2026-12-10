@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Reuse exact grouped payloads retained by SEMI joins
+
+statement ok
+CREATE TABLE reuse_dim(id INTEGER, label VARCHAR)
+
+statement ok
+INSERT INTO reuse_dim VALUES (10, 'x'), (20, 'b'), (30, 'x'), (40, 'd')
+
+statement ok
+CREATE TABLE reuse_owner(k INTEGER, dim_id INTEGER)
+
+statement ok
+INSERT INTO reuse_owner VALUES (1, 10), (2, 20), (3, 30), (4, 40)
+
+statement ok
+CREATE TABLE reuse_fact(k INTEGER, v INTEGER, w INTEGER)
+
+statement ok
+INSERT INTO reuse_fact VALUES (1, 10, 1), (1, 20, 2), (2, 5, 3), (3, 40, 4), (3, 50, 5), (4, NULL, 6)
+
+statement ok
+PRAGMA explain_output = 'physical_only'
+
+# The baseline scans the fact table once for the SEMI join and again for the outer aggregate.
+statement ok
+SET disabled_optimizers = 'aggregate_reuse'
+
+statement ok
+RESET disabled_optimizers
+
+# NULL aggregate results remain NULL when carried through the inner join.
+query rowsort
+SELECT o.k, d.label, sum(f.v)
+FROM reuse_owner o JOIN reuse_dim d ON o.dim_id = d.id JOIN reuse_fact f USING (k)
+WHERE o.k IN (SELECT k FROM reuse_fact GROUP BY k HAVING sum(v) IS NULL)
+GROUP BY o.k, d.label
+----
+4	d	NULL

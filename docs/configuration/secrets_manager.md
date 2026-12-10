@@ -1,5 +1,7 @@
 ---
-title: Secrets Manager
+title: "Secrets Manager: create, scope and list secrets"
+sidebar_label: Secrets Manager
+description: "Store credentials for S3, Azure and other services with CREATE SECRET. Make secrets temporary or persistent, scope them to paths and list them."
 split: headings
 ---
 

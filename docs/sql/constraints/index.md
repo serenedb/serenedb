@@ -1,5 +1,7 @@
 ---
-title: Constraints
+title: "Constraints: CHECK, NOT NULL, primary and foreign keys"
+sidebar_label: Constraints
+description: "Add CHECK and NOT NULL constraints to a table to reject invalid rows. Declare primary, unique and foreign keys, and defer unique checks to commit."
 sidebar_position: 7
 split: headings
 ---

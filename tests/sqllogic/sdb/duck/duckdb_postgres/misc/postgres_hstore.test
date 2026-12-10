@@ -1,0 +1,194 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+show-column-names false
+control comparemode duckdb
+
+# description: test postgres hstore scalar functions
+
+onlyif duckdb
+statement ok
+LOAD postgres_scanner;
+
+# --- postgres_hstore_get: basic lookups ---
+
+query
+SELECT postgres_hstore_get('aa=>b, c=>d, b=>16', 'c');
+----
+d
+
+query
+SELECT postgres_hstore_get('aa=>b, c=>d, b=>16', 'b');
+----
+16
+
+query
+SELECT postgres_hstore_get('aa=>b, c=>d, b=>16', 'aa');
+----
+b
+
+# --- postgres_hstore_get: duplicate key, last one wins ---
+
+query
+SELECT postgres_hstore_get('a=>b, a=>c', 'a');
+----
+c
+
+# --- postgres_hstore_get: key not found returns NULL ---
+
+query
+SELECT postgres_hstore_get('aa=>b, c=>d, b=>16', 'gg');
+----
+NULL
+
+# --- postgres_hstore_get: empty hstore returns NULL ---
+
+query
+SELECT postgres_hstore_get('', 'x');
+----
+NULL
+
+# --- postgres_hstore_get: hstore NULL value returns NULL ---
+
+query
+SELECT postgres_hstore_get('aa=>NULL, c=>d, b=>16', 'aa');
+----
+NULL
+
+query
+SELECT postgres_hstore_get('aa=>NuLl, c=>d', 'aa');
+----
+NULL
+
+# --- postgres_hstore_get: quoted "NULL" is NOT null, it's a literal string ---
+
+query
+SELECT postgres_hstore_get('aa=>"NuLl", c=>d', 'aa');
+----
+NuLl
+
+# --- postgres_hstore_get: quoted key with space ---
+
+query
+SELECT postgres_hstore_get('"a key" =>1, b => t', 'a key');
+----
+1
+
+# --- postgres_hstore_get: quoted value with escaped characters ---
+
+query
+SELECT postgres_hstore_get('k=>"val \"quoted\""', 'k');
+----
+val "quoted"
+
+# --- postgres_hstore_get: whitespace variations ---
+
+query
+SELECT postgres_hstore_get(' a => b ', 'a');
+----
+b
+
+query
+SELECT postgres_hstore_get('a=>b', 'a');
+----
+b
+
+query
+SELECT postgres_hstore_get(' a=>b', 'a');
+----
+b
+
+query
+SELECT postgres_hstore_get('a =>b', 'a');
+----
+b
+
+query
+SELECT postgres_hstore_get('a=> b', 'a');
+----
+b
+
+query
+SELECT postgres_hstore_get('a=>b ', 'a');
+----
+b
+
+# --- postgres_hstore_get: NULL input propagation (DEFAULT_NULL_HANDLING) ---
+
+query
+SELECT postgres_hstore_get(NULL, 'a');
+----
+NULL
+
+query
+SELECT postgres_hstore_get('a=>1', NULL);
+----
+NULL
+
+# --- postgres_hstore_get: backslash escaping in unquoted tokens ---
+
+query
+SELECT postgres_hstore_get('\=a=>q=w', '=a');
+----
+q=w
+
+# --- postgres_hstore_get: empty string key (quoted) ---
+
+query
+SELECT postgres_hstore_get('""=>1', '');
+----
+1
+
+# --- postgres_hstore_to_json: basic conversion ---
+
+query
+SELECT postgres_hstore_to_json('"a key" =>1, b => t, c => null, d=> 12345, e => 012345, f=> 1.234, g=> 2.345e+4');
+----
+{"a key": "1", "b": "t", "c": null, "d": "12345", "e": "012345", "f": "1.234", "g": "2.345e+4"}
+
+# --- postgres_hstore_to_json: empty hstore ---
+
+query
+SELECT postgres_hstore_to_json('');
+----
+()
+
+# --- postgres_hstore_to_json: NULL input ---
+
+query
+SELECT postgres_hstore_to_json(NULL);
+----
+NULL
+
+# --- postgres_hstore_to_json: quoted key with space ---
+
+query
+SELECT postgres_hstore_to_json('"a key"=>1, b=>2');
+----
+{"a key": "1", "b": "2"}
+
+# --- postgres_hstore_to_json: quoted value with escaped quotes ---
+
+query
+SELECT postgres_hstore_to_json('k=>"val \"q\""');
+----
+{"k": "val \\"q\\""}
+
+# --- postgres_hstore_to_json: hstore NULL value becomes json null ---
+
+query
+SELECT postgres_hstore_to_json('a=>null, b=>2');
+----
+{"a": null, "b": "2"}
+
+# --- postgres_hstore_to_json: preserves input order ---
+
+query
+SELECT postgres_hstore_to_json('z=>1, a=>2, m=>3');
+----
+{"z": "1", "a": "2", "m": "3"}
+
+# --- postgres_hstore_to_json: value type is JSON ---
+
+query
+SELECT typeof(postgres_hstore_to_json('a=>1'));
+----
+JSON

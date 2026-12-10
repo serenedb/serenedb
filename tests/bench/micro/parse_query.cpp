@@ -46,16 +46,18 @@
 //
 // Flat profile of a single case, e.g.:
 //   perf record -g --call-graph fp -- \
-//     ./build_perf/bin/serenedb-bench-micro parse_query \
+//     ./build_perf/bin/serenedb bench-micro parse_query \
 //     --benchmark_filter='parse_select1' --benchmark_min_time=5s
 //   perf report --no-children --stdio | head -40
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -63,7 +65,7 @@ constinit std::unique_ptr<duckdb::DuckDB> gDb;
 
 duckdb::DuckDB& Db() {
   if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(nullptr);
+    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
   }
   return *gDb;
 }

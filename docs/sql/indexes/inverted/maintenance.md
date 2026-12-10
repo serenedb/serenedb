@@ -1,5 +1,6 @@
 ---
 title: Maintenance & Introspection
+description: "Tune background compaction and write memory for tables and inverted indexes, run VACUUM by hand, and inspect indexes with sdb_indexes() and sdb_metrics."
 sidebar_position: 12
 split: headings
 ---
@@ -51,7 +52,7 @@ While a table receives writes, compaction keeps the bytes it rewrites low: a mer
 
 A merge has to be worth the bytes it rewrites: one that would rewrite more than half of `compaction_max_segments_bytes` for each segment it removes is not run. Two segments of 2.4 GB therefore stay as they are under the default 5 GB budget, while ten segments of 350 MB merge into one.
 
-The server runs a limited number of background merges at once, over all tables: a quarter of the machine's cores minus one, at least one. `SET GLOBAL compaction_threads = N` sets that number, and `0` returns to the automatic one: raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. A merge that finishes starts the next one while there is something to merge.
+The server runs a limited number of background merges at once, over all tables: a quarter of the machine's cores minus one, at least one. `SET GLOBAL compaction_threads = N` sets that number, at most 1024, and `0` returns to the automatic one: raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. A merge that finishes starts the next one while there is something to merge.
 
 - **Disable** background compaction with `compaction_interval = 0`, in `WITH` at creation or later with [`ALTER TABLE ... SET`](../../statements/alter_table/index.md#set--reset-table-options) for a table and `ALTER INDEX ... SET` for an index on a view. Segments are then merged only when you ask for it, the table is not settled in the background, and the rows it holds in memory reach its segments when they grow to [`segment_memory_max`](#write-memory), at a checkpoint or with `VACUUM (FLUSH_TABLE)`.
 - **Enable** it again, or change how often it runs, the same way with a non-zero interval. `RESET (compaction_interval)` returns to the session default. The change applies to the running background task at once.

@@ -22,11 +22,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 #include <span>
@@ -68,7 +68,7 @@ UnitRows RowGroupRows(const SegmentRowGroups& groups, uint32_t rg) {
   return {.begin = groups.Begin(rg), .end = groups.End(rg)};
 }
 
-uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
+uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
                          std::span<const irs::field_id> fields, UnitRows group,
                          std::vector<duckdb::FileRange>& extents) {
   const auto from = extents.size();
@@ -84,7 +84,7 @@ uint64_t CollectRowGroup(const irs::SegmentColumns& col_reader,
   return bytes;
 }
 
-bool Cached(const irs::SegmentColumns& col_reader,
+bool Cached(const irs::SegmentReader& col_reader,
             std::span<const duckdb::FileRange> extents) {
   return absl::c_all_of(extents, [&](const auto& extent) {
     return col_reader.File()->Warm(extent.offset, extent.size) == extent.size;
@@ -106,7 +106,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
     const auto seg = g.units.At(run, i).seg;
     const auto& sub = g.reader[seg];
     SDB_ASSERT(sub.Docs() != 0);
-    const auto& columns = sub.Base().Columns();
+    const auto& columns = sub.Base().Reader();
     const auto& groups = g.segments[seg].groups;
     bool classified = g.col_filters.empty() && !g.pushed_filters;
     bool dead = false;
@@ -199,7 +199,7 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
 }
 
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
-                      const irs::SegmentColumns& col_reader, uint64_t row) {
+                      const irs::SegmentReader& col_reader, uint64_t row) {
   if (row < l.projected_until) {
     return;
   }
@@ -218,7 +218,7 @@ void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
 }
 
 void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
-                           const irs::SegmentColumns& col_reader, uint32_t rg,
+                           const irs::SegmentReader& col_reader, uint32_t rg,
                            uint32_t end) {
   const auto& groups = g.segments[l.unit.seg].groups;
   const auto first = rg + 1;
@@ -275,7 +275,7 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   for (auto i = g.segment_order.begin();
        i != g.segment_order.end() && rg_bytes == 0; ++i) {
     const auto& groups = g.segments[*i].groups;
-    const auto& columns = g.reader[*i].Base().Columns();
+    const auto& columns = g.reader[*i].Base().Reader();
     const auto rgs = static_cast<uint32_t>(
       std::min<uint64_t>(groups.Count(), kSampleRowGroups));
     extents.clear();
@@ -324,7 +324,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
 }
 
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
-  const auto& columns = g.reader[l.unit.seg].Base().Columns();
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
   const auto& groups = g.segments[l.unit.seg].groups;
   const auto rg = groups.Of(row);
   const auto end = AheadEnd(g, l);
@@ -379,7 +379,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
 
 void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row) {
-  const auto& columns = g.reader[l.unit.seg].Base().Columns();
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
   l.ahead_extents.clear();
   CollectProjected(g, l, columns, row);
   if (!l.ahead_extents.empty()) {

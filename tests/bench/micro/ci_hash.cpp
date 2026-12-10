@@ -33,7 +33,7 @@
 //   XXH3_64bits
 //
 // Run pinned on a quiet box:
-//   taskset -c N ./serenedb-bench-micro ci_hash --benchmark_min_time=0.3s \
+//   taskset -c N ./serenedb bench-micro ci_hash --benchmark_min_time=0.3s \
 //     --benchmark_repetitions=12 --benchmark_report_aggregates_only=true
 
 #define XXH_INLINE_ALL
@@ -51,8 +51,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "duckdb/common/case_insensitive_map.hpp"
-#include "duckdb/common/string_util.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace {
 

@@ -1,0 +1,51 @@
+mode skip https://github.com/serenedb/serenedb/issues/3049
+show-column-names false
+control comparemode duckdb
+
+# description: Test update of string columns with NULLs
+
+statement ok
+SET default_null_order='nulls_first';
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+connection con1
+statement ok
+INSERT INTO test VALUES ('hello'), ('world')
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+# update a string to NULL
+connection con1
+statement ok
+UPDATE test SET a=NULL where a='world';
+
+connection con1
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+hello
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+hello
+world
+
+connection con2
+statement ok
+COMMIT;
+
+connection con2
+query
+SELECT * FROM test ORDER BY a
+----
+NULL
+hello

@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+control comparemode duckdb
+
+# description: Test the first aggregate on all types
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# verify that first produces the same result as limit 1 for all types
+statement ok
+CREATE TABLE all_types AS FROM test_all_types();
+
+query rowsort all_types_first
+SELECT * FROM all_types LIMIT 1
+----
+
+query rowsort all_types_first
+SELECT FIRST(COLUMNS(*)) FROM all_types
+----
+
+query rowsort all_types_last
+SELECT * FROM all_types LIMIT 1 OFFSET 2
+----
+
+query rowsort all_types_last
+SELECT LAST(COLUMNS(*)) FROM all_types
+----

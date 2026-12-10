@@ -1,0 +1,37 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Reconnect after creating a temp sequence
+
+statement ok
+CREATE SEQUENCE t1;
+
+statement ok
+CREATE TABLE t1 (
+	c1 INT,
+	CHECK(nextval('t1'))
+);
+
+statement ok
+CREATE TEMP SEQUENCE t1;
+
+statement ok
+ALTER TABLE t1 ADD c0 INT;
+
+statement ok
+DROP SEQUENCE temp.t1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO t1 VALUES (1,1);

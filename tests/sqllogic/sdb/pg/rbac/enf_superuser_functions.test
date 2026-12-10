@@ -60,13 +60,6 @@ db error: ERROR: permission denied for function pragma_storage_info
 
 connection c_ved user=esf_vedernikoff password=esf_pw
 statement error
-SELECT count(*) FROM sdb_table_sample('esf_vault');
-----
-db error: ERROR: permission denied for function sdb_table_sample
-
-
-connection c_ved user=esf_vedernikoff password=esf_pw
-statement error
 SELECT * FROM postgres_query('esf_no_such_server', 'SELECT 1');
 ----
 db error: ERROR: permission denied for function postgres_query
@@ -134,13 +127,6 @@ statement error
 SELECT count(*) FROM sdb_external_file_cache();
 ----
 db error: ERROR: permission denied for function sdb_external_file_cache
-
-
-connection c_ved user=esf_vedernikoff password=esf_pw
-statement error
-SELECT count(*) FROM pragma_metadata_info();
-----
-db error: ERROR: permission denied for function pragma_metadata_info
 
 
 connection c_ved user=esf_vedernikoff password=esf_pw

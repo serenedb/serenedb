@@ -1,5 +1,7 @@
 ---
-title: SELECT
+title: SELECT Clause
+sidebar_label: SELECT
+description: "Choose and compute the columns a query returns with SELECT. Remove duplicate rows with DISTINCT or DISTINCT ON, and use aggregates or window functions."
 sidebar_position: 1
 split: headings
 ---

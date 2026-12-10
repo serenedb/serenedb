@@ -1,0 +1,222 @@
+show-column-names false
+
+# description: Test boolean casts
+
+query
+SELECT CAST(1=1 AS VARCHAR)
+----
+true
+
+query
+SELECT CAST(1=0 AS VARCHAR)
+----
+false
+
+query
+SELECT CAST(12345 AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('true' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('t' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('TRUE' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('yes' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('YeS' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('y' AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST('false' AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST('f' AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST('FALSE' AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST('no' AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST('nO' AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST('n' AS BOOLEAN)
+----
+f
+
+statement error
+SELECT CAST('12345' AS BOOLEAN)
+
+statement ok
+CREATE TABLE tbl AS SELECT 0 AS yes
+
+query
+SELECT CAST(yes AS BOOLEAN) FROM tbl
+----
+f
+
+statement error Referenced column "yes" was not found because the FROM clause
+SELECT CAST(yes AS BOOLEAN)
+
+query
+SELECT CAST(CAST('12345' AS INTEGER) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS INTEGER) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS tinyint) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS tinyint) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS smallint) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS smallint) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS integer) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS integer) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS bigint) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS bigint) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS decimal) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS decimal) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS decimal(1,0)) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS decimal(1,0)) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS decimal(9,0)) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS decimal(9,0)) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS decimal(38,0)) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS decimal(38,0)) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS float) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS float) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS double) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS double) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS HUGEINT) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS HUGEINT) AS BOOLEAN)
+----
+f
+
+query
+SELECT CAST(CAST('1' AS UHUGEINT) AS BOOLEAN)
+----
+t
+
+query
+SELECT CAST(CAST('0' AS UHUGEINT) AS BOOLEAN)
+----
+f

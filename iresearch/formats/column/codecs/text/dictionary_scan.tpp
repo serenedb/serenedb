@@ -26,24 +26,23 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <duckdb/common/bit_utils.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
 #include <functional>
+#include <iresearch/common/bit_utils.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -60,6 +59,7 @@
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.tpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -497,7 +497,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
+        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
         duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
     }
@@ -868,9 +868,8 @@ struct DictionaryScan final : SegmentScanState {
     EnsureDictionary();
     duckdb::SelectionVector dict_sel;
     idx_t filter_count = dict_count;
-    duckdb::ColumnSegment::FilterSelection(dict_sel, entries.dictionary->data,
-                                           filter_state, dict_count,
-                                           filter_count);
+    FilterSelection(dict_sel, entries.dictionary->data, filter_state,
+                    dict_count, filter_count);
     verdicts.Accept(dict_sel, filter_count, dict_count);
   }
 
@@ -896,8 +895,8 @@ struct DictionaryScan final : SegmentScanState {
       }
       duckdb::SelectionVector kept;
       idx_t kept_count = pending.size();
-      duckdb::ColumnSegment::FilterSelection(kept, candidates, filter_state,
-                                             pending.size(), kept_count);
+      FilterSelection(kept, candidates, filter_state, pending.size(),
+                      kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
     count = verdicts.KeepAccepted(codes, rows, count);

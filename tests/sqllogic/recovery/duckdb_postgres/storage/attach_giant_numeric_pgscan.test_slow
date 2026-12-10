@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test NUMERIC values that are very large (exceeding what DuckDB can handle regularly)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# select from a NUMERIC field
+query rowsort
+SELECT * FROM s.pg_giant_numeric
+----
+-1.234567891234568e+26
+0
+1.0000000000000002e+32
+
+query rowsort
+SELECT * FROM s.pg_giant_numeric_array
+----
+{0,1.0000000000000002e+32,-1.234567891234568e+26}
+{}
+
+# insert into a NUMERIC field
+statement ok
+DELETE FROM s.pg_numeric_empty
+
+statement ok
+INSERT INTO s.pg_numeric_empty
+VALUES  (0), (99999999999999999999999999999999.99999999999999999999999999999999), (-123456789123456789123456789.123456789123456789123456789);
+
+query rowsort
+SELECT * FROM s.pg_numeric_empty
+----
+-1.234567891234568e+26
+0
+1.0000000000000002e+32
+
+statement ok
+DELETE FROM s.pg_numeric_array_empty
+
+statement ok
+INSERT INTO s.pg_numeric_array_empty
+VALUES  (ARRAY[0, 99999999999999999999999999999999.99999999999999999999999999999999, -123456789123456789123456789.123456789123456789123456789]), (ARRAY[]::NUMERIC[]);
+
+query rowsort
+SELECT UNNEST(n) FROM s.pg_numeric_array_empty
+----
+-1.234567891234568e+26
+0
+1.0000000000000002e+32

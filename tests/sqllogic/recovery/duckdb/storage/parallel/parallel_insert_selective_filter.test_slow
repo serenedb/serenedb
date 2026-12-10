@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: Test parallel insert with a selective filter
+
+query
+CREATE TABLE integers AS SELECT * FROM range(10000000) tbl(i);
+----
+10000000
+
+# loop and test both with and without preserve preserving order
+
+loop attempts 0 2
+
+# insert values with a selective filter
+# not many values are inserted
+# verify that we are not creating many small row-groups due to the parallel insertion
+query
+CREATE TABLE integers2 AS SELECT * FROM integers WHERE i%100=0
+----
+100000
+
+loop i 0 10
+
+statement count 100000
+INSERT INTO integers2 SELECT * FROM integers WHERE i%100=0
+
+endloop
+
+query
+SELECT SUM(i) FROM integers
+----
+49999995000000
+
+query
+SELECT SUM(i) FROM integers2
+----
+5499945000000
+
+statement ok
+DROP TABLE integers2
+
+# now test a mix of selective and non-selective filters
+# we insert all values that have a modulo 100 of 0
+# AND all values between 3 and 4 million
+query
+CREATE TABLE integers2 AS SELECT * FROM integers WHERE i%100=0 OR (i >= 3000000 AND i <= 4000000)
+----
+1090000
+
+query
+SELECT SUM(i) FROM integers2
+----
+3964995000000
+
+statement ok
+DROP TABLE integers2
+
+statement ok
+PRAGMA preserve_insertion_order=false
+
+endloop

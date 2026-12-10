@@ -23,11 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/enums/set_scope.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/setting_info.hpp>
-#include <duckdb/parser/parsed_data/transaction_info.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/setting_info.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

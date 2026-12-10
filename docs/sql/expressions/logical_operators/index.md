@@ -1,5 +1,7 @@
 ---
-title: Logical Operators
+title: "Logical Operators: AND, OR and NOT truth tables"
+sidebar_label: Logical Operators
+description: "How AND, OR and NOT work with SQL's three-valued logic. Truth tables show the result for each mix of true, false and NULL, such as NULL AND false."
 split: headings
 ---
 

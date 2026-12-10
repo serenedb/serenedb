@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test validation of the CONNECT_DISPLAY attach option
+
+# CONNECT_DISPLAY is validated while binding the ATTACH, before any connection is made, so none of this
+# needs a Postgres to connect to. Values that pass validation get as far as the connection attempt, which
+# is why the accepted cases below expect "Unable to connect to Postgres at".
+
+# NULL is rejected by DuckDB itself, before the option reaches the Postgres extension
+statement error NULL is not supported as a valid option for ATTACH option
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY NULL)
+
+# repeating the option is resolved by DuckDB before the extension sees it
+statement error Unexpected duplicate option "connect_display"
+ATTACH 'dbname=nope' AS d (TYPE POSTGRES, CONNECT_DISPLAY 'a', CONNECT_DISPLAY 'b')

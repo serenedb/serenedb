@@ -1,29 +1,7 @@
+#include "iresearch/main/builtin_extensions.hpp"
+
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
-
-extern "C" {
-DUCKDB_CPP_EXTENSION_ENTRY(icu, loader);
-#ifndef IRESEARCH_BENCH
-DUCKDB_CPP_EXTENSION_ENTRY(core_functions, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(parquet, loader);
-#ifdef SDB_TPC_EXTENSIONS
-DUCKDB_CPP_EXTENSION_ENTRY(tpch, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(tpcds, loader);
-#endif
-DUCKDB_CPP_EXTENSION_ENTRY(json, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(httpfs, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(avro, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(iceberg, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(postgres_scanner, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(autocomplete, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(inet, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(azure, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(spatial, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(markdown, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(clickhouse_scanner, loader);
-DUCKDB_CPP_EXTENSION_ENTRY(arrow, loader);
-#endif
-}
 
 namespace duckdb {
 
@@ -36,27 +14,27 @@ struct BuiltinExtension {
 
 constexpr BuiltinExtension BUILTIN_EXTENSIONS[] = {
 #ifdef IRESEARCH_BENCH
-    {"icu", icu_duckdb_cpp_init},
+    {"icu", RegisterIcuExtension},
 #else
-    {"core_functions", core_functions_duckdb_cpp_init},
-    {"parquet", parquet_duckdb_cpp_init},
+    {"core_functions", RegisterCoreFunctionsExtension},
+    {"parquet", RegisterParquetExtension},
 #ifdef SDB_TPC_EXTENSIONS
-    {"tpch", tpch_duckdb_cpp_init},
-    {"tpcds", tpcds_duckdb_cpp_init},
+    {"tpch", RegisterTpchExtension},
+    {"tpcds", RegisterTpcdsExtension},
 #endif
-    {"json", json_duckdb_cpp_init},
-    {"httpfs", httpfs_duckdb_cpp_init},
-    {"avro", avro_duckdb_cpp_init},
-    {"iceberg", iceberg_duckdb_cpp_init},
-    {"postgres_scanner", postgres_scanner_duckdb_cpp_init},
-    {"autocomplete", autocomplete_duckdb_cpp_init},
-    {"icu", icu_duckdb_cpp_init},
-    {"inet", inet_duckdb_cpp_init},
-    {"azure", azure_duckdb_cpp_init},
-    {"spatial", spatial_duckdb_cpp_init},
-    {"markdown", markdown_duckdb_cpp_init},
-    {"clickhouse_scanner", clickhouse_scanner_duckdb_cpp_init},
-    {"arrow", arrow_duckdb_cpp_init},
+    {"json", RegisterJsonExtension},
+    {"httpfs", RegisterHttpfsExtension},
+    {"avro", RegisterAvroExtension},
+    {"iceberg", RegisterIcebergExtension},
+    {"postgres_scanner", RegisterPostgresScannerExtension},
+    {"autocomplete", RegisterAutocompleteExtension},
+    {"icu", RegisterIcuExtension},
+    {"inet", RegisterInetExtension},
+    {"azure", RegisterAzureExtension},
+    {"spatial", RegisterSpatialExtension},
+    {"markdown", RegisterMarkdownExtension},
+    {"clickhouse_scanner", RegisterClickhouseScannerExtension},
+    {"arrow", RegisterArrowExtension},
 #endif
 };
 

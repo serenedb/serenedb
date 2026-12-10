@@ -11,10 +11,11 @@
 #include "iresearch/markdown/markdown_scalar_functions.hpp"
 #include "iresearch/markdown/markdown_extraction_functions.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterMarkdownExtension(ExtensionLoader &loader) {
 	// Register Markdown reader
 	MarkdownReader::RegisterFunction(loader);
 
@@ -39,10 +40,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(markdown, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

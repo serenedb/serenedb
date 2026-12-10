@@ -24,6 +24,7 @@
 #include "iresearch/postgres/postgres_logging.hpp"
 #include "iresearch/postgres/postgres_hstore.hpp"
 #include "iresearch/postgres/postgres_oauth.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 using namespace duckdb;
 
@@ -121,7 +122,7 @@ static std::string CreatePoolNote(const std::string &option) {
 	       "\"FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', " + option + ")\"";
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	// Register the OAuth bearer token hook before any connections are made
 	PostgresInitOAuthHook();
 
@@ -306,11 +307,4 @@ static void LoadInternal(ExtensionLoader &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &log_manager = instance.GetLogManager();
 	log_manager.RegisterLogType(make_uniq<PostgresQueryLogType>());
-}
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(postgres_scanner, loader) {
-	LoadInternal(loader);
-}
 }

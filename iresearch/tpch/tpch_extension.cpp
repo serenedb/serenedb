@@ -8,6 +8,7 @@
 
 #include "iresearch/tpch/dbgen/dbgen.hpp"
 #include "iresearch/duckdb.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -292,7 +293,7 @@ static string PragmaTpchQuery(ClientContext &context, const FunctionParameters &
 	return tpch::DBGenWrapper::GetQuery(index, sf_entry->second.GetValue<double>());
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterTpchExtension(ExtensionLoader &loader) {
 	TableFunction dbgen_func("dbgen", {}, DbgenFunction, DbgenBind, DbgenInit);
 	dbgen_func.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("sf", LogicalType::DOUBLE)
@@ -331,10 +332,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(tpch, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

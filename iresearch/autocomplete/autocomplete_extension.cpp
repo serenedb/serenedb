@@ -29,6 +29,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 struct AutoCompleteSuggestion;
@@ -673,7 +674,7 @@ static void FormatSQLExecute(DataChunk &args, ExpressionState &state, Vector &re
 	});
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterAutocompleteExtension(ExtensionLoader &loader) {
 	TableFunction auto_complete_fun("sql_auto_complete",
 	                                FunctionSignature().AddPositionalOnly("sql", LogicalType::VARCHAR),
 	                                SQLAutoCompleteFunction, SQLAutoCompleteBind, SQLAutoCompleteInit);
@@ -709,9 +710,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(autocomplete, loader) {
-	LoadInternal(loader);
-}
-}

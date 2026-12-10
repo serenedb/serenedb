@@ -662,7 +662,7 @@
     },
     {
         "name": "duckdb_api",
-        "description": "Specifies which client API/binding opened the database connection, e.g. cpp, capi, cli. The value gets folded into the HTTP User-Agent string DuckDB sends on any HTTP request.",
+        "description": "Specifies which client API/binding opened the database connection, e.g. cpp, cli. The value gets folded into the HTTP User-Agent string DuckDB sends on any HTTP request.",
         "type": "VARCHAR",
         "scope": "global",
         "default_value": "",

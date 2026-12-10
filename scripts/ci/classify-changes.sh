@@ -7,7 +7,7 @@ BASE_REF="${1:-origin/main}"
 git fetch --no-tags origin "${BASE_REF#origin/}" 2>/dev/null || true
 changed="$(git diff --name-only "${BASE_REF}...HEAD")"
 
-DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.h duckdb.hpp duckdb_extension.h duckdb_extension_v2.h duckdb_v2.h execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
+DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.hpp execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
 BUNDLED_DIRS="concurrentqueue fastpforlib fsst hyperloglog jaro_winkler mbedtls parquet pcg pdqsort ska_sort skiplist tdigest utf8proc vergesort"
 ENGINE_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 re2 simdjson simdutf snappy tcmalloc zlib-ng zstd $BUNDLED_DIRS"
 

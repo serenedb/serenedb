@@ -8,9 +8,9 @@ id	picked	kept
 
 
 query
-SELECT id, list_select(y::text[], [3, 1, 5]) AS picked, list_where(y::text[], [false, true, true]) AS kept
+SELECT id, list_select(y::text[], [3, 2, 1, 5]) AS picked, list_where(y::text[], [false, true, true]) AS kept
 FROM (VALUES (0, '{1,2,3}'::json[]), (1, ARRAY['4'::json, NULL, '6'::json])) t(id, y)
 WHERE id >= 1;
 ----
 id	picked	kept
-1	{6,4,NULL}	{NULL,6}
+1	{6,NULL,4,NULL}	{NULL,6}

@@ -105,7 +105,7 @@ vector<Identifier> SchemaCatalogEntry::GetParentSchemaPath(CatalogTransaction tr
 }
 
 QualifiedName SchemaCatalogEntry::GetQualifiedName(const Identifier &entry_name) const {
-	return QualifiedName::FromCatalogSchema(catalog.GetName(), GetSchemaPath(), entry_name);
+	return Qualify(GetSchemaPath(), entry_name);
 }
 
 string SchemaCatalogEntry::GetSchemaName() const {

@@ -97,11 +97,13 @@ struct QualifiedName {
 
 	//! Return a copy of this name with the name replaced, keeping the (possibly nested) catalog/schema qualification
 	QualifiedName WithName(Identifier name) const {
-		vector<Identifier> qualification;
-		if (!path.empty()) {
-			qualification.insert(qualification.end(), path.begin(), path.end() - 1);
+		auto result = *this;
+		if (result.path.empty()) {
+			result.path.push_back(std::move(name));
+		} else {
+			result.path.back() = std::move(name);
 		}
-		return QualifiedName(std::move(qualification), std::move(name));
+		return result;
 	}
 	//! Return a copy of this name with the catalog/schema qualification replaced by the given path, keeping the name
 	QualifiedName WithQualification(vector<Identifier> schema_path) const {
@@ -135,7 +137,12 @@ struct QualifiedName {
 		for (idx_t i = path.size() >= 3 ? 1 : 0; i + 1 < path.size(); i++) {
 			qualification.push_back(path[i]);
 		}
-		return QualifiedName(std::move(qualification), Name());
+		auto result = QualifiedName(std::move(qualification), Name());
+		result.main_is_default = main_is_default;
+		return result;
+	}
+	void ShowMainSchema() {
+		main_is_default = false;
 	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
@@ -160,6 +167,7 @@ private:
 	vector<Identifier> path;
 	//! Always-empty identifier, returned by the accessors when a catalog/schema/name component is absent
 	Identifier empty;
+	bool main_is_default = true;
 };
 
 struct QualifiedColumnName {

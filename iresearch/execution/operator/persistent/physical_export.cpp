@@ -35,6 +35,12 @@ PhysicalExport::PhysicalExport(PhysicalPlan &physical_plan, vector<LogicalType> 
       function(std::move(function)), info(std::move(info)), exported_tables(std::move(exported_tables)) {
 }
 
+static QualifiedName NameInDatabase(const CatalogEntry &entry, const Identifier &name) {
+	auto result = entry.Cast<StandardEntry>().GetQualifiedName(name);
+	result.StripCatalog();
+	return result;
+}
+
 static string CommentTarget(CatalogEntry &entry) {
 	switch (entry.type) {
 	case CatalogType::TABLE_ENTRY:
@@ -162,8 +168,7 @@ static bool CreatedByOwner(const CatalogEntry &owned) {
 }
 
 static AlterJobInfo AlterJob(AlterJobType type, const CatalogEntry &job, const Identifier &name) {
-	return AlterJobInfo(type,
-	                    AlterEntryData(QualifiedName(job.ParentSchemaPath(), name), OnEntryNotFound::THROW_EXCEPTION));
+	return AlterJobInfo(type, AlterEntryData(NameInDatabase(job, name), OnEntryNotFound::THROW_EXCEPTION));
 }
 
 static void WriteJobState(stringstream &ss, const CatalogEntry &owner, const CatalogEntry &job) {
@@ -210,10 +215,9 @@ static void WriteOwnedBy(stringstream &ss, CatalogTransaction transaction, const
 	if (!column) {
 		return;
 	}
-	ChangeOwnershipInfo ownership(
-	    owned.type,
-	    AlterEntryData(QualifiedName(owned.ParentSchemaPath(), owned.name), OnEntryNotFound::THROW_EXCEPTION),
-	    Identifier(), Identifier());
+	ChangeOwnershipInfo ownership(owned.type,
+	                              AlterEntryData(NameInDatabase(owned, owned.name), OnEntryNotFound::THROW_EXCEPTION),
+	                              Identifier(), Identifier());
 	ownership.owner_path = {table.name, column->Name()};
 	ss << ownership.ToString() << '\n';
 }

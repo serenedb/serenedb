@@ -27,8 +27,8 @@ string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) cons
 		if (component.empty()) {
 			continue;
 		}
-		if (mode == QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA && result.empty() && i + 2 == path.size() &&
-		    component == DEFAULT_SCHEMA) {
+		if (mode == QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA && main_is_default && result.empty() &&
+		    i + 2 == path.size() && component == DEFAULT_SCHEMA) {
 			// the only qualification is the default schema - hide it
 			continue;
 		}

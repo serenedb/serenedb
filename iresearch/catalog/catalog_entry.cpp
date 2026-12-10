@@ -201,4 +201,12 @@ InCatalogEntry::~InCatalogEntry() {
 void InCatalogEntry::Verify(Catalog &catalog_p) {
 	D_ASSERT(&catalog_p == &catalog);
 }
+
+QualifiedName InCatalogEntry::Qualify(vector<Identifier> schema_path, const Identifier &entry_name) const {
+	auto result = QualifiedName::FromCatalogSchema(catalog.GetName(), std::move(schema_path), entry_name);
+	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+		result.ShowMainSchema();
+	}
+	return result;
+}
 } // namespace duckdb

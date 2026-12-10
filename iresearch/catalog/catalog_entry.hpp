@@ -32,6 +32,7 @@ class Value;
 struct AlterInfo;
 struct CatalogTransaction;
 struct CreateInfo;
+struct QualifiedName;
 
 //! Abstract base class of an entry in the catalog
 class CatalogEntry {
@@ -149,6 +150,9 @@ public:
 	}
 
 	void Verify(Catalog &catalog) override;
+
+protected:
+	QualifiedName Qualify(vector<Identifier> schema_path, const Identifier &entry_name) const;
 };
 
 } // namespace duckdb

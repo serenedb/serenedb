@@ -179,6 +179,7 @@ static string PragmaImportDatabase(ClientContext &context, const FunctionParamet
 				D_ASSERT(statement_p->type == StatementType::COPY_STATEMENT);
 				auto &statement = statement_p->Cast<CopyStatement>();
 				auto &info = *statement.info;
+				info.GetQualifiedNameMutable().ShowMainSchema();
 				auto file_name = fs.ExtractName(info.file_path);
 				info.file_path = fs.JoinPath(parameters.values[0].ToString(), file_name);
 				query += statement.ToString() + ";";

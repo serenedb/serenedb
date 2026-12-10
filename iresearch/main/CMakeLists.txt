@@ -1,4 +1,3 @@
-add_subdirectory(capi)
 add_subdirectory(extension)
 add_subdirectory(http)
 add_subdirectory(profiler)

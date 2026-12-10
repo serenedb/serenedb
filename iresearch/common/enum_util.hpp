@@ -124,8 +124,6 @@ enum class BlockState : uint8_t;
 
 enum class BufferedIndexReplay : uint8_t;
 
-enum class CAPIResultSetType : uint8_t;
-
 enum class CSVState : uint8_t;
 
 enum class CTEExecutionMode : uint8_t;
@@ -893,9 +891,6 @@ const char* EnumUtil::ToChars<BlockState>(BlockState value);
 
 template<>
 const char* EnumUtil::ToChars<BufferedIndexReplay>(BufferedIndexReplay value);
-
-template<>
-const char* EnumUtil::ToChars<CAPIResultSetType>(CAPIResultSetType value);
 
 template<>
 const char* EnumUtil::ToChars<CSVState>(CSVState value);
@@ -1977,9 +1972,6 @@ BlockState EnumUtil::FromString<BlockState>(std::string_view value);
 
 template<>
 BufferedIndexReplay EnumUtil::FromString<BufferedIndexReplay>(std::string_view value);
-
-template<>
-CAPIResultSetType EnumUtil::FromString<CAPIResultSetType>(std::string_view value);
 
 template<>
 CSVState EnumUtil::FromString<CSVState>(std::string_view value);

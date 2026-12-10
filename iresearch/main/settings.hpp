@@ -1339,8 +1339,8 @@ struct DuckDBAPISetting {
 	using RETURN_TYPE = string;
 	static constexpr const char *Name = "duckdb_api";
 	static constexpr const char *Description =
-	    "Specifies which client API/binding opened the database connection, e.g. cpp, capi, cli. The value gets folded "
-	    "into the HTTP User-Agent string DuckDB sends on any HTTP request.";
+	    "Specifies which client API/binding opened the database connection, e.g. cpp, cli. The value gets folded into "
+	    "the HTTP User-Agent string DuckDB sends on any HTTP request.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;

@@ -182,7 +182,6 @@
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/main/capi/capi_internal.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/http/http_util.hpp"
@@ -1243,26 +1242,6 @@ const char* EnumUtil::ToChars<BufferedIndexReplay>(BufferedIndexReplay value) {
 template<>
 BufferedIndexReplay EnumUtil::FromString<BufferedIndexReplay>(std::string_view value) {
 	return static_cast<BufferedIndexReplay>(StringUtil::StringToEnum(GetBufferedIndexReplayValues(), 2, "BufferedIndexReplay", value));
-}
-
-const StringUtil::EnumStringLiteral *GetCAPIResultSetTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(CAPIResultSetType::CAPI_RESULT_TYPE_NONE), "CAPI_RESULT_TYPE_NONE" },
-		{ static_cast<uint32_t>(CAPIResultSetType::CAPI_RESULT_TYPE_MATERIALIZED), "CAPI_RESULT_TYPE_MATERIALIZED" },
-		{ static_cast<uint32_t>(CAPIResultSetType::CAPI_RESULT_TYPE_STREAMING), "CAPI_RESULT_TYPE_STREAMING" },
-		{ static_cast<uint32_t>(CAPIResultSetType::CAPI_RESULT_TYPE_DEPRECATED), "CAPI_RESULT_TYPE_DEPRECATED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<CAPIResultSetType>(CAPIResultSetType value) {
-	return StringUtil::EnumToString(GetCAPIResultSetTypeValues(), 4, "CAPIResultSetType", static_cast<uint32_t>(value));
-}
-
-template<>
-CAPIResultSetType EnumUtil::FromString<CAPIResultSetType>(std::string_view value) {
-	return static_cast<CAPIResultSetType>(StringUtil::StringToEnum(GetCAPIResultSetTypeValues(), 4, "CAPIResultSetType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetCSVStateValues() {

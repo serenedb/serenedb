@@ -809,6 +809,44 @@ TEST(lazy_bitset_test, skipped_windows_read_empty_over_reused_memory) {
   }
 }
 
+// Windows the clause holds nothing in read empty without being opened, a
+// skip drops what lies below it, and what is counted starts at the skip.
+TEST(lazy_bitset_test, gaps_and_skips_read_empty_over_reused_memory) {
+  constexpr irs::doc_id_t kDocs = 100000;
+  const std::vector<irs::doc_id_t> docs{3, 20000, 20001, 70000, 99999};
+
+  size_t windows = 0;
+  auto node =
+    irs::memory::make_managed<WindowFill>(MakeSet(kDocs, docs), windows);
+  {
+    irs::detail::BitsetStorage dirty{kDocs, irs::memory::kAllocateOnly};
+    std::fill_n(dirty.Words(), dirty.Alloc(), ~uint64_t{0});
+  }
+  irs::detail::LazyBitset set{std::move(node), kDocs,
+                              irs::MakeGenericDocsMask(nullptr)};
+
+  ASSERT_EQ(20000, set.Probe(4));
+  ASSERT_EQ(2, windows);
+  ASSERT_EQ(irs::detail::BitsetStorage::WindowMin(70000), set.Filled());
+  ASSERT_FALSE(set.Contains(50000));
+  ASSERT_TRUE(set.Contains(20001));
+  ASSERT_FALSE(set.Contains(20002));
+  ASSERT_EQ(2, windows);
+  ASSERT_EQ(20001, set.Probe(20001, 30000));
+  ASSERT_TRUE(irs::doc_limits::eof(set.Probe(20002, 60000)));
+  ASSERT_EQ(2, windows);
+
+  set.SkipTo(60000);
+  ASSERT_FALSE(set.Contains(3));
+  ASSERT_FALSE(set.Contains(20000));
+  ASSERT_EQ(70000, set.Probe(4));
+  ASSERT_EQ(3, windows);
+  ASSERT_EQ(uint64_t{2}, set.Count());
+  for (irs::doc_id_t doc = kMin; doc <= kDocs; ++doc) {
+    ASSERT_EQ(doc == 70000 || doc == 99999, set.Contains(doc)) << doc;
+  }
+}
+
 namespace {
 
 irs::DocumentMaskBuilder MakeBuilder(const std::vector<irs::doc_id_t>& docs) {

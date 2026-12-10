@@ -25,6 +25,7 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/term_counts.hpp>
+#include <iresearch/search/detail/fold_reach.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/docs/family.hpp>
@@ -89,6 +90,7 @@ struct TsDictLocalState final : public ScanLocalState {
   irs::count::TermCounts* _term_counts = nullptr;
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
+  irs::doc_id_t _reach = 0;
   bool _null_pending = false;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;
@@ -275,6 +277,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
   if (!_live) {
     const auto& query = where_query ? *where_query : *_all_query;
     SDB_ASSERT(!irs::QueryBuilder::IsEmpty(query));
+    const irs::detail::FoldReachScope reach{_reach};
     auto node = irs::fill::MakeRoot(query);
     EnsurePlanned(node != nullptr);
     if (auto* folded = node->Folded()) {
@@ -284,6 +287,7 @@ irs::detail::LazyBitset& TsDictLocalState::Live() {
       _live = std::make_unique<irs::detail::LazyBitset>(
         std::move(node), _seg->Docs(), irs::MakeGenericDocsMask(*_seg));
     }
+    _live->SkipTo(_range.begin);
   }
   return *_live;
 }
@@ -369,6 +373,7 @@ void TsDictLocalState::StartUnit(ScanGlobalState& g) {
   if (resume) {
     _next_field = _segment_live && !fields.empty() ? fields.data() : nullptr;
   } else {
+    _reach = g.UnitSpan(unit);
     StartSegment(g.reader[unit.seg], unit.seg, g);
     _bound_seg = unit.seg;
   }

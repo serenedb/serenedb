@@ -53,6 +53,9 @@
 #include <benchmark/benchmark.h>
 
 #include <duckdb.hpp>
+#include <duckdb/parser/expression/constant_expression.hpp>
+#include <duckdb/parser/query_node/select_node.hpp>
+#include <duckdb/parser/statement/select_statement.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -128,6 +131,22 @@ void Prepare(benchmark::State& state, std::string sql) {
   }
 }
 
+void BindLiterals(benchmark::State& state, std::string sql) {
+  duckdb::Connection con{Db()};
+  auto stmts = con.ExtractStatements(sql);
+  const auto& select_list = stmts[0]
+                              ->Cast<duckdb::SelectStatement>()
+                              .node->Cast<duckdb::SelectNode>()
+                              .select_list;
+  for (auto _ : state) {
+    for (const auto& expr : select_list) {
+      auto value =
+        expr->Cast<duckdb::ConstantExpression>().GetLiteral().ToValue();
+      benchmark::DoNotOptimize(value);
+    }
+  }
+}
+
 }  // namespace
 
 // Length sweep: linear vs super-linear growth decides grammar blowup vs fixed
@@ -156,6 +175,21 @@ BENCHMARK_CAPTURE(
   Prepare, prepare_hex256_n64,
   SelectLiteralsN(
     "0x7FFF1234ABCD5678EF017FFF1234ABCD5678EF017FFF1234ABCD5678EF012345", 64));
+
+BENCHMARK_CAPTURE(BindLiterals, bind_ones_n64, SelectN(64));
+BENCHMARK_CAPTURE(BindLiterals, bind_ints_n64, SelectLiteralsN("1234567", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_bigints_n64,
+                  SelectLiteralsN("1234567890123", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_underscores_n64,
+                  SelectLiteralsN("1_234_567", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_decimals_n64,
+                  SelectLiteralsN("1234.5e-3", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_hex_n64,
+                  SelectLiteralsN("0x7FFF1234", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_hex128_n64,
+                  SelectLiteralsN("0x7FFF1234ABCD5678EF01", 64));
+BENCHMARK_CAPTURE(BindLiterals, bind_huge_n64,
+                  SelectLiteralsN("123456789012345678901234567890", 64));
 
 static int Main(int argc, char** argv) {
   const int rc = sdb::bench::RunBenchmarks(argc, argv);

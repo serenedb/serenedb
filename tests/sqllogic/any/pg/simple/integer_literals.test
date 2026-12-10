@@ -139,17 +139,36 @@ n
 2
 
 
+query
+SELECT 1_000_000_000_000_000_000_000_000_000_000_000_000_001::text AS spelled,
+       1_000_000_000_000_000_000_000_000_000_000_000_000_001 = 1000000000000000000000000000000000000001 AS same,
+       (-01_000_000_000_000_000_000_000_000_000_000_000_000_001)::text AS negated;
+----
+spelled	same	negated
+1000000000000000000000000000000000000001	t	-1000000000000000000000000000000000000001
+
+
+query
+SELECT (a + 1_0000000000_0000000000_0000000000_0000000000)::text AS s FROM (VALUES (1)) t(a)
+GROUP BY a + 010000000000000000000000000000000000000000;
+----
+s
+10000000000000000000000000000000000000001
+
+
 statement ok
-CREATE VIEW integer_literals_v AS SELECT 0x10 AS x, 1_6 AS y, 016 AS z;
+CREATE VIEW integer_literals_v AS SELECT 0x10 AS x, 1_6 AS y, 016 AS z,
+  01_000_000_000_000_000_000_000_000_000_000_000_000_001 AS w;
 
 
 query
 SELECT strpos(pg_get_viewdef('integer_literals_v'::regclass), '16 AS x') > 0 AS x,
        strpos(pg_get_viewdef('integer_literals_v'::regclass), '16 AS y') > 0 AS y,
-       strpos(pg_get_viewdef('integer_literals_v'::regclass), '16 AS z') > 0 AS z;
+       strpos(pg_get_viewdef('integer_literals_v'::regclass), '16 AS z') > 0 AS z,
+       strpos(pg_get_viewdef('integer_literals_v'::regclass), '1000000000000000000000000000000000000001') > 0 AS w;
 ----
-x	y	z
-t	t	t
+x	y	z	w
+t	t	t	t
 
 
 statement ok

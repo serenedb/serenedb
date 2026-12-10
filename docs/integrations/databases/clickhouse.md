@@ -104,7 +104,7 @@ A `LIMIT` also runs in ClickHouse, together with its `OFFSET` and with an `ORDER
 
 Joins, `GROUP BY` and aggregates run in SereneDB. To run them in ClickHouse, use `clickhouse_query`.
 
-With `ch_experimental_filter_pushdown` set to `false`, all conditions run in SereneDB. With `ch_order_pushdown` set to `false`, `ORDER BY` and `LIMIT` do. See [Database connectors](../../configuration/overview.md#database-connectors).
+With `ch_experimental_filter_pushdown` set to `false`, all conditions run in SereneDB. With `ch_order_pushdown` set to `false`, `ORDER BY` and `LIMIT` do. See [Database connectors](../../reference/settings.md#database-connectors).
 
 ## ClickHouse query log
 
@@ -195,4 +195,4 @@ SereneDB can't create indexes, sequences, types or functions in ClickHouse. To s
 - [`ATTACH` and `DETACH`](../../sql/statements/attach/index.md)
 - [Secrets](../../configuration/secrets_manager.md#clickhouse-secrets)
 - [Logging](../../configuration/logging/index.md)
-- [Database connector settings](../../configuration/overview.md#database-connectors)
+- [Database connector settings](../../reference/settings.md#database-connectors)

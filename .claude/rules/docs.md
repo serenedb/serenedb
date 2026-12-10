@@ -10,6 +10,7 @@ paths:
 A user-visible change lands with its documentation in the same PR. New SQL syntax, functions, settings, CLI flags, catalog objects, wire-protocol behavior -- anything a user can reach -- is undocumented until `docs/` says so. Behavior that changes gets its existing page updated in the same PR.
 
 - **Frontmatter:** every page needs `split`: `page` (index the whole page as one unit) or `headings` (index each heading separately -- use it for long reference pages). `title` defaults to the file name. `scripts/generate_docs.py` fails the build on any other `split`, on a `slug` key, and on two sections with the same heading path in a `headings` page.
+- **Drafts:** a page with `draft: true` is left out of the site, and a published page that links to it breaks the site's build. The check below fails such a link, and counts only links between published pages.
 - **New folder:** add a `_category_.json` beside the pages with `label` and `position`, or the sidebar falls back to the folder name.
 - **Content:** only what a user can observe or rely on -- what works, what an option does, requirements, errors, trade-offs.
 - **SereneDB on its own terms:** don't cite other databases as design references or as the origin of a dataset. Other systems as data sources (connectors, ATTACH) are product features and belong in the docs.
@@ -35,6 +36,6 @@ Two kinds of pages are exempt in part: `docs/releases/` describes what changed b
 SQL examples are backed by sqllogic tests.
 
 - Put the example in a test under `tests/sqllogic/sdb/pg/site_docs/` (or `tests/sqllogic/recovery/site_docs/`) and mark its block with a `# DOCS_TEST: <name>` comment.
-- Reference it from the page as `<SqlLogicTest id="<file>/<name>" />`, where `<file>` is the test's path relative to `site_docs` with the extension dropped. So `tests/sqllogic/sdb/pg/site_docs/quick-start.test` plus `# DOCS_TEST: example_003` gives `id="quick-start/example_003"`.
+- Reference it from the page as `<SqlLogicTest id="<file>/<name>" />`, where `<file>` is the test's path relative to `site_docs` with the extension dropped. So `tests/sqllogic/sdb/pg/site_docs/get-started/quick-start.test` plus `# DOCS_TEST: example_003` gives `id="get-started/quick-start/example_003"`.
 - Import the component once per page with `import SqlLogicTest from "@site/src/components/SqlLogicTest";`, and pass `hideResult` to render the query without its output.
 - An `id` that matches no marker renders **nothing** on the site; the build only prints a warning. Grep for the marker after you write the tag.

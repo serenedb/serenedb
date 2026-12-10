@@ -61,7 +61,7 @@ Create a temporary table from a CSV file (automatically detecting column names a
 
 <SqlLogicTest id="sql/statements/create_table/index/example_009" />
 
-The `temp_directory` [setting](../../../configuration/overview.md) names the directory where queries spill intermediate results that do not fit in memory; it does not apply to temporary tables:
+The `temp_directory` [setting](../../../reference/settings.md) names the directory where queries spill intermediate results that do not fit in memory; it does not apply to temporary tables:
 
 <SqlLogicTest id="sql/statements/create_table/index/example_010" />
 

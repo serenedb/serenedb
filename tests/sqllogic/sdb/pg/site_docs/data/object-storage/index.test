@@ -1,0 +1,247 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS os_analyst;
+
+statement ok
+CREATE ROLE os_analyst LOGIN PASSWORD 'os-analyst-password';
+
+# DOCS_TEST: aws_session_token
+
+# DOCS_TEST_RAW
+#| CREATE SECRET aws_temporary (
+#|     TYPE s3,
+#|     KEY_ID '⟨temporary access key ID⟩',
+#|     SECRET '⟨temporary secret access key⟩',
+#|     SESSION_TOKEN '⟨session token⟩',
+#|     REGION '⟨eu-west-1⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_temporary_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-temporary-key-id',
+    SECRET 'example-temporary-secret',
+    SESSION_TOKEN 'example-session-token',
+    REGION 'eu-west-1',
+    SCOPE 's3://os-temporary-${__DATABASE__}'
+);
+
+# DOCS_TEST: credential_chain
+
+statement error
+CREATE SECRET (
+    TYPE s3,
+    PROVIDER credential_chain
+);
+----
+db error: ERROR: Secret provider "credential_chain" for type "s3" does not exist in SereneDB (DuckDB provides it in its aws extension). If you need it, tell us in https://github.com/serenedb/serenedb/issues/887.
+
+
+# DOCS_TEST: express_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET express (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     REGION '⟨us-east-1⟩',
+#|     ENDPOINT 's3express-⟨use1-az5⟩.⟨us-east-1⟩.amazonaws.com',
+#|     SCOPE 's3://⟨my-bucket⟩--⟨use1-az5⟩--x-s3'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_express_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-express-key-id',
+    SECRET 'example-express-secret',
+    REGION 'us-east-1',
+    ENDPOINT 's3express-use1-az5.us-east-1.amazonaws.com',
+    SCOPE 's3://os-express-${__DATABASE__}--use1-az5--x-s3'
+);
+
+# DOCS_TEST: r2_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET r2 (
+#|     TYPE r2,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     ACCOUNT_ID '⟨account ID⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_r2_${__DATABASE__} (
+    TYPE r2,
+    KEY_ID 'example-r2-key-id',
+    SECRET 'example-r2-secret',
+    ACCOUNT_ID 'example-account-id',
+    SCOPE 'r2://os-r2-${__DATABASE__}'
+);
+
+# DOCS_TEST_END
+
+query
+SELECT secret_string LIKE '%;endpoint=example-account-id.r2.cloudflarestorage.com;%' AS endpoint_from_account,
+       secret_string LIKE '%;url_style=path' AS path_style
+FROM sdb_secrets()
+WHERE name = 'os_r2_${__DATABASE__}';
+----
+endpoint_from_account	path_style
+t	t
+
+# DOCS_TEST: tigris_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET tigris (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     REGION 'auto',
+#|     ENDPOINT 't3.storage.dev'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_tigris_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-tigris-key-id',
+    SECRET 'example-tigris-secret',
+    REGION 'auto',
+    ENDPOINT 't3.storage.dev',
+    SCOPE 's3://os-tigris-${__DATABASE__}'
+);
+
+# DOCS_TEST: fastly_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET fastly (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     REGION '⟨us-east-1⟩',
+#|     ENDPOINT '⟨us-east-1⟩.object.fastlystorage.app',
+#|     URL_STYLE 'path'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_fastly_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-fastly-key-id',
+    SECRET 'example-fastly-secret',
+    REGION 'us-east-1',
+    ENDPOINT 'us-east-1.object.fastlystorage.app',
+    URL_STYLE 'path',
+    SCOPE 's3://os-fastly-${__DATABASE__}'
+);
+
+# DOCS_TEST: scope
+
+# DOCS_TEST_RAW
+#| CREATE SECRET lake (
+#|     TYPE s3,
+#|     KEY_ID '⟨access key ID⟩',
+#|     SECRET '⟨secret access key⟩',
+#|     SCOPE 's3://⟨my-bucket⟩'
+#| );
+#|
+#| CREATE SECRET finance (
+#|     TYPE s3,
+#|     KEY_ID '⟨finance access key ID⟩',
+#|     SECRET '⟨finance secret access key⟩',
+#|     SCOPE 's3://⟨my-bucket⟩/finance/'
+#| );
+#|
+#| SELECT name
+#| FROM which_secret('s3://⟨my-bucket⟩/finance/2025.parquet', 's3');
+#| ----
+#| name
+#| finance
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET os_lake_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-lake-key-id',
+    SECRET 'example-lake-secret',
+    SCOPE 's3://os-scope-${__DATABASE__}'
+);
+
+statement ok
+CREATE OR REPLACE SECRET os_finance_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'example-finance-key-id',
+    SECRET 'example-finance-secret',
+    SCOPE 's3://os-scope-${__DATABASE__}/finance/'
+);
+
+query
+SELECT name
+FROM which_secret('s3://os-scope-${__DATABASE__}/finance/2025.parquet', 's3');
+----
+name
+os_finance_<slt:ignore>
+
+# DOCS_TEST_END
+
+query
+SELECT name
+FROM which_secret('s3://os-scope-${__DATABASE__}/orders/2025.parquet', 's3');
+----
+name
+os_lake_<slt:ignore>
+
+# DOCS_TEST: permission
+
+connection os_analyst user=os_analyst password=os-analyst-password
+statement error
+SELECT count(*)
+FROM read_parquet('s3://my-bucket/orders/2025-01.parquet');
+----
+db error: ERROR: permission denied to access "s3://my-bucket/orders/2025-01.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+connection os_analyst user=os_analyst password=os-analyst-password
+statement error
+COPY (SELECT 1 AS n) TO 's3://my-bucket/exports/n.csv';
+----
+db error: ERROR: permission denied to access "s3://my-bucket/exports/n.csv"
+DETAIL: Only roles with privileges of the "pg_write_server_files" role may write to server files and URLs.
+
+
+# DOCS_TEST_END
+
+statement ok
+DROP SECRET os_temporary_${__DATABASE__};
+
+statement ok
+DROP SECRET os_express_${__DATABASE__};
+
+statement ok
+DROP SECRET os_r2_${__DATABASE__};
+
+statement ok
+DROP SECRET os_tigris_${__DATABASE__};
+
+statement ok
+DROP SECRET os_fastly_${__DATABASE__};
+
+statement ok
+DROP SECRET os_lake_${__DATABASE__};
+
+statement ok
+DROP SECRET os_finance_${__DATABASE__};
+
+statement ok
+DROP ROLE os_analyst;

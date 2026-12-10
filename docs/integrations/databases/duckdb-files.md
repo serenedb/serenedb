@@ -117,7 +117,7 @@ A file whose name ends in `.duckdb` or `.db` can also follow `FROM` directly:
 
 ### DuckDB files on S3 {#attaching-to-a-database-over-the-s3-api}
 
-With [S3 credentials](../../cookbook/network_cloud_storage/s3_import.md#credentials-and-configuration) set up, a file attaches by its `s3://` URL:
+With [S3 credentials](../../data/object-storage/index.md#credentials-and-configuration) set up, a file attaches by its `s3://` URL:
 
 <SqlLogicTest id="integrations/databases/duckdb_files_s3/attach_s3" />
 

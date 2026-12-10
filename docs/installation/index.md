@@ -20,7 +20,7 @@ SereneDB ships prebuilt for 64-bit Linux. Pick the method that fits where you ar
 | **Tarball** | Air-gapped hosts, custom install paths or when you manage the service yourself. | [Tarball](./tarball.md) |
 
 <DocCallout type="tip">
-New here? The [shell script](./shell-script.md) is the quickest path, then jump straight to the [Quick Start](../quick-start.md).
+New here? The [shell script](./shell-script.md) is the quickest path, then jump straight to the [Quick Start](../get-started/quick-start.md).
 </DocCallout>
 
 ---
@@ -74,8 +74,8 @@ ulimit -n 131072
 
 SereneDB speaks the **PostgreSQL wire protocol** on port **7890** by default. A single-node deployment needs no other ports.
 
-By default the server binds to **`127.0.0.1`** and only accepts connections from the same host. To accept remote connections you change the endpoint to `0.0.0.0` — see the [Debian / Ubuntu](./debian.md#connect-from-another-machine) guide or [Configuration](../configuration/overview.md). The [Docker](./docker.md) image already binds `0.0.0.0` inside the container.
+By default the server binds to **`127.0.0.1`** and only accepts connections from the same host. To accept remote connections you change the endpoint to `0.0.0.0` — see the [Debian / Ubuntu](./debian.md#connect-from-another-machine) guide or the [command line reference](../configuration/cli.mdx). The [Docker](./docker.md) image already binds `0.0.0.0` inside the container.
 
 ---
 
-For all server options see [Configuration](../configuration/overview.md).
+For all server flags, see the [command line reference](../configuration/cli.mdx). For the settings SQL can change, see [Settings](../reference/settings.md).

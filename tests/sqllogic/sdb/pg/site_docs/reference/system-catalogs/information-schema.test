@@ -1,0 +1,326 @@
+statement ok
+DROP ROLE IF EXISTS information_schema_reader;
+
+# DOCS_TEST: columns
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customers (
+    id INTEGER PRIMARY KEY,
+    email VARCHAR NOT NULL UNIQUE,
+    country TEXT,
+    created DATE DEFAULT current_date
+);
+
+query
+SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = 'customers'
+ORDER BY ordinal_position;
+----
+column_name	data_type	is_nullable	column_default
+id	integer	NO	NULL
+email	text	NO	NULL
+country	text	YES	NULL
+created	date	YES	current_date
+
+# DOCS_TEST: tables
+
+statement ok
+CREATE TABLE orders (
+    id BIGINT PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers (id),
+    amount NUMERIC(10, 2) CHECK (amount >= 0),
+    tags TEXT[]
+);
+
+statement ok
+CREATE VIEW large_orders AS
+SELECT id, amount
+FROM orders
+WHERE amount > 100;
+
+# DOCS_TEST_BODY
+
+query
+SELECT table_schema, table_name, table_type
+FROM information_schema.tables
+WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY table_schema, table_name;
+----
+table_schema	table_name	table_type
+public	customers	BASE TABLE
+public	large_orders	VIEW
+public	orders	BASE TABLE
+
+# DOCS_TEST: schemata
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SCHEMA sales;
+
+query
+SELECT schema_name, schema_owner
+FROM information_schema.schemata
+ORDER BY schema_name;
+----
+schema_name	schema_owner
+information_schema	postgres
+pg_catalog	postgres
+public	pg_database_owner
+sales	postgres
+
+# DOCS_TEST: nullable
+
+# DOCS_TEST_BODY
+
+query
+SELECT column_name
+FROM information_schema.columns
+WHERE table_name = 'customers'
+  AND is_nullable = 'YES'
+ORDER BY column_name;
+----
+column_name
+country
+created
+
+# DOCS_TEST: data_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT column_name, data_type, udt_name, numeric_precision, numeric_scale
+FROM information_schema.columns
+WHERE table_name = 'orders'
+ORDER BY ordinal_position;
+----
+column_name	data_type	udt_name	numeric_precision	numeric_scale
+id	bigint	int8	64	0
+customer_id	integer	int4	32	0
+amount	numeric	numeric	10	2
+tags	ARRAY	_text	NULL	NULL
+
+# DOCS_TEST: element_types
+
+# DOCS_TEST_BODY
+
+query
+SELECT col.column_name, el.data_type AS element_type
+FROM information_schema.columns AS col
+JOIN information_schema.element_types AS el
+    ON el.object_schema = col.table_schema
+    AND el.object_name = col.table_name
+    AND el.object_type = 'TABLE'
+    AND el.collection_type_identifier = col.dtd_identifier
+WHERE col.table_name = 'orders';
+----
+column_name	element_type
+tags	text
+
+# DOCS_TEST: table_constraints
+
+# DOCS_TEST_BODY
+
+query
+SELECT constraint_name, constraint_type
+FROM information_schema.table_constraints
+WHERE table_name = 'orders'
+ORDER BY constraint_type, constraint_name;
+----
+constraint_name	constraint_type
+orders_amount_check	CHECK
+orders_id_not_null	CHECK
+orders_customer_id_fkey	FOREIGN KEY
+orders_pkey	PRIMARY KEY
+
+# DOCS_TEST: check_constraints
+
+# DOCS_TEST_BODY
+
+query
+SELECT constraint_name, check_clause
+FROM information_schema.check_constraints
+WHERE constraint_schema = 'public'
+ORDER BY constraint_name;
+----
+constraint_name	check_clause
+customers_email_not_null	email IS NOT NULL
+customers_id_not_null	id IS NOT NULL
+orders_amount_check	(amount >= 0)
+orders_id_not_null	id IS NOT NULL
+
+# DOCS_TEST: foreign_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    fk.table_name,
+    fk.column_name,
+    pk.table_name AS referenced_table,
+    pk.column_name AS referenced_column,
+    rc.delete_rule
+FROM information_schema.referential_constraints AS rc
+JOIN information_schema.key_column_usage AS fk
+    ON fk.constraint_schema = rc.constraint_schema
+    AND fk.constraint_name = rc.constraint_name
+JOIN information_schema.key_column_usage AS pk
+    ON pk.constraint_schema = rc.unique_constraint_schema
+    AND pk.constraint_name = rc.unique_constraint_name
+    AND pk.ordinal_position = fk.position_in_unique_constraint
+ORDER BY fk.table_name, fk.ordinal_position;
+----
+table_name	column_name	referenced_table	referenced_column	delete_rule
+orders	customer_id	customers	id	NO ACTION
+
+# DOCS_TEST: views
+
+# DOCS_TEST_BODY
+
+query
+SELECT table_name, view_definition, is_updatable
+FROM information_schema.views
+WHERE table_schema = 'public';
+----
+table_name	view_definition	is_updatable
+large_orders	SELECT id, amount FROM public.orders WHERE (amount > 100);	NO
+
+# DOCS_TEST: routines
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION order_total(customer INTEGER) RETURNS NUMERIC
+LANGUAGE SQL
+AS $$ SELECT sum(amount) FROM orders WHERE customer_id = customer $$;
+
+query
+SELECT r.routine_name, r.data_type AS returns, p.parameter_name, p.data_type
+FROM information_schema.routines AS r
+JOIN information_schema.parameters AS p
+    ON p.specific_schema = r.specific_schema
+    AND p.specific_name = r.specific_name
+WHERE r.routine_schema = 'public'
+ORDER BY r.routine_name, p.ordinal_position;
+----
+routine_name	returns	parameter_name	data_type
+order_total	numeric	customer	integer
+
+# DOCS_TEST: sequences
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SEQUENCE invoice_numbers START 1000;
+
+query
+SELECT sequence_name, data_type, start_value, increment, cycle_option
+FROM information_schema.sequences
+WHERE sequence_schema = 'public';
+----
+sequence_name	data_type	start_value	increment	cycle_option
+invoice_numbers	bigint	1000	1	NO
+
+# DOCS_TEST: privileges
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE ROLE information_schema_reader;
+
+statement ok
+GRANT SELECT ON customers TO information_schema_reader;
+
+statement ok
+SET ROLE information_schema_reader;
+
+query
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;
+----
+table_name
+customers
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST: grants
+
+# DOCS_TEST_BODY
+
+query
+SELECT grantee, table_name, privilege_type
+FROM information_schema.table_privileges
+WHERE grantee = 'information_schema_reader'
+ORDER BY table_name, privilege_type;
+----
+grantee	table_name	privilege_type
+information_schema_reader	customers	SELECT
+
+# DOCS_TEST: catalog_contents
+
+# DOCS_TEST_BODY
+
+query
+SELECT table_type, count(*) AS relations
+FROM information_schema.tables
+WHERE table_schema = 'information_schema'
+GROUP BY table_type
+ORDER BY table_type;
+----
+table_type	relations
+BASE TABLE	4
+VIEW	65
+
+# DOCS_TEST: types
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    pg_typeof(table_name) AS table_name,
+    pg_typeof(ordinal_position) AS ordinal_position,
+    pg_typeof(is_nullable) AS is_nullable
+FROM information_schema.columns
+LIMIT 1;
+----
+table_name	ordinal_position	is_nullable
+information_schema.sql_identifier	information_schema.cardinal_number	information_schema.yes_or_no
+
+# DOCS_TEST: read_only
+
+# DOCS_TEST_BODY
+
+statement error
+DELETE FROM information_schema.sql_parts;
+----
+db error: ERROR: permission denied: "sql_parts" is a system catalog
+
+
+# DOCS_TEST: implementation_info
+
+# DOCS_TEST_BODY
+
+query
+SELECT implementation_info_name, character_value
+FROM information_schema.sql_implementation_info
+WHERE implementation_info_name LIKE 'DBMS%'
+ORDER BY implementation_info_name;
+----
+implementation_info_name	character_value
+DBMS NAME	SereneDB
+DBMS VERSION	<slt:ignore>
+
+# DOCS_TEST_END
+
+statement ok
+REVOKE SELECT ON customers FROM information_schema_reader;
+
+statement ok
+DROP ROLE information_schema_reader;

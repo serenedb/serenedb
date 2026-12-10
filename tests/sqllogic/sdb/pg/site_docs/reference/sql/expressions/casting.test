@@ -1,0 +1,1150 @@
+# DOCS_TEST: cast
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    CAST('42' AS INTEGER) AS answer,
+    '2024-03-15 14:30:00'::TIMESTAMP::DATE AS day,
+    TRY_CAST('n/a' AS INTEGER) AS missing;
+----
+answer	day	missing
+42	2024-03-15	NULL
+
+# DOCS_TEST: forms
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    CAST(19.99 AS INTEGER) AS cast_form,
+    19.99::INTEGER AS colon_form,
+    TRY_CAST(19.99 AS INTEGER) AS try_form,
+    DATE '2024-03-15' AS literal_form;
+----
+cast_form	colon_form	try_form	literal_form
+20	20	20	2024-03-15
+
+# DOCS_TEST: typed_literals
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-03-15 14:30:00' AS starts_at,
+    INTERVAL '90 minutes' AS duration,
+    BOOLEAN 'yes' AS confirmed;
+----
+starts_at	duration	confirmed
+2024-03-15 14:30:00	01:30:00	t
+
+# DOCS_TEST: parentheses
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    (7 * 1.5)::INTEGER AS whole_product,
+    7 * 1.5::INTEGER AS whole_factor;
+----
+whole_product	whole_factor
+11	14
+
+# DOCS_TEST: try_cast
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE imports (id INTEGER, qty TEXT);
+
+statement ok
+INSERT INTO imports VALUES (1, '12'), (2, 'n/a'), (3, ' 7 ');
+
+query
+SELECT
+    id,
+    TRY_CAST(qty AS INTEGER) AS qty
+FROM imports
+ORDER BY id;
+----
+id	qty
+1	12
+2	NULL
+3	7
+
+# DOCS_TEST: try_cast_list
+
+# DOCS_TEST_BODY
+
+query
+SELECT TRY_CAST(['1', 'two', '3'] AS INTEGER[]) AS numbers;
+----
+numbers
+{1,NULL,3}
+
+# DOCS_TEST_END
+
+query
+SELECT
+    TRY_CAST(300 AS TINYINT) AS out_of_range,
+    TRY_CAST('2024-02-30' AS DATE) AS no_such_day,
+    TRY_CAST(1 AS DATE) AS no_cast;
+----
+out_of_range	no_such_day	no_cast
+NULL	NULL	NULL
+
+# DOCS_TEST: try_cast_scope
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT TRY_CAST(1 / 0 AS TEXT) AS ratio;
+----
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+
+
+query
+SELECT TRY(1 / 0) AS ratio;
+----
+ratio
+NULL
+
+# DOCS_TEST: error_column
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT
+    id,
+    CAST(qty AS INTEGER) AS qty
+FROM imports
+ORDER BY id;
+----
+db error: ERROR: Could not convert string 'n/a' to INT32 when casting from source column qty
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT CAST('hello' AS INTEGER);
+----
+db error: ERROR: Could not convert string 'hello' to INT32
+
+
+statement error
+SELECT CAST('hello' AS SMALLINT);
+----
+db error: ERROR: Could not convert string 'hello' to INT16
+
+
+statement error
+SELECT CAST(300 AS TINYINT);
+----
+db error: ERROR: Type INT32 with value 300 can't be cast because the value is out of range for the destination type INT8
+
+
+statement error
+SELECT CAST(12345.6 AS DECIMAL(4, 2));
+----
+db error: ERROR: Casting value "12345.6" to type DECIMAL(4,2) failed: value is out of range!
+
+
+statement error
+SELECT CAST('03/15/2024' AS DATE);
+----
+db error: ERROR: invalid date field format: "03/15/2024", expected format is (YYYY-MM-DD)
+
+
+statement error
+SELECT CAST('2024-02-30' AS DATE);
+----
+db error: ERROR: date field value out of range: "2024-02-30"
+
+
+statement error
+SELECT CAST(1 AS DATE);
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
+
+
+statement error
+SELECT CAST(1 AS TIMESTAMP);
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
+
+
+query
+SELECT typeof(1::INT8) AS int8_in_sql;
+----
+int8_in_sql
+BIGINT
+
+# DOCS_TEST: unsupported
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT CAST(1710513000 AS TIMESTAMPTZ);
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)
+
+
+query
+SELECT
+    to_timestamp(1710513000) AS from_unix_seconds,
+    make_date(2024, 3, 15) AS from_parts;
+----
+from_unix_seconds	from_parts
+2024-03-15 14:30:00+00	2024-03-15
+
+# DOCS_TEST_END
+
+query
+SELECT
+    CAST(NULL AS DATE) AS null_date,
+    typeof(CAST(NULL AS DATE)) AS null_type,
+    CAST(TIMESTAMP '2024-03-15 14:30:00' AS TIMESTAMPTZ)::DATE AS timestamp_to_timestamptz,
+    CAST(TIMESTAMPTZ '2024-03-15 14:30:00+00' AS TIME) AS timestamptz_to_time;
+----
+null_date	null_type	timestamp_to_timestamptz	timestamptz_to_time
+NULL	DATE	2024-03-15	14:30:00
+
+# DOCS_TEST: numbers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    CAST(2.5 AS INTEGER) AS decimal_half,
+    CAST(-2.5 AS INTEGER) AS negative_half,
+    CAST(2.5::DOUBLE AS INTEGER) AS double_half,
+    CAST(3.5::DOUBLE AS INTEGER) AS double_next_half,
+    CAST(1.005 AS DECIMAL(4, 2)) AS two_places;
+----
+decimal_half	negative_half	double_half	double_next_half	two_places
+3	-3	2	4	1.01
+
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof(2.5) AS constant_type,
+    CAST(2.5::FLOAT AS INTEGER) AS float_half,
+    CAST(3.5::FLOAT AS INTEGER) AS float_next_half;
+----
+constant_type	float_half	float_next_half
+DECIMAL(2,1)	2	4
+
+query
+SELECT
+    CAST(0.125::DOUBLE AS DECIMAL(3, 2)) AS double_to_cents,
+    CAST(2.5::DOUBLE AS DECIMAL(2, 0)) AS double_to_whole_decimal,
+    CAST(0.125::FLOAT AS DECIMAL(3, 2)) AS float_to_cents;
+----
+double_to_cents	double_to_whole_decimal	float_to_cents
+0.13	3	0.13
+
+statement error
+SELECT CAST('NaN'::DOUBLE AS INTEGER);
+----
+db error: ERROR: Type DOUBLE with value nan can't be cast because the value is out of range for the destination type INT32
+
+
+statement error
+SELECT CAST('Infinity'::DOUBLE AS BIGINT);
+----
+db error: ERROR: Type DOUBLE with value inf can't be cast because the value is out of range for the destination type INT64
+
+
+# DOCS_TEST: numbers_and_booleans
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    CAST(0 AS BOOLEAN) AS zero,
+    CAST(-3 AS BOOLEAN) AS negative,
+    CAST(0.5 AS BOOLEAN) AS fraction,
+    CAST(TRUE AS INTEGER) AS true_number,
+    CAST(FALSE AS DOUBLE) AS false_number;
+----
+zero	negative	fraction	true_number	false_number
+f	t	t	1	0
+
+# DOCS_TEST: text_to_numbers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ' 42 '::INTEGER AS padded,
+    '1_000_000'::INTEGER AS grouped,
+    '0xFF'::INTEGER AS hexadecimal,
+    '1e3'::INTEGER AS exponent,
+    '2.5'::INTEGER AS fraction,
+    '-inf'::DOUBLE AS negative_infinity;
+----
+padded	grouped	hexadecimal	exponent	fraction	negative_infinity
+42	1000000	255	1000	3	-Infinity
+
+# DOCS_TEST_END
+
+query
+SELECT
+    '-2.5'::INTEGER AS negative_fraction,
+    '1_000.5'::DOUBLE AS grouped_double,
+    'NaN'::DOUBLE AS not_a_number,
+    'INFINITY'::REAL AS infinity;
+----
+negative_fraction	grouped_double	not_a_number	infinity
+-3	1000.5	NaN	Infinity
+
+query
+SELECT
+    'nan'::DOUBLE AS lower_nan,
+    '-INFINITY'::DOUBLE AS upper_negative,
+    '+inf'::DOUBLE AS plus_inf,
+    'Inf'::FLOAT AS float_inf;
+----
+lower_nan	upper_negative	plus_inf	float_inf
+NaN	-Infinity	Infinity	Infinity
+
+statement error
+SELECT CAST('2147483648' AS INTEGER);
+----
+db error: ERROR: Could not convert string '2147483648' to INT32
+
+
+statement error
+SELECT CAST('0x10' AS DOUBLE);
+----
+db error: ERROR: Could not convert string '0x10' to DOUBLE
+
+
+# DOCS_TEST: text_to_boolean
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'yes'::BOOLEAN AS yes,
+    'OFF'::BOOLEAN AS off,
+    'f'::BOOLEAN AS f,
+    ' 1 '::BOOLEAN AS one;
+----
+yes	off	f	one
+t	f	f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'true'::BOOLEAN AS a,
+    'FALSE'::BOOLEAN AS b,
+    'no'::BOOLEAN AS c,
+    'on'::BOOLEAN AS d,
+    '0'::BOOLEAN AS e,
+    'tr'::BOOLEAN AS f,
+    'y'::BOOLEAN AS g,
+    'N'::BOOLEAN AS h;
+----
+a	b	c	d	e	f	g	h
+t	f	f	t	f	t	t	f
+
+statement error
+SELECT CAST('maybe' AS BOOLEAN);
+----
+db error: ERROR: Could not convert string 'maybe' to BOOL
+
+
+statement error
+SELECT CAST('2' AS BOOLEAN);
+----
+db error: ERROR: Could not convert string '2' to BOOL
+
+
+# DOCS_TEST: text_to_dates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '2024-03-15'::DATE AS day,
+    '2024-03-15 14:30'::TIMESTAMP AS minutes,
+    '2024-03-15T14:30:05.25'::TIMESTAMP AS iso,
+    '2024-03-15 14:30:00+02'::TIMESTAMP AS offset_ignored,
+    '2024-03-15 14:30:00+02'::TIMESTAMPTZ AS offset_applied;
+----
+day	minutes	iso	offset_ignored	offset_applied
+2024-03-15	2024-03-15 14:30:00	2024-03-15 14:30:05.25	2024-03-15 14:30:00	2024-03-15 12:30:00+00
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'epoch'::TIMESTAMP AS epoch,
+    'infinity'::DATE AS future,
+    '-infinity'::TIMESTAMPTZ AS past,
+    '2024-03-15T14:30:00Z'::TIMESTAMPTZ AS zulu;
+----
+epoch	future	past	zulu
+1970-01-01 00:00:00	infinity	-infinity	2024-03-15 14:30:00+00
+
+query
+SELECT
+    'epoch'::DATE AS epoch_day,
+    '-infinity'::DATE AS past_day,
+    'infinity'::TIMESTAMP AS future_time;
+----
+epoch_day	past_day	future_time
+1970-01-01	-infinity	infinity
+
+statement error
+SELECT CAST('today' AS DATE);
+----
+db error: ERROR: invalid date field format: "today", expected format is (YYYY-MM-DD)
+
+
+statement error
+SELECT CAST('now' AS TIMESTAMP);
+----
+db error: ERROR: invalid timestamp field format: "now", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
+
+
+query
+SELECT
+    typeof(current_date) AS today_type,
+    typeof(now()) AS now_type;
+----
+today_type	now_type
+DATE	TIMESTAMP WITH TIME ZONE
+
+# DOCS_TEST: strptime
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '03/15/2024'::DATE AS day;
+----
+db error: ERROR: invalid date field format: "03/15/2024", expected format is (YYYY-MM-DD)
+
+
+query
+SELECT strptime('03/15/2024', '%m/%d/%Y')::DATE AS day;
+----
+day
+2024-03-15
+
+# DOCS_TEST_END
+
+query
+SELECT
+    to_date('03/15/2024', 'MM/DD/YYYY') AS day,
+    typeof(to_date('03/15/2024', 'MM/DD/YYYY')) AS day_type;
+----
+day	day_type
+2024-03-15	DATE
+
+# DOCS_TEST: between_dates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-03-15 14:30:00'::DATE AS day,
+    DATE '2024-03-15'::TIMESTAMP AS midnight,
+    TIMESTAMP '2024-03-15 14:30:00'::TIME AS time_of_day;
+----
+day	midnight	time_of_day
+2024-03-15	2024-03-15 00:00:00	14:30:00
+
+# DOCS_TEST: time_zones
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT
+    TIMESTAMPTZ '2024-03-16 02:30:00+00'::TIMESTAMP AS local_time,
+    TIMESTAMPTZ '2024-03-16 02:30:00+00'::DATE AS local_day,
+    TIMESTAMP '2024-03-15 22:30:00'::TIMESTAMPTZ = TIMESTAMPTZ '2024-03-16 02:30:00+00' AS same_instant;
+----
+local_time	local_day	same_instant
+2024-03-15 22:30:00	2024-03-15	t
+
+# DOCS_TEST_END
+
+statement ok
+RESET TimeZone;
+
+# DOCS_TEST: to_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TRUE::TEXT AS flag,
+    [1, 2, 3]::TEXT AS list,
+    {'id': 7, 'name': 'Ann'}::TEXT AS struct,
+    'overlong'::VARCHAR(4) AS kept;
+----
+flag	list	struct	kept
+true	[1, 2, 3]	{'id': 7, 'name': Ann}	overlong
+
+# DOCS_TEST_END
+
+query
+SELECT
+    INTERVAL '1 day 2 hours'::TEXT AS duration,
+    'NaN'::DOUBLE::TEXT AS not_a_number,
+    MAP {'k': [1, 2]}::TEXT AS map,
+    '101'::BIT::TEXT AS bits,
+    '10.0.0.1/8'::INET::TEXT AS address;
+----
+duration	not_a_number	map	bits	address
+1 day 02:00:00	NaN	{k=[1, 2]}	101	10.0.0.1/8
+
+query
+SELECT
+    ({'id': 7, 'name': 'Ann'}::TEXT)::STRUCT(id INTEGER, name TEXT) = {'id': 7, 'name': 'Ann'} AS struct_back,
+    (MAP {'k': [1, 2]}::TEXT)::MAP(TEXT, INTEGER[]) = MAP {'k': [1, 2]} AS map_back,
+    (INTERVAL '1 day 2 hours'::TEXT)::INTERVAL = INTERVAL '1 day 2 hours' AS interval_back,
+    ('\xAB01'::BLOB::TEXT)::BLOB = '\xAB01'::BLOB AS blob_back,
+    (1.5e300::DOUBLE::TEXT)::DOUBLE = 1.5e300 AS double_back,
+    (TIMESTAMPTZ '2024-03-15 14:30:00+00'::TEXT)::TIMESTAMPTZ = TIMESTAMPTZ '2024-03-15 14:30:00+00' AS timestamptz_back;
+----
+struct_back	map_back	interval_back	blob_back	double_back	timestamptz_back
+t	t	t	t	t	t
+
+query
+SELECT
+    (['a, b', 'c']::TEXT)::TEXT[] = ['a, b', 'c'] AS text_list_back,
+    ([0.1, 0.2, 0.3]::FLOAT[3]::TEXT)::FLOAT[3] = [0.1, 0.2, 0.3]::FLOAT[3] AS array_back,
+    (TIME '10:30:15.5'::TEXT)::TIME = TIME '10:30:15.5' AS time_back,
+    (170141183460469231731687303715884105727::HUGEINT::TEXT)::HUGEINT = 170141183460469231731687303715884105727::HUGEINT AS hugeint_back,
+    ('[1,5)'::int4range::TEXT)::int4range = '[1,5)'::int4range AS range_back;
+----
+text_list_back	array_back	time_back	hugeint_back	range_back
+t	t	t	t	t
+
+query
+SELECT
+    union_tag(7::UNION(num INTEGER, label TEXT)::TEXT::UNION(num INTEGER, label TEXT)) AS union_member_back,
+    variant_typeof(42::VARIANT::TEXT::VARIANT) AS variant_type_back;
+----
+union_member_back	variant_type_back
+label	VARCHAR
+
+# DOCS_TEST: json
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '{"id": 7}'::JSON AS parsed,
+    [1, 2, 3]::JSON AS array,
+    {'id': 7, 'name': 'Ann'}::JSON AS object,
+    DATE '2024-03-15'::JSON AS date;
+----
+parsed	array	object	date
+{"id": 7}	[1,2,3]	{"id":7,"name":"Ann"}	"2024-03-15"
+
+# DOCS_TEST_END
+
+statement error
+SELECT CAST('n/a' AS JSON);
+----
+db error: ERROR: Malformed JSON at byte 0 of input: invalid literal, expected 'null'.  Input: "n/a"
+
+
+# DOCS_TEST: lists
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    [1, 2, 3]::TEXT[] AS texts,
+    [1.5, 2.5]::INTEGER[] AS rounded,
+    '[4, 5, 6]'::INTEGER[] AS from_brackets,
+    '{7,8,9}'::INTEGER[] AS from_braces;
+----
+texts	rounded	from_brackets	from_braces
+{1,2,3}	{2,3}	{4,5,6}	{7,8,9}
+
+# DOCS_TEST: array_length
+
+# DOCS_TEST_BODY
+
+query
+SELECT [0.1, 0.2, 0.3]::FLOAT[3] AS embedding;
+----
+embedding
+{0.1,0.2,0.3}
+
+statement error
+SELECT [0.1, 0.2]::FLOAT[3] AS embedding;
+----
+db error: ERROR: Cannot cast list with length 2 to array with length 3
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    CAST(CAST([1, 2, 3] AS TEXT) AS INTEGER[]) AS round_trip,
+    MAP {'width': '10', 'height': '20'}::MAP(TEXT, INTEGER)::TEXT AS map_values,
+    len([10, 20, 30]::INTEGER[3]) AS array_as_list;
+----
+round_trip	map_values	array_as_list
+{1,2,3}	{width=10, height=20}	3
+
+# DOCS_TEST: structs
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    {'id': 7, 'name': 'Ann'}::STRUCT(name TEXT, id BIGINT) AS reordered,
+    {'id': 7}::STRUCT(id INTEGER, email TEXT) AS added,
+    {'id': 7, 'name': 'Ann'}::STRUCT(id INTEGER) AS dropped,
+    ROW(7, 'Ann')::STRUCT(id INTEGER, name TEXT) AS by_position;
+----
+reordered	added	dropped	by_position
+(Ann,7)	(7,)	(7)	(7,Ann)
+
+# DOCS_TEST: struct_no_common_field
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT {'id': 7}::STRUCT(email TEXT) AS contact;
+----
+db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, inputs are (STRUCT(id INTEGER)) and (STRUCT(email VARCHAR))
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    {'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)::TEXT AS any_case,
+    typeof({'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)) AS any_case_type;
+----
+any_case	any_case_type
+{'name': Ann, 'id': 7}	STRUCT("name" VARCHAR, id BIGINT)
+
+# DOCS_TEST: object_names
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (id INTEGER);
+
+query
+SELECT
+    'orders'::REGCLASS AS table_name,
+    'bigint'::REGTYPE AS type_name;
+----
+table_name	type_name
+orders	bigint
+
+statement error
+SELECT 'no_such_table'::REGCLASS;
+----
+db error: ERROR: relation "no_such_table" does not exist
+
+
+# DOCS_TEST: literals
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE payments (id INTEGER, paid_on DATE, amount DECIMAL(10, 2));
+
+statement ok
+INSERT INTO payments VALUES (1, '2024-03-15', '19.99'), (2, '2024-03-16', '5');
+
+query
+SELECT
+    id,
+    amount
+FROM payments
+WHERE paid_on >= '2024-03-16'
+  AND amount < '10'
+ORDER BY id;
+----
+id	amount
+2	5.00
+
+# DOCS_TEST: literal_overloads
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT year('2024-03-15') AS y;
+----
+db error: ERROR: Could not choose a best candidate function for the function call "year(STRING_LITERAL)". In order to select one, please add explicit type casts.
+	Candidate functions:
+	"year"(ts INTERVAL) -> BIGINT
+	"year"(ts TIMESTAMP) -> BIGINT
+	"year"(ts TIMESTAMP WITH TIME ZONE) -> BIGINT
+	"year"(ts DATE) -> BIGINT
+
+
+query
+SELECT year(DATE '2024-03-15') AS y;
+----
+y
+2024
+
+# DOCS_TEST: widening
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    sqrt(16) AS root,
+    typeof(sqrt(16)) AS root_type,
+    typeof(1::SMALLINT + 1::BIGINT) AS sum_type,
+    DATE '2024-03-15' = TIMESTAMP '2024-03-15 00:00:00' AS date_is_midnight;
+----
+root	root_type	sum_type	date_is_midnight
+4	DOUBLE	BIGINT	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof(1::SMALLINT + 1) AS small_literal,
+    typeof(1::SMALLINT + 100000) AS large_literal,
+    upper(42::VARIANT) AS from_variant,
+    typeof(1.5::DECIMAL(4, 1) + 1::DOUBLE) AS decimal_and_double;
+----
+small_literal	large_literal	from_variant	decimal_and_double
+SMALLINT	INTEGER	42	DOUBLE
+
+# DOCS_TEST: no_text
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT left(12345, 2) AS prefix;
+----
+db error: ERROR: No function matches the given name and argument types 'left(INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	"left"(string VARCHAR, count BIGINT) -> VARCHAR
+
+
+query
+SELECT left(12345::TEXT, 2) AS prefix;
+----
+prefix
+12
+
+# DOCS_TEST: can_cast_implicitly
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    can_cast_implicitly(1::INTEGER, NULL::BIGINT) AS integer_to_bigint,
+    can_cast_implicitly(1.5::DOUBLE, NULL::INTEGER) AS double_to_integer,
+    can_cast_implicitly(1::INTEGER, NULL::TEXT) AS integer_to_text;
+----
+integer_to_bigint	double_to_integer	integer_to_text
+t	f	f
+
+# DOCS_TEST_END
+
+query
+SELECT
+    can_cast_implicitly(1::SMALLINT, NULL::INTEGER) AS a,
+    can_cast_implicitly(1::BIGINT, NULL::INTEGER) AS b,
+    can_cast_implicitly(1::INTEGER, NULL::DECIMAL(18, 3)) AS c,
+    can_cast_implicitly(1::INTEGER, NULL::FLOAT) AS d,
+    can_cast_implicitly(1.5::DECIMAL(4, 1), NULL::DOUBLE) AS e,
+    can_cast_implicitly(1.5::FLOAT, NULL::DOUBLE) AS f,
+    can_cast_implicitly(DATE '2024-03-15', NULL::TIMESTAMP) AS g,
+    can_cast_implicitly(DATE '2024-03-15', NULL::TIMESTAMPTZ) AS h,
+    can_cast_implicitly(TIMESTAMP '2024-03-15 00:00:00', NULL::TIMESTAMPTZ) AS i,
+    can_cast_implicitly([1, 2]::INTEGER[2], NULL::INTEGER[]) AS j,
+    can_cast_implicitly(TRUE, NULL::INTEGER) AS k,
+    can_cast_implicitly('x'::TEXT, NULL::INTEGER) AS l,
+    can_cast_implicitly(DATE '2024-03-15', NULL::TEXT) AS m;
+----
+a	b	c	d	e	f	g	h	i	j	k	l	m
+t	f	t	t	t	t	t	t	t	t	f	f	f
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'happy');
+
+query
+SELECT
+    can_cast_implicitly(1::UINTEGER, NULL::BIGINT) AS unsigned_to_bigint,
+    can_cast_implicitly(1::INTEGER, NULL::UBIGINT) AS integer_to_unsigned,
+    can_cast_implicitly(1.5::DECIMAL(4, 1), NULL::FLOAT) AS decimal_to_float,
+    can_cast_implicitly([1, 2], NULL::INTEGER[2]) AS list_to_array,
+    can_cast_implicitly([1, 2]::INTEGER[], NULL::BIGINT[]) AS list_to_list,
+    can_cast_implicitly(TIMESTAMP '2024-03-15 00:00:00', NULL::DATE) AS timestamp_to_date,
+    can_cast_implicitly('happy'::mood, NULL::TEXT) AS enum_to_text,
+    can_cast_implicitly(NULL, NULL::DATE) AS null_to_date,
+    can_cast_implicitly(42::VARIANT, NULL::DATE) AS variant_to_date,
+    upper('happy'::mood) AS enum_as_text;
+----
+unsigned_to_bigint	integer_to_unsigned	decimal_to_float	list_to_array	list_to_list	timestamp_to_date	enum_to_text	null_to_date	variant_to_date	enum_as_text
+t	f	t	t	t	f	t	t	t	HAPPY
+
+query
+SELECT
+    can_cast_implicitly({'a': 1}, NULL::STRUCT(a BIGINT)) AS same_names,
+    can_cast_implicitly({'a': 1}, NULL::STRUCT(b BIGINT)) AS other_names,
+    can_cast_implicitly({'a': 1}, NULL::STRUCT(a BIGINT, b INTEGER)) AS more_fields,
+    can_cast_implicitly(7, NULL::UNION(num INTEGER, label TEXT)) AS to_union;
+----
+same_names	other_names	more_fields	to_union
+t	f	f	t
+
+query
+SELECT
+    can_cast_implicitly(1.5::DECIMAL(10, 2), NULL::DECIMAL(4, 1)) AS decimal_to_decimal,
+    can_cast_implicitly(1::BIGINT, NULL::BIGNUM) AS bigint_to_bignum,
+    can_cast_implicitly(1.5::FLOAT, NULL::BIGNUM) AS float_to_bignum,
+    can_cast_implicitly(1.5::DOUBLE, NULL::BIGNUM) AS double_to_bignum,
+    can_cast_implicitly(1::BIGNUM, NULL::DOUBLE) AS bignum_to_double,
+    can_cast_implicitly(1.5::DECIMAL(4, 1), NULL::BIGNUM) AS decimal_to_bignum,
+    can_cast_implicitly([1, 2]::INTEGER[2], NULL::BIGINT[2]) AS array_same_size,
+    can_cast_implicitly([1, 2]::INTEGER[2], NULL::BIGINT[3]) AS array_other_size;
+----
+decimal_to_decimal	bigint_to_bignum	float_to_bignum	double_to_bignum	bignum_to_double	decimal_to_bignum	array_same_size	array_other_size
+t	t	t	t	t	f	t	f
+
+query
+SELECT
+    can_cast_implicitly(DATE '2024-03-15', NULL::TIMESTAMP_NS) AS date_to_ns,
+    can_cast_implicitly(DATE '2024-03-15', NULL::TIMESTAMPTZ_NS) AS date_to_tz_ns,
+    can_cast_implicitly('2024-03-15 10:00'::TIMESTAMP_S, NULL::TIMESTAMP_MS) AS s_to_ms,
+    can_cast_implicitly('2024-03-15 10:00'::TIMESTAMP_MS, NULL::TIMESTAMPTZ) AS ms_to_tz,
+    can_cast_implicitly(TIMESTAMP '2024-03-15 10:00:00', NULL::TIMESTAMPTZ_NS) AS us_to_tz_ns,
+    can_cast_implicitly(TIMESTAMP '2024-03-15 10:00:00', NULL::TIMESTAMP_S) AS us_to_s,
+    can_cast_implicitly('2024-03-15 10:00'::TIMESTAMP_NS, NULL::TIMESTAMP) AS ns_to_us,
+    can_cast_implicitly('2024-03-15 10:00'::TIMESTAMP_NS, NULL::TIMESTAMPTZ) AS ns_to_tz,
+    can_cast_implicitly('2024-03-15 10:00+00'::TIMESTAMPTZ_NS, NULL::TIMESTAMPTZ) AS tz_ns_to_tz;
+----
+date_to_ns	date_to_tz_ns	s_to_ms	ms_to_tz	us_to_tz_ns	us_to_s	ns_to_us	ns_to_tz	tz_ns_to_tz
+t	t	t	t	t	f	t	f	t
+
+# DOCS_TEST: comparisons
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE readings (sensor TEXT, value TEXT);
+
+statement ok
+INSERT INTO readings VALUES ('a', '20'), ('b', '25'), ('c', 'offline');
+
+statement error
+SELECT sensor
+FROM readings
+WHERE value = 25;
+----
+db error: ERROR: Could not convert string 'offline' to INT32 when casting from source column value
+
+
+statement error
+SELECT sensor
+FROM readings
+WHERE value < 25;
+----
+db error: ERROR: Cannot compare values of type VARCHAR and type INTEGER_LITERAL - an explicit cast is required
+
+
+query
+SELECT sensor
+FROM readings
+WHERE TRY_CAST(value AS INTEGER) < 25
+ORDER BY sensor;
+----
+sensor
+a
+
+# DOCS_TEST_END
+
+query
+SELECT
+    1 = '1' AS text_literal,
+    TRUE = 1 AS boolean_and_integer,
+    DATE '2024-03-15' = '2024-03-15' AS date_and_text;
+----
+text_literal	boolean_and_integer	date_and_text
+t	t	t
+
+query
+SELECT '2024-01-01'::TEXT = DATE '2024-01-01' AS text_equals_date;
+----
+text_equals_date
+t
+
+statement error
+SELECT '2024-01-01'::TEXT < DATE '2024-02-01' AS text_before_date;
+----
+db error: ERROR: Cannot compare values of type VARCHAR and type DATE - an explicit cast is required
+
+
+statement error
+SELECT sensor
+FROM readings
+WHERE 25 BETWEEN value AND value;
+----
+db error: ERROR: Cannot mix values of type INTEGER_LITERAL and VARCHAR in BETWEEN clause - an explicit cast is required
+
+
+statement error
+SELECT sensor
+FROM readings
+WHERE value IN (20, 25);
+----
+db error: ERROR: Could not convert string 'offline' to INT32 when casting from source column value
+
+
+statement error
+SELECT sensor
+FROM readings
+WHERE value IS DISTINCT FROM 25;
+----
+db error: ERROR: Could not convert string 'offline' to INT32 when casting from source column value
+
+
+# DOCS_TEST: combine
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    typeof([1, 2.5]) AS integer_and_decimal,
+    typeof([DATE '2024-03-15', TIMESTAMP '2024-03-15 14:30:00']) AS date_and_timestamp,
+    typeof([1, TRUE]) AS integer_and_boolean;
+----
+integer_and_decimal	date_and_timestamp	integer_and_boolean
+DECIMAL(11,1)[]	TIMESTAMP[]	INTEGER[]
+
+# DOCS_TEST_END
+
+query
+SELECT
+    typeof([1::INTEGER, 2::UINTEGER]) AS signed_and_unsigned,
+    typeof(COALESCE(1, 2.5)) AS coalesce_type,
+    typeof(CASE WHEN TRUE THEN DATE '2024-03-15' ELSE TIMESTAMP '2024-03-15 14:30:00' END) AS case_type;
+----
+signed_and_unsigned	coalesce_type	case_type
+BIGINT[]	DECIMAL(11,1)	TIMESTAMP
+
+query
+SELECT
+    v,
+    typeof(v) AS v_type
+FROM (VALUES (1), (TRUE)) AS t(v)
+ORDER BY v;
+----
+v	v_type
+1	INTEGER
+1	INTEGER
+
+query
+SELECT DISTINCT
+    typeof(MAP {'a': 1, 'b': 2.5}) AS map_type,
+    typeof(x) AS set_type
+FROM (
+    SELECT 1 AS x
+    UNION ALL
+    SELECT 2.5
+);
+----
+map_type	set_type
+MAP(VARCHAR, DECIMAL(11,1))	DECIMAL(11,1)
+
+# DOCS_TEST: combine_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT sensor AS label
+FROM readings
+UNION ALL
+SELECT 42
+ORDER BY label;
+----
+label
+42
+a
+b
+c
+
+statement error
+SELECT
+    CASE WHEN sensor = 'a' THEN 42 ELSE value END AS reading
+FROM readings;
+----
+db error: ERROR: Cannot mix values of type VARCHAR and INTEGER_LITERAL in CASE expression - an explicit cast is required
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT COALESCE(length(sensor), value) AS reading
+FROM readings;
+----
+db error: ERROR: Cannot mix values of type BIGINT and VARCHAR in COALESCE operator - an explicit cast is required
+
+
+query
+SELECT
+    label,
+    typeof(label) AS label_type
+FROM (
+    SELECT value AS label
+    FROM readings
+    INTERSECT
+    SELECT 25
+);
+----
+label	label_type
+25	VARCHAR
+
+query
+SELECT DISTINCT typeof(label) AS label_type
+FROM (
+    SELECT sensor AS label
+    FROM readings
+    EXCEPT
+    SELECT 42
+);
+----
+label_type
+VARCHAR
+
+statement error
+SELECT [sensor, 42] AS mixed
+FROM readings;
+----
+db error: ERROR: Cannot deduce template type 'T' in function: 'list_value(T, T) -> T[]'
+Type 'T' was inferred to be:
+ - 'VARCHAR', from first occurrence
+ - 'INTEGER_LITERAL', which is incompatible with previously inferred type!
+
+
+statement error
+SELECT v
+FROM (VALUES ('a'), (42)) AS t(v);
+----
+db error: ERROR: Cannot combine types VARCHAR and INTEGER_LITERAL - an explicit cast is required
+
+
+# DOCS_TEST: combine_structs
+
+# DOCS_TEST_BODY
+
+query
+SELECT [{'id': 1}, {'name': 'Ann'}]::TEXT AS people;
+----
+people
+[{'id': 1, 'name': NULL}, {'id': NULL, 'name': Ann}]
+
+# DOCS_TEST_END
+
+query
+SELECT
+    person,
+    typeof(person) AS person_type
+FROM (
+    SELECT {'id': 1} AS person
+    UNION ALL
+    SELECT {'name': 'Ann'}
+)
+ORDER BY person;
+----
+person	person_type
+(1,)	STRUCT(id INTEGER, "name" VARCHAR)
+(,Ann)	STRUCT(id INTEGER, "name" VARCHAR)
+
+# DOCS_TEST: assignment
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE line_items (id INTEGER, shipped DATE, price DECIMAL(10, 2), note TEXT);
+
+statement ok
+INSERT INTO line_items VALUES ('1', '2024-03-15', 19.999, 42);
+
+statement ok
+UPDATE line_items SET id = 2.7;
+
+query
+SELECT
+    id,
+    shipped,
+    price,
+    note
+FROM line_items;
+----
+id	shipped	price	note
+3	2024-03-15	20.00	42
+
+statement error
+INSERT INTO line_items (id) VALUES ('three');
+----
+db error: ERROR: Could not convert string 'three' to INT32
+
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE raw_items (id TEXT);
+
+statement ok
+INSERT INTO raw_items VALUES ('4');
+
+statement ok
+INSERT INTO line_items (id) SELECT id FROM raw_items;
+
+query
+SELECT id
+FROM line_items
+ORDER BY id;
+----
+id
+3
+4
+
+statement error
+INSERT INTO line_items (id) VALUES (DATE '2024-03-15');
+----
+db error: ERROR: Unimplemented type for cast (DATE -> INTEGER)
+
+
+# DOCS_TEST: cast_to_type
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO with_markup(price) AS cast_to_type(price * 1.5, price);
+
+query
+SELECT
+    with_markup(10) AS whole,
+    typeof(with_markup(10)) AS whole_type,
+    with_markup(10.5::DOUBLE) AS fractional,
+    typeof(with_markup(10.5::DOUBLE)) AS fractional_type;
+----
+whole	whole_type	fractional	fractional_type
+15	INTEGER	15.75	DOUBLE
+
+# DOCS_TEST_END
+
+query
+SELECT cast_to_type('42', NULL::INTEGER) AS answer;
+----
+answer
+42

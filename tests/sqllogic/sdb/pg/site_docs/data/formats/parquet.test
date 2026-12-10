@@ -1,0 +1,807 @@
+control substitution on
+
+# DOCS_TEST: make_sample
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT * FROM (VALUES
+#|         (1, DATE '2026-03-02', 'search',  'high',   'Search results are empty after the index rebuild'),
+#|         (2, DATE '2026-03-02', 'billing', 'low',    'Invoice PDF shows the wrong company address'),
+#|         (3, DATE '2026-03-03', 'search',  'medium', 'Slow search when the query has many words'),
+#|         (4, DATE '2026-03-04', 'api',     'high',   'Export endpoint times out on large result sets'),
+#|         (5, DATE '2026-03-05', 'search',  'low',    'Typo on the search settings page')
+#|     ) AS t(id, opened_on, product, priority, body)
+#| ) TO '/data/tickets.parquet' (FORMAT parquet);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        (1, DATE '2026-03-02', 'search',  'high',   'Search results are empty after the index rebuild'),
+        (2, DATE '2026-03-02', 'billing', 'low',    'Invoice PDF shows the wrong company address'),
+        (3, DATE '2026-03-03', 'search',  'medium', 'Slow search when the query has many words'),
+        (4, DATE '2026-03-04', 'api',     'high',   'Export endpoint times out on large result sets'),
+        (5, DATE '2026-03-05', 'search',  'low',    'Typo on the search settings page')
+    ) AS t(id, opened_on, product, priority, body)
+) TO '${__TEST_DIR__}/tickets.parquet' (FORMAT parquet);
+
+# DOCS_TEST: first_query
+
+# DOCS_TEST_RAW
+#| SELECT id, product, body
+#| FROM '/data/tickets.parquet'
+#| WHERE priority = 'high'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, product, body
+FROM '${__TEST_DIR__}/tickets.parquet'
+WHERE priority = 'high'
+ORDER BY id;
+----
+id	product	body
+1	search	Search results are empty after the index rebuild
+4	api	Export endpoint times out on large result sets
+
+# DOCS_TEST: read_rows
+
+# DOCS_TEST_RAW
+#| SELECT * FROM '/data/tickets.parquet' ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM '${__TEST_DIR__}/tickets.parquet' ORDER BY id;
+----
+id	opened_on	product	priority	body
+1	2026-03-02	search	high	Search results are empty after the index rebuild
+2	2026-03-02	billing	low	Invoice PDF shows the wrong company address
+3	2026-03-03	search	medium	Slow search when the query has many words
+4	2026-03-04	api	high	Export endpoint times out on large result sets
+5	2026-03-05	search	low	Typo on the search settings page
+
+# DOCS_TEST: read_filtered
+
+# DOCS_TEST_RAW
+#| SELECT id, priority, body
+#| FROM read_parquet('/data/tickets.parquet')
+#| WHERE product = 'search'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, priority, body
+FROM read_parquet('${__TEST_DIR__}/tickets.parquet')
+WHERE product = 'search'
+ORDER BY id;
+----
+id	priority	body
+1	high	Search results are empty after the index rebuild
+3	medium	Slow search when the query has many words
+5	low	Typo on the search settings page
+
+# DOCS_TEST: describe
+
+# DOCS_TEST_RAW
+#| DESCRIBE SELECT * FROM '/data/tickets.parquet';
+
+# DOCS_TEST_BODY
+
+query
+DESCRIBE SELECT * FROM '${__TEST_DIR__}/tickets.parquet';
+----
+column_name	column_type	null	key	default	extra
+id	INTEGER	YES	NULL	NULL	NULL
+opened_on	DATE	YES	NULL	NULL	NULL
+product	VARCHAR	YES	NULL	NULL	NULL
+priority	VARCHAR	YES	NULL	NULL	NULL
+body	VARCHAR	YES	NULL	NULL	NULL
+
+# DOCS_TEST: summarize
+
+# DOCS_TEST_RAW
+#| SELECT column_name, min, max, null_percentage
+#| FROM (SUMMARIZE SELECT * FROM '/data/tickets.parquet');
+
+# DOCS_TEST_BODY
+
+query
+SELECT column_name, min, max, null_percentage
+FROM (SUMMARIZE SELECT * FROM '${__TEST_DIR__}/tickets.parquet');
+----
+column_name	min	max	null_percentage
+id	1	5	0.00
+opened_on	2026-03-02	2026-03-05	0.00
+product	api	search	0.00
+priority	high	medium	0.00
+body	Export endpoint times out on large result sets	Typo on the search settings page	0.00
+
+# DOCS_TEST: metadata
+
+# DOCS_TEST_RAW
+#| SELECT row_group_id, path_in_schema, type, compression, stats_min, stats_max
+#| FROM parquet_metadata('/data/tickets.parquet')
+#| ORDER BY row_group_id, column_id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT row_group_id, path_in_schema, type, compression, stats_min, stats_max
+FROM parquet_metadata('${__TEST_DIR__}/tickets.parquet')
+ORDER BY row_group_id, column_id;
+----
+row_group_id	path_in_schema	type	compression	stats_min	stats_max
+0	id	INT32	ZSTD	1	5
+0	opened_on	INT32	ZSTD	2026-03-02	2026-03-05
+0	product	BYTE_ARRAY	ZSTD	api	search
+0	priority	BYTE_ARRAY	ZSTD	high	medium
+0	body	BYTE_ARRAY	ZSTD	Export endpoint times out on large result sets	Typo on the search settings page
+
+# DOCS_TEST: write_partitioned
+
+# DOCS_TEST_RAW
+#| COPY (SELECT * FROM '/data/tickets.parquet')
+#| TO '/data/by_product' (FORMAT parquet, PARTITION_BY (product));
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/tickets.parquet')
+TO '${__TEST_DIR__}/by_product' (FORMAT parquet, PARTITION_BY (product));
+
+# DOCS_TEST: read_glob_hive
+
+# DOCS_TEST_RAW
+#| SELECT product, count(*) AS tickets
+#| FROM read_parquet('/data/by_product/*/*.parquet', hive_partitioning = true)
+#| GROUP BY product
+#| ORDER BY product;
+
+# DOCS_TEST_BODY
+
+query
+SELECT product, count(*) AS tickets
+FROM read_parquet('${__TEST_DIR__}/by_product/*/*.parquet', hive_partitioning = true)
+GROUP BY product
+ORDER BY product;
+----
+product	tickets
+api	1
+billing	1
+search	3
+
+# DOCS_TEST: read_glob_filename
+
+# DOCS_TEST_RAW
+#| SELECT filename, count(*) AS tickets
+#| FROM read_parquet('/data/by_product/*/*.parquet', filename = true)
+#| GROUP BY filename
+#| ORDER BY filename;
+#| ----
+#| filename	tickets
+#| /data/by_product/product=api/data_0.parquet	1
+#| /data/by_product/product=billing/data_0.parquet	1
+#| /data/by_product/product=search/data_0.parquet	3
+
+# DOCS_TEST_BODY
+
+query
+SELECT replace(filename, '${__TEST_DIR__}', '/data') AS filename, count(*) AS tickets
+FROM read_parquet('${__TEST_DIR__}/by_product/*/*.parquet', filename = true)
+GROUP BY filename
+ORDER BY filename;
+----
+filename	tickets
+/data/by_product/product=api/data_0.parquet	1
+/data/by_product/product=billing/data_0.parquet	1
+/data/by_product/product=search/data_0.parquet	3
+
+# DOCS_TEST: union_by_name
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT 6 AS id, DATE '2026-03-06' AS opened_on, 'api' AS product,
+#|            'Webhook retries never stop' AS body, 'support' AS team
+#| ) TO '/data/tickets_extra.parquet' (FORMAT parquet);
+#|
+#| SELECT id, product, priority, team
+#| FROM read_parquet(['/data/tickets.parquet', '/data/tickets_extra.parquet'], union_by_name = true)
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT 6 AS id, DATE '2026-03-06' AS opened_on, 'api' AS product,
+           'Webhook retries never stop' AS body, 'support' AS team
+) TO '${__TEST_DIR__}/tickets_extra.parquet' (FORMAT parquet);
+
+query
+SELECT id, product, priority, team
+FROM read_parquet(['${__TEST_DIR__}/tickets.parquet', '${__TEST_DIR__}/tickets_extra.parquet'], union_by_name = true)
+ORDER BY id;
+----
+id	product	priority	team
+1	search	high	NULL
+2	billing	low	NULL
+3	search	medium	NULL
+4	api	high	NULL
+5	search	low	NULL
+6	api	NULL	support
+
+# DOCS_TEST: s3_secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET (
+#|     TYPE s3,
+#|     KEY_ID '⟨your-access-key-id⟩',
+#|     SECRET '⟨your-secret-access-key⟩',
+#|     REGION '⟨us-east-1⟩',
+#|     SCOPE 's3://⟨my-bucket⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET data_formats_parquet_${__DATABASE__} (
+    TYPE s3,
+    KEY_ID 'my_access_key_id',
+    SECRET 'my_secret_access_key',
+    REGION 'us-east-1',
+    SCOPE 's3://my-bucket'
+);
+
+statement ok
+DROP SECRET data_formats_parquet_${__DATABASE__};
+
+# DOCS_TEST: s3_public
+
+# DOCS_TEST_RAW
+#| CREATE SECRET ookla (TYPE s3, REGION 'us-west-2', SCOPE 's3://ookla-open-data');
+#|
+#| SELECT count(*)
+#| FROM read_parquet('s3://ookla-open-data/parquet/performance/type=fixed/year=2023/quarter=1/2023-01-01_performance_fixed_tiles.parquet');
+#| ----
+#| count
+#| 6336489
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_data_formats_parquet_s3_public (x INTEGER);
+
+# DOCS_TEST: https
+
+# DOCS_TEST_RAW
+#| DESCRIBE SELECT *
+#| FROM 'https://huggingface.co/datasets/neuralwork/arxiver/resolve/main/data/train.parquet';
+#| ----
+#| column_name	column_type	null	key	default	extra
+#| id	VARCHAR	YES	NULL	NULL	NULL
+#| title	VARCHAR	YES	NULL	NULL	NULL
+#| abstract	VARCHAR	YES	NULL	NULL	NULL
+#| authors	VARCHAR	YES	NULL	NULL	NULL
+#| published_date	VARCHAR	YES	NULL	NULL	NULL
+#| link	VARCHAR	YES	NULL	NULL	NULL
+#| markdown	VARCHAR	YES	NULL	NULL	NULL
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_data_formats_parquet_https (x INTEGER);
+
+# DOCS_TEST: view
+
+# DOCS_TEST_RAW
+#| CREATE VIEW tickets AS
+#|     SELECT * FROM read_parquet('/data/tickets.parquet');
+#|
+#| SELECT priority, count(*) AS tickets
+#| FROM tickets
+#| GROUP BY priority
+#| ORDER BY priority;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW tickets AS
+    SELECT * FROM read_parquet('${__TEST_DIR__}/tickets.parquet');
+
+query
+SELECT priority, count(*) AS tickets
+FROM tickets
+GROUP BY priority
+ORDER BY priority;
+----
+priority	tickets
+high	2
+low	2
+medium	1
+
+# DOCS_TEST: load_table
+
+# DOCS_TEST_RAW
+#| CREATE TABLE urgent_tickets AS
+#|     SELECT * FROM '/data/tickets.parquet' WHERE priority = 'high';
+#|
+#| INSERT INTO urgent_tickets
+#|     SELECT * FROM '/data/tickets.parquet' WHERE priority = 'medium';
+#|
+#| SELECT count(*) FROM urgent_tickets;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE urgent_tickets AS
+    SELECT * FROM '${__TEST_DIR__}/tickets.parquet' WHERE priority = 'high';
+
+statement ok
+INSERT INTO urgent_tickets
+    SELECT * FROM '${__TEST_DIR__}/tickets.parquet' WHERE priority = 'medium';
+
+query
+SELECT count(*) FROM urgent_tickets;
+----
+count
+3
+
+# DOCS_TEST: export_database
+
+# DOCS_TEST_RAW
+#| EXPORT DATABASE '/data/backup' (FORMAT parquet);
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/backup' (FORMAT parquet);
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS tickets
+FROM '${__TEST_DIR__}/backup/public_urgent_tickets.parquet';
+----
+tickets
+3
+
+# DOCS_TEST: insert_by_name
+
+# DOCS_TEST_RAW
+#| CREATE TABLE ticket_archive (
+#|     id INTEGER,
+#|     product TEXT,
+#|     priority TEXT,
+#|     body TEXT,
+#|     opened_on DATE,
+#|     closed_on DATE
+#| );
+#|
+#| INSERT INTO ticket_archive BY NAME
+#|     SELECT * FROM '/data/tickets.parquet';
+#|
+#| SELECT id, product, opened_on, closed_on
+#| FROM ticket_archive
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE ticket_archive (
+    id INTEGER,
+    product TEXT,
+    priority TEXT,
+    body TEXT,
+    opened_on DATE,
+    closed_on DATE
+);
+
+statement ok
+INSERT INTO ticket_archive BY NAME
+    SELECT * FROM '${__TEST_DIR__}/tickets.parquet';
+
+query
+SELECT id, product, opened_on, closed_on
+FROM ticket_archive
+ORDER BY id;
+----
+id	product	opened_on	closed_on
+1	search	2026-03-02	NULL
+2	billing	2026-03-02	NULL
+3	search	2026-03-03	NULL
+4	api	2026-03-04	NULL
+5	search	2026-03-05	NULL
+
+# DOCS_TEST: copy_from
+
+# DOCS_TEST_RAW
+#| COPY ticket_archive (id, opened_on, product, priority, body)
+#| FROM '/data/tickets.parquet';
+#|
+#| SELECT count(*) FROM ticket_archive;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY ticket_archive (id, opened_on, product, priority, body)
+FROM '${__TEST_DIR__}/tickets.parquet';
+
+query
+SELECT count(*) FROM ticket_archive;
+----
+count
+10
+
+# DOCS_TEST: copy_from_mismatch
+
+# DOCS_TEST_RAW
+#| COPY ticket_archive FROM '/data/tickets.parquet';
+
+# DOCS_TEST_BODY
+
+statement error
+COPY ticket_archive FROM '${__TEST_DIR__}/tickets.parquet';
+----
+db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 5
+Table schema: id INTEGER, product VARCHAR, priority VARCHAR, body VARCHAR, opened_on DATE, closed_on DATE
+File schema: id INTEGER, opened_on DATE, product VARCHAR, priority VARCHAR, body VARCHAR
+
+Possible solutions:
+* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
+
+
+# DOCS_TEST: to_csv
+
+# DOCS_TEST_RAW
+#| COPY (SELECT * FROM '/data/tickets.parquet')
+#| TO '/data/tickets.csv' (HEADER);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/tickets.parquet')
+TO '${__TEST_DIR__}/tickets.csv' (HEADER);
+
+# DOCS_TEST: dictionary
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english_dict AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false) | stem_words('en_US.UTF-8')
+    WITH (frequency, position, offset);
+
+# DOCS_TEST: index
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE INDEX tickets_idx ON tickets
+    USING inverted (id, product, body english_dict);
+
+# DOCS_TEST: bm25
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, body
+FROM tickets_idx
+WHERE body @@ 'slow searches'
+ORDER BY BM25(tickets_idx.tableoid) DESC, id;
+----
+id	body
+3	Slow search when the query has many words
+1	Search results are empty after the index rebuild
+5	Typo on the search settings page
+
+# DOCS_TEST: reindex
+
+# DOCS_TEST_BODY
+
+statement ok
+REINDEX INDEX tickets_idx;
+
+# DOCS_TEST: write_table
+
+# DOCS_TEST_RAW
+#| COPY urgent_tickets TO '/data/urgent_tickets.parquet';
+#|
+#| SELECT count(*) FROM '/data/urgent_tickets.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/urgent_tickets.parquet';
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/urgent_tickets.parquet';
+----
+count
+3
+
+# DOCS_TEST: write_compression
+
+# DOCS_TEST_RAW
+#| COPY urgent_tickets TO '/data/urgent_gzip.parquet' (COMPRESSION gzip, COMPRESSION_LEVEL 9);
+#|
+#| SELECT DISTINCT compression
+#| FROM parquet_metadata('/data/urgent_gzip.parquet');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/urgent_gzip.parquet' (COMPRESSION gzip, COMPRESSION_LEVEL 9);
+
+query
+SELECT DISTINCT compression
+FROM parquet_metadata('${__TEST_DIR__}/urgent_gzip.parquet');
+----
+compression
+GZIP
+
+# DOCS_TEST: compression_unsupported
+
+# DOCS_TEST_BODY
+
+statement error
+COPY urgent_tickets TO '${__TEST_DIR__}/urgent_lzo.parquet' (COMPRESSION lzo);
+----
+db error: ERROR: Unsupported COMPRESSION 'lzo' for Parquet, expected one of: uncompressed, snappy, gzip, zstd, zstandard, brotli, lz4_raw, lz4
+
+
+# DOCS_TEST: compression_level_range
+
+# DOCS_TEST_BODY
+
+statement error
+COPY urgent_tickets TO '${__TEST_DIR__}/urgent_zstd.parquet' (COMPRESSION zstd, COMPRESSION_LEVEL 23);
+----
+db error: ERROR: Compression level for zstd must be between -131072 and 22
+
+
+# DOCS_TEST: row_group_size
+
+# DOCS_TEST_RAW
+#| COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+#| TO '/data/numbers.parquet' (ROW_GROUP_SIZE 100000);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+TO '${__TEST_DIR__}/numbers.parquet' (ROW_GROUP_SIZE 100000);
+
+# DOCS_TEST: filter_pushdown
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact)
+#| SELECT k
+#| FROM read_parquet('/data/numbers.parquet')
+#| WHERE id = 5;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT k
+FROM read_parquet('${__TEST_DIR__}/numbers.parquet')
+WHERE id = 5;
+----
+QUERY PLAN
+READ_PARQUET (est=1) Function: READ_PARQUET; Projections: k; Column Filter: (id = 5)
+
+# DOCS_TEST: row_groups_per_file
+
+# DOCS_TEST_RAW
+#| COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+#| TO '/data/numbers_split' (FORMAT parquet, ROW_GROUP_SIZE 100000, ROW_GROUPS_PER_FILE 2);
+#|
+#| SELECT count(*) AS numbers
+#| FROM '/data/numbers_split/*.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT i AS id, i % 1000 AS k FROM range(1000000) t(i))
+TO '${__TEST_DIR__}/numbers_split' (FORMAT parquet, ROW_GROUP_SIZE 100000, ROW_GROUPS_PER_FILE 2);
+
+query
+SELECT count(*) AS numbers
+FROM '${__TEST_DIR__}/numbers_split/*.parquet';
+----
+numbers
+1000000
+
+# DOCS_TEST: kv_metadata
+
+# DOCS_TEST_RAW
+#| COPY urgent_tickets TO '/data/urgent_meta.parquet'
+#|     (KV_METADATA {source: 'helpdesk', exported_by: 'nightly job'});
+#|
+#| SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
+#| FROM parquet_kv_metadata('/data/urgent_meta.parquet')
+#| ORDER BY key;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY urgent_tickets TO '${__TEST_DIR__}/urgent_meta.parquet'
+    (KV_METADATA {source: 'helpdesk', exported_by: 'nightly job'});
+
+query
+SELECT convert_from(key, 'UTF8') AS key, convert_from(value, 'UTF8') AS value
+FROM parquet_kv_metadata('${__TEST_DIR__}/urgent_meta.parquet')
+ORDER BY key;
+----
+key	value
+exported_by	nightly job
+source	helpdesk
+
+# DOCS_TEST: schema_by_field_id
+
+# DOCS_TEST_RAW
+#| COPY (SELECT 1 AS id, 'Ada' AS name UNION ALL SELECT 2, 'Bob')
+#| TO '/data/people.parquet' (FIELD_IDS {id: 1, name: 2});
+#|
+#| SELECT *
+#| FROM read_parquet('/data/people.parquet', schema = MAP {
+#|     1: {name: 'person_id', type: 'BIGINT', default_value: NULL},
+#|     2: {name: 'full_name', type: 'TEXT', default_value: NULL},
+#|     3: {name: 'city', type: 'TEXT', default_value: 'unknown'}
+#| })
+#| ORDER BY person_id;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT 1 AS id, 'Ada' AS name UNION ALL SELECT 2, 'Bob')
+TO '${__TEST_DIR__}/people.parquet' (FIELD_IDS {id: 1, name: 2});
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/people.parquet', schema = MAP {
+    1: {name: 'person_id', type: 'BIGINT', default_value: NULL},
+    2: {name: 'full_name', type: 'TEXT', default_value: NULL},
+    3: {name: 'city', type: 'TEXT', default_value: 'unknown'}
+})
+ORDER BY person_id;
+----
+person_id	full_name	city
+1	Ada	unknown
+2	Bob	unknown
+
+# DOCS_TEST: schema_by_name
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet('/data/people.parquet', schema = MAP {
+#|     'name': {name: 'full_name', type: 'TEXT', default_value: NULL},
+#|     'id': {name: 'person_id', type: 'BIGINT', default_value: NULL}
+#| })
+#| ORDER BY person_id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/people.parquet', schema = MAP {
+    'name': {name: 'full_name', type: 'TEXT', default_value: NULL},
+    'id': {name: 'person_id', type: 'BIGINT', default_value: NULL}
+})
+ORDER BY person_id;
+----
+full_name	person_id
+Ada	1
+Bob	2
+
+# DOCS_TEST: pg_types_write
+
+# DOCS_TEST_RAW
+#| CREATE TABLE devices (
+#|     id INTEGER,
+#|     mac MACADDR,
+#|     ports INT4RANGE,
+#|     coords POINT,
+#|     tags TEXT[]
+#| );
+#|
+#| INSERT INTO devices VALUES
+#|     (1, '08:00:2b:01:02:03', '[8000,8010)', '(1,2)', ARRAY['lab', 'rack 4']);
+#|
+#| COPY devices TO '/data/devices.parquet';
+#|
+#| SELECT pg_typeof(mac) AS mac_type, mac, ports, coords, tags
+#| FROM '/data/devices.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE devices (
+    id INTEGER,
+    mac MACADDR,
+    ports INT4RANGE,
+    coords POINT,
+    tags TEXT[]
+);
+
+statement ok
+INSERT INTO devices VALUES
+    (1, '08:00:2b:01:02:03', '[8000,8010)', '(1,2)', ARRAY['lab', 'rack 4']);
+
+statement ok
+COPY devices TO '${__TEST_DIR__}/devices.parquet';
+
+query
+SELECT pg_typeof(mac) AS mac_type, mac, ports, coords, tags
+FROM '${__TEST_DIR__}/devices.parquet';
+----
+mac_type	mac	ports	coords	tags
+text	08:00:2b:01:02:03	[8000,8010)	(1,2)	{lab,"rack 4"}
+
+# DOCS_TEST: pg_types_read_back
+
+# DOCS_TEST_RAW
+#| CREATE TABLE devices_copy (
+#|     id INTEGER,
+#|     mac MACADDR,
+#|     ports INT4RANGE,
+#|     coords POINT,
+#|     tags TEXT[]
+#| );
+#|
+#| COPY devices_copy FROM '/data/devices.parquet';
+#|
+#| SELECT pg_typeof(mac) AS mac_type, pg_typeof(ports) AS ports_type, mac, ports
+#| FROM devices_copy;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE devices_copy (
+    id INTEGER,
+    mac MACADDR,
+    ports INT4RANGE,
+    coords POINT,
+    tags TEXT[]
+);
+
+statement ok
+COPY devices_copy FROM '${__TEST_DIR__}/devices.parquet';
+
+query
+SELECT pg_typeof(mac) AS mac_type, pg_typeof(ports) AS ports_type, mac, ports
+FROM devices_copy;
+----
+mac_type	ports_type	mac	ports
+macaddr	int4range	08:00:2b:01:02:03	[8000,8010)
+
+# DOCS_TEST: pg_types_invalid
+
+# DOCS_TEST_RAW
+#| COPY (SELECT 2 AS id, 'not a mac' AS mac) TO '/data/bad.parquet';
+#|
+#| CREATE TABLE macs (id INTEGER, mac MACADDR);
+#|
+#| COPY macs FROM '/data/bad.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT 2 AS id, 'not a mac' AS mac) TO '${__TEST_DIR__}/bad.parquet';
+
+statement ok
+CREATE TABLE macs (id INTEGER, mac MACADDR);
+
+statement error
+COPY macs FROM '${__TEST_DIR__}/bad.parquet';
+----
+db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "mac" from type VARCHAR to macaddr: invalid input syntax for type macaddr: "not a mac"
+
+In file "<slt:ignore>" the column "mac" has type VARCHAR, but we are trying to load it into column "mac" with type macaddr.
+This means the Parquet schema does not match the schema of the table.
+Possible solutions:
+* Insert by name instead of by position using "INSERT INTO tbl BY NAME SELECT * FROM read_parquet(...)"
+* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"

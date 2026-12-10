@@ -77,10 +77,10 @@ TEST_F(DocsIndex, UnknownPathIsEmpty) {
 }
 
 TEST_F(DocsIndex, SignatureLookupFindsEveryOverload) {
-  const auto hits = Lookup(Db(), "date_trunc");
-  ASSERT_FALSE(hits.empty());
+  const auto hits = Lookup(Db(), "strptime");
+  ASSERT_EQ(hits.size(), 2U);
   for (const auto& doc : hits) {
-    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "date_trunc("));
+    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "strptime("));
   }
 }
 

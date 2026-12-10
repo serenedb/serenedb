@@ -89,7 +89,7 @@ The values `infinity` and `-infinity` are special cased and are displayed unchan
 
 ## Functions
 
-See [Timestamp Functions](../../sql/functions/timestamp.md).
+See [Date and time functions](../../reference/sql/functions/date-and-time.md).
 
 ## Time Zones
 

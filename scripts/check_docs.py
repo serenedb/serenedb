@@ -157,15 +157,20 @@ def copied(pages):
     return shares
 
 
-def unlinked(pages):
-    inbound = {page: False for page in pages}
+def page_links(pages):
+    drafts, links = set(), {}
     for page in pages:
-        _, body = generate_docs.split_frontmatter((DOCS / page).read_text(encoding="utf-8"))
-        for target in LINK_RE.findall(body):
-            linked = generate_docs.linked_page(page, target)
-            if linked != page and linked in inbound:
-                inbound[linked] = True
-    return {page for page, linked in inbound.items() if not linked}
+        meta, body = generate_docs.split_frontmatter((DOCS / page).read_text(encoding="utf-8"))
+        if meta.get("draft") == "true":
+            drafts.add(page)
+        links[page] = {generate_docs.linked_page(page, target) for target in LINK_RE.findall(body)} - {page}
+    return drafts, links
+
+
+def unlinked(pages, drafts, links):
+    published = [page for page in pages if page not in drafts]
+    inbound = {target for page in published for target in links[page]}
+    return {page for page in published if page not in inbound}
 
 
 def read_exceptions(problems):
@@ -194,13 +199,22 @@ def check_pages(problems):
         elif share <= LIMIT and page in listed["copied"]:
             problems.append(f"docs/{page}: {share:.0%} copied, within the limit: remove its 'copied' line "
                             f"from scripts/check_docs.txt")
-    orphans = unlinked(pages)
+    drafts, links = page_links(pages)
+    orphans = unlinked(pages, drafts, links)
     for page in pages:
-        if page in orphans and page not in listed["unlinked"]:
+        if page in drafts and page in listed["unlinked"]:
+            problems.append(f"docs/{page}: a draft, which the site leaves out: remove its 'unlinked' line "
+                            f"from scripts/check_docs.txt")
+        elif page in orphans and page not in listed["unlinked"]:
             problems.append(f"docs/{page}: no other page links to it: link it from the pages about its topic")
         elif page not in orphans and page in listed["unlinked"]:
             problems.append(f"docs/{page}: other pages link to it: remove its 'unlinked' line "
                             f"from scripts/check_docs.txt")
+    for page in pages:
+        if page not in drafts:
+            for target in sorted(links[page] & drafts):
+                problems.append(f"docs/{page}: links to the draft docs/{target}, which the site leaves out: "
+                                f"link a published page instead")
 
 
 def text_lines(lines):
@@ -256,8 +270,8 @@ def check_wording(page, added, problems):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Check the docs: pages copied from DuckDB's or PostgreSQL's docs, pages no other page links "
-                    "to, and added lines that break the writing rules.")
+        description="Check the docs: pages copied from DuckDB's or PostgreSQL's docs, the links between pages, "
+                    "and added lines that break the writing rules.")
     parser.add_argument("--all", action="store_true", help="check the pages even when the change touches no docs")
     args = parser.parse_args()
     changed = changed_files()

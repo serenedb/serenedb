@@ -859,7 +859,7 @@ Even where a feature is supported, SereneDB intentionally diverges from PostgreS
 
 ### Floating-Point Arithmetic
 
-A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../configuration/pragmas.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../reference/settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
 
@@ -914,7 +914,7 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
 
-`serenedb shell` follows the same rules. In a [DuckDB database file](../integrations/databases/duckdb-files.md), whether the shell opens it or a server attaches it, names match regardless of case, even when quoted. With the [`preserve_identifier_case` option](../configuration/overview.md) set to `true`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
+`serenedb shell` follows the same rules. In a [DuckDB database file](../integrations/databases/duckdb-files.md), whether the shell opens it or a server attaches it, names match regardless of case, even when quoted. With the [`preserve_identifier_case` option](../reference/settings.md) set to `true`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
 
@@ -968,7 +968,7 @@ Unlike PostgreSQL's `regexp_substr` function, SereneDB's `regexp_extract` return
 
 #### `date_part` Function
 
-Most parts extracted by the [`date_part` function](../sql/functions/datepart.md) are returned as integers. Since there are no infinite integer values in SereneDB, `NULL`s are returned for infinite timestamps:
+Most parts extracted by the [`date_part` function](../reference/sql/functions/date-and-time.md#date_part) are returned as integers. Since there are no infinite integer values in SereneDB, `NULL`s are returned for infinite timestamps:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_016" />
 

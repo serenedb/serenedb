@@ -1,0 +1,594 @@
+# DOCS_TEST: intro
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'hello' = 'HELLO' AS plain,
+    'hello' COLLATE nocase = 'HELLO' AS nocase;
+----
+plain	nocase
+f	t
+
+# DOCS_TEST: compare
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    a,
+    b,
+    a = b AS "no collation",
+    a COLLATE nocase = b AS nocase,
+    a COLLATE noaccent = b AS noaccent,
+    a COLLATE nocase.noaccent = b AS "nocase.noaccent"
+FROM (VALUES ('hello', 'HELLO'), ('café', 'cafe'), ('Café', 'CAFE')) AS t(a, b)
+ORDER BY a;
+----
+a	b	no collation	nocase	noaccent	nocase.noaccent
+Café	CAFE	f	f	f	t
+café	cafe	f	f	t	t
+hello	HELLO	f	t	f	t
+
+# DOCS_TEST: nfc
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'café' = 'cafe' || chr(769) AS "no collation",
+    'café' COLLATE nfc = 'cafe' || chr(769) AS nfc;
+----
+no collation	nfc
+f	t
+
+# DOCS_TEST: icu_noaccent
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'Café' COLLATE icu_noaccent = 'Cafe' AS accent,
+    'Café' COLLATE icu_noaccent = 'CAFE' AS "case",
+    'apple' COLLATE icu_noaccent < 'Banana' AS "order";
+----
+accent	case	order
+t	f	t
+
+# DOCS_TEST: order
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM (VALUES ('Zoe'), ('Ärger'), ('apple'), ('Bob')) AS t(name)
+ORDER BY name COLLATE de;
+----
+name
+apple
+Ärger
+Bob
+Zoe
+
+# DOCS_TEST: order_languages
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    string_agg(name, ', ' ORDER BY name) AS bytes,
+    string_agg(name, ', ' ORDER BY name COLLATE de) AS german,
+    string_agg(name, ', ' ORDER BY name COLLATE sv) AS swedish
+FROM (VALUES ('Zoe'), ('Ärger'), ('apple'), ('Bob')) AS t(name);
+----
+bytes	german	swedish
+Bob, Zoe, apple, Ärger	apple, Ärger, Bob, Zoe	apple, Bob, Zoe, Ärger
+
+# DOCS_TEST: locale_case
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'a' COLLATE de = 'A' AS equal,
+    'a' COLLATE de < 'A' AS lower_first,
+    'a' COLLATE nocase.de = 'A' AS nocase_de;
+----
+equal	lower_first	nocase_de
+f	t	t
+
+# DOCS_TEST: list
+
+# DOCS_TEST_BODY
+
+query
+SELECT collname
+FROM pg_collation
+WHERE collname LIKE 'fr%' OR collname LIKE 'zh%'
+ORDER BY collname;
+----
+collname
+fr
+fr_ca
+zh
+zh_cn
+zh_hk
+zh_mo
+zh_sg
+zh_tw
+
+# DOCS_TEST: names
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'a' COLLATE NOCASE = 'A' AS upper,
+    'a' COLLATE "NoCase" = 'A' AS quoted,
+    'a' COLLATE pg_catalog.nocase = 'A' AS qualified;
+----
+upper	quoted	qualified
+t	t	t
+
+# DOCS_TEST: unknown
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'a' COLLATE nocse = 'A';
+----
+db error: ERROR: Collation with name nocse does not exist!
+Did you mean "nocase"?
+
+
+# DOCS_TEST: combine
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'Äpfel' COLLATE de.nocase.noaccent = 'apfel' AS combined,
+    'Äpfel' COLLATE nocase.noaccent.de = 'apfel' AS reordered;
+----
+combined	reordered
+t	t
+
+# DOCS_TEST: combine_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'a' COLLATE de.fr = 'a';
+----
+db error: ERROR: Cannot combine collation types "de" and "fr"
+
+
+# DOCS_TEST_END
+
+statement error
+SELECT 'a' COLLATE nfc.de = 'a';
+----
+db error: ERROR: Cannot combine collation types "nfc" and "de"
+
+
+statement error
+SELECT 'a' COLLATE icu_noaccent.de = 'a';
+----
+db error: ERROR: Cannot combine collation types "icu_noaccent" and "de"
+
+
+statement error
+SELECT 'a' COLLATE nfc.icu_noaccent = 'a';
+----
+db error: ERROR: Cannot combine collation types "nfc" and "icu_noaccent"
+
+
+query
+SELECT
+    'Ab' COLLATE nfc.nocase = 'ab' AS nfc_nocase,
+    'Áb' COLLATE noaccent.nfc = 'Ab' AS noaccent_nfc,
+    'Áb' COLLATE icu_noaccent.nocase = 'ab' AS icu_noaccent_nocase;
+----
+nfc_nocase	noaccent_nfc	icu_noaccent_nocase
+t	t	t
+
+# DOCS_TEST: non_text
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 42 COLLATE nocase;
+----
+db error: ERROR: collations are only supported for type varchar
+
+
+# DOCS_TEST: column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE users (
+    email VARCHAR COLLATE nocase PRIMARY KEY,
+    name VARCHAR
+);
+
+statement ok
+INSERT INTO users VALUES ('Ann@example.com', 'Ann');
+
+query
+SELECT name
+FROM users
+WHERE email = 'ANN@EXAMPLE.COM';
+----
+name
+Ann
+
+# DOCS_TEST: column_duplicate
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO users VALUES ('ann@EXAMPLE.com', 'Ann again');
+----
+db error: ERROR: duplicate key value violates unique constraint "users_pkey"
+DETAIL: Key (email)=(<slt:ignore>) already exists.
+
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE unique_codes (code VARCHAR COLLATE nocase UNIQUE);
+
+statement ok
+INSERT INTO unique_codes VALUES ('abc');
+
+statement error
+INSERT INTO unique_codes VALUES ('ABC');
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_codes_code_key"
+DETAIL: Key (code)=(<slt:ignore>) already exists.
+
+
+# DOCS_TEST: catalog
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE places (
+    city VARCHAR COLLATE de,
+    country VARCHAR COLLATE nocase.noaccent,
+    code VARCHAR
+);
+
+query
+SELECT
+    column_name,
+    collation_name
+FROM information_schema.columns
+WHERE table_name = 'places'
+ORDER BY ordinal_position;
+----
+column_name	collation_name
+city	de
+country	NULL
+code	NULL
+
+# DOCS_TEST: alter
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE places ALTER COLUMN code TYPE VARCHAR COLLATE nocase;
+
+statement ok
+ALTER TABLE places ADD COLUMN region VARCHAR COLLATE fr;
+
+query
+SELECT
+    column_name,
+    collation_name
+FROM information_schema.columns
+WHERE table_name = 'places' AND column_name IN ('code', 'region')
+ORDER BY ordinal_position;
+----
+column_name	collation_name
+code	nocase
+region	fr
+
+# DOCS_TEST: cities
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE cities (name VARCHAR COLLATE noaccent);
+
+statement ok
+INSERT INTO cities VALUES ('Zürich'), ('Genève'), ('Bern');
+
+query
+SELECT name
+FROM cities
+WHERE name = 'Zurich';
+----
+name
+Zürich
+
+# DOCS_TEST: mixed_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT name
+FROM cities
+WHERE name = 'zurich' COLLATE nocase;
+----
+db error: ERROR: Cannot combine types with different collation!
+
+
+# DOCS_TEST: mixed_fix
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM cities
+WHERE name COLLATE nocase.noaccent = 'zurich';
+----
+name
+Zürich
+
+# DOCS_TEST: bytes
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    name COLLATE "C" = 'Zurich' AS bytes,
+    name COLLATE "default" = 'ZÜRICH' COLLATE nocase AS nocase
+FROM cities
+WHERE name = 'Zurich';
+----
+bytes	nocase
+f	t
+
+# DOCS_TEST: default
+
+# DOCS_TEST_BODY
+
+statement ok
+SET default_collation = 'nocase';
+
+query
+SELECT
+    'hello' = 'HELLO' AS equal,
+    'apple' < 'Banana' AS less;
+----
+equal	less
+t	t
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE plain_words (word VARCHAR);
+
+statement ok
+INSERT INTO plain_words VALUES ('Hello'), ('hello'), ('world');
+
+connection other
+query
+SELECT count(*) AS matches
+FROM plain_words
+WHERE word = 'HELLO';
+----
+matches
+2
+
+connection other
+query
+SELECT current_setting('default_collation') AS setting;
+----
+setting
+nocase
+
+# DOCS_TEST: default_reset
+
+# DOCS_TEST_BODY
+
+statement ok
+RESET default_collation;
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS matches
+FROM plain_words
+WHERE word = 'HELLO';
+----
+matches
+0
+
+statement ok
+CREATE ROLE collations_analyst;
+
+statement ok
+SET ROLE collations_analyst;
+
+# DOCS_TEST: default_superuser
+
+# DOCS_TEST_BODY
+
+statement error
+SET default_collation = 'nocase';
+----
+db error: ERROR: permission denied to set parameter "default_collation"
+DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
+
+
+# DOCS_TEST: default_session
+
+# DOCS_TEST_BODY
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+query
+SELECT 'hello' = 'HELLO' AS equal;
+----
+equal
+t
+
+# DOCS_TEST_END
+
+connection other
+query
+SELECT 'hello' = 'HELLO' AS equal;
+----
+equal
+f
+
+statement ok
+SET SESSION default_collation = DEFAULT;
+
+statement ok
+RESET ROLE;
+
+statement ok
+DROP ROLE collations_analyst;
+
+# DOCS_TEST: group
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE tags (tag VARCHAR COLLATE nocase);
+
+statement ok
+INSERT INTO tags VALUES ('SQL'), ('sql'), ('Search');
+
+query
+SELECT
+    string_agg(tag, ', ' ORDER BY tag COLLATE "C") AS spellings,
+    count(*) AS uses
+FROM tags
+GROUP BY tag
+ORDER BY uses DESC;
+----
+spellings	uses
+SQL, sql	2
+Search	1
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS distinct_tags
+FROM (SELECT DISTINCT tag FROM tags);
+----
+distinct_tags
+2
+
+query
+SELECT count(*) AS union_rows
+FROM (SELECT tag FROM tags UNION SELECT 'SEARCH');
+----
+union_rows
+2
+
+query
+SELECT count(*) AS intersect_rows
+FROM (SELECT tag FROM tags INTERSECT SELECT 'search');
+----
+intersect_rows
+1
+
+query
+SELECT count(*) AS except_rows
+FROM (SELECT tag FROM tags EXCEPT SELECT 'sql');
+----
+except_rows
+1
+
+query
+SELECT count(*) AS join_rows
+FROM tags AS a
+JOIN tags AS b ON a.tag = b.tag;
+----
+join_rows
+5
+
+query
+SELECT
+    lower(tag) AS tag,
+    count(*) OVER (PARTITION BY tag) AS in_partition
+FROM tags
+ORDER BY 1, 2;
+----
+tag	in_partition
+search	1
+sql	2
+sql	2
+
+query
+SELECT
+    lower(min(tag)) AS smallest,
+    lower(max(tag)) AS largest
+FROM tags;
+----
+smallest	largest
+search	sql
+
+query
+SELECT
+    'b' COLLATE nocase BETWEEN 'A' AND 'C' AS between_,
+    'b' COLLATE nocase IN ('B', 'x') AS in_,
+    greatest('apple' COLLATE nocase, 'Banana') AS greatest_,
+    least('apple' COLLATE nocase, 'Banana') AS least_;
+----
+between_	in_	greatest_	least_
+t	t	Banana	apple
+
+# DOCS_TEST: like
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'Zürich' LIKE 'zu%' AS plain,
+    'Zürich' COLLATE nocase LIKE 'zü%' AS nocase,
+    'Zürich' COLLATE noaccent LIKE 'Zu%' AS noaccent,
+    'Zürich' COLLATE nocase.noaccent LIKE 'zu%' AS "nocase.noaccent";
+----
+plain	nocase	noaccent	nocase.noaccent
+f	t	t	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'Café' COLLATE noaccent ILIKE 'CAFE' AS ilike_noaccent,
+    'Café' COLLATE noaccent NOT LIKE 'Cafe' AS not_like,
+    'Café' COLLATE nocase NOT ILIKE 'CAFÉ' AS not_ilike;
+----
+ilike_noaccent	not_like	not_ilike
+t	f	f
+
+statement error
+SELECT 'a' COLLATE nocase = 'A' COLLATE noaccent;
+----
+db error: ERROR: Cannot combine types with different collation!
+
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+query
+SELECT
+    'hello' COLLATE "C" = 'HELLO' AS c,
+    'hello' COLLATE "POSIX" = 'HELLO' AS posix,
+    'hello' COLLATE "binary" = 'HELLO' AS binary_,
+    'hello' COLLATE "default" = 'HELLO' AS default_;
+----
+c	posix	binary_	default_
+f	f	f	t
+
+statement ok
+SET SESSION default_collation = DEFAULT;

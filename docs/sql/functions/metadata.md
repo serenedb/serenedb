@@ -107,7 +107,7 @@ The `sdb_columns()` function provides metadata about the columns available in th
 | `numeric_precision_radix`  | The number-base of the units in the `numeric_precision` column. For integral and approximate numeric types, this is `2`, indicating the precision is expressed as a number of bits. For the `decimal` type this is `10`, indicating the precision is expressed as a number of decimal positions. | `INTEGER` |
 | `numeric_scale`            | Applicable to `decimal` type. Indicates the maximum number of fractional digits (i.e., the number of digits that may appear after the decimal separator).                                                                                                                                        | `INTEGER` |
 
-The [`information_schema.columns`](../../sql/information_schema.md#columns-columns) system view provides a more standardized way to obtain metadata about database columns, but the `sdb_columns` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.columns` is implemented as a query on top of `sdb_columns()`)
+The [`information_schema.columns`](../../reference/system-catalogs/information-schema.md#columns-columns) system view provides a more standardized way to obtain metadata about database columns, but the `sdb_columns` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.columns` is implemented as a query on top of `sdb_columns()`)
 
 ## `sdb_constraints`
 
@@ -134,7 +134,7 @@ The `sdb_constraints()` function provides metadata about the constraints availab
 | `referenced_column_names`   | The column names referenced by the constraint.                                                                                 | `VARCHAR[]` |
 | `constraint_check_mode`     | When a `PRIMARY KEY` or `UNIQUE` constraint is checked: `DEFERRED` or `IMMEDIATE` if it was declared with that keyword (see [Deferred Checking](../../sql/constraints/index.md#deferred-checking)), otherwise `DEFAULT`, which is checked like `IMMEDIATE`. Always `DEFAULT` for the other constraint types. | `VARCHAR`   |
 
-The [`information_schema.referential_constraints`](../../sql/information_schema.md#referential_constraints-referential-constraints) and [`information_schema.table_constraints`](../../sql/information_schema.md#table_constraints-table-constraints) system views provide a more standardized way to obtain metadata about constraints, but the `sdb_constraints` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.referential_constraints` and `information_schema.table_constraints` are implemented as a query on top of `sdb_constraints()`)
+The [`information_schema.referential_constraints`](../../reference/system-catalogs/information-schema.md#referential_constraints-referential-constraints) and [`information_schema.table_constraints`](../../reference/system-catalogs/information-schema.md#table_constraints-table-constraints) system views provide a more standardized way to obtain metadata about constraints, but the `sdb_constraints` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.referential_constraints` and `information_schema.table_constraints` are implemented as a query on top of `sdb_constraints()`)
 
 ## `sdb_coordinate_systems`
 
@@ -244,7 +244,7 @@ Note that `sdb_indexes` only provides metadata about secondary indexes, i.e., th
 
 ## `sdb_job_runs`
 
-The `sdb_job_runs()` function returns the most recent runs of [jobs](../statements/create_job/index.md#monitoring), in the order they finished: up to [`sdb_job_history_size`](../../configuration/overview.md#logging-metrics-and-profiling) runs for all jobs together, 1024 by default. The runs are kept in memory, so a restart empties the list.
+The `sdb_job_runs()` function returns the most recent runs of [jobs](../statements/create_job/index.md#monitoring), in the order they finished: up to [`sdb_job_history_size`](../../reference/settings.md#logging-metrics-and-profiling) runs for all jobs together, 1024 by default. The runs are kept in memory, so a restart empties the list.
 
 <SqlLogicTest id="sql/functions/metadata/example_030" />
 
@@ -344,8 +344,7 @@ The `sdb_memory()` function provides metadata about SereneDB's buffer manager.
 
 ## `sdb_optimizers`
 
-The `sdb_optimizers()` function provides metadata about the optimization rules (e.g., `expression_rewriter`, `filter_pushdown`) available in the SereneDB instance.
-These can be selectively turned off using [`PRAGMA disabled_optimizers`](../../configuration/pragmas.md#selectively-disabling-optimizers).
+The `sdb_optimizers()` function provides metadata about the optimization rules (e.g., `expression_rewriter`, `filter_pushdown`) available in the SereneDB instance. These can be selectively turned off using the [`disabled_optimizers`](../../reference/settings.md#selectively-disabling-optimizers) setting.
 
 <SqlLogicTest id="sql/functions/metadata/example_017" />
 
@@ -395,7 +394,7 @@ The `sdb_schemas()` function provides metadata about the schemas available in th
 | `internal`      | `true` if this is an internal (built-in) schema, `false` if this is a user-defined schema.   | `BOOLEAN`               |
 | `sql`           | Always `NULL`                                                                                | `VARCHAR`               |
 
-The [`information_schema.schemata`](../../sql/information_schema.md#schemata-database-catalog-and-schema) system view provides a more standardized way to obtain metadata about database schemas.
+The [`information_schema.schemata`](../../reference/system-catalogs/information-schema.md#schemata-database-catalog-and-schema) system view provides a more standardized way to obtain metadata about database schemas.
 
 ## `sdb_secret_types`
 
@@ -474,7 +473,7 @@ The `sdb_settings()` function provides metadata about the settings available in 
 | `input_type`  | The logical data type of the setting's value.   | `VARCHAR` |
 | `scope`       | The scope of the setting (`LOCAL` or `GLOBAL`). | `VARCHAR` |
 
-The various settings are described in the [configuration page](../../configuration/overview.md).
+The various settings are described in the [configuration page](../../reference/settings.md).
 
 ## `sdb_stack_trace`
 
@@ -482,7 +481,7 @@ The `sdb_stack_trace()` function returns the call stack of every thread of the s
 
 <SqlLogicTest id="sql/functions/metadata/example_032" hideResult />
 
-Each thread is briefly interrupted while its stack is read. A thread that does not report its stack within [`sdb_stack_trace_timeout`](../../configuration/overview.md#logging-metrics-and-profiling) milliseconds is returned with an empty `frames` list, and a thread that exits meanwhile is left out. A thread that is still reporting its stack when that time runs out leaves every thread with an empty `frames` list, in this call and later ones, until it finishes. The server log says at debug level why a thread has an empty `frames` list. When the limit on queued signals (`ulimit -i`) is reached, the call fails with an error. Only one `sdb_stack_trace()` call collects at a time; another call waits for it. Cancelling the query or reaching `statement_timeout` stops the call while it waits and between two threads.
+Each thread is briefly interrupted while its stack is read. A thread that does not report its stack within [`sdb_stack_trace_timeout`](../../reference/settings.md#logging-metrics-and-profiling) milliseconds is returned with an empty `frames` list, and a thread that exits meanwhile is left out. A thread that is still reporting its stack when that time runs out leaves every thread with an empty `frames` list, in this call and later ones, until it finishes. The server log says at debug level why a thread has an empty `frames` list. When the limit on queued signals (`ulimit -i`) is reached, the call fails with an error. Only one `sdb_stack_trace()` call collects at a time; another call waits for it. Cancelling the query or reaching `statement_timeout` stops the call while it waits and between two threads.
 
 | Column        | Description                                                                                                                  | Type        |
 | :------------ | :--------------------------------------------------------------------------------------------------------------------------- | :---------- |
@@ -516,7 +515,7 @@ The `sdb_tables()` function provides metadata about the base tables available in
 | `check_constraint_count` | The number of check constraints active on columns within the table.                                                                                                                        | `BIGINT`                |
 | `sql`                    | The definition of this object, expressed as SQL [`CREATE TABLE`-statement](../../sql/statements/create_table/index.md).                                                                    | `VARCHAR`               |
 
-The [`information_schema.tables`](../../sql/information_schema.md#tables-tables-and-views) system view provides a more standardized way to obtain metadata about database tables that also includes views. But the resultset returned by `sdb_tables` contains a few columns that are not included in `information_schema.tables`.
+The [`information_schema.tables`](../../reference/system-catalogs/information-schema.md#tables-tables-and-views) system view provides a more standardized way to obtain metadata about database tables that also includes views. But the resultset returned by `sdb_tables` contains a few columns that are not included in `information_schema.tables`.
 
 ## `sdb_temporary_files`
 
@@ -584,4 +583,4 @@ The `sdb_views()` function provides metadata about the views available in the Se
 | `column_count`  | The number of columns defined by this view object.                                                                         | `BIGINT`                |
 | `sql`           | The definition of this object, expressed as SQL DDL-statement.                                                             | `VARCHAR`               |
 
-The [`information_schema.tables`](../../sql/information_schema.md#tables-tables-and-views) system view provides a more standardized way to obtain metadata about database views that also includes base tables. But the resultset returned by `sdb_views` contains also definitions of internal view objects as well as a few columns that are not included in `information_schema.tables`.
+The [`information_schema.tables`](../../reference/system-catalogs/information-schema.md#tables-tables-and-views) system view provides a more standardized way to obtain metadata about database views that also includes base tables. But the resultset returned by `sdb_views` contains also definitions of internal view objects as well as a few columns that are not included in `information_schema.tables`.

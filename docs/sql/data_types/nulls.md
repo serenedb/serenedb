@@ -50,13 +50,11 @@ The `ifnull` function is a two-argument version of `coalesce`.
 
 ## `NULL` and `AND` / `OR`
 
-`NULL` values have special behavior when used with `AND` and `OR`.
-For details, see the [Boolean Type documentation](../../sql/data_types/boolean.md).
+`NULL` values have special behavior when used with `AND` and `OR`. For details, see [`AND`, `OR` and `NOT`](../../reference/sql/expressions/operators.md#and-or-and-not).
 
 ## `NULL` and `IN` / `NOT IN`
 
-The behavior of `... IN ⟨something with a NULL⟩` is different from `... IN ⟨something with no NULLs⟩`.
-For details, see the [`IN` documentation](../../sql/expressions/in/index.md).
+The behavior of `... IN ⟨something with a NULL⟩` is different from `... IN ⟨something with no NULLs⟩`. For details, see [`IN`](../../reference/sql/expressions/operators.md#in).
 
 ## `NULL` and Aggregate Functions
 

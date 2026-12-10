@@ -9,7 +9,7 @@ import RailroadSource from './diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `SET` statement modifies the provided SereneDB [configuration option](../../../configuration/overview.md) at the specified scope.
+The `SET` statement modifies the provided SereneDB [configuration option](../../../reference/settings.md) at the specified scope.
 
 ## Examples
 
@@ -85,7 +85,7 @@ Run the I/O of one transaction's queries without async tasks:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 
-The `RESET` statement returns the given SereneDB configuration option to the value the session started with: the value the client set when it connected, as a connection parameter such as `application_name` or in `options`, and otherwise the server-wide value. `RESET GLOBAL` returns the server-wide value to the one the server started with. `RESET ALL` resets every option of the session except `role` and `session_authorization`.
+A plain `RESET` works at the option's default scope, like a plain `SET`. For an option whose scope is the session, it returns the value the session started with: the value the client set when it connected, as a connection parameter such as `application_name` or in `options`, and otherwise the server-wide value. For an option whose scope is `GLOBAL`, it acts as `RESET GLOBAL`, which returns the server-wide value to the one the server started with. `RESET SESSION` drops only the session's own value. `RESET ALL` resets every option of the session except `role` and `session_authorization`.
 
 ## Scopes
 
@@ -95,9 +95,9 @@ Configuration options can have different scopes:
 -   `SESSION`: Configuration value is used (or reset) only for the current session attached to a SereneDB instance.
 -   `LOCAL`: Configuration value is used only until the current transaction ends, then the session value returns. Outside a transaction block the statement is its own transaction: `SET LOCAL` warns `SET LOCAL can only be used in transaction blocks` and changes nothing, and `set_config(name, value, true)` sets the value for the rest of the statement that calls it. A statement that fails also undoes what `set_config` set in it.
 
-When not specified, the default scope for the configuration option is used; the Scope column of the [Configuration Reference](../../../configuration/overview.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `memory_limit`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads` and `async_threads` take all three scopes, see [Threads](#threads) and [Async threads](#async-threads).
+When not specified, the default scope for the configuration option is used; the Scope column of [All settings](../../../reference/settings.md#configuration-reference) gives it for each option. The `sdb_` search settings and `integer_division` default to the session. Engine options such as `default_null_order` and `preserve_insertion_order` default to `GLOBAL`, so a plain `SET` changes them for every session on the server; write `SET SESSION` to keep the change to your own. A few options, such as `memory_limit`, exist only globally: `SET SESSION` and `SET LOCAL` refuse them with `option "<name>" cannot be set locally`. `threads` and `async_threads` take all three scopes, see [Threads](#threads) and [Async threads](#async-threads).
 
-Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The [Configuration Reference](../../../configuration/overview.md#configuration-reference) lists the options that require a superuser at every scope.
+Only a superuser may change an option at the `GLOBAL` scope, whether written explicitly or taken as the option's default; anyone else gets `permission denied to set parameter "<name>"`. The Context column of [All settings](../../../reference/settings.md#configuration-reference) gives the options that require a superuser at every scope.
 
 ## Custom parameters
 
@@ -114,4 +114,4 @@ A name of two or more simple identifiers separated by dots, such as `app.tenant`
 
 ## Configuration
 
-See the [Configuration](../../../configuration/overview.md) page for the full list of configuration options.
+See [All settings](../../../reference/settings.md#configuration-reference) for the full list of configuration options.

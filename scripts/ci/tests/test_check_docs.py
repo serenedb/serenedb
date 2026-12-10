@@ -120,6 +120,27 @@ def test_pages_are_checked_against_the_corpora_and_the_list(check, monkeypatch):
     ]
 
 
+def test_drafts_are_left_out_of_the_links(check, monkeypatch):
+    root = check.ROOT
+    monkeypatch.setattr(check, "duckdb_pages", lambda: {})
+    monkeypatch.setattr(check, "postgres_pages", lambda: {})
+    write(root, "docs/index.md", "---\ntitle: Home\n---\n\nRead [the guide](guide.md) and "
+                                 "[the plan](plans/draft.md#steps).\n")
+    write(root, "docs/guide.md", "---\ntitle: Guide\n---\n\nBack to [the home page](index.md).\n")
+    write(root, "docs/only.md", "---\ntitle: Only\n---\n\nOnly a draft links to this page.\n")
+    write(root, "docs/plans/draft.md", "---\ntitle: Draft\ndraft: true\n---\n\nRead [the other draft](other.md) and "
+                                       "[the page only a draft links](../only.md).\n")
+    write(root, "docs/plans/other.md", "---\ntitle: Other\ndraft: true\n---\n\nBack to [the draft](draft.md).\n")
+    write(root, "scripts/check_docs.txt", "plans/other.md unlinked\n")
+    assert problems_of(check, check.check_pages) == [
+        "docs/only.md: no other page links to it: link it from the pages about its topic",
+        "docs/plans/other.md: a draft, which the site leaves out: remove its 'unlinked' line from "
+        "scripts/check_docs.txt",
+        "docs/index.md: links to the draft docs/plans/draft.md, which the site leaves out: link a published page "
+        "instead",
+    ]
+
+
 def test_corpora_come_from_the_pinned_commits(check, monkeypatch, tmp_path):
     fetched = []
 

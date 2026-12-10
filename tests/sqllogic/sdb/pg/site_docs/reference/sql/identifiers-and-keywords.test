@@ -1,0 +1,391 @@
+control substitution on
+
+statement ok
+DETACH IF EXISTS idkw_shop_${__DATABASE__};
+
+statement ok
+ATTACH '${__TEST_DIR__}/idkw_shop_${__DATABASE__}.duckdb' AS idkw_shop_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS idkw_shop_${__DATABASE__}."Items";
+
+statement ok
+DETACH idkw_shop_${__DATABASE__};
+
+# DOCS_TEST: folding
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE Products (ID INTEGER, "Unit Price" NUMERIC(10, 2));
+
+statement ok
+INSERT INTO PRODUCTS VALUES (1, 9.99);
+
+query
+SELECT id, "Unit Price"
+FROM products;
+----
+id	Unit Price
+1	9.99
+
+# DOCS_TEST: quoted
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 AS "SELECT",
+    2 AS "two words",
+    3 AS "say ""hi""";
+----
+SELECT	two words	say "hi"
+1	2	3
+
+statement error
+SELECT 1 AS "";
+----
+db error: ERROR: zero-length delimited identifier
+
+
+control substitution off
+
+# DOCS_TEST: unquoted
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1 AS café,
+    2 AS _total,
+    3 AS price$usd;
+----
+café	_total	price$usd
+1	2	3
+
+control substitution on
+
+statement error
+SELECT 1 AS 1st;
+----
+db error: ERROR: syntax error at or near "1"
+
+
+# DOCS_TEST: quoted_case
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE "Orders" (id INTEGER);
+
+query
+SELECT count(*)
+FROM "Orders";
+----
+count
+0
+
+statement error
+SELECT count(*)
+FROM orders;
+----
+db error: ERROR: Table with name orders does not exist!
+Did you mean "Orders"?
+
+
+# DOCS_TEST: unquoted_case
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE Customers (id INTEGER);
+
+statement error
+SELECT count(*)
+FROM "Customers";
+----
+db error: ERROR: Table with name Customers does not exist!
+Did you mean "customers"?
+
+
+# DOCS_TEST: ascii_folding
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE ÜBERSICHT (Größe INTEGER);
+
+query
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND column_name = 'größe';
+----
+table_name	column_name
+Übersicht	größe
+
+# DOCS_TEST: query_columns
+
+# DOCS_TEST_BODY
+
+query
+SELECT total
+FROM (SELECT 42 AS "Total");
+----
+Total
+42
+
+# DOCS_TEST: keywords_case
+
+# DOCS_TEST_BODY
+
+query
+select COS(Pi()) as CosineOfPi;
+----
+cosineofpi
+-1
+
+query
+SELECT cos(pi()) AS cosineofpi;
+----
+cosineofpi
+-1
+
+# DOCS_TEST: reserved
+
+# DOCS_TEST_BODY
+
+query
+SELECT catcode, string_agg(word, ', ' ORDER BY word) AS keywords
+FROM pg_get_keywords()
+WHERE catcode IN ('R', 'T')
+GROUP BY catcode
+ORDER BY catcode;
+----
+catcode	keywords
+R	all, analyse, analyze, and, any, array, as, asc, asymmetric, both, case, cast, check, collate, column, constraint, create, default, deferrable, desc, describe, distinct, do, else, end, except, false, fetch, for, foreign, from, group, having, in, initially, intersect, into, lambda, lateral, leading, limit, match_recognize, not, null, offset, on, only, or, order, pivot, pivot_longer, pivot_wider, placing, primary, qualify, references, returning, select, show, some, summarize, symmetric, table, then, to, trailing, true, union, unique, unpivot, using, variadic, when, where, window, with
+T	anti, asof, authorization, binary, by, collation, concurrently, cross, freeze, full, glob, ilike, inner, is, isnull, join, left, like, natural, notnull, outer, overlaps, positional, right, semi, similar, tablesample, unpack, verbose
+
+# DOCS_TEST: categories
+
+# DOCS_TEST_BODY
+
+query
+SELECT catcode, catdesc, count(*) AS keywords
+FROM pg_get_keywords()
+GROUP BY catcode, catdesc
+ORDER BY catcode;
+----
+catcode	catdesc	keywords
+C	unreserved (cannot be function or type name)	49
+R	reserved	76
+T	reserved (can be function or type name)	29
+U	unreserved	354
+
+# DOCS_TEST: reserved_names
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE TABLE order (id INTEGER);
+----
+db error: ERROR: syntax error at or near "order"
+
+
+statement ok
+CREATE TABLE "order" (id INTEGER, "group" TEXT);
+
+statement ok
+INSERT INTO "order" VALUES (1, 'a');
+
+query
+SELECT id AS select, "group" AS from
+FROM "order";
+----
+select	from
+1	a
+
+# DOCS_TEST: bare_labels
+
+# DOCS_TEST_BODY
+
+query
+SELECT 1 name, 2 position;
+----
+name	position
+1	2
+
+statement error
+SELECT 1 join;
+----
+db error: ERROR: syntax error at or near "join"
+
+
+# DOCS_TEST: long_names
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE monthly_revenue_by_region_and_product_category_including_returns_and_refunds (id INTEGER);
+
+query
+SELECT table_name, length(table_name) AS characters
+FROM information_schema.tables
+WHERE table_name LIKE 'monthly_revenue%';
+----
+table_name	characters
+monthly_revenue_by_region_and_product_category_including_returns_and_refunds	76
+
+query
+SHOW max_identifier_length;
+----
+max_identifier_length
+63
+
+# DOCS_TEST: duplicates
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM (SELECT 1 AS id) AS a
+JOIN (SELECT 2 AS id) AS b ON true;
+----
+id	id
+1	2
+
+statement ok
+CREATE TABLE pairs AS
+SELECT *
+FROM (SELECT 1 AS id) AS a
+JOIN (SELECT 2 AS id) AS b ON true;
+
+query
+SELECT *
+FROM pairs;
+----
+id	id_1
+1	2
+
+# DOCS_TEST: temp_name
+
+# DOCS_TEST_RAW
+#| ATTACH 'scratch.db' AS temp;
+
+# DOCS_TEST_BODY
+
+statement error
+ATTACH '${__TEST_DIR__}/idkw_scratch_${__DATABASE__}.db' AS temp;
+----
+db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
+
+
+# DOCS_TEST: duckdb_files
+
+# DOCS_TEST_RAW
+#| ATTACH 'shop.duckdb' AS shop;
+#|
+#| CREATE TABLE shop."Items" ("Name" TEXT);
+#|
+#| INSERT INTO shop.items VALUES ('lamp');
+#|
+#| SELECT "NAME"
+#| FROM shop."ITEMS";
+
+# DOCS_TEST_BODY
+
+statement ok
+ATTACH '${__TEST_DIR__}/idkw_shop_${__DATABASE__}.duckdb' AS idkw_shop_${__DATABASE__};
+
+statement ok
+CREATE TABLE idkw_shop_${__DATABASE__}."Items" ("Name" TEXT);
+
+statement ok
+INSERT INTO idkw_shop_${__DATABASE__}.items VALUES ('lamp');
+
+query
+SELECT "NAME"
+FROM idkw_shop_${__DATABASE__}."ITEMS";
+----
+Name
+lamp
+
+# DOCS_TEST: map_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    (MAP {'a': 1})['a'] AS lower_key,
+    (MAP {'a': 1})['A'] AS upper_key;
+----
+lower_key	upper_key
+1	NULL
+
+# DOCS_TEST: struct_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ({'a': 1}).A AS struct_field,
+    union_extract(union_value(a := 2), 'A') AS union_tag;
+----
+struct_field	union_tag
+1	2
+
+# DOCS_TEST: key_conflict
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT {'a': 1, 'A': 2};
+----
+db error: ERROR: Duplicate named argument "A" in function call to "struct_pack"
+
+
+# DOCS_TEST: preserve_case
+
+# DOCS_TEST_BODY
+
+statement ok
+SET preserve_identifier_case = 'preserve_case';
+
+statement ok
+CREATE TABLE Invoices (InvoiceId INTEGER);
+
+query
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_name = 'Invoices';
+----
+table_name	column_name
+Invoices	InvoiceId
+
+statement error
+SELECT invoiceid
+FROM Invoices;
+----
+db error: ERROR: Referenced column "invoiceid" not found in FROM clause!
+Candidate bindings: "InvoiceId"
+
+
+# DOCS_TEST_END
+
+statement ok
+RESET preserve_identifier_case;
+
+# DOCS_TEST: show_setting
+
+# DOCS_TEST_BODY
+
+query
+SHOW preserve_identifier_case;
+----
+preserve_identifier_case
+lowercase
+
+# DOCS_TEST_END
+
+statement ok
+DETACH IF EXISTS idkw_shop_${__DATABASE__};

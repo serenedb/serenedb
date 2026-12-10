@@ -139,8 +139,9 @@ tables AS (
          unnest(md_extract_tables_json(content)) AS tbl
   FROM d
   WHERE (is_title_row OR is_whole_page)
-    AND (starts_with(page, 'sql/') OR starts_with(page, 'data_import_and_export/')
-         OR page = 'configuration/overview.md')
+    AND (starts_with(page, 'sql/') OR starts_with(page, 'reference/sql/')
+         OR starts_with(page, 'data_import_and_export/') OR starts_with(page, 'data/')
+         OR page = 'reference/settings.md')
 ),
 table_rows AS (
   SELECT page, path, breadcrumb, tbl.headers AS headers,
@@ -167,18 +168,23 @@ fn_rows AS (
   SELECT page, path, breadcrumb, name, aliases, summary
   FROM named
   WHERE CASE WHEN starts_with(page, 'sql/functions/')
+                  OR starts_with(page, 'reference/sql/functions/')
+                  OR starts_with(page, 'reference/sql/types/')
                   OR (starts_with(page, 'sql/data_types/')
                       AND page <> 'sql/data_types/index.md')
              THEN headers[1] IN ('Function', 'Aggregate', 'Name')
              ELSE headers[1] IN ('Function', 'Aggregate')
-                  AND starts_with(page, 'data_import_and_export/') END
+                  AND (starts_with(page, 'data_import_and_export/')
+                       OR starts_with(page, 'data/')) END
 ),
 fn_union AS (
   SELECT 1 AS pref,
          regexp_extract(title, '^(?:[A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)\(', 1) AS name,
          title AS signature, summary, NULL AS aliases,
          path AS path, page AS page, breadcrumb AS breadcrumb
-  FROM d WHERE starts_with(page, 'sql/functions/') AND position('#' IN path) > 0
+  FROM d WHERE (starts_with(page, 'sql/functions/')
+                OR starts_with(page, 'reference/sql/functions/'))
+     AND position('#' IN path) > 0
      AND regexp_matches(title, '^(?:[A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*\(')
   UNION ALL
   SELECT 2,
@@ -210,7 +216,7 @@ commands AS (
   FROM cmd_rows WHERE headers[1] = 'Command'
 )
 SELECT 'function' AS kind, name, signature, summary, aliases, origin.path, page,
-       regexp_replace(regexp_replace(page, '^sql/functions/', ''), '(/index)?\.mdx?$', '') AS category,
+       regexp_replace(regexp_replace(page, '^(reference/)?sql/functions/', ''), '(/index)?\.mdx?$', '') AS category,
        origin.breadcrumb
 FROM fn_merged
 UNION ALL
@@ -226,7 +232,7 @@ SELECT 'type', bare, name, summary, aliases, path, page, NULL, breadcrumb
 FROM named WHERE page = 'sql/data_types/index.md' AND first_header = 'Name'
 UNION ALL
 SELECT 'setting', bare, name, summary, aliases, path, page, NULL, breadcrumb
-FROM named WHERE page = 'configuration/overview.md' AND first_header = 'Name'
+FROM named WHERE page = 'reference/settings.md' AND first_header = 'Name'
 UNION ALL
 SELECT 'index_type', bare, name, summary, NULL, path, page, NULL, breadcrumb
 FROM named WHERE page = 'sql/indexes/index.md' AND first_header = 'Index'

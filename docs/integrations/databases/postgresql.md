@@ -79,7 +79,7 @@ A foreign server stores the connection in the catalog. It survives restarts, and
 
 ## LIMIT queries on remote servers {#remote-servers}
 
-A query that keeps a few rows of a large PostgreSQL table reads less data from a remote server. It reads the columns it sorts and filters by for every row, and its other columns only for the rows it keeps. This applies to these queries when they keep at most [`late_materialization_lookup_max_rows`](../../configuration/overview.md#query-execution-and-the-optimizer) rows, 2048 by default:
+A query that keeps a few rows of a large PostgreSQL table reads less data from a remote server. It reads the columns it sorts and filters by for every row, and its other columns only for the rows it keeps. This applies to these queries when they keep at most [`late_materialization_lookup_max_rows`](../../reference/settings.md#query-execution-and-the-optimizer) rows, 2048 by default:
 
 - `ORDER BY ... LIMIT k`
 - `LIMIT k` after a filter or an `OFFSET`

@@ -22,7 +22,7 @@ A file that cannot be opened, read or written, whether by `COPY`, a file reader 
 Beyond core compatibility, SereneDB's dialect adds a few deliberate behaviors and extensions:
 
 - [SQL Extensions](./sql_extensions.md) — dialect extensions such as `GROUP BY ALL`, `CREATE OR REPLACE TABLE` and `SELECT * EXCLUDE`.
-- [Keywords and Identifiers](./keywords_and_identifiers.md) — case-sensitivity rules and identifier handling.
+- [Identifiers and Keywords](../reference/sql/identifiers-and-keywords.md) — quoting, case sensitivity and reserved keywords.
 - [Order Preservation](./order_preservation.md) — when and how insertion order is preserved.
 - [SQL Quirks](./sql_quirks.md) — idiosyncrasies worth knowing about.
 

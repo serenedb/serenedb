@@ -79,7 +79,7 @@ Refer to the column `col` inside the table `my_table`:
 
 Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the initially attached database together with the `main` schema.
 
-Also note the rules on [identifiers and database names in particular](../../../compatibility/keywords_and_identifiers.md#database-names).
+Also note the rules on [identifiers and database names in particular](../../../reference/sql/identifiers-and-keywords.md#database-names).
 
 ### Default Database and Schema
 

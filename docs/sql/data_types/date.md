@@ -34,4 +34,4 @@ Casting these special values to `VARCHAR` shows their textual representation:
 
 ## Functions
 
-See [Date Functions](../../sql/functions/date.md).
+See [Date and time functions](../../reference/sql/functions/date-and-time.md).

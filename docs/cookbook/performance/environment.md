@@ -30,9 +30,7 @@ Aim for 1-4 GB memory per thread.
 
 #### Minimum Required Memory
 
-As a rule of thumb, SereneDB requires a _minimum_ of 125 MB of memory per thread.
-For example, if you use 8 threads, you need at least 1 GB of memory.
-If you are working in a memory-constrained environment, consider [limiting the number of threads](../../configuration/pragmas.md#threads), e.g., by issuing:
+As a rule of thumb, SereneDB requires a _minimum_ of 125 MB of memory per thread. For example, if you use 8 threads, you need at least 1 GB of memory. If you are working in a memory-constrained environment, consider [limiting the number of threads](../../reference/settings.md#threads), e.g., by issuing:
 
 <SqlLogicTest id="cookbook/performance/environment/example_001" />
 

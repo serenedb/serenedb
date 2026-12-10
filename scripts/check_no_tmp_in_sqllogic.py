@@ -29,10 +29,6 @@ EXCEPTIONS = {
         "read_csv('/tmp/*.csv')",
         "read_json('/tmp/*.jsonl')",
     ),
-    # `#|` raw-doc display line: shows the published doc verbatim, not run.
-    "tests/sqllogic/sdb/pg/site_docs/configuration/pragmas.test": (
-        "SET log_query_path = '/tmp/serened_log/';",
-    ),
 }
 
 

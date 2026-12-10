@@ -1,0 +1,160 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test CSVs with multiple nullstring values
+
+# Test List
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null']);
+----
+Mark	NULL	NULL
+Pedro	31	1.73
+Thijs	26	NULL
+
+# Test Quoted
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null']);
+----
+Mark	NULL	NULL
+Pedro	31	1.73
+Thijs	26	NULL
+
+#allow_quoted_nulls = false
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], allow_quoted_nulls = false);
+----
+Mark	null	(empty)
+Pedro	31	1.73
+Thijs	26	none
+
+# Test nullstr = []
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = []);
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+statement error
+COPY (SELECT NULL::INTEGER AS a) TO '${__TEST_DIR__}/empty_nullstr.csv'
+(FORMAT CSV, NULLSTR ([]::VARCHAR[]));
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+# Test nullstr = ['a', NULL]
+statement error CSV Reader function option "nullstr" does not accept NULL values as a valid nullstr option
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['a', NULL]);
+
+# Test nullstr = NULL
+statement error CSV Reader function option "nullstr" requires a string or a list as input
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = NULL);
+
+# Test nullstr = [42]
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = [42]);
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+# Test Null Strings equal to delim quote escape
+statement error DELIMITER must not appear in the NULL specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['',',','null'], allow_quoted_nulls = false);
+
+statement error QUOTE must not appear in the NULL specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='\', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','"','null'], allow_quoted_nulls = false);
+
+statement error ESCAPE must not appear in the NULL specification and vice versa
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='\',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','\','null'], allow_quoted_nulls = false);
+
+# What if we have repeated values in our nullstr list?
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null','','none','null'], allow_quoted_nulls = false);
+----
+Mark	null	(empty)
+Pedro	31	1.73
+Thijs	26	none
+
+# Test with force_not_null
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], force_not_null = ['height']);
+----
+Mark	NULL	(empty)
+Pedro	31	1.73
+Thijs	26	(empty)
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], force_not_null = ['age','height']);
+----
+Mark	(empty)	(empty)
+Pedro	31	1.73
+Thijs	26	(empty)
+
+# Test Quoted
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], force_not_null = ['height']);
+----
+Mark	NULL	(empty)
+Pedro	31	1.73
+Thijs	26	(empty)
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=true, delim=',', quote='"', escape='"',  skip=0, header=true, nullstr = ['','none','null'], force_not_null = ['age','height'], ALL_VARCHAR = 1);
+----
+Mark	(empty)	(empty)
+Pedro	31	1.73
+Thijs	26	(empty)
+
+# Test with projection push-down
+query rowsort
+select height FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', delim=',', quote='"', escape='"',  skip=0, header=true, nullstr = ['','none','null']);
+----
+1.73
+NULL
+NULL
+
+query rowsort
+select age FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv',  delim=',', quote='"', escape='"',  skip=0, header=true,  nullstr = ['','none','null']);
+----
+26
+31
+NULL
+
+# Test force_not_null fails for made-up column
+statement error "force_not_null" expected to find dont_exist, but it was not found in the table
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], force_not_null = ['dont_exist']);
+
+# Lests add a few tests with copy from
+statement ok
+CREATE TABLE data (a VARCHAR, b VARCHAR, c VARCHAR)
+
+statement ok
+COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr  ['','none','null'], HEADER 1);
+
+statement error NULL is not supported
+COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr NULL, HEADER 1);
+
+statement error
+COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr [NULL], HEADER 1);
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+statement error
+COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr [42], HEADER 1);
+----
+<slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
+
+
+query rowsort
+FROM data
+----
+Mark	NULL	NULL
+Pedro	31	1.73
+Thijs	26	NULL
+
+statement error
+COPY data TO '${__TEST_DIR__}/multiple_nulls.csv' (nullstr ['a', 'b']);
+----
+<slt:ignore>CSV Writer function option "nullstr" only accepts one nullstr value.<slt:ignore>

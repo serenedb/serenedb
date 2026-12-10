@@ -1,0 +1,90 @@
+show-column-names false
+
+control substitution on
+
+# description: a GeoJSON file is read as a FeatureCollection only when its header leads to a "features" array; any other header is read as plain JSON
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT '{"na\"me": "x\"y", "bbox": [0, "a\"]b", {"k": "}"}], "count": 2 ,"geometry": null, "type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {"k": 1}}]}' AS c) TO '${__TEST_DIR__}/fc_members.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT ST_AsText(geometry), k FROM read_json('${__TEST_DIR__}/fc_members.geojson');
+----
+POINT (1 2)	1
+
+statement ok
+COPY (SELECT '[{"type": "Feature", "geometry": {"type": "Point", "coordinates": [3, 4]}, "properties": {"k": 2}}]' AS c) TO '${__TEST_DIR__}/feature_array.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT ST_AsText(geometry), k FROM read_json('${__TEST_DIR__}/feature_array.geojson');
+----
+POINT (3 4)	2
+
+statement ok
+COPY (SELECT encode('   ')) TO '${__TEST_DIR__}/blank.geojson' (FORMAT BLOB);
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/blank.geojson');
+----
+0
+
+statement ok
+COPY (SELECT '{"type": "FeatureCollection", "features": {}}' AS c) TO '${__TEST_DIR__}/features_object.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/features_object.geojson');
+----
+1
+
+statement ok
+COPY (SELECT encode('{"type":1}')) TO '${__TEST_DIR__}/short_type.geojson' (FORMAT BLOB);
+
+query
+SELECT "type" FROM read_json('${__TEST_DIR__}/short_type.geojson');
+----
+1
+
+statement ok
+COPY (SELECT '{"x": 1}' AS c) TO '${__TEST_DIR__}/no_features.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT x FROM read_json('${__TEST_DIR__}/no_features.geojson');
+----
+1
+
+foreach header {"count":1 {count:1} {"cou {"count" {"count"1} {"count": {"name":"abc {"name":"a\ {"bbox":[1,2 {"bbox":["abc
+
+statement ok
+COPY (SELECT encode('${header}')) TO '${__TEST_DIR__}/cut_header.geojson' (FORMAT BLOB);
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/cut_header.geojson');
+----
+<REGEX>:.*Malformed JSON in file.*
+
+
+endloop
+
+statement ok
+COPY (SELECT '{"count": 1' AS c) TO '${__TEST_DIR__}/cut_line.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/cut_line.geojson');
+----
+<REGEX>:.*Malformed JSON in file.*
+
+
+statement ok
+COPY (SELECT line FROM (VALUES
+	(1, '{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"k":1}}'),
+	(2, '{"type":"Feature","geometry":{"type":"Point","coordinates":["x","y"]},"properties":{"k":2}}')
+) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/bad_geometry.geojsonl' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+statement error
+SELECT k, ST_AsText(geometry) FROM read_json('${__TEST_DIR__}/bad_geometry.geojsonl');
+----
+<REGEX>:.*must contain only numbers.*

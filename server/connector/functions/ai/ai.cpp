@@ -22,9 +22,9 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/main/secret/secret.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/secret/secret.hpp>
 #include <span>
 #include <string>
 #include <string_view>

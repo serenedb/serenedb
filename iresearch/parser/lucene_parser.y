@@ -63,7 +63,7 @@ struct StringSpan {
 }
 
 %{
-#include "parser.hpp"
+#include "iresearch/parser/query_parser.hpp"
 
 #pragma clang diagnostic ignored "-Wunused-but-set-variable"
 %}

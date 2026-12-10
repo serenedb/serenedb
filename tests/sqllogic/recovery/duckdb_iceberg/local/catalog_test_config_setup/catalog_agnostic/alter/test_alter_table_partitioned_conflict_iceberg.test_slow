@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_conflict;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_conflict AS (select range a, range%2 b, range%4 c FROM range(10));
+
+connection con1
+statement ok
+begin;
+
+# select from alter_table_conflict so we do not request table state again
+connection con1
+statement ok
+select * from my_datalake.default_${__DATABASE__}.alter_table_conflict;
+
+connection con2
+statement ok
+begin;
+
+# con2 alters the partition
+connection con2
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.alter_table_conflict SET PARTITIONED BY (b);
+
+connection con2
+statement ok
+commit;
+
+connection con1
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.alter_table_conflict SET PARTITIONED BY (a);
+
+# con1 should error since the partition spec id has updated before con1 could commit;
+connection con1
+statement error
+commit;
+----
+<REGEX>:.*Conflict.*

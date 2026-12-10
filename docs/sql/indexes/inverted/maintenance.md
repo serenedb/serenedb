@@ -1,5 +1,6 @@
 ---
 title: Maintenance & Introspection
+description: "Tune background compaction and write memory for tables and inverted indexes, run VACUUM by hand, and inspect indexes with sdb_indexes() and sdb_metrics."
 sidebar_position: 12
 split: headings
 ---

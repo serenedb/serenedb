@@ -1,5 +1,7 @@
 ---
-title: Subqueries
+title: "Subqueries: scalar, EXISTS and correlated subqueries"
+sidebar_label: Subqueries
+description: "Use scalar, ARRAY and correlated subqueries in SQL expressions. Compare a value with a subquery using ALL or ANY, and test for rows with EXISTS or IN."
 split: headings
 ---
 

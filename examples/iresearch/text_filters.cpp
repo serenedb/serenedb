@@ -20,13 +20,13 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/database.hpp>
 #include <iostream>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
@@ -202,8 +202,6 @@ int TextFiltersMain() {
   // Bracket the process-wide duckdb::DuckDB lifetime; Db() reads it back.
   auto& engine = irs::DuckDBEngine::Instance();
   engine.Initialize();
-
-  irs::InitOptimizeRules();
 
   // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
   // down the duckdb::DuckDB it was dispatching through.

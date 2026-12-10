@@ -1,0 +1,28 @@
+show-column-names false
+
+control substitution on
+
+# description: Test multiple appends across statements within the same transaction
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE main_tbl (v VARCHAR);
+
+statement ok
+BEGIN
+
+foreach file_size 130815 125018 125774 77995
+
+statement ok
+COPY (SELECT uuid()::VARCHAR FROM range(${file_size})) TO '${__TEST_DIR__}/file.parquet' (ROW_GROUP_SIZE 100000000);
+
+statement ok
+INSERT INTO main_tbl FROM '${__TEST_DIR__}/file.parquet';
+
+endloop
+
+statement ok
+COMMIT

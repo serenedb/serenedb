@@ -30,14 +30,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/query_parameters.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/query_parameters.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -491,6 +491,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
       co_await this->OffIo(
         [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
     }
+    this->CaptureNetwork();
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();

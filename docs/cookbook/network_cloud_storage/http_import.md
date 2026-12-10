@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/http_import
 - /docs/guides/network_cloud_storage/http_import
 - /docs/preview/guides/network_cloud_storage/http_import
 - /docs/stable/guides/network_cloud_storage/http_import
-title: HTTP Parquet Import
+title: "HTTP Parquet Import: read Parquet files from a URL"
+sidebar_label: HTTP Parquet Import
+description: "Query a Parquet file over HTTP or HTTPS in SereneDB by passing its URL to read_parquet, or by writing the URL in the FROM clause."
 split: page
 ---
 

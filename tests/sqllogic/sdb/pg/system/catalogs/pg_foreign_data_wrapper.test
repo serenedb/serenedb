@@ -13,7 +13,6 @@ ORDER BY fdwname;
 ----
 oid	fdwname	owner	fdwhandler	fdwvalidator	fdwacl	fdwoptions
 16884	clickhouse_fdw	postgres	0	0	NULL	NULL
-16887	duckdb_fdw	postgres	0	0	NULL	NULL
 16885	iceberg_fdw	postgres	0	0	NULL	NULL
 16886	postgres_fdw	postgres	0	0	NULL	NULL
 16888	serenedb_fdw	postgres	0	0	NULL	NULL
@@ -53,24 +52,9 @@ n
 0
 
 
-statement ok
-CREATE SERVER meepo_fdw_poof_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:');
-
-
-query
-SELECT w.fdwname FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw WHERE s.srvname = 'meepo_fdw_poof_srv';
-----
-fdwname
-duckdb_fdw
-
-
-statement ok
-DROP SERVER meepo_fdw_poof_srv;
-
-
 query
 SELECT has_foreign_data_wrapper_privilege('meepo_fdw_poof', 'serenedb_fdw', 'USAGE') AS by_name,
-       has_foreign_data_wrapper_privilege('meepo_fdw_poof', 16887, 'USAGE') AS by_oid;
+       has_foreign_data_wrapper_privilege('meepo_fdw_poof', 16888, 'USAGE') AS by_oid;
 ----
 by_name	by_oid
 f	f
@@ -82,7 +66,6 @@ SELECT fdwname, fdwacl::text[] AS fdwacl, fdwoptions FROM pg_foreign_data_wrappe
 ----
 fdwname	fdwacl	fdwoptions
 clickhouse_fdw	NULL	NULL
-duckdb_fdw	NULL	NULL
 iceberg_fdw	NULL	NULL
 postgres_fdw	NULL	NULL
 serenedb_fdw	NULL	NULL

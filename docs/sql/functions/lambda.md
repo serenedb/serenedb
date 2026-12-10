@@ -1,5 +1,7 @@
 ---
-title: Lambda Functions
+title: "Lambda Functions: transform, filter and reduce lists"
+sidebar_label: Lambda Functions
+description: "Use lambda expressions with list_transform, list_filter and list_reduce to change, keep or combine list elements in SQL queries."
 split: headings
 ---
 

@@ -18,6 +18,16 @@ n	out_of_order
 200000	0
 
 statement ok
+ALTER TABLE atou_seq ADD COLUMN IF NOT EXISTS w BIGINT DEFAULT nextval('atou_s');
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE step <> 1) AS out_of_order
+FROM (SELECT w - lag(w) OVER (ORDER BY rowid) AS step FROM atou_seq) s;
+----
+n	out_of_order
+200000	0
+
+statement ok
 CREATE TABLE atou_conf AS SELECT i::TEXT AS x FROM range(1000000) t(i);
 
 statement ok
@@ -28,6 +38,15 @@ SELECT count(*) AS n, sum(x) AS total FROM atou_conf;
 ----
 n	total
 1000000	5888890
+
+statement ok
+ALTER TABLE atou_conf ADD COLUMN IF NOT EXISTS y TEXT DEFAULT set_config('application_name', 'c', false);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE y = 'c') AS c FROM atou_conf;
+----
+n	c
+1000000	1000000
 
 statement ok
 RESET application_name;

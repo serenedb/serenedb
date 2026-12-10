@@ -23,8 +23,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/types.hpp>
-#include <magic_enum/magic_enum.hpp>
+#include <iresearch/common/types.hpp>
 #include <span>
 #include <utility>
 
@@ -37,6 +36,7 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::PhysicalType;
+using enum duckdb::CompressionType;
 
 struct Variant {
   uint8_t function = 0;
@@ -46,7 +46,7 @@ struct Variant {
 };
 
 struct Candidate {
-  CodecType codec = CodecType::Uncompressed;
+  duckdb::CompressionType codec = COMPRESSION_UNCOMPRESSED;
   double price = 1.0;
   std::span<const Variant> variants = {};
 };
@@ -104,62 +104,62 @@ constexpr Variant kCodeRuns[] = {
 };
 
 constexpr Candidate kLightweightRows[] = {
-  {CodecType::Uncompressed},
-  {CodecType::Roaring, kRoaringPrice},
+  {COMPRESSION_UNCOMPRESSED},
+  {COMPRESSION_ROARING, kRoaringPrice},
 };
 
 constexpr Candidate kBoolRows[] = {
-  {CodecType::Uncompressed},
-  {CodecType::Bitpacking},
-  {CodecType::Rle},
-  {CodecType::Roaring, kRoaringPrice},
+  {COMPRESSION_UNCOMPRESSED},
+  {COMPRESSION_BITPACKING},
+  {COMPRESSION_RLE},
+  {COMPRESSION_ROARING, kRoaringPrice},
 };
 
 constexpr Candidate kIntegerRows[] = {
-  {CodecType::Uncompressed},
-  {CodecType::Bitpacking},
-  {CodecType::Rle},
-  {CodecType::Dict},
-  {CodecType::Lz4, kLz4Price},
-  {CodecType::RleLz4, kLz4Price},
-  {CodecType::DictLz4, kLz4Price},
-  {CodecType::Zstd, kZstdPrice},
-  {CodecType::RleZstd, kZstdPrice},
-  {CodecType::DictZstd, kZstdPrice},
+  {COMPRESSION_UNCOMPRESSED},
+  {COMPRESSION_BITPACKING},
+  {COMPRESSION_RLE},
+  {COMPRESSION_COL_DICT},
+  {COMPRESSION_LZ4, kLz4Price},
+  {COMPRESSION_COL_RLE_LZ4, kLz4Price},
+  {COMPRESSION_DICT_LZ4, kLz4Price},
+  {COMPRESSION_ZSTD, kZstdPrice},
+  {COMPRESSION_COL_RLE_ZSTD, kZstdPrice},
+  {COMPRESSION_DICT_ZSTD, kZstdPrice},
 };
 
 constexpr Candidate kFreshIntegerRows[] = {
-  {CodecType::Uncompressed},
-  {CodecType::Bitpacking},
-  {CodecType::Rle},
-  {CodecType::Dict},
-  {CodecType::Lz4, kLz4Price},
-  {CodecType::RleLz4, kLz4Price},
-  {CodecType::DictLz4, kLz4Price},
+  {COMPRESSION_UNCOMPRESSED},
+  {COMPRESSION_BITPACKING},
+  {COMPRESSION_RLE},
+  {COMPRESSION_COL_DICT},
+  {COMPRESSION_LZ4, kLz4Price},
+  {COMPRESSION_COL_RLE_LZ4, kLz4Price},
+  {COMPRESSION_DICT_LZ4, kLz4Price},
 };
 
 constexpr Candidate kFloatRows[] = {
-  {CodecType::Uncompressed}, {CodecType::Alp}, {CodecType::Alprd},
-  {CodecType::Bitpacking},   {CodecType::Rle}, {CodecType::Dict},
+  {COMPRESSION_UNCOMPRESSED}, {COMPRESSION_ALP}, {COMPRESSION_ALPRD},
+  {COMPRESSION_BITPACKING},   {COMPRESSION_RLE}, {COMPRESSION_COL_DICT},
 };
 
 constexpr Candidate kTextRows[] = {
-  {CodecType::DictFsst},
-  {CodecType::DictLz4, 1.0, kDictionaryFrames},
-  {CodecType::Fsst},
-  {CodecType::Lz4, kLz4Price, kFrames},
+  {COMPRESSION_DICT_FSST},
+  {COMPRESSION_DICT_LZ4, 1.0, kDictionaryFrames},
+  {COMPRESSION_FSST},
+  {COMPRESSION_LZ4, kLz4Price, kFrames},
 };
 
 constexpr Candidate kFreshTextRows[] = {
-  {CodecType::DictFsst},
-  {CodecType::DictLz4, kLz4Price, kFreshDictionaryFrames},
-  {CodecType::Fsst},
-  {CodecType::Lz4, kLz4Price, kFreshFrames},
+  {COMPRESSION_DICT_FSST},
+  {COMPRESSION_DICT_LZ4, kLz4Price, kFreshDictionaryFrames},
+  {COMPRESSION_FSST},
+  {COMPRESSION_LZ4, kLz4Price, kFreshFrames},
 };
 
 constexpr Candidate kCodeRows[] = {
-  {CodecType::Bitpacking},
-  {CodecType::Rle, 1.0, kCodeRuns},
+  {COMPRESSION_BITPACKING},
+  {COMPRESSION_RLE, 1.0, kCodeRuns},
 };
 
 constexpr Candidates kLightweight{
@@ -200,19 +200,19 @@ constexpr Candidates kCodes{
 
 constexpr CodecSet kAlwaysAsked =
   CodecSet{}
-    .set(std::to_underlying(CodecType::Uncompressed))
-    .set(std::to_underlying(CodecType::Bitpacking))
-    .set(std::to_underlying(CodecType::Rle))
-    .set(std::to_underlying(CodecType::Delta));
+    .set(std::to_underlying(COMPRESSION_UNCOMPRESSED))
+    .set(std::to_underlying(COMPRESSION_BITPACKING))
+    .set(std::to_underlying(COMPRESSION_RLE))
+    .set(std::to_underlying(COMPRESSION_COL_DELTA));
 
-constexpr CodecType kNamedOnly[] = {
-  CodecType::Delta,
-  CodecType::DeltaLz4,
-  CodecType::DeltaZstd,
+constexpr duckdb::CompressionType kNamedOnly[] = {
+  COMPRESSION_COL_DELTA,
+  COMPRESSION_COL_DELTA_LZ4,
+  COMPRESSION_COL_DELTA_ZSTD,
 };
 
 static_assert([] {
-  std::array<bool, magic_enum::enum_count<CodecType>()> listed{};
+  std::array<bool, kCodecCount> listed{};
   for (const std::span<const Candidate> rows :
        {std::span<const Candidate>{kLightweightRows},
         std::span<const Candidate>{kBoolRows},
@@ -220,24 +220,24 @@ static_assert([] {
         std::span<const Candidate>{kFreshIntegerRows},
         std::span<const Candidate>{kFloatRows}}) {
     for (const auto& row : rows) {
-      listed[std::to_underlying(row.codec)] = true;
+      listed[CodecIndex(row.codec)] = true;
     }
   }
   for (const auto type : kNamedOnly) {
-    listed[std::to_underlying(type)] = true;
+    listed[CodecIndex(type)] = true;
   }
-  for (const auto type : magic_enum::enum_values<CodecType>()) {
-    const bool numeric = type != CodecType::Auto && type != CodecType::Empty &&
-                         type != CodecType::Constant &&
-                         (!IsText(type) || IsNumeric(type));
-    if (listed[std::to_underlying(type)] != numeric) {
+  for (const auto type : kCodecTypes) {
+    const bool numeric =
+      type != COMPRESSION_AUTO && type != COMPRESSION_EMPTY &&
+      type != COMPRESSION_CONSTANT && (!IsText(type) || IsNumeric(type));
+    if (listed[CodecIndex(type)] != numeric) {
       return false;
     }
   }
   return true;
 }());
 
-bool AlwaysAsked(CodecType type) noexcept {
+bool AlwaysAsked(duckdb::CompressionType type) noexcept {
   return kAlwaysAsked.test(std::to_underlying(type));
 }
 
@@ -268,15 +268,14 @@ const Candidates& CandidatesOf(PhysicalType physical) noexcept {
 }
 
 std::span<const Variant> NamedVariants(
-  CodecType type, const ColumnDataCheckpointData& data) noexcept {
+  duckdb::CompressionType type, const ColumnDataCheckpointData& data) noexcept {
   if (data.type.InternalType() != PhysicalType::VARCHAR ||
       data.rows.count == 0) {
     return {};
   }
   switch (type) {
-    case CodecType::DictLz4:
-    case CodecType::DictZstd:
-    case CodecType::DictZxc:
+    case COMPRESSION_DICT_LZ4:
+    case COMPRESSION_DICT_ZSTD:
       return kNamedDictionaryFrames;
     default:
       return {};
@@ -341,7 +340,7 @@ double Analyze(const Asked& asked, uint8_t level, const Candidates& type,
                ColumnDataCheckpointData& data, const Features& features,
                double bound) {
   const auto codec = asked.codec->type;
-  auto& hint = data.tuning.hints[std::to_underlying(codec)];
+  auto& hint = data.tuning.hints[CodecIndex(codec)];
   const auto count = Variants(asked);
   const auto now = data.tuning.row_group;
   const auto input = type.input ? type.input(data) : 0;
@@ -369,7 +368,8 @@ double Analyze(const Asked& asked, uint8_t level, const Candidates& type,
     best = std::min(best, score);
   };
   ask(last);
-  for (size_t i = 0; every && !estimated && i < count; ++i) {
+  const bool all = every || (!data.contested && smallest == kNoScore);
+  for (size_t i = 0; all && !estimated && i < count; ++i) {
     if (i != last) {
       ask(i);
     }
@@ -385,8 +385,7 @@ double Analyze(const Asked& asked, uint8_t level, const Candidates& type,
 
 bool Compress(const Asked& asked, uint8_t level,
               ColumnDataCheckpointData& data) {
-  const auto variant =
-    data.tuning.hints[std::to_underlying(asked.codec->type)].variant;
+  const auto variant = data.tuning.hints[CodecIndex(asked.codec->type)].variant;
   return Hand(asked, variant, level, data)
     .function.compress(*asked.codec, data);
 }
@@ -410,7 +409,7 @@ void Contest(ColumnDataCheckpointData& data, const Candidates& type) {
   auto& hints = data.tuning.hints;
   const auto now = data.tuning.row_group;
   const auto remembered = [&](const Asked& candidate) {
-    const auto& hint = hints[std::to_underlying(candidate.row->codec)];
+    const auto& hint = hints[CodecIndex(candidate.row->codec)];
     return AlwaysAsked(candidate.row->codec) || hint.forced == 0 ? 0.0
                                                                  : hint.score;
   };
@@ -422,7 +421,7 @@ void Contest(ColumnDataCheckpointData& data, const Candidates& type) {
   auto best = kNoScore;
   const Asked* winner = nullptr;
   for (const auto& candidate : candidates) {
-    auto& hint = hints[std::to_underlying(candidate.row->codec)];
+    auto& hint = hints[CodecIndex(candidate.row->codec)];
     const bool forced =
       AlwaysAsked(candidate.row->codec) || Forgotten(hint, now);
     if (!forced && !Measures(hint, best, features, type.least_shift)) {
@@ -472,7 +471,28 @@ void CompressAuto(ColumnDataCheckpointData& data) {
   Contest(data, CandidatesOf(data.type.InternalType()));
 }
 
-void CompressAutoCodes(ColumnDataCheckpointData& data) {
+void CompressAutoCodes(
+  std::span<uint32_t> codes,
+  absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
+    write) {
+  SDB_ASSERT(!codes.empty());
+  const WriteChunk chunk{
+    duckdb::Vector{duckdb::LogicalType::UINTEGER,
+                   reinterpret_cast<duckdb::data_ptr_t>(codes.data()),
+                   codes.size()},
+    codes.size()};
+  ColumnTuning column;
+  const auto flush = [&](const Codec& codec, duckdb::BaseStatistics, uint64_t,
+                         std::string_view bytes, std::string_view) {
+    SDB_ASSERT(CodesCodec(codec.type));
+    write(codec.type, bytes);
+  };
+  ColumnDataCheckpointData data{
+    .type = chunk.data.GetType(),
+    .flush = flush,
+    .tuning = column,
+    .rows = {{&chunk, 1}, codes.size()},
+  };
   ++data.tuning.row_group;
   Contest(data, kCodes);
 }

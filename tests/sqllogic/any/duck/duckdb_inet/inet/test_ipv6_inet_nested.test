@@ -1,0 +1,7 @@
+show-column-names false
+
+# description: Test inet IPv6 type with nested functions
+
+# unsupported cast from int to inet
+statement error Unimplemented type for cast
+SELECT [INET '2345:425::5673:23b5/64', 3, INET '2266:25::12:0:ad12/96']::VARCHAR[]

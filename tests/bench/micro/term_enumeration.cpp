@@ -22,13 +22,13 @@
 #include <benchmark/benchmark.h>
 
 #include <array>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/term_reader.hpp>
-#include <iresearch/index/composite_reader.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
@@ -52,7 +52,7 @@
 #include <vector>
 
 #include "absl/strings/str_format.h"
-#include "index/test_index_writer.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 
 namespace {
@@ -123,7 +123,7 @@ std::vector<std::string> TermsOf(Shape shape, size_t num_terms) {
 
 struct CachedIndex {
   std::filesystem::path path;
-  irs::CompositeReader reader;
+  tests::Reader reader;
   std::vector<std::string> terms;
 };
 
@@ -152,31 +152,28 @@ const CachedIndex& IndexOf(size_t num_terms, Shape shape = Shape::Hex) {
 
   cached.terms = TermsOf(shape, num_terms);
 
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.column_options = [](irs::field_id) -> irs::ColumnOptions {
-    return {};
-  };
-  auto writer =
-    tests::IndexWriter::Make(dir, tests::kOmCreate, std::move(writer_opts));
+  tests::IndexOptions writer_opts;
+  writer_opts.fields =
+    tests::FieldOptions([](irs::field_id) -> irs::ColumnOptions { return {}; });
+  auto writer = dir.Session(std::move(writer_opts));
 
   KeywordField field{.id = kKwFieldId};
   {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     for (const auto& term : cached.terms) {
       field.value = term;
       auto doc = trx.Insert();
       tests::InsertField(doc, field);
     }
-    trx.Commit();
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
-  cached.reader = tests::OpenReader(dir, irs::IndexReaderOptions{});
+  cached.reader = dir.Read();
   return cached;
 }
 
 const irs::TermReader& FieldOf(const CachedIndex& index) {
-  const auto* field = index.reader[0].field(kKwFieldId);
+  const auto* field = index.reader[0].Field(kKwFieldId);
   SDB_ASSERT(field);
   return *field;
 }
@@ -1005,12 +1002,12 @@ BENCHMARK(OrRegexpsOverlapFusedWalk)->Apply(ApplySizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     for (auto& indexes : Indexes()) {
       indexes.clear();
     }
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

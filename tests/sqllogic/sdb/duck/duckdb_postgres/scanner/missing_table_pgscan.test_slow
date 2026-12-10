@@ -1,0 +1,18 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Missing table
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement error
+select * from postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'does_not_exist')

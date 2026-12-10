@@ -1,0 +1,48 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE unencrypted_new;
+
+statement ok
+CREATE DATABASE unencrypted_v_1_2_0;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE DATABASE unencrypted_v_1_2_0;
+
+# check if it is the correct storage version
+query
+SELECT tags['storage_version'] FROM sdb_databases() WHERE database_name='unencrypted_v_1_2_0'
+----
+v1.2.0+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i) FROM unencrypted_v_1_2_0.tbl;
+----
+45
+
+query
+SELECT SUM(i) FROM unencrypted_new.tbl;
+----
+45

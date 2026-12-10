@@ -1,0 +1,92 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test list_zip function
+
+statement ok
+CREATE TABLE integers (i int[])
+
+statement ok
+INSERT INTO integers VALUES  ([1,2,3]), ([4,5,6])
+
+statement ok
+CREATE TABLE bools (b bool)
+
+statement ok
+INSERT INTO bools VALUES (false), (true)
+
+statement ok
+CREATE TABLE integers2 (j int[])
+
+statement ok
+INSERT INTO integers2 VALUES ([]), (NULL)
+
+# very large lists
+
+statement ok
+CREATE TABLE lists AS SELECT range % 4 g, list(range) l FROM range(10000) GROUP BY range % 4;
+
+statement ok
+select g, list_zip(l, b) l from lists, bools
+
+statement ok
+SELECT list_zip([1,2,3], [true, false, NULL], [{'list_1': 1}, {'list_1': 2}, {'list_1': 3}],  ['a', 'b', 'c'], ['2021-08-20'::DATE, '2021-08-21'::DATE, '2021-08-22'::DATE], [1.0, 2.0, 3.0], [NULL, NULL, NULL])
+
+# INTEGER types
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint
+
+endloop
+
+# FLOAT, DOUBLE and DECIMAL types
+
+foreach type float double decimal(4,1) decimal(9,4) decimal(18,6) decimal(38,10)
+
+statement ok
+SELECT list_zip([1::${type}])
+
+endloop
+
+foreach type date time timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz interval
+
+endloop
+
+# ENUMS
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')
+
+statement ok
+CREATE TABLE enums (e mood[])
+
+statement ok
+INSERT INTO enums VALUES (['happy', 'sad'])
+
+# nested element types with empty or NULL second arg (previously segfaulted)
+
+query
+SELECT list_zip([{'a': 1}]::STRUCT(a INT)[], []::STRUCT(a INT)[])
+----
+{"({'a': 1}",NULL)}
+
+query
+SELECT list_zip([{'a': 1}]::STRUCT(a INT)[], NULL::STRUCT(a INT)[])
+----
+{"({'a': 1}",NULL)}
+
+query
+SELECT list_zip(CAST(['123'] AS VARIANT[]), CAST([] AS VARIANT[]))
+----
+{(123,NULL)}
+
+query
+SELECT list_zip(CAST(['123'] AS VARIANT[]), NULL::VARIANT[])
+----
+{(123,NULL)}
+
+query
+SELECT MAP_FROM_ENTRIES(LIST_ZIP(CAST(['123'] AS VARIANT[]), CAST([] AS VARIANT[])))
+----
+{"(123,)"}

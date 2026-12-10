@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test various different types
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+loop i 0 2
+
+query rowsort
+select * from pg_numtypes;
+----
+f	-42	-42	-42	-42.009998	-42.010000	-42.0	-42.0
+f	0	0	0	0.000000	0.000000	0.0	0.0
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+t	42	42	42	42.009998	42.010000	42.0	42.0
+
+query rowsort
+select * from pg_bytetypes;
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+Z	Z	ZZZZZZZZZ	Z	ZZZZZZZZZ	dpfkg	dpfkg	{"a":42}	a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+a	a	(empty)	(empty)	(empty)	(empty)	(empty)	42	00000000-0000-0000-0000-000000000000
+a	a	aaaaaaaaa	a	aaaaaaaaa	dpfkg	dpfkg	{"a":42}	a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+query rowsort
+select * from pg_datetypes;
+----
+2021-03-01	12:45:01	12:45:01+05:45	2021-03-01 12:45:01	2021-03-01 07:00:01+00
+NULL	NULL	NULL	NULL	NULL
+
+query rowsort
+select * from cars;
+----
+aston martin	db2	blue
+bentley	mulsanne	gray
+ferari	testarosa	red
+ford	T	black
+
+statement ok
+USE ${__DATABASE__}
+
+endloop

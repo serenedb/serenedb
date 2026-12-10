@@ -25,18 +25,18 @@
 
 #include <array>
 #include <deque>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/default/default_functions.hpp>
-#include <duckdb/catalog/default/default_table_functions.hpp>
-#include <duckdb/catalog/default/default_types.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/optimizer/expression_rewriter.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/default/default_functions.hpp>
+#include <iresearch/catalog/default/default_table_functions.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/optimizer/expression_rewriter.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -68,10 +68,10 @@ class SystemEmptyScan final : public SystemScan {
 std::vector<SystemTable*> gTables;
 std::deque<SystemTable> gEmptyTables;
 
-const duckdb::AclItem kOwnerAcl{.grantee = kRootUser,
-                                .grantor = kRootUser,
-                                .privs = duckdb::Permissions::AllPrivileges(
-                                  duckdb::CatalogType::TABLE_ENTRY)};
+const duckdb::AclItem kOwnerAcl{
+  .grantee = kRootUser,
+  .grantor = kRootUser,
+  .privs = duckdb::ObjectKindOf(duckdb::CatalogType::TABLE_ENTRY).privileges};
 
 using Key = std::pair<std::string_view, std::string_view>;
 using FunctionKey =
@@ -375,8 +375,22 @@ const duckdb::Permissions& SchemaPermissions() {
     .acl = {{.grantee = kRootUser,
              .grantor = kRootUser,
              .privs = duckdb::AclMode::Usage | duckdb::AclMode::Create},
-            {.grantee = kPublicGrantee,
+            {.grantee = duckdb::ACL_ID_PUBLIC,
              .grantor = kRootUser,
+             .privs = duckdb::AclMode::Usage}}};
+  return kPermissions;
+}
+
+const duckdb::Permissions& PublicSchemaPermissions() {
+  constexpr auto kOwner =
+    duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner);
+  static const duckdb::Permissions kPermissions{
+    .owner = kOwner,
+    .acl = {{.grantee = kOwner,
+             .grantor = kOwner,
+             .privs = duckdb::AclMode::Usage | duckdb::AclMode::Create},
+            {.grantee = duckdb::ACL_ID_PUBLIC,
+             .grantor = kOwner,
              .privs = duckdb::AclMode::Usage}}};
   return kPermissions;
 }

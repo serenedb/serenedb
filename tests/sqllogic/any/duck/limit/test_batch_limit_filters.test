@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Verify batch limit is used with filters
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE tbl AS SELECT concat('thisisastring', i) s FROM range(1_000_000) t(i)
+
+query
+FROM tbl WHERE s LIKE '%string999999%' LIMIT 5
+----
+thisisastring999999

@@ -1,0 +1,15 @@
+# description: Test lazy CTE binding with correlated columns
+
+query rowsort
+SELECT query,
+    (WITH t AS (SELECT query)
+     SELECT x FROM (VALUES ('cat')) AS _(x)
+     WHERE x IN (SELECT query)) AS broken
+FROM   (VALUES ('cat'),
+               ('dog'),
+               ('duck')) AS queries(query)
+----
+query	broken
+cat	cat
+dog	NULL
+duck	NULL

@@ -159,15 +159,10 @@ id
 
 
 query
-EXPLAIN SELECT id FROM temp_docs WHERE tag = 'gameplay';
+EXPLAIN (FORMAT compact) SELECT id FROM temp_docs WHERE tag = 'gameplay';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Table: temp_docs                │
-│ Projections: id                 │
-│ Column Filter: tag = 'gameplay' │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: temp_docs; Projections: id; Column Filter: (tag = 'gameplay')
 
 
 connection other
@@ -249,6 +244,40 @@ DROP VIEW temp_view;
 
 statement ok
 DROP INDEX temp_tag_idx;
+
+
+statement ok
+CREATE DATABASE temp_elsewhere_${__DATABASE__};
+
+
+statement ok
+USE temp_elsewhere_${__DATABASE__};
+
+
+query
+SELECT id FROM temp_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+----
+id
+1
+2
+3
+6
+8
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE temp_elsewhere_${__DATABASE__};
+
+
+query
+SELECT count(*) > 0 AS found FROM temp_idx WHERE body @@ ts_phrase('pudge');
+----
+found
+t
 
 
 statement ok

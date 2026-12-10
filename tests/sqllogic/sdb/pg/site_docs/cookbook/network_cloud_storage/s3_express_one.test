@@ -26,6 +26,7 @@ db error: ERROR: Referenced column "s3express" was not found because the FROM cl
 statement ok
 CREATE OR REPLACE SECRET s3_express_${__DATABASE__} (
     TYPE s3,
+    SCOPE 's3://docs-example-s3-express-one',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     REGION 'us-east-1',

@@ -20,28 +20,28 @@
 
 #include "connector/functions/ts_query.h"
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/extension_type_info.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/cast/bound_cast_data.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
-#include <duckdb/function/combine_types_rule.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/optimizer/optimizer_extension.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/logical_operator_visitor.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/extension_type_info.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/cast/bound_cast_data.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/function/combine_types_rule.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -51,6 +51,7 @@
 #include "connector/functions/search.h"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_query_codec.h"
+#include "connector/optimizer/iresearch_plan.h"
 
 namespace sdb::connector {
 namespace {
@@ -189,13 +190,28 @@ TSQueryCastData* MinMatchCastData(duckdb::BoundFunctionExpression& cast) {
   return data ? &data->Cast<TSQueryCastData>() : nullptr;
 }
 
-bool MinMatchRewriteBarrier(const duckdb::Expression& parent,
-                            bool parent_frozen) {
-  if (SqlMinMatchOperand(parent)) {
-    return true;
+duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
+  if (!duckdb::BoundCastExpression::IsCast(expr)) {
+    return nullptr;
   }
-  return parent_frozen && duckdb::BoundCastExpression::IsCast(parent) &&
-         HasGroupModifier(parent.GetReturnType());
+  auto& operand = *duckdb::BoundCastExpression::ChildMutable(
+    expr.Cast<duckdb::BoundFunctionExpression>());
+  if (!TryGetTypeModifier(expr.GetReturnType()) &&
+      !TryGetTypeModifier(operand.GetReturnType())) {
+    return nullptr;
+  }
+  return &operand;
+}
+
+duckdb::Expression* WrittenBranches(duckdb::Expression& operand) {
+  auto* node = &operand;
+  while (auto* next = ModifiedOperand(*node)) {
+    node = next;
+  }
+  return node->GetExpressionClass() ==
+             duckdb::ExpressionClass::BOUND_CONJUNCTION
+           ? node
+           : nullptr;
 }
 
 [[noreturn]] bool ThrowingScoreCast(duckdb::Vector&, duckdb::Vector&,
@@ -239,7 +255,7 @@ std::optional<std::string_view> ReadStr(const duckdb::Vector& vec,
     return std::nullopt;
   }
   const auto& s = duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row];
-  return std::string_view{s.GetData(), s.GetSize()};
+  return s.AsView();
 }
 
 struct TSQueryStructWriter {
@@ -320,7 +336,7 @@ bool TSQueryFromStringCast(duckdb::Vector& source, duckdb::Vector& result,
       continue;
     }
     TSQueryRowView parts;
-    parts.text = {value.GetValue().GetData(), value.GetValue().GetSize()};
+    parts.text = value.GetValue().AsView();
     writer.Write(i, ComposeParts(parts, data.parts));
   }
   return true;
@@ -387,21 +403,14 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
   source.Flatten(count);
+  std::string scratch;
   for (duckdb::idx_t i = 0; i < count; ++i) {
     auto parts = ReadTSQueryRow(source, i);
     if (!parts) {
       duckdb::FlatVector::SetNull(result, i, true);
       continue;
     }
-    const auto rendered = RenderTSQueryValueText(TSQueryParts{
-      .text = std::string{parts->text},
-      .tokenizer = std::string{parts->tokenizer},
-      .scorer = std::string{parts->scorer},
-      .slop = parts->slop,
-      .boost = parts->boost,
-      .merge = parts->merge,
-      .min_match = parts->min_match,
-    });
+    const auto rendered = RenderTSQueryValueText(*parts, scratch);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)[i] =
       duckdb::StringVector::AddString(result, rendered);
   }
@@ -458,9 +467,8 @@ void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
 // Folds ts_* constructor/operator/parser calls into TSQUERY constants whose
 // text is the rendered SQL form. Registered as a pre-optimize hook so it runs
 // before the anchored iresearch claim regardless of which built-in optimizers
-// are enabled. Folds bottom-up (children first) -- the order that defines the
-// canonical text pinned in tsquery_type.test. `^` (TSQueryBoostFn) is a real
-// value function: excluded here, folded by the expression rewriter instead.
+// are enabled. `^` (TSQueryBoostFn) is a real value function: excluded here,
+// folded by the expression rewriter instead.
 class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
  public:
   explicit TSQueryFoldVisitor(duckdb::ClientContext& context)
@@ -471,52 +479,117 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     if ((*slot)->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_FUNCTION) {
       const auto& func = (*slot)->Cast<duckdb::BoundFunctionExpression>();
-      const auto op =
-        ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName());
+      const auto& name = func.Function().GetName().GetIdentifierName();
+      const auto op = ClassifyTSQueryFunction(name);
       if (IsTSQueryStructType(func.GetReturnType()) &&
           op != TSQueryOp::Unknown && op != TSQueryOp::Boost) {
         call = &func;
+      } else if (func.GetReturnType().id() == duckdb::LogicalTypeId::FLOAT) {
+        if (const auto* anchor = optimizer::ScoreAnchor(func)) {
+          _score_anchors.push_back(anchor->Binding());
+        }
       }
     }
-    const auto outer = _mode;
-    if (call && outer == Mode::Check) {
-      _mode = Folded(*call) ? Mode::Fold : Mode::Keep;
+    const auto outer = _keep;
+    if (call && !outer) {
+      if (auto folded = TryFoldTSQueryCall(_context, *call)) {
+        *slot = duckdb::make_uniq<duckdb::BoundConstantExpression>(
+          std::move(*folded));
+        return;
+      }
+      _keep = true;
     }
-    const auto mode = _mode;
     VisitExpressionChildren(**slot);
-    _mode = outer;
+    _keep = outer;
     RecordWrittenMinMatchBranches(**slot);
-    if (!call || mode != Mode::Fold) {
-      return;
-    }
-    auto folded = Folded(*call);
-    SDB_ASSERT(folded);
-    *slot =
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(*folded));
+  }
+
+  std::span<const duckdb::ColumnBinding> ScoreAnchors() const noexcept {
+    return _score_anchors;
   }
 
  private:
-  enum class Mode : uint8_t {
-    Check,
-    Fold,
-    Keep,
-  };
-
-  std::optional<duckdb::Value> Folded(
-    const duckdb::BoundFunctionExpression& call) const {
-    return TryFoldTSQueryCall(_context,
-                              call.Function().GetName().GetIdentifierName(),
-                              call.GetChildren());
-  }
-
   duckdb::ClientContext& _context;
-  Mode _mode = Mode::Check;
+  bool _keep = false;
+  std::vector<duckdb::ColumnBinding> _score_anchors;
 };
 
-void FoldTSQueryConstants(duckdb::OptimizerExtensionInput& input,
-                          duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
+ public:
+  explicit ScoredPredicateGuard(
+    duckdb::LogicalOperator& plan, duckdb::ClientContext& context,
+    std::span<const duckdb::ColumnBinding> score_anchors)
+    : _claims{plan, context, score_anchors} {
+    VisitOperator(plan);
+    _claims.MarkAnswered();
+  }
+
+  void VisitExpression(duckdb::unique_ptr<duckdb::Expression>* slot) final {
+    GuardConjuncts(**slot);
+  }
+
+ private:
+  void GuardConjuncts(duckdb::Expression& expr) {
+    if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
+      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
+                           .GetChildrenMutable()) {
+        GuardConjuncts(*child);
+      }
+      return;
+    }
+    std::vector<optimizer::GuardMark> marks;
+    Guard(expr, false, marks);
+    if (!marks.empty()) {
+      _claims.Ask(expr, std::move(marks));
+    }
+  }
+
+  void Guard(duckdb::Expression& expr, bool modified,
+             std::vector<optimizer::GuardMark>& marks) {
+    if (expr.GetExpressionClass() ==
+        duckdb::ExpressionClass::BOUND_CONJUNCTION) {
+      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
+                           .GetChildrenMutable()) {
+        Guard(*child, false, marks);
+      }
+      return;
+    }
+    if (auto* operand = ModifiedOperand(expr)) {
+      const auto& type = expr.GetReturnType();
+      if (const auto scorer = TryGetScoreModifier(type);
+          scorer && *scorer == irs::Unscored::type_name()) {
+        return;
+      }
+      if (TryGetMergeModifier(type) && _claims.Scored(*operand)) {
+        if (auto* branches = WrittenBranches(*operand)) {
+          marks.push_back(
+            {.node = branches, .guard = duckdb::RewriteGuard::FIXED_CHILDREN});
+        }
+      }
+      Guard(*operand, true, marks);
+      return;
+    }
+    if (expr.GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN &&
+        _claims.Scored(expr)) {
+      marks.push_back({
+        .node = &expr,
+        .guard = duckdb::RewriteGuard::SCORED,
+        .in_place = !modified && !ContainsIndexOnlyPredicate(expr),
+      });
+    }
+  }
+
+  optimizer::SearchClaims _claims;
+};
+
+void PrepareSearchRewrites(duckdb::OptimizerExtensionInput& input,
+                           duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
   if (plan) {
-    TSQueryFoldVisitor{input.context}.VisitOperator(*plan);
+    TSQueryFoldVisitor fold{input.context};
+    fold.VisitOperator(*plan);
+    if (const auto anchors = fold.ScoreAnchors(); !anchors.empty()) {
+      ScoredPredicateGuard{*plan, input.context, anchors};
+    }
   }
 }
 
@@ -1321,8 +1394,7 @@ void RegisterPredicateFunctions(duckdb::ExtensionLoader& loader) {
 
 void RegisterTSQueryConstantFolding(duckdb::ExtensionLoader& loader) {
   duckdb::OptimizerExtension fold;
-  fold.pre_optimize_function = FoldTSQueryConstants;
-  fold.rewrite_barrier = MinMatchRewriteBarrier;
+  fold.pre_optimize_function = PrepareSearchRewrites;
   duckdb::OptimizerExtension::Register(loader.GetDatabaseInstance().config,
                                        std::move(fold));
 }
@@ -1344,14 +1416,22 @@ void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
 
 void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
   const auto* operand = SqlMinMatchOperand(expr);
-  if (!operand ||
-      operand->GetExpressionType() != duckdb::ExpressionType::CONJUNCTION_OR) {
+  if (!operand) {
     return;
   }
-  if (auto* data =
-        MinMatchCastData(expr.Cast<duckdb::BoundFunctionExpression>())) {
-    data->written_branches = static_cast<uint32_t>(
-      operand->Cast<duckdb::BoundConjunctionExpression>().GetChildren().size());
+  auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  if (auto* branches =
+        WrittenBranches(*duckdb::BoundCastExpression::ChildMutable(cast))) {
+    branches->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
+  }
+  if (auto* data = MinMatchCastData(cast)) {
+    data->written_branches =
+      operand->GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_OR
+        ? static_cast<uint32_t>(
+            operand->Cast<duckdb::BoundConjunctionExpression>()
+              .GetChildren()
+              .size())
+        : 1;
   }
 }
 

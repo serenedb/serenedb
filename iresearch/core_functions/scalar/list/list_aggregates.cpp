@@ -1,0 +1,634 @@
+#include "iresearch/core_functions/scalar/list_distinct_strings.hpp"
+#include "iresearch/core_functions/aggregate/nested_functions.hpp"
+#include "iresearch/core_functions/scalar/list_functions.hpp"
+#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "iresearch/common/owning_string_map.hpp"
+#include "iresearch/common/smaller_binary.hpp"
+#include "iresearch/common/types/sql_value_map.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/scalar/nested_functions.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+
+namespace duckdb {
+
+namespace {
+
+constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
+
+struct ListAggregatesArena final : public AuxiliaryDataHolder {
+	explicit ListAggregatesArena(Allocator &allocator) : arena_allocator(allocator) {
+	}
+
+	ArenaAllocator arena_allocator;
+};
+
+struct ListAggregatesLocalState : public FunctionLocalState {
+	explicit ListAggregatesLocalState(Allocator &allocator_p)
+	    : allocator(allocator_p), arena(make_uniq<ListAggregatesArena>(allocator_p)) {
+	}
+
+	Allocator &allocator;
+	unique_ptr<ListAggregatesArena> arena;
+	unique_ptr<ExpressionExecutor> element_executor;
+	DataChunk elements;
+	DataChunk element_results;
+};
+
+bool ReferencesListElement(const Expression &expr) {
+	bool result = false;
+	ExpressionIterator::VisitExpression<BoundReferenceExpression>(
+	    expr, [&](const BoundReferenceExpression &) { result = true; });
+	return result;
+}
+// FIXME: benchmark the use of cluster_update against using update (if applicable)
+
+unique_ptr<FunctionData> ListAggregatesBindFailure(BoundScalarFunction &bound_function) {
+	bound_function.GetArguments()[0] = LogicalType::SQLNULL;
+	bound_function.SetReturnType(LogicalType::SQLNULL);
+	// no bind data, like the other path that binds nothing: the bind data of this function is always a
+	// ListAggregatesBindData, so anything else here cannot be told apart from one
+	return nullptr;
+}
+
+struct ListAggregatesBindData : public FunctionData {
+	ListAggregatesBindData(const LogicalType &stype_p, unique_ptr<Expression> aggr_expr_p);
+	~ListAggregatesBindData() override;
+
+	LogicalType stype;
+	unique_ptr<Expression> aggr_expr;
+
+	unique_ptr<FunctionData> Copy() const override {
+		return make_uniq<ListAggregatesBindData>(stype, aggr_expr->Copy());
+	}
+
+	bool Equals(const FunctionData &other_p) const override {
+		auto &other = other_p.Cast<ListAggregatesBindData>();
+		return stype == other.stype && aggr_expr->Equals(*other.aggr_expr);
+	}
+	void Serialize(Serializer &serializer) const {
+		serializer.WriteProperty(1, "stype", stype);
+		serializer.WriteProperty(2, "aggr_expr", aggr_expr);
+	}
+	static unique_ptr<ListAggregatesBindData> Deserialize(Deserializer &deserializer) {
+		auto stype = deserializer.ReadProperty<LogicalType>(1, "stype");
+		auto aggr_expr = deserializer.ReadProperty<unique_ptr<Expression>>(2, "aggr_expr");
+		auto result = make_uniq<ListAggregatesBindData>(std::move(stype), std::move(aggr_expr));
+		return result;
+	}
+
+	static void SerializeFunction(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
+	                              const BoundScalarFunction &function) {
+		const ListAggregatesBindData *bind_data = nullptr;
+		if (bind_data_p) {
+			bind_data = &bind_data_p->Cast<ListAggregatesBindData>();
+		}
+		serializer.WritePropertyWithDefault(100, "bind_data", bind_data, (const ListAggregatesBindData *)nullptr);
+	}
+
+	static unique_ptr<FunctionData> DeserializeFunction(Deserializer &deserializer,
+	                                                    BoundScalarFunction &bound_function) {
+		auto result = deserializer.ReadPropertyWithExplicitDefault<unique_ptr<ListAggregatesBindData>>(
+		    100, "bind_data", unique_ptr<ListAggregatesBindData>(nullptr));
+		if (!result) {
+			return ListAggregatesBindFailure(bound_function);
+		}
+		return std::move(result);
+	}
+};
+
+ListAggregatesBindData::ListAggregatesBindData(const LogicalType &stype_p, unique_ptr<Expression> aggr_expr_p)
+    : stype(stype_p), aggr_expr(std::move(aggr_expr_p)) {
+}
+
+ListAggregatesBindData::~ListAggregatesBindData() {
+}
+
+unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
+                                                            FunctionData *bind_data) {
+	auto result = make_uniq<ListAggregatesLocalState>(BufferAllocator::Get(state.GetContext()));
+	if (!bind_data) {
+		return std::move(result);
+	}
+	auto &aggr = bind_data->Cast<ListAggregatesBindData>().aggr_expr->Cast<BoundAggregateExpression>();
+	auto &aggr_children = aggr.GetChildren();
+	vector<LogicalType> result_types;
+	for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
+		auto &child = *aggr_children[child_idx];
+		if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+			continue;
+		}
+		if (!result->element_executor) {
+			result->element_executor = make_uniq<ExpressionExecutor>(state);
+		}
+		result->element_executor->AddExpression(child);
+		result_types.push_back(child.GetReturnType());
+	}
+	if (result->element_executor) {
+		result->elements.InitializeEmpty({aggr_children[0]->GetReturnType()});
+		result->element_results.Initialize(state.GetAllocator(), result_types);
+	}
+	return std::move(result);
+}
+
+struct StateVector {
+	StateVector(idx_t count_p, const BoundAggregateExpression &aggr_p)
+	    : count(count_p), aggr(aggr_p), state_vector(Vector(LogicalType::POINTER, count_p)) {
+	}
+
+	~StateVector() { // NOLINT
+		// destroy objects within the aggregate states
+		if (initialized_count != 0 && aggr.Function().HasStateDestructorCallback()) {
+			ArenaAllocator allocator(Allocator::DefaultAllocator());
+			AggregateInputData aggr_input_data(aggr, allocator);
+			aggr.Function().GetStateDestructorCallback()(state_vector, aggr_input_data, initialized_count);
+		}
+	}
+
+	idx_t count;
+	//! The number of states that have been initialized so far. The vector holds uninitialized memory until then,
+	//! so an exception during initialization must not leave the destructor reading it as state pointers.
+	idx_t initialized_count = 0;
+	const BoundAggregateExpression &aggr;
+	Vector state_vector;
+};
+
+struct FinalizeValueFunctor {
+	template <class T>
+	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
+		FlatVector::GetDataMutable<T>(result)[offset] = value;
+	}
+};
+
+struct FinalizeStringValueFunctor {
+	template <class T>
+	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
+		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::AddStringOrBlob(result, value);
+	}
+};
+
+struct FinalizeGenericValueFunctor {
+	template <class T>
+	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
+		CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
+		                                    OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+	}
+};
+
+struct AggregateFunctor {
+	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
+	}
+};
+
+struct DistinctFunctor {
+	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count,
+	                                ExpressionState &expr_state) {
+		UnifiedVectorFormat sdata;
+		state_vector.ToUnifiedFormat(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+
+		auto old_len = ListVector::GetListSize(result);
+		idx_t new_entries = 0;
+		// figure out how much space we need
+		for (idx_t i = 0; i < count; i++) {
+			auto &state = *states[sdata.sel->get_index(i)];
+			if (!state.hist) {
+				continue;
+			}
+			new_entries += state.hist->size();
+		}
+		// reserve space in the list vector
+		ListVector::Reserve(result, old_len + new_entries);
+		auto &child_elements = ListVector::GetChildMutable(result);
+		auto list_entries = FlatVector::Writer<list_entry_t>(result, count);
+
+		idx_t current_offset = old_len;
+		for (idx_t i = 0; i < count; i++) {
+			auto &state = *states[sdata.sel->get_index(i)];
+			const idx_t entry_offset = current_offset;
+			if (!state.hist) {
+				list_entries.WriteValue(list_entry_t(entry_offset, 0));
+				continue;
+			}
+
+			auto entry = state.hist->begin();
+			const auto entry_end = current_offset + state.hist->size();
+			while (true) {
+				const auto block_end = MinValue<idx_t>(entry_end, current_offset + LIST_AGGREGATES_CHECK_ELEMENTS);
+				for (; current_offset < block_end; ++entry, ++current_offset) {
+					OP::template HistogramFinalize<T>(entry->first, child_elements, current_offset);
+				}
+				if (current_offset == entry_end) {
+					break;
+				}
+				expr_state.InterruptCheck();
+			}
+			list_entries.WriteValue(list_entry_t(entry_offset, current_offset - entry_offset));
+		}
+		D_ASSERT(current_offset == old_len + new_entries);
+		ListVector::SetListSize(result, current_offset);
+		result.Verify();
+	}
+};
+
+struct UniqueFunctor {
+	template <class OP, class T, class MAP_TYPE = sql_value_map_t<T, idx_t>>
+	static void ListExecuteFunction(Vector &result, const Vector &state_vector, idx_t count, ExpressionState &state) {
+		UnifiedVectorFormat sdata;
+		state_vector.ToUnifiedFormat(sdata);
+		auto states = UnifiedVectorFormat::GetData<HistogramAggState<T, MAP_TYPE> *>(sdata);
+
+		auto result_data = FlatVector::Writer<uint64_t>(result, count);
+		for (idx_t i = 0; i < count; i++) {
+			auto state = states[sdata.sel->get_index(i)];
+
+			if (!state->hist) {
+				result_data.WriteValue(0);
+				continue;
+			}
+			result_data.WriteValue(state->hist->size());
+		}
+		result.Verify();
+	}
+};
+
+template <class FUNCTION_FUNCTOR, bool IS_AGGR = false>
+void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	auto count = args.size();
+	Vector &lists = args.data[0];
+
+	// set the result vector
+	result.SetVectorType(VectorType::FLAT_VECTOR);
+	auto &result_validity = FlatVector::ValidityMutable(result);
+
+	if (lists.GetType().id() == LogicalTypeId::SQLNULL) {
+		ConstantVector::SetNull(result, count_t(count));
+		return;
+	}
+
+	// get the aggregate function
+	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
+	auto &info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
+	auto &aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
+	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<ListAggregatesLocalState>();
+	auto &allocator = local_state.arena->arena_allocator;
+	allocator.Reset();
+	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
+
+	D_ASSERT(aggr.Function().HasStateUpdateCallback());
+
+	auto &child_vector = ListVector::GetChildMutable(lists);
+	child_vector.Flatten();
+
+	UnifiedVectorFormat child_data;
+	child_vector.ToUnifiedFormat(child_data);
+
+	UnifiedVectorFormat lists_data;
+	lists.ToUnifiedFormat(lists_data);
+	auto list_entries = UnifiedVectorFormat::GetData<list_entry_t>(lists_data);
+
+	// state_buffer holds the state for each list of this chunk
+	AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
+	idx_t size = aggr.Function().GetStateSizeCallback()(state_input);
+	auto state_buffer = make_unsafe_uniq_array_uninitialized<data_t>(size * count);
+
+	// state vector for initialize and finalize
+	StateVector state_vector(count, aggr);
+	auto states = FlatVector::GetDataMutable<data_ptr_t>(state_vector.state_vector);
+	for (idx_t i = 0; i < count; i++) {
+		states[i] = state_buffer.get() + size * i;
+	}
+	aggr.Function().GetStateInitCallback()(state_input, states, count);
+	state_vector.initialized_count = count;
+
+	// state vector of STANDARD_VECTOR_SIZE holds the pointers to the states
+	Vector state_vector_update = Vector(LogicalType::POINTER);
+	auto states_update = FlatVector::GetDataMutable<data_ptr_t>(state_vector_update);
+
+	// selection vector pointing to the data
+	SelectionVector sel_vector(STANDARD_VECTOR_SIZE);
+
+	auto update_states = [&](idx_t update_count) {
+		state.InterruptCheck();
+		vector<Vector> inputs;
+		inputs.reserve(aggr.GetChildren().size());
+		inputs.emplace_back(child_vector, sel_vector, update_count);
+		if (local_state.element_executor) {
+			local_state.elements.data[0].Slice(child_vector, sel_vector, update_count);
+			local_state.elements.SetCardinality(update_count);
+			local_state.element_results.Reset();
+			local_state.element_executor->Execute(local_state.elements, local_state.element_results);
+		}
+		idx_t element_result_idx = 0;
+		for (idx_t child_idx = 1; child_idx < aggr.GetChildren().size(); child_idx++) {
+			auto &child = *aggr.GetChildren()[child_idx];
+			if (child.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+				inputs.emplace_back(local_state.element_results.data[element_result_idx++], 0, update_count);
+				continue;
+			}
+			inputs.emplace_back(child.Cast<BoundConstantExpression>().GetValue(), count_t(update_count));
+		}
+		aggr.Function().GetStateUpdateCallback()(inputs.data(), aggr_input_data, inputs.size(), state_vector_update,
+		                                         update_count);
+	};
+	idx_t states_idx = 0;
+
+	for (idx_t i = 0; i < count; i++) {
+		auto state_ptr = states[i];
+
+		auto lists_index = lists_data.sel->get_index(i);
+		const auto &list_entry = list_entries[lists_index];
+
+		// nothing to do for this list
+		if (!lists_data.validity.RowIsValid(lists_index)) {
+			result_validity.SetInvalid(i);
+			continue;
+		}
+
+		// skip empty list
+		if (list_entry.length == 0) {
+			continue;
+		}
+
+		for (idx_t child_idx = 0; child_idx < list_entry.length; child_idx++) {
+			// states vector is full, update
+			if (states_idx == STANDARD_VECTOR_SIZE) {
+				// update the aggregate state(s)
+				update_states(states_idx);
+
+				// reset values
+				states_idx = 0;
+			}
+
+			auto source_idx = child_data.sel->get_index(list_entry.offset + child_idx);
+			sel_vector.set_index(states_idx, source_idx);
+			states_update[states_idx] = state_ptr;
+			states_idx++;
+		}
+	}
+
+	// update the remaining elements of the last list(s)
+	if (states_idx != 0) {
+		update_states(states_idx);
+	}
+
+	if (IS_AGGR) {
+		// finalize all the aggregate states
+		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
+		if (!allocator.IsEmpty()) {
+			result.AddAuxiliaryData(std::move(local_state.arena));
+			local_state.arena = make_uniq<ListAggregatesArena>(local_state.allocator);
+		}
+
+	} else {
+		// finalize manually to use the map
+		D_ASSERT(aggr.Function().GetArguments().size() == 1);
+		auto key_type = aggr.Function().GetArguments()[0];
+
+		switch (key_type.InternalType()) {
+#if !DUCKDB_SMALLER_BINARY(list_aggregate_types)
+		case PhysicalType::BOOL:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, bool>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::UINT8:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint8_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::UINT16:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint16_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::UINT32:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint32_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::UINT64:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint64_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::INT8:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int8_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::INT16:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int16_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::INT32:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int32_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::INT64:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int64_t>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::FLOAT:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, float>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::DOUBLE:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, double>(
+			    result, state_vector.state_vector, count, state);
+			break;
+		case PhysicalType::VARCHAR:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeStringValueFunctor, string_t,
+			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
+			                                                                       count, state);
+			break;
+#endif
+		default:
+			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeGenericValueFunctor, string_t,
+			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
+			                                                                       count, state);
+			break;
+		}
+	}
+}
+
+void ListAggregateFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	D_ASSERT(args.ColumnCount() >= 2);
+	ListAggregatesFunction<AggregateFunctor, true>(args, state, result);
+}
+
+void ListDistinctFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	D_ASSERT(args.ColumnCount() == 1);
+	if (ListDistinctStrings::TryExecute(args, result)) {
+		return;
+	}
+	ListAggregatesFunction<DistinctFunctor>(args, state, result);
+}
+
+void ListUniqueFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	D_ASSERT(args.ColumnCount() == 1);
+	ListAggregatesFunction<UniqueFunctor>(args, state, result);
+}
+
+template <bool IS_AGGR = false>
+unique_ptr<FunctionData> ListAggregatesBindFunction(ClientContext &context, BoundScalarFunction &bound_function,
+                                                    const LogicalType &list_child_type,
+                                                    const AggregateFunction &aggr_function,
+                                                    vector<unique_ptr<Expression>> &arguments) {
+	// create the child expression and its type
+	vector<unique_ptr<Expression>> children;
+	auto expr = make_uniq<BoundReferenceExpression>(list_child_type, storage_t(0));
+	children.push_back(std::move(expr));
+	// push any extra arguments into the list aggregate bind
+	if (arguments.size() > 2) {
+		for (idx_t i = 2; i < arguments.size(); i++) {
+			children.push_back(std::move(arguments[i]));
+		}
+		arguments.resize(2);
+	}
+
+	FunctionBinder function_binder(context);
+	auto bound_aggr_function = function_binder.BindAggregateFunction(aggr_function, std::move(children));
+	bound_function.GetArguments()[0] = LogicalType::LIST(bound_aggr_function->Function().GetArguments()[0]);
+
+	if (IS_AGGR) {
+		bound_function.SetReturnType(bound_aggr_function->Function().GetReturnType());
+	}
+	auto &aggr_children = bound_aggr_function->GetChildrenMutable();
+	vector<reference<Expression>> folded_children;
+	for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
+		auto &child = aggr_children[child_idx];
+		if (ReferencesListElement(*child)) {
+			continue;
+		}
+		if (!child->IsFoldable()) {
+			throw InvalidInputException(
+			    "Aggregate function %s is not supported for list_aggr: extra arguments must be constant",
+			    bound_aggr_function->ToString());
+		}
+		child = make_uniq<BoundConstantExpression>(ExpressionExecutor::EvaluateScalar(context, *child));
+		folded_children.push_back(*child);
+	}
+
+	// Preserve folded SQL arguments without evaluating them again.
+	if (folded_children.size() + 2 == bound_function.GetLogicalArguments().size()) {
+		for (auto &child : folded_children) {
+			arguments.push_back(child.get().Copy());
+		}
+	}
+
+	return make_uniq<ListAggregatesBindData>(bound_function.GetReturnType(), std::move(bound_aggr_function));
+}
+
+template <bool IS_AGGR = false>
+unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input) {
+	auto &context = input.GetClientContext();
+	auto &bound_function = input.GetBoundFunction();
+	auto &arguments = input.GetArguments();
+	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
+
+	if (arguments[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
+		return ListAggregatesBindFailure(bound_function);
+	}
+
+	bool is_parameter = arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN;
+	LogicalType child_type;
+	if (is_parameter) {
+		child_type = LogicalType::ANY;
+	} else if (arguments[0]->GetReturnType().id() == LogicalTypeId::LIST ||
+	           arguments[0]->GetReturnType().id() == LogicalTypeId::MAP) {
+		child_type = ListType::GetChildType(arguments[0]->GetReturnType());
+	} else {
+		// Unreachable
+		throw InvalidInputException("First argument of list aggregate must be a list, map or array");
+	}
+
+	string function_name = "histogram";
+	if (IS_AGGR) { // get the name of the aggregate function
+		function_name = input.GetConstant(1).ToString();
+	}
+
+	// look up the aggregate function in the catalog
+	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
+	D_ASSERT(func.type == CatalogType::AGGREGATE_FUNCTION_ENTRY);
+
+	if (is_parameter) {
+		bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
+		bound_function.SetReturnType(LogicalType::SQLNULL);
+		return nullptr;
+	}
+
+	// find a matching aggregate function
+	ErrorData error;
+	vector<LogicalType> types;
+	types.push_back(child_type);
+	// push any extra arguments into the type list
+	for (idx_t i = 2; i < arguments.size(); i++) {
+		types.push_back(arguments[i]->GetReturnType());
+	}
+
+	FunctionBinder function_binder(context);
+	auto best_function_idx = function_binder.BindFunction(func.name, func.functions, types, error);
+	if (!best_function_idx.IsValid()) {
+		throw BinderException("No matching aggregate function\n%s", error.Message());
+	}
+
+	// found a matching function, bind it as an aggregate
+	const auto &best_function = *func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
+	if (IS_AGGR) {
+		if (best_function.GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
+			// never clear the error mode here - executing the aggregate can throw regardless of how it is declared
+			bound_function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+		}
+		return ListAggregatesBindFunction<IS_AGGR>(context, bound_function, child_type, best_function, arguments);
+	}
+
+	// create the unordered map histogram function
+	D_ASSERT(best_function.GetSignature().GetParameterCount() == 1);
+	auto aggr_function = HistogramFun::GetHistogramUnorderedMap(child_type);
+	return ListAggregatesBindFunction<IS_AGGR>(context, bound_function, child_type, aggr_function, arguments);
+}
+
+unique_ptr<FunctionData> ListAggregateBind(BindScalarFunctionInput &input) {
+	// the list column and the name of the aggregate function
+	D_ASSERT(input.GetBoundFunction().GetArguments().size() >= 2);
+	D_ASSERT(input.GetArguments().size() >= 2);
+
+	return ListAggregatesBind<true>(input);
+}
+
+} // namespace
+
+ScalarFunction ListAggregateFun::GetFunction() {
+	auto result = ScalarFunction({}, LogicalType::ANY, ListAggregateFunction, ListAggregateBind, nullptr,
+	                             ListAggregatesInitLocalState);
+	result.GetSignature()
+	    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+	    .AddParameter("function_name", LogicalType::VARCHAR);
+	result.SetFallible();
+	result.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+	result.GetSignature().AddArgs("args", LogicalType::ANY);
+	result.SetSerializeCallback(ListAggregatesBindData::SerializeFunction);
+	result.SetDeserializeCallback(ListAggregatesBindData::DeserializeFunction);
+	return result;
+}
+
+ScalarFunction ListDistinctFun::GetFunction() {
+	ScalarFunction fun({}, LogicalType::LIST(LogicalType::TEMPLATE("T")), ListDistinctFunction,
+	                   ListAggregatesBind<false>, nullptr, ListAggregatesInitLocalState);
+	fun.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
+	return fun;
+}
+
+ScalarFunction ListUniqueFun::GetFunction() {
+	ScalarFunction fun({}, LogicalType::UBIGINT, ListUniqueFunction, ListAggregatesBind<false>, nullptr,
+	                   ListAggregatesInitLocalState);
+	fun.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::ANY));
+	return fun;
+}
+
+} // namespace duckdb

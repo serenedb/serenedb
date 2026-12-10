@@ -24,8 +24,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -66,6 +66,19 @@ class BlockRows {
 
   V operator[](size_t row) const noexcept {
     return Block(row / kBlockValues)[row % kBlockValues];
+  }
+
+  const V* Data() const noexcept { return _base; }
+
+  template<typename F>
+  void ForEachPart(size_t begin, size_t end, F&& f) const {
+    for (size_t row = begin; row < end;) {
+      const size_t block = row / kBlockValues;
+      const size_t at = row % kBlockValues;
+      const size_t take = std::min(end - row, BlockSize(block) - at);
+      f(Block(block) + at, take);
+      row += take;
+    }
   }
 
  private:

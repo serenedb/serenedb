@@ -1,0 +1,11 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+show-column-names false
+control comparemode duckdb
+
+# description: Test IPv6 inet type
+
+# IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
+query
+SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
+----
+::192.0.2.128/96	::192.0.2.128/96

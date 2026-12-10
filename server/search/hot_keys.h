@@ -26,17 +26,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_heap.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <string_view>
 
 namespace sdb::search {
-
-inline std::string_view KeyView(const duckdb::string_t& key) noexcept {
-  return {key.GetData(), key.GetSize()};
-}
 
 struct HashedKey {
   mutable duckdb::string_t key;
@@ -45,7 +41,7 @@ struct HashedKey {
 
 inline HashedKey MakeHashedKey(std::string_view key) {
   return {
-    .key = {key.data(), static_cast<uint32_t>(key.size())},
+    .key = duckdb::string_t{key},
     .hash = absl::HashOf(key),
   };
 }

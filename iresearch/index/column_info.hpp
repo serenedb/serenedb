@@ -24,8 +24,8 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <duckdb/storage/storage_info.hpp>
 #include <functional>
+#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -127,6 +127,13 @@ struct QuantMetricAxis : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct> {
   }
 };
 
+struct RawMetricAxis
+  : Axis<VectorMetric::L2Sqr, VectorMetric::InnerProduct, VectorMetric::L1> {
+  static constexpr VectorMetric Of(VectorMetric metric) noexcept {
+    return EffectiveQuantMetric(metric);
+  }
+};
+
 enum class FieldKind : uint8_t {
   None = 0,
   Index,
@@ -193,7 +200,8 @@ enum class DistinctStats : uint8_t {
 
 struct ColumnOptions {
   bool skip_validity = false;
-  codecs::CodecType compression = codecs::CodecType::Auto;
+  duckdb::CompressionType compression =
+    duckdb::CompressionType::COMPRESSION_AUTO;
   std::optional<AnnInfo> ann_info;
   DistinctStats distinct = DistinctStats::None;
   uint8_t compression_level = 0;

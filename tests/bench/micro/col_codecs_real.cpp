@@ -27,44 +27,40 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/scalar/string_functions.hpp>
-#include <duckdb/main/appender.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/storage_index.hpp>
-#include <duckdb/storage/table/scan_state.hpp>
-#include <duckdb/transaction/duck_transaction.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/function/scalar/string_functions.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/storage_index.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <limits>
-#include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -72,9 +68,13 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utf8proc_wrapper.hpp>
+#include <utility>
 #include <vector>
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 uint64_t RequestedRows() {
   static const uint64_t rows = [] {
@@ -197,76 +197,65 @@ struct Rows2 {
 
 struct ColArm {
   const char* name;
-  irs::codecs::CodecType codec;
+  duckdb::CompressionType codec;
   uint8_t level;
 };
 
 constexpr ColArm kNumArms[] = {
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"bitpacking", irs::codecs::CodecType::Bitpacking, 0},
-  {"rle", irs::codecs::CodecType::Rle, 0},
-  {"alp", irs::codecs::CodecType::Alp, 0},
-  {"alprd", irs::codecs::CodecType::Alprd, 0},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"zstd", irs::codecs::CodecType::Zstd, 0},
-  {"delta", irs::codecs::CodecType::Delta, 0},
-  {"delta_lz4", irs::codecs::CodecType::DeltaLz4, 0},
-  {"delta_zstd", irs::codecs::CodecType::DeltaZstd, 0},
-  {"rle_lz4", irs::codecs::CodecType::RleLz4, 0},
-  {"rle_zstd", irs::codecs::CodecType::RleZstd, 0},
-  {"dict", irs::codecs::CodecType::Dict, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_zstd", irs::codecs::CodecType::DictZstd, 0},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"bitpacking", COMPRESSION_BITPACKING, 0},
+  {"rle", COMPRESSION_RLE, 0},
+  {"alp", COMPRESSION_ALP, 0},
+  {"alprd", COMPRESSION_ALPRD, 0},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"zstd", COMPRESSION_ZSTD, 0},
+  {"delta", COMPRESSION_COL_DELTA, 0},
+  {"delta_lz4", COMPRESSION_COL_DELTA_LZ4, 0},
+  {"delta_zstd", COMPRESSION_COL_DELTA_ZSTD, 0},
+  {"rle_lz4", COMPRESSION_COL_RLE_LZ4, 0},
+  {"rle_zstd", COMPRESSION_COL_RLE_ZSTD, 0},
+  {"dict", COMPRESSION_COL_DICT, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_zstd", COMPRESSION_DICT_ZSTD, 0},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 constexpr ColArm kColArms[] = {
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"dict_fsst", irs::codecs::CodecType::DictFsst, 0},
-  {"fsst", irs::codecs::CodecType::Fsst, 0},
-  {"dict_fsst_plus", irs::codecs::CodecType::DictFsstPlus, 0},
-  {"fsst_plus", irs::codecs::CodecType::FsstPlus, 0},
-  {"dict_onpair", irs::codecs::CodecType::DictOnpair, 0},
-  {"onpair", irs::codecs::CodecType::Onpair, 0},
-  {"dict_fsst12", irs::codecs::CodecType::DictFsst12, 0},
-  {"fsst12", irs::codecs::CodecType::Fsst12, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_lz4_hc2", irs::codecs::CodecType::DictLz4, 2},
-  {"dict_lz4_hc4", irs::codecs::CodecType::DictLz4, 4},
-  {"dict_lz4_hc6", irs::codecs::CodecType::DictLz4, 6},
-  {"dict_lz4_hc9", irs::codecs::CodecType::DictLz4, 9},
-  {"dict_lz4_hc12", irs::codecs::CodecType::DictLz4, 12},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"lz4_hc4", irs::codecs::CodecType::Lz4, 4},
-  {"lz4_hc6", irs::codecs::CodecType::Lz4, 6},
-  {"lz4_hc9", irs::codecs::CodecType::Lz4, 9},
-  {"lz4_hc12", irs::codecs::CodecType::Lz4, 12},
-  {"dict_zstd1", irs::codecs::CodecType::DictZstd, 1},
-  {"dict_zstd2", irs::codecs::CodecType::DictZstd, 2},
-  {"dict_zstd3", irs::codecs::CodecType::DictZstd, 3},
-  {"dict_zstd6", irs::codecs::CodecType::DictZstd, 6},
-  {"dict_zstd9", irs::codecs::CodecType::DictZstd, 9},
-  {"dict_zstd12", irs::codecs::CodecType::DictZstd, 12},
-  {"dict_zstd15", irs::codecs::CodecType::DictZstd, 15},
-  {"dict_zstd19", irs::codecs::CodecType::DictZstd, 19},
-  {"zstd1", irs::codecs::CodecType::Zstd, 1},
-  {"zstd3", irs::codecs::CodecType::Zstd, 3},
-  {"zstd6", irs::codecs::CodecType::Zstd, 6},
-  {"zstd9", irs::codecs::CodecType::Zstd, 9},
-  {"zstd12", irs::codecs::CodecType::Zstd, 12},
-  {"zstd19", irs::codecs::CodecType::Zstd, 19},
-  {"dict_zxc1", irs::codecs::CodecType::DictZxc, 1},
-  {"dict_zxc2", irs::codecs::CodecType::DictZxc, 2},
-  {"dict_zxc3", irs::codecs::CodecType::DictZxc, 3},
-  {"dict_zxc4", irs::codecs::CodecType::DictZxc, 4},
-  {"dict_zxc5", irs::codecs::CodecType::DictZxc, 5},
-  {"dict_zxc6", irs::codecs::CodecType::DictZxc, 6},
-  {"dict_zxc7", irs::codecs::CodecType::DictZxc, 7},
-  {"zxc1", irs::codecs::CodecType::Zxc, 1},
-  {"zxc3", irs::codecs::CodecType::Zxc, 3},
-  {"zxc5", irs::codecs::CodecType::Zxc, 5},
-  {"zxc7", irs::codecs::CodecType::Zxc, 7},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
+  {"fsst", COMPRESSION_FSST, 0},
+  {"dict_fsst_plus", COMPRESSION_COL_DICT_FSST_PLUS, 0},
+  {"fsst_plus", COMPRESSION_COL_FSST_PLUS, 0},
+  {"dict_onpair", COMPRESSION_COL_DICT_ONPAIR, 0},
+  {"onpair", COMPRESSION_COL_ONPAIR, 0},
+  {"dict_fsst12", COMPRESSION_COL_DICT_FSST12, 0},
+  {"fsst12", COMPRESSION_COL_FSST12, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_lz4_hc2", COMPRESSION_DICT_LZ4, 2},
+  {"dict_lz4_hc4", COMPRESSION_DICT_LZ4, 4},
+  {"dict_lz4_hc6", COMPRESSION_DICT_LZ4, 6},
+  {"dict_lz4_hc9", COMPRESSION_DICT_LZ4, 9},
+  {"dict_lz4_hc12", COMPRESSION_DICT_LZ4, 12},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"lz4_hc4", COMPRESSION_LZ4, 4},
+  {"lz4_hc6", COMPRESSION_LZ4, 6},
+  {"lz4_hc9", COMPRESSION_LZ4, 9},
+  {"lz4_hc12", COMPRESSION_LZ4, 12},
+  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
+  {"dict_zstd2", COMPRESSION_DICT_ZSTD, 2},
+  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
+  {"dict_zstd6", COMPRESSION_DICT_ZSTD, 6},
+  {"dict_zstd9", COMPRESSION_DICT_ZSTD, 9},
+  {"dict_zstd12", COMPRESSION_DICT_ZSTD, 12},
+  {"dict_zstd15", COMPRESSION_DICT_ZSTD, 15},
+  {"dict_zstd19", COMPRESSION_DICT_ZSTD, 19},
+  {"zstd1", COMPRESSION_ZSTD, 1},
+  {"zstd3", COMPRESSION_ZSTD, 3},
+  {"zstd6", COMPRESSION_ZSTD, 6},
+  {"zstd9", COMPRESSION_ZSTD, 9},
+  {"zstd12", COMPRESSION_ZSTD, 12},
+  {"zstd19", COMPRESSION_ZSTD, 19},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 uint32_t SegmentTarget() {
@@ -300,7 +289,8 @@ bool Stale() { return std::getenv("SDB_BENCH_STALE") != nullptr; }
 
 struct ColSeg {
   std::filesystem::path path;
-  std::unique_ptr<irs::ColReader> reader;
+  duckdb::MemoryStream meta;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t bytes = 0;
   uint64_t ours = 0;
@@ -325,10 +315,28 @@ void MakeSegDirectory(ColSeg& seg, const ColArm& arm) {
   std::filesystem::create_directories(seg.path);
 }
 
+irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
+  irs::SegmentFiles files;
+  const auto path = fs.JoinPath(root, irs::FileName(kSeg, irs::kColFile));
+  if (fs.FileExists(path)) {
+    files.Add(
+      irs::kColFile, 0,
+      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ)->GetFileSize());
+  }
+  return files;
+}
+
 void OpenReader(ColSeg& seg) {
-  seg.reader = std::make_unique<irs::ColReader>(
-    CsDb(), duckdb::FileSystem::GetFileSystem(CsDb()), seg.path.string(), kSeg,
-    true, duckdb::MappedFileAccess::RANDOM);
+  auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+  const auto files = ColFiles(fs, seg.path.string());
+  auto meta =
+    irs::ParseSegmentBody(CsDb(), files, irs::format_utils::View(seg.meta));
+  seg.reader = std::make_unique<irs::SegmentReader>(
+    CsDb(),
+    irs::format_utils::OpenInput(
+      fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
+      files.Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+    std::move(meta));
   seg.col = seg.reader->Column(kField);
   if (seg.col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");
@@ -415,7 +423,8 @@ struct Built {
   uint64_t ours = 0;
 };
 
-void ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
+                                                   const ColArm& arm) {
   const auto& data = Data();
   irs::ColWriter w{CsDb(), tracker, Tier()};
   auto& cw = w.OpenColumn(
@@ -430,13 +439,27 @@ void ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
     pos += data.counts[i];
   }
   w.Commit(pos);
+  return w.TakeReader();
+}
+
+duckdb::MemoryStream ColBuild(irs::FileTracker& tracker, const ColArm& arm) {
+  const auto written = ColWrite(tracker, arm);
+  return irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentColumns(out, *written);
+  });
 }
 
 Built Measure(duckdb::FileSystem& fs, std::string_view root,
-              const ColArm& arm) {
+              std::string_view seg, const ColArm& arm) {
   const auto& data = Data();
-  irs::ColReader reader{CsDb(), fs,   root,
-                        kSeg,   true, duckdb::MappedFileAccess::SEQUENTIAL};
+  const auto files = ColFiles(fs, root);
+  auto meta = irs::ParseSegmentBody(CsDb(), files, seg);
+  irs::SegmentReader reader{
+    CsDb(),
+    irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
+                                 files.Size(irs::kColFile),
+                                 duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta)};
   const auto* col = reader.Column(kField);
   if (col == nullptr) {
     std::fprintf(stderr, "col_codecs_real: column missing\n");
@@ -450,7 +473,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
       data.type.InternalType() == duckdb::PhysicalType::VARCHAR) {
     const auto file = irs::ReadWhole<irs::bstring>(
       duckdb::QueryContext{}, fs,
-      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg)));
+      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t parts[7]{};
     for (const auto& block : data_blocks) {
       if (!block.codec || block.byte_size == 0 ||
@@ -483,7 +506,7 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
   if (std::getenv("SDB_BENCH_HASH")) {
     const auto file = irs::ReadWhole<irs::bstring>(
       duckdb::QueryContext{}, fs,
-      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg)));
+      duckdb::FileSystem::JoinPath(root, irs::FileName(kSeg, irs::kColFile)));
     uint64_t hash = 0xcbf29ce484222325ULL;
     const auto mix = [&](const auto& blocks) {
       auto shared = std::numeric_limits<uint64_t>::max();
@@ -709,7 +732,7 @@ void PrintSegmentInfo(const ColArm& arm, const ColSeg& seg) {
   irs::BlockWindow window{};
   uint64_t row = 0;
   for (const auto& block : seg.col->DataBlocks()) {
-    std::string key{magic_enum::enum_name(block.codec->type)};
+    std::string key{duckdb::CompressionTypeToString(block.codec->type)};
     if (block.codec->decompression.get_segment_info && block.byte_size != 0) {
       window = seg.col->Locate(row, window);
       auto segment = seg.col->OpenSegment(window.block, ctx);
@@ -752,7 +775,7 @@ void PrintBlocks(const ColArm& arm, const ColSeg& seg) {
                  static_cast<unsigned long long>(row),
                  static_cast<unsigned long long>(block.tuple_count),
                  static_cast<unsigned long long>(block.byte_size),
-                 std::string{magic_enum::enum_name(block.codec->type)}.c_str(),
+                 duckdb::CompressionTypeToString(block.codec->type).c_str(),
                  info.c_str());
     row += block.tuple_count;
   }
@@ -767,8 +790,9 @@ ColSeg& GetColSeg(const ColArm* arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = slot->path.string();
     irs::FileTracker tracker{fs, root, kSeg};
-    ColBuild(tracker, *arm);
-    const auto built = Measure(fs, root, *arm);
+    slot->meta = ColBuild(tracker, *arm);
+    const auto built =
+      Measure(fs, root, irs::format_utils::View(slot->meta), *arm);
     slot->bytes = built.bytes;
     slot->ours = built.ours;
     OpenReader(*slot);
@@ -794,13 +818,13 @@ void ColSeal(benchmark::State& state, const ColArm* arm) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    ColBuild(tracker, *arm);
+    ColWrite(tracker, *arm);
     benchmark::DoNotOptimize(&fs);
   }
   duckdb::MemoryFileSystem fs;
   irs::FileTracker tracker{fs, kRoot, kSeg};
-  ColBuild(tracker, *arm);
-  const auto built = Measure(fs, kRoot, *arm);
+  const auto meta = ColBuild(tracker, *arm);
+  const auto built = Measure(fs, kRoot, irs::format_utils::View(meta), *arm);
   Counters(state, built.bytes, built.ours);
 }
 
@@ -883,8 +907,7 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
   }
   const auto source = ValueAt(Data().rows / 2).GetValue<std::string>();
   const auto continuation = [&](size_t i) {
-    return i < source.size() &&
-           (static_cast<unsigned char>(source[i]) & 0xC0) == 0x80;
+    return i < source.size() && duckdb::Utf8Proc::IsContinuation(source[i]);
   };
   auto begin = source.size() / 3;
   while (continuation(begin)) {
@@ -907,6 +930,10 @@ std::unique_ptr<duckdb::TableFilter> MakeFilter(bool like) {
 }
 
 void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
+  if (like && Data().type.InternalType() != duckdb::PhysicalType::VARCHAR) {
+    state.SkipWithError("LIKE needs a VARCHAR column");
+    return;
+  }
   auto& seg = GetColSeg(arm);
   const auto rows = Data().rows;
   const auto filter = MakeFilter(like);
@@ -1039,182 +1066,6 @@ void ColFetch(benchmark::State& state, const ColArm* arm) {
   state.counters["lookups"] = static_cast<double>(rows.size());
 }
 
-struct DuckArm {
-  const char* name;
-  const char* compression;
-  const char* mode;
-};
-
-constexpr DuckArm kDuckArms[] = {
-  {"auto", nullptr, nullptr},
-  {"dict_fsst", "dict_fsst", nullptr},
-  {"dict_fsst_native", "dict_fsst", "AUTO_NATIVE"},
-  {"dictionary", "dict_fsst", "DICTIONARY"},
-  {"dict_fsst_mode", "dict_fsst", "DICT_FSST"},
-  {"fsst_only", "dict_fsst", "FSST_ONLY"},
-  {"dict_fsst_plus", "dict_fsst", "DICT_FSST_PLUS"},
-  {"fsst_plus", "dict_fsst", "FSST_PLUS"},
-  {"zstd", "zstd", nullptr},
-  {"uncompressed", "uncompressed", nullptr},
-};
-
-struct DuckSeg {
-  std::string path;
-  std::unique_ptr<duckdb::DuckDB> db;
-  std::unique_ptr<duckdb::Connection> con;
-  uint64_t bytes = 0;
-};
-
-std::vector<std::string>& DuckFiles() {
-  static std::vector<std::string> files;
-  return files;
-}
-
-void DuckQuery(duckdb::Connection& con, const std::string& sql) {
-  auto result = con.Query(sql);
-  if (result->HasError()) {
-    std::fprintf(stderr, "%s: %s\n", sql.c_str(), result->GetError().c_str());
-    std::abort();
-  }
-}
-
-void RemoveDuckFile(const std::string& path) {
-  std::error_code ec;
-  std::filesystem::remove(path, ec);
-  std::filesystem::remove(path + ".wal", ec);
-}
-
-void DuckBuild(const DuckArm& arm, DuckSeg& seg) {
-  const auto& data = Data();
-  seg.con.reset();
-  seg.db.reset();
-  RemoveDuckFile(seg.path);
-  seg.db = std::make_unique<duckdb::DuckDB>(seg.path);
-  seg.con = std::make_unique<duckdb::Connection>(*seg.db);
-  DuckQuery(*seg.con, "CREATE SCHEMA IF NOT EXISTS main");
-  DuckQuery(*seg.con, "SET search_path = 'main'");
-  DuckQuery(*seg.con, "SET threads = 1");
-  if (arm.mode) {
-    DuckQuery(*seg.con,
-              std::string{"SET force_dict_fsst_mode = '"} + arm.mode + "'");
-  }
-  const auto type = data.type.ToString();
-  DuckQuery(*seg.con, arm.compression
-                        ? "CREATE TABLE t (v " + type + " USING COMPRESSION " +
-                            arm.compression + ")"
-                        : "CREATE TABLE t (v " + type + ")");
-  {
-    duckdb::Appender appender{*seg.con, "t"};
-    duckdb::DataChunk chunk;
-    chunk.InitializeEmpty(duckdb::vector<duckdb::LogicalType>{data.type});
-    for (size_t i = 0; i < data.vectors.size(); ++i) {
-      chunk.Reset();
-      chunk.data[0].Reference(*data.vectors[i]);
-      chunk.SetCardinality(data.counts[i]);
-      appender.AppendDataChunk(chunk);
-    }
-    appender.Close();
-  }
-  DuckQuery(*seg.con, "CHECKPOINT");
-  seg.bytes = std::filesystem::file_size(seg.path);
-}
-
-DuckSeg& GetDuckSeg(size_t arm) {
-  static std::map<size_t, std::unique_ptr<DuckSeg>> cache;
-  auto& slot = cache[arm];
-  if (!slot) {
-    slot = std::make_unique<DuckSeg>();
-    slot->path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_" +
-                 kDuckArms[arm].name + ".db";
-    DuckFiles().push_back(slot->path);
-    DuckBuild(kDuckArms[arm], *slot);
-  }
-  return *slot;
-}
-
-void DuckSeal(benchmark::State& state, size_t arm) {
-  DuckSeg seg;
-  seg.path = "/dev/shm/sdb_ccr_" + std::to_string(::getpid()) + "_seal_" +
-             kDuckArms[arm].name + ".db";
-  DuckFiles().push_back(seg.path);
-  for (auto _ : state) {
-    DuckBuild(kDuckArms[arm], seg);
-  }
-  Counters(state, seg.bytes);
-  seg.con.reset();
-  seg.db.reset();
-  RemoveDuckFile(seg.path);
-}
-
-template<typename F>
-void WithStorage(DuckSeg& seg, F&& f) {
-  seg.con->BeginTransaction();
-  auto& ctx = *seg.con->context;
-  auto& entry = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    ctx, duckdb::QualifiedName{duckdb::Identifier{"t"}});
-  auto& storage = entry.Cast<duckdb::DuckTableEntry>().GetStorage();
-  auto& tx = duckdb::DuckTransaction::Get(ctx, entry.ParentCatalog());
-  f(ctx, storage, tx);
-  seg.con->Commit();
-}
-
-void DuckScan(benchmark::State& state, size_t arm, bool flat) {
-  auto& seg = GetDuckSeg(arm);
-  const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
-  WithStorage(seg, [&](duckdb::ClientContext& ctx, duckdb::DataTable& storage,
-                       duckdb::DuckTransaction& tx) {
-    duckdb::DataChunk chunk;
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                     duckdb::vector<duckdb::LogicalType>{Data().type});
-    for (auto _ : state) {
-      state.PauseTiming();
-      duckdb::TableScanState scan;
-      storage.InitializeScan(ctx, tx, scan, columns);
-      state.ResumeTiming();
-      for (;;) {
-        chunk.Reset();
-        storage.Scan(tx, chunk, scan);
-        if (chunk.size() == 0) {
-          break;
-        }
-        if (flat) {
-          chunk.data[0].Flatten(chunk.size());
-        }
-        benchmark::DoNotOptimize(chunk.data.data());
-      }
-    }
-  });
-  Counters(state, seg.bytes);
-}
-
-void DuckFetch(benchmark::State& state, size_t arm, bool point) {
-  auto& seg = GetDuckSeg(arm);
-  const auto& rows = ScatteredRows();
-  std::vector<duckdb::row_t> ids(rows.begin(), rows.end());
-  const duckdb::vector<duckdb::StorageIndex> columns{duckdb::StorageIndex{0}};
-  WithStorage(seg, [&](duckdb::ClientContext&, duckdb::DataTable& storage,
-                       duckdb::DuckTransaction& tx) {
-    duckdb::DataChunk out;
-    out.Initialize(duckdb::Allocator::DefaultAllocator(),
-                   duckdb::vector<duckdb::LogicalType>{Data().type});
-    for (auto _ : state) {
-      duckdb::ColumnFetchState fetch;
-      const size_t step = point ? 1 : STANDARD_VECTOR_SIZE;
-      for (size_t i = 0; i < ids.size(); i += step) {
-        const auto take = std::min(step, ids.size() - i);
-        duckdb::Vector row_ids{duckdb::LogicalType::ROW_TYPE,
-                               reinterpret_cast<duckdb::data_ptr_t>(&ids[i]),
-                               take};
-        out.Reset();
-        storage.Fetch(tx, out, columns, row_ids, take, fetch);
-        benchmark::DoNotOptimize(out.data.data());
-      }
-    }
-  });
-  Counters(state, seg.bytes);
-  state.counters["lookups"] = static_cast<double>(rows.size());
-}
-
 void RegisterColArm(const std::string& suffix, const ColArm* arm,
                     bool strings) {
   benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), ColSeal, arm)
@@ -1251,29 +1102,12 @@ void Register() {
   for (const auto& arm : kNumArms) {
     RegisterColArm(std::string{"/num/"} + arm.name, &arm, false);
   }
-  for (size_t arm = 0; arm < std::size(kDuckArms); ++arm) {
-    const std::string suffix = std::string{"/duck/"} + kDuckArms[arm].name;
-    benchmark::RegisterBenchmark(("Seal" + suffix).c_str(), DuckSeal, arm)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Scan" + suffix).c_str(), DuckScan, arm,
-                                 false)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("ScanFlat" + suffix).c_str(), DuckScan, arm,
-                                 true)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Gather" + suffix).c_str(), DuckFetch, arm,
-                                 false)
-      ->Unit(benchmark::kMillisecond);
-    benchmark::RegisterBenchmark(("Point" + suffix).c_str(), DuckFetch, arm,
-                                 true)
-      ->Unit(benchmark::kMillisecond);
-  }
 }
 
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
     CsDb().GetObjectCache().SetMaxMemory(0);
   }
@@ -1281,14 +1115,11 @@ static int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
-  for (const auto& path : DuckFiles()) {
-    RemoveDuckFile(path);
-  }
   if (!std::getenv("SDB_BENCH_MMAP_DIR")) {
     std::error_code ec;
     std::filesystem::remove_all(SegRoot(), ec);
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

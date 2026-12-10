@@ -1,5 +1,6 @@
 ---
 title: ORDER BY
+description: "Sort results with ORDER BY, ASC or DESC, and NULLS FIRST or NULLS LAST. Sort by every column with ORDER BY ALL and set the defaults for NULL order."
 sidebar_position: 7
 split: headings
 ---

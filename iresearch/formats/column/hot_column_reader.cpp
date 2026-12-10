@@ -23,17 +23,16 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <optional>
 #include <utility>
 
@@ -228,15 +227,15 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
 
 std::unique_ptr<ColumnReader> HotColumnReader::Make(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  std::unique_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
-    distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    distinct = std::make_unique<duckdb::DistinctStatistics>();
     for (const auto& chunk : column.chunks) {
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
   auto reader = Build(db, std::move(column), stats);
-  reader->_distinct = std::move(distinct);
+  reader->AdoptDistinct(std::move(distinct));
   return reader;
 }
 
@@ -286,10 +285,10 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       }
     }
   };
-  duckdb::shared_ptr<duckdb::DistinctStatistics> merged;
+  std::unique_ptr<duckdb::DistinctStatistics> merged;
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
-    merged = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    merged = std::make_unique<duckdb::DistinctStatistics>();
   }
   for (const auto& part : parts) {
     if (!part.column) {
@@ -350,7 +349,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   flush();
   SDB_ASSERT(left == 0);
   auto reader = Build(db, std::move(column), &stats);
-  reader->_distinct = std::move(merged);
+  reader->AdoptDistinct(std::move(merged));
   return reader;
 }
 
@@ -385,8 +384,9 @@ std::unique_ptr<HotColumnReader> HotColumnReader::Build(
   }
   std::vector<ColumnBlockMeta> blocks;
   if (HasOwnBlocks(column.type)) {
-    const auto* codec = codecs::GetCodec(codecs::CodecType::Uncompressed,
-                                         column.type.InternalType());
+    const auto* codec =
+      codecs::GetCodec(duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
+                       column.type.InternalType());
     SDB_ASSERT(codec);
     blocks.reserve(column.chunks.size());
     for (const auto& chunk : column.chunks) {
@@ -408,8 +408,8 @@ HotColumnReader::HotColumnReader(
   field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
   std::vector<WriteChunk> chunks,
   std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
-                 std::move(children)},
+  : ColumnReader{id, std::move(type), blocks, nullptr, std::move(children)},
+    _blocks{std::move(blocks)},
     _chunks{std::move(chunks)} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);
@@ -531,7 +531,6 @@ duckdb::idx_t HotColumnReader::GatherFilter(
              "GatherFilter requires ascending rows");
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE, "GatherFilter decodes one vector");
   s.st.offset_in_column = anchor + span;
-  duckdb::idx_t approved = sel_count;
   if (anchor < _row_count) {
     const auto chunk = ChunkOf(anchor);
     const auto in_chunk = static_cast<duckdb::idx_t>(anchor - _starts[chunk]);
@@ -540,17 +539,13 @@ duckdb::idx_t HotColumnReader::GatherFilter(
         source.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         source.GetType() == scratch.GetType()) {
       scratch.Reference(duckdb::Vector{source, in_chunk, in_chunk + span});
-      duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                             approved);
-      return approved;
+      return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
     }
   }
   scratch.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::FlatVector::ValidityMutable(scratch).SetAllValid(span);
   CopyRows(anchor, span, scratch, 0, false);
-  duckdb::ColumnSegment::FilterSelection(sel, scratch, filter_state, span,
-                                         approved);
-  return approved;
+  return codecs::FilterRows(sel, scratch, filter_state, span, sel_count);
 }
 
 }  // namespace irs

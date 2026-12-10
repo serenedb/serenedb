@@ -23,13 +23,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enums/scan_vector_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enums/scan_vector_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -142,6 +142,7 @@ class ColumnReader {
     std::shared_ptr<ReadContext> ctx;
     codecs::ColumnScanState st;
     BlockWindow window{};
+    std::unique_ptr<codecs::SharedScanState> shared_state;
     std::vector<std::unique_ptr<codecs::ColumnSegment>> segments;
     std::vector<ScanState> child_states;
     std::unique_ptr<VariantScanState> variant;
@@ -150,6 +151,7 @@ class ColumnReader {
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
+    duckdb::ValidityMask validity_spare;
     std::unique_ptr<VectorScratch> scanned;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
@@ -170,14 +172,15 @@ class ColumnReader {
 
   virtual ~ColumnReader() = default;
 
-  static std::unique_ptr<ColumnReader> Make(ColumnMeta&& meta,
-                                            uint64_t file_id);
+  static std::unique_ptr<ColumnReader> Make(const ColumnMeta& meta,
+                                            uint64_t cache_id);
 
   field_id Id() const noexcept { return _id; }
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t RowCount() const noexcept { return _row_count; }
   bool InMemory() const noexcept { return _in_memory; }
-  bool Patched() const noexcept { return _patched; }
+  const ColumnReader* PatchBase() const noexcept { return _patch_base; }
+  bool Patched() const noexcept { return _patch_base != nullptr; }
   bool HasValidity() const noexcept { return _validity_view != nullptr; }
   const ColumnReader* Validity() const noexcept { return _validity_view; }
   std::span<const ColumnBlockMeta> DataBlocks() const noexcept {
@@ -188,10 +191,11 @@ class ColumnReader {
     return _offsets[block];
   }
   const duckdb::DistinctStatistics* Distinct() const noexcept {
-    return _distinct.get();
+    return _distinct;
   }
   uint8_t CompressionLevel() const noexcept { return _compression_level; }
-  uint64_t FileId() const noexcept { return _file_id; }
+  bool PointReadsDecodeFrames() const noexcept { return _frame_point_reads; }
+  uint64_t CacheId() const noexcept { return _cache_id; }
 
   const duckdb::BaseStatistics& MergedStatistics() const noexcept {
     return *_stats;
@@ -230,8 +234,8 @@ class ColumnReader {
 
   BlockWindow Locate(uint64_t row, BlockWindow hint = {}) const noexcept;
 
-  virtual void CollectBlocks(uint64_t first, uint64_t last,
-                             std::vector<duckdb::FileRange>& out) const;
+  virtual uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                                 std::vector<duckdb::FileRange>& out) const;
 
   virtual uint64_t RowGroupEnd(uint64_t row) const noexcept;
 
@@ -291,7 +295,7 @@ class ColumnReader {
 
   class PointReader {
    public:
-    PointReader(const ColReader& col_reader, const ColumnReader& col,
+    PointReader(const SegmentReader& col_reader, const ColumnReader& col,
                 bool random_access = false);
 
     PointReader(const PointReader&) = delete;
@@ -412,7 +416,7 @@ class ColumnReader {
 
  protected:
   ColumnReader(field_id id, duckdb::LogicalType type,
-               std::vector<ColumnBlockMeta> segments,
+               std::span<const ColumnBlockMeta> segments,
                std::unique_ptr<ColumnReader> validity,
                std::vector<std::unique_ptr<ColumnReader>> children);
 
@@ -427,12 +431,7 @@ class ColumnReader {
   static void ResetOutput(const ColumnReader& reader, ScanState& s) {
     reader.NewOutputVector(s);
   }
-  static const duckdb::shared_ptr<duckdb::DistinctStatistics>& SharedDistinct(
-    const ColumnReader& reader) noexcept {
-    return reader._distinct;
-  }
-
-  uint64_t _file_id = 0;
+  uint64_t _cache_id = 0;
   duckdb::LogicalType _type;
   uint64_t _row_count = 0;
   std::unique_ptr<ColumnReader> _validity;
@@ -440,10 +439,10 @@ class ColumnReader {
   std::vector<std::unique_ptr<ColumnReader>> _children;
   std::vector<SubColumn> _row_group_columns;
   uint64_t _array_size = 0;
-  duckdb::shared_ptr<duckdb::DistinctStatistics> _distinct;
+  const duckdb::DistinctStatistics* _distinct = nullptr;
   duckdb::unique_ptr<duckdb::BaseStatistics> _stats;
   bool _in_memory = false;
-  bool _patched = false;
+  const ColumnReader* _patch_base = nullptr;
 
  private:
   void SkipRows(ScanState& s, duckdb::idx_t count) const;
@@ -503,9 +502,10 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  std::vector<ColumnBlockMeta> _segments;
+  std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;
+  bool _frame_point_reads = false;
 };
 
 inline duckdb::Vector& ResetScratch(

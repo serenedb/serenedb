@@ -20,8 +20,8 @@
 
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/index/composite_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -117,22 +117,18 @@ class WildcardIndex : public tests::FamilyIndex {
                 std::shared_ptr<tests::IndexDir> dir)
     : _owned{std::move(dir)} {
     _dir = *_owned;
-    auto writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{});
     WildcardField field;
     field.id = kTextId;
     field.analyzer = &analyzer;
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (const auto value : values) {
       field.value = value;
       auto doc = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(doc, field));
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kStoreId, doc.DocId(),
-                               field);
+      irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(), field);
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
   }
 
@@ -249,6 +245,27 @@ TEST(WildcardNGramFilterOptionsTest, short_pieces) {
   irs::analysis::WildcardTokenizer four{nullptr, 4};
   EXPECT_EQ(nullptr, irs::ByWildcardNGramOptions("bcd%", four, false).matcher);
   EXPECT_NE(nullptr, irs::ByWildcardNGramOptions("bcde%", four, false).matcher);
+}
+
+TEST(WildcardNGramFilterOptionsTest, byte_pieces_on_character_grams) {
+  irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
+
+  const auto part = [&](std::string_view like) {
+    const irs::ByWildcardNGramOptions opts{like, analyzer, false, true};
+    EXPECT_NE(nullptr, opts.matcher) << like;
+    EXPECT_EQ(1U, opts.grams.size()) << like;
+    EXPECT_EQ(1U, opts.grams.front().size()) << like;
+    return opts.grams.front().begin()->part;
+  };
+  const auto prefix = [](std::string_view term) {
+    return irs::ByPhraseOptions::PhrasePart{irs::ByPrefixOptions{
+      {.term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}}}};
+  };
+  EXPECT_EQ(prefix("bc"), part("\xA9"
+                               "bc%"));
+  EXPECT_EQ(prefix("ab"), part("%ab\xC3"));
+  EXPECT_EQ(irs::ByPhraseOptions::PhrasePart{irs::ByPrefixOptions{}},
+            part("%\xA9"));
 }
 
 TEST(WildcardNGramFilterOptionsTest, equality_empty) {
@@ -392,29 +409,25 @@ TEST(WildcardNGramFilterTest, query) {
                       TestEnv::MemoryRoot()};
 
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
-
+    auto writer = dir.Session(tests::IndexOptions{});
     WildcardField field;
     field.id = kField;
     field.analyzer = &analyzer;
 
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (auto v : kValues) {
       field.value = v;
       auto doc = ctx.Insert();
       ASSERT_TRUE(tests::InsertField(doc, field));
-      auto* cs = doc.GetColWriter();
+      auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
       irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
 
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(std::size(kValues), reader.live_docs_count());
+  auto reader = dir.Read();
+  ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
   MaxMemoryCounter counter;
 
@@ -434,8 +447,8 @@ TEST(WildcardNGramFilterTest, query) {
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
         continue;
       }
-      const auto end = static_cast<irs::doc_id_t>(irs::doc_limits::min() +
-                                                  reader[i].docs_count());
+      const auto end =
+        static_cast<irs::doc_id_t>(irs::doc_limits::min() + reader[i].Docs());
       auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
       if (!probe) {
         continue;
@@ -531,25 +544,22 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
   {
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
+    auto writer = dir.Session(tests::IndexOptions{});
     WildcardField field;
     field.id = kTextId;
     field.analyzer = &analyzer;
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (auto v : kValues) {
       field.value = v;
       auto doc = ctx.Insert();
       ASSERT_TRUE(tests::InsertField(doc, field));
-      auto* cs = doc.GetColWriter();
+      auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
       irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+  auto reader = dir.Read();
 
   MaxMemoryCounter counter;
   const auto execute = [&](const irs::Filter& q) {
@@ -852,34 +862,30 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                         TestEnv::MemoryRoot()};
     {
-      auto writer = tests::IndexWriter::Make(
-        dir, tests::kOmCreate, irs::tests::DefaultWriterOptions());
-      ASSERT_NE(nullptr, writer);
-
+      auto writer = dir.Session(tests::IndexOptions{});
       WildcardField field;
       field.id = kField;
       field.analyzer = &analyzer;
 
       const auto insert = [&](std::span<const std::string_view> values) {
-        auto ctx = writer->GetBatch();
+        auto& ctx = writer;
         for (auto v : values) {
           field.value = v;
           auto doc = ctx.Insert();
           ASSERT_TRUE(tests::InsertField(doc, field));
-          auto* cs = doc.GetColWriter();
+          auto* cs = doc.Columns();
           ASSERT_NE(nullptr, cs);
           irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
         }
-        ctx.Commit();
-        writer->RefreshCommit();
+        dir.Commit(writer);
       };
       insert(std::span{kValues}.first(8));
       insert(std::span{kValues}.subspan(8));
     }
 
-    auto reader = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+    auto reader = dir.Read();
     ASSERT_EQ(2U, reader.size());
-    ASSERT_EQ(std::size(kValues), reader.live_docs_count());
+    ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
     MaxMemoryCounter counter;
     const auto execute = [&](const irs::Filter& q, const irs::Scorer* sort) {
@@ -892,7 +898,7 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
         while (!irs::doc_limits::eof(docs->Next())) {
           result.push_back(offset + docs->Value());
         }
-        offset += static_cast<irs::doc_id_t>(reader[i].docs_count());
+        offset += static_cast<irs::doc_id_t>(reader[i].Docs());
       }
       return result;
     };

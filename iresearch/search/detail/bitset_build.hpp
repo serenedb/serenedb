@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <roaring/bitset_util.h>
 
 #include <algorithm>
 #include <optional>
@@ -87,8 +88,8 @@ struct OrBits {
   uint64_t* IRS_RESTRICT words;
 
   IRS_FORCE_INLINE void Run(uint64_t prev, uint32_t len) noexcept {
-    const auto first = prev + 1 - kMin;
-    SetBitRange(words, first, first + len);
+    const auto first = static_cast<uint32_t>(prev + 1 - kMin);
+    roaring::internal::bitset_set_range(words, first, first + len);
   }
 
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
@@ -113,8 +114,8 @@ struct ClearBits {
   uint64_t* IRS_RESTRICT words;
 
   IRS_FORCE_INLINE void Run(uint64_t prev, uint32_t len) noexcept {
-    const auto first = prev + 1 - kMin;
-    ClearBitRange(words, first, first + len);
+    const auto first = static_cast<uint32_t>(prev + 1 - kMin);
+    roaring::internal::bitset_reset_range(words, first, first + len);
   }
 
   IRS_FORCE_INLINE void Bitset(uint64_t prev,
@@ -279,7 +280,8 @@ void ReadPosting(const PostingMeta& meta, Input& in, uint32_t* IRS_RESTRICT enc,
 template<typename Input>
 class PostingReader {
  public:
-  explicit PostingReader(const duckdb::InputFile& doc) noexcept : _in{doc} {}
+  explicit PostingReader(const duckdb::InputFile* doc) noexcept
+    : _in{doc ? Input{*doc} : Input{}} {}
 
   const duckdb::InputFile& File() const noexcept { return *_in.File().get(); }
 
@@ -349,7 +351,7 @@ struct BitsetBuckets {
   std::vector<PostingClause> must_not;
   std::vector<FillNode::ptr> fills;
   std::vector<FillNode::ptr> exclude_fills;
-  const SubReader* masked = nullptr;
+  const SegmentView* masked = nullptr;
 
   size_t Seed(doc_id_t docs_count) const noexcept {
     if (must.empty() || must.front().size() > 1) {
@@ -386,11 +388,11 @@ struct BitsetBuckets {
   }
 };
 
-void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile& doc,
+void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, BitsetStorage& bits);
 
 template<typename P = NoPins>
-BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile& doc,
+BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                           doc_id_t docs_count) {
   SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
   SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);

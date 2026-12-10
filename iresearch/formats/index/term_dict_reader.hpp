@@ -23,7 +23,7 @@
 #include <fsst.h>
 
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -38,9 +38,12 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
-namespace irs::term_dict {
+namespace irs {
 
-class FieldReader;
+class SegmentReader;
+
+}  // namespace irs
+namespace irs::term_dict {
 
 struct PinnedRange {
   duckdb::FilePin pinned;
@@ -49,10 +52,10 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(FieldReader& owner, const FieldHead& head, bytes_view prefix,
-                 const Separators& separators, duckdb::ReadStream& in,
+  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -92,7 +95,7 @@ class TermReaderImpl final : public TermReader {
                                TermPostings::ptr reuse) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
-  bool Small() const noexcept { return _index.Small(); }
+  bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
   const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
@@ -109,12 +112,11 @@ class TermReaderImpl final : public TermReader {
   bool Excludes(bytes_view term) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
-  const FieldReader* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;
   DictIndex _index;
-  const byte_type* _small = nullptr;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

@@ -23,16 +23,16 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -102,8 +102,7 @@ struct EntryFrames {
       if (!((i == 0 ? f.first_entry == kFirstEntry
                     : f.first_entry > frames[i - 1].first_entry) &&
             f.first_entry < header.entry_count &&
-            static_cast<uint64_t>(f.comp_off) + f.comp_len <=
-              header.data_size &&
+            CompEnd(f) <= header.data_size &&
             raw + f.raw_len <= header.raw_bytes)) [[unlikely]] {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
@@ -183,6 +182,13 @@ struct EntryFrames {
         return;
       }
     }
+  }
+
+  void WriteRange(duckdb::Vector& result, idx_t result_offset, uint32_t first,
+                  uint32_t end) {
+    EnsureRange(first, end);
+    WriteRefs(result, result_offset, end - first,
+              [first](idx_t i) { return first + i; });
   }
 
   template<typename Entry>
@@ -276,7 +282,7 @@ struct EntryFrames {
   }
 
   void Keep(uint32_t e, std::string_view v) noexcept {
-    std::construct_at(values + e, v.data(), static_cast<uint32_t>(v.size()));
+    std::construct_at(values + e, v);
   }
 
   uint64_t CacheBytes() const noexcept {
@@ -332,8 +338,7 @@ struct FetchFrames {
                     ? FrameAt(table, frame_index + 1).first_entry
                     : header.entry_count;
       if (!(frame.first_entry <= entry && frame.raw_len <= header.raw_bytes &&
-            uint64_t{frame.comp_off} + frame.comp_len <= header.data_size))
-        [[unlikely]] {
+            CompEnd(frame) <= header.data_size)) [[unlikely]] {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
     }

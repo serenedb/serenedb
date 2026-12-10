@@ -31,7 +31,7 @@ namespace {
 using sdb::network::HttpMethod;
 using sdb::network::HttpRequest;
 using sdb::network::HttpRouter;
-using Apis = sdb::Registry<sdb::network::http::Api>;
+using Apis = irs::Registry<sdb::network::http::Api>;
 
 HttpRouter& Router() {
   static HttpRouter router = [] {

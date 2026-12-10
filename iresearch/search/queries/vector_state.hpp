@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 
 #include "iresearch/formats/posting_meta.hpp"
@@ -31,7 +31,7 @@
 namespace irs {
 
 struct TermReader;
-class ColReader;
+class SegmentReader;
 class ColumnReader;
 class QuantizerCodebook;
 
@@ -45,7 +45,7 @@ struct VectorState {
 
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
-  const ColReader* col_reader = nullptr;
+  const SegmentReader* col_reader = nullptr;
   ManagedVector<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;

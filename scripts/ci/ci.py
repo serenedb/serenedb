@@ -23,10 +23,12 @@ from testlib import store  # noqa: E402
 from testlib.config import CONFIGS  # noqa: E402
 from testlib.scheduler import BAD  # noqa: E402
 
-DIGEST_VERSION = "2"
+DIGEST_VERSION = "3"
 NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
-    "tests/drivers/*", "tests/duckdb/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
+    "tests/drivers/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
+    "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
+    "scripts/ci/build_base.sh",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
     "scripts/ci/classify-changes.sh", "scripts/ci/config.sh",
@@ -38,10 +40,12 @@ NOT_BUILD_INPUTS = (
 BUILD_INPUT_EXCEPTIONS = ("docs/*", "tests/sqllogic/sdb/pg/site_docs/*", "tests/sqllogic/recovery/site_docs/*")
 SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
-    "bin/serenedb", "bin/serened", "bin/serenedb-tests", "bin/iresearch-tests", "bin/iresearch-load-tests",
-    "bin/re2-tests", "bin/croaring-tests", "third_party/duckdb/test/unittest", "CMakeCache.txt",
+    "bin/serenedb", "bin/serened", "bin/croaring-tests", "CMakeCache.txt",
+    "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
 )
+BENCH_LATEST = "bench/main-latest.json"
 BUNDLE_CACHE = Path(os.environ.get("SDB_BUNDLE_CACHE", "/mnt/data/sdb-ci/bundles"))
+MACHINE = ROOT / "scripts" / "ci" / "machine.sh"
 BUNDLE_MIN_FREE = 200 << 30
 ARCHES = ("x86_64", "aarch64")
 DOCKER_ARCHES = {"x86_64": "amd64", "aarch64": "arm64"}
@@ -169,7 +173,8 @@ def cmd_publish(args):
     try:
         archive = tmp_dir / "bundle.tar.zst"
         owner = os.environ.get("SDB_DOCKER_OWNER")
-        subprocess.run(["docker", "run", "--rm", *(["--label", f"serenedb.owner={owner}"] if owner else []),
+        subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm",
+                        *(["--label", f"serenedb.owner={owner}"] if owner else []),
                         "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{BUNDLE_CACHE}:{BUNDLE_CACHE}",
                         image_name(), "tar", "-C", str(src), "--exclude=./.complete",
                         "-I", "zstd -T0 -3", "-cf", str(archive), "."], check=True)
@@ -207,7 +212,8 @@ def fetch_bundle(config, arch, dig, dest):
         unpacked.mkdir()
         owner = os.environ.get("SDB_DOCKER_OWNER")
         start = time.monotonic()
-        subprocess.run(["docker", "run", "--rm", *(["--label", f"serenedb.owner={owner}"] if owner else []),
+        subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm",
+                        *(["--label", f"serenedb.owner={owner}"] if owner else []),
                         "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{BUNDLE_CACHE}:{BUNDLE_CACHE}",
                         image_name(), "tar", "-C", str(unpacked), "-I", "zstd -T0",
                         "-xf", str(archive)], check=True)
@@ -231,12 +237,14 @@ def drop_bundle(path):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE):
+def prune_bundles(keep_days=2, min_free=BUNDLE_MIN_FREE, keep=None):
     if not BUNDLE_CACHE.is_dir():
         return
     cutoff = time.time() - keep_days * 86400
     recent = []
     for d in BUNDLE_CACHE.iterdir():
+        if d == keep:
+            continue
         try:
             info = d.stat()
             if info.st_uid != os.getuid():
@@ -298,8 +306,9 @@ def cmd_prune(args):
 
 
 def fetched(config, arch, dig):
-    prune_bundles()
-    path = fetch_bundle(config, arch, dig, cached_bundle(config, arch, dig))
+    dest = cached_bundle(config, arch, dig)
+    prune_bundles(keep=dest)
+    path = fetch_bundle(config, arch, dig, dest)
     try:
         os.utime(path)
     except PermissionError:
@@ -444,6 +453,8 @@ def cmd_update_timing(args):
 
 def cmd_select_suites(args):
     out = ["--corpus"] if args.corpus else []
+    if args.pg_regress:
+        out += ["--pg-regress"]
     if not args.everything:
         out += ["--suite", "sqllogic", "--suite", "recovery", "--suite", "cancellation",
                 "--suite", "gtest", "--suite", "drivers", "--suite", "stress"]
@@ -453,17 +464,14 @@ def cmd_select_suites(args):
             out += ["--suite", "re2"]
         if args.croaring:
             out += ["--suite", "croaring"]
-        suites = [s for s in args.duckdb_suites.split(",") if s]
-        if suites and not args.no_duckdb:
-            out += ["--suite", "duckdb"]
-            for s in suites:
-                out += ["--duckdb-suite", s]
-        if "core" in suites:
+        if args.sqlsmith:
             out += ["--suite", "sqlsmith"]
-    if args.postgres == "all":
-        out += ["--postgres", "all"]
-    elif args.postgres == "changed":
-        out += ["--postgres", "changed", "--changed", "origin/main"]
+    modes = [(suite, getattr(args, suite)) for suite in ("postgres", "duck")]
+    for suite, mode in modes:
+        if mode:
+            out += [f"--{suite}", mode]
+    if any(mode == "changed" for _, mode in modes):
+        out += ["--changed", "origin/main"]
     print(" ".join(out))
 
 
@@ -477,9 +485,9 @@ def run_profiles(config, arch, run, profiles):
 
 
 def in_build_image(bundle, *cmd):
-    subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
-                    "-v", f"{ROOT}:{ROOT}", "-w", str(ROOT), "-v", f"{bundle}:{bundle}", image_name(), *cmd],
-                   check=True)
+    subprocess.run([str(MACHINE), "shared", "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+                    "-e", "HOME=/tmp", "-v", f"{ROOT}:{ROOT}", "-w", str(ROOT), "-v", f"{bundle}:{bundle}",
+                    image_name(), *cmd], check=True)
 
 
 def cmd_coverage_report(args):
@@ -613,6 +621,82 @@ def cmd_results(args):
         print(f"failures/{day}/{args.run}-{pr}{shard}.parquet")
 
 
+def _bench_rows(bench_dir, common):
+    cases, samples = [], []
+    for path in sorted(bench_dir.glob("*/cases.jsonl")):
+        cases += [{**json.loads(line), **common} for line in path.read_text().splitlines() if line.strip()]
+        sample_file = path.with_name("samples.jsonl")
+        if sample_file.is_file():
+            samples += [{**json.loads(line), "bench": path.parent.name, **common}
+                        for line in sample_file.read_text().splitlines() if line.strip()]
+    return cases, samples
+
+
+def cmd_bench_results(args):
+    bench_dir = Path(args.dir).resolve()
+    meta = json.loads((bench_dir.parent / "meta.json").read_text())
+    info = json.loads((bench_dir / "summary.json").read_text())["info"]
+    base = info.get("base", {})
+    common = {"run": args.run, "sha": meta.get("sha", ""), "pr": meta.get("pr", ""),
+              "branch": meta.get("branch", ""), "arch": meta["arch"], "started": meta["started"],
+              "host": info["box"].get("host", ""), "cpu": info["box"].get("cpu", ""),
+              "head_label": info["head"].get("label", ""), "base_label": base.get("label", ""),
+              "base_rev": base.get("rev", "")}
+    day = time.strftime("%Y-%m-%d", time.gmtime(meta["started"]))
+    who = f"pr{meta['pr']}" if meta.get("pr") else re.sub(r"[^A-Za-z0-9_.]+", "_", meta.get("branch") or "manual")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        for kind, rows in zip(("cases", "samples"), _bench_rows(bench_dir, common)):
+            if not rows:
+                continue
+            src = tmp / f"{kind}.jsonl"
+            src.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            store.jsonl_to_parquet(src, src.with_suffix(".parquet"))
+            name = f"bench/{day}/{args.run}-{who}-{meta['arch']}-{kind}.parquet"
+            store.put(name, src.with_suffix(".parquet"))
+            print(name)
+        if args.latest:
+            latest = tmp / "latest.json"
+            latest.write_text(json.dumps({"sha": meta.get("sha", ""), "run": args.run, "day": day}))
+            store.put(BENCH_LATEST, latest)
+            print(f"{BENCH_LATEST}: {meta.get('sha', '')}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_bench_baseline(args):
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        if store.reachable() and store.get(BENCH_LATEST, tmp / "latest.json"):
+            print(json.loads((tmp / "latest.json").read_text()).get("sha", ""))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_bench_history(args):
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        keys = [k for k in store.recent("bench", args.days)
+                if k.endswith("-cases.parquet") and f"-{args.branch}-" in k.rsplit("/", 1)[1]]
+        files = store.fetch_all(keys, tmp)
+        if not files:
+            sys.exit(f"the store has no benchmark results of {args.branch} in the last {args.days} days")
+        rows = store.shell(
+            f"SELECT strftime(to_timestamp(started), '%Y-%m-%d %H:%M') AS at, left(sha, 9) AS sha, \"case\", "
+            f"metric, base, head, ratio, verdict, plan, results, host FROM read_parquet([{store.quoted(files)}], "
+            f"union_by_name = true) WHERE bench = {store.quoted([args.bench])} AND \"case\" GLOB "
+            f"{store.quoted([args.case])} AND metric = {store.quoted([args.metric])} ORDER BY \"case\", started",
+            tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("| when | commit | case | base | head | change | verdict | plan | results | box |")
+    print("| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- |")
+    for r in rows:
+        change = f"{(r['ratio'] - 1) * 100:+.1f}%" if r.get("ratio") else ""
+        print(f"| {r['at']} | `{r['sha']}` | {r['case']} | {r.get('base') or ''} | {r.get('head') or ''} | {change} "
+              f"| {r.get('verdict') or ''} | {r.get('plan') or ''} | {r.get('results') or ''} | {r.get('host') or ''} |")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="scripts/ci/ci.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -696,14 +780,18 @@ def main(argv):
                                              "opens (scripts/ci/classify-changes.sh)")
     p.add_argument("--everything", action="store_true", help="every suite, whatever the diff")
     p.add_argument("--corpus", action="store_true", help="the sqlite corpus too")
+    p.add_argument("--pg-regress", action="store_true",
+                   help="PostgreSQL's regression tests too, against PostgreSQL as well where the run has "
+                        "the postgres suite")
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")
-    p.add_argument("--duckdb-suites", default="", help="comma-separated DuckDB suites")
-    p.add_argument("--no-duckdb", action="store_true",
-                   help="leave out DuckDB's suites the diff opens (sqlsmith still follows core)")
+    p.add_argument("--sqlsmith", action="store_true", help="fuzz with sqlsmith too")
     p.add_argument("--postgres", choices=("all", "changed"),
                    help="also validate the pg/ and any/pg/ tests against PostgreSQL: all of them, or "
+                        "those the diff against origin/main changes")
+    p.add_argument("--duck", choices=("all", "changed"),
+                   help="also validate the duck/ and any/duck/ tests against DuckDB: all of them, or "
                         "those the diff against origin/main changes")
     p.set_defaults(fn=cmd_select_suites)
     p = sub.add_parser("coverage-report", help="report the coverage of a change from a run's profiles")
@@ -735,6 +823,21 @@ def main(argv):
     p.add_argument("--results", required=True)
     p.add_argument("--days", type=int, default=7)
     p.set_defaults(fn=cmd_elsewhere)
+    p = sub.add_parser("bench-results", help="store a benchmark run's cases and samples as Parquet")
+    p.add_argument("--dir", required=True, help="the run's bench directory (out/test-<run>/bench)")
+    p.add_argument("--run", required=True)
+    p.add_argument("--latest", action="store_true",
+                   help="record the run's commit as the baseline of the next nightly")
+    p.set_defaults(fn=cmd_bench_results)
+    p = sub.add_parser("bench-baseline", help="print the commit the last nightly benchmarked, if any")
+    p.set_defaults(fn=cmd_bench_baseline)
+    p = sub.add_parser("bench-history", help="print a benchmark's results over time as a Markdown table")
+    p.add_argument("bench")
+    p.add_argument("case", nargs="?", default="*", help="case glob")
+    p.add_argument("--metric", default="time")
+    p.add_argument("--branch", default="main", help="main, or prNNN")
+    p.add_argument("--days", type=int, default=30)
+    p.set_defaults(fn=cmd_bench_history)
     args = ap.parse_args(argv)
     args.fn(args)
 

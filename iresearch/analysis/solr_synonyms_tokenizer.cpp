@@ -21,14 +21,13 @@
 #include "solr_synonyms_tokenizer.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/common/crypto/md5.hpp>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -118,7 +117,7 @@ SolrSynonymsTokenizer::SynonymsMap SolrSynonymsTokenizer::Parse(
 
 SolrSynonymsTokenizer::SolrSynonymsTokenizer(
   duckdb::shared_ptr<const State> state) noexcept
-  : _state(std::move(state)) {
+  : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
@@ -133,17 +132,9 @@ SolrSynonymsTokenizer::MakeState(std::string text) {
   return state;
 }
 
-Tokenizer::ptr SolrSynonymsTokenizer::Make(Options opts,
-                                           duckdb::SharedObjectCache& cache) {
-  duckdb::MD5Context digest;
-  digest.Add(opts.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  const auto key =
-    absl::StrCat(State::ObjectType(), ":", std::string_view{hex, sizeof(hex)});
-  auto state = cache.GetOrBuild<State>(
-    key, [&] { return MakeState(std::move(opts.synonyms_text)); });
-  return std::make_unique<SolrSynonymsTokenizer>(std::move(state));
+Tokenizer::ptr SolrSynonymsTokenizer::Make(const Options& opts,
+                                           const MakeContext& ctx) {
+  return MakeSynonyms<SolrSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

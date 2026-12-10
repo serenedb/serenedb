@@ -15,6 +15,7 @@ control substitution on
 statement ok
 CREATE OR REPLACE SECRET r2_import_${__DATABASE__} (
     TYPE r2,
+    SCOPE 'r2://docs-example-r2-import',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     ACCOUNT_ID 'abc123'

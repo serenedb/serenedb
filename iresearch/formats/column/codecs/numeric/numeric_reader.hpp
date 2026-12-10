@@ -27,11 +27,11 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <optional>
 #include <string>
@@ -120,6 +120,18 @@ class FrameReader {
     return self.FetchApart(row, next);
   }
 
+  IRS_FORCE_INLINE void FetchRows(this auto& self, const duckdb::idx_t* rows,
+                                  duckdb::idx_t count, T* out,
+                                  const duckdb::SelectionVector& sel,
+                                  duckdb::idx_t offset) {
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto row = static_cast<uint64_t>(rows[i]);
+      SDB_ASSERT(row < self._f.row_count);
+      out[offset + sel.get_index(i)] =
+        self.Fetch(row, i + 1 < count ? uint64_t{rows[i + 1]} : kNoRow);
+    }
+  }
+
   T At(uint64_t row) const noexcept {
     return Scaled(duckdb::Load<U>(_view + (row - _begin) * sizeof(T)));
   }
@@ -150,7 +162,7 @@ class FrameReader {
   };
 
   FrameReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              CodecType codec, const ReadContext::CacheSlot& slot)
+              duckdb::CompressionType codec, const ReadContext::CacheSlot& slot)
     : _base{base},
       _f{frames},
       _shape{ShapeOf(codec)},
@@ -300,7 +312,8 @@ class FrameReader {
     ScratchVector<uint8_t> admitted;
     if (_cache && Admitted()) {
       if (_segment_key.empty()) {
-        _segment_key = DictionaryCacheKey(_slot.file_id, _slot.file_offset);
+        _segment_key =
+          SegmentCacheKey<DecodedFrame>(_slot.cache_id, _slot.file_offset);
       }
       FrameCacheKey(_segment_key, frame, _key);
       if (auto hit = _cache->Get<DecodedFrame>(_key);
@@ -446,10 +459,11 @@ class FrameReader {
            (row ^ next) < kBlockValues;
   }
 
-  IRS_FORCE_INLINE void FetchRows(this auto& self, const duckdb::idx_t* rows,
-                                  duckdb::idx_t count, T* out,
-                                  const duckdb::SelectionVector& sel,
-                                  duckdb::idx_t offset) {
+  IRS_FORCE_INLINE void FetchBlockRows(this auto& self,
+                                       const duckdb::idx_t* rows,
+                                       duckdb::idx_t count, T* out,
+                                       const duckdb::SelectionVector& sel,
+                                       duckdb::idx_t offset) {
     if constexpr (std::remove_reference_t<decltype(self)>::kPacks) {
       if (self.Packed()) {
         self.FetchPackedRows(rows, count, out, sel, offset);

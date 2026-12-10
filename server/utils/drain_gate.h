@@ -22,7 +22,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 
 #include "iresearch/utils/assert.hpp"
@@ -51,17 +51,19 @@ class DrainGate final {
   [[nodiscard]] Pass TryEnter() noexcept;
   [[nodiscard]] Closed Close(duckdb::ClientContext& context);
   bool IsClosed() const noexcept {
-    return _state.load(std::memory_order_relaxed) & kClosed;
+    return _state.load(std::memory_order_relaxed) >= kCloser;
   }
 
  private:
-  static constexpr uint32_t kClosed = 1;
-  static constexpr uint32_t kPass = 2;
+  static constexpr uint64_t kPass = 1;
+  static constexpr uint64_t kCloser = uint64_t{1} << 32;
+
+  static uint64_t Passes(uint64_t state) noexcept { return state % kCloser; }
 
   void Leave() noexcept;
   void Open() noexcept;
 
-  std::atomic<uint32_t> _state{0};
+  std::atomic<uint64_t> _state{0};
 };
 
 }  // namespace sdb::utils

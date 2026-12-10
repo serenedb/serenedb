@@ -158,6 +158,19 @@ void IcebergMultiFileReader::BindOptions(MultiFileOptions &options, MultiFileLis
 	MultiFileReader::BindOptions(options, files, return_types, names, bind_data);
 }
 
+IcebergMultiFileReaderGlobalState::IcebergMultiFileReaderGlobalState(const MultiFileList &file_list_p)
+    : MultiFileReaderGlobalState({}, file_list_p, true) {
+	if (auto iceberg_list = dynamic_cast<const IcebergMultiFileList *>(file_list.get())) {
+		iceberg_list->GetScanPlanner().StartPrefetch();
+	}
+}
+
+IcebergMultiFileReaderGlobalState::~IcebergMultiFileReaderGlobalState() {
+	if (auto iceberg_list = dynamic_cast<const IcebergMultiFileList *>(file_list.get())) {
+		iceberg_list->GetScanPlanner().StopPrefetch();
+	}
+}
+
 unique_ptr<MultiFileReaderGlobalState>
 IcebergMultiFileReader::InitializeGlobalState(ClientContext &context, const MultiFileOptions &file_options,
                                               const MultiFileReaderBindData &bind_data, const MultiFileList &file_list,

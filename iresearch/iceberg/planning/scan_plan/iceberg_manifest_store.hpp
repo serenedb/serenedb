@@ -23,6 +23,8 @@ public:
 	vector<IcebergDeleteFileReference> GetDeleteFiles(const vector<idx_t> &manifest_indexes) DUCKDB_REQUIRES(lock);
 	bool TryGetNextBatch(IcebergDataViewCursor &cursor) DUCKDB_REQUIRES(lock);
 	void FinishScanTasks() DUCKDB_REQUIRES(lock);
+	void StartPrefetch() DUCKDB_REQUIRES(lock);
+	void StopPrefetch() DUCKDB_REQUIRES(lock);
 	const vector<IcebergManifestListEntry> &DataManifests() DUCKDB_REQUIRES(lock);
 	const vector<IcebergManifestListEntry> &DeleteManifests() DUCKDB_REQUIRES(lock);
 	vector<reference<const IcebergManifestListEntry>> TransactionDataManifests() const DUCKDB_REQUIRES(lock);
@@ -50,6 +52,8 @@ private:
 	vector<bool> eagerly_loaded_data_manifests DUCKDB_GUARDED_BY(lock);
 	vector<IcebergManifestListEntry> transaction_data_manifests DUCKDB_GUARDED_BY(lock);
 	unique_ptr<IcebergManifestScanningState> data_manifest_read_state DUCKDB_GUARDED_BY(lock);
+	idx_t data_manifest_scan_files DUCKDB_GUARDED_BY(lock) = 0;
+	bool prefetching DUCKDB_GUARDED_BY(lock) = false;
 };
 
 } // namespace duckdb

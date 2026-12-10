@@ -56,6 +56,8 @@ public:
 	optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
 	//! File enumeration only: does not resolve partition constants or load delete manifests.
 	optional<IcebergDataFileDescriptor> GetDataFileDescriptor(idx_t file_id) const;
+	void StartPrefetch() const;
+	void StopPrefetch() const;
 	idx_t GetTotalFileCount() const;
 	unique_ptr<NodeStatistics> GetCardinality() const;
 	void GetStatistics(vector<PartitionStatistics> &result) const;

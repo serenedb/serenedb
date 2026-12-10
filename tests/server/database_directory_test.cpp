@@ -146,6 +146,8 @@ TEST_F(DatabaseDirectoryTest, AStoreDirectoryOnAnObjectStore) {
   ObjectStore().Publish(absl::StrCat(store, "/0000000000000007.col"), "rows");
   ObjectStore().Publish(absl::StrCat(store, "/0000000000000008.doc"), "rows");
   EXPECT_EQ(8, StorageBytes(store));
+  StorageFileSystem().RemoveDirectory(store);
+  EXPECT_FALSE(StorageFileSystem().DirectoryExists(store));
 }
 
 TEST_F(DatabaseDirectoryTest, RemoveTreeSaysWhetherTheTreeIsGone) {

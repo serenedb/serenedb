@@ -30,6 +30,10 @@ public:
 	virtual vector<IcebergDeleteFileReference> GetDeleteFiles(const vector<idx_t> &manifest_indexes) = 0;
 	virtual bool TryGetNextBatch(IcebergDataViewCursor &cursor) = 0;
 	virtual void FinishScanTasks() = 0;
+	virtual void StartPrefetch() {
+	}
+	virtual void StopPrefetch() {
+	}
 	virtual bool DeleteFileAppliesToDataFile(const string &data_file_path,
 	                                         const IcebergFileIdentity &delete_file) const = 0;
 	virtual const vector<IcebergManifestListEntry> &DataManifests() = 0;
@@ -54,6 +58,12 @@ public:
 	    DUCKDB_REQUIRES(store.lock);
 	bool TryGetNextBatch(IcebergDataViewCursor &cursor) override DUCKDB_REQUIRES(store.lock);
 	void FinishScanTasks() override DUCKDB_REQUIRES(store.lock);
+	void StartPrefetch() override DUCKDB_REQUIRES(store.lock) {
+		store.StartPrefetch();
+	}
+	void StopPrefetch() override DUCKDB_REQUIRES(store.lock) {
+		store.StopPrefetch();
+	}
 	bool DeleteFileAppliesToDataFile(const string &data_file_path,
 	                                 const IcebergFileIdentity &delete_file) const override;
 	const vector<IcebergManifestListEntry> &DataManifests() override DUCKDB_REQUIRES(store.lock);

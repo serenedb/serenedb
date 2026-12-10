@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: drop+create in the same schema that leaves row count unchanged must still be detected as stale (adversarial case that rules out a pure cardinality or xmin-aggregation staleness signal)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+SET GLOBAL pg_staleness_query_enabled = TRUE
+
+connection con1
+statement ok
+USE s
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS identity_swap_foo
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS identity_swap_bar
+
+connection con1
+statement ok
+CREATE TABLE identity_swap_foo AS SELECT 1 AS x
+
+# prime the cache with foo present
+connection con1
+query
+SELECT table_name FROM sdb_tables() WHERE table_name LIKE 'identity_swap_%' ORDER BY table_name
+----
+identity_swap_foo
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s2 (TYPE POSTGRES)
+
+connection con2
+statement ok
+USE s2
+
+# net pg_class row count for this schema is unchanged: one dropped, one created
+connection con2
+statement ok
+DROP TABLE identity_swap_foo
+
+connection con2
+statement ok
+CREATE TABLE identity_swap_bar AS SELECT 2 AS y
+
+# con1 must see bar and must NOT still see foo, despite unchanged cardinality
+# (filtered to database_name = 's' - con2's own s2 attach of the same physical
+# DB would otherwise also surface identity_swap_bar a second time)
+connection con1
+query
+SELECT table_name FROM sdb_tables() WHERE database_name = 's' AND table_name LIKE 'identity_swap_%' ORDER BY table_name
+----
+identity_swap_bar
+
+connection con1
+statement ok
+DROP TABLE identity_swap_bar
+
+connection con2
+statement ok
+USE ${__DATABASE__}
+
+connection con2
+statement ok
+DETACH s2
+
+statement ok
+RESET GLOBAL pg_staleness_query_enabled

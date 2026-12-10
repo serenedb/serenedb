@@ -22,12 +22,12 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <string>

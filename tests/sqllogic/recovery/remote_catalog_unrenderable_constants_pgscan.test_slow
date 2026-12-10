@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgfold_${__DATABASE__} (TYPE postgres);
+
+connection other
+statement error
+EXPLAIN (SQL) SELECT '{"":1}'::JSON::VARIANT;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: VARIANT object keys cannot be represented by a struct literal
+
+
+connection other
+query
+SELECT ('{"":1}'::JSON::VARIANT)::VARCHAR AS v;
+----
+v
+{''=1}
+
+connection other
+query
+SELECT finalize(combine_aggr(s)) = (SELECT approx_count_distinct(i) FROM range(1000) t(i)) AS same FROM (
+    SELECT to_aggregate_state(NULL::STRUCT(precision UTINYINT, registers UTINYINT[]), 'approx_count_distinct', ['BIGINT']) s
+    UNION ALL
+    SELECT approx_count_distinct(i) EXPORT_STATE FROM range(1000) t(i)
+) t;
+----
+same
+t
+
+connection default
+statement ok
+DETACH pgfold_${__DATABASE__};

@@ -1,0 +1,55 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT i id FROM range(10) t(i);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test VALUES (NULL);
+
+query
+FROM my_datalake.default_${__DATABASE__}.test ORDER BY ALL;
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+NULL
+
+statement ok
+call enable_logging(level='debug');
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test WHERE id=NULL;
+
+query
+select count(*) from sdb_logs() where message like '%Could not find IcebergDelete source%';
+----
+1

@@ -1,0 +1,49 @@
+show-column-names false
+
+# description: Test array_to_string_comma_default function
+
+query
+SELECT array_to_string_comma_default([1,2,3])
+----
+1,2,3
+
+query
+SELECT array_to_string_comma_default([1,2,3], sep:=',')
+----
+1,2,3
+
+query
+SELECT array_to_string_comma_default([1,2,3], sep:='')
+----
+123
+
+query
+SELECT array_to_string_comma_default([1,2,3], sep:='-')
+----
+1-2-3
+
+query
+SELECT array_to_string_comma_default(NULL, sep:='-')
+----
+NULL
+
+query
+SELECT array_to_string_comma_default([1, 2, 3], sep:=NULL)
+----
+1,2,3
+
+query
+SELECT array_to_string_comma_default([], sep:='-')
+----
+(empty)
+
+query rowsort
+SELECT array_to_string_comma_default([i, i + 1], sep:='-') FROM range(6) t(i) WHERE i<=2 OR i>4
+----
+0-1
+1-2
+2-3
+5-6
+
+statement error must be a constant expression
+SELECT array_to_string_comma_default([1, 2, 3], sep:=k) FROM repeat(',', 5) t(k)

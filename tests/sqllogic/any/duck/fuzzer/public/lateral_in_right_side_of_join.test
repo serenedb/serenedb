@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Lateral correlation in right side of join
+
+statement ok
+CREATE TABLE t0(c0 INT , c1 VARCHAR);
+
+statement ok
+CREATE TABLE t1( c1 INT);
+
+statement ok
+INSERT INTO t0 VALUES(4, 3);
+
+statement ok
+INSERT INTO t1 VALUES(2);
+
+query
+SELECT * FROM t1, t0 JOIN LATERAL (SELECT t1.c1 AS col0) _subq ON true;
+----
+2	4	3	2
+
+query
+SELECT * FROM t1, t0 INNER JOIN (SELECT t1.c1 AS col0) ON true;
+----
+2	4	3	2

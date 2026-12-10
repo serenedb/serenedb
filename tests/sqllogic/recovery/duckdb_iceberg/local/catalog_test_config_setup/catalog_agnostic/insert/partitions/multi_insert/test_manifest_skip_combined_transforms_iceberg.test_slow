@@ -1,0 +1,110 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test manifest skipping with combined transforms (identity + year) across multiple inserts
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_skip_combined;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_skip_combined (id int, region varchar, ts TIMESTAMP)
+PARTITIONED BY (region, year(ts));
+
+# Insert 1: US, year 2020
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_skip_combined
+select range, 'US', make_timestamp(2020, (range % 12) + 1, 15, 12, 0, 0)
+from range(100);
+
+# Insert 2: EU, year 2021
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_skip_combined
+select 100 + range, 'EU', make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0)
+from range(100);
+
+# Insert 3: US, year 2022
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_skip_combined
+select 200 + range, 'US', make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0)
+from range(100);
+
+# Insert 4: EU, year 2023
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_skip_combined
+select 300 + range, 'EU', make_timestamp(2023, (range % 12) + 1, 15, 12, 0, 0)
+from range(100);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined;
+----
+400
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Query US only - should skip the 2 EU manifest files
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined where region = 'US';
+----
+200
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Query year 2020 only - should skip 3 manifest files (2021, 2022, 2023)
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined
+where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;
+----
+100
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Verify correctness
+statement ok
+create table local_skip_combined as
+select range as id, 'US' as region, make_timestamp(2020, (range % 12) + 1, 15, 12, 0, 0) as ts from range(100)
+union all
+select 100 + range, 'EU', make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0) from range(100)
+union all
+select 200 + range, 'US', make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0) from range(100)
+union all
+select 300 + range, 'EU', make_timestamp(2023, (range % 12) + 1, 15, 12, 0, 0) from range(100);
+
+query nosort expected_result
+select * from local_skip_combined order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_skip_combined order by id;
+----

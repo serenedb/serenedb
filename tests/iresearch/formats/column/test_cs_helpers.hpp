@@ -26,9 +26,9 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>

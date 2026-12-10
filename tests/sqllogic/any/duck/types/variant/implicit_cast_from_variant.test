@@ -1,0 +1,143 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# VARIANT(INT32) -> INTEGER
+query
+select ['test', 'hello', 'world'][1::VARIANT::INTEGER]
+----
+test
+
+# VARIANT(INT32) -> BIGINT
+query
+select ['test', 'hello', 'world'][1::VARIANT]
+----
+test
+
+# VARIANT(INT64) -> BIGINT
+query
+select ['test', 'hello', 'world'][1::BIGINT::VARIANT]
+----
+test
+
+# VARIANT(VARCHAR) -> BOOL
+query
+select 'true'::VARIANT::BOOL;
+----
+t
+
+# VARIANT(OBJECT('a': VARCHAR)) -> STRUCT(a BOOLEAN)
+query
+select {'a': 'true'}::VARIANT::STRUCT(a BOOLEAN);
+----
+(t)
+
+# VARIANT(OBJECT('a': VARCHAR)) -> STRUCT(a BOOLEAN)
+statement error
+select {'a': 'lalala'}::VARIANT::STRUCT(a BOOLEAN);
+----
+<slt:ignore>Can't convert VARIANT(VARCHAR) value 'lalala' to 'STRUCT(a BOOLEAN)'<slt:ignore>
+
+
+# VARIANT(OBJECT('a': VARCHAR)) -> STRUCT(a BOOLEAN)
+statement error
+select {'b': 42, 'a': 'lalala', 'c': {'a': 'test'}}::VARIANT::STRUCT(a BOOLEAN);
+----
+<slt:ignore>Can't convert VARIANT(VARCHAR) value 'lalala' to 'STRUCT(a BOOLEAN)'<slt:ignore>
+
+
+# VARIANT(OBJECT('a': VARCHAR)) -> STRUCT(a BOOLEAN)
+statement error
+select {'b': 42, 'a': 'lalala', 'c': {'a': 'test'}}::VARIANT::STRUCT(a BOOLEAN);
+----
+<slt:ignore>Can't convert VARIANT(VARCHAR) value 'lalala' to 'STRUCT(a BOOLEAN)'<slt:ignore>
+
+
+# VARIANT(TIMESTAMP_MICROS) -> TIMESTAMP
+query
+select '2019/03/21'::TIMESTAMP::VARIANT::TIMESTAMP;
+----
+2019-03-21 00:00:00
+
+# Direct conversion
+query
+select '0.123456789'::DECIMAL(10,9)::VARIANT::DECIMAL(10,9)
+----
+0.123456789
+
+# Fallback conversion using Value
+query
+select '0.123456789'::DECIMAL(10,9)::VARIANT::DECIMAL(10,8)
+----
+0.12345679
+
+# Direct conversion from VARIANT(BLOB) -> BLOB
+query
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::BLOB;
+----
+\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573
+
+# Fallback conversion from VARIANT(BLOB) -> VARCHAR
+query
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::VARCHAR;
+----
+thisisalongblob\\x00withnullbytes
+
+# Added a fallback for nested types as well
+query
+select {'a': '[1, 2, 3, 4]'}::VARIANT::STRUCT(a INTEGER[])
+----
+("{1,2,3,4}")
+
+# Added a fallback for nested types as well
+query
+select {'a': ['1', '2', '3', '4']}::VARIANT::STRUCT(a INTEGER[])
+----
+("{1,2,3,4}")
+
+statement ok
+create table struct_cast_tbl(a STRUCT(a VARCHAR));
+
+statement ok
+insert into struct_cast_tbl select {'a': '[1, 2, 3, 4]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[8, 7, 6]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[10, 6, 4, 8, 9, 10, 12]'};
+
+# Added a fallback for nested types as well
+query rowsort
+select a::VARIANT::STRUCT(a INTEGER[]) from struct_cast_tbl;
+----
+("{1,2,3,4}")
+("{10,6,4,8,9,10,12}")
+("{8,7,6}")
+({})
+
+statement ok
+create table struct_cast_tbl2(a STRUCT(a INTEGER[]));
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [1, 2, 3, 4]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [8, 7, 6]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': []};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [10, 6, 4, 8, 9, 10, 12]};
+
+# Added a fallback for nested types as well
+query rowsort
+select a::VARIANT::STRUCT(a INTEGER[]) from struct_cast_tbl2;
+----
+("{1,2,3,4}")
+("{10,6,4,8,9,10,12}")
+("{8,7,6}")
+({})

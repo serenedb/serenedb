@@ -26,9 +26,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/types/timestamp.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

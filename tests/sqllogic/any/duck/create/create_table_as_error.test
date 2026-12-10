@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test incorrect usage of CREATE TABLE AS
+
+statement error
+CREATE TABLE tbl AS EXECUTE tbl;
+----
+<REGEX>:.*requires a SELECT clause.*

@@ -1,0 +1,199 @@
+show-column-names false
+
+control substitution on
+
+# description: Test UTF8 validation of strings in parquet files encoded as PLAIN, DELTA_LENGTH_BYTE_ARRAY, dba and dictionary
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='strict');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='duck');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet');
+
+query
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='ignore');
+----
+TREL
+
+query
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='replace');
+----
+TREL?
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='strict');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='duck');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet');
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='ignore');
+----
+TREL
+hello world
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='replace');
+----
+TREL?
+hello world
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='strict');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='duck');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet');
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='ignore');
+----
+TREL
+hello world
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='replace');
+----
+TREL?
+hello world
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='strict');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='duck');
+
+statement error
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet');
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='ignore');
+----
+TREL
+hello world
+
+query rowsort
+SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='replace');
+----
+TREL?
+hello world
+
+query rowsort
+SELECT * FROM parquet_scan(
+             '${TEST_RESOURCES}/duckdb/data/parquet-testing/binary_string.parquet',
+             binary_as_string=false
+         );
+----
+\\x626172
+\\x62617a
+\\x666f6f
+
+query
+SELECT * FROM read_parquet(
+    '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet',
+    utf8_validation='replace'
+)
+----
+TREL?
+
+query
+SELECT * FROM read_parquet(
+    '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet',
+    utf8_validation='ignore'
+)
+----
+TREL
+
+query
+SELECT * FROM read_parquet(
+    '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet',
+    utf8_validation='iGnOrE'
+)
+----
+TREL
+
+query
+SELECT hex(decode(from_hex('C328'), 'ignore'));
+----
+28
+
+query
+SELECT hex(decode(from_hex('E228A1'), 'ignore'));
+----
+28
+
+query
+SELECT hex(decode(from_hex('E28228'), 'ignore'));
+----
+28
+
+query
+SELECT hex(decode(from_hex('F0288CBC'), 'ignore'));
+----
+28
+
+query
+SELECT hex(decode(from_hex('C2FF28'), 'ignore'));
+----
+28
+
+query
+SELECT hex(decode(from_hex('C2FF28'), 'replace'));
+----
+3F3F28
+
+query
+SELECT hex(decode(from_hex('C08041'), 'ignore'));
+----
+41
+
+query
+SELECT hex(decode(from_hex('EDA08041'), 'ignore'));
+----
+41
+
+query
+SELECT hex(decode(from_hex('EDA08041'), 'replace'));
+----
+3F3F3F41
+
+query
+SELECT hex(decode(from_hex('F490808041'), 'ignore'));
+----
+41
+
+query
+SELECT hex(decode(from_hex('41E2FF42C08043'), 'ignore'));
+----
+414243
+
+query
+SELECT hex(decode(from_hex('41E2'), 'ignore'));
+----
+41
+
+# testing for issue 10747
+
+statement error
+SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet');
+
+statement error
+SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet', utf8_validation='strict');
+
+query
+SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet', utf8_validation='replace');
+----
+{6361663F,3F6C616974}
+
+query
+SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet', utf8_validation='ignore');
+----
+{636166,6C616974}

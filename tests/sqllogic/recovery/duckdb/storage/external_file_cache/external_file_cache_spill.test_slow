@@ -1,0 +1,97 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Evicted cache blocks of remote files spill to temporary files, those of local files are dropped
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET cache_local_files=true;
+
+statement ok
+SET memory_limit='200MB';
+
+# per-thread buffers grow past the memory limit with more threads
+statement ok
+SET threads=16
+
+statement ok
+SET temp_directory='${__TEST_DIR__}/external_file_cache_spill';
+
+statement ok
+SET preserve_insertion_order=false;
+
+# roughly 290MB of incompressible data, well above the memory limit
+statement ok
+COPY (SELECT hash(i) a, hash(i * 2) b, hash(i * 3) c FROM range_st(12000000) t(i))
+TO '${__TEST_DIR__}/efc_spill.parquet' (FORMAT parquet);
+
+# local files can be re-read at the same cost as a spilled block, so evicted local blocks are
+# dropped, never spilled
+query
+SELECT sum(a) - (SELECT sum(hash(i)) FROM range(12000000) t(i)),
+       sum(b) - (SELECT sum(hash(i * 2)) FROM range(12000000) t(i)),
+       sum(c) - (SELECT sum(hash(i * 3)) FROM range(12000000) t(i))
+FROM read_parquet('${__TEST_DIR__}/efc_spill.parquet');
+----
+0	0	0
+
+# the cache blocks are buffer-managed and stay within the memory limit
+query
+SELECT sum(nr_bytes) <= 200 * 1024 * 1024 FROM sdb_external_file_cache();
+----
+t
+
+query
+SELECT count(*) FROM sdb_external_file_cache() WHERE spilled;
+----
+0
+
+# reads must still reassemble the same data through the dropped blocks
+query
+SELECT sum(b) - (SELECT sum(hash(i * 2)) FROM range(12000000) t(i)),
+       sum(c) - (SELECT sum(hash(i * 3)) FROM range(12000000) t(i))
+FROM read_parquet('${__TEST_DIR__}/efc_spill.parquet');
+----
+0	0
+
+query
+SELECT count(*), min(temp), max(temp)
+FROM read_parquet('https://github.com/duckdb/duckdb-data/releases/download/v1.0/city_temperature.parquet') t(temp);
+----
+2905886	-99	110
+
+# shrinking the memory limit evicts the cache, remote blocks spill instead of being dropped
+statement ok
+SET memory_limit='1MB';
+
+query
+SELECT count(*) > 0 FROM sdb_external_file_cache() WHERE path LIKE '%city_temperature%' AND spilled;
+----
+t
+
+statement ok
+SET memory_limit='200MB';
+
+# the spilled blocks reassemble the same remote content
+query
+SELECT count(*), min(temp), max(temp)
+FROM read_parquet('https://github.com/duckdb/duckdb-data/releases/download/v1.0/city_temperature.parquet') t(temp);
+----
+2905886	-99	110
+
+# disabling the cache deletes all cache blocks, including spilled remote ones
+statement ok
+SET enable_external_file_cache=false;
+
+query
+SELECT count(*) FROM sdb_external_file_cache();
+----
+0
+
+statement ok
+SET enable_external_file_cache=true;

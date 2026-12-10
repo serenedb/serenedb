@@ -1,0 +1,211 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test connection pool live configuration
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+SET pg_pool_max_connections = 8
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES);
+
+statement ok
+RESET GLOBAL pg_pool_max_connections
+
+query
+SELECT catalog_name, max_connections, available_connections, total_connections, /*cache_hits,*/ cache_misses, try_failures, thread_local_cache_enabled, max_lifetime_millis, idle_timeout_millis, reaper_thread_running, reaper_thread_period_millis, health_check_query
+FROM postgres_configure_pool()
+ORDER BY catalog_name
+----
+s	8	1	1	1	0	f	0	60000	1	30000	SELECT 1
+s1	8	1	1	1	0	f	0	60000	1	30000	SELECT 1
+
+query
+SELECT catalog_name, acquire_mode
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	force
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', acquire_mode='wait')
+----
+s
+
+query
+SELECT catalog_name, acquire_mode
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	wait
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', max_connections=42)
+----
+s
+
+query
+SELECT catalog_name, max_connections 
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	42
+
+query
+SELECT catalog_name, max_connections 
+FROM postgres_configure_pool()
+ORDER BY catalog_name
+----
+s	42
+s1	8
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', wait_timeout_millis=42000)
+----
+s
+
+query
+SELECT catalog_name, wait_timeout_millis
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	42000
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', enable_thread_local_cache=FALSE)
+----
+s
+
+query
+SELECT catalog_name, thread_local_cache_enabled
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	f
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', max_lifetime_millis=42000)
+----
+s
+
+query
+SELECT catalog_name, max_lifetime_millis
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	42000
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', idle_timeout_millis=42000)
+----
+s
+
+query
+SELECT catalog_name, idle_timeout_millis 
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	42000
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', enable_reaper_thread=TRUE)
+----
+s
+
+query
+SELECT catalog_name, reaper_thread_running
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	t
+
+query
+SELECT catalog_name
+FROM postgres_configure_pool(catalog_name='s', health_check_query='')
+----
+s
+
+query
+SELECT catalog_name, health_check_query 
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	(empty)
+
+statement error 'catalog_name' argument must be specified
+FROM postgres_configure_pool(max_connections=42)
+
+statement error Catalog not found
+FROM postgres_configure_pool(catalog_name='fail', max_connections=42)
+
+statement ok
+DETACH s1
+
+statement ok
+DETACH s
+
+# health check query
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+query
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	SELECT 1
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+query
+FROM postgres_query('s', 'SELECT 42')
+----
+42
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+query
+SELECT catalog_name, health_check_query
+FROM postgres_configure_pool(catalog_name='s', health_check_query='SELECT_FAIL')
+----
+s	SELECT_FAIL
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	1
+
+query
+FROM postgres_query('s', 'SELECT 42')
+----
+42
+
+query
+SELECT catalog_name, available_connections
+FROM postgres_configure_pool(catalog_name='s')
+----
+s	0
+
+statement ok
+DETACH s

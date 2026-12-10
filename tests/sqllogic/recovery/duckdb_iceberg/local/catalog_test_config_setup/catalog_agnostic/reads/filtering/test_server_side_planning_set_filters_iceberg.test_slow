@@ -1,0 +1,127 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: IN lists and OR-of-equalities reach the server-side scan-planning request
+
+statement ok
+pragma enable_external_file_cache=false;
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_server_side_set_filters;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_server_side_set_filters (id int, bucket int)
+PARTITIONED BY (bucket);
+
+# One insert per partition, so each partition is its own data file.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_server_side_set_filters select range, 0 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_server_side_set_filters select 1000 + range, 1 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_server_side_set_filters select 2000 + range, 2 from range(1000);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_server_side_set_filters select 3000 + range, 3 from range(1000);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_server_side_set_filters;
+----
+4000
+
+statement ok
+CALL enable_logging(level='debug');
+
+# ------------------------------------------------------------------
+# An IN list is pushed down into the scan, so it must reach the plan request.
+# ------------------------------------------------------------------
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_server_side_set_filters where bucket IN (0, 3);
+----
+2000
+
+# Catalogs that do not do server-side planning log no plan request at all, so the
+# check passes trivially for them; where a plan request is made it must carry the set.
+query
+WITH plans AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('/plan body=')
+)
+SELECT (SELECT count(*) FROM plans) = 0
+    OR (SELECT count(*) FROM plans WHERE message.contains('"type":"in"')) > 0;
+----
+t
+
+# ------------------------------------------------------------------
+# DuckDB canonicalises OR-of-equalities on one column the same way.
+# ------------------------------------------------------------------
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_server_side_set_filters
+where bucket = 0 OR bucket = 3;
+----
+2000
+
+query
+WITH plans AS (
+    SELECT message FROM sdb_logs()
+    WHERE type = 'Iceberg' AND message.contains('/plan body=')
+)
+SELECT (SELECT count(*) FROM plans) = 0
+    OR (SELECT count(*) FROM plans
+        WHERE message.contains('"type":"in"') OR message.contains('"type":"or"')) > 0;
+----
+t
+
+statement ok
+CALL disable_logging();
+
+# ------------------------------------------------------------------
+# The rows are the same under both planning modes: the filter the server
+# receives only removes files that cannot match.
+# ------------------------------------------------------------------
+
+foreach server_side_scan true false
+
+statement ok
+set iceberg_use_server_side_scan_planning=${server_side_scan};
+
+query nosort in_filter_rows
+select id, bucket from my_datalake.default_${__DATABASE__}.test_server_side_set_filters
+where bucket IN (0, 3) order by id;
+----
+
+query nosort or_filter_rows
+select id, bucket from my_datalake.default_${__DATABASE__}.test_server_side_set_filters
+where bucket = 0 OR bucket = 3 order by id;
+----
+
+query nosort not_in_filter_rows
+select id, bucket from my_datalake.default_${__DATABASE__}.test_server_side_set_filters
+where bucket NOT IN (0, 3) order by id;
+----
+
+endloop

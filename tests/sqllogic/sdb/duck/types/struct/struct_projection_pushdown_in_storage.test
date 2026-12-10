@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+#statement ok
+#pragma disable_optimizer;
+
+statement ok
+CREATE TABLE test_structs(
+	col VARCHAR,
+	i STRUCT(a integer, b bool, c VARCHAR)
+);
+
+statement ok
+INSERT INTO test_structs VALUES
+	('test', {'a': 1, 'b': true, 'c': 'test'}),
+	('test', {'a': 2, 'b': false, 'c': 'hello'}),
+	('hello', NULL),
+	('test', {'a': 3, 'b': true, 'c': 'this is a long string'}),
+	('test', {'a': NULL, 'b': NULL, 'c': NULL});
+
+statement ok
+pragma explain_output = optimized_only
+
+# The 'struct_extract' expression is entirely removed
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT i.a FROM test_structs;
+----
+logical_opt	<!REGEX>:.*struct_extract.*

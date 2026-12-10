@@ -37,7 +37,7 @@ TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
   }
   ASSERT_EQ(held, SearchEngine::MaxConcurrentCompactions());
   {
-    const ManualCompactionSlot slot;
+    const ManualCompactionSlot slot{engine};
     EXPECT_EQ(slot.BuildWorkers().width, SearchEngine::MaxAnnBuildWorkers());
   }
   for (; held != 0; --held) {

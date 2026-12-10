@@ -1,0 +1,116 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the use_text_protocol option of ATTACH
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s.text_protocol
+
+statement ok
+CREATE TABLE s.text_protocol(i INTEGER, s VARCHAR)
+
+statement ok
+INSERT INTO s.text_protocol VALUES (42, 'hello'), (NULL, NULL)
+
+statement ok
+DETACH s
+
+# the protocol is resolved at ATTACH time and applies to every scan of the database:
+# both regular table scans and postgres_query (which is what CONNECT runs)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL true)
+
+query
+SELECT * FROM s.text_protocol ORDER BY i
+----
+42	hello
+NULL	NULL
+
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM text_protocol ORDER BY i')
+----
+42	hello
+NULL	NULL
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
+
+query
+SELECT * FROM s.text_protocol ORDER BY i
+----
+42	hello
+NULL	NULL
+
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM text_protocol ORDER BY i')
+----
+42	hello
+NULL	NULL
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'auto')
+
+query
+SELECT * FROM s.text_protocol ORDER BY i
+----
+42	hello
+NULL	NULL
+
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM text_protocol ORDER BY i')
+----
+42	hello
+NULL	NULL
+
+statement ok
+DETACH s
+
+# an explicit option at ATTACH time overrides the pg_use_text_protocol setting
+
+statement ok
+SET pg_use_text_protocol=true
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
+
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM text_protocol ORDER BY i')
+----
+42	hello
+NULL	NULL
+
+statement ok
+DETACH s
+
+statement ok
+RESET pg_use_text_protocol
+
+statement error Invalid value "maybe" for use_text_protocol, expected TRUE, FALSE or AUTO
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'maybe')
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s.text_protocol

@@ -1,0 +1,187 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.schema_evolution_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.schema_evolution_table(
+	evolve_to_long INTEGER,
+	evolve_to_timestamp DATE,
+	evolve_to_timestamp_ns DATE,
+	evolve_to_double FLOAT,
+	evolve_precision DECIMAL(7, 2)
+);
+
+statement ok
+begin transaction
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table VALUES
+	(
+		23123425, -- evolve_to_long
+		'1983/05/21'::DATE, -- evolve_to_timestamp
+		'1934/11/05'::DATE, -- evolve_to_timestamp_ns
+		9007199254740993::FLOAT, -- evolve_to_double
+		'23456.34'::DECIMAL(7,2), -- evolve_precision
+	);
+
+query
+select * from my_datalake.default_${__DATABASE__}.schema_evolution_table;
+----
+23123425	1983-05-21	1934-11-05	9007199000000000.0	23456.34
+
+# Can't downgrade from INTEGER to SMALLINT
+statement error Column 'evolve_to_long' of type 'INTEGER' can't be altered to type 'SMALLINT'
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_long TYPE SMALLINT;
+
+# ---- INTEGER -> BIGINT ----
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_long TYPE BIGINT;
+
+query
+select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_table;
+----
+23123425
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to_long) VALUES
+	(
+		9223372036854775807, -- evolve_to_long
+	);
+
+query rowsort
+select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_table;
+----
+23123425
+9223372036854775807
+
+# ---- DATE -> TIMESTAMP (V2) ----
+
+# date -> timestamp is a V3 type promotion (see the Iceberg spec's type
+# promotion table), so it must be rejected on a V2 table.
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp TYPE TIMESTAMP;
+----
+<slt:ignore>Column 'evolve_to_timestamp' of type 'DATE' can't be altered to type 'TIMESTAMP' (DATE to TIMESTAMP is an Iceberg V3 feature)<slt:ignore>
+
+
+# ---- DATE -> TIMESTAMP_NS (V2) ----
+
+# With a V2 table this fails
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp_ns TYPE TIMESTAMP_NS;
+----
+<slt:ignore>Column 'evolve_to_timestamp_ns' of type 'DATE' can't be altered to type 'TIMESTAMP_NS' (DATE to TIMESTAMP_NS is an Iceberg V3 feature)<slt:ignore>
+
+
+# ---- FLOAT -> DOUBLE ----
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_double TYPE DOUBLE;
+
+query
+select evolve_to_double from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_double IS NOT NULL;
+----
+9007199000000000.0
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to_double) VALUES
+	(
+		9007199254740993::DOUBLE, -- evolve_to_double
+	);
+
+query
+select evolve_to_double from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_double IS NOT NULL order by all;
+----
+9007199000000000.0
+9007199254740993.0
+
+# ---- DECIMAL -> DECIMAL ----
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(5, 2);
+----
+<slt:ignore>Column 'evolve_precision' of type 'DECIMAL(7,2)' can't be altered to type 'DECIMAL(5,2)'(DECIMAL evolution can only increase the width, not lower it, for reference: DECIMAL(width, scale))<slt:ignore>
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(8, 4);
+----
+<slt:ignore>Column 'evolve_precision' of type 'DECIMAL(7,2)' can't be altered to type 'DECIMAL(8,4)'(DECIMAL evolution has to preserve the original scale, for reference: DECIMAL(width, scale))<slt:ignore>
+
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(16, 2);
+
+query
+select evolve_precision from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_precision IS NOT NULL;
+----
+23456.34
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_precision) VALUES
+	(
+		12345123451234.99, -- evolve_precision
+	);
+
+query
+select evolve_precision from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_precision IS NOT NULL order by all;
+----
+23456.34
+12345123451234.99
+
+statement ok
+commit
+
+# -------------- Partition Tests --------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.schema_evolution_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.schema_evolution_table(
+	evolve_to_timestamp_partitioned DATE
+)
+
+statement ok
+alter table my_datalake.default_${__DATABASE__}.schema_evolution_table SET PARTITIONED BY (year(evolve_to_timestamp_partitioned));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table VALUES
+(
+	'1934/11/05'::DATE -- evolve_to_timestamp_partitioned
+);
+
+query
+select evolve_to_timestamp_partitioned from my_datalake.default_${__DATABASE__}.schema_evolution_table
+----
+1934-11-05
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp_partitioned TYPE TIMESTAMP;
+----
+<slt:ignore>Column 'evolve_to_timestamp_partitioned' of type 'DATE' can't be altered to type 'TIMESTAMP' (there is a partition field that refers to the column (name: year_evolve_to_timestamp_partitioned_1, partition_field_id: 1000))<slt:ignore>

@@ -1,0 +1,61 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #7887 - Test writing large strings using batch insertion
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+foreach skip_checkpoint true false
+
+statement ok
+CREATE TABLE test(val VARCHAR);
+
+statement ok
+INSERT INTO test VALUES (NULL);
+
+statement ok
+COPY (SELECT repeat('X', len) FROM (VALUES (903), (4932)) t(len)) TO '${__TEST_DIR__}/large_strings.parquet';
+
+statement ok
+INSERT INTO test FROM read_parquet([
+	'${__TEST_DIR__}/large_strings.parquet',
+	'${__TEST_DIR__}/large_strings.parquet']
+);
+
+query rowsort
+SELECT strlen(val) FROM test
+----
+4932
+4932
+903
+903
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query rowsort
+SELECT strlen(val) FROM test
+----
+4932
+4932
+903
+903
+NULL
+
+endloop

@@ -22,8 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/acl.hpp>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/catalog/acl.hpp>
+#include <iresearch/common/constants.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string_view>
@@ -71,7 +71,6 @@ inline constexpr std::array kForeignDataWrappers{
   SystemObject{kMinSystem + 500, "clickhouse_fdw"},
   SystemObject{kMinSystem + 501, "iceberg_fdw"},
   SystemObject{kMinSystem + 502, "postgres_fdw"},
-  SystemObject{kMinSystem + 503, "duckdb_fdw"},
   SystemObject{kMinSystem + 504, "serenedb_fdw"},
 };
 

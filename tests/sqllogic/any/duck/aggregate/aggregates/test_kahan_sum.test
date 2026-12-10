@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test sums in which temporary results are not exact
+
+statement ok
+CREATE TABLE doubles(n DOUBLE);
+
+statement ok
+INSERT INTO doubles (n) VALUES ('9007199254740992'::DOUBLE), (1::DOUBLE), (1::DOUBLE), (0::DOUBLE);
+
+# this would give the wrong result with a simple sum
+query
+SELECT FSUM(n)::BIGINT FROM doubles;
+----
+9007199254740994
+
+query
+SELECT sumKahan(n)::BIGINT FROM doubles;
+----
+9007199254740994
+
+query
+SELECT kahan_sum(n)::BIGINT FROM doubles;
+----
+9007199254740994

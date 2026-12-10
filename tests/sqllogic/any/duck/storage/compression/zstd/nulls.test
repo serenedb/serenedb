@@ -1,0 +1,27 @@
+show-column-names false
+
+statement ok
+create table tbl (
+	a varchar
+);
+
+statement ok
+set variable my_string = (
+	select concat(range(0,1000)::VARCHAR)
+);
+
+statement ok
+INSERT INTO tbl (a)
+SELECT CASE
+	WHEN (i % 7) = 0 THEN NULL
+	ELSE getvariable('my_string') || i
+END
+FROM range(5000) t(i);
+
+statement ok
+checkpoint
+
+query
+select count(*) from tbl where a IS NULL;
+----
+715

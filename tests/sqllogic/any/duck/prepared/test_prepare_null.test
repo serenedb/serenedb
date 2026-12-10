@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: PREPARE with NULL
+
+statement ok
+CREATE TABLE b (i TINYINT)
+
+statement ok
+PREPARE ps1 AS INSERT INTO b VALUES ($1)
+
+statement ok
+EXECUTE ps1 (NULL)
+
+query
+SELECT i FROM b
+----
+NULL
+
+statement ok
+PREPARE ps2 AS UPDATE b SET i=$1
+
+statement ok
+EXECUTE ps2 (NULL)
+
+query
+SELECT i FROM b
+----
+NULL
+
+statement ok
+PREPARE ps3 AS DELETE FROM b WHERE i=$1
+
+statement ok
+EXECUTE ps3 (NULL)
+
+query
+SELECT i FROM b
+----
+NULL

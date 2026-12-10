@@ -22,8 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <string>
 #include <vector>
 

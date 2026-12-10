@@ -1,0 +1,140 @@
+show-column-names false
+
+# description: Streaming window functions
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+statement ok
+create table integers (i int, j int)
+
+statement ok
+insert into integers values (2, 2), (2, 1), (1, 2), (1, NULL)
+
+# First value NULL
+query rowsort
+SELECT s,
+	first(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES (NULL), ('A'), (NULL), ('B')) t(s)
+----
+A	A
+B	A
+NULL	A
+NULL	NULL
+
+query rowsort
+SELECT s,
+	last(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES (NULL), ('A'), (NULL), ('B')) t(s)
+----
+A	A
+B	B
+NULL	A
+NULL	NULL
+
+# First value defined
+query rowsort
+SELECT s,
+	last(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES ('A'), (NULL), ('B'), (NULL)) t(s)
+----
+A	A
+B	B
+NULL	A
+NULL	B
+
+query rowsort
+SELECT s,
+	first(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+FROM (VALUES ('A'), (NULL), ('B'), (NULL)) t(s)
+----
+A	A
+B	A
+NULL	A
+NULL	A
+
+# Multiple blocks
+query
+WITH alternate AS (
+	SELECT 
+		range r,
+		IF(range % 2, range, NULL) s
+	FROM range(3000)
+)
+SELECT 
+	r,
+	s,
+	last(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) l
+FROM alternate
+QUALIFY l <> r - ((r + 1) % 2)
+----
+
+query
+WITH alternate AS (
+	SELECT 
+		range r,
+		IF(range < 2100, NULL, range) s
+	FROM range(3000)
+)
+SELECT 
+	r,
+	s,
+	first(s IGNORE NULLS) over(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) f
+FROM alternate
+QUALIFY (f IS NOT NULL AND r < 2100)
+     OR (f IS NULL AND r >= 2100)
+----
+
+#
+# Global state tests from #3275
+#
+
+# Original UNION ALL bug
+statement ok
+CREATE TABLE v1(id bigint);
+
+statement ok
+CREATE TABLE v2(id bigint);
+
+statement ok
+INSERT INTO v1 VALUES (11),  (12),  (13);
+
+statement ok
+INSERT INTO v2 VALUES (21),  (22);
+
+statement ok
+CREATE VIEW vertices_view AS
+  SELECT * FROM v1
+  UNION ALL
+  SELECT * FROM v2;
+
+# In a prepared statement that is executed multiple times
+statement ok
+PREPARE sw1 AS
+	SELECT i, row_number() OVER() AS row_no
+	FROM range(10, 20) tbl(i)
+	QUALIFY row_no <= ?::BIGINT
+;
+
+query rowsort
+EXECUTE sw1(10);
+----
+10	1
+11	2
+12	3
+13	4
+14	5
+15	6
+16	7
+17	8
+18	9
+19	10
+
+query rowsort
+EXECUTE sw1(2);
+----
+10	1
+11	2

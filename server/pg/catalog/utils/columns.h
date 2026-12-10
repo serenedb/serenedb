@@ -25,14 +25,14 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -155,11 +155,8 @@ std::vector<int16_t> ExpressionAttnums(
   const duckdb::TableCatalogEntry& table,
   const duckdb::ParsedExpression& expression);
 
-std::string ExpressionText(const duckdb::ParsedExpression& expression);
-
-const duckdb::TableCatalogEntry& SiblingTable(
-  duckdb::CatalogTransaction transaction, const duckdb::CatalogEntry& member,
-  const duckdb::Identifier& name);
+std::string ExpressionText(const duckdb::CatalogEntry& relation,
+                           const duckdb::ParsedExpression& expression);
 
 const duckdb::TableCatalogEntry& TriggerTable(
   duckdb::CatalogTransaction transaction,
@@ -174,7 +171,7 @@ template<typename R>
 const duckdb::UniqueConstraint* ReferencedKey(
   const duckdb::TableCatalogEntry& target, const R& attnums) {
   for (const auto& key : KeyIndexes(target)) {
-    if (absl::c_equal(KeyAttnums(target.GetColumns(), key), attnums)) {
+    if (absl::c_is_permutation(KeyAttnums(target.GetColumns(), key), attnums)) {
       return &key;
     }
   }

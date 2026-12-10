@@ -24,14 +24,14 @@
 // invocation and then read every row, which is the shape of the loops that
 // remain on the unified form.
 //
-//   perf stat -e instructions ./serenedb-bench-micro vector_access \
+//   perf stat -e instructions ./serenedb bench-micro vector_access \
 //     --benchmark_filter='^BM_Strings/' --benchmark_min_time=2000x
 
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/duckdb.hpp>
 #include <random>
 #include <string>
 #include <vector>

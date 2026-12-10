@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -105,7 +105,9 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper = AcquireTokenizer(ctx.client_context, analyzer_name);
+      override_wrapper =
+        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
+                         analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),

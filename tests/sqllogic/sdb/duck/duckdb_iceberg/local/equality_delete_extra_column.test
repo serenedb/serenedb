@@ -1,0 +1,27 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Equality-delete on a transform-partitioned table
+
+# id=2 is removed by an equality delete; the table is partitioned by bucket(val).
+query
+SELECT id, val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json') ORDER BY id;
+----
+1	a
+3	c
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json');
+----
+2
+
+# projecting only a non-key column must still apply the delete
+query
+SELECT val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_extra_column/warehouse/ns/t/metadata/vfinal.metadata.json') ORDER BY val;
+----
+a
+c

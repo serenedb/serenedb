@@ -1,0 +1,36 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement ok
+CREATE TABLE lhs AS
+SELECT
+    ST_Point(x, y) as geom,
+    (y * 50) + x // 10 as id
+FROM
+    generate_series(0, 500, 50) r1(x),
+    generate_series(0, 500, 50) r2(y);
+
+# Test joining with an empty RHS
+statement ok
+CREATE TABLE rhs (geom geometry, id integer);
+
+statement ok
+insert into rhs (VALUES
+    (ST_Point(0, 0), 1),
+    (ST_GeomFromText('MULTIPOLYGON EMPTY'), 2),
+    (ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'), 3),
+    (ST_GeomFromText(NULL), 4));
+
+query rowsort join_result
+SELECT * FROM lhs JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);
+----
+
+statement ok
+PRAGMA disabled_optimizers='extension'
+
+query rowsort left_join_result
+SELECT * FROM lhs LEFT JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);
+----

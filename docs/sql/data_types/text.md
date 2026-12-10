@@ -1,5 +1,6 @@
 ---
 title: Text
+description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, pick a compression codec, and write special characters."
 split: headings
 ---
 
@@ -29,6 +30,8 @@ You can specify a compression type for a string with the `USING COMPRESSION` cla
 For example, to apply zstd compression, run:
 
 <SqlLogicTest id="sql/data_types/text/example_002" />
+
+The codecs a text column takes, and the level some of them accept, are listed in [Columnstore Storage & Compression](../indexes/inverted/columnstore.md#codecs).
 
 ## Text Type Values
 

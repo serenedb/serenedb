@@ -21,23 +21,35 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <initializer_list>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/storage_versions.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
+#include <iterator>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "hook_file_system.hpp"
 #include "index/doc_generator.hpp"
-#include "index/index_tests.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "postings_cursor.hpp"
+#include "storage_versions.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
-// Stable per-name field ids, sourced from `tests::FieldIdFor` so the
-// canonical JSON factories and these tests agree on the id-per-name.
 [[maybe_unused]] inline constexpr irs::field_id kName =
   tests::FieldIdFor("name");
 [[maybe_unused]] inline constexpr irs::field_id kSeq = tests::FieldIdFor("seq");
@@ -50,388 +62,316 @@ namespace {
 [[maybe_unused]] inline constexpr irs::field_id kValue =
   tests::FieldIdFor("value");
 
-auto StoreName() {
-  return [](irs::IndexWriter::Document& doc, const tests::Document& src) {
-    const auto* name =
-      dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
-    if (name) {
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(), *name);
+void CommitNames(const tests::IndexDir& dir,
+                 std::initializer_list<std::string_view> names,
+                 std::optional<irs::IndexFeatures> indexed) {
+  auto session = dir.Session();
+  for (const auto name : names) {
+    tests::StringField field{"name", name};
+    field.id = kName;
+    auto doc = session.Insert();
+    if (indexed) {
+      field.index_features = *indexed;
+      ASSERT_TRUE(tests::InsertField(doc, field));
     }
-  };
+    irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), field);
+  }
+  dir.Commit(session);
+}
+
+irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
+                        const irs::SegmentView& segment) {
+  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(),
+                          segment.Base().Files());
+}
+
+std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
+                                                     duckdb::FileSystem& fs) {
+  return std::make_shared<const irs::SegmentDirectory>(
+    dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
+    false);
+}
+
+irs::Segment Reopen(const tests::IndexDir& dir, duckdb::FileSystem& fs,
+                    const irs::SegmentView& segment) {
+  return irs::Segment{Unowned(dir, fs), segment.Base().Entry()};
+}
+
+std::string CorruptionOf(const tests::IndexDir& dir,
+                         const irs::SegmentView& segment) {
+  const auto reopened = Reopen(dir, dir.Fs(), segment);
+  try {
+    reopened.Column(kName);
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    return std::string{e.message()};
+  }
+  return {};
 }
 
 }  // namespace
 
-TEST(composite_reader_test, term_ranges_span_segments) {
-  constexpr irs::field_id kBoth = 7;
-  constexpr irs::field_id kFirst = 8;
-  constexpr irs::field_id kAbsent = 9;
+TEST(segment_test, open_segment_without_files) {
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-  const auto add = [&](std::string_view both, std::string_view first) {
-    tests::Document doc;
-    auto both_field = std::make_shared<tests::StringField>("both", both);
-    both_field->id = kBoth;
-    doc.insert(both_field);
-    if (!first.empty()) {
-      auto first_field = std::make_shared<tests::StringField>("first", first);
-      first_field->id = kFirst;
-      doc.insert(first_field);
-    }
-    auto ctx = writer->GetBatch();
-    {
-      auto d = ctx.Insert();
-      ASSERT_TRUE(
-        tests::InsertFields(d, doc.indexed.begin(), doc.indexed.end()));
-    }
-    ctx.Commit();
-  };
-  add("m", "x");
-  add("b", "");
-  ASSERT_TRUE(writer->RefreshCommit());
-  add("a", "");
-  add("c", "");
-  ASSERT_TRUE(writer->RefreshCommit());
+  const auto id = irs::NextSegmentId(dir.SegmentIds());
+  auto& tracker = dir.Tracker(irs::FileName(id));
+  irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
+  const irs::Segment segment{dir.Directory(),
+                             {.files = tracker.Written(id),
+                              .rows = 0,
+                              .version = irs::BuildVersions().written}};
+  ASSERT_EQ(0, segment.Docs());
+  ASSERT_EQ(irs::kSegFile, segment.Files().kinds);
+  ASSERT_TRUE(segment.Reader().Columns().empty());
+  ASSERT_TRUE(segment.FieldIds().empty());
+}
 
-  const auto reader =
-    tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
+TEST(segment_test, writes_only_files_with_data) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  constexpr auto kPositions =
+    irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
+  CommitNames(dir, {"A", "B"}, std::nullopt);
+  CommitNames(dir, {"A", "B"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "B"}, kPositions);
+
+  const auto reader = dir.Read();
+  ASSERT_EQ(4, reader.size());
+  EXPECT_EQ(irs::kColFile | irs::kSegFile, reader[0].Base().Files().kinds);
+  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kSegFile,
+            reader[1].Base().Files().kinds);
+  EXPECT_EQ(irs::kColFile | irs::kDocFile | irs::kSegFile,
+            reader[2].Base().Files().kinds);
+  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kPosFile | irs::kSegFile,
+            reader[3].Base().Files().kinds);
+  size_t written = 0;
+  for (const auto& segment : reader) {
+    for (const auto& name :
+         tests::FilesOf(segment, segment.Base().Files().kinds)) {
+      EXPECT_TRUE(dir.Has(name)) << name;
+      ++written;
+    }
+  }
+  EXPECT_EQ(written, dir.Files().size());
+}
+
+TEST(segment_test, opens_files_on_first_use) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& written = reader[0];
+  ASSERT_EQ(irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kSegFile,
+            written.Base().Files().kinds);
+
+  tests::OpenedFiles fs{dir.Fs()};
+  const auto segment = Reopen(dir, fs, written);
+  EXPECT_EQ(3, segment.Docs());
+  EXPECT_EQ(written.Base().Files(), segment.Files());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
+
+  ASSERT_NE(nullptr, segment.Column(kName));
+  EXPECT_EQ(tests::FilesOf(written, written.Base().Files().kinds), fs.Take());
+
+  const auto* field = segment.Field(kName);
+  ASSERT_NE(nullptr, field);
+  EXPECT_EQ(2, field->size());
+  EXPECT_NE(nullptr, segment.Column(kName));
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
+}
+
+TEST(segment_test, reads_its_segment_file_on_first_use) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& written = reader[0];
+  const auto& files = written.Base().Files();
+
+  tests::OpenedFiles fs{dir.Fs()};
+  const auto directory = Unowned(dir, fs);
+  const irs::Segment segment{directory,
+                             {.files = files,
+                              .rows = written.Docs(),
+                              .version = written.Base().Entry().version}};
+  EXPECT_EQ(3, segment.Docs());
+  EXPECT_EQ(files, segment.Files());
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
+
+  const auto* field = segment.Field(kName);
+  ASSERT_NE(nullptr, field);
+  EXPECT_EQ(2, field->size());
+  EXPECT_EQ(tests::FilesOf(written, files.kinds), fs.Take());
+
+  auto absent = files;
+  absent.id = written.Id() + 1;
+  absent.ids[irs::KindIndex(irs::kSegFile)] = absent.id;
+  const irs::Segment missing{
+    directory,
+    {.files = absent, .rows = 3, .version = written.Base().Entry().version}};
+  EXPECT_ANY_THROW(missing.Column(kName));
+  EXPECT_ANY_THROW(missing.Field(kName));
+  EXPECT_FALSE(missing.Opened());
+  EXPECT_ANY_THROW(missing.Column(kName));
+}
+
+TEST(segment_test, releases_the_files_of_a_segment_never_read) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto written = dir.Files();
+  ASSERT_EQ(4, written.size());
+  auto reopened = dir.Reopen();
+  ASSERT_EQ(1, reopened.Read().size());
+  ASSERT_FALSE(reopened.Read()[0].Base().Opened());
+  reopened.Clear();
+  EXPECT_EQ(written.size(), reopened.RemoveReleased());
+  EXPECT_TRUE(dir.Files().empty());
+}
+
+TEST(segment_test, reads_its_segment_file_once) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& written = reader[0];
+
+  tests::OpenedFiles fs{dir.Fs()};
+  const auto segment = Reopen(dir, fs, written);
+  ASSERT_NE(nullptr, segment.Field(kName));
+  EXPECT_EQ(tests::FilesOf(written, written.Base().Files().kinds), fs.Take());
+  ASSERT_NE(nullptr, segment.Column(kName));
+  EXPECT_EQ(std::set<std::string>{}, fs.Take());
+}
+
+TEST(segment_test, reads_files_at_recorded_sizes) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& segment = reader[0];
+  const auto files = segment.Base().Files();
+  ASSERT_EQ(irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kSegFile,
+            files.kinds);
+  for (const auto kind :
+       {irs::kColFile, irs::kIdxFile, irs::kDocFile, irs::kSegFile}) {
+    const auto name = *tests::FilesOf(segment, kind).begin();
+    EXPECT_EQ(dir.Open(name, duckdb::MappedFileAccess::NORMAL)->GetSize(),
+              files.Size(kind))
+      << name;
+  }
+  EXPECT_NO_THROW(MetaOf(dir, segment));
+  EXPECT_EQ("", CorruptionOf(dir, segment));
+
+  for (const auto kind : {irs::kColFile, irs::kSegFile}) {
+    const auto name = *tests::FilesOf(segment, kind).begin();
+    const auto original = dir.ReadWhole(name);
+    auto longer = original;
+    longer.push_back(0);
+    const auto rewrite = [&](const irs::bstring& bytes) {
+      auto out = dir.Create(name);
+      out->WriteData(bytes.data(), bytes.size());
+      out->Close();
+    };
+    rewrite(longer);
+    const auto size_error = CorruptionOf(dir, segment);
+    EXPECT_NE(std::string::npos,
+              size_error.find("but its segment recorded it as"))
+      << name << ": " << size_error;
+    EXPECT_NE(std::string::npos, size_error.find(name))
+      << name << ": " << size_error;
+    rewrite(original);
+  }
+  EXPECT_EQ("", CorruptionOf(dir, segment));
+}
+
+TEST(segment_test, segment_list_round_trip) {
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"C"}, std::nullopt);
+  const auto reader = dir.Read();
   ASSERT_EQ(2, reader.size());
-  const auto* both = reader.GetTermRange(kBoth, irs::StringLayout::kStrings);
-  ASSERT_TRUE(both);
-  EXPECT_EQ(irs::ViewCast<char>(both->min), "a");
-  EXPECT_EQ(irs::ViewCast<char>(both->max), "m");
-  EXPECT_EQ(both->docs, 4);
-  const auto* first = reader.GetTermRange(kFirst, irs::StringLayout::kStrings);
-  ASSERT_TRUE(first);
-  EXPECT_EQ(irs::ViewCast<char>(first->min), "x");
-  EXPECT_EQ(irs::ViewCast<char>(first->max), "x");
-  EXPECT_EQ(first->docs, 1);
-  EXPECT_FALSE(reader.GetTermRange(kAbsent, irs::StringLayout::kStrings));
-  EXPECT_FALSE(reader.GetTermRange(kBoth, irs::StringLayout::kNulls));
-}
-
-TEST(composite_reader_test, open) {
-  tests::JsonDocGenerator gen(
-    TestBase::resource("simple_sequential.json"),
-    [](tests::Document& doc, const std::string& name,
-       const tests::JsonDocGenerator::JsonValue& data) {
-      if (tests::JsonDocGenerator::ValueType::STRING == data.vt) {
-        auto field = std::make_shared<tests::StringField>(name, data.str);
-        field->id = tests::FieldIdForRuntime(name);
-        doc.insert(std::move(field));
-      }
-    });
-
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-  const tests::Document* doc6 = gen.next();
-  const tests::Document* doc7 = gen.next();
-  const tests::Document* doc8 = gen.next();
-  const tests::Document* doc9 = gen.next();
-
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-
-  // create index
-  {
-    // open writer
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-
-    // add first segment
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc1->indexed.begin(), doc1->indexed.end()));
-        StoreName()(d, *doc1);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc2->indexed.begin(), doc2->indexed.end()));
-        StoreName()(d, *doc2);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc3->indexed.begin(), doc3->indexed.end()));
-        StoreName()(d, *doc3);
-      }
-      ctx.Commit();
-    }
-    writer->RefreshCommit();
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    // add second segment
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc4->indexed.begin(), doc4->indexed.end()));
-        StoreName()(d, *doc4);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc5->indexed.begin(), doc5->indexed.end()));
-        StoreName()(d, *doc5);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc6->indexed.begin(), doc6->indexed.end()));
-        StoreName()(d, *doc6);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc7->indexed.begin(), doc7->indexed.end()));
-        StoreName()(d, *doc7);
-      }
-      ctx.Commit();
-    }
-    writer->RefreshCommit();
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
-
-    // add third segment
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc8->indexed.begin(), doc8->indexed.end()));
-        StoreName()(d, *doc8);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc9->indexed.begin(), doc9->indexed.end()));
-        StoreName()(d, *doc9);
-      }
-      ctx.Commit();
-    }
-    writer->RefreshCommit();
-    tests::AssertSnapshotEquality(
-      writer->GetSnapshot(),
-      tests::OpenReader(dir, irs::tests::DefaultReaderOptions()));
+  std::vector<const irs::Segment*> listed;
+  for (const auto& segment : reader) {
+    listed.push_back(&segment.Base());
+  }
+  const auto opened =
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), irs::WriteSegmentList(listed));
+  ASSERT_EQ(listed.size(), opened.size());
+  for (size_t i = 0; i != listed.size(); ++i) {
+    EXPECT_EQ(listed[i]->Files(), opened[i]->Files());
+    EXPECT_EQ(listed[i]->Docs(), opened[i]->Docs());
+    EXPECT_EQ(listed[i]->Entry().version, opened[i]->Entry().version);
+    EXPECT_NE(nullptr, opened[i]->Column(kName));
   }
 
-  // open reader
-  auto rdr = tests::OpenReader(dir, irs::tests::DefaultReaderOptions());
-  ASSERT_EQ(9, rdr.docs_count());
-  ASSERT_EQ(9, rdr.live_docs_count());
-  ASSERT_EQ(3, rdr.size());
-
-  // check subreaders
-  auto sub = rdr.begin();
-
-  // first segment
+  std::string newer;
   {
-    ASSERT_NE(rdr.end(), sub);
-    ASSERT_EQ(1, sub->size());
-    ASSERT_EQ(3, sub->docs_count());
-    ASSERT_EQ(3, sub->live_docs_count());
-
-    const auto* column = sub->Column(kName);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
-
-    // read documents
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(values, 1));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(values, 2));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(values, 3));
-
-    // read invalid document
-    ASSERT_TRUE(values.IsNull(4));
+    const tests::FakeBuild build{2, 1, 2};
+    newer = irs::WriteSegmentList(listed);
   }
-
-  // second segment
-  {
-    ++sub;
-    ASSERT_NE(rdr.end(), sub);
-    ASSERT_EQ(1, sub->size());
-    ASSERT_EQ(4, sub->docs_count());
-    ASSERT_EQ(4, sub->live_docs_count());
-
-    const auto* column = sub->Column(kName);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
-
-    // read documents
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(values, 1));
-    ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(values, 2));
-    ASSERT_EQ("F", irs::tests::ReadStoredStr<std::string_view>(values, 3));
-    ASSERT_EQ("G", irs::tests::ReadStoredStr<std::string_view>(values, 4));
-
-    // read invalid document
-    ASSERT_TRUE(values.IsNull(5));
+  const tests::FakeBuild older{1, 1, 1};
+  try {
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
+    ADD_FAILURE() << "opened a segment list of a newer storage version";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_NE(std::string::npos, std::string_view{e.what()}.find(
+                                   "segment list has storage version sdb_v2"))
+      << e.what();
   }
-
-  // third segment
-  {
-    ++sub;
-    ASSERT_NE(rdr.end(), sub);
-    ASSERT_EQ(1, sub->size());
-    ASSERT_EQ(2, sub->docs_count());
-    ASSERT_EQ(2, sub->live_docs_count());
-
-    const auto* column = sub->Column(kName);
-    ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{*sub, *column};
-
-    // read documents
-    ASSERT_EQ("H", irs::tests::ReadStoredStr<std::string_view>(values, 1));
-    ASSERT_EQ("I", irs::tests::ReadStoredStr<std::string_view>(values, 2));
-
-    // read invalid document
-    ASSERT_TRUE(values.IsNull(3));
-  }
-
-  ++sub;
-  ASSERT_EQ(rdr.end(), sub);
-}
-
-TEST(segment_reader_test, open_invalid_segment) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-
-  /* open invalid segment */
-  {
-    irs::SegmentMeta meta;
-    meta.name = "invalid_segment_name";
-
-    auto rdr = irs::SegmentReaderImpl::Open(
-      dir.Db(), dir.Fs(), dir.Root(), meta, irs::IndexReaderOptions{}, nullptr);
-    ASSERT_NE(nullptr, rdr);
-    ASSERT_EQ(0, rdr->docs_count());
+  const tests::FakeBuild newest{2, 2, 2};
+  try {
+    irs::OpenSegmentList(Unowned(dir, dir.Fs()), newer);
+    ADD_FAILURE() << "opened a segment of a storage version no longer read";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED) << e.what();
+    EXPECT_NE(std::string::npos,
+              std::string_view{e.what()}.find(
+                "segment " + irs::FileName(listed.front()->Id()) +
+                " has storage version sdb_v1"))
+      << e.what();
   }
 }
 
-TEST(segment_reader_test, open) {
+TEST(segment_test, open) {
   tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                               &tests::GenericJsonFieldFactory);
-  const tests::Document* doc1 = gen.next();
-  const tests::Document* doc2 = gen.next();
-  const tests::Document* doc3 = gen.next();
-  const tests::Document* doc4 = gen.next();
-  const tests::Document* doc5 = gen.next();
-
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};
-  irs::CompositeReader writer_snapshot;
   {
-    // open writer
-    auto writer = tests::IndexWriter::Make(dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-
-    // add first segment
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc1->indexed.begin(), doc1->indexed.end()));
-        StoreName()(d, *doc1);
+    auto session = dir.Session();
+    for (size_t i = 0; i != 5; ++i) {
+      const tests::Document* src = gen.next();
+      ASSERT_NE(nullptr, src);
+      auto d = session.Insert();
+      ASSERT_TRUE(
+        tests::InsertFields(d, src->indexed.begin(), src->indexed.end()));
+      const auto* name =
+        dynamic_cast<const tests::StringField*>(src->stored.get_by_id(kName));
+      if (name) {
+        irs::tests::StoreFieldAt(*d.Columns(), kName, d.DocId(), *name);
       }
-      ctx.Commit();
     }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc2->indexed.begin(), doc2->indexed.end()));
-        StoreName()(d, *doc2);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc3->indexed.begin(), doc3->indexed.end()));
-        StoreName()(d, *doc3);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc4->indexed.begin(), doc4->indexed.end()));
-        StoreName()(d, *doc4);
-      }
-      ctx.Commit();
-    }
-    {
-      auto ctx = writer->GetBatch();
-      {
-        auto d = ctx.Insert();
-        ASSERT_TRUE(
-          tests::InsertFields(d, doc5->indexed.begin(), doc5->indexed.end()));
-        StoreName()(d, *doc5);
-      }
-      ctx.Commit();
-    }
-    writer->RefreshCommit();
-    writer_snapshot = writer->GetSnapshot();
+    dir.Commit(session);
   }
 
   // check segment
   {
-    irs::SegmentMeta meta;
-    meta.docs_count = 5;
-    meta.live_docs_count = 5;
-    meta.name = irs::FileName(1);
-    meta.kinds = dir.Committed().front().kinds;
+    const auto reader = dir.Read();
+    ASSERT_EQ(1, reader.size());
+    const auto opened = Reopen(dir, dir.Fs(), reader[0]);
+    const irs::SegmentView segment{opened, nullptr, nullptr, 0};
+    ASSERT_EQ(5, segment.Docs());
+    ASSERT_EQ(5, segment.LiveDocs());
 
-    auto rdr =
-      irs::SegmentReaderImpl::Open(dir.Db(), dir.Fs(), dir.Root(), meta,
-                                   irs::tests::DefaultReaderOptions(), nullptr);
-    ASSERT_FALSE(!rdr);
-    ASSERT_EQ(1, rdr->size());
-    ASSERT_EQ(meta.docs_count, rdr->docs_count());
-    ASSERT_EQ(meta.live_docs_count, rdr->live_docs_count());
-
-    auto& segment = *rdr->begin();
     const auto* column = segment.Column(kName);
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
@@ -445,18 +385,9 @@ TEST(segment_reader_test, open) {
 
     ASSERT_TRUE(values.IsNull(6));  // read invalid document
 
-    // check iterators
-    {
-      auto it = rdr->begin();
-      ASSERT_EQ(rdr.get(), &*it); /* should return self */
-      ASSERT_NE(rdr->end(), it);
-      ++it;
-      ASSERT_EQ(rdr->end(), it);
-    }
-
     // check field ids
     {
-      auto ids = rdr->field_ids();
+      auto ids = segment.FieldIds();
       ASSERT_EQ(6, ids.size());
       // Ids are sorted ascending; doc-generator assigns ids via the fixture,
       // not by name. Without a real catalog we only check the count here.
@@ -464,7 +395,7 @@ TEST(segment_reader_test, open) {
 
     // check live docs
     {
-      auto it = rdr->docs_iterator();
+      auto it = segment.DocsIterator();
       ASSERT_EQ(1, it->Next());
       ASSERT_EQ(2, it->Next());
       ASSERT_EQ(3, it->Next());
@@ -477,17 +408,17 @@ TEST(segment_reader_test, open) {
     // check field metadata
     {
       {
-        ASSERT_EQ(6, rdr->field_ids().size());
+        ASSERT_EQ(6, segment.FieldIds().size());
       }
 
       // check field
       {
         constexpr irs::field_id id = kName;
-        auto field = rdr->field(id);
+        auto field = segment.Field(id);
         ASSERT_EQ(id, field->meta().id);
 
         // check terms
-        auto terms = rdr->field(id);
+        auto terms = segment.Field(id);
         ASSERT_NE(nullptr, terms);
 
         ASSERT_EQ(5, terms->size());
@@ -585,23 +516,23 @@ TEST(segment_reader_test, open) {
       {
         constexpr irs::field_id id = kSeq;  // "seq"
         constexpr auto kNumeric = irs::NumericLayout::kNumbers;
-        auto field = rdr->field(id, kNumeric);
+        auto field = segment.Field(id, kNumeric);
         ASSERT_NE(nullptr, field);
         ASSERT_EQ(id, field->meta().id);
 
         // check terms
-        auto terms = rdr->field(id, kNumeric);
+        auto terms = segment.Field(id, kNumeric);
         ASSERT_NE(nullptr, terms);
       }
 
       // check field
       {
         constexpr irs::field_id id = kSame;  // "same"
-        auto field = rdr->field(id);
+        auto field = segment.Field(id);
         ASSERT_EQ(id, field->meta().id);
 
         // check terms
-        auto terms = rdr->field(id);
+        auto terms = segment.Field(id);
         ASSERT_NE(nullptr, terms);
         ASSERT_EQ(1, terms->size());
         ASSERT_EQ(5, terms->docs_count());
@@ -642,11 +573,11 @@ TEST(segment_reader_test, open) {
       // check field
       {
         constexpr irs::field_id id = kDuplicated;  // "duplicated"
-        auto field = rdr->field(id);
+        auto field = segment.Field(id);
         ASSERT_EQ(id, field->meta().id);
 
         // check terms
-        auto terms = rdr->field(id);
+        auto terms = segment.Field(id);
         ASSERT_NE(nullptr, terms);
         ASSERT_EQ(2, terms->size());
         ASSERT_EQ(4, terms->docs_count());
@@ -699,11 +630,11 @@ TEST(segment_reader_test, open) {
       // check field
       {
         constexpr irs::field_id id = kPrefix;  // "prefix"
-        auto field = rdr->field(id);
+        auto field = segment.Field(id);
         ASSERT_EQ(id, field->meta().id);
 
         // check terms
-        auto terms = rdr->field(id);
+        auto terms = segment.Field(id);
         ASSERT_NE(nullptr, terms);
         ASSERT_EQ(2, terms->size());
         ASSERT_EQ(2, terms->docs_count());
@@ -751,7 +682,7 @@ TEST(segment_reader_test, open) {
 
       // invalid field
       {
-        ASSERT_EQ(nullptr, rdr->field(static_cast<irs::field_id>(999)));
+        ASSERT_EQ(nullptr, segment.Field(static_cast<irs::field_id>(999)));
       }
     }
   }

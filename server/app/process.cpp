@@ -28,7 +28,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>
@@ -81,8 +81,8 @@ void ParseOptions(int argc, char* argv[]) {
   absl::SetProgramUsageMessage(
     "serened -- SereneDB pg-wire server\n\n"
     "Usage:\n"
-    "  serened <data-dir> [--flag=value ...]\n"
-    "  serenedb server <data-dir> [--flag=value ...]\n"
+    "  serened <server-dir> [--flag=value ...]\n"
+    "  serenedb server <server-dir> [--flag=value ...]\n"
     "  serenedb shell [shell args ...]\n"
     "  serenedb psql  [psql args ...]\n\n"
     "Flag sources (absl built-in, full definitions under --helpfull):\n"
@@ -105,11 +105,11 @@ void ParseOptions(int argc, char* argv[]) {
 
   auto positionals = absl::ParseCommandLine(argc, argv);
   if (positionals.size() == 2) {
-    lifecycle::SetDataDirArg(positionals[1]);
+    lifecycle::SetServerDirArg(positionals[1]);
   } else if (positionals.size() > 2) {
     // Runs before the DuckDB-backed log is up (SDB_* would crash), so report
     // this CLI usage error straight to stderr, like absl's own flag errors.
-    std::fputs("serened: expected at most one positional data-dir arg\n",
+    std::fputs("serened: expected at most one positional server-dir arg\n",
                stderr);
     irs::FatalErrorExit();
   }
@@ -127,6 +127,7 @@ void WaitForShutdown() {
   SDB_INFO(GENERAL, "received shutdown signal, beginning shut down sequence");
 #ifdef SDB_FAULT_INJECTION
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
+  SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
   duckdb::FaultPoints::Clear();
 #endif
 }

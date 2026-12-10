@@ -22,15 +22,19 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_map.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/dependency.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/parsed_data/create_trigger_info.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_map.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/dependency.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace sdb::catalog {
@@ -45,7 +49,8 @@ void ScanDependents(duckdb::CatalogTransaction transaction,
                     duckdb::CatalogEntry& subject, EdgeVisitor visit);
 
 void DropDependents(duckdb::CatalogTransaction transaction,
-                    duckdb::CatalogEntry& entry, bool cascade);
+                    duckdb::CatalogEntry& entry, bool cascade,
+                    std::span<const duckdb::idx_t> together = {});
 
 std::vector<duckdb::Identifier> DropOwnedSequences(
   duckdb::CatalogTransaction transaction, duckdb::TableCatalogEntry& table,
@@ -60,6 +65,9 @@ duckdb::optional_ptr<duckdb::CatalogEntry> OwnerOf(
 void RefuseDependents(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& entry,
   absl::FunctionRef<bool(const duckdb::CatalogEntry&)> refuses);
+
+void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
+                            const duckdb::catalog_entry_vector_t& entries);
 
 struct PendingDefault {
   duckdb::idx_t table = 0;
@@ -77,6 +85,28 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       const duckdb::Identifier& new_schema,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults);
+
+size_t ColumnPart(const duckdb::CatalogEntry& relation,
+                  const duckdb::ColumnRefExpression& reference);
+
+bool IsNested(duckdb::CatalogTransaction transaction,
+              const duckdb::CatalogEntry& schema);
+
+struct NamingDependents {
+  irs::containers::FlatHashSet<duckdb::idx_t> seen;
+  std::vector<std::string> lines;
+};
+
+void CollectNamingDependents(duckdb::CatalogTransaction transaction,
+                             duckdb::CatalogEntry& subject,
+                             NamingDependents& dependents);
+
+void RefuseDependents(const duckdb::CatalogEntry& subject,
+                      const NamingDependents& dependents);
+
+std::string OtherObjects(size_t count);
+
+std::string OthersDependOn(size_t count, std::string_view subject);
 
 void SetDefaults(duckdb::CatalogTransaction transaction,
                  duckdb::Catalog& catalog,

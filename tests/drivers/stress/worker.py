@@ -126,6 +126,7 @@ class Worker(threading.Thread):
         self.status.op_kind = op.kind
         self.status.started_at = time.monotonic()
         try:
+            self.conn.autocommit = op.autocommit
             for sql in op.statements:
                 with self.conn.cursor() as cur:
                     cur.execute(sql)
@@ -230,7 +231,6 @@ class Worker(threading.Thread):
             if outcome is Outcome.COMMITTED:
                 self.state.note_created(op)
                 self.state.note_rows(op)
-                self.state.note_attachment(op)
                 self.state.note_dropped(op)
                 self.status.committed += 1
             if outcome is Outcome.UNKNOWN_CRASH:

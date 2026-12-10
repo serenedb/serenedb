@@ -1,5 +1,6 @@
 ---
 title: CREATE SERVER
+description: "Connect to PostgreSQL or ClickHouse through a foreign server with CREATE SERVER. It survives restarts, and USAGE privileges control who can query it."
 split: headings
 ---
 
@@ -8,7 +9,7 @@ import RailroadSource from './diagram.js';
 
 import DocCallout from "@site/src/components/DocCallout";
 
-A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — a DuckDB file or the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
+A **foreign server** names a remote database — ClickHouse or PostgreSQL — or a database on disk — the directory of a SereneDB database — together with what is needed to reach it, and stores that definition in the catalog. Once created, the server is a catalog you query like any other: `server_name.schema.table`.
 
 The difference from [`ATTACH`](../attach/index.md) is persistence and access control. An attachment is session-level state that disappears when the server process restarts, and it carries no privileges of its own. A foreign server is **catalog DDL**: it survives restart, re-connects automatically on boot, has an owner, and is protected by `USAGE` privileges.
 
@@ -42,15 +43,14 @@ CREATE SERVER orders FOREIGN DATA WRAPPER postgres_fdw
 
 ### Foreign-data wrappers
 
-The wrapper name selects the connector. Five are implemented:
+The wrapper name selects the connector. Four are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
 | `clickhouse_fdw` | ClickHouse, over its native protocol |
-| `duckdb_fdw` | A DuckDB database file; see [DuckDB files](#duckdb-files) |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) |
 | `postgres_fdw` | PostgreSQL, over the wire protocol |
-| `serenedb_fdw` | A database in the data directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
+| `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
 
 Any other wrapper name is rejected at `CREATE SERVER` time.
 
@@ -97,7 +97,7 @@ This makes a successful `CREATE SERVER` a positive statement about reachability,
 
 <DocCallout type="attention">
 
-There is no `CREATE OR REPLACE SERVER` and no `ALTER SERVER`. To change a server's options, `DROP SERVER` and create it again.
+There is no `CREATE OR REPLACE SERVER`, and `ALTER SERVER` only changes the owner. To change a server's options, `DROP SERVER` and create it again.
 
 </DocCallout>
 
@@ -117,7 +117,7 @@ CREATE TABLE orders.staging.import (id INTEGER PRIMARY KEY, val TEXT);
 INSERT INTO orders.staging.import VALUES (1, 'first');
 ```
 
-Filter pushdown applies as it does for an attachment: equality, `IN` and other supported predicates are translated into the remote query rather than filtered locally.
+Filter pushdown applies as it does for an attachment: equality, `IN` and other supported predicates are translated into the remote query rather than filtered locally. A predicate the connector cannot translate, such as one comparing a PostgreSQL enum column with a constant, is filtered locally.
 
 To see the queries sent to the remote, enable the `PostgresQueryLog` or `ClickHouseQueryLog` [log type](../../../configuration/logging/index.md#list-of-available-log-types) with the `memory` [log storage](../../../configuration/logging/index.md#log-storages), and read them, with their durations, from `sdb_logs_parsed`. The server logs to `stdout` by default, which `sdb_logs_parsed` cannot read. Both choices apply to the whole server: until `CALL enable_logging(storage = 'stdout')` switches back, its log holds only this log type, in memory.
 
@@ -127,22 +127,9 @@ SELECT id, val FROM analytics.events.pageviews ORDER BY id;
 SELECT query, duration_ms FROM sdb_logs_parsed('ClickHouseQueryLog');
 ```
 
-## DuckDB files
-
-`duckdb_fdw` attaches a DuckDB database file — the file [`ATTACH`](../attach/duckdb.md) opens — as a server, so it is re-attached on boot and guarded by `USAGE`. `path` names the file and is required; `read_only 'true'` opens it for reading only:
-
-```sql
-CREATE SERVER sales FOREIGN DATA WRAPPER duckdb_fdw
-  OPTIONS (path '/data/sales.duckdb', read_only 'true');
-
-SELECT count(*) FROM sales.main.orders;
-```
-
-Without `read_only` a local file is opened for reading and writing, and a remote one (`https://`, `s3://`, …) for reading only.
-
 ## Read-only SereneDB databases
 
-`serenedb_fdw` attaches a database from the data directory of another SereneDB server — the directory of a stopped server, a copy of it, or a disk snapshot — and serves it read-only. Its tables, views and inverted indexes are queried as usual:
+`serenedb_fdw` attaches a database from the server directory of another SereneDB server — the directory of a stopped server, a copy of it, or a disk snapshot — and serves it read-only. Its tables, views and inverted indexes are queried as usual:
 
 ```sql
 CREATE SERVER archive FOREIGN DATA WRAPPER serenedb_fdw
@@ -151,16 +138,16 @@ CREATE SERVER archive FOREIGN DATA WRAPPER serenedb_fdw
 SELECT id FROM archive.public.docs WHERE body @@ 'invoice';
 ```
 
-`path` is required and names the data directory, the directory the other server was started with. `database` names the database to attach and defaults to `postgres`. `ATTACH '<path>' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')` attaches the same database until `DETACH` or a restart of the server.
+`path` is required and names the server directory, the directory the other server was started with. `database` names the database to attach and defaults to `postgres`. `ATTACH '<path>' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')` attaches the same database until `DETACH` or a restart of the server.
 
-A copy of the data directory is complete when it holds `engine_v1/wal` and `engine_v1/store`, which holds the index files of the database's tables and of the inverted indexes on its views. A database whose files are not all there is refused, and the error names the missing file. To copy the directory of a running server, run [`pg_backup_start`](../../../operations/backup.md) first, copy `engine_v1/wal` before `engine_v1/store`, and run `pg_backup_stop` once the copy is done.
+A copy of the server directory is complete when it holds `PG_VERSION`, `snapshot`, `wal` and `segments`, which holds the index files of the database's tables and of the inverted indexes on its views. A server started with `--wal_directory` keeps its write-ahead log (WAL) elsewhere: copy it into `wal`. A database whose files are not all there is refused, and the error names the missing file, except for the files in `segments`: a missing or damaged one fails only the queries that read its table or inverted index, and their error names the file. To copy the directory of a running server, take a [backup](../../../operations/backup.md): run `pg_backup_start`, copy `PG_VERSION`, `backups` and `segments`, run `pg_backup_stop`, and write the `labelfile` it returns as `backup_label` in the copy. Such a copy is attached as it was when `pg_backup_start` returned, from the snapshot in `backups` that the label names, without `snapshot` and `wal`.
 
-Tables and inverted indexes are read from the data directory only. A database is refused when one of its tables or inverted indexes is placed in a [tablespace](../create_tablespace/index.md) other than the database's own. A database created in a tablespace keeps the index files of its tables and indexes in `<system identifier>/engine_v1/store` at the tablespace's location: copy them into the `engine_v1/store` of the copy to attach it.
+Tables and inverted indexes are read from the server directory only. A database is refused when one of its tables or inverted indexes is placed in a [tablespace](../create_tablespace/index.md) other than the database's own. A database created in a tablespace keeps the index files of its tables and indexes in `segments` at the tablespace's location: copy them into the `segments` of the copy to attach it.
 
 ### What a read-only database does
 
-- **It shows every committed transaction.** The database reads the other server's log, so it holds every transaction that server committed before it stopped or before the copy was taken, also rows still kept in memory there. A copy taken while that server wrote shows the transactions committed before the copy reached the end of the log.
-- **Nothing on disk changes.** The data directory is only read: what the database writes while it serves queries stays in memory, and no compaction or other maintenance runs on it.
+- **It shows every committed transaction.** The database reads the other server's WAL, so it holds every transaction that server committed before it stopped or before the copy was taken, also rows still kept in memory there. A copy with a `backup_label` shows the transactions committed before `pg_backup_start` returned.
+- **Nothing on disk changes.** The server directory is only read: what the database writes while it serves queries stays in memory, and no compaction or other maintenance runs on it.
 - **Writes are refused.** `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `MERGE`, other DDL and `nextval` fail as on any read-only attachment, and `CREATE INDEX`, `VACUUM`, `REINDEX` and `es_refresh` fail with `it is attached read-only`. Jobs and subscriptions of the database do not run.
 - **Names resolve in this server.** A view of the database reads the relations it names without a database from the database itself; a relation it names with a database, its own name included, is read from the database of that name in this server.
 - **`USAGE` on the server is the only privilege checked on the database's own objects.** Owners and grants recorded in the directory belong to the other server's roles and are not used, so a view of the database reads with the privileges of the role that runs the query: a table outside the database that the view reads needs that role's `SELECT`. `has_table_privilege` and the other privilege functions report every privilege on the database's own objects. The system catalogs in its `pg_catalog` and `information_schema` keep the privileges they have in any database.
@@ -168,19 +155,19 @@ Tables and inverted indexes are read from the data directory only. A database is
 
 ### Many readers or one writer
 
-The data directory's `PG_VERSION` file is locked shared by every read-only attachment and exclusively by the server that owns the directory, so the two exclude each other:
+The server directory's `PG_VERSION` file is locked shared by every read-only attachment and exclusively by the server that owns the directory, so the two exclude each other:
 
-- Any number of read-only attachments, in one server or in several, can read the same data directory at once.
-- `CREATE SERVER` fails while a server runs on the data directory.
-- A server does not start while its data directory is attached read-only, in this server or another.
-- A server never attaches its own data directory read-only, also through a symbolic link, a hard-linked copy or another mount of the same files.
+- Any number of read-only attachments, in one server or in several, can read the same server directory at once.
+- `CREATE SERVER` fails while a server runs on the server directory.
+- A server does not start while its server directory is attached read-only, in this server or another.
+- A server never attaches its own server directory read-only, also through a symbolic link, a hard-linked copy or another mount of the same files.
 
 The lock is the file system's: on a file system without file locks nothing detects a running server, so attach a copy, a disk snapshot or the directory of a stopped server there.
 
-`CREATE SERVER` refuses a data directory:
+`CREATE SERVER` refuses a server directory:
 
 - of a running server, the attaching server included,
-- without `PG_VERSION` or `engine_v1/wal`,
+- without `PG_VERSION` or `snapshot`, or with a damaged `snapshot`,
 - without a database of the given name,
 - of a database with a table or an inverted index placed in a tablespace, or
 - missing the directory of one of the database's tables or inverted indexes.
@@ -248,11 +235,11 @@ WHERE s.srvname = 'analytics';
 
 <DocCallout type="attention">
 
-**`pg_foreign_server` is superuser-only.** Because server `OPTIONS` carry credentials, and option values are shown **verbatim with no redaction**, the whole catalog is restricted rather than filtered — a non-superuser reading it gets `permission denied for table pg_foreign_server`. This mirrors PostgreSQL's treatment of `pg_user_mapping`, not its world-readable `pg_foreign_server`.
+**`pg_foreign_server` is superuser-only.** Because server `OPTIONS` carry credentials, and option values are shown **verbatim with no redaction**, the whole catalog is restricted rather than filtered — a non-superuser reading it gets `permission denied for table pg_foreign_server`. This mirrors PostgreSQL's treatment of `pg_user_mapping`, not its world-readable `pg_foreign_server`. For the same reason, `information_schema.foreign_server_options` lists a server's options to the roles that own it or hold `USAGE` on it, but shows `option_value` only to superusers.
 
 </DocCallout>
 
-`pg_foreign_data_wrapper` lists the three wrappers, and `srvfdw` points at the server's one, so psql's `\des` and `\dew` and `information_schema.foreign_servers` show them. Every role may use the wrappers: each grants `USAGE` to `PUBLIC`, and `CREATE SERVER` needs the `CREATE` privilege on the database instead. See [System Table Compatibility](../../../compatibility/system-table-compatibility.md).
+`pg_foreign_data_wrapper` lists the four wrappers, and `srvfdw` points at the server's one, so psql's `\des` and `\dew` and `information_schema.foreign_servers` show them. The wrappers grant `USAGE` to no role, so only superusers create servers. See [System Table Compatibility](../../../compatibility/system-table-compatibility.md).
 
 ## Privileges
 
@@ -260,16 +247,14 @@ A foreign server is owned by the role that created it and carries a single privi
 
 | Action | Requirement |
 |---|---|
-| `CREATE SERVER` | `CREATE` on the current **database** |
+| `CREATE SERVER` | `USAGE` on the foreign-data wrapper in the current database, which only superusers hold until one grants it; a server owned by a role without `SUPERUSER` also follows the [rules below](#servers-owned-by-roles-without-superuser) |
+| `ALTER SERVER ... OWNER TO` | Ownership of the server, the right to `SET ROLE` to the new owner, and `USAGE` on the server's foreign-data wrapper for the new owner; superusers need none of these. A new owner without `SUPERUSER` makes the server follow the [rules below](#servers-owned-by-roles-without-superuser) |
 | `DROP SERVER` | Ownership of the server, or superuser |
-| Querying through the server | `USAGE` on the server (owner and superusers exempt) |
+| Reading and writing through the server | `USAGE` on the server (owner and superusers exempt) |
+| `iceberg_snapshots`, `iceberg_metadata`, `iceberg_column_stats`, `iceberg_partition_stats`, `iceberg_table_properties`, `iceberg_schema_properties`, `iceberg_scan_plan` and `iceberg_view_metadata` on the server's tables, views and schemas | `USAGE` on the server |
+| `set_iceberg_table_properties`, `remove_iceberg_table_properties`, `iceberg_rollback_to_snapshot`, `iceberg_rewrite_data_files`, `set_iceberg_schema_properties` and `remove_iceberg_schema_properties` | Superuser: they change the table or schema as `ALTER` does, which needs its owner, and the server's tables and schemas have none |
+| `iceberg_load_table_response` | Superuser: it returns the storage credentials the catalog hands out |
 | `GRANT` / `REVOKE USAGE` | Ownership, `WITH GRANT OPTION`, or superuser |
-
-Because servers are database children, the create gate is a **database** grant — granting `CREATE` on a schema does not allow it:
-
-```sql
-GRANT CREATE ON DATABASE shop TO analyst;
-```
 
 `USAGE` is checked at query time, so granting and revoking it takes effect on the next statement:
 
@@ -279,6 +264,32 @@ REVOKE USAGE ON FOREIGN SERVER analytics FROM analyst;
 ```
 
 Without it, a query through the server fails with `permission denied for foreign server analytics`. `USAGE` is the only privilege the object accepts — `GRANT SELECT ON FOREIGN SERVER …` is rejected as an invalid privilege type.
+
+A superuser lets another role create servers by granting `USAGE` on a wrapper; the grant holds in the database where it is made, and `pg_foreign_data_wrapper.fdwacl` shows it. The role owns the servers it creates, and revoking the grant stops new servers without touching existing ones:
+
+```sql
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO etl;
+REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM etl;
+```
+
+Without the grant, `CREATE SERVER` fails with `permission denied for foreign-data wrapper postgres_fdw`. A role holding a wrapper grant can create servers that connect to any host its options name, so grant it only to roles trusted with that.
+
+### Servers owned by roles without `SUPERUSER`
+
+A server whose owner is not a superuser connects only with what its own options give:
+
+- Its wrapper is `postgres_fdw`. A `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
+- Its options set a `password`; without one the statement fails with `password is required`. A `postgres_fdw` server also requires the remote to authenticate with that password (password, MD5 or SCRAM authentication), so a remote that lets the connection in without asking for it refuses the connection.
+- Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`, and also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `schema`, `isolation_level` and `use_text_protocol`. Any other option, such as `secret` or one naming a file on the server, fails with `permission denied to use option`.
+- No [secret](../../../configuration/secrets_manager.md), the unnamed default ones included, fills in its options.
+
+These rules are checked when the server is created, when `ALTER SERVER ... OWNER TO` or `REASSIGN OWNED` hands it to such a role, when its owner loses `SUPERUSER`, and each time SereneDB starts. When the owner of a server changes between a superuser and another role, or the owner gains or loses `SUPERUSER`, the statement reconnects the server under the rules for its new owner and fails if the server cannot connect under them; rolling the transaction back restores the previous connection.
+
+`ALTER SERVER ... OWNER TO` hands a server to another role:
+
+```sql
+ALTER SERVER analytics OWNER TO etl;
+```
 
 <DocCallout type="tip">
 
@@ -290,7 +301,7 @@ The `USAGE` check is enforced wherever the server is referenced, including from 
 
 - **No `USER MAPPING`.** Credentials live in the server's `OPTIONS` and one shared connection serves every authorized role, the way a ClickHouse connection is normally shared. `CREATE USER MAPPING` and `DROP USER MAPPING` are syntax errors; per-role remote identities are not available.
 - **No `CREATE FOREIGN TABLE`.** Remote tables are reached through the server's catalog (`server.schema.table`), discovered live, rather than declared one by one.
-- **No `ALTER SERVER`, no `CREATE OR REPLACE SERVER`.** Drop and recreate to change options, in two transactions: a `CREATE SERVER` of the name a `DROP SERVER` in the same transaction removed fails until that transaction has committed.
+- **`ALTER SERVER` supports only `OWNER TO`, and there is no `CREATE OR REPLACE SERVER`.** Drop and recreate to change options, in two transactions: a `CREATE SERVER` of the name a `DROP SERVER` in the same transaction removed fails until that transaction has committed.
 - **No `CREATE FOREIGN DATA WRAPPER`.** The wrappers are built in.
 - **`pg_foreign_server` is superuser-only**, and its option values are unredacted (see above).
 - **`CREATE SERVER` connects eagerly**, so it fails on an unreachable remote instead of deferring the error to first use.

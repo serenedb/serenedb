@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test creates alias for struct type
+
+statement ok
+CREATE TYPE POINT AS STRUCT(i INTEGER, j INTEGER);
+
+statement ok
+CREATE TABLE a(b POINT);
+
+statement ok
+INSERT INTO a VALUES ({'i': 3, 'j': 4});
+
+query
+SELECT * FROM a;
+----
+(3,4)
+
+query
+SELECT * FROM a;
+----
+(3,4)
+
+statement ok
+INSERT INTO a VALUES (NULL);
+
+query rowsort
+SELECT * FROM a;
+----
+(3,4)
+NULL
+
+# unnamed struct
+statement ok
+INSERT INTO a VALUES (ROW(2, 3));
+
+query rowsort
+SELECT * FROM a;
+----
+(2,3)
+(3,4)
+NULL
+
+# null values in children
+statement ok
+INSERT INTO a VALUES (ROW(3, NULL)), (ROW(NULL, 4));
+
+query rowsort
+SELECT * FROM a;
+----
+(,4)
+(2,3)
+(3,)
+(3,4)
+NULL
+
+# incorrect number of struct entries
+statement error
+INSERT INTO a VALUES (ROW(1, 2, 3))
+----
+<REGEX>:.*Cannot cast STRUCTs of different size.*
+
+
+statement error
+INSERT INTO a VALUES (ROW(1))
+----
+<REGEX>:.*Cannot cast STRUCTs of different size.*
+
+
+# incorrect types
+statement error
+INSERT INTO a VALUES (ROW('hello', 1))
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+INSERT INTO a VALUES (ROW('hello', [1, 2]))
+----
+<REGEX>:.*Could not convert string.*
+
+
+statement error
+INSERT INTO a VALUES (ROW(1, ROW(1, 7)))
+----
+<REGEX>:.*Unimplemented type for cast.*

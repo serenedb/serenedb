@@ -18,86 +18,91 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <absl/base/internal/endian.h>
+
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <optional>
 #include <string>
 
 #include "app/command.h"
-#include "catalog/boot.h"
+#include "app/embedded.h"
 #include "docs/docs_shell_backend.h"
-#include "duckdb_shell.hpp"
-#include "jobs/scheduler.h"
-#include "query/server_engine.h"
-#include "runtime/runtime.h"
-#include "storage/storage.h"
+#include "iresearch/shell/duckdb_shell.hpp"
+#include "pg/serialize.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::app {
 namespace {
 
-struct ShellServices {
-  explicit ShellServices(bool client)
-    : storage{runtime, {.default_database = !client}} {}
-
-  Runtime runtime{ReadIoThreads()};
-  Storage storage;
-  JobScheduler jobs{runtime};
-};
-
-std::optional<ShellServices> gShellServices;
 duckdb_shell::ShellSubcommand gShellSubcommand =
   duckdb_shell::ShellSubcommand::SHELL;
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine(
-  const std::string& path) {
-  auto& engine = irs::DuckDBEngine::Instance();
-  const bool client = gShellSubcommand == duckdb_shell::ShellSubcommand::PSQL;
-  if (!gShellServices) {
-    engine.Initialize(&server::query::ConfigureShellDBConfig);
-    server::query::RegisterServerExtensions(engine.instance());
-    gShellServices.emplace(client);
-  }
-  auto& db = engine.instance();
-  auto& manager = duckdb::DatabaseManager::Get(db);
-  if (path.empty() || path == IN_MEMORY_PATH) {
-    if (!client) {
-      manager.SetDefaultDatabase(
-        duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-    }
-    return db.shared_from_this();
-  }
-  auto conn = engine.CreateConnection();
-  auto& context = *conn->context;
-  duckdb::AttachInfo info;
-  info.path = path;
-  info.name = duckdb::AttachedDatabase::ExtractDatabaseName(
-    path, duckdb::FileSystem::GetFileSystem(db));
-  context.RunFunctionInTransaction([&] {
-    catalog::Attach(context, info, "duckdb", duckdb::AccessMode::READ_WRITE,
-                    duckdb::AttachVisibility::SHOWN);
-  });
-  manager.SetDefaultDatabase(info.name);
-  return db.shared_from_this();
+duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
+  StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
+  return irs::DuckDBEngine::Instance().instance().shared_from_this();
 }
 
-void CloseShellEngine() {
-  if (!gShellServices) {
-    return;
+void CloseShellEngine() { StopEmbedded(); }
+
+void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
+                     duckdb::DataChunk& output) {
+  constexpr size_t kChunkMin = 4 << 10;
+  constexpr size_t kChunkMax = 1 << 20;
+  pg::SerializationContext context;
+  pg::FillContext(client, context);
+  const auto rows = input.size();
+  const auto columns = input.ColumnCount();
+  const auto types = input.GetTypes();
+  const std::vector<pg::VarFormat> formats(columns, pg::VarFormat::Text);
+  pg::ChunkSerializer serializer{types, formats, context};
+  message::Buffer buffer{kChunkMin, kChunkMax};
+  serializer.Write(buffer, context, input, 0, rows, {});
+  std::string bytes;
+  const auto chain = buffer.ReleaseChain();
+  for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
+    const auto data = chunk->Data(chunk->GetEnd());
+    bytes.append(reinterpret_cast<const char*>(data.data()), data.size());
   }
-  gShellServices.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
+  struct Cell {
+    size_t at;
+    int32_t length;
+  };
+  std::vector<Cell> cells(rows * columns);
+  size_t at = 0;
+  for (duckdb::idx_t row = 0; row < rows; ++row) {
+    for (duckdb::idx_t column = 0; column < columns; ++column) {
+      const auto length =
+        static_cast<int32_t>(absl::big_endian::Load32(bytes.data() + at));
+      at += sizeof(int32_t);
+      cells[column * rows + row] = {at, length};
+      at += length < 0 ? 0 : static_cast<size_t>(length);
+    }
+  }
+  for (duckdb::idx_t column = 0; column < columns; ++column) {
+    auto text =
+      duckdb::FlatVector::Writer<duckdb::string_t>(output.data[column], rows);
+    for (duckdb::idx_t row = 0; row < rows; ++row) {
+      const auto& cell = cells[column * rows + row];
+      if (cell.length < 0) {
+        text.WriteNull();
+        continue;
+      }
+      text.WriteValue(duckdb::string_t{bytes.data() + cell.at,
+                                       static_cast<uint32_t>(cell.length)});
+    }
+  }
 }
 
 int RunCLI(int argc, char* argv[], duckdb_shell::ShellSubcommand subcommand) {
   gShellSubcommand = subcommand;
   docs::RegisterShellDocsBackend();
-  return duckdb_shell::Run(
-    argc, argv, subcommand,
-    {.open = &OpenShellEngine, .close = &CloseShellEngine, .name = "sdb"});
+  return duckdb_shell::Run(argc, argv, subcommand,
+                           {.open = &OpenShellEngine,
+                            .close = &CloseShellEngine,
+                            .name = "sdb",
+                            .render_text = &RenderShellText});
 }
 
 int RunShell(int argc, char* argv[]) {

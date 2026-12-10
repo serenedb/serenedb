@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+statement error
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/page_size_corruption.parquet'
+----
+<REGEX>:.*uncompressed page size mismatch \(expected 16, actual: 44\).*

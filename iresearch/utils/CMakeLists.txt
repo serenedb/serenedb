@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         application_exit.cpp
         attributes.cpp
+        compression.cpp
         conjunction_acceptor.cpp
         cpu_features.cpp
         crash_handler.cpp
@@ -13,13 +14,14 @@ target_sources(
         levenshtein_utils.cpp
         log.cpp
         log_flags.cpp
+        parallel_for.cpp
         pg/error_mapping.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp
+        registry.cpp
         remap_executable.cpp
-        string_utils.cpp
-        timer_utils.cpp
+        resource_manager.cpp
         wildcard_utils.cpp
 )
 

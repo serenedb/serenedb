@@ -1,5 +1,7 @@
 ---
-title: List Functions
+title: "List Functions: slice, sort and aggregate lists"
+sidebar_label: List Functions
+description: "Slice, sort and aggregate LIST values in SQL. Build lists with range or generate_series, and transform them with list comprehensions."
 split: headings
 ---
 
@@ -53,7 +55,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | [`array_slice(list, begin, end)`](#list_slicelist-begin-end)                                  | Alias for `list_slice`.                                                                                                                                                                                                                                                                                                                    |
 | [`array_slice(list, begin, end, step)`](#list_slicelist-begin-end-step)                       | Alias for `list_slice`.                                                                                                                                                                                                                                                                                                                    |
 | [`array_sort(list[, col1][, col2])`](#list_sortlist-col1-col2)                                | Alias for `list_sort`.                                                                                                                                                                                                                                                                                                                     |
-| [`array_to_string(list, delimiter)`](#array_to_stringlist-delimiter)                          | Concatenates list/array elements using an optional `delimiter`.                                                                                                                                                                                                                                                                            |
+| [`array_to_string(list, delimiter[, null_string])`](#array_to_stringlist-delimiter-null_string) | Concatenates list/array elements using `delimiter`, writing `NULL` elements as `null_string`.                                                                                                                                                                                                                                                                            |
 | [`array_to_string_comma_default(array)`](#array_to_string_comma_defaultarray)                 | Concatenates list/array elements with a comma delimiter.                                                                                                                                                                                                                                                                                   |
 | [`array_transform(list, lambda(x))`](#list_transformlist-lambdax)                             | Alias for `list_transform`.                                                                                                                                                                                                                                                                                                                |
 | [`array_unique(list)`](#list_uniquelist)                                                      | Alias for `list_unique`.                                                                                                                                                                                                                                                                                                                   |
@@ -192,13 +194,19 @@ Prepends `element` to `list`.
 
 <SqlLogicTest id="sql/functions/list/array_push_front" />
 
-#### `array_to_string(list, delimiter)`
+#### `array_to_string(list, delimiter[, null_string])`
 
-Concatenates list/array elements using an optional `delimiter`.
+Concatenates list/array elements using `delimiter`. `NULL` elements are left out, or written as `null_string` when it is given and not `NULL`. The result is `NULL` when `list` or `delimiter` is `NULL`, and an empty string when no element is left. `delimiter` and `null_string` can differ from row to row.
 
 <SqlLogicTest id="sql/functions/list/array_to_string_1" />
 
 <SqlLogicTest id="sql/functions/list/array_to_string_2" />
+
+<SqlLogicTest id="sql/functions/list/array_to_string_3" />
+
+The values of a nested list are joined as one sequence, whatever its depth. An inner list that is `NULL` has no values.
+
+<SqlLogicTest id="sql/functions/list/array_to_string_4" />
 
 #### `array_to_string_comma_default(array)`
 
@@ -803,7 +811,7 @@ Concatenates list/array elements using an optional delimiter.
 
 <SqlLogicTest id="sql/functions/list/example_027" />
 
-This is equivalent to the following SQL:
+For a list that is not nested and has an element that is not `NULL`, the following SQL gives the same result:
 
 <SqlLogicTest id="sql/functions/list/example_028" />
 

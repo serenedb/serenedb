@@ -26,18 +26,23 @@
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/group_commit.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "server/utils/message_buffer.h"
+#include "server/utils/unique_id.h"
 
 namespace sdb::catalog {
 
@@ -58,6 +63,30 @@ class RecordBuffer final : public duckdb::WriteStream {
 
   size_t PayloadBytes() const noexcept {
     return _writer->Written() - kFrameBytes;
+  }
+
+  void MarkCatalog(size_t begin, size_t size) noexcept {
+    _catalog_begin = begin;
+    _catalog_size = size;
+  }
+
+  size_t CatalogBytes() const noexcept { return _catalog_size; }
+
+  std::vector<uint8_t> CopyCatalog() const {
+    std::vector<uint8_t> out;
+    out.reserve(_catalog_size);
+    const auto end = _catalog_begin + _catalog_size;
+    size_t offset = 0;
+    ForEachPayload([&](std::span<const uint8_t> part) {
+      const auto from = std::max(offset, _catalog_begin);
+      const auto to = std::min(offset + part.size(), end);
+      if (from < to) {
+        out.insert(out.end(), part.begin() + (from - offset),
+                   part.begin() + (to - offset));
+      }
+      offset += part.size();
+    });
+    return out;
   }
 
   void SetFrame(std::span<const uint8_t, kFrameBytes> frame) noexcept {
@@ -88,6 +117,8 @@ class RecordBuffer final : public duckdb::WriteStream {
   std::unique_ptr<message::Buffer> _buffer;
   std::unique_ptr<message::Writer> _writer;
   uint8_t* _frame = nullptr;
+  size_t _catalog_begin = 0;
+  size_t _catalog_size = 0;
 };
 
 class Log {
@@ -101,25 +132,58 @@ class Log {
     std::shared_ptr<Chunk> chunk;
   };
 
-  using Apply = absl::FunctionRef<void(std::span<uint8_t>)>;
+  using Apply =
+    absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
   using CatalogPart = absl::FunctionRef<std::span<uint8_t>(std::span<uint8_t>)>;
+  using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
   using Compact = absl::FunctionRef<std::vector<std::vector<uint8_t>>(
     std::span<const std::span<uint8_t>>)>;
 
+  struct Identity {
+    UniqueId server_id;
+    std::array<uint8_t, 32> mock_nonce{};
+
+    explicit operator bool() const noexcept {
+      return static_cast<bool>(server_id);
+    }
+    bool operator==(const Identity&) const = default;
+  };
+
+  struct Replayed {
+    bool snapshot = false;
+    bool clean = false;
+    Identity identity;
+  };
+
+  struct Head {
+    Identity identity;
+    bool clean = false;
+    uint64_t number = 0;
+    Lsn begin = 0;
+    Lsn covered = 0;
+  };
+
   static constexpr uint64_t kChunkBytes = uint64_t{16} << 20;
+  static constexpr uint64_t kChunkHeaderBytes = sizeof(uint64_t);
 
   static std::string ChunkName(uint64_t number);
-  static bool Exists(duckdb::FileSystem& fs, const std::string& dir);
-  static bool IsEarlierFormat(duckdb::FileSystem& fs, const std::string& dir);
-  static void Read(duckdb::FileSystem& fs, const std::string& dir, Apply apply);
-  static void Move(duckdb::FileSystem& fs, const std::string& from,
+  static std::optional<Head> ReadHead(duckdb::FileSystem& fs,
+                                      const std::string& snapshot);
+  static bool HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
+                        const Head& head, Inert inert);
+  static std::vector<uint64_t> ReadSegments(duckdb::FileSystem& fs,
+                                            const std::string& snapshot);
+  static void Read(duckdb::FileSystem& fs, const std::string& dir,
+                   const std::string& snapshot, Apply apply);
+  static void Copy(duckdb::FileSystem& fs, const std::string& from,
                    const std::string& to);
-  static void Cut(duckdb::FileSystem& fs, const std::string& dir, Lsn end);
-  static bool Remove(duckdb::FileSystem& fs, const std::string& dir);
+  static void Discard(duckdb::FileSystem& fs, const std::string& dir,
+                      const std::string& snapshot);
 
-  Log(duckdb::FileSystem& fs, std::string dir);
+  Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 
-  void Replay(Apply apply, CatalogPart part);
+  Replayed Replay(Apply apply, CatalogPart part);
+  void SetIdentity(const Identity& identity) noexcept { _identity = identity; }
 
   Range Reserve(size_t payload_size);
   void Write(const Range& range, RecordBuffer& record);
@@ -127,11 +191,24 @@ class Log {
 
   Lsn Append(RecordBuffer record);
 
-  void WriteSnapshot(Lsn covered, std::span<const RecordBuffer> records,
-                     CatalogPart part, Compact compact);
+  void WriteSnapshot(Lsn covered, uint64_t oids,
+                     std::span<const uint64_t> segments,
+                     std::span<const RecordBuffer> records, CatalogPart part,
+                     Compact compact, bool clean);
   void DropCovered();
+  void Pin(const std::string& to);
+  void Clear();
+  uint64_t SnapshotOids() const noexcept { return _snapshot_oids; }
+  bool SnapshotClean() const noexcept {
+    return _snapshot_clean.load(std::memory_order_relaxed);
+  }
 
-  Lsn Link(const std::string& dir);
+  static constexpr uint64_t kTailBytes = uint64_t{16} << 20;
+
+  uint64_t TailBytes() const noexcept {
+    return _tail_bytes.load(std::memory_order_relaxed);
+  }
+  void FoldTail(Lsn bound, CatalogPart part, Compact compact);
 
   Lsn Covered() const noexcept {
     return _covered.load(std::memory_order_acquire);
@@ -182,11 +259,17 @@ class Log {
     std::atomic<Lsn> end{0};
   };
 
+  struct TailPart {
+    Lsn end = 0;
+    std::vector<uint8_t> bytes;
+  };
+
+  using Tail = absl::btree_map<Lsn, TailPart>;
+
   static constexpr uint64_t kWrittenRing = uint64_t{1} << 16;
 
   std::string ChunkPath(uint64_t number) const;
-  duckdb::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number,
-                                                   bool create) const;
+  duckdb::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
   void StartChunk() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool NotPreparing() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     return !_preparing;
@@ -194,9 +277,14 @@ class Log {
   void SyncDirectory() const;
   void AdvanceWritten() noexcept;
   void SyncTo(Lsn target);
+  void AddTail(Lsn begin, Lsn end, std::vector<uint8_t> bytes);
+  Tail TakeTail(Lsn bound);
+  void ReturnTail(Tail parts);
 
   duckdb::FileSystem& _fs;
   std::string _dir;
+  std::string _snapshot_path;
+  Identity _identity;
   mutable absl::Mutex _mutex;
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> _chunks ABSL_GUARDED_BY(_mutex);
   uint64_t _next_number ABSL_GUARDED_BY(_mutex) = 0;
@@ -220,9 +308,13 @@ class Log {
   std::atomic<uint64_t> _covered_number{0};
   std::atomic<uint64_t> _snapshot_bytes{0};
   std::atomic<uint64_t> _history_bytes{0};
+  uint64_t _snapshot_oids = 0;
+  std::atomic<bool> _snapshot_clean{false};
   absl::Mutex _files_mutex;
-  uint64_t _snapshot ABSL_GUARDED_BY(_files_mutex) = 0;
   std::vector<std::vector<uint8_t>> _history ABSL_GUARDED_BY(_files_mutex);
+  absl::Mutex _tail_mutex;
+  Tail _tail ABSL_GUARDED_BY(_tail_mutex);
+  std::atomic<uint64_t> _tail_bytes{0};
 };
 
 }  // namespace sdb::catalog

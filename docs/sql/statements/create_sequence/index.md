@@ -1,5 +1,6 @@
 ---
 title: CREATE SEQUENCE
+description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval, and restart the sequence with ALTER SEQUENCE."
 split: headings
 ---
 

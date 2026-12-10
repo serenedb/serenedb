@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/json_import
 - /docs/guides/import/json_import
 - /docs/preview/guides/file_formats/json_import
 - /docs/stable/guides/file_formats/json_import
-title: JSON Import
+title: "JSON Import: load JSON with read_json_auto and COPY"
+sidebar_label: JSON Import
+description: "Load a JSON file in SereneDB: select from it with read_json_auto, save it as a table with CREATE TABLE AS, or append its rows to a table with INSERT or COPY."
 split: page
 ---
 

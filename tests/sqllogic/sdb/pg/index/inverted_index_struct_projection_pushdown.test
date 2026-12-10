@@ -30,67 +30,35 @@ INSERT INTO sp_t VALUES (1, 'first', ROW('alpha', 10)), (2, 'second', ROW('beta'
 # Single field: pushed into the scan -- no PROJECTION node above it; the field
 # appears in the scan's Projections as `payload.score (i)`.
 query
-EXPLAIN SELECT pk, payload.score FROM sp_t_idx WHERE t @@ ts_phrase('first');
+EXPLAIN (FORMAT compact) SELECT pk, payload.score FROM sp_t_idx WHERE t @@ ts_phrase('first');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: sp_t_idx             │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ───────────╮        │
-│ │ Field: t(string) │        │
-│ │ Value: first     │        │
-│ ╰──────────────────╯        │
-│ Projections: pk,            │
-│              payload.score  │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sp_t_idx; Lookup: search; Projections: pk, payload.score
+  Index Filter:
+    Term {Field: t(string); Value: first}
 
 
 # Two fields: each is independently pushed down -- `payload.name (i)` and
 # `payload.score (i)` as separate scan projections, still no residual PROJECTION.
 query
-EXPLAIN SELECT pk, payload.name, payload.score FROM sp_t_idx WHERE t @@ ts_phrase('first');
+EXPLAIN (FORMAT compact) SELECT pk, payload.name, payload.score FROM sp_t_idx WHERE t @@ ts_phrase('first');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: sp_t_idx             │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ───────────╮        │
-│ │ Field: t(string) │        │
-│ │ Value: first     │        │
-│ ╰──────────────────╯        │
-│ Projections: pk,            │
-│              payload.name,  │
-│              payload.score  │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sp_t_idx; Lookup: search; Projections: pk, payload.name, payload.score
+  Index Filter:
+    Term {Field: t(string); Value: first}
 
 
 # An expression on top of an extract can't be pushed: the field is still served
 # by the scan, but the arithmetic stays in a residual PROJECTION above it.
 query
-EXPLAIN SELECT pk, payload.score + 1 FROM sp_t_idx WHERE t @@ ts_phrase('first');
+EXPLAIN (FORMAT compact) SELECT pk, payload.score + 1 FROM sp_t_idx WHERE t @@ ts_phrase('first');
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────╮
-│ Projections: pk,            │
-│              payload + 1    │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: sp_t_idx             │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ───────────╮        │
-│ │ Field: t(string) │        │
-│ │ Value: first     │        │
-│ ╰──────────────────╯        │
-│ Projections: pk,            │
-│              payload.score  │
-│ ~1 row                      │
-╰─────────────────────────────╯
+PROJECTION (est=1) Projections: pk, (payload + 1)
+  IRESEARCH_SCAN (est=1) Index: sp_t_idx; Lookup: search; Projections: pk, payload.score
+    Index Filter:
+      Term {Field: t(string); Value: first}
 
 
 # Values round-trip through the pushed-down projections.

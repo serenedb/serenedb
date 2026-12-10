@@ -1,5 +1,7 @@
 ---
-title: Blob Functions
+title: "Blob Functions: encode, hash and slice binary data"
+sidebar_label: Blob Functions
+description: "Convert BLOB values to and from base64 or hex, and hash them with MD5 or SHA-256. Slice bytes with substring, or load a file as a BLOB with read_blob."
 split: headings
 ---
 
@@ -33,6 +35,7 @@ This section describes functions and operators for examining and manipulating [`
 | [`position(search IN blob)`](#positionsearch-in-blob) | Returns the byte position of the first occurrence of `search` in `blob`, counting from 1, or 0 if no match is found. |
 | [`read_blob(source)`](#read_blobsource)            | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.                                   |
 | [`repeat(blob, count)`](#repeatblob-count)         | Repeats the `blob` `count` number of times.                                                                                                                                                                                             |
+| [`reverse(blob)`](#reverseblob)                    | Reverses the order of the bytes of `blob`. |
 | [`rtrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from the end of `blob`. |
 | [`sha1(blob)`](#sha1blob)                          | Returns a `VARCHAR` with the SHA-1 hash of the `blob`.                                                                                                                                                                                  |
 | [`sha256(blob)`](#sha256blob)                      | Returns a `VARCHAR` with the SHA-256 hash of the `blob`.                                                                                                                                                                                |
@@ -129,6 +132,12 @@ Returns the content from `source` (a filename, a list of filenames, or a glob pa
 Repeats the `blob` `count` number of times.
 
 <SqlLogicTest id="sql/functions/blob/repeat" />
+
+#### `reverse(blob)`
+
+Reverses the order of the bytes of `blob`.
+
+<SqlLogicTest id="sql/functions/blob/reverse" />
 
 #### `sha1(blob)`
 

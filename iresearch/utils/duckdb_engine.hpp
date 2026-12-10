@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 
 namespace irs {
@@ -42,6 +42,7 @@ class DuckDBEngine {
   // down before the engine that owns the allocator its objects were built
   // from. Nothing between the two, and the logger stays alive for both.
   void CloseDatabases();
+  void CloseUserDatabases();
 
   void Shutdown();
 

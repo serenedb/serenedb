@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
@@ -43,8 +43,8 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   std::span<const irs::detail::PostingClause> terms,
   std::span<const QueryBuilder::ptr> filters, irs::detail::Terms uniformity,
   std::span<const irs::detail::PostingClause> excludes,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  const Context& ctx, ScoreMergeType merge) {
+  std::span<const QueryBuilder::ptr> exclude_filters,
+  const SegmentView& segment, const Context& ctx, ScoreMergeType merge) {
   if (merge != ScoreMergeType::Sum) {
     return {};
   }
@@ -55,21 +55,20 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
   if (terms.size() < 2 || uniformity != irs::detail::Terms::Bounded) {
     return {};
   }
-  const auto* const doc =
-    irs::detail::DocOf(irs::detail::FieldOf(terms.front(), nullptr));
-  SDB_ASSERT(doc != nullptr);
+  const auto& lead = irs::detail::FieldOf(terms.front(), nullptr);
+  const auto* const doc = irs::detail::DocOf(lead);
   const auto size = terms.size();
-  return Resolve<P>(*doc, [&]<typename Input> -> Root::ptr {
+  return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Lead = PostingPrunedLead<Input>;
     using Clause = PostingPrunedClause<Input>;
     const auto init = [&](auto& leaf, size_t i) {
       const auto& posting = terms[i];
       const auto& own = *posting.state.reader;
       SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, *doc, irs::detail::LayoutOf(own),
+      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
                    segment, own, posting.Args(&ctx.fetcher));
     };
-    const auto docs = static_cast<doc_id_t>(segment.docs_count());
+    const auto docs = static_cast<doc_id_t>(segment.Docs());
     std::vector<size_t> joined;
     joined.reserve(size - 1);
     for (size_t i = 1; i != size; ++i) {
@@ -79,7 +78,7 @@ Root::ptr PrunedConjunctionMaker<P>::Make(
     }
     const auto prepare_joined = [&](irs::detail::PostingFill<Input>& leaf,
                                     size_t i) {
-      irs::detail::PreparePlain(leaf, terms[joined[i]], nullptr, *doc);
+      irs::detail::PreparePlain(leaf, terms[joined[i]], nullptr, doc);
     };
     const auto make = [&]<typename Others, typename Joined>(
                         const auto& joined_args) -> Root::ptr {

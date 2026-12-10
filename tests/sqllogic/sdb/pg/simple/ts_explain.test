@@ -186,7 +186,7 @@ ORDER BY BM25(explain_idx.tableoid) DESC, id;
 id	why
 5	{"clauses":[{"column":"body","scored":false,"term":"dog","value":0},{"column":"body","expression":"boost * value","inputs":{"value":{"value":5}},"scorer":"constant(value=5)","term":"lazy","value":5}],"expression":"sum","value":5}
 1	{"clauses":[{"column":"body","expression":"boost * idf * tf","inputs":{"idf":{"expression":"log(1 + (N - df + 0.5) / (df + 0.5))","inputs":{"N":{"value":5},"df":{"value":2}},"value":0.87546873},"tf":{"expression":"freq / (freq + k1 * (1 - b + b * dl / avgdl))","inputs":{"avgdl":{"expression":"L / N","inputs":{"L":{"value":29},"N":{"value":5}},"value":5.8},"b":{"value":0.75},"dl":{"value":4},"freq":{"value":1},"k1":{"value":1.2}},"value":0.52064633}},"scorer":"bm25(k1=1.2, b=0.75)","term":"brown","value":0.45580956}],"expression":"sum","value":0.45580956}
-4	{"clauses":[{"column":"body","expression":"boost * idf * tf","inputs":{"idf":{"expression":"log(1 + (N - df + 0.5) / (df + 0.5))","inputs":{"N":{"value":5},"df":{"value":2}},"value":0.87546873},"tf":{"expression":"freq / (freq + k1 * (1 - b + b * dl / avgdl))","inputs":{"avgdl":{"expression":"L / N","inputs":{"L":{"value":29},"N":{"value":5}},"value":5.8},"b":{"value":0.75},"dl":{"value":4},"freq":{"value":1},"k1":{"value":1.2}},"value":0.52064633}},"scorer":"bm25(k1=1.2, b=0.75)","term":"brown","value":0.45580956},{"column":"body","scored":false,"term":"dog","value":0}],"expression":"sum","value":0.45580956}
+4	{"clauses":[{"column":"body","scored":false,"term":"dog","value":0},{"column":"body","expression":"boost * idf * tf","inputs":{"idf":{"expression":"log(1 + (N - df + 0.5) / (df + 0.5))","inputs":{"N":{"value":5},"df":{"value":2}},"value":0.87546873},"tf":{"expression":"freq / (freq + k1 * (1 - b + b * dl / avgdl))","inputs":{"avgdl":{"expression":"L / N","inputs":{"L":{"value":29},"N":{"value":5}},"value":5.8},"b":{"value":0.75},"dl":{"value":4},"freq":{"value":1},"k1":{"value":1.2}},"value":0.52064633}},"scorer":"bm25(k1=1.2, b=0.75)","term":"brown","value":0.45580956}],"expression":"sum","value":0.45580956}
 
 query
 SELECT id,
@@ -280,7 +280,7 @@ ORDER BY BM25(explain_idx.tableoid) DESC, id DESC
 LIMIT 1;
 ----
 id	lucene
-4	{"value":0.45580956,"description":"sum of:","details":[{"value":0.45580956,"description":"weight(body:brown) [bm25(k1=1.2, b=0.75)], computed as boost * idf * tf from:","details":[{"value":0.87546873,"description":"idf, computed as log(1 + (N - df + 0.5) / (df + 0.5)) from:","details":[{"value":5,"description":"N, number of rows with the column","details":[]},{"value":2,"description":"df, number of rows containing the term","details":[]}]},{"value":0.52064633,"description":"tf, computed as freq / (freq + k1 * (1 - b + b * dl / avgdl)) from:","details":[{"value":5.8,"description":"avgdl, average length of the column, computed as L / N from:","details":[{"value":29,"description":"L, total length of the column over all rows","details":[]},{"value":5,"description":"N, number of rows with the column","details":[]}]},{"value":0.75,"description":"b, length normalization parameter","details":[]},{"value":4,"description":"dl, length of the column in the row","details":[]},{"value":1,"description":"freq, occurrences of the term in the row","details":[]},{"value":1.2,"description":"k1, term saturation parameter","details":[]}]}]},{"value":0,"description":"match(body:dog), matches without scoring","details":[]}]}
+4	{"value":0.45580956,"description":"sum of:","details":[{"value":0,"description":"match(body:dog), matches without scoring","details":[]},{"value":0.45580956,"description":"weight(body:brown) [bm25(k1=1.2, b=0.75)], computed as boost * idf * tf from:","details":[{"value":0.87546873,"description":"idf, computed as log(1 + (N - df + 0.5) / (df + 0.5)) from:","details":[{"value":5,"description":"N, number of rows with the column","details":[]},{"value":2,"description":"df, number of rows containing the term","details":[]}]},{"value":0.52064633,"description":"tf, computed as freq / (freq + k1 * (1 - b + b * dl / avgdl)) from:","details":[{"value":5.8,"description":"avgdl, average length of the column, computed as L / N from:","details":[{"value":29,"description":"L, total length of the column over all rows","details":[]},{"value":5,"description":"N, number of rows with the column","details":[]}]},{"value":0.75,"description":"b, length normalization parameter","details":[]},{"value":4,"description":"dl, length of the column in the row","details":[]},{"value":1,"description":"freq, occurrences of the term in the row","details":[]},{"value":1.2,"description":"k1, term saturation parameter","details":[]}]}]}]}
 
 query
 SELECT id, ts_explain_json(ts_explain(explain_idx.tableoid)) AS lucene
@@ -380,31 +380,17 @@ db error: ERROR: ts_explain() requires an inverted index scan in the same sub-qu
 
 
 query
-EXPLAIN SELECT id, ts_explain(explain_idx.tableoid)
+EXPLAIN (FORMAT compact) SELECT id, ts_explain(explain_idx.tableoid)
 FROM explain_idx
 WHERE body @@ 'fox'
 ORDER BY BM25(explain_idx.tableoid) DESC
 LIMIT 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #0, CAST(#1 AS JSON)        │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: explain_idx                       │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Term ──────────────╮                  │
-│ │ Field: body(string) │                  │
-│ │ Value: fox          │                  │
-│ ╰─────────────────────╯                  │
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Top: 1                                   │
-│ Projections: id,                         │
-│              sdb_inverted_index_explain  │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #0, CAST(#1 AS JSON)
+  IRESEARCH_SCAN (est=1) Index: explain_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 1; Projections: id, sdb_inverted_index_explain
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 statement ok
 CREATE INDEX explain_vec ON explain_docs USING inverted (id, emb ivf (metric = 'l2'));
@@ -420,25 +406,14 @@ id	distance	why
 3	0.8	{"column":"emb","expression":"sqrt(sum((emb[i] - query[i])^2))","inputs":{"dims":{"value":2},"exact":{"value":0.8},"k":{"value":2},"rescore_width":{"value":2}},"note":"found by an ivf search over sq8 codes","scorer":"l2_distance","value":0.8}
 
 query
-EXPLAIN SELECT id, ts_explain(explain_vec.tableoid)
+EXPLAIN (FORMAT compact) SELECT id, ts_explain(explain_vec.tableoid)
 FROM explain_vec
 ORDER BY emb <-> [1, 0.2]::FLOAT[2]
 LIMIT 2;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #0, CAST(#1 AS JSON)        │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: explain_vec                       │
-│ Lookup: search                           │
-│ Score: l2_distance(emb, FLOAT[2])        │
-│ Top: 2                                   │
-│ Projections: id,                         │
-│              sdb_inverted_index_explain  │
-│ ~5 rows                                  │
-╰──────────────────────────────────────────╯
+PROJECTION (est=2) Projections: #0, CAST(#1 AS JSON)
+  IRESEARCH_SCAN (est=5) Index: explain_vec; Lookup: search; Score: l2_distance(emb, FLOAT[2]); Top: 2; Projections: id, sdb_inverted_index_explain
 
 query
 SELECT id, ts_explain(explain_vec.tableoid) AS why

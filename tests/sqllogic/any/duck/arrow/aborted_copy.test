@@ -1,0 +1,45 @@
+show-column-names false
+
+control substitution on
+
+# description: A failed COPY removes the file it created and keeps a pre-existing target
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement error boom
+COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/aborted.arrow';
+
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/aborted.*');
+----
+0
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/kept.arrows';
+
+statement error boom
+COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/kept.arrows';
+
+# The file that was there before the failure survives and no temporary file is left
+query
+SELECT (SELECT count(*) FROM read_arrow('${__TEST_DIR__}/kept.arrows')), (SELECT count(*) FROM glob('${__TEST_DIR__}/tmp_*'));
+----
+1	0
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/inplace.arrows';
+
+statement error boom
+COPY (SELECT CASE WHEN i = 4096 THEN error('boom') ELSE i END AS i FROM range(8192) t(i)) TO '${__TEST_DIR__}/inplace.arrows' (USE_TMP_FILE false);
+
+# Only a path this COPY creates is removed, so an overwrite in place keeps its bytes
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/inplace.*');
+----
+1

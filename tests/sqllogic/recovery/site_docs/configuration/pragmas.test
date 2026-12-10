@@ -245,46 +245,7 @@ PRAGMA user_agent;
 user_agent
 <slt:ignore>
 
-# DOCS_TEST: example_023
-
-statement ok
-DETACH IF EXISTS db171;
-
-statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/db171.db' AS db171;
-
-statement ok
-USE db171;
-
-statement ok
-CREATE OR REPLACE TABLE metadata_info_table AS
-SELECT i, repeat('x', 1000) AS payload
-FROM range(0, 10000) AS t(i);
-
-#statement ok
-#CHECKPOINT;
-
-# DOCS_TEST_RAW
-#| PRAGMA metadata_info;
-#| ----
-#| block_id	total_blocks	free_blocks	free_list
-#| 0	64	2	1
-
-# DOCS_TEST_BODY
-
-# CHECKPOINT above is intentionally commented out, so pragma_metadata_info() has
-# no persisted blocks to report and returns 0 rows. Run it (statement ok) to keep
-# exercising the pragma without asserting checkpoint-dependent block counts.
-statement ok
-PRAGMA metadata_info;
-
 # DOCS_TEST: example_024
-
-statement ok
-USE postgres;
-
-statement ok
-DETACH db171;
 
 # DOCS_TEST_BODY
 
@@ -485,33 +446,6 @@ PRAGMA force_compression = 'bitpacking';
 query
 PRAGMA disabled_compression_methods = 'fsst,rle';
 ----
-
-# DOCS_TEST: example_058
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA force_checkpoint;
-----
-Success
-
-# DOCS_TEST: example_059
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA enable_checkpoint_on_shutdown;
-----
-Success
-
-# DOCS_TEST: example_060
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA disable_checkpoint_on_shutdown;
-----
-Success
 
 # DOCS_TEST: example_061
 

@@ -21,17 +21,16 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <duckdb/common/types/variant.hpp>
-#include <duckdb/function/cast/cast_statistics.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
-#include <duckdb/storage/statistics/struct_stats.hpp>
-#include <duckdb/storage/statistics/variant_stats.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/types/variant.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/utils/type_limits.hpp>
+#include <iresearch/function/cast/cast_statistics.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/storage/statistics/struct_stats.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
+#include <iresearch/utils/string.hpp>
 #include <vector>
 
 #include "catalog/entry/search_table.h"
@@ -52,28 +51,22 @@ bool StoresColumnStats(const ScanBindData& bind, ColumnId col_id) {
 }
 
 const duckdb::BaseStatistics* StoredColumnStats(
-  const ScanBindData& bind, const irs::CompositeReader& reader,
+  const ScanBindData& bind, const search::StoreVersion& reader,
   ColumnId col_id) {
-  return StoresColumnStats(bind, col_id) ? reader.GetColumnStats(col_id)
-                                         : nullptr;
+  return StoresColumnStats(bind, col_id) ? reader.ColumnStats(col_id) : nullptr;
 }
 
-duckdb::string_t AsStringT(irs::bytes_view bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()),
-          static_cast<uint32_t>(bytes.size())};
-}
-
-uint64_t RowsOnlyDocs(const irs::CompositeReader& reader) {
+uint64_t RowsOnlyDocs(const search::StoreVersion& reader) {
   uint64_t docs = 0;
-  for (const auto& segment : reader) {
+  for (const auto& segment : reader.Segments()) {
     if (RowsOnlySegment(segment)) {
-      docs += segment.docs_count();
+      docs += segment.Docs();
     }
   }
   return docs;
 }
 
-uint64_t DistinctWith(const irs::FieldTermRange& terms, uint64_t unseen) {
+uint64_t DistinctWith(const search::FieldTermRange& terms, uint64_t unseen) {
   if (unseen == 0 || terms.docs == 0) {
     return terms.distinct;
   }
@@ -85,7 +78,7 @@ uint64_t DistinctWith(const irs::FieldTermRange& terms, uint64_t unseen) {
 }
 
 duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
-  const ScanBindData& bind, const irs::CompositeReader& reader,
+  const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index, uint64_t& distinct) {
   if (!bind.relation.inverted_config ||
       bind.columns.types[column_index] != duckdb::LogicalType::VARCHAR) {
@@ -100,19 +93,18 @@ duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
   auto bounds =
     duckdb::StringStats::CreateEmpty(duckdb::LogicalType::VARCHAR).ToUnique();
   if (const auto* terms =
-        reader.GetTermRange(field_id, irs::StringLayout::kStrings)) {
+        reader.TermRange(field_id, irs::StringLayout::kStrings)) {
     duckdb::StatsWriter<duckdb::string_t> writer{duckdb::LogicalType::VARCHAR};
-    writer.Update(AsStringT(terms->min));
-    writer.Update(AsStringT(terms->max));
+    writer.Update(duckdb::string_t{irs::ViewCast<char>(terms->min)});
+    writer.Update(duckdb::string_t{irs::ViewCast<char>(terms->max)});
     writer.Merge(*bounds);
     distinct = DistinctWith(*terms, RowsOnlyDocs(reader));
   }
-  for (const auto& segment : reader) {
+  for (const auto& segment : reader.Segments()) {
     if (!RowsOnlySegment(segment)) {
       continue;
     }
-    const auto* columns = segment.GetColReader();
-    const auto* values = columns ? columns->Column(column) : nullptr;
+    const auto* values = segment.Column(column);
     if (!values) {
       return nullptr;
     }
@@ -122,7 +114,7 @@ duckdb::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
 }
 
 uint64_t KeyDistinct(const ScanBindData& bind,
-                     const irs::CompositeReader& reader, ColumnId column) {
+                     const search::StoreVersion& reader, ColumnId column) {
   if (!bind.relation.IsSearchTable() || !bind.relation.inverted_config) {
     return 0;
   }
@@ -136,10 +128,9 @@ uint64_t KeyDistinct(const ScanBindData& bind,
       return spec.key.field == key.field;
     });
     if (spec == specs.end() || spec->kind == search::KeyKind::Unique) {
-      return reader.live_docs_count();
+      return reader.LiveDocs();
     }
-    if (const auto* terms =
-          reader.GetTermRange(key.field, kConstraintKeyDict)) {
+    if (const auto* terms = reader.TermRange(key.field, kConstraintKeyDict)) {
       return DistinctWith(*terms, RowsOnlyDocs(reader));
     }
   }
@@ -147,7 +138,7 @@ uint64_t KeyDistinct(const ScanBindData& bind,
 }
 
 duckdb::unique_ptr<duckdb::BaseStatistics> ColumnStats(
-  const ScanBindData& bind, const irs::CompositeReader& reader,
+  const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index) {
   if (column_index >= bind.columns.ids.size()) {
     return nullptr;
@@ -173,8 +164,7 @@ duckdb::unique_ptr<duckdb::BaseStatistics> ColumnStats(
       distinct = term_distinct;
     }
     if (distinct != 0) {
-      stats->SetDistinctCount(
-        std::min<uint64_t>(distinct, reader.live_docs_count()));
+      stats->SetDistinctCount(std::min<uint64_t>(distinct, reader.LiveDocs()));
     }
   }
   return stats;
@@ -182,7 +172,7 @@ duckdb::unique_ptr<duckdb::BaseStatistics> ColumnStats(
 
 class ScanPartition final : public duckdb::PartitionRowGroup {
  public:
-  ScanPartition(const ScanBindData& bind, const irs::CompositeReader& reader)
+  ScanPartition(const ScanBindData& bind, const search::StoreVersion& reader)
     : _bind{bind}, _reader{reader} {}
 
   duckdb::optionally_owned_ptr<const duckdb::BaseStatistics>
@@ -200,19 +190,11 @@ class ScanPartition final : public duckdb::PartitionRowGroup {
 
  private:
   const ScanBindData& _bind;
-  const irs::CompositeReader& _reader;
+  const search::StoreVersion& _reader;
 };
 
-uint64_t DeletedRows(const irs::SubReader& segment, uint64_t begin,
-                     uint64_t end) {
-  const auto* mask = segment.docs_mask();
-  return mask ? mask->CountInRange(
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
-              : 0;
-}
-
-size_t RowGroupCount(const ScanBindData& bind, const irs::IndexReader& reader) {
+size_t RowGroupCount(const ScanBindData& bind,
+                     std::span<const irs::SegmentView> reader) {
   const auto rg_size = bind.relation.RowGroupSize();
   size_t row_groups = 0;
   for (size_t seg = 0; seg < reader.size(); ++seg) {
@@ -222,8 +204,8 @@ size_t RowGroupCount(const ScanBindData& bind, const irs::IndexReader& reader) {
 }
 
 template<typename Visit>
-void ForEachPartition(const ScanBindData& bind, const irs::IndexReader& reader,
-                      Visit&& visit) {
+void ForEachPartition(const ScanBindData& bind,
+                      std::span<const irs::SegmentView> reader, Visit&& visit) {
   const auto rg_size = bind.relation.RowGroupSize();
   for (uint32_t seg = 0; seg < reader.size(); ++seg) {
     const auto& segment = reader[seg];
@@ -240,15 +222,15 @@ void ForEachPartition(const ScanBindData& bind, const irs::IndexReader& reader,
 }
 
 const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
-                                     const irs::ColReader* columns,
+                                     const irs::SegmentView& segment,
                                      duckdb::idx_t column_index, uint64_t end) {
-  if (!columns || column_index >= bind.columns.ids.size()) {
+  if (column_index >= bind.columns.ids.size()) {
     return nullptr;
   }
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
-    StoresColumnStats(bind, col_id) ? columns->Column(col_id) : nullptr;
-  if (!column || column->DataRgCount() == 0 || column->RowCount() < end ||
+    StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
+  if (!column || column->DataBlocks().size() == 0 || column->RowCount() < end ||
       column->Type().IsNested() ||
       column->Type() != bind.columns.types[column_index]) {
     return nullptr;
@@ -268,14 +250,18 @@ struct CoveringBlocks {
   }
 
   const duckdb::BaseStatistics& FirstStatistics() const noexcept {
-    return column->RowGroupStatistics(first.block);
+    return column->DataBlocks()[first.block].statistics;
   }
 
   bool OneBlock() const noexcept { return first.block == last.block; }
 
+  bool HoldOnly(uint64_t begin, uint64_t end) const noexcept {
+    return first.begin == begin && last.end == end;
+  }
+
   void MergeOthers(duckdb::BaseStatistics& stats) const {
     for (auto block = first.block + 1; block <= last.block; ++block) {
-      stats.Merge(column->RowGroupStatistics(block));
+      stats.Merge(column->DataBlocks()[block].statistics);
     }
   }
 
@@ -286,7 +272,7 @@ struct CoveringBlocks {
 
 class RowGroupPartition final : public duckdb::PartitionRowGroup {
  public:
-  RowGroupPartition(const ScanBindData& bind, const irs::SubReader& segment,
+  RowGroupPartition(const ScanBindData& bind, const irs::SegmentView& segment,
                     uint64_t begin, uint64_t end, uint64_t live)
     : _bind{bind}, _segment{segment}, _begin{begin}, _end{end}, _live{live} {}
 
@@ -315,7 +301,8 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     }
     const auto& blocks = Blocks(index.GetPrimaryIndex());
     return blocks.column && !blocks.column->Patched() &&
-           DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0;
+           (blocks.HoldOnly(_begin, _end) ||
+            DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0);
   }
 
   bool HasPendingWrites() final { return false; }
@@ -324,8 +311,8 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
   const CoveringBlocks& Blocks(duckdb::idx_t storage_index) {
     if (_resolved != storage_index) {
       _blocks = CoveringBlocks{
-        StatsColumn(_bind, _segment.GetColReader(),
-                    ScanColumnOfStorage(_bind, storage_index), _end),
+        StatsColumn(_bind, _segment, ScanColumnOfStorage(_bind, storage_index),
+                    _end),
         _begin, _end};
       _resolved = storage_index;
     }
@@ -333,7 +320,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
   }
 
   const ScanBindData& _bind;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   uint64_t _begin;
   uint64_t _end;
   uint64_t _live;
@@ -354,7 +341,7 @@ bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
 }
 
 duckdb::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
-  const ScanBindData& bind, const irs::IndexReader& reader,
+  const ScanBindData& bind, std::span<const irs::SegmentView> reader,
   duckdb::vector<duckdb::PartitionStatistics>& stats) {
   auto holder = duckdb::make_shared_ptr<RowGroupPartitions>();
   auto& parts = holder->parts;
@@ -387,16 +374,15 @@ duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   if (!bind.ReadsEveryRow()) {
     return result;
   }
-  const auto& reader = *bind.Read(context).reader;
+  const auto& reader = *bind.Read(context).version;
   if (input.row_groups) {
-    BuildRowGroupPartitions(bind, reader, result);
+    BuildRowGroupPartitions(bind, reader.Segments(), result);
     return result;
   }
   auto& stats = result.emplace_back();
-  stats.count = reader.live_docs_count();
+  stats.count = reader.LiveDocs();
   stats.count_type = duckdb::CountType::COUNT_EXACT;
-  if (reader.docs_count() == reader.live_docs_count() &&
-      reader.PatchedDocs() == 0) {
+  if (reader.Docs() == reader.LiveDocs() && reader.PatchedDocs() == 0) {
     stats.partition_row_group =
       duckdb::make_shared_ptr<ScanPartition>(bind, reader);
   }
@@ -404,8 +390,8 @@ duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
 }
 
 void SelectScannedRowGroups(const ScanBindData& bind,
-                            const irs::IndexReader& reader, bool order_prunes,
-                            bool limit_prunes,
+                            std::span<const irs::SegmentView> reader,
+                            bool order_prunes, bool limit_prunes,
                             absl::FunctionRef<void(ScanRowGroup)> scan) {
   const auto* chosen =
     bind.partitions_to_scan ? &*bind.partitions_to_scan : nullptr;
@@ -446,7 +432,8 @@ void SelectScannedRowGroups(const ScanBindData& bind,
   const auto row_groups = RowGroupCount(bind, reader);
   std::vector<Partition> partitions;
   std::vector<duckdb::BaseStatistics> merged;
-  duckdb::vector<duckdb::optional_ptr<const duckdb::BaseStatistics>> statistics;
+  duckdb::vector<duckdb::RowGroupReorderer::PartitionOrderStatistics>
+    statistics;
   partitions.reserve(row_groups);
   merged.reserve(row_groups);
   statistics.reserve(row_groups);
@@ -455,17 +442,18 @@ void SelectScannedRowGroups(const ScanBindData& bind,
     [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
       partitions.push_back({position, live});
       const CoveringBlocks blocks{
-        StatsColumn(bind, reader[position.seg].GetColReader(), column_index,
-                    end),
-        begin, end};
+        StatsColumn(bind, reader[position.seg], column_index, end), begin, end};
+      const bool holds_min_max = blocks.column && live == end - begin &&
+                                 !blocks.column->Patched() &&
+                                 blocks.HoldOnly(begin, end);
       if (!blocks.column) {
         statistics.emplace_back();
       } else if (blocks.OneBlock()) {
-        statistics.emplace_back(&blocks.FirstStatistics());
+        statistics.emplace_back(&blocks.FirstStatistics(), holds_min_max);
       } else {
         auto& stats = merged.emplace_back(blocks.FirstStatistics().Copy());
         blocks.MergeOthers(stats);
-        statistics.emplace_back(&stats);
+        statistics.emplace_back(&stats, holds_min_max);
       }
     });
   auto kept = duckdb::RowGroupReorderer::OrderPartitions(
@@ -490,7 +478,7 @@ duckdb::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     return nullptr;
   }
   const auto column_index = input.column_index.GetPrimaryIndex();
-  const auto& reader = *bind.Read(context).reader;
+  const auto& reader = *bind.Read(context).version;
   if (!input.column_index.HasChildren()) {
     auto stats = ColumnStats(bind, reader, column_index);
     SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);

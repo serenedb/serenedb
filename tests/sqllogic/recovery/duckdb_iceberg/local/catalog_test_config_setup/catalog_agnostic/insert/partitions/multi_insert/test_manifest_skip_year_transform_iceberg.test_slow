@@ -1,0 +1,91 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Verify manifest list entries are skipped for year-partitioned tables with temporal filters
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_manifest_skip_year;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_manifest_skip_year (id int, ts TIMESTAMP)
+PARTITIONED BY (year(ts));
+
+# Insert 1: all data from year 2018
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+select range, make_timestamp(2018, (range % 12) + 1, 15, 12, 0, 0) from range(50);
+
+# Insert 2: all data from year 2020
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+select 100 + range, make_timestamp(2020, (range % 12) + 1, 15, 12, 0, 0) from range(50);
+
+# Insert 3: all data from year 2022
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+select 200 + range, make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0) from range(50);
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Query only year 2020 - should skip manifest files for 2018 and 2022
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;
+----
+50
+
+# 2 manifest files should be skipped (2018 and 2022)
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Query year 2022 - should skip 2018 and 2020
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+where ts >= '2022-01-01'::TIMESTAMP;
+----
+50
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Query year < 2019 - should skip 2020 and 2022
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
+where ts < '2019-01-01'::TIMESTAMP;
+----
+50
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2

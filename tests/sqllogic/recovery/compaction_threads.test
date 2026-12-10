@@ -1,0 +1,102 @@
+query
+SHOW compaction_threads;
+----
+compaction_threads
+0
+
+
+statement ok
+SET GLOBAL compaction_threads = 2;
+
+
+connection other
+query
+SHOW compaction_threads;
+----
+compaction_threads
+2
+
+
+statement ok
+CREATE TABLE ct_rows (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 100);
+
+
+statement ok
+INSERT INTO ct_rows SELECT i, 'row ' || i FROM generate_series(1, 20000) AS s(i);
+
+
+statement ok
+INSERT INTO ct_rows SELECT i, 'row ' || i FROM generate_series(20001, 40000) AS s(i);
+
+
+query
+SELECT count(*) FROM ct_rows;
+----
+count
+40000
+
+
+statement error
+SET GLOBAL compaction_threads = 1025;
+----
+db error: ERROR: 1025 is outside the valid range for parameter "compaction_threads" (0 .. 1024)
+
+
+statement error
+SET GLOBAL compaction_threads = 4294967295;
+----
+db error: ERROR: 4294967295 is outside the valid range for parameter "compaction_threads" (0 .. 1024)
+
+
+query
+SHOW compaction_threads;
+----
+compaction_threads
+2
+
+
+statement ok
+SET GLOBAL compaction_threads = 1024;
+
+
+statement ok
+CREATE TABLE ct_merge (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 50);
+
+
+statement ok
+INSERT INTO ct_merge SELECT i, 'row ' || i FROM range(30000) r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ct_merge;
+
+
+statement ok
+DELETE FROM ct_merge WHERE id < 10;
+
+
+query ok retry 60 backoff 500ms
+SELECT (SELECT value FROM sdb_metrics WHERE metric = 'num_docs' AND relation_id = 'ct_merge'::regclass) AS docs,
+       (SELECT value FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = 'ct_merge'::regclass) AS segments;
+----
+docs	segments
+29990	1
+
+
+statement ok
+DROP TABLE ct_merge;
+
+
+statement ok
+RESET GLOBAL compaction_threads;
+
+
+query
+SHOW compaction_threads;
+----
+compaction_threads
+0
+
+
+statement ok
+DROP TABLE ct_rows;

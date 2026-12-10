@@ -21,11 +21,6 @@
 #pragma once
 
 #include <simdutf.h>
-#if defined(__AVX2__)
-#include <immintrin.h>
-#else
-#include <smmintrin.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -39,39 +34,22 @@
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
-
-#if defined(__x86_64__)
-#define IRS_TARGET_AVX512 \
-  __attribute__((target("avx512f,avx512bw,avx512vl,bmi,bmi2")))
-#endif
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::analysis::classify {
 
-#if defined(__x86_64__)
-inline bool HasAvx512Bw() noexcept {
-  static const bool kHas =
-    __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-    __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("bmi2");
-  return kHas;
-}
-#endif
-
 inline constexpr size_t kClassifyBlock = 32;
 
-using Block = uint8_t __attribute__((vector_size(kClassifyBlock)));
-using Cmp = int8_t __attribute__((vector_size(kClassifyBlock)));
-using Bits = bool __attribute__((ext_vector_type(kClassifyBlock)));
+using Block = simd::Vec<uint8_t, kClassifyBlock>;
+using Cmp = simd::Vec<int8_t, kClassifyBlock>;
 
 IRS_FORCE_INLINE inline Block Load(const byte_type* block) noexcept {
-  Block b;
-  std::memcpy(&b, block, sizeof b);
-  return b;
+  return simd::Load<Block>(block);
 }
 
-IRS_FORCE_INLINE inline uint32_t MoveMask(Cmp cmp) noexcept {
-  return std::bit_cast<uint32_t>(__builtin_convertvector(cmp, Bits));
-}
+using simd::MoveMask;
 
 IRS_FORCE_INLINE inline uint32_t ClassifyEqBlock(const byte_type* block,
                                                  byte_type target) noexcept {
@@ -101,41 +79,6 @@ IRS_FORCE_INLINE inline uint32_t ClassifyAnyInRangeBlock(
     acc |= (b - ranges[i].lo) <= ranges[i].span;
   }
   return MoveMask(acc);
-}
-
-struct ByteSet {
-  IRS_FORCE_INLINE void Add(byte_type b) noexcept {
-    words[b >> 6] |= uint64_t{1} << (b & 63);
-  }
-  IRS_FORCE_INLINE bool Contains(byte_type b) const noexcept {
-    return ((words[b >> 6] >> (b & 63)) & 1) != 0;
-  }
-
-  alignas(16) std::array<uint64_t, 4> words{};
-};
-
-IRS_FORCE_INLINE inline uint32_t ClassifyByteSet16(
-  const byte_type* block, const ByteSet& set) noexcept {
-#if defined(__SSE4_1__)
-  const auto* table = reinterpret_cast<const __m128i*>(set.words.data());
-  const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(block));
-  const auto nibble = _mm_set1_epi8(0x0F);
-  const auto at = _mm_and_si128(_mm_srli_epi16(bytes, 3), nibble);
-  const auto rows =
-    _mm_blendv_epi8(_mm_shuffle_epi8(_mm_load_si128(table), at),
-                    _mm_shuffle_epi8(_mm_load_si128(table + 1), at), bytes);
-  const auto bits = _mm_shuffle_epi8(
-    _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, -128, 1, 2, 4, 8, 16, 32, 64, -128),
-    _mm_and_si128(bytes, nibble));
-  return static_cast<uint32_t>(
-    _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(rows, bits), bits)));
-#else
-  uint32_t found = 0;
-  for (size_t i = 0; i != 16; ++i) {
-    found |= uint32_t{set.Contains(block[i])} << i;
-  }
-  return found;
-#endif
 }
 
 struct NibbleClasses {
@@ -175,49 +118,13 @@ struct ClassMasks {
 IRS_FORCE_INLINE inline ClassMasks ClassifyNibbleClassesBlock(
   Block block, const NibbleClasses& set) noexcept {
   SDB_ASSERT(set.Blockable());
-#if defined(__AVX2__)
-  const auto lo = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(set.lo.data())));
-  const auto hi = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(set.hi.data())));
-  const auto nibble = _mm256_set1_epi8(0x0F);
-  const auto bytes = std::bit_cast<__m256i>(block);
-  const auto classes = _mm256_and_si256(
-    _mm256_shuffle_epi8(lo, _mm256_and_si256(bytes, nibble)),
-    _mm256_shuffle_epi8(hi,
-                        _mm256_and_si256(_mm256_srli_epi16(bytes, 4), nibble)));
-  const auto miss = [&](byte_type mask) IRS_FORCE_INLINE {
-    return static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(
-      _mm256_and_si256(classes, _mm256_set1_epi8(static_cast<char>(mask))),
-      _mm256_setzero_si256())));
+  const auto classes =
+    simd::Lookup16(simd::Load<simd::U8x16>(set.lo.data()), block & 0x0F) &
+    simd::Lookup16(simd::Load<simd::U8x16>(set.hi.data()), block >> 4);
+  const auto hit = [&](byte_type mask) IRS_FORCE_INLINE {
+    return MoveMask((classes & mask) != 0);
   };
-  return {~miss(set.masks[0]), ~miss(set.masks[1])};
-#else
-  const auto lo =
-    _mm_load_si128(reinterpret_cast<const __m128i*>(set.lo.data()));
-  const auto hi =
-    _mm_load_si128(reinterpret_cast<const __m128i*>(set.hi.data()));
-  const auto nibble = _mm_set1_epi8(0x0F);
-  const auto halves = std::bit_cast<std::array<__m128i, 2>>(block);
-  ClassMasks out{0, 0};
-  for (size_t k = 0; k < halves.size(); ++k) {
-    const auto bytes = halves[k];
-    const size_t half = k * sizeof(__m128i);
-    const auto classes = _mm_and_si128(
-      _mm_shuffle_epi8(lo, _mm_and_si128(bytes, nibble)),
-      _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(bytes, 4), nibble)));
-    const auto hit = [&](byte_type mask) IRS_FORCE_INLINE {
-      return (~static_cast<uint32_t>(_mm_movemask_epi8(_mm_cmpeq_epi8(
-                _mm_and_si128(classes, _mm_set1_epi8(static_cast<char>(mask))),
-                _mm_setzero_si128()))) &
-              0xFFFFU)
-             << half;
-    };
-    out.first |= hit(set.masks[0]);
-    out.second |= hit(set.masks[1]);
-  }
-  return out;
-#endif
+  return {hit(set.masks[0]), hit(set.masks[1])};
 }
 
 IRS_FORCE_INLINE inline bool IsAsciiShort(const char* data,

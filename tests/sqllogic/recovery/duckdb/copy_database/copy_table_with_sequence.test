@@ -1,0 +1,125 @@
+mode skip https://github.com/serenedb/serenedb/issues/3068
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE backup;
+
+## Only specifying a sequence name
+
+statement ok
+create sequence seq start 1;
+
+statement ok
+create table tbl (
+	id int default nextval('seq')
+);
+
+statement ok
+insert into tbl values (DEFAULT);
+
+statement ok
+insert into tbl values (DEFAULT);
+
+statement ok
+copy from database memory to backup;
+
+statement ok
+drop sequence seq cascade;
+
+query rowsort
+select * from backup.tbl;
+----
+1
+2
+
+query
+select currval('backup.public.seq');
+----
+2
+
+statement ok
+drop sequence backup.public.seq cascade;
+
+## Explicitly specifying the schema
+
+statement ok
+create schema my_schema;
+
+statement ok
+create sequence my_schema.seq start 1;
+
+statement ok
+create table tbl (
+	id int default nextval('my_schema.seq')
+);
+
+statement ok
+copy from database memory to backup;
+
+statement ok
+drop sequence my_schema.seq cascade;
+
+statement ok
+drop sequence backup.my_schema.seq cascade;
+
+## Explicitly specifying the schema, with the same name as the catalog
+
+statement ok
+create schema backup;
+
+statement ok
+create sequence ${__DATABASE__}.backup.seq start 1;
+
+statement error Ambiguous reference to catalog or schema "backup"
+create table tbl (
+	id int default nextval('backup.seq')
+);
+
+statement ok
+drop schema backup cascade;
+
+## Explicitly specifying the catalog + schema
+
+statement ok
+create schema backup;
+
+statement ok
+create sequence ${__DATABASE__}.backup.seq start 1;
+
+statement ok
+create table tbl (
+	id int default nextval('${__DATABASE__}.backup.seq')
+);
+
+statement ok
+insert into tbl values (DEFAULT);
+
+statement ok
+copy from database memory to backup;
+
+statement ok
+drop sequence ${__DATABASE__}.backup.seq cascade;
+
+statement ok
+insert into backup.public.tbl values (DEFAULT);
+
+query
+select * from backup.public.tbl order by all;
+----
+1
+2
+
+query
+select currval('backup.backup.seq');
+----
+2
+
+statement ok
+drop sequence backup.backup.seq cascade;
+
+query
+from sdb_sequences()
+----

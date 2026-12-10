@@ -29,35 +29,17 @@ INSERT INTO sag SELECT i, i * 3 - 50, DATE '2024-01-01' + i, 'category-shared-pr
   FROM generate_series(101, 150) g(i)
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
-EXPLAIN SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0),      │
-│             max(#0),      │
-│             min(#1),      │
-│             max(#1),      │
-│             min(#2),      │
-│             max(#2),      │
-│             min(#3),      │
-│             max(#3)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_idx            │
-│ Lookup: search            │
-│ Projections: n, d, cat, s │
-│ ~150 rows                 │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0), min(#1), max(#1), min(#2), max(#2), min(#3), max(#3)
+  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: n, d, cat, s
 
 query
 SELECT count(*), min(n), max(n), min(d), max(d), min(cat), max(cat), min(s), max(s) FROM sag_idx
@@ -66,12 +48,10 @@ count	min	max	min	max	min	max	min	max
 150	-47	400	2024-01-02	2024-05-30	category-shared-prefix-0	category-shared-prefix-6	v1	v99
 
 query
-EXPLAIN SELECT count(*), min(n), max(n), min(d), max(d), min(s), max(s) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(d), max(d), min(s), max(s) FROM sag_idx
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*), min(n), max(n), min(d), max(d), min(s), max(s) FROM sag_idx
@@ -86,20 +66,11 @@ count	min	max	min	max	min	max	min	max
 150	-47	400	2024-01-02	2024-05-30	category-shared-prefix-0	category-shared-prefix-6	v1	v99
 
 query
-EXPLAIN SELECT min(cat), max(cat) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT min(cat), max(cat) FROM sag_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0), max(#0)             │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: sag_idx                           │
-│ Lookup: search                           │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~2 rows                                  │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=2) Index: sag_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
 SELECT min(cat), max(cat) FROM sag_idx
@@ -108,20 +79,11 @@ min	max
 category-shared-prefix-0	category-shared-prefix-6
 
 query
-EXPLAIN SELECT count(*), min(body) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(body) FROM sag_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_idx            │
-│ Lookup: search            │
-│ Projections: body         │
-│ ~150 rows                 │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0)
+  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: body
 
 query
 SELECT count(*), min(body) FROM sag_idx
@@ -130,24 +92,13 @@ count	min
 150	lazy dog
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx WHERE body @@ 'fox'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: sag_idx           │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Output: row-count only   │
-│ ~30 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=30) Index: sag_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 query
 SELECT count(*) FROM sag_idx WHERE body @@ 'fox'
@@ -156,12 +107,10 @@ count
 50
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx WHERE n >= -100
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx WHERE n >= -100
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*) FROM sag_idx WHERE n >= -100
@@ -170,15 +119,11 @@ count
 150
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx WHERE n > 1000
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx WHERE n > 1000
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ EMPTY_RESULT ───────────╮
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
 
 query
 SELECT count(*) FROM sag_idx WHERE n > 1000
@@ -216,22 +161,11 @@ count	max
 151	403
 
 query
-EXPLAIN SELECT count(*), max(cat), max(s), max(d) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*), max(cat), max(s), max(d) FROM sag_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             max(#0),      │
-│             max(#1),      │
-│             max(#2)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_idx            │
-│ Lookup: search            │
-│ Projections: cat, s, d    │
-│ ~151 rows                 │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0), max(#1), max(#2)
+  IRESEARCH_SCAN (est=151) Index: sag_idx; Lookup: search; Projections: cat, s, d
 
 query
 SELECT count(*), max(cat), max(s), max(d) FROM sag_idx
@@ -243,12 +177,10 @@ statement ok
 DELETE FROM sag WHERE id IN (1, 77, 151)
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*), count(id) FROM sag_idx
@@ -257,21 +189,11 @@ count	count
 148	148
 
 query
-EXPLAIN SELECT count(*), min(n), max(n) FROM sag_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n) FROM sag_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0),      │
-│             max(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_idx            │
-│ Lookup: search            │
-│ Projections: n            │
-│ ~148 rows                 │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+  IRESEARCH_SCAN (est=148) Index: sag_idx; Lookup: search; Projections: n
 
 query
 SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_idx
@@ -286,12 +208,10 @@ count	max
 148	400
 
 query
-EXPLAIN SELECT count(*) FROM sag_idx WHERE n >= -100
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_idx WHERE n >= -100
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*) FROM sag_idx WHERE n >= -100
@@ -318,12 +238,10 @@ INSERT INTO sag_st SELECT i, i * 2, 'category-shared-prefix-' || (i % 5), 'w' ||
   FROM generate_series(61, 100) g(i)
 
 query
-EXPLAIN SELECT count(*), min(n), max(n), min(body), max(body) FROM sag_st
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(body), max(body) FROM sag_st
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*), min(n), max(n), min(body), max(body) FROM sag_st
@@ -338,19 +256,11 @@ count	?column?	?column?	min	max
 100	2	200	w1	w99
 
 query
-EXPLAIN SELECT count(*), min(cat) FROM sag_st
+EXPLAIN (FORMAT compact) SELECT count(*), min(cat) FROM sag_st
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: sag_st             │
-│ Projections: cat          │
-│ ~100 rows                 │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0)
+  IRESEARCH_SCAN (est=100) Table: sag_st; Projections: cat
 
 query
 SELECT count(*), min(cat) FROM sag_st
@@ -359,12 +269,10 @@ count	min
 100	category-shared-prefix-0
 
 query
-EXPLAIN SELECT count(*) FROM sag_st WHERE n BETWEEN 0 AND 1000
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_st WHERE n BETWEEN 0 AND 1000
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*) FROM sag_st WHERE n BETWEEN 0 AND 1000
@@ -409,28 +317,17 @@ statement ok
 DELETE FROM sag_st WHERE id IN (1, 100)
 
 query
-EXPLAIN SELECT count(*) FROM sag_st
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_st
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
-EXPLAIN SELECT count(*), min(n), max(n) FROM sag_st
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n) FROM sag_st
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0),      │
-│             max(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: sag_st             │
-│ Projections: n            │
-│ ~98 rows                  │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+  IRESEARCH_SCAN (est=98) Table: sag_st; Projections: n
 
 query
 SELECT count(*), count(id), min(n), max(n) FROM sag_st
@@ -455,24 +352,11 @@ statement ok
 CREATE INDEX sag_v_idx ON sag_v USING inverted(cat sag_kw, body sag_en) INCLUDE (n)
 
 query
-EXPLAIN SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_v_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_v_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0),      │
-│             max(#0),      │
-│             min(#1),      │
-│             max(#1)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_v_idx          │
-│ Lookup: glob parquet      │
-│ Projections: n (i),       │
-│              cat (l)      │
-│ ~70 rows                  │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0), min(#1), max(#1)
+  IRESEARCH_SCAN (est=70) Index: sag_v_idx; Lookup: glob parquet; Projections: n (i), cat (l)
 
 query
 SELECT count(*), min(n), max(n), min(cat), max(cat) FROM sag_v_idx
@@ -481,20 +365,11 @@ count	min	max	min	max
 70	5	350	category-shared-prefix-0	category-shared-prefix-2
 
 query
-EXPLAIN SELECT count(*), min(id) FROM sag_v_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(id) FROM sag_v_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Index: sag_v_idx          │
-│ Lookup: glob parquet      │
-│ Projections: id           │
-│ ~70 rows                  │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0)
+  IRESEARCH_SCAN (est=70) Index: sag_v_idx; Lookup: glob parquet; Projections: id
 
 query
 SELECT count(*), min(id) FROM sag_v_idx
@@ -503,23 +378,13 @@ count	min
 70	1
 
 query
-EXPLAIN SELECT count(*) FROM sag_v_idx WHERE body @@ 'fox'
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_v_idx WHERE body @@ 'fox'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: sag_v_idx         │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: fox          │  │
-│ ╰─────────────────────╯  │
-│ Output: row-count only   │
-│ ~14 rows                 │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=14) Index: sag_v_idx; Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 query
 SELECT count(*) FROM sag_v_idx WHERE body @@ 'fox'
@@ -544,12 +409,10 @@ statement ok
 INSERT INTO sag_g (a, b, c) SELECT i, 1000 - i, 'k' || i FROM generate_series(1, 50) g(i)
 
 query
-EXPLAIN SELECT count(*), min(a), max(a), min(b), max(b), min(c), max(c) FROM sag_g_idx
+EXPLAIN (FORMAT compact) SELECT count(*), min(a), max(a), min(b), max(b), min(c), max(c) FROM sag_g_idx
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*), min(a), max(a), min(b), max(b), min(c), max(c) FROM sag_g_idx
@@ -577,19 +440,11 @@ statement ok
 INSERT INTO sag_nul SELECT i, NULL FROM generate_series(1, 100) g(i)
 
 query
-EXPLAIN SELECT n FROM sag_nul ORDER BY n NULLS FIRST LIMIT 3 OFFSET 100
+EXPLAIN (FORMAT compact) SELECT n FROM sag_nul ORDER BY n NULLS FIRST LIMIT 3 OFFSET 100
 ----
 QUERY PLAN
-╭─ TOP_N ──────────╮
-│ Top: 3           │
-│ Order By: n ASC  │
-│ ~3 rows          │
-╰─────────┬────────╯
-╭─ IRESEARCH_SCAN ─╮
-│ Table: sag_nul   │
-│ Projections: n   │
-│ ~100 rows        │
-╰──────────────────╯
+TOP_N (est=3) Top: 3; Order By: n ASC
+  IRESEARCH_SCAN (est=100) Table: sag_nul; Projections: n
 
 query
 SELECT n FROM sag_nul ORDER BY n NULLS FIRST LIMIT 3 OFFSET 100
@@ -613,19 +468,11 @@ statement ok
 DELETE FROM sag_up WHERE id = 4
 
 query
-EXPLAIN SELECT min(x), max(x) FROM sag_up
+EXPLAIN (FORMAT compact) SELECT min(x), max(x) FROM sag_up
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─╮
-│ Aggregates: min(#0),  │
-│             max(#0)   │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Table: sag_up         │
-│ Projections: x        │
-│ ~3 rows               │
-╰───────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=3) Table: sag_up; Projections: x
 
 statement ok
 VACUUM (FLUSH_TABLE) sag_up
@@ -640,27 +487,17 @@ statement ok
 UPDATE sag_up SET x = 5 WHERE id = 2
 
 query
-EXPLAIN SELECT count(*) FROM sag_up
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sag_up
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 query
-EXPLAIN SELECT min(x), max(x) FROM sag_up
+EXPLAIN (FORMAT compact) SELECT min(x), max(x) FROM sag_up
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─╮
-│ Aggregates: min(#0),  │
-│             max(#0)   │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Table: sag_up         │
-│ Projections: x        │
-│ ~3 rows               │
-╰───────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), max(#0)
+  IRESEARCH_SCAN (est=3) Table: sag_up; Projections: x
 
 query
 SELECT count(*), min(x), max(x), max(s) FROM sag_up

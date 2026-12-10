@@ -1,0 +1,311 @@
+#include "iresearch/formats/nested_text.hpp"
+
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/string_util.hpp"
+
+#include <cstring>
+
+namespace duckdb {
+
+namespace {
+
+constexpr std::string_view WHITESPACE = " \t\n\v\f\r";
+
+bool IsControl(char c) {
+	return c >= '\b' && c <= '\r';
+}
+
+char ControlLetter(char c) {
+	switch (c) {
+	case '\b':
+		return 'b';
+	case '\t':
+		return 't';
+	case '\n':
+		return 'n';
+	case '\v':
+		return 'v';
+	case '\f':
+		return 'f';
+	default:
+		return 'r';
+	}
+}
+
+char *Put(char *out, std::string_view text) {
+	memcpy(out, text.data(), text.size());
+	return out + text.size();
+}
+
+} // namespace
+
+TextEscaping::TextEscaping() : TextEscaping("\"", 1, '\0', false) {
+}
+
+TextEscaping::TextEscaping(string quote_p, uint32_t backslashes_p, char delimiter_p, bool controls_p)
+    : quote(std::move(quote_p)), backslashes(backslashes_p), delimiter(delimiter_p), controls(controls_p) {
+	if (quote != "\"") {
+		specials.Add('"');
+	}
+	if (backslashes != 1) {
+		specials.Add('\\');
+	}
+	if (controls) {
+		specials.AddRange('\b', '\r');
+	}
+	if (delimiter != '\0') {
+		specials.Add(delimiter);
+	}
+	identity = quote == "\"" && backslashes == 1 && !controls && delimiter == '\0';
+}
+
+TextEscaping TextEscaping::InArray() const {
+	return TextEscaping(string(backslashes, '\\') + quote, backslashes * 2, delimiter, controls);
+}
+
+TextEscaping TextEscaping::InRecord() const {
+	return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+}
+
+idx_t TextEscaping::EscapedLength(std::string_view raw) const {
+	return EscapedSize(raw, specials, [&](char c) -> idx_t {
+		if (c == '"') {
+			return quote.size() - 1;
+		}
+		if (c == '\\') {
+			return backslashes - 1;
+		}
+		return 1;
+	});
+}
+
+char *TextEscaping::EscapeTo(char *out, std::string_view raw) const {
+	return WriteEscaped(out, raw, specials, [&](char *cursor, char c) {
+		if (c == '"') {
+			return Put(cursor, quote);
+		}
+		if (c == '\\') {
+			memset(cursor, '\\', backslashes);
+			return cursor + backslashes;
+		}
+		cursor[0] = '\\';
+		cursor[1] = controls && IsControl(c) ? ControlLetter(c) : c;
+		return cursor + 2;
+	});
+}
+
+idx_t TextEscaping::Size(std::string_view raw) const {
+	return identity ? raw.size() : EscapedLength(raw);
+}
+
+char *TextEscaping::Write(char *out, std::string_view raw) const {
+	return identity ? Put(out, raw) : EscapeTo(out, raw);
+}
+
+string TextEscaping::Escape(std::string_view raw) const {
+	string result;
+	const auto size = Size(raw);
+	result.resize_and_overwrite(size, [&](char *out, size_t) {
+		Write(out, raw);
+		return size;
+	});
+	return result;
+}
+
+ByteSet TextQuotingSpecials(TextQuoting quoting, char separator) {
+	ByteSet set;
+	if (quoting == TextQuoting::Array) {
+		for (const char c : std::string_view("{}\"\\")) {
+			set.Add(c);
+		}
+		set.Add(separator);
+	} else if (quoting == TextQuoting::Record) {
+		for (const char c : std::string_view(",()\"\\")) {
+			set.Add(c);
+		}
+	} else {
+		return set;
+	}
+	for (const char c : WHITESPACE) {
+		set.Add(c);
+	}
+	return set;
+}
+
+template <bool RENDERED>
+TextColumn TextQuotedColumn::Bind(const UnifiedVectorFormat &rows_p, const TextQuotedFraming &framing_p) {
+	row_data = &rows_p;
+	if (config.quoting != framing_p.quoting || config.separator != framing_p.separator) {
+		quotes = TextQuotingSpecials(framing_p.quoting, framing_p.separator);
+	}
+	config = framing_p;
+	TextColumn column;
+	column.state = this;
+	switch (config.quoting) {
+	case TextQuoting::None:
+		if (config.escaping->Identity()) {
+			column.size = SizePlain<RENDERED>;
+			column.write = WritePlain<RENDERED>;
+		} else {
+			column.size = Size<TextQuoting::None, RENDERED, false, 0>;
+			column.write = Write<TextQuoting::None, RENDERED>;
+		}
+		break;
+	case TextQuoting::Array:
+		column.size = Size<TextQuoting::Array, RENDERED, false, 0>;
+		column.write = Write<TextQuoting::Array, RENDERED>;
+		break;
+	case TextQuoting::Record:
+		column.size = Size<TextQuoting::Record, RENDERED, false, 0>;
+		column.write = Write<TextQuoting::Record, RENDERED>;
+		break;
+	case TextQuoting::Csv:
+		if (config.csv->force && config.csv->quote != '\0') {
+			column.size = Size<TextQuoting::Csv, RENDERED, true, 0>;
+		} else {
+			column.size = WithCsvQuoteChecks(CsvQuoteChecks(*config.csv), [](auto checks) -> TextColumn::Size {
+				return Size<TextQuoting::Csv, RENDERED, false, decltype(checks)::value>;
+			});
+		}
+		column.write = Write<TextQuoting::Csv, RENDERED>;
+		break;
+	}
+	return column;
+}
+
+TextColumn TextQuotedColumn::BindStrings(const UnifiedVectorFormat &strings, const TextQuotedFraming &framing_p) {
+	return Bind<false>(strings, framing_p);
+}
+
+TextColumn TextQuotedColumn::BindRendered(const TextColumn &raw_p, const UnifiedVectorFormat &rows_p,
+                                          const TextQuotedFraming &framing_p) {
+	raw = raw_p;
+	return Bind<true>(rows_p, framing_p);
+}
+
+template <bool RENDERED>
+std::string_view TextQuotedColumn::View(idx_t slot, idx_t idx) const {
+	if constexpr (RENDERED) {
+		return std::string_view(scratch.data() + offsets[slot], raw_sizes[slot]);
+	} else {
+		return UnifiedVectorFormat::GetData<string_t>(*row_data)[idx].AsView();
+	}
+}
+
+void TextQuotedColumn::Render(idx_t begin, idx_t count) {
+	raw_sizes.resize(count);
+	if (count > 0) {
+		raw.size(raw, begin, count, raw_sizes.data());
+	}
+	offsets.resize(count + 1);
+	idx_t total = 0;
+	for (idx_t i = 0; i < count; i++) {
+		offsets[i] = total;
+		total += raw_sizes[i];
+	}
+	offsets[count] = total;
+	scratch.resize_and_overwrite(total, [](char *, size_t size) { return size; });
+	raw_cursors.resize(count);
+	for (idx_t i = 0; i < count; i++) {
+		raw_cursors[i] = scratch.data() + offsets[i];
+	}
+	if (count > 0) {
+		raw.write(raw, begin, count, raw_cursors.data());
+	}
+}
+
+template <bool RENDERED>
+void TextQuotedColumn::SizePlain(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes) {
+	auto &self = *static_cast<TextQuotedColumn *>(const_cast<void *>(column.state));
+	self.first = begin;
+	if constexpr (RENDERED) {
+		self.Render(begin, count);
+	}
+	const VectorRows rows(*self.row_data);
+	const auto null_size = NumericCast<uint32_t>(self.config.null_text.size());
+	for (idx_t i = 0; i < count; i++) {
+		const auto idx = rows.Index(begin + i);
+		sizes[i] = rows.Valid(idx) ? NumericCast<uint32_t>(self.View<RENDERED>(i, idx).size()) : null_size;
+	}
+}
+
+template <bool RENDERED>
+void TextQuotedColumn::WritePlain(const TextColumn &column, idx_t begin, idx_t count, char **cursors) {
+	const auto &self = *static_cast<const TextQuotedColumn *>(column.state);
+	const VectorRows rows(*self.row_data);
+	const auto null_text = self.config.null_text;
+	for (idx_t i = 0; i < count; i++) {
+		const auto idx = rows.Index(begin + i);
+		cursors[i] = Put(cursors[i], rows.Valid(idx) ? self.View<RENDERED>(begin + i - self.first, idx) : null_text);
+	}
+}
+
+template <TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
+void TextQuotedColumn::Size(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes) {
+	auto &self = *static_cast<TextQuotedColumn *>(const_cast<void *>(column.state));
+	self.first = begin;
+	if constexpr (RENDERED) {
+		self.Render(begin, count);
+	}
+	self.classes.resize(count);
+	const VectorRows rows(*self.row_data);
+	const auto &framing = self.config;
+	const auto null_size = NumericCast<uint32_t>(framing.null_text.size());
+	const ByteSet quotes = QUOTING == TextQuoting::Csv ? *framing.csv->specials : self.quotes;
+	for (idx_t i = 0; i < count; i++) {
+		const auto idx = rows.Index(begin + i);
+		if (!rows.Valid(idx)) {
+			sizes[i] = null_size;
+			continue;
+		}
+		const auto text = self.View<RENDERED>(i, idx);
+		if constexpr (QUOTING == TextQuoting::Csv) {
+			self.classes[i] = CsvClassify<FORCE, CHECKS>(*framing.csv, quotes, text, sizes[i]);
+		} else if constexpr (QUOTING == TextQuoting::None) {
+			sizes[i] = NumericCast<uint32_t>(framing.escaping->EscapedLength(text));
+		} else {
+			bool quoted;
+			if constexpr (QUOTING == TextQuoting::Array) {
+				quoted = text.empty() || StringUtil::CIEquals(text, "null") || quotes.In(text);
+			} else {
+				quoted = text.empty() || quotes.In(text);
+			}
+			self.classes[i] = quoted;
+			sizes[i] =
+			    NumericCast<uint32_t>(framing.escaping->EscapedLength(text) + (quoted ? 2 * framing.wrap.size() : 0));
+		}
+	}
+}
+
+template <TextQuoting QUOTING, bool RENDERED>
+void TextQuotedColumn::Write(const TextColumn &column, idx_t begin, idx_t count, char **cursors) {
+	const auto &self = *static_cast<const TextQuotedColumn *>(column.state);
+	const VectorRows rows(*self.row_data);
+	const auto &framing = self.config;
+	for (idx_t i = 0; i < count; i++) {
+		char *&out = cursors[i];
+		const auto idx = rows.Index(begin + i);
+		if (!rows.Valid(idx)) {
+			out = Put(out, framing.null_text);
+			continue;
+		}
+		const idx_t slot = begin + i - self.first;
+		const auto text = self.View<RENDERED>(slot, idx);
+		if constexpr (QUOTING == TextQuoting::Csv) {
+			out = CsvWriteClassified(*framing.csv, out, text, self.classes[slot]);
+		} else if constexpr (QUOTING == TextQuoting::None) {
+			out = framing.escaping->EscapeTo(out, text);
+		} else {
+			const bool quoted = self.classes[slot];
+			if (quoted) {
+				out = Put(out, framing.wrap);
+			}
+			out = framing.escaping->EscapeTo(out, text);
+			if (quoted) {
+				out = Put(out, framing.wrap);
+			}
+		}
+	}
+}
+
+} // namespace duckdb

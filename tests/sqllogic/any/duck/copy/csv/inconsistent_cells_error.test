@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that inconsistent cells up the data are ignored as notes
+
+query rowsort
+from '${TEST_RESOURCES}/duckdb/data/csv/inconsistent_cells.csv'
+----
+1	2	3	4	5
+1	2	3	4	5

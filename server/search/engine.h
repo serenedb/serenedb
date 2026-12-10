@@ -21,16 +21,15 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/formats/ann_build_env.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <yaclib/algo/wait_group.hpp>
-
-#include "utils/drain_gate.h"
 
 namespace sdb {
 
@@ -42,22 +41,34 @@ class Store;
 
 class SearchEngine;
 
-const irs::AnnBuildEnv& AnnBuildEnv();
+const irs::Workers& BuildWorkers();
 
 class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
+  inline static std::atomic<uint32_t> gCompactionThreads{0};
 
   static uint32_t MaxAnnBuildWorkers() noexcept;
   static uint32_t MaxAnnWorkersPerBuild() noexcept {
     return std::clamp<uint32_t>(
-      static_cast<uint32_t>(MaxConcurrentCompactions()), 1, 16);
+      static_cast<uint32_t>(DefaultConcurrentCompactions()), 1, 16);
   }
 
-  static int MaxConcurrentCompactions() noexcept;
+  static int DefaultConcurrentCompactions() noexcept;
+  static int MaxConcurrentCompactions() noexcept {
+    const auto set = gCompactionThreads.load(std::memory_order_relaxed);
+    return set != 0 ? static_cast<int>(set) : DefaultConcurrentCompactions();
+  }
+  static void SetConcurrentCompactions(uint32_t count) noexcept {
+    gCompactionThreads.store(count, std::memory_order_relaxed);
+  }
 
   explicit SearchEngine(Runtime& runtime);
-  ~SearchEngine() { gInstance = nullptr; }
+  ~SearchEngine() {
+    if (gInstance == this) {
+      gInstance = nullptr;
+    }
+  }
 
   void Start();
   void Stop();
@@ -66,10 +77,17 @@ class SearchEngine final {
 
   bool IsStopping() const noexcept;
 
-  const irs::AnnBuildEnv& AnnEnv() const noexcept { return _ann_env; }
-  const irs::AnnBuildEnv& ManualAnnEnv() const noexcept {
-    return _manual_ann_env;
+  irs::Workers BackgroundWorkers(size_t width) const noexcept {
+    return {
+      .scheduler = _build_workers.scheduler,
+      .account = _build_workers.account,
+      .queue = _build_workers.queue,
+      .width = width,
+    };
   }
+  const irs::Workers& BuildWorkers() const noexcept { return _build_workers; }
+  const irs::Workers& ManualWorkers() const noexcept { return _manual_workers; }
+  void ParallelSnapshot(size_t count, absl::FunctionRef<void(size_t)> body);
 
   // Reserve / release one of the MaxConcurrentCompactions() slots. A fan-out
   // sub-task holds a slot only while CompactUnsafe runs.
@@ -89,28 +107,17 @@ class SearchEngine final {
     _running_compactions.fetch_sub(1, std::memory_order_release);
   }
 
-  uint32_t AcquireAnnWorkers(uint32_t want, uint32_t held,
-                             uint32_t most = MaxAnnWorkersPerBuild()) noexcept {
-    const uint32_t cap = MaxAnnBuildWorkers();
-    const uint32_t least = held == 0 ? 1U : 0U;
-    const uint32_t room = most > held ? most - held : 0U;
-    const uint32_t ceiling = std::max(least, std::min(want, room));
-    auto cur = _running_ann_workers.load(std::memory_order_relaxed);
-    for (;;) {
-      const uint32_t grant =
-        std::clamp(cur < cap ? cap - cur : 0U, least, ceiling);
-      if (grant == 0) {
-        return 0;
-      }
-      if (_running_ann_workers.compare_exchange_weak(
-            cur, cur + grant, std::memory_order_acq_rel,
-            std::memory_order_relaxed)) {
-        return grant;
-      }
+  uint32_t AcquireCompactionWorkers(uint32_t want, uint32_t held) noexcept {
+    uint32_t grant = held == 0 ? 1U : 0U;
+    while (grant < want && TryAcquireCompaction()) {
+      ++grant;
     }
+    return grant;
   }
-  void ReleaseAnnWorkers(uint32_t n) noexcept {
-    _running_ann_workers.fetch_sub(n, std::memory_order_release);
+  void ReleaseCompactionWorkers(uint32_t held) noexcept {
+    for (uint32_t worker = 1; worker < held; ++worker) {
+      ReleaseCompaction();
+    }
   }
 
   // Free global slots right now. The coordinator throttles merge size when this
@@ -120,16 +127,11 @@ class SearchEngine final {
     return std::max(0, MaxConcurrentCompactions() - cur);
   }
 
-  bool IsBackupActive() const noexcept { return _maintenance.IsClosed(); }
-  utils::DrainGate& Maintenance() noexcept { return _maintenance; }
-
  private:
   Runtime& _runtime;
-  irs::AnnBuildEnv _ann_env;
-  irs::AnnBuildEnv _manual_ann_env;
-  utils::DrainGate _maintenance;
+  irs::Workers _build_workers;
+  irs::Workers _manual_workers;
   std::atomic<int> _running_compactions{0};
-  std::atomic<uint32_t> _running_ann_workers{0};
   // Live loop futures plus one baseline token held for the engine's lifetime:
   // loops come and go with CREATE/DROP, and a transient zero would complete the
   // group for good. Stop() Done()s the token, then Waits.
@@ -138,37 +140,18 @@ class SearchEngine final {
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
-inline bool IsBackupActive() noexcept {
-  return GetSearchEngine().IsBackupActive();
-}
-
-inline utils::DrainGate::Pass ClaimMaintenance() noexcept {
-  return GetSearchEngine().Maintenance().TryEnter();
-}
-
-inline absl::Status BackupInProgressError() {
-  return absl::UnavailableError("a backup is in progress");
-}
-
-inline uint32_t AnnAcquireWorkers(uint32_t want, uint32_t held) noexcept {
-  return GetSearchEngine().AcquireAnnWorkers(want, held);
-}
-
-inline void AnnReleaseWorkers(uint32_t n) noexcept {
-  GetSearchEngine().ReleaseAnnWorkers(n);
-}
-
 class [[nodiscard]] ManualCompactionSlot {
  public:
-  ManualCompactionSlot() noexcept;
+  explicit ManualCompactionSlot(SearchEngine& engine) noexcept;
   ~ManualCompactionSlot();
 
   ManualCompactionSlot(const ManualCompactionSlot&) = delete;
   ManualCompactionSlot& operator=(const ManualCompactionSlot&) = delete;
 
-  const irs::AnnBuildEnv* AnnEnv() const noexcept;
+  const irs::Workers& BuildWorkers() const noexcept;
 
  private:
+  SearchEngine& _engine;
   bool _held;
 };
 

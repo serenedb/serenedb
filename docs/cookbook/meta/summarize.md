@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/meta/summarize
 - /docs/preview/guides/meta/summarize
 - /docs/stable/guides/meta/summarize
-title: Summarize
+title: "Summarizing Tables and Queries: column statistics"
+sidebar_label: Summarize
+description: "Compute column statistics for a table or query result with SUMMARIZE, such as min, max and NULL percentage, and summarize remote files over HTTP(S) or S3."
 split: page
 ---
 

@@ -31,7 +31,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/all_terms_visitor.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
@@ -42,7 +42,6 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/hash_utils.hpp"
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/noncopyable.hpp"
@@ -67,7 +66,7 @@ struct AggregatedStatsVisitor : util::Noncopyable {
                          const byte_type* stats) noexcept
     : state{state}, collector{collector}, thread{thread}, stats{stats} {}
 
-  void operator()(const SubReader&, const TermReader& field, uint32_t) const {
+  void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);
   }
 
@@ -102,6 +101,7 @@ class LevenshteinIterator : public WrappedTermIterator {
     : WrappedTermIterator{std::move(impl)},
       _payload{irs::get<PayAttr>(*_impl)},
       _no_distance{options.no_distance},
+      _bytes{options.bytes},
       _target_size{options.utf8_target_size} {
     if (_payload && _payload->value.empty()) {
       _payload = nullptr;
@@ -141,6 +141,9 @@ class LevenshteinIterator : public WrappedTermIterator {
   }
 
   uint32_t Utf8SizeUpTo(bytes_view term) const noexcept {
+    if (_bytes) {
+      return static_cast<uint32_t>(std::min<size_t>(term.size(), _target_size));
+    }
     const auto* it = term.data();
     const auto* end = it + term.size();
     uint32_t size = 0;
@@ -152,12 +155,13 @@ class LevenshteinIterator : public WrappedTermIterator {
 
   const PayAttr* _payload;
   byte_type _no_distance;
+  bool _bytes;
   uint32_t _target_size;
   TermBoost _boost;
 };
 
 template<typename Visitor>
-void VisitImpl(const SubReader& segment, const TermReader& reader,
+void VisitImpl(const SegmentView& segment, const TermReader& reader,
                const LevenshteinAutomatonOptions& options, Visitor&& visitor) {
   SDB_ASSERT(options.parametric);
   LevenshteinIterator it(reader, options);
@@ -180,7 +184,7 @@ void WalkTopTerms(const TermReader& reader,
   on_terms(it->GetImpl());
   const auto prefix = options.parametric->LowerBound();
   const auto term = bytes_view{options.target}.substr(prefix.size());
-  std::unique_ptr<const LevenshteinPrefixAcceptor> narrow;
+  std::shared_ptr<const LevenshteinPrefixAcceptor> narrow;
   bstring past;
   auto distance = static_cast<uint8_t>(options.no_distance - 1);
   std::array<size_t, ParametricDescription::kMaxDistance + 1> reached{};
@@ -207,9 +211,8 @@ void WalkTopTerms(const TermReader& reader,
       if (description) {
         distance = narrowed;
         AssignAfterKey(past, it->value());
-        auto acceptor = std::make_unique<const LevenshteinPrefixAcceptor>(
-          std::make_shared<const LevenshteinAcceptor>(description, prefix,
-                                                      term));
+        auto acceptor = MakeLevenshteinPrefixAcceptor(
+          MakeLevenshteinAcceptor(description, prefix, term, options.bytes));
         it.emplace(options.starts_with ? reader.iterator(*acceptor)
                                        : reader.iterator(*acceptor->Inner()),
                    options);
@@ -228,7 +231,7 @@ void WalkTopTerms(const TermReader& reader,
 }
 
 template<typename Selector>
-void SelectTopTerms(const SubReader& segment, const TermReader& reader,
+void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
                     const LevenshteinAutomatonOptions& options, size_t limit,
                     AggregatedStatsVisitor& aggregate_stats) {
   Selector selector{limit};
@@ -300,16 +303,17 @@ class SelectedTermsIterator : public TermIterator {
   TermBoost _boost;
 };
 
-uint32_t Utf8TargetSize(bytes_view prefix, bytes_view term) {
-  return std::max(1U, static_cast<uint32_t>(utf8_utils::Length(prefix) +
-                                            utf8_utils::Length(term)));
+uint32_t Utf8TargetSize(bytes_view prefix, bytes_view term, bool bytes) {
+  return std::max(
+    1U, static_cast<uint32_t>(LevenshteinAcceptor::Length(prefix, bytes) +
+                              LevenshteinAcceptor::Length(term, bytes)));
 }
 
 QueryBuilder::ptr PrepareLevenshteinSegment(
-  const SubReader& segment, const PrepareContext& ctx, irs::field_id field,
+  const SegmentView& segment, const PrepareContext& ctx, irs::field_id field,
   DictRef dict, const LevenshteinAutomatonOptions& options, size_t terms_limit,
   score_t boost) {
-  const auto* reader = segment.field(field, dict);
+  const auto* reader = segment.Field(field, dict);
   if (!reader) {
     return QueryBuilder::Empty();
   }
@@ -343,16 +347,34 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
   return MultiTermQuery::Finish(std::move(query), ctx);
 }
 
+Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
+                                  const ByEditDistanceOptions& opts,
+                                  const ParametricDescription& d,
+                                  size_t max_terms) {
+  auto filter = target.Make<LevenshteinAutomatonFilter>();
+  *filter->mutable_options() =
+    LevenshteinAutomatonOptions{d,
+                                opts.provider,
+                                opts.with_transpositions,
+                                opts.starts_with,
+                                opts.bytes,
+                                opts.prefix,
+                                opts.term,
+                                max_terms};
+  filter->mutable_options()->merge = target.merge;
+  return filter;
+}
+
 }  // namespace
 
-QueryBuilder::ptr ByEditDistance::PrepareSegment(const SubReader&,
+QueryBuilder::ptr ByEditDistance::PrepareSegment(const SegmentView&,
                                                  const PrepareContext&) const {
   THROW_SQL_ERROR(
     ERR_MSG("ByEditDistance must be lowered by the optimizer before prepare"));
 }
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx, irs::field_id id,
+  const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
   DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost) {
   SDB_ASSERT(options.parametric);
   return PrepareLevenshteinSegment(segment, ctx, id, dict, options,
@@ -362,17 +384,17 @@ QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
 field_visitor LevenshteinAutomatonFilter::visitor(
   const LevenshteinAutomatonOptions& options) {
   if (!options.parametric) {
-    return [](const SubReader&, const TermReader&, FilterVisitor&) {};
+    return [](const SegmentView&, const TermReader&, FilterVisitor&) {};
   }
 
-  return [options](const SubReader& segment, const TermReader& field,
+  return [options](const SegmentView& segment, const TermReader& field,
                    FilterVisitor& visitor) {
     return VisitImpl(segment, field, options, visitor);
   };
 }
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   return PrepareSegment(segment, ctx, field_id(), dict(), options(),
                         GetBoost());
 }
@@ -384,15 +406,16 @@ PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
 
 LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   const ParametricDescription& d, ByEditDistanceAllOptions::pdp_f provider,
-  bool with_transpositions, bool starts_with, bytes_view prefix,
+  bool with_transpositions, bool starts_with, bool bytes, bytes_view prefix,
   bytes_view term, size_t max_terms)
-  : parametric{std::make_shared<const LevenshteinAcceptor>(d, prefix, term)},
+  : parametric{MakeLevenshteinAcceptor(d, prefix, term, bytes)},
     source{MakeFuzzySource(parametric, starts_with)},
     provider{provider ? provider : &DefaultPDP},
-    utf8_target_size{Utf8TargetSize(prefix, term)},
+    utf8_target_size{Utf8TargetSize(prefix, term, bytes)},
     no_distance{static_cast<byte_type>(d.max_distance() + 1)},
     with_transpositions{with_transpositions},
     starts_with{starts_with},
+    bytes{bytes},
     max_terms{max_terms} {
   target.reserve(prefix.size() + term.size());
   target += prefix;
@@ -407,15 +430,16 @@ Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
     opts.max_distance, opts.provider, opts.with_transpositions, opts.prefix,
     opts.term, [] -> Filter::ptr { return std::make_unique<Empty>(); },
     [&] { return LowerExactLevenshtein(target, opts); },
-    [&](const ParametricDescription& d, const bytes_view prefix,
-        const bytes_view term) -> Filter::ptr {
-      auto filter = target.Make<LevenshteinAutomatonFilter>();
-      *filter->mutable_options() = LevenshteinAutomatonOptions{
-        d,    opts.provider, opts.with_transpositions, opts.starts_with, prefix,
-        term, opts.max_terms};
-      filter->mutable_options()->merge = target.merge;
-      return filter;
+    [&](const ParametricDescription& d, bytes_view, bytes_view) {
+      return MakeLevenshteinFilter(target, opts, d, opts.max_terms);
     });
+}
+
+Filter::ptr LowerScoredExactLevenshtein(const FieldTarget& target,
+                                        const ByEditDistanceOptions& opts) {
+  SDB_ASSERT(opts.max_distance == 0 && opts.starts_with);
+  return MakeLevenshteinFilter(target, opts,
+                               DefaultPDP(0, opts.with_transpositions), 0);
 }
 
 Filter::ptr LowerExactLevenshtein(const FieldTarget& target,

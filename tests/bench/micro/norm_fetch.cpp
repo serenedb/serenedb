@@ -28,7 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <memory>
 #include <random>
@@ -41,7 +41,7 @@
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/composite_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/duckdb_engine.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "memory_output.hpp"
@@ -81,22 +81,21 @@ const std::vector<uint32_t>& IndexNorms() {
     const char* field = std::getenv("NORM_FIELD");
     auto& db = irs::DuckDBEngine::Instance().instance();
     const auto reader =
-      bench::OpenIndex(db, duckdb::FileSystem::GetFileSystem(db), path,
-                       irs::IndexReaderOptions{});
+      bench::OpenIndex(db, duckdb::FileSystem::GetFileSystem(db), path);
     for (const auto& segment : reader) {
-      for (const auto id : segment.field_ids()) {
+      for (const auto id : segment.FieldIds()) {
         if (field != nullptr && id != std::strtoul(field, nullptr, 10)) {
           continue;
         }
-        const auto* terms = segment.field(id);
+        const auto* terms = segment.Field(id);
         if (terms == nullptr || !irs::field_limits::valid(terms->meta().norm)) {
           continue;
         }
-        auto norms = segment.norms(terms->meta().norm);
+        auto norms = segment.Norms(terms->meta().norm);
         if (!norms) {
           continue;
         }
-        const auto docs = static_cast<uint32_t>(segment.docs_count());
+        const auto docs = static_cast<uint32_t>(segment.Docs());
         for (uint32_t d = 0; d != docs; ++d) {
           out.push_back(norms->Get(irs::doc_limits::min() + d));
         }
@@ -273,7 +272,8 @@ struct PackedColumn {
     }
     data = tests::Bytes(file);
     in = tests::OpenBytes(data);
-    column = std::make_unique<irs::NormColumnReader>(1, writer.Meta(), *in);
+    column =
+      std::make_unique<irs::NormColumnReader>(1, writer.Meta(), in.get());
     reader = irs::MakePersistedNormReader(*column);
   }
 
@@ -685,10 +685,10 @@ BENCHMARK(Bench<Mode::Score>)->Apply(Args);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Fixtures().clear();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

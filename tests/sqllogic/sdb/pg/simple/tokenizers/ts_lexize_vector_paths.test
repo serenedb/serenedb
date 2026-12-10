@@ -130,6 +130,22 @@ vp	1500	t	t
 vp_upper	1500	t	t
 
 
+# The same per-row call written twice in one query is one expression to the
+# planner, and both places read its tokens.
+
+query
+SELECT d, count(*), bool_and(len(ts_lexize(d, txt)) = 8),
+       bool_and(ts_lexize(d, txt)[1] = expected)
+FROM (SELECT CASE WHEN i % 2 = 0 THEN 'vp' ELSE 'vp_upper' END AS d,
+             CASE WHEN i % 2 = 0 THEN 'alpha' ELSE 'ALPHA' END AS expected, txt
+      FROM vp_rows)
+GROUP BY d ORDER BY d;
+----
+d	count	bool_and	bool_and
+vp	1500	t	t
+vp_upper	1500	t	t
+
+
 query
 SELECT CASE WHEN false THEN ts_lexize('vp' || (1 / 0)::text, 'alpha') END AS t
 ----

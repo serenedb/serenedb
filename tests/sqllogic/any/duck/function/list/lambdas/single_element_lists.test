@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Lambdas over one-element lists and lambdas that capture dictionary vectors
+
+statement ok
+SET lambda_syntax='DISABLE_SINGLE_ARROW'
+
+query
+SELECT sum(list_transform([i], lambda x: x * 3)[1]), sum(list_transform([i], lambda x, k: x + k)[1]), sum(list_transform([i], lambda x: x + j)[1]) FROM (SELECT i, i % 7 AS j FROM range(10000) t(i))
+----
+149985000	50005000	50024994
+
+query
+SELECT count(*) FILTER (WHERE v IS NULL), sum(v) FROM (SELECT list_transform([CASE WHEN i % 3 = 0 THEN NULL ELSE i END], lambda x: x + 1)[1] AS v FROM range(9999) t(i))
+----
+3333	33333333
+
+query
+SELECT sum(list_transform([i], lambda a: list_transform([a * 2], lambda b: list_transform([b + a], lambda c: c * 10)[1])[1])[1]) FROM range(5000) t(i)
+----
+374925000
+
+query
+SELECT sum(list_sum(list_transform([1, 2, 3], lambda x: x * v))) FROM (SELECT list_extract([i, i + 1], 2) AS v FROM range(5000) t(i))
+----
+75015000
+
+query
+SELECT sum(list_sum(list_transform([1, 2, 3], lambda x: list_sum(list_transform([i, i + 1], lambda y: x * y + j))))) FROM (SELECT i, i % 5 AS j FROM range(2000) t(i))
+----
+24024000
+
+query
+SELECT sum(list_value(i)[1]), count(list_value(CASE WHEN i % 2 = 0 THEN i END)[1]) FROM range(10000) t(i)
+----
+49995000	5000
+
+query
+SELECT list_value(42)[1], [NULL::INTEGER][1]
+----
+42	NULL

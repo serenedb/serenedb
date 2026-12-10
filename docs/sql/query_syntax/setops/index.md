@@ -1,5 +1,7 @@
 ---
-title: Set Operations
+title: "Set Operations: UNION, INTERSECT and EXCEPT"
+sidebar_label: Set Operations
+description: "Combine query results with UNION, INTERSECT and EXCEPT, with ALL to keep duplicates. UNION BY NAME matches columns by their names."
 sidebar_position: 15
 split: headings
 ---

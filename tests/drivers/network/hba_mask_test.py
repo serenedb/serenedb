@@ -162,13 +162,13 @@ MASK_CASES = [
 ]
 
 
-# --- axis matrix: user / database / method / +role / reject-at-connect -------
+# --- axis matrix: user / database / method / +role -------
 #
 # These exercise paths the in-process gtest can only fake: that the startup
 # packet's user/database fields reach ClientInfo over the wire, that a matched
 # password method actually makes the server send an auth challenge
-# (AUTH_REQUESTED), that +role membership is resolved against the live catalog,
-# and that an unsupported method rejects at connect. Each probe carries a
+# (AUTH_REQUESTED), that +role membership is resolved against the live catalog.
+# Each probe carries a
 # (source_ip, user, database) and an expected outcome. `setup` runs first as a
 # superuser (loopback) to create any roles/grants the case needs.
 MATCH_CASES = [
@@ -298,11 +298,9 @@ MATCH_CASES = [
         ],
     },
     {
-        "name": "reject-at-connect-ldap",
-        # An unsupported method parses fine but a matched connection is refused
-        # (not trusted, not an auth challenge) -- surfaces as REJECTED here.
+        "name": "ldap-over-plaintext-tcp",
         "setup": "CREATE ROLE l_user LOGIN;",
-        "hba": "host all all 127.0.0.0/8 ldap ldapserver=nope\n",
+        "hba": "host all all 127.0.0.0/8 ldap ldapserver=nope ldapbasedn=dc=x\n",
         "probes": [
             ("127.0.0.9", "l_user", "postgres", REJECTED),
         ],
@@ -417,8 +415,10 @@ def run_proxy(binary: str, failures: list) -> None:
     srv.host = "127.0.0.1"
     srv.extra_args = [
         f"--listen=postgres://127.0.0.1:{srv.port},"
-        f"postgres://127.0.0.1:{proxy_port}?proxy_protocol=require,"
-        f"http://127.0.0.1:{http_port}?api=es&proxy_protocol=require,"
+        f"postgres://127.0.0.1:{proxy_port}?proxy_protocol=require"
+        f"&proxy_from=127.0.0.1,"
+        f"http://127.0.0.1:{http_port}?api=es&proxy_protocol=require"
+        f"&proxy_from=127.0.0.1,"
         f"https://127.0.0.1:{https_port}?api=es&cert={TLS_PEM}&key={TLS_PEM}"]
     try:
         for r in reserved:
@@ -469,7 +469,7 @@ def run(binary: str) -> int:
                 if not ok:
                     failures.append((case["name"], f"{src}: {got}!={want}"))
 
-        # user / database / method / +role / reject-at-connect axes.
+        # user / database / method / +role axes.
         for case in MATCH_CASES:
             if setup := case.get("setup"):
                 psql_exec(port, setup)

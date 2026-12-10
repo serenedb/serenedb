@@ -1,0 +1,28 @@
+# description: regexp_split_to_table test
+
+# non-regex split
+query rowsort
+SELECT regexp_split_to_table('a b c', ' ')
+----
+regexp_split_to_table
+a
+b
+c
+
+# regex-based split
+query rowsort
+SELECT regexp_split_to_table('axbyc', '[x|y]')
+----
+regexp_split_to_table
+a
+b
+c
+
+# regex-based split with an unaffected column
+query rowsort
+SELECT regexp_split_to_table('axbyc', '[x|y]'), 42
+----
+regexp_split_to_table	?column?
+a	42
+b	42
+c	42

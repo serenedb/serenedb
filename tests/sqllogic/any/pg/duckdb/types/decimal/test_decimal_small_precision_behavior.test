@@ -1,0 +1,47 @@
+query
+select '1.023450000001'::DECIMAL(5,4)
+----
+numeric
+1.0235
+
+query
+select '1.234499999'::DECIMAL(4,3)
+----
+numeric
+1.234
+
+query
+select '1.23499999'::DECIMAL(4,3)
+----
+numeric
+1.235
+
+query
+select '1.234499999'::DECIMAL(5,4)
+----
+numeric
+1.2345
+
+query
+select '-1.023450000001'::DECIMAL(5,4)
+----
+numeric
+-1.0235
+
+query
+select '-1.234499999'::DECIMAL(4,3)
+----
+numeric
+-1.234
+
+query
+select '-1.23499999'::DECIMAL(4,3)
+----
+numeric
+-1.235
+
+query
+select '-1.234499999'::DECIMAL(5,4)
+----
+numeric
+-1.2345

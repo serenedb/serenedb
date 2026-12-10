@@ -238,7 +238,7 @@ void CompactInvertedStorage(search::Store& inverted,
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot;
+  const search::ManualCompactionSlot slot{search::GetSearchEngine()};
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;

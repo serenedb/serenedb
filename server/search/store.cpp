@@ -885,7 +885,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   };
   const auto target = std::max<uint32_t>(1, target_segments);
   WriteOut();
-  const ManualCompactionSlot slot;
+  const ManualCompactionSlot slot{GetSearchEngine()};
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> buckets;
     {

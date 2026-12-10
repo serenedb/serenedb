@@ -1,0 +1,34 @@
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	5
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT * FROM (VALUES (1, 1), (2, 2)) s(k, v) UNION SELECT 1, 5) SELECT k, v FROM t ORDER BY k;
+----
+k	v
+1	5
+2	2
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, NULL) SELECT k, v FROM t;
+----
+k	v
+1	NULL
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v) AS v) AS (SELECT 1, 7 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+k	v
+1	7
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT i, 1 FROM generate_series(1, 100000) g(i) UNION SELECT i, 5 FROM generate_series(1, 100000) g(i)) SELECT count(*) FILTER (WHERE v = 5) AS replaced, count(*) AS n FROM t;
+----
+replaced	n
+100000	100000

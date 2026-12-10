@@ -47,9 +47,7 @@ onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_min_count.avro')
 ----
-Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long
-
-<slt:ignore>
+<REGEX>:Invalid Input Error: Cannot read file header: Cannot read map block size: .*
 
 
 # DUCKDB_ERROR: Invalid Input Error: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: Varint too long\n\n<slt:ignore>

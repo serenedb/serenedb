@@ -49,6 +49,87 @@ calls
 
 
 statement ok
+CREATE MACRO volatile_aggregate_macro_sum() AS max(nextval('volatile_aggregate_macro_s')) + max(nextval('volatile_aggregate_macro_s'));
+
+
+query
+SELECT volatile_aggregate_macro_sum() > 0 AS positive FROM generate_series(1, 3);
+----
+positive
+t
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+21
+
+
+statement ok
+CREATE MACRO volatile_aggregate_macro_twice() AS volatile_aggregate_macro_mx() + volatile_aggregate_macro_mx();
+
+
+query
+SELECT volatile_aggregate_macro_twice() > 0 AS positive FROM generate_series(1, 3);
+----
+positive
+t
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+27
+
+
+statement ok
+CREATE MACRO volatile_aggregate_macro_case() AS CASE max(nextval('volatile_aggregate_macro_s')) WHEN 0 THEN 'none' WHEN 30 THEN 'once' ELSE 'twice' END;
+
+
+query
+SELECT volatile_aggregate_macro_case() AS c FROM generate_series(1, 3);
+----
+c
+once
+
+
+query
+SELECT currval('volatile_aggregate_macro_s') AS calls;
+----
+calls
+30
+
+
+statement ok
+CREATE MACRO volatile_aggregate_macro_noise() AS sum(random()) - sum(random());
+
+
+query
+SELECT volatile_aggregate_macro_noise() <> 0 AS differ FROM generate_series(1, 1000);
+----
+differ
+t
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_noise;
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_case;
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_twice;
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_sum;
+
+
+statement ok
 DROP MACRO volatile_aggregate_macro_mx;
 
 

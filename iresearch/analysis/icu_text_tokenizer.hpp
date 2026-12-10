@@ -27,7 +27,7 @@
 
 namespace irs::analysis {
 
-class IcuTextTokenizer : private util::Noncopyable {
+class IcuTextTokenizer {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "split_text_icu";
@@ -49,8 +49,6 @@ class IcuTextTokenizer : private util::Noncopyable {
 
   static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
   static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
-
-  virtual ~IcuTextTokenizer() = default;
 };
 
 }  // namespace irs::analysis

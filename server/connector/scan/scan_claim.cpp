@@ -21,18 +21,18 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
 #include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <numeric>
@@ -48,7 +48,7 @@ namespace sdb::connector {
 SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
   : row_group_size{row_group_size}, docs{segment.Docs()} {
-  starts = segment.Base().Columns().RowGroupStarts();
+  starts = segment.Base().Reader().RowGroupStarts();
 }
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
@@ -272,9 +272,6 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
   for (auto row = begin; row < end; row = w.end) {
     w = column.Locate(row, w);
     const auto block = OrderKey(g, column.DataBlocks()[w.block].statistics);
-    if (IsNullKey(g, block)) {
-      return block;
-    }
     if (row == begin || block < best) {
       best = block;
     }

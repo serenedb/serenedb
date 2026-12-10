@@ -1,5 +1,6 @@
 ---
 title: "Apps & Clients"
+description: "Connect to SereneDB with PostgreSQL drivers, tools and framework integrations. See the supported versions and how connection startup parameters apply."
 sidebar_position: 7
 split: page
 ---
@@ -49,7 +50,7 @@ Elasticsearch clients and tools connect over HTTP to the subset of the Elasticse
 
 ## Tools
 
-SereneDB also ships its own command-line clients inside the `serenedb` binary: [`serenedb psql`](./serened-psql.md), a PostgreSQL-compatible client for a running server, and [`serenedb shell`](./serened-shell.md), a local shell for querying database files directly.
+SereneDB also ships its own command-line clients inside the `serenedb` binary: [`serenedb psql`](./serened-psql.md), a PostgreSQL-compatible client for a running server, and [`serenedb shell`](./serened-shell.md), a local shell that runs SQL without a server.
 
 | Tool | Version | Support | Guide |
 |---|---|---|---|

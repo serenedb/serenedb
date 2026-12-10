@@ -1,5 +1,6 @@
 ---
 title: Replication Origin Functions
+description: "Create replication origins, record the source LSN that each transaction applies, and read the progress back with pg_replication_origin functions."
 split: headings
 ---
 

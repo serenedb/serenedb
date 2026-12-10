@@ -24,9 +24,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/typedefs.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/typedefs.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/segment_dictionary.hpp"
@@ -208,9 +208,11 @@ struct Header {
           h.off_frames +
               static_cast<uint64_t>(h.frame_count) * kFrameMetaSize <=
             h.off_lengths &&
+          h.off_lengths % sizeof(uint32_t) == 0 &&
           h.off_lengths + BitpackingPrimitives::GetRequiredSize(
                             h.entry_count, h.length_width) <=
             h.off_lcps &&
+          h.off_lcps % sizeof(uint32_t) == 0 &&
           h.off_lcps + BitpackingPrimitives::GetRequiredSize(h.entry_count,
                                                              h.lcp_width) <=
             h.off_codes &&

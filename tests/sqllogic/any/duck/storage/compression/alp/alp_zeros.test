@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Test storage of alp, but simple
+
+# load the DB from disk
+# Create a table with random doubles of limited precision compressed as Uncompressed
+# This data should achieve x6 compression ratio
+statement ok
+create table random_double as select 0::DOUBLE as data from range(1024) tbl(i);
+
+statement ok
+checkpoint
+
+# Now create a duplicate of this table, compressed with ALP instead
+statement ok
+create table random_alp_double as select * from random_double;
+
+statement ok
+checkpoint
+
+# Assert that the data was not corrupted by compressing to ALP
+query rowsort r1
+select * from random_double;
+----
+
+query rowsort r1
+select * from random_alp_double;
+----

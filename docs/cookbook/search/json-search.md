@@ -1,5 +1,6 @@
 ---
 title: Searching JSON
+description: "Search JSON documents in SQL: index nested fields by path, then run full-text, exact-match and range queries on them, alone or combined in one query."
 sidebar_position: 29
 split: page
 ---

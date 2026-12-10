@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Test even
+
+query rowsort
+select i, even(i + 0.4) from generate_series(-4,4) tbl(i);
+----
+-1	-2
+-2	-2
+-3	-4
+-4	-4
+0	2
+1	2
+2	4
+3	4
+4	6
+
+query rowsort
+select i, even(i + 0.9) from generate_series(-4,4) tbl(i);
+----
+-1	-2
+-2	-2
+-3	-4
+-4	-4
+0	2
+1	2
+2	4
+3	4
+4	6
+
+# decimals
+query
+SELECT even(19.4), even(-19.4)
+----
+20	-20
+
+query
+SELECT even(8.9), even(-8.9)
+----
+10	-10
+
+# doubles
+query
+SELECT even(45::DOUBLE), even(-35::DOUBLE)
+----
+46	-36
+
+query
+SELECT even(NULL)
+----
+NULL
+
+statement error
+SELECT even('abcd')
+
+# check bound
+query
+SELECT even(1.7976931348623155e+308)
+----
+1.7976931348623155e+308
+
+query
+SELECT even(-1.7976931348623155e+308)
+----
+-1.7976931348623155e+308

@@ -31,10 +31,6 @@ on:
         description: 'Also run sqllogic + recovery + stress against the real BigLake catalog in dev (needs the BIGLAKE_* secrets)'
         type: boolean
         default: false
-      DUCKDB_SANITIZERS:
-        description: "Also run the DuckDB suites the diff opens in asan, tsan and msan (they always run in dev)"
-        type: boolean
-        default: false
       IRESEARCH_SANITIZERS:
         description: 'Also run the iresearch tests the diff opens in asan, tsan and msan (they always run in dev)'
         type: boolean
@@ -93,17 +89,18 @@ jobs:
           EVERYTHING: ${{ inputs.EVERYTHING }}
           ALL_SUITES: ${{ steps.classify.outputs.everything }}
           PG: ${{ steps.classify.outputs.pg }}
+          DUCK: ${{ steps.classify.outputs.duck }}
           IRESEARCH: ${{ steps.classify.outputs.iresearch }}
           RE2: ${{ steps.classify.outputs.re2 }}
           CROARING: ${{ steps.classify.outputs.croaring }}
-          DUCKDB_SUITES: ${{ steps.classify.outputs.duckdb_suites }}
+          SQLSMITH: ${{ steps.classify.outputs.sqlsmith }}
           CORPUS: ${{ inputs.CORPUS }}
-          DUCKDB_SANITIZERS: ${{ inputs.DUCKDB_SANITIZERS }}
           IRESEARCH_SANITIZERS: ${{ inputs.IRESEARCH_SANITIZERS }}
           BUILD_CONFIG: ${{ inputs.BUILD_CONFIG }}
         run: |
           PG_REGRESS=$(python3 -c 'import json, os; print(str(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("PG_REGRESS", False)).lower())')
-          args=(--duckdb-suites "$DUCKDB_SUITES")
+          args=()
+          [[ "$SQLSMITH" != true ]] || args+=(--sqlsmith)
           [[ "$EVERYTHING" != true ]] || args+=(--everything)
           [[ "$CORPUS" != true ]] || args+=(--corpus)
           [[ "$PG_REGRESS" != true ]] || args+=(--pg-regress)
@@ -112,7 +109,6 @@ jobs:
           sanitizer=("${args[@]}")
           [[ "$IRESEARCH" != true ]] || args+=(--iresearch)
           [[ "$IRESEARCH" != true || "$IRESEARCH_SANITIZERS" != true ]] || sanitizer+=(--iresearch)
-          [[ "$DUCKDB_SANITIZERS" == true ]] || sanitizer+=(--no-duckdb)
           runs=$(python3 -c 'import json, os; print(int(json.loads(os.environ["BUILD_CONFIG"] or "{}").get("FLAKY_RUNS", 1)))')
           flaky=""
           if ((runs > 1)); then
@@ -120,9 +116,10 @@ jobs:
           fi
           perf=("${args[@]}")
           if [[ "$EVERYTHING" == true || "$ALL_SUITES" == true ]]; then
-            perf+=(--postgres all)
-          elif [[ "$PG" == true || "$PG_REGRESS" == true ]]; then
-            perf+=(--postgres changed)
+            perf+=(--postgres all --duck all)
+          else
+            [[ "$PG" != true && "$PG_REGRESS" != true ]] || perf+=(--postgres changed)
+            [[ -z "$DUCK" ]] || perf+=(--duck "$DUCK")
           fi
           {
             echo "test_args=$(python3 scripts/ci/ci.py select-suites "${args[@]}") $flaky"

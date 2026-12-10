@@ -80,7 +80,7 @@ t.error("SELECT ARRAY['1'::bignum] AS a", "Type 'BIGNUM' is not supported")
 
 t.section("COPY TO a file in text and in csv, plain, with FORCE_QUOTE and with a delimiter a value "
           "may hold, of a column of each type, an array of it and a two-dimensional array, read "
-          "back as lines and, but for geometry, as values.")
+          "back as lines and as values.")
 t.control("substitution on")
 t.statement("CREATE TABLE wire_copy_lines (l text)")
 COPY_FORMATS = {
@@ -103,8 +103,6 @@ for k, (name, values, *rest) in enumerate(TYPES):
         t.statement("TRUNCATE wire_copy_lines")
         t.statement(f"COPY wire_copy_lines FROM '{path}' (FORMAT csv, DELIMITER E'\\x01', QUOTE E'\\x02')")
         t.query("SELECT l FROM wire_copy_lines ORDER BY l")
-        if name == "geometry":
-            continue
         t.statement(f"CREATE TABLE {table}_{fmt} (id int, v {name}, a {name}[], m {name}[][])")
         t.statement(f"COPY {table}_{fmt} FROM '{path}' ({options.replace(', FORCE_QUOTE *', '')})")
         t.query(f"SELECT id, v, a, m FROM {table}_{fmt} ORDER BY id",

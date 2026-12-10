@@ -28,8 +28,8 @@
 #include <simdjson.h>
 
 #include <chrono>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>

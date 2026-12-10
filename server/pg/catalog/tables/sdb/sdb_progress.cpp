@@ -61,6 +61,18 @@ constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"steps_total", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"items_processed", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"items_total", kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"application_name", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"client_addr", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"client_hostname", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"client_port", kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"ssl", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"sslversion", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"sslcipher", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"sslbits", kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"ssl_client_dn", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"ssl_client_serial", kText, 0, false, false, kCCollation, 0,
+   SystemKey::None},
+  {"ssl_issuer_dn", kText, 0, false, false, kCCollation, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbProgressSql{.oid = kSdbProgressTable,
@@ -79,8 +91,57 @@ constexpr std::tuple kProgressRole{Col<"pid">(&ProgressSnapshot::pid),
                                    Col<"usename">(&ProgressSnapshot::user)};
 
 constexpr std::tuple kProgressBase = std::tuple_cat(
-  kProgressRole, std::tuple{Col<"datid">(&ProgressSnapshot::datid),
-                            Col<"datname">(&ProgressSnapshot::database)});
+  kProgressRole,
+  std::tuple{Col<"datid">(&ProgressSnapshot::datid),
+             Col<"datname">(&ProgressSnapshot::database),
+             Col<"application_name">([](const auto& s) {
+               return NonEmpty<std::string_view>(s.application_name);
+             })});
+
+const ClientNetwork* SslOf(const ProgressSnapshot& s) {
+  return s.network && s.network->ssl ? s.network.get() : nullptr;
+}
+
+constexpr std::tuple kProgressNetwork{
+  Col<"client_addr">([](const auto& s) {
+    return s.network ? NonEmpty<std::string_view>(s.network->address)
+                     : std::nullopt;
+  }),
+  Col<"client_hostname">([](const auto& s) {
+    return s.network ? NonEmpty<std::string_view>(s.network->hostname)
+                     : std::nullopt;
+  }),
+  Col<"client_port">([](const auto& s) {
+    return s.network ? std::optional<int32_t>{s.network->port} : std::nullopt;
+  }),
+  Col<"ssl">([](const auto& s) -> bool { return SslOf(s); }),
+  Col<"sslversion">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? std::optional<std::string_view>{ssl->ssl_version}
+               : std::nullopt;
+  }),
+  Col<"sslcipher">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? std::optional<std::string_view>{ssl->ssl_cipher}
+               : std::nullopt;
+  }),
+  Col<"sslbits">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? std::optional<int32_t>{ssl->ssl_bits} : std::nullopt;
+  }),
+  Col<"ssl_client_dn">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? NonEmpty<std::string_view>(ssl->ssl_client_dn) : std::nullopt;
+  }),
+  Col<"ssl_client_serial">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? NonEmpty<std::string_view>(ssl->ssl_client_serial)
+               : std::nullopt;
+  }),
+  Col<"ssl_issuer_dn">([](const auto& s) {
+    const auto* ssl = SslOf(s);
+    return ssl ? NonEmpty<std::string_view>(ssl->ssl_issuer_dn) : std::nullopt;
+  })};
 
 constexpr auto kInsufficientPrivilege = Col<"query">(
   [](const auto&) { return std::string_view{"<insufficient privilege>"}; });
@@ -157,14 +218,15 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
   static constexpr auto kHidden =
     Shape<kSql, const ProgressSnapshot>(kProgressBase, kInsufficientPrivilege);
 
-  static constexpr auto kIdle =
-    Shape<kSql, const ProgressSnapshot>(kProgressBase, kProgressSession);
+  static constexpr auto kIdle = Shape<kSql, const ProgressSnapshot>(
+    kProgressBase, kProgressSession, kProgressNetwork);
 
   static constexpr auto kActive = Shape<kSql, const ProgressSnapshot>(
-    kProgressBase, kProgressSession, kProgressActive);
+    kProgressBase, kProgressSession, kProgressNetwork, kProgressActive);
 
   static constexpr auto kCommand = Shape<kSql, const ProgressSnapshot>(
-    kProgressBase, kProgressSession, kProgressActive, kProgressCommand);
+    kProgressBase, kProgressSession, kProgressNetwork, kProgressActive,
+    kProgressCommand);
 
   void Row(const ProgressSnapshot& s) {
     if (const auto database = FindDatabase(Context(), s.database);

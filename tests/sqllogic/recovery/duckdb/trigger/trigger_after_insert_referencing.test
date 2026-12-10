@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test AFTER INSERT trigger with REFERENCING NEW TABLE AS <alias>
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Basic: alias exposes all inserted rows to the trigger body
+statement ok
+CREATE TABLE target (id INTEGER, val VARCHAR);
+
+statement ok
+CREATE TABLE audit (id INTEGER, val VARCHAR);
+
+statement ok
+CREATE TRIGGER trg_ref AFTER INSERT ON target
+REFERENCING NEW TABLE AS inserted
+FOR EACH STATEMENT
+    INSERT INTO audit SELECT id, val FROM inserted;
+
+statement ok
+INSERT INTO target VALUES (1, 'a');
+
+# Multi-row INSERT: all rows visible through the alias
+statement ok
+INSERT INTO target VALUES (2, 'b'), (3, 'c'), (4, 'd');
+
+# Only the rows from the current INSERT are in the alias (not the full table)
+statement ok
+CREATE TABLE t_rows (id INTEGER);
+
+statement ok
+CREATE TABLE t_rows_log (n INTEGER);
+
+statement ok
+CREATE TRIGGER trg_rows AFTER INSERT ON t_rows
+REFERENCING NEW TABLE AS new_rows
+FOR EACH STATEMENT
+    INSERT INTO t_rows_log SELECT COUNT(*) FROM new_rows;
+
+statement ok
+INSERT INTO t_rows VALUES (1), (2), (3);
+
+statement ok
+INSERT INTO t_rows VALUES (10), (20);
+
+# Trigger without REFERENCING still works (alias is simply not available)
+statement ok
+CREATE TABLE t_plain (id INTEGER);
+
+statement ok
+CREATE TABLE t_plain_log (msg VARCHAR);
+
+statement ok
+CREATE TRIGGER trg_plain AFTER INSERT ON t_plain FOR EACH STATEMENT
+    INSERT INTO t_plain_log VALUES ('fired');
+
+statement ok
+INSERT INTO t_plain VALUES (1);
+
+# ToSQL round-trips REFERENCING clause correctly
+statement ok
+CREATE TABLE t_tosql (id INTEGER);
+
+statement ok
+CREATE TABLE t_tosql_log (id INTEGER);
+
+statement ok
+CREATE TRIGGER trg_tosql AFTER INSERT ON t_tosql
+REFERENCING NEW TABLE AS ins
+FOR EACH STATEMENT
+    INSERT INTO t_tosql_log SELECT id FROM ins;
+
+query
+SELECT sql LIKE '%REFERENCING NEW TABLE AS ins%' FROM sdb_triggers() WHERE trigger_name = 'trg_tosql';
+----
+t

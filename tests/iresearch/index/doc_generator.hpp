@@ -25,11 +25,11 @@
 
 #include <atomic>
 #include <boost/iterator/iterator_facade.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/utils/down_cast.hpp>

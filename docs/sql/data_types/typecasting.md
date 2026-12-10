@@ -1,5 +1,7 @@
 ---
-title: Typecasting
+title: "Typecasting: implicit casts and conversion rules"
+sidebar_label: Typecasting
+description: "See which types SereneDB converts on its own and which need an explicit CAST, and how lossy casts, overflows and casts of lists or structs behave."
 split: headings
 ---
 

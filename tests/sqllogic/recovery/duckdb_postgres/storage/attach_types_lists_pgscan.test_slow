@@ -1,0 +1,191 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying lists
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+# integer types lists
+foreach type SMALLINT INT BIGINT
+
+statement ok
+CREATE OR REPLACE TABLE lists(i ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2, 3]);
+
+statement ok
+INSERT INTO lists VALUES ([]);
+
+statement ok
+INSERT INTO lists VALUES (NULL);
+
+statement ok
+INSERT INTO lists VALUES ([NULL]);
+
+query rowsort
+SELECT * FROM lists
+----
+NULL
+{1,2,3}
+{NULL}
+{}
+
+endloop
+
+# float double
+foreach type FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE lists(i ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2, 3]);
+
+statement ok
+INSERT INTO lists VALUES ([]);
+
+statement ok
+INSERT INTO lists VALUES (NULL);
+
+statement ok
+INSERT INTO lists VALUES ([NULL]);
+
+query rowsort
+SELECT * FROM lists
+----
+NULL
+{1,2,3}
+{NULL}
+{}
+
+endloop
+
+# varchar type lists
+statement ok
+CREATE OR REPLACE TABLE lists(i VARCHAR[]);
+
+statement ok
+INSERT INTO lists VALUES (['this is a string', 'this is another long string']);
+
+statement ok
+INSERT INTO lists VALUES ([]);
+
+statement ok
+INSERT INTO lists VALUES (NULL);
+
+statement ok
+INSERT INTO lists VALUES ([NULL, 'string 123', 's']);
+
+statement ok
+INSERT INTO LISTS VALUES (['']);
+
+statement ok
+INSERT INTO LISTS VALUES ([' 0 ']);
+
+statement ok
+INSERT INTO LISTS VALUES (['', '']);
+
+statement ok
+INSERT INTO LISTS VALUES (['a', '']);
+
+statement ok
+INSERT INTO LISTS VALUES (['a', '  ', 'b']);
+
+statement ok
+INSERT INTO LISTS VALUES (['a', '}', 'b']);
+
+statement ok
+INSERT INTO LISTS VALUES (['a', '"', 'b']);
+
+statement ok
+INSERT INTO LISTS VALUES (['a', '''{}[]()";,\n\\', 'b']);
+
+statement ok
+INSERT INTO LISTS VALUES ([['']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['', '']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['a', '']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['a', '  ', 'b']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['a', '}', 'b']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['a', '"', 'b']]);
+
+statement ok
+INSERT INTO LISTS VALUES ([['a', '''{}[]()";,\n\\', 'b'], ['a', '''{}[]()";,\n\\', 'b']]);
+
+query rowsort
+SELECT * FROM lists
+----
+NULL
+{" 0 "}
+{"",""}
+{""}
+['[\\'\\', \\'\\']']
+['[\\'\\']']
+['[a, \\'  \\', b]']
+['[a, \\'"\\', b]']
+['[a, \\'\\']']
+['[a, \\'\\\\\\'{}[]()";,\\\\\\\\n\\\\\\\\\\\\\\\\\\', b]', '[a, \\'\\\\\\'{}[]()";,\\\\\\\\n\\\\\\\\\\\\\\\\\\', b]']
+['[a, \\'}\\', b]']
+{NULL,"string 123",s}
+{}
+{a,"  ",b}
+{a,"\\"",b}
+{a,""}
+[a, '\\'{}[]()";,\\\\n\\\\\\\\', b]
+{a,"}",b}
+{"this is a string","this is another long string"}
+
+# timestamp list
+foreach type TIMESTAMP TIMESTAMP_MS TIMESTAMP_NS TIMESTAMP_S
+
+statement ok
+CREATE OR REPLACE TABLE lists(ts ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([TIMESTAMP '2010-01-01 01:23:45', TIMESTAMP 'infinity', TIMESTAMP '-infinity']);
+
+statement ok
+INSERT INTO lists VALUES ([]);
+
+statement ok
+INSERT INTO lists VALUES (NULL);
+
+statement ok
+INSERT INTO lists VALUES ([NULL, TIMESTAMP '1900-01-01 00:00:00']);
+
+query rowsort
+SELECT * FROM lists
+----
+NULL
+{"2010-01-01 01:23:45",Infinity,-Infinity}
+{NULL,"1900-01-01 00:00:00"}
+{}
+
+endloop

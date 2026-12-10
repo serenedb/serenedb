@@ -1,0 +1,192 @@
+show-column-names false
+
+# description: Test regular expression match operators
+
+query
+SELECT current_setting('regex_match_operator_semantics')
+----
+partial
+
+# default partial matching
+query
+SELECT 'abc' ~ 'b'
+----
+t
+
+query
+SELECT 'abc' !~ 'b'
+----
+f
+
+query
+SELECT 'abc' ~ '^a'
+----
+t
+
+query
+SELECT 'abc' ~ '^b'
+----
+f
+
+# case-sensitive by default
+query
+SELECT 'ABC' ~ 'a'
+----
+f
+
+# case-insensitive regex operators
+query
+SELECT 'ABC' ~* 'a'
+----
+t
+
+query
+SELECT 'ABC' !~* 'a'
+----
+f
+
+statement ok
+CREATE TABLE regex_columns_partial(abc INTEGER, bcd INTEGER, def INTEGER);
+
+statement ok
+INSERT INTO regex_columns_partial VALUES (1, 2, 3);
+
+query
+SELECT * ~ 'b' FROM regex_columns_partial
+----
+1	2
+
+query
+SELECT * ~* 'B' FROM regex_columns_partial
+----
+1	2
+
+query
+SELECT 'abc' ~ ANY(['b', 'z'])
+----
+t
+
+query
+SELECT 'abc' ~* ANY(['Z', 'B'])
+----
+t
+
+query
+SELECT 'abc' !~* ALL(['z', 'y'])
+----
+t
+
+query
+SELECT 'abc' ~ ANY(['z', NULL]) IS NULL
+----
+t
+
+query
+SELECT 'abc' ~ ALL(['abc', NULL]) IS NULL
+----
+t
+
+query
+SELECT 'abc' ~ ANY([]::VARCHAR[])
+----
+f
+
+query
+SELECT 'abc' ~ ALL([]::VARCHAR[])
+----
+t
+
+statement ok
+SET regex_match_operator_semantics = 'full'
+
+query
+SELECT current_setting('regex_match_operator_semantics')
+----
+full
+
+# full matching restores the current DuckDB anchoring behavior
+query
+SELECT 'abc' ~ 'b'
+----
+f
+
+query
+SELECT 'abc' !~ 'b'
+----
+t
+
+query
+SELECT 'abc' ~ '^a.*'
+----
+t
+
+query
+SELECT 'ABC' ~* 'a'
+----
+f
+
+query
+SELECT 'ABC' ~* 'a.*'
+----
+t
+
+query
+SELECT 'ABC' !~* 'a'
+----
+t
+
+query
+SELECT 'ABC' !~* 'a.*'
+----
+f
+
+statement ok
+CREATE TABLE regex_columns_full(abc INTEGER, "Bcd" INTEGER, def INTEGER);
+
+statement ok
+INSERT INTO regex_columns_full VALUES (1, 2, 3);
+
+query
+SELECT * ~* 'b.*' FROM regex_columns_full
+----
+2
+
+query
+SELECT 'abc' ~ ANY(['b', 'abc'])
+----
+t
+
+query
+SELECT 'abc' ~* ANY(['B', 'ABC'])
+----
+t
+
+query
+SELECT 'abc' ~* ALL(['ABC', 'A.*'])
+----
+t
+
+statement ok
+RESET regex_match_operator_semantics
+
+query
+SELECT current_setting('regex_match_operator_semantics')
+----
+partial
+
+statement ok
+SET regex_match_operator_semantics = 'PARTIAL'
+
+query
+SELECT 'abc' ~ 'b'
+----
+t
+
+statement error
+SET regex_match_operator_semantics = 'unknown'
+----
+<REGEX>:.*unrecognized value.*
+
+
+statement ok
+RESET regex_match_operator_semantics

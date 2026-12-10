@@ -1,0 +1,23 @@
+# description: Test RENAME TABLE with a view as entry
+
+statement ok
+CREATE TABLE tbl(i INTEGER)
+
+statement ok
+INSERT INTO tbl VALUES (999), (100)
+
+statement ok
+CREATE VIEW v1 AS SELECT * FROM tbl
+
+statement ok
+ALTER TABLE v1 RENAME TO v2
+
+statement error
+SELECT * FROM v1
+
+query rowsort
+SELECT * FROM v2
+----
+i
+100
+999

@@ -77,10 +77,10 @@ TEST_F(DocsIndex, UnknownPathIsEmpty) {
 }
 
 TEST_F(DocsIndex, SignatureLookupFindsEveryOverload) {
-  const auto hits = Lookup(Db(), "date_trunc");
-  ASSERT_FALSE(hits.empty());
+  const auto hits = Lookup(Db(), "strptime");
+  ASSERT_EQ(hits.size(), 2U);
   for (const auto& doc : hits) {
-    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "date_trunc("));
+    EXPECT_TRUE(absl::StartsWithIgnoreCase(doc.title, "strptime("));
   }
 }
 
@@ -292,6 +292,37 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
             "sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_FALSE(
     ResolveLink(Db(), "https://duckdb.org/docs/sql/indexes").has_value());
+}
+
+TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
+  const auto path = [](std::optional<Entry> entry) {
+    return entry ? entry->path : std::string{};
+  };
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "https://serenedb.com/docs/clients/langchain-serenedb")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(Db(), "clients/langchain-serenedb/index.md")),
+            "integrations/langchain/index.md");
+  EXPECT_EQ(path(ResolveLink(
+              Db(),
+              "clients/langchain-serenedb/filtering.md#Metadata_Filtering#"
+              "Filter_structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(path(ResolveLink(
+              Db(), "clients/langchain-serenedb/filtering#filter-structure")),
+            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+            "structure");
+  EXPECT_EQ(
+    path(ResolveLink(
+      Db(),
+      "https://serenedb.com/docs/clients/elasticsearch-api#authentication")),
+    "integrations/elasticsearch-api.md#Elasticsearch_API#Authentication");
+  EXPECT_FALSE(ResolveLink(Db(), "clients/no-such-page").has_value());
+  EXPECT_FALSE(GetRedirects().empty());
+  for (const auto& redirect : GetRedirects()) {
+    EXPECT_TRUE(FindByPath(Db(), redirect.to).has_value()) << redirect.to;
+  }
 }
 
 TEST_F(DocsIndex, CandidatesSurviveATypo) {

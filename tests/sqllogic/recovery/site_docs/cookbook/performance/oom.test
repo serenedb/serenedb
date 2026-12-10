@@ -22,3 +22,9 @@ SET preserve_insertion_order = false;
 # other tests sharing this server (not rendered in the docs).
 statement ok
 RESET threads;
+
+statement ok
+SET memory_limit = '60%';
+
+statement ok
+RESET memory_limit;

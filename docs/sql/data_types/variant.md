@@ -34,7 +34,7 @@ Fields can be extracted from nested `VARIANT` values using dot notation or the `
 
 ## Parquet Support
 
-SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../data_import_and_export/parquet/overview.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.
+SereneDB supports reading and writing `VARIANT` types from [Parquet files](../../data/formats/parquet.md), including _shredding,_ a technique that stores nested data as flat values for more efficient access.
 
 ### Writing VARIANT to Parquet
 

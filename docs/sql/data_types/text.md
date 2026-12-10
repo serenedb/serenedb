@@ -39,7 +39,7 @@ Values of the text type are character strings, also known as string values or si
 
 -   referencing columns whose declared or implied type is the text data type
 -   [string literals](../../sql/data_types/literal_types.md#string-literals)
--   [casting](../../sql/expressions/cast/index.md#explicit-casting) expressions to a text type
+-   [casting](../../reference/sql/expressions/casting.md#explicit-casting) expressions to a text type
 -   applying a [string operator](../../sql/functions/text.md#text-functions-and-operators), or invoking a function that returns a text type value
 
 ## Strings with Special Characters

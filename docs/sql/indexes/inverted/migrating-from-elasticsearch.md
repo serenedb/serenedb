@@ -10,7 +10,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 If you are coming from Elasticsearch or OpenSearch, most search features map onto SereneDB's [inverted index](./index.md) and plain SQL. This page maps the concepts side by side; each Elasticsearch feature links to its reference. The biggest shift is that **search and analytics are both just SQL** — you filter with `@@` and aggregate with `GROUP BY` in the same query, against the same database that holds your relational data.
 
-Existing Elasticsearch clients can also talk to SereneDB directly: the [Elasticsearch API](../../../clients/elasticsearch-api.md) serves index, document and search requests for a subset of the Query DSL.
+Existing Elasticsearch clients can also talk to SereneDB directly: the [Elasticsearch API](../../../integrations/elasticsearch-api.md) serves index, document and search requests for a subset of the Query DSL.
 
 ## Key differences
 
@@ -140,7 +140,7 @@ Bucket aggregations group documents into buckets — SereneDB's [`GROUP BY`](../
 | :--- | :--- |
 | [`terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-terms-aggregation.html) / [`multi_terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-multi-terms-aggregation.html) | [`GROUP BY`](../../query_syntax/groupby/index.md) `col` (one or more columns) |
 | [`histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-histogram-aggregation.html) | [`GROUP BY`](../../query_syntax/groupby/index.md) `width_bucket(col, …)` |
-| [`date_histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-datehistogram-aggregation.html) | [`GROUP BY`](../../query_syntax/groupby/index.md) [`date_trunc('month', col)`](../../functions/timestamp.md) |
+| [`date_histogram`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-datehistogram-aggregation.html) | [`GROUP BY`](../../query_syntax/groupby/index.md) [`date_trunc('month', col)`](../../../reference/sql/functions/date-and-time.md#date_truncpart-timestamp) |
 | [`range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-range-aggregation.html) / [`date_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-daterange-aggregation.html) / [`ip_range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-iprange-aggregation.html) | [`GROUP BY`](../../query_syntax/groupby/index.md) [`CASE …`](../../expressions/case/index.md) |
 | [`filter`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filter-aggregation.html) | [`WHERE …`](../../query_syntax/where/index.md) |
 | [`filters`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-bucket-filters-aggregation.html) | `count(*)` with a [`FILTER` clause](../../query_syntax/filter/index.md) per branch |

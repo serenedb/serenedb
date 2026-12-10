@@ -67,7 +67,7 @@ Each grant of a membership records the role that made it, shown in `pg_auth_memb
 
 `REVOKE` removes only the grant made by the revoking role, or by the role `GRANTED BY` names, and warns `role "..." has not been granted membership in role "..." by role "..."` when there is none. Revoking a grant that carries `ADMIN OPTION`, or `REVOKE ADMIN OPTION FOR` it, fails with `dependent privileges exist` while the member has granted the membership on and holds `ADMIN OPTION` through no other grant; with `CASCADE` those grants are revoked too. A role that made grants cannot be dropped while they remain; `DROP OWNED` revokes them.
 
-A role with `CREATEROLE` that creates a role is granted the new role `WITH ADMIN OPTION`, recorded as granted by `postgres`. The [`createrole_self_grant`](../configuration/overview.md#security) setting, `set`, `inherit` or both, also grants it the new role with those options, recorded as granted by itself, so that it can `SET ROLE` to the role or use its privileges.
+A role with `CREATEROLE` that creates a role is granted the new role `WITH ADMIN OPTION`, recorded as granted by `postgres`. The [`createrole_self_grant`](../reference/settings.md#security) setting, `set`, `inherit` or both, also grants it the new role with those options, recorded as granted by itself, so that it can `SET ROLE` to the role or use its privileges.
 
 ## Notes
 

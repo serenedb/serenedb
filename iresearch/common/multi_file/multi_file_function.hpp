@@ -343,6 +343,10 @@ public:
 		if (!global_state.file_list.Scan(global_state.file_list_scan, scanned_file)) {
 			return false;
 		}
+		auto budget = global_state.claim_budget.load();
+		while (budget != DConstants::INVALID_INDEX && budget != 0 &&
+		       !global_state.claim_budget.compare_exchange_weak(budget, budget - 1)) {
+		}
 
 		// Push the file in the reader data, to be opened later
 		global_state.readers.push_back(make_uniq<MultiFileReaderData>(scanned_file));
@@ -1172,6 +1176,9 @@ public:
 		}
 
 		while (true) {
+			if (gstate.claim_budget == 0) {
+				return MultiFileClaimResult::EXHAUSTED;
+			}
 			if (gstate.error_opening_file) {
 				// the flag only says a file failed, the error itself lives on the read-ahead - report before ending
 				if (gstate.read_ahead) {

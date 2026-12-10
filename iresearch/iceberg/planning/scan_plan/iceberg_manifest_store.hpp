@@ -34,6 +34,9 @@ public:
 	annotated_mutex &lock;
 
 private:
+	idx_t ReadTaskCount() const DUCKDB_REQUIRES(lock);
+	void ScheduleReadTasks(idx_t count) DUCKDB_REQUIRES(lock);
+
 	IcebergScanPlanContext context;
 	annotated_mutex delete_manifest_lock DUCKDB_ACQUIRED_AFTER(lock);
 	ManifestEntryReadState read_state;

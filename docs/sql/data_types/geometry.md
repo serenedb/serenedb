@@ -1,5 +1,6 @@
 ---
 title: Geometry
+description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 ---
 

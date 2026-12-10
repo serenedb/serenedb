@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/s3_export
 - /docs/guides/network_cloud_storage/s3_export
 - /docs/preview/guides/network_cloud_storage/s3_export
 - /docs/stable/guides/network_cloud_storage/s3_export
-title: S3 Parquet Export
+title: "S3 Parquet Export: write to S3 and GCS with COPY"
+sidebar_label: S3 Parquet Export
+description: "Write Parquet files to Amazon S3 or Google Cloud Storage with COPY: create a secret with your access keys, then copy a table to an s3:// or gs:// path."
 split: page
 ---
 

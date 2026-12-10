@@ -1,5 +1,6 @@
 ---
 title: Autocomplete
+description: "Build type-ahead autocomplete in SQL: suggest terms that start with what the user typed, rank them by popularity and tolerate typos."
 sidebar_position: 10
 split: page
 ---

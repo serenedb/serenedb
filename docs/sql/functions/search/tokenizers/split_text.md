@@ -1,5 +1,6 @@
 ---
 title: "split_text"
+description: "Split text into words on Unicode word boundaries, or into sentences or lines. The usual first stage of a full-text search dictionary."
 split: headings
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: "generate_wildcard_ngrams"
+description: "Index text for wildcard and prefix search, so LIKE, ILIKE and regular expression patterns such as `abc%` or `%abc%` can use an inverted index."
 split: headings
 ---
 

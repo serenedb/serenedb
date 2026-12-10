@@ -139,7 +139,7 @@ This query reads the `numbers` table of both files:
 
 <SqlLogicTest id="integrations/databases/duckdb_files/read_single" />
 
-A file whose name ends in `.duckdb` or `.db` can also follow `FROM` directly, as a [CSV](../../data_import_and_export/csv/overview.md) or [Parquet](../../data_import_and_export/parquet/overview.md) file can:
+A file whose name ends in `.duckdb` or `.db` can also follow `FROM` directly, as a [CSV](../../data_import_and_export/csv/overview.md) or [Parquet](../../data/formats/parquet.md) file can:
 
 <SqlLogicTest id="integrations/databases/duckdb_files/from_file" />
 

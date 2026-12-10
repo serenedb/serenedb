@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A USING KEY key must be a column of the CTE, and a column is either a key or an aggregate's target
+
+statement error 't' can't be used in the USING KEY clause
+WITH RECURSIVE t(k, v) USING KEY (t) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) SELECT * FROM t;
+
+statement error
+WITH RECURSIVE t(s, v) USING KEY (s.f) AS (SELECT {'f': 1}, 1 UNION SELECT s, v + 1 FROM t WHERE v < 2) SELECT * FROM t;
+----
+<slt:ignore>'s.f' can't be used in the USING KEY clause<slt:ignore>
+
+
+statement error can't be used in the USING KEY clause
+WITH RECURSIVE t(k, v) USING KEY (current_user) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) SELECT * FROM t;
+
+statement error cannot be used as both key and aggregate in USING KEY clause
+WITH RECURSIVE t(k, v) USING KEY (v, max(v + 1) AS v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+
+statement error cannot be used as both key and aggregate in USING KEY clause
+WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+
+statement error cannot be used as both key and aggregate in USING KEY clause
+WITH RECURSIVE t(k, v) USING KEY (count(v) AS v, v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+
+query
+WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, k) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+1	4

@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A USING KEY CTE whose second branch doesn't read the CTE keeps that branch's row for a key both produce
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+1	5
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT * FROM (VALUES (1, 1), (2, 2)) s(k, v) UNION SELECT 1, 5) SELECT k, v FROM t ORDER BY k;
+----
+1	5
+2	2
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT 1, NULL) SELECT k, v FROM t;
+----
+1	NULL
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, max(v) AS v) AS (SELECT 1, 7 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+1	7
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT range, 1 FROM range(100000) UNION SELECT range, 5 FROM range(100000)) SELECT count(*) FILTER (WHERE v = 5), count(*) FROM t;
+----
+100000	100000
+
+query
+WITH RECURSIVE t(k, v) USING KEY (k, last(v) AS v) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
+----
+1	5
+
+query
+WITH RECURSIVE t(k, a, b, c) USING KEY (k, last(a) AS a, first(b) AS b, string_agg(c, ',') AS c) AS (SELECT range, 1, 1, 'x' FROM range(100000) UNION SELECT range, 5, 5, 'y' FROM range(100000)) SELECT count(*) FILTER (WHERE a = 5), count(*) FILTER (WHERE b = 1), count(*) FILTER (WHERE c = 'x,y'), count(*) FROM t;
+----
+100000	100000	100000	100000

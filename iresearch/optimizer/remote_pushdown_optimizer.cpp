@@ -1203,7 +1203,12 @@ RemotePushdownOptimizer::TryConstantFold(unique_ptr<ParsedExpression> &expr) {
 		// evaluating the expression raises an error (e.g. an out-of-range error)
 		return ConstantFoldResult::FOLD_ERROR;
 	}
-	auto folded = ConstantExpression::FromValue(fold_result);
+	unique_ptr<ParsedExpression> folded;
+	try {
+		folded = ConstantExpression::FromValue(fold_result);
+	} catch (const NotImplementedException &) {
+		return ConstantFoldResult::NOT_FOLDABLE;
+	}
 	// preserve the result column name of the original expression (GetColumnName,
 	// the PG-style target-list name -- not ToString, which would rename e.g.
 	// "SELECT f(x)" from "f" to the full expression text)

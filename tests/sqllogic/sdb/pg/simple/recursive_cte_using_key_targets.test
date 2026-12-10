@@ -1,0 +1,61 @@
+query
+WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+k	v
+1	3
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (t) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: 't' can't be used in the USING KEY clause.
+It has to be either a column name as a key or a direct call to an aggregate function.
+
+
+statement error
+WITH RECURSIVE t(s, v) USING KEY (s.f) AS (SELECT {'f': 1}, 1 UNION SELECT s, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: 's.f' can't be used in the USING KEY clause.
+It has to be either a column name as a key or a direct call to an aggregate function.
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (current_date) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: 'current_date' can't be used in the USING KEY clause.
+It has to be either a column name as a key or a direct call to an aggregate function.
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (user) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 2) TABLE t;
+----
+db error: ERROR: '"user"' can't be used in the USING KEY clause.
+It has to be either a column name as a key or a direct call to an aggregate function.
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (v, max(v + 1) AS v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+----
+db error: ERROR: Column '"v"' cannot be used as both key and aggregate in USING KEY clause.
+Try using an alias for the aggregation.
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+----
+db error: ERROR: Column '"v"' cannot be used as both key and aggregate in USING KEY clause.
+Try using an alias for the aggregation.
+
+
+statement error
+WITH RECURSIVE t(k, v) USING KEY (count(v) AS v, v) AS (SELECT 1, 1 UNION SELECT k + 1, v FROM t WHERE k < 3) SELECT k, v FROM t;
+----
+db error: ERROR: Column '"v"' cannot be used as both key and aggregate in USING KEY clause.
+Try using an alias for the aggregation.
+
+
+query
+WITH RECURSIVE t(k, v) USING KEY (max(v + 1) AS v, k) AS (SELECT 1, 1 UNION SELECT k, v + 1 FROM t WHERE v < 3) SELECT k, v FROM t;
+----
+k	v
+1	4

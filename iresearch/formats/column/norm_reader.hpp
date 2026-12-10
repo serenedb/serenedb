@@ -40,9 +40,12 @@ struct NormReader : public memory::Managed {
                              std::span<uint32_t, kScoreBlock> values) = 0;
 
   virtual void GetPostingBlock(std::span<const doc_id_t, kPostingBlock> docs,
-                               std::span<uint32_t, kPostingBlock> values) = 0;
+                               std::span<uint32_t, kPostingBlock> values,
+                               doc_id_t next_last) = 0;
 
   virtual uint32_t Get(doc_id_t doc) = 0;
+
+  virtual void Hint(doc_id_t first, doc_id_t last) noexcept = 0;
 
   virtual score_t GetAvg() const noexcept {
     SDB_ASSERT(false);

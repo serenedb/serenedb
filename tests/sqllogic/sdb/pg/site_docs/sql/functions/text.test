@@ -361,6 +361,12 @@ SELECT greatest('abc', 'bcd', 'cde', 'EFG') AS result;
 result
 cde
 
+query
+SELECT greatest('abc', 'bcd', 'cde', 'EFG' COLLATE NOCASE) AS result;
+----
+result
+EFG
+
 # DOCS_TEST: hash
 # DOCS_TEST_BODY
 query
@@ -406,6 +412,12 @@ SELECT least('abc', 'bcd', 'cde', 'EFG') AS result;
 ----
 result
 EFG
+
+query
+SELECT least('abc', 'bcd', 'cde', 'EFG' COLLATE NOCASE) AS result;
+----
+result
+abc
 
 # DOCS_TEST: left
 # DOCS_TEST_BODY
@@ -795,6 +807,20 @@ SELECT substring('Hello', 2, 2) AS result;
 result
 el
 
+# DOCS_TEST: substring_pattern
+# DOCS_TEST_BODY
+query
+SELECT substring('Hello' FROM 'l+') AS result;
+----
+result
+ll
+
+query
+SELECT substring('Hello' FROM 'H(.)l') AS result;
+----
+result
+e
+
 # DOCS_TEST: substring_grapheme
 # DOCS_TEST_BODY
 query
@@ -1000,3 +1026,11 @@ SELECT format('|%-10s|%10s|', 'left', 'right') AS padded;
 ----
 padded
 |left      |     right|
+
+# DOCS_TEST: format_width_argument
+# DOCS_TEST_BODY
+query
+SELECT format('|%*s|%*s|', 7, 'right', -7, 'left') AS padded;
+----
+padded
+|  right|left   |

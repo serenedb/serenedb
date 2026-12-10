@@ -1,5 +1,6 @@
 ---
 title: Phrase and Proximity Search
+description: "Phrase search in SQL with ts_phrase, plus proximity search that allows words in between or out of order with slop, combined with filters and aggregates."
 sidebar_position: 5
 split: page
 ---
@@ -8,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Phrase and Proximity Search
 
-Search for tokens appearing in a specific order. This allows matching partial or full sentences within indexed text, and — with [slop](#proximity-search-with-slop) — sentences whose wording drifts from the query. Requires `POSITION = true` in the dictionary.
+Search for tokens appearing in a specific order. This allows matching partial or full sentences within indexed text, and — with [slop](#proximity-search-with-slop) — sentences whose wording drifts from the query. Phrases are fastest with `POSITION = true` in the dictionary; without it they need the column's text in the index (see [Phrases without positions](../../sql/indexes/inverted/full-text-search.md#phrases-without-positions)).
 
 See [Setup](./index.md#setup) for the shared dataset used in all examples.
 
@@ -102,6 +103,8 @@ The two spellings are mutually exclusive — combining `slop := N` with `::slop(
 
 Raising the budget to `1` would then admit anything one step off that declaration — adjacent tokens, or two tokens apart. Interval gaps are the exception: `[min, max]` already expresses a range, so pairing it with `slop` is rejected rather than compounded.
 
+[Phrases with gaps, intervals and slop](https://serenedb.com/blog/phrases-gaps-intervals-slop) explains how the positional index answers each of these forms and what each check costs inside a document.
+
 ## Combine with analytics
 
 The power of SereneDB: search and aggregate in a single query:
@@ -124,4 +127,4 @@ For example, with `basic_dict` (`CASE = 'lower'`, `ACCENT = false`):
 
 - [Case-Sensitivity and Diacritics](./case-sensitivity-and-diacritics.md) — how normalization affects phrase matching
 - [Exact Value Matching](./exact-value-matching.md) — single-token matching
-- [BM25/TFIDF Ranking](./ranking.md) — ordering results by relevance
+- [BM25 vs TF-IDF](./ranking.md) — ordering results by relevance

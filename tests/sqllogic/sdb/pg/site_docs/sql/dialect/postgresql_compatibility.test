@@ -4,23 +4,11 @@ control substitution on
 
 # DOCS_TEST_BODY
 
-query
+statement error
 SELECT 1.0 / 0.0 AS x;
 ----
-x
-Infinity
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
 
-query
-SELECT 0.0 / 0.0 AS x;
-----
-x
-NaN
-
-query
-SELECT -1.0 / 0.0 AS x;
-----
-x
--Infinity
 
 query
 SELECT 'Infinity'::FLOAT / 'Infinity'::FLOAT AS x;
@@ -44,6 +32,40 @@ query
 SELECT 'Infinity'::FLOAT - 1.0 AS x;
 ----
 x
+Infinity
+
+# DOCS_TEST: example_017
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT ln(0) AS ln_zero;
+----
+db error: ERROR: cannot take logarithm of zero
+
+
+statement error
+SELECT sqrt(-1) AS sqrt_negative;
+----
+db error: ERROR: cannot take square root of a negative number
+
+
+statement error
+SELECT exp(1000) AS exp_overflow;
+----
+db error: ERROR: value out of range: overflow
+
+
+query
+SELECT 'NaN'::float8 / 0 AS nan_div;
+----
+nan_div
+NaN
+
+query
+SELECT 1e308::float8 * 10 AS overflow;
+----
+overflow
 Infinity
 
 # DOCS_TEST: example_002
@@ -198,11 +220,11 @@ result	is_null
 
 # DOCS_TEST_BODY
 
-query error
+query
 SELECT to_date('2024-01-01', 'YYYY-MM-DD');
 ----
-db error: ERROR: Scalar Function with name to_date does not exist!
-Did you mean "to_days"?
+to_date
+2024-01-01
 
 
 # DOCS_TEST: example_016
@@ -215,3 +237,30 @@ SELECT date_part('year', TIMESTAMP '2021-08-03 11:59:44.123456') AS finite,
 ----
 finite	infinite
 2021	NULL
+
+
+# DOCS_TEST: integer_and_real
+
+# DOCS_TEST_BODY
+
+query
+SELECT 16777217 = 16777217::REAL AS mixed,
+       pg_typeof(16777217 + 1::REAL) AS mixed_type,
+       16777217::DOUBLE PRECISION = 16777217::REAL AS as_double;
+----
+mixed	mixed_type	as_double
+t	real	f
+
+
+# DOCS_TEST: text_forms
+
+# DOCS_TEST_BODY
+
+query
+SELECT ARRAY[1, 2]::TEXT AS array_text,
+       ROW(true, 1)::TEXT AS row_text,
+       concat(true, '') AS concat_text,
+       array_to_string(ARRAY[true, false], ',') AS joined;
+----
+array_text	row_text	concat_text	joined
+[1, 2]	(true, 1)	true	true,false

@@ -1,24 +1,4 @@
-add_compile_warnings_flags()
-
-################################################################################
-## serened executable
-################################################################################
-
-add_executable(serened rest_server/serened.cpp)
-
-target_link_libraries(serened serene_docs_shell)
-sdb_link_duckdb_extensions(serened)
-
-################################################################################
-## installation
-################################################################################
-
-install(TARGETS serened RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
-install_config(serened "${CMAKE_SOURCE_DIR}/etc/serenedb")
-
-################################################################################
-## libraries
-################################################################################
+add_subdirectory(utils)
 
 add_library(sereneserver STATIC)
 
@@ -26,7 +6,7 @@ target_link_libraries(
     sereneserver
     PUBLIC
         boost_boost
-        iresearch-static
+        iresearch
         s2 # needed for some includes in geo analyzers
         serene
         llhttp
@@ -34,40 +14,74 @@ target_link_libraries(
         ZLIB::ZLIB
         zstd::zstd
         lz4_static
-        zxc::zxc_lib
         brotlienc
         brotlidec
         snappy
 )
 
-target_include_directories(
-    sereneserver
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/server
-        # ICU extension helpers for session-zone TIMESTAMPTZ text I/O.
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/icu/include
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/icu/datetime/include
-)
+target_include_directories(sereneserver PUBLIC ${CMAKE_SOURCE_DIR}/server)
 
-add_subdirectory(auth)
+add_subdirectory(app)
+add_subdirectory(backup)
 add_subdirectory(catalog)
 add_subdirectory(connector)
 add_subdirectory(docs)
+add_subdirectory(formats)
+add_subdirectory(jobs)
 add_subdirectory(network)
 add_subdirectory(otel)
 add_subdirectory(pg)
 add_subdirectory(query)
-add_subdirectory(rest_server)
-add_subdirectory(scheduler)
-add_subdirectory(storage_engine)
+add_subdirectory(replication)
+add_subdirectory(runtime)
+add_subdirectory(storage)
 add_subdirectory(search)
 
+add_executable(
+    serenedb
+    app/main.cpp
+    app/cli.cpp
+    app/command.cpp
+    app/docs_builder.cpp
+    app/server.cpp
+)
+target_compile_definitions(
+    serenedb
+    PRIVATE
+        SDB_REMAP_EXECUTABLE=$<IF:$<BOOL:${SDB_REMAP_EXECUTABLE}>,true,false>
+)
+target_link_libraries(
+    serenedb
+    PRIVATE serene_docs_shell serene_docs_builder serene_listeners
+)
 if(SDB_EMBEDDED_DOCS)
-    target_link_libraries(
-        serened
-        serene_docs_builder
-        serene_docs_bootstrap
-        serene_docs_index
-    )
-    sdb_build_docs_index(serened)
+    target_link_libraries(serenedb PRIVATE serene_docs_index)
+    sdb_build_docs_index(serenedb)
 endif()
+add_custom_command(
+    TARGET serenedb
+    POST_BUILD
+    COMMAND
+        ${CMAKE_COMMAND} -E create_symlink serenedb
+        $<TARGET_FILE_DIR:serenedb>/serened
+    VERBATIM
+)
+include(Licenses)
+cmake_language(DEFER DIRECTORY ${serenedb_SOURCE_DIR} CALL sdb_licenses)
+
+install(TARGETS serenedb RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
+install(
+    PROGRAMS $<TARGET_FILE_DIR:serenedb>/serened
+    DESTINATION ${CMAKE_INSTALL_BINDIR}
+    OPTIONAL
+)
+configure_file(
+    ${CMAKE_SOURCE_DIR}/etc/serenedb/serened.conf.in
+    ${CMAKE_BINARY_DIR}/etc/serenedb/serened.conf
+    NEWLINE_STYLE UNIX
+    @ONLY
+)
+install(
+    FILES ${CMAKE_BINARY_DIR}/etc/serenedb/serened.conf
+    DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/serenedb
+)

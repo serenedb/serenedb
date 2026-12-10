@@ -1,0 +1,116 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <bit>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment.hpp"
+#include "iresearch/index/storage_versions.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+
+namespace irs {
+
+inline constexpr duckdb::field_id_t kEntryVersion = 100;
+inline constexpr duckdb::field_id_t kEntryId = 101;
+inline constexpr duckdb::field_id_t kEntryRows = 102;
+inline constexpr duckdb::field_id_t kEntryKinds = 103;
+inline constexpr duckdb::field_id_t kEntryFiles = 104;
+
+inline constexpr duckdb::field_id_t kEntryFileId = 100;
+inline constexpr duckdb::field_id_t kEntryFileSize = 101;
+
+uint8_t CheckSegmentKinds(uint64_t kinds, std::string_view source);
+[[noreturn]] void ThrowSegmentFileList(uint64_t kinds, std::string_view source);
+void CheckSegmentFileSize(uint64_t size, std::string_view source);
+
+void WriteSegmentEntry(auto& out, const SegmentEntry& segment) {
+  const auto& files = segment.files;
+  SDB_ASSERT((files.kinds & kSegFile) != 0);
+  out.WritePropertyWithDefault(
+    kEntryVersion, "version", duckdb::StorageVersionToDisk(segment.version),
+    duckdb::StorageVersionToDisk(BuildVersions().written));
+  out.WriteProperty(kEntryId, "id", files.id);
+  out.WriteProperty(kEntryRows, "rows", segment.rows);
+  out.WriteProperty(kEntryKinds, "kinds", uint64_t{files.kinds});
+  auto rest = files.kinds;
+  out.WriteList(
+    kEntryFiles, "files", static_cast<duckdb::idx_t>(std::popcount(rest)),
+    [&](auto& list, duckdb::idx_t) {
+      const auto kind = LowestKind(rest);
+      rest = PopBit(rest);
+      SDB_ASSERT(files.Size(kind) != 0);
+      list.WriteObject([&](auto& file) {
+        file.WritePropertyWithDefault(kEntryFileId, "id", files.Id(kind),
+                                      files.id);
+        file.WriteProperty(kEntryFileSize, "size", files.Size(kind));
+      });
+    });
+}
+
+SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
+                              std::string_view source) {
+  SegmentEntry segment;
+  auto& files = segment.files;
+  segment.version =
+    duckdb::StorageVersionFromDisk(in.ReadPropertyWithExplicitDefault(
+      kEntryVersion, "version", duckdb::StorageVersionToDisk(version)));
+  in.ReadProperty(kEntryId, "id", files.id);
+  in.ReadProperty(kEntryRows, "rows", segment.rows);
+  uint64_t kinds = 0;
+  in.ReadProperty(kEntryKinds, "kinds", kinds);
+  auto rest = CheckSegmentKinds(kinds, source);
+  in.ReadList(kEntryFiles, "files", [&](auto& list, duckdb::idx_t) {
+    if (rest == 0) {
+      ThrowSegmentFileList(kinds, source);
+    }
+    const auto kind = LowestKind(rest);
+    rest = PopBit(rest);
+    list.ReadObject([&](auto& file) {
+      const auto id =
+        file.ReadPropertyWithExplicitDefault(kEntryFileId, "id", files.id);
+      uint64_t size = 0;
+      file.ReadProperty(kEntryFileSize, "size", size);
+      CheckSegmentFileSize(size, source);
+      files.Add(kind, id, size);
+    });
+  });
+  if (rest != 0) {
+    ThrowSegmentFileList(kinds, source);
+  }
+  return segment;
+}
+
+std::string WriteSegmentList(std::span<const Segment* const> segments);
+
+std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
+  const std::shared_ptr<const SegmentDirectory>& directory,
+  std::string_view json);
+
+}  // namespace irs

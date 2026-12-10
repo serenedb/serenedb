@@ -18,48 +18,95 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <ranges>
+#include <span>
+#include <string_view>
 
 #include "connector/column_id.h"
 #include "connector/functions/vector.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/scan/scan_function.h"
+#include "connector/scan/scan_state.h"
 #include "connector/search_filter_printer.hpp"
 #include "connector/term_dict.h"
+#include "pg/types/logical.h"
 #include "search/scorer_options.h"
 
 namespace sdb::connector {
 namespace {
 
-void AppendKindSuffix(std::string& name, const duckdb::LogicalType& type) {
-  using term_dict::Kind;
-  switch (term_dict::Classify(type.id())) {
-    case Kind::Null:
+void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
+  using enum duckdb::LogicalTypeId;
+  if (pg::IsInetOrCidr(type)) {
+    name += pg::IsCidr(type) ? "(cidr)" : "(inet)";
+    return;
+  }
+  switch (type.id()) {
+    case SQLNULL:
       name += "(null)";
       break;
-    case Kind::Bool:
+    case BOOLEAN:
       name += "(bool)";
       break;
-    case Kind::String:
+    case VARCHAR:
+    case BLOB:
+    case GEOMETRY:
       name += "(string)";
       break;
-    case Kind::NumericI32:
-    case Kind::NumericI64:
-    case Kind::NumericF32:
-    case Kind::NumericF64:
-      name += "(numeric)";
-      break;
-    case Kind::Unsupported:
+    default:
+      if (term_dict::IsNumeric(type.id())) {
+        name += "(numeric)";
+      }
       break;
   }
 }
 
+std::string_view DictSuffix(irs::DictRef dict) {
+  const bool json_leaves = irs::IsJson(dict.layout);
+  switch (dict.member) {
+    case irs::DictMember::Nulls:
+      return "(null)";
+    case irs::DictMember::JsonNulls:
+      return "(json null)";
+    case irs::DictMember::NullElements:
+      return "(null element)";
+    case irs::DictMember::False:
+    case irs::DictMember::True:
+      return json_leaves ? "(bool)" : "";
+    case irs::DictMember::Numbers:
+      return json_leaves ? "(numeric)" : "";
+    case irs::DictMember::Strings:
+      return {};
+  }
+  return {};
+}
+
+const catalog::ConstraintKey* KeyOfField(const ScanBindData& bind_data,
+                                         irs::field_id field) {
+  if (!bind_data.relation.IsSearchTable()) {
+    return nullptr;
+  }
+  for (const auto& key : bind_data.relation.ScannedIndex().constraint_keys) {
+    if (key.field == field && catalog::IsSingleColumnKey(key)) {
+      return &key;
+    }
+  }
+  return nullptr;
+}
+
 auto MakeFieldNameResolver(const ScanBindData& bind_data) {
-  return [&bind_data](ColumnId col_id) -> std::string {
+  return [&bind_data](ColumnId col_id, irs::DictRef dict) -> std::string {
+    if (const auto* key = KeyOfField(bind_data, col_id)) {
+      return absl::StrCat(bind_data.DisplayColumnName(key->columns.front()),
+                          "(key)");
+    }
     const auto& config = *bind_data.relation.inverted_config;
     auto base = bind_data.DisplayColumnName(col_id);
     const auto column_type = bind_data.ColumnTypeById(col_id);
@@ -74,25 +121,19 @@ auto MakeFieldNameResolver(const ScanBindData& bind_data) {
     if (lookup.entry) {
       const auto& entry = *lookup.entry;
       if (col_id == lookup.entry_field_id) {
+        if (const auto suffix = DictSuffix(dict); !suffix.empty()) {
+          return absl::StrCat(base, suffix);
+        }
         const auto expr_type_id = config.ExpressionType(col_id).id();
         const bool is_expr = expr_type_id != duckdb::LogicalTypeId::INVALID;
         if (is_expr) {
-          AppendKindSuffix(base, duckdb::LogicalType{expr_type_id});
+          AppendTypeSuffix(base, duckdb::LogicalType{expr_type_id});
         } else if (found_type) {
-          AppendKindSuffix(base, column_type);
+          AppendTypeSuffix(base, column_type);
         } else if (entry.HasTextDictionary()) {
           base += "(string)";
         }
         return base;
-      }
-      if (col_id == entry.null_field_id) {
-        return bind_data.DisplayColumnName(lookup.entry_field_id) + "(null)";
-      }
-      if (col_id == entry.bool_field_id) {
-        return bind_data.DisplayColumnName(lookup.entry_field_id) + "(bool)";
-      }
-      if (col_id == entry.numeric_field_id) {
-        return bind_data.DisplayColumnName(lookup.entry_field_id) + "(numeric)";
       }
       if (col_id == entry.synthetic_column) {
         return bind_data.DisplayColumnName(lookup.entry_field_id) +
@@ -100,13 +141,13 @@ auto MakeFieldNameResolver(const ScanBindData& bind_data) {
       }
     }
     if (found_type) {
-      AppendKindSuffix(base, column_type);
+      AppendTypeSuffix(base, column_type);
     }
     return base;
   };
 }
 
-term_dict::Kind ClassifyTerms(const duckdb::LogicalType& type) {
+duckdb::LogicalType ElementType(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
   for (;;) {
     switch (leaf->id()) {
@@ -117,48 +158,61 @@ term_dict::Kind ClassifyTerms(const duckdb::LogicalType& type) {
         leaf = &duckdb::ArrayType::GetChildType(*leaf);
         continue;
       default:
-        return term_dict::Classify(leaf->id());
+        return *leaf;
     }
   }
 }
 
-auto MakeFieldKindResolver(const ScanBindData& bind_data) {
-  return [&bind_data](ColumnId col_id) -> term_dict::Kind {
-    using term_dict::Kind;
+auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
+  return [&bind_data](ColumnId col_id,
+                      irs::DictRef dict) -> duckdb::LogicalType {
+    if (const auto* key = KeyOfField(bind_data, col_id)) {
+      return bind_data.ColumnTypeById(key->columns.front());
+    }
     const auto& config = *bind_data.relation.inverted_config;
     const auto lookup = config.LookupField(col_id);
     if (lookup.entry_field_id == term_dict::kPKFieldId) {
-      return Kind::NumericI64;
+      return duckdb::LogicalType::BIGINT;
     }
-    if (lookup.entry) {
-      const auto& entry = *lookup.entry;
-      if (col_id == lookup.entry_field_id) {
-        if (const auto expr_type = config.ExpressionType(col_id);
-            expr_type.id() != duckdb::LogicalTypeId::INVALID) {
-          return ClassifyTerms(expr_type);
+    switch (dict.member) {
+      case irs::DictMember::Nulls:
+      case irs::DictMember::JsonNulls:
+      case irs::DictMember::NullElements:
+        return duckdb::LogicalType::SQLNULL;
+      case irs::DictMember::False:
+      case irs::DictMember::True:
+        return duckdb::LogicalType::BOOLEAN;
+      case irs::DictMember::Numbers:
+        if (irs::IsJson(dict.layout)) {
+          return duckdb::LogicalType::DOUBLE;
         }
-        const auto column_type =
-          bind_data.ColumnTypeById(config.ColumnOf(col_id));
-        if (column_type.id() != duckdb::LogicalTypeId::INVALID) {
-          return ClassifyTerms(column_type);
-        }
-        return Kind::String;
+        break;
+      case irs::DictMember::Strings:
+        break;
+    }
+    if (lookup.entry && col_id == lookup.entry_field_id) {
+      if (const auto expr_type = config.ExpressionType(col_id);
+          expr_type.id() != duckdb::LogicalTypeId::INVALID) {
+        return ElementType(expr_type);
       }
-      if (col_id == entry.null_field_id) {
-        return Kind::Null;
+      const auto column_type =
+        bind_data.ColumnTypeById(config.ColumnOf(col_id));
+      if (column_type.id() != duckdb::LogicalTypeId::INVALID) {
+        return ElementType(column_type);
       }
-      if (col_id == entry.bool_field_id) {
-        return Kind::Bool;
-      }
-      if (col_id == entry.numeric_field_id) {
-        return Kind::NumericF64;
-      }
+      return duckdb::LogicalType::VARCHAR;
     }
     const auto column_type = bind_data.ColumnTypeById(config.ColumnOf(col_id));
     if (column_type.id() != duckdb::LogicalTypeId::INVALID) {
-      return ClassifyTerms(column_type);
+      return ElementType(column_type);
     }
-    return Kind::Unsupported;
+    return duckdb::LogicalType{};
+  };
+}
+
+auto MakeFieldKeyResolver(const ScanBindData& bind_data) {
+  return [&bind_data](ColumnId field) {
+    return KeyOfField(bind_data, field) != nullptr;
   };
 }
 
@@ -211,10 +265,13 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
     return "tableoid";
   }
   if (col_id == kColumnIdentifierGeneratedPk) {
-    return "generated_pk";
+    return "pk";
   }
   if (col_id == kColumnIdentifierPkRowNumber) {
     return "row_number";
+  }
+  if (col_id == kColumnIdentifierDocAddress) {
+    return bind.relation.IsSearchTable() ? "rowid" : "iresearch_pk";
   }
   return absl::StrCat("column_", col_id);
 }
@@ -230,24 +287,21 @@ bool ProjectionIsFromIndex(const ScanBindData& bind,
       col_id >= bind.columns.ids.size()) {
     return false;
   }
-  const auto catalog_col_id = bind.columns.ids[col_id];
-  if (catalog_col_id == kGeneratedPKId || bind.relation.IsSearchTable()) {
-    return true;
-  }
-  const auto* info =
-    bind.relation.inverted_config->FindColumnInfo(catalog_col_id);
-  return info && info->IsStored();
+  return bind.relation.Stores(bind.columns.ids[col_id]);
 }
 
 bool ProjectionIsVirtual(const ScanBindData& bind,
                          const duckdb::ColumnIndex& column_index) {
   const auto col_id = column_index.GetPrimaryIndex();
-  if (col_id >= duckdb::VIRTUAL_COLUMN_START ||
-      col_id >= bind.columns.ids.size()) {
+  if (col_id >= duckdb::VIRTUAL_COLUMN_START) {
+    return true;
+  }
+  if (col_id >= bind.columns.ids.size()) {
     return false;
   }
   const auto catalog_col_id = bind.columns.ids[col_id];
   return catalog_col_id == kInvertedIndexScoreId ||
+         catalog_col_id == kInvertedIndexExplainId ||
          catalog_col_id == kInvertedIndexOffsetsId ||
          catalog_col_id == kInvertedIndexTermId ||
          catalog_col_id == kInvertedIndexTermRawId ||
@@ -305,7 +359,71 @@ std::string FormatProjections(const std::vector<ProjectionEntry>& entries,
   return out;
 }
 
+struct Projections {
+  std::vector<ProjectionEntry> entries;
+  bool has_index = false;
+  bool has_lookup = false;
+};
+
+Projections CollectProjections(
+  const ScanBindData& bind, const duckdb::TableFunctionToStringInput& input) {
+  Projections result{.entries = BuildProjectionEntries(bind, input)};
+  for (const auto& e : result.entries) {
+    if (!e.is_virtual) {
+      (e.from_index ? result.has_index : result.has_lookup) = true;
+    }
+  }
+  return result;
+}
+
+void AppendLookup(
+  const ScanBindData& bind, const Projections& projections, bool count_only,
+  bool has_lookup_filter,
+  duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) {
+  const bool suppress_lookup =
+    bind.relation.kind == ScanEntryKind::SearchTable ||
+    (bind.relation.kind == ScanEntryKind::InvertedIndex && !has_lookup_filter &&
+     (count_only || (!projections.entries.empty() && !projections.has_lookup)));
+  if (!bind.lookup.label.empty() && !suppress_lookup) {
+    out.insert("Lookup", bind.lookup.label);
+  }
+}
+
+void AppendProjections(
+  const Projections& projections,
+  duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) {
+  if (!projections.entries.empty()) {
+    out.insert("Projections", FormatProjections(projections.entries,
+                                                projections.has_index &&
+                                                  projections.has_lookup));
+  }
+}
+
+duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
+                                    const irs::FieldNameResolver& name_of,
+                                    const irs::FieldTypeResolver& type_of,
+                                    const irs::FieldKeyResolver& key_of) {
+  const auto node_of = [&](const DeferredCheck& check) {
+    auto node = irs::ToExplainNode(*check.source, name_of, type_of, key_of);
+    node.attributes["Verify"] = "table filter";
+    return node;
+  };
+  if (checks.size() == 1) {
+    return node_of(checks.front());
+  }
+  duckdb::ExplainNode node{"And"};
+  for (const auto& check : checks) {
+    node.children.push_back(node_of(check));
+  }
+  return node;
+}
+
 }  // namespace
+
+duckdb::LogicalType ScanBindData::FieldType(ColumnId col_id,
+                                            irs::DictRef dict) const {
+  return MakeFieldTypeResolver(*this)(col_id, dict);
+}
 
 void ScanBindData::AppendSummary(
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const {
@@ -313,17 +431,36 @@ void ScanBindData::AppendSummary(
   const auto& vector = score.vector;
   std::unique_ptr<irs::Scorer> query_scorer;
   const auto name_of = MakeFieldNameResolver(bind);
-  const auto kind_of = MakeFieldKindResolver(bind);
+  const auto type_of = MakeFieldTypeResolver(bind);
+  const auto key_of = MakeFieldKeyResolver(bind);
   const bool vector_is_range =
     vector && vector->radius != std::numeric_limits<float>::max();
   if (vector_is_range) {
     const auto display =
       MakeVectorFilter(*vector, search.filter, vector->radius);
     out.insert("Index Filter", duckdb::ExplainValue(irs::ToExplainNode(
-                                 *display, name_of, kind_of)));
+                                 *display, name_of, type_of, key_of)));
   } else if (search.filter) {
     out.insert("Index Filter", duckdb::ExplainValue(irs::ToExplainNode(
-                                 *search.filter, name_of, kind_of)));
+                                 *search.filter, name_of, type_of, key_of)));
+  }
+  const auto rows_text = [](std::span<const RowFilter> rows) {
+    return absl::StrJoin(rows | std::views::transform([](const RowFilter& row) {
+                           return duckdb::ExpressionFilter::GetExpressionFilter(
+                                    *row.filter, "AppendSummary")
+                             .expr->ToString();
+                         }),
+                         "\n");
+  };
+  if (!search.duals.empty() && KeepsColumnForms()) {
+    out.insert("Index or Column Filter", rows_text(search.duals));
+  }
+  if (!search.row_filters.empty()) {
+    out.insert("Row Filter", rows_text(search.row_filters));
+  }
+  if (!search.deferred.empty()) {
+    out.insert("Table Filter", duckdb::ExplainValue(TableFilterNode(
+                                 search.deferred, name_of, type_of, key_of)));
   }
   for (const auto& req : ts_dict.requests) {
     if (!req.having_filter) {
@@ -333,8 +470,9 @@ void ScanBindData::AppendSummary(
       ts_dict.requests.size() == 1
         ? std::string{"Index Filter"}
         : absl::StrCat("Index Filter(", DisplayColumnName(req.display_id), ")");
-    out.insert(std::move(key), duckdb::ExplainValue(irs::ToExplainNode(
-                                 *req.having_filter, name_of, kind_of)));
+    out.insert(std::move(key),
+               duckdb::ExplainValue(irs::ToExplainNode(
+                 *req.having_filter, name_of, type_of, key_of)));
   }
   if (vector && !vector_is_range) {
     const auto col_id = vector->field_id;
@@ -344,17 +482,27 @@ void ScanBindData::AppendSummary(
     }
     out.insert("Score",
                absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
-                            name_of(col_id), ", ", ctype.ToString(), ")"));
+                            name_of(col_id, irs::StringLayout::kStrings), ", ",
+                            ctype.ToString(), ")"));
+    if (vector->exact || !score.HasTopK()) {
+      out.insert("Exact", "brute force over the stored vectors");
+    }
   }
   if (score.text) {
     query_scorer = search::MakeScorer(*score.text);
     out.insert("Score", query_scorer->ToString());
   }
-  if (score.top_k) {
-    std::string topk_val = absl::StrCat(
-      *score.top_k - (score.top_n_consumed ? score.top_offset : 0));
+  if (score.HasTopK()) {
+    std::string topk_val =
+      score.top_k ? absl::StrCat(*score.top_k -
+                                 (score.top_n_consumed ? score.top_offset : 0))
+                  : score.top_k_expr->ToString();
     if (score.top_n_consumed && score.top_offset != 0) {
       absl::StrAppend(&topk_val, ", offset ", score.top_offset);
+    }
+    if (!score.top_k && score.top_offset_expr) {
+      absl::StrAppend(&topk_val, score.top_n_consumed ? ", offset " : " + ",
+                      score.top_offset_expr->ToString());
     }
     const auto* pruning = ResolvePruneScorer(score.prune, query_scorer.get());
     if (pruning) {
@@ -390,20 +538,10 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
     return result;
   }
   auto& bind = input.bind_data->Cast<ScanBindData>();
-  result.insert("Index", std::string{bind.RelationName()});
-  const auto entries = BuildProjectionEntries(bind, input);
-  bool has_index = false;
-  bool has_lookup = false;
-  for (const auto& e : entries) {
-    if (e.is_virtual) {
-      continue;
-    }
-    if (e.from_index) {
-      has_index = true;
-    } else {
-      has_lookup = true;
-    }
-  }
+  result.insert(
+    bind.relation.kind == ScanEntryKind::SearchTable ? "Table" : "Index",
+    std::string{bind.RelationName()});
+  const auto projections = CollectProjections(bind, input);
   bool count_only = input.projected_column_ids;
   if (count_only) {
     const auto& column_ids = *input.projected_column_ids;
@@ -439,32 +577,129 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
       if (col_id == kInvertedIndexScoreId) {
         continue;
       }
-      const auto* info = bind.relation.inverted_config->FindColumnInfo(col_id);
-      if (!info || !info->IsStored()) {
+      if (!bind.relation.Stores(col_id)) {
         has_lookup_filter = true;
         break;
       }
     }
   }
-  const bool suppress_lookup =
-    bind.relation.kind == ScanEntryKind::InvertedIndex && !has_lookup_filter &&
-    (count_only || (!entries.empty() && !has_lookup));
-  if (!bind.lookup.label.empty() && !suppress_lookup) {
-    result.insert("Lookup", bind.lookup.label);
-  }
+  AppendLookup(bind, projections, count_only, has_lookup_filter, result);
   bind.AppendSummary(result);
   if (bind.score.static_floor > std::numeric_limits<float>::lowest() &&
-      (bind.score.top_k || bind.score.text)) {
+      (bind.score.HasTopK() || bind.score.text)) {
     result.insert("Min Score", absl::StrCat(bind.score.static_floor));
   }
   if (count_only) {
     result.insert("Output", "row-count only");
   }
-  if (!entries.empty()) {
-    const bool annotate = has_index && has_lookup;
-    result.insert("Projections", FormatProjections(entries, annotate));
-  }
+  AppendProjections(projections, result);
   return result;
+}
+
+duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
+IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input) {
+  duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
+  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  result.insert("Index", std::string{bind.RelationName()});
+  const auto projections = CollectProjections(bind, input);
+  AppendLookup(bind, projections, false, false, result);
+  AppendProjections(projections, result);
+  return result;
+}
+
+irs::FilterTree IndexFilterTree(const ScanBindData& bind,
+                                const irs::Filter& filter) {
+  auto tree =
+    irs::ToFilterTree(filter, MakeFieldNameResolver(bind),
+                      MakeFieldTypeResolver(bind), MakeFieldKeyResolver(bind));
+  if (const auto& vector = bind.score.vector) {
+    auto& attributes = tree.root.attributes;
+    if (vector->radius == std::numeric_limits<float>::max()) {
+      attributes.erase("Radius");
+    } else {
+      attributes["Radius"] =
+        absl::StrCat(vector->radius_inclusive ? "<= " : "< ", vector->radius);
+    }
+  }
+  return tree;
+}
+
+ScanChecks ColumnChecks(const ScanGlobalState& g) {
+  const auto& bind = g.Bind();
+  const auto name_of = MakeFieldNameResolver(bind);
+  const auto type_of = MakeFieldTypeResolver(bind);
+  const auto key_of = MakeFieldKeyResolver(bind);
+  const auto source_of = [&](const duckdb::TableFilter* check) {
+    const auto checks = [&](const DeferredCheck& d) {
+      return d.check.get() == check;
+    };
+    auto found = absl::c_find_if(g.deferred_checks, checks);
+    if (found == g.deferred_checks.end()) {
+      found = absl::c_find_if(bind.search.deferred, checks);
+      SDB_ASSERT(found != bind.search.deferred.end());
+    }
+    return found->source;
+  };
+  const auto column = [](std::string label, std::string name,
+                         const duckdb::TableFilter& filter) {
+    duckdb::ExplainNode node{std::move(label)};
+    auto check = duckdb::StringUtil::StripOuterParens(
+      duckdb::ExpressionFilter::GetExpressionFilter(filter, "ColumnChecks")
+        .ToString(name));
+    node.attributes["Field"] = std::move(name);
+    node.attributes["Check"] = std::move(check);
+    return node;
+  };
+  const auto check_of = [&](const ScanGlobalState::ColFilter& cf) {
+    if (cf.row_gather) {
+      auto node =
+        irs::ToExplainNode(*source_of(cf.filter), name_of, type_of, key_of);
+      node.attributes["Verify"] = "table filter";
+      return node;
+    }
+    if (cf.is_score) {
+      return column("Score", "score", *cf.filter);
+    }
+    if (!cf.row_fields.empty()) {
+      duckdb::ExplainNode node{"Row"};
+      node.attributes["Check"] = duckdb::StringUtil::StripOuterParens(
+        duckdb::ExpressionFilter::GetExpressionFilter(*cf.filter,
+                                                      "ColumnChecks")
+          .expr->ToString());
+      return node;
+    }
+    return column(cf.is_dynamic ? "Dynamic Column" : "Column",
+                  bind.DisplayColumnName(cf.field), *cf.filter);
+  };
+  ScanChecks checks;
+  for (const auto& cf : g.col_filters) {
+    checks.nodes.push_back(check_of(cf));
+  }
+  for (const auto& cf : g.dual_filters) {
+    checks.duals.push_back(check_of(cf));
+  }
+  checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
+                         absl::c_any_of(g.reader, RowsOnlySegment);
+  if (!g.pushed_filters) {
+    return checks;
+  }
+  for (duckdb::idx_t proj = 0; proj != g.lookup_projected_columns.size();
+       ++proj) {
+    const auto bind_index = g.lookup_projected_columns[proj];
+    if (bind_index == duckdb::DConstants::INVALID_INDEX) {
+      continue;
+    }
+    const auto filter = g.pushed_filters->TryGetFilterByColumnIndex(
+      duckdb::ProjectionIndex{proj});
+    if (!filter) {
+      continue;
+    }
+    auto node = column(
+      "Column", bind.DisplayColumnName(bind.columns.ids[bind_index]), *filter);
+    node.attributes["Verify"] = "lookup";
+    checks.nodes.push_back(std::move(node));
+  }
+  return checks;
 }
 
 }  // namespace sdb::connector

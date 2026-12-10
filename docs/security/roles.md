@@ -1,5 +1,6 @@
 ---
 title: Database Roles
+description: "Create and manage database roles in SereneDB, which act as users and groups. Set attributes like LOGIN, rotate passwords and drop roles that own objects."
 sidebar_position: 2
 split: headings
 ---
@@ -11,7 +12,7 @@ Roles are the identities of the access-control system. A role can own database o
 
 The concept of a role subsumes the classic notions of "user" and "group": a role with `LOGIN` behaves like a user, a role that is granted to other roles behaves like a group, and nothing stops one role from being both.
 
-Every server starts with one predefined role: the superuser `postgres`. It bypasses all permission checks and is always able to connect locally, so it cannot be locked out — use it to create the rest.
+Every server starts with one predefined role: the superuser `postgres`. It bypasses all permission checks and is always able to connect locally, with its password once it has one, so it cannot be locked out — use it to create the rest.
 
 ## Viewing roles
 
@@ -42,9 +43,9 @@ Attributes control a role's server-level abilities. They are set at creation or 
 | `CREATEDB` / `NOCREATEDB` | May the role create databases? |
 | `CREATEROLE` / `NOCREATEROLE` | May the role create, alter and drop other roles? It cannot hand out attributes it does not hold itself. |
 | `INHERIT` / `NOINHERIT` | Does the role automatically use privileges of roles it is a member of? Default `INHERIT`. |
-| `PASSWORD '...'` | Stores a SCRAM-SHA-256 verifier for password authentication. `PASSWORD NULL` clears it. |
+| `PASSWORD '...'` | Stores the password for password authentication, hashed as [`password_encryption`](client_authentication.md#passwords) says. `PASSWORD NULL` clears it. |
 | `VALID UNTIL '<timestamp>'` | The password stops working after this time — enforced at login. |
-| `CONNECTION LIMIT <n>` | Accepted and stored for PostgreSQL compatibility; not currently enforced. |
+| `CONNECTION LIMIT <n>` | How many sessions the role may have open at once, over the PostgreSQL protocol and the HTTP APIs together; `-1` (the default) means no limit. A login beyond it fails with `too many connections for role`. Superusers are not limited. |
 
 A role that grants management powers with `CREATEROLE` gets them, but bounded like PostgreSQL: a `CREATEROLE` role cannot hand out an attribute it does not itself hold (so it cannot create a `SUPERUSER`), and it can only alter or drop roles it administers — i.e. roles it created, on which it automatically receives `ADMIN OPTION`:
 
@@ -64,19 +65,24 @@ Creating a role whose name is already taken is an error:
 
 ## Dropping roles
 
-A role cannot be dropped while it still owns objects — the dependency is reported and the drop is refused. Reassign or drop the objects first:
+A role cannot be dropped while it still owns objects, or while a grant on them names it, as grantee or as grantor — the dependency is reported and the drop is refused. Reassign or drop the objects and revoke the grants first:
 
 <SqlLogicTest id="security/roles/example_006" />
+
+<SqlLogicTest id="security/roles/example_009" />
 
 `DROP ROLE` accepts a comma-separated list, and `IF EXISTS` makes a missing role a no-op instead of an error:
 
 <SqlLogicTest id="security/roles/example_007" />
 
-<DocCallout type="attention">
+Default privileges that name the role block the drop too. Two statements clear everything that holds a role back, in the database the session is connected to:
 
-Privileges the role holds on *other* objects are revoked automatically when it is dropped — only ownership blocks the drop. PostgreSQL's bulk helpers `DROP OWNED BY` and `REASSIGN OWNED BY` are not supported yet, so transfer ownership with `ALTER ... OWNER TO` per object.
+- `REASSIGN OWNED BY role [, ...] TO new_role` makes `new_role` the owner of every object the roles own in the current database, its subscriptions included, and of every database and tablespace they own. Grants they hold and their default privileges stay.
+- `DROP OWNED BY role [, ...] [CASCADE | RESTRICT]` drops every object the roles own in the current database and revokes their privileges there and on databases and tablespaces, together with the grants they passed on, their default privileges and their foreign-data wrapper grants. Privileges are revoked as a `REVOKE` run by the current role would: a role dropping its own objects keeps the grants others made to it, and a superuser removes those the owners made. Databases, tablespaces and subscriptions they own are kept. Without `CASCADE`, it fails when objects of other roles depend on the objects it would drop.
 
-</DocCallout>
+Both need the privileges of every role they name. `REASSIGN OWNED` also needs to be able to `SET ROLE` to the new owner, and the `CREATEDB` attribute when the roles own a database. Neither accepts the `postgres` role. Run them in each database where the role owns objects or holds privileges, then drop it:
+
+<SqlLogicTest id="security/roles/example_010" />
 
 ## See also
 

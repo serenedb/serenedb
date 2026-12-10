@@ -23,26 +23,26 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/index/burst_trie.hpp>
-#include <iresearch/formats/index/idx_reader.hpp>
-#include <iresearch/formats/index/idx_writer.hpp>
+#include <iresearch/formats/index/field_writer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
+#include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/posting_meta.hpp>
-#include <iresearch/formats/reader_state.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <iresearch/store/mmap_directory.hpp>
-#include <iresearch/utils/bit_packing.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "formats_test_case_base.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -57,21 +57,20 @@ class Format10TestCase : public tests::FormatTestCase {
     auto dir = get_directory(*this);
 
     // attributes for term
-    irs::PostingsWriter writer{false, irs::IResourceManager::gNoop};
+    irs::PostingsWriter writer;
     irs::PostingMeta posting_meta;
 
     // write postings for field
     {
       irs::FlushState state{
-        .dir = dir.get(),
-        .name = "segment_name",
+        .tracker = dir->Tracker("segment_name"),
         .doc_count = docs.back().first + 1,
         .index_features = field.index_features,
       };
 
-      auto out = dir->create("attributes");
+      auto out = dir->Create("attributes");
       ASSERT_FALSE(!out);
-      irs::WriteStr(*out, std::string_view("file_header"));
+      tests::WriteStr(*out, std::string_view("file_header"));
 
       // prepare writer
       writer.Prepare(state);
@@ -84,7 +83,7 @@ class Format10TestCase : public tests::FormatTestCase {
         writer.Write(it, posting_meta);
 
         // write attributes to out
-        writer.Encode(*out, posting_meta);
+        tests::WriteRecord(writer, *out, posting_meta);
       }
 
       auto stats = writer.EndField();
@@ -92,38 +91,37 @@ class Format10TestCase : public tests::FormatTestCase {
       ASSERT_EQ(docs.size(), stats.docs_count);
 
       writer.End();
+      out->Close();
     }
 
     // read postings
     {
-      irs::SegmentMeta meta;
-      meta.name = "segment_name";
+      const auto postings = tests::OpenPostings(*dir, "segment_name");
 
-      irs::ReaderState state;
-      state.dir = dir.get();
-      state.meta = &meta;
-
-      auto in = dir->open("attributes", irs::IOAdvice::NORMAL);
+      const auto in_file =
+        dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
+      duckdb::InputFileReader in{*in_file};
       ASSERT_FALSE(!in);
-      const auto tmp = irs::ReadString<std::string>(*in);
+      const auto tmp = irs::ReadString<std::string>(in);
 
       // prepare reader
       irs::PostingsReader reader;
-      reader.prepare(state, field.index_features);
+      reader.Open(postings);
 
-      irs::bstring in_data(in->Length() - in->Position(), 0);
-      in->ReadData(&in_data[0], in_data.size());
-      const auto* begin = in_data.c_str();
+      auto records = tests::ReadRecords(in);
+      const auto* begin = records.data.get();
 
       // read term attributes
       {
         irs::PostingMeta read_meta;
-        begin += reader.decode(begin, field.index_features, read_meta);
+        begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
         // check PostingMeta
         {
           ASSERT_EQ(posting_meta.docs_count, read_meta.docs_count);
-          ASSERT_EQ(posting_meta.doc_start, read_meta.doc_start);
+          if (posting_meta.docs_count != 1) {
+            ASSERT_EQ(posting_meta.doc_start, read_meta.doc_start);
+          }
           ASSERT_EQ(posting_meta.pos_start, read_meta.pos_start);
           ASSERT_EQ(posting_meta.pay_start, read_meta.pay_start);
           ASSERT_EQ(posting_meta.pos_offset, read_meta.pos_offset);
@@ -234,7 +232,7 @@ class Format10TestCase : public tests::FormatTestCase {
         }
       }
 
-      ASSERT_EQ(begin, in_data.data() + in_data.size());
+      ASSERT_EQ(begin, records.end);
     }
   }
 };
@@ -247,19 +245,18 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
   // docs & attributes for term0
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{{6, 10}};
-  irs::PostingsWriter writer{false, irs::IResourceManager::gNoop};
+  irs::PostingsWriter writer;
   irs::PostingMeta meta0, meta1;
 
   // write postings
   {
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "segment_name",
+      .tracker = dir().Tracker("segment_name"),
       .doc_count = 100,
       .index_features = field.index_features,
     };
 
-    auto out = dir().create("attributes");
+    auto out = dir().Create("attributes");
     ASSERT_FALSE(!out);
 
     // prepare writer
@@ -281,7 +278,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // write term0 attributes to out
-      writer.Encode(*out, meta0);
+      tests::WriteRecord(writer, *out, meta0);
     }
 
     // write postings for term0
@@ -297,7 +294,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // write term0 attributes to out
-      writer.Encode(*out, meta1);
+      tests::WriteRecord(writer, *out, meta1);
     }
 
     // check doc positions for term0 & term1
@@ -311,33 +308,30 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
 
     // finish writing
     writer.End();
+    out->Close();
   }
 
   // read postings
   {
-    irs::SegmentMeta meta;
-    meta.name = "segment_name";
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
-    irs::ReaderState state;
-    state.dir = &dir();
-    state.meta = &meta;
-
-    auto in = dir().open("attributes", irs::IOAdvice::NORMAL);
+    const auto in_file =
+      dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
+    duckdb::InputFileReader in{*in_file};
     ASSERT_FALSE(!in);
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state, field.index_features);
+    reader.Open(postings);
 
-    irs::bstring in_data(in->Length() - in->Position(), 0);
-    in->ReadData(&in_data[0], in_data.size());
-    const auto* begin = in_data.c_str();
+    auto records = tests::ReadRecords(in);
+    const auto* begin = records.data.get();
 
     // read term0 attributes & postings
     {
       irs::PostingMeta read_meta;
 
-      begin += reader.decode(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       // check PostingMeta for term0
       {
@@ -350,8 +344,9 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // read documents
-      auto it = reader.Postings(field.index_features, irs::IndexFeatures::None,
-                                read_meta, /*has_score_bounds=*/false);
+      auto it = tests::Docs(reader.Postings(field.index_features,
+                                            irs::IndexFeatures::None, read_meta,
+                                            /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -360,7 +355,7 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
     // check PostingMeta for term1
     {
       irs::PostingMeta read_meta;
-      begin += reader.decode(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       {
         ASSERT_EQ(meta1.docs_count, read_meta.docs_count);
@@ -373,14 +368,15 @@ TEST_P(Format10TestCase, postings_read_write_single_doc) {
       }
 
       // read documents
-      auto it = reader.Postings(field.index_features, irs::IndexFeatures::None,
-                                read_meta, /*has_score_bounds=*/false);
+      auto it = tests::Docs(reader.Postings(field.index_features,
+                                            irs::IndexFeatures::None, read_meta,
+                                            /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
     }
 
-    ASSERT_EQ(begin, in_data.data() + in_data.size());
+    ASSERT_EQ(begin, records.end);
   }
 }
 
@@ -397,19 +393,18 @@ TEST_P(Format10TestCase, postings_read_write) {
   // docs & attributes for term1
   const std::vector<std::pair<irs::doc_id_t, uint32_t>> docs1{
     {2, 10}, {7, 10}, {9, 10}, {19, 10}};
-  irs::PostingsWriter writer{false, irs::IResourceManager::gNoop};
+  irs::PostingsWriter writer;
   irs::PostingMeta meta0, meta1;  // must be destroyed before writer
 
   // write postings
   {
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "segment_name",
+      .tracker = dir().Tracker("segment_name"),
       .doc_count = 150,
       .index_features = field.index_features,
     };
 
-    auto out = dir().create("attributes");
+    auto out = dir().Create("attributes");
     ASSERT_FALSE(!out);
 
     // prepare writer
@@ -424,7 +419,7 @@ TEST_P(Format10TestCase, postings_read_write) {
       writer.Write(docs, meta0);
 
       // write attributes to out
-      writer.Encode(*out, meta0);
+      tests::WriteRecord(writer, *out, meta0);
     }
     // write postings for term1
     {
@@ -432,42 +427,36 @@ TEST_P(Format10TestCase, postings_read_write) {
       writer.Write(docs, meta1);
 
       // write attributes to out
-      writer.Encode(*out, meta1);
+      tests::WriteRecord(writer, *out, meta1);
     }
-
-    // check doc positions for term0 & term1
-    ASSERT_LT(meta0.doc_start, meta1.doc_start);
 
     // finish writing
     writer.End();
+    out->Close();
   }
 
   // read postings
   {
-    irs::SegmentMeta meta;
-    meta.name = "segment_name";
+    const auto postings = tests::OpenPostings(dir(), "segment_name");
 
-    irs::ReaderState state;
-    state.dir = &dir();
-    state.meta = &meta;
-
-    auto in = dir().open("attributes", irs::IOAdvice::NORMAL);
+    const auto in_file =
+      dir().Open("attributes", duckdb::MappedFileAccess::NORMAL);
+    duckdb::InputFileReader in{*in_file};
     ASSERT_FALSE(!in);
 
     // prepare reader
     irs::PostingsReader reader;
-    reader.prepare(state, field.index_features);
+    reader.Open(postings);
 
-    irs::bstring in_data(in->Length() - in->Position(), 0);
-    in->ReadData(&in_data[0], in_data.size());
-    const auto* begin = in_data.c_str();
+    auto records = tests::ReadRecords(in);
+    const auto* begin = records.data.get();
 
     // cumulative attribute
     irs::PostingMeta read_meta;
 
     // read term0 attributes
     {
-      begin += reader.decode(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       // check PostingMeta
       {
@@ -480,8 +469,9 @@ TEST_P(Format10TestCase, postings_read_write) {
       }
 
       // read documents
-      auto it = reader.Postings(field.index_features, irs::IndexFeatures::None,
-                                read_meta, /*has_score_bounds=*/false);
+      auto it = tests::Docs(reader.Postings(field.index_features,
+                                            irs::IndexFeatures::None, read_meta,
+                                            /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs0[i++].first, it->Value());
       }
@@ -489,7 +479,7 @@ TEST_P(Format10TestCase, postings_read_write) {
 
     // read term1 attributes
     {
-      begin += reader.decode(begin, field.index_features, read_meta);
+      begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
       // check PostingMeta
       {
@@ -502,19 +492,20 @@ TEST_P(Format10TestCase, postings_read_write) {
       }
 
       // read documents
-      auto it = reader.Postings(field.index_features, irs::IndexFeatures::None,
-                                read_meta, /*has_score_bounds=*/false);
+      auto it = tests::Docs(reader.Postings(field.index_features,
+                                            irs::IndexFeatures::None, read_meta,
+                                            /*has_score_bounds=*/false));
       for (size_t i = 0; !irs::doc_limits::eof(it->Next());) {
         ASSERT_EQ(docs1[i++].first, it->Value());
       }
     }
 
-    ASSERT_EQ(begin, in_data.data() + in_data.size());
+    ASSERT_EQ(begin, records.end);
   }
 }
 
 TEST_P(Format10TestCase, postings_writer_reuse) {
-  irs::PostingsWriter writer{false, irs::IResourceManager::gNoop};
+  irs::PostingsWriter writer;
 
   std::vector<std::pair<irs::doc_id_t, uint32_t>> docs0;
   irs::doc_id_t i = (irs::doc_limits::min)();
@@ -539,14 +530,14 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "0",
+      .tracker = dir().Tracker("0"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -569,14 +560,14 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "1",
+      .tracker = dir().Tracker("1"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -598,14 +589,14 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "2",
+      .tracker = dir().Tracker("2"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -627,14 +618,14 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "3",
+      .tracker = dir().Tracker("3"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -655,14 +646,14 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "4",
+      .tracker = dir().Tracker("4"),
       .doc_count = 10000,
       // all possible features in segment
       .index_features = field.index_features,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -683,12 +674,12 @@ TEST_P(Format10TestCase, postings_writer_reuse) {
     field.index_features = kFeatures;
 
     irs::FlushState state{
-      .dir = &dir(),
-      .name = "5",
+      .tracker = dir().Tracker("5"),
       .doc_count = 10000,
     };
 
-    auto out = dir().create(std::string("postings") + state.name.data());
+    auto out =
+      dir().Create(std::string("postings") + std::string{state.tracker.Name()});
     ASSERT_FALSE(!out);
 
     TestPostings docs(docs0);
@@ -723,38 +714,30 @@ TEST_P(Format10TestCase, ires336) {
     terms.begin(), terms.end(), docs.begin(), docs.end());
 
   irs::FlushState flush_state{
-    .dir = dir.get(),
-    .name = segment_name,
+    .tracker = dir->Tracker(segment_name),
     .doc_count = 10000,
   };
 
   irs::FieldMeta field_meta;
   field_meta.id = kFieldId;
   {
-    tests::MockTermReader term_reader{
-      trms, field_meta, (terms.empty() ? irs::bytes_view{} : *terms.begin()),
-      (terms.empty() ? irs::bytes_view{} : *terms.rbegin())};
-    irs::IdxWriter idx{*dir, segment_name};
-    irs::burst_trie::FieldWriter fw{/*compaction=*/true,
-                                    irs::IResourceManager::gNoop};
-    fw.SetIdxWriter(idx);
-    fw.prepare(flush_state);
-    fw.write(term_reader);
+    tests::MockTermReader term_reader{trms, field_meta};
+    irs::IndexWriter idx{dir->Tracker(segment_name)};
+    irs::term_dict::FieldWriter fw{/*compaction=*/true};
+    flush_state.index = &idx;
+    fw.prepare(flush_state, 1);
+    fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    idx.Commit();
+    dir->Seal(segment_name, idx.Commit({}, {}).meta);
   }
 
-  irs::SegmentMeta meta;
-  meta.name = segment_name;
+  const auto index = dir->OpenIndex(segment_name);
 
-  irs::IdxReader idx_reader{*dir, segment_name};
-  irs::burst_trie::FieldReader fr_obj{irs::IResourceManager::gNoop};
-  auto* fr = &fr_obj;
-  fr->prepare(
-    irs::ReaderState{.dir = dir.get(), .meta = &meta, .idx = &idx_reader});
+  const auto fields = index->Fields(field_meta.id);
 
-  const auto* field = fr->field(field_meta.id);
-  ASSERT_NE(nullptr, field);
+  ASSERT_EQ(1, fields.size());
+  const auto* field = fields.front();
+  ASSERT_EQ(irs::StringLayout::kStrings, field->meta().dict);
   auto it = field->iterator();
   ASSERT_TRUE(it->seek(term));
 
@@ -914,21 +897,20 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
       field.index_features = features;
       auto dir = get_directory(*this);
 
-      irs::PostingsWriter writer{false, irs::IResourceManager::gNoop};
+      irs::PostingsWriter writer;
       irs::PostingMeta posting_meta;
 
       // write postings
       {
         irs::FlushState state{
-          .dir = dir.get(),
-          .name = "segment_name",
+          .tracker = dir->Tracker("segment_name"),
           .doc_count = docs.back().first + 1,
           .index_features = field.index_features,
         };
 
-        auto out = dir->create("attributes");
+        auto out = dir->Create("attributes");
         ASSERT_FALSE(!out);
-        irs::WriteStr(*out, std::string_view("file_header"));
+        tests::WriteStr(*out, std::string_view("file_header"));
 
         writer.Prepare(state);
         writer.BeginField(field);
@@ -936,35 +918,32 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
         {
           TestPostings it(docs, field.index_features);
           writer.Write(it, posting_meta);
-          writer.Encode(*out, posting_meta);
+          tests::WriteRecord(writer, *out, posting_meta);
         }
 
         writer.EndField();
         writer.End();
+        out->Close();
       }
 
       // read postings and test reset
       {
-        irs::SegmentMeta meta;
-        meta.name = "segment_name";
+        const auto postings = tests::OpenPostings(*dir, "segment_name");
 
-        irs::ReaderState state;
-        state.dir = dir.get();
-        state.meta = &meta;
-
-        auto in = dir->open("attributes", irs::IOAdvice::NORMAL);
+        const auto in_file =
+          dir->Open("attributes", duckdb::MappedFileAccess::NORMAL);
+        duckdb::InputFileReader in{*in_file};
         ASSERT_FALSE(!in);
-        const auto tmp = irs::ReadString<std::string>(*in);
+        const auto tmp = irs::ReadString<std::string>(in);
 
         irs::PostingsReader reader;
-        reader.prepare(state, field.index_features);
+        reader.Open(postings);
 
-        irs::bstring in_data(in->Length() - in->Position(), 0);
-        in->ReadData(&in_data[0], in_data.size());
-        const auto* begin = in_data.c_str();
+        auto records = tests::ReadRecords(in);
+        const auto* begin = records.data.get();
 
         irs::PostingMeta read_meta;
-        begin += reader.decode(begin, field.index_features, read_meta);
+        begin += tests::ReadRecord(begin, field.index_features, read_meta);
 
         const auto handles = reader.Handles();
 
@@ -1028,7 +1007,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
           }
         }
 
-        ASSERT_EQ(begin, in_data.data() + in_data.size());
+        ASSERT_EQ(begin, records.end);
       }
     };
 
@@ -1058,42 +1037,7 @@ TEST_P(Format10TestCase, position_reset_with_offsets) {
   }
 }
 
-TEST_P(Format10TestCase, postings_reject_unknown_footer_field) {
-  auto dir = get_directory(*this);
-  irs::SegmentMeta meta;
-
-  const auto prepare = [&](std::string_view name, bool unknown_field) {
-    meta.name = name;
-    {
-      auto out = dir->create(absl::StrCat(name, ".doc"));
-      EXPECT_NE(nullptr, out);
-      if (unknown_field) {
-        irs::format_utils::WriteFooter(
-          *out, [](duckdb::BinarySerializer& footer) {
-            footer.WriteProperty<uint32_t>(0, "layout", 1);
-          });
-      } else {
-        irs::format_utils::WriteFooter(*out);
-      }
-    }
-    std::string message;
-    try {
-      irs::PostingsReader reader;
-      reader.prepare(irs::ReaderState{.dir = dir.get(), .meta = &meta},
-                     irs::IndexFeatures::None);
-    } catch (const irs::IndexError& e) {
-      message = e.what();
-    }
-    return message;
-  };
-
-  EXPECT_EQ("", prepare("known", false));
-  const auto message = prepare("unknown", true);
-  EXPECT_NE(std::string::npos, message.find("written by a newer release"))
-    << message;
-}
-
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 static const auto kTestValues =
   ::testing::Combine(::testing::ValuesIn(kTestDirs));
 

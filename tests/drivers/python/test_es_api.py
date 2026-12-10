@@ -2,7 +2,7 @@
 
 Exercises the es_*() table functions through the thin HTTP handlers:
 create/exists/mapping/_cat/delete plus every error envelope. Skipped
-wholesale when no HTTP endpoint is configured (SDB_DRV_HTTP_PORT).
+wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 """
 
 from __future__ import annotations
@@ -11,11 +11,14 @@ import base64
 import json
 import os
 import socket
+import struct
 
+import psycopg
 import pytest
+from spec_loader import conn_kwargs
 
 HOST = os.environ.get("SDB_DRV_HOST", "localhost")
-PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
+PORT = int(os.environ.get("SDB_DRV_ES_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
 
@@ -71,7 +74,7 @@ pytestmark = pytest.mark.skipif(
 def conn():
     import http.client
 
-    c = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    c = http.client.HTTPConnection(HOST, PORT, timeout=600)
     yield _authorize(c)
     c.close()
 
@@ -247,11 +250,14 @@ def test_bulk_index_and_create(conn, index):
         '{"title":"A Time to Kill","year":1989,"published":612918000000}\n'
         '{"index":{"_id":"3","_index":"%s"}}\n'
         '{"title":"The Firm","unmapped_extra":"source only"}\n'
+        '{"index":{"_id" : "q\\"uo\\\\te\\u00e9" }}\n'
+        '{"title":"Escaped"}\n'
     ) % index
     status, body = _bulk(conn, index, payload, refresh=True)
     assert status == 200
     assert body["errors"] is False
-    assert len(body["items"]) == 3
+    assert len(body["items"]) == 4
+    assert body["items"][3]["index"]["_id"] == 'q"uo\\teé'
     first = body["items"][0]["index"]
     assert first["_id"] == "1"
     assert first["status"] == 201
@@ -262,7 +268,7 @@ def test_bulk_index_and_create(conn, index):
 
     status, body = _request(conn, "GET", f"/{index}/_count")
     assert status == 200
-    assert body["count"] == 3
+    assert body["count"] == 4
 
 
 def test_bulk_errors(conn, index):
@@ -282,6 +288,75 @@ def test_bulk_errors(conn, index):
         assert status == 400, payload
         assert body["error"]["type"] == expected_type, payload
     # a failed bulk inserts nothing
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == 0
+
+
+def test_large_bulk_keeps_items_in_request_order(conn, index):
+    docs = 300_000
+    payload = "".join(
+        '{"index":{"_id":"d%d"}}\n{"year":%d,"title":"doc %d"}\n' % (i, i, i)
+        for i in range(docs))
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200
+    assert body["errors"] is False
+    assert [item["index"]["_id"] for item in body["items"]] == [
+        f"d{i}" for i in range(docs)]
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == docs
+
+
+def test_large_bulk_reports_the_failing_line(conn, index):
+    good = '{"index":{}}\n{"year":1}\n'
+    payload = good * 360_000 + '{"delete":{"_id":"x"}}\n{"year":1}\n' + good
+    status, body = _bulk(conn, index, payload)
+    assert status == 400
+    assert "line [720001]" in body["error"]["reason"], body
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == 0
+
+
+def test_large_bulk_with_documents_shaped_like_actions(conn, index):
+    docs = 200_000
+    payload = "".join(
+        '{"index":{"_id":"a%d"}}\n{"index":{"year":%d}}\n' % (i, i)
+        for i in range(docs))
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200
+    assert [item["index"]["_id"] for item in body["items"]] == [
+        f"a{i}" for i in range(docs)]
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == docs
+
+
+def test_large_bulk_reports_a_stray_line(conn, index):
+    good = '{"index":{}}\n{"year":1}\n'
+    payload = good * 180_000 + '{"year":2}\n' + good * 180_000
+    status, body = _bulk(conn, index, payload)
+    assert status == 400
+    assert "line [360001]" in body["error"]["reason"], body
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == 0
+
+
+def _threads() -> int:
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        return int(pg.execute(
+            "SELECT current_setting('threads')").fetchone()[0])
+
+
+def test_large_bulk_reports_the_first_of_many_failing_lines(conn, index):
+    if _threads() < 2:
+        pytest.skip("the batches of a _bulk load only race on 2+ threads")
+    good = '{"index":{}}\n{"year":1}\n'
+    bad = '{"delete":{"_id":"x"}}\n{"year":1}\n'
+    failing = {120_000, 122_885, 245_765}
+    payload = "".join(bad if doc in failing else good
+                      for doc in range(370_000))
+    for _ in range(3):
+        status, body = _bulk(conn, index, payload)
+        assert status == 400
+        assert "line [240001]" in body["error"]["reason"], body
     status, body = _request(conn, "GET", f"/{index}/_count")
     assert body["count"] == 0
 
@@ -317,6 +392,94 @@ def test_bulk_after_index_recreated(conn):
         assert body["error"]["type"] == "index_not_found_exception"
     finally:
         _request(conn, "DELETE", f"/{name}")
+
+
+def test_number_on_keyword_compares_as_text(conn):
+    name = "drv_es_keyword_number"
+    _request(conn, "DELETE", f"/{name}")
+    status, _ = _request(conn, "PUT", f"/{name}", {
+        "mappings": {"properties": {"code": {"type": "keyword"}}}})
+    assert status == 200
+    try:
+        status, body = _bulk(
+            conn, name,
+            '{"index":{"_id":"1"}}\n{"code":"42"}\n'
+            '{"index":{"_id":"2"}}\n{"code":"042"}\n'
+            '{"index":{"_id":"3"}}\n{"code":"7"}\n'
+            '{"index":{"_id":"4"}}\n{"code":"abc"}\n',
+            refresh=True)
+        assert status == 200 and body["errors"] is False, body
+        for query, expected in (
+            ({"term": {"code": 42}}, ["1"]),
+            ({"term": {"code": {"value": 7}}}, ["3"]),
+            ({"range": {"code": {"gte": 5}}}, ["3", "4"]),
+            ({"range": {"code": {"lt": 42}}}, ["2"]),
+        ):
+            status, body = _search(conn, name, {"query": query})
+            assert status == 200, (query, body)
+            assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected, query
+    finally:
+        _request(conn, "DELETE", f"/{name}")
+
+
+def test_boolean_on_keyword_and_number_on_text_compare_as_text(conn):
+    name = "drv_es_text_scalars"
+    _request(conn, "DELETE", f"/{name}")
+    status, _ = _request(conn, "PUT", f"/{name}", {
+        "mappings": {"properties": {
+            "code": {"type": "keyword"},
+            "word": {"type": "text"},
+            "flag": {"type": "boolean"}}}})
+    assert status == 200
+    try:
+        status, body = _bulk(
+            conn, name,
+            '{"index":{"_id":"1"}}\n{"code":"true","word":"7","flag":true}\n'
+            '{"index":{"_id":"2"}}\n{"code":"false","word":"42","flag":false}\n'
+            '{"index":{"_id":"3"}}\n{"code":"yes","word":"abc","flag":true}\n',
+            refresh=True)
+        assert status == 200 and body["errors"] is False, body
+        for query, expected in (
+            ({"term": {"code": True}}, ["1"]),
+            ({"term": {"code": {"value": False}}}, ["2"]),
+            ({"term": {"flag": True}}, ["1", "3"]),
+            ({"term": {"flag": {"value": False}}}, ["2"]),
+            ({"range": {"word": {"gte": 5}}}, ["1", "3"]),
+            ({"range": {"word": {"lt": 5}}}, ["2"]),
+        ):
+            status, body = _search(conn, name, {"query": query})
+            assert status == 200, (query, body)
+            assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected, query
+    finally:
+        _request(conn, "DELETE", f"/{name}")
+
+
+def test_bulk_alternating_indexes(conn):
+    names = [f"drv_es_alt_{i}" for i in range(3)]
+    for name in names:
+        _request(conn, "DELETE", f"/{name}")
+        status, _ = _request(conn, "PUT", f"/{name}", MAPPINGS)
+        assert status == 200
+    try:
+        for round_ in range(3):
+            for name in names:
+                status, body = _bulk(
+                    conn, name, '{"index":{}}\n{"year":%d}\n' % round_,
+                    refresh=True)
+                assert status == 200 and body["errors"] is False, body
+        _request(conn, "DELETE", f"/{names[0]}")
+        status, _ = _request(conn, "PUT", f"/{names[0]}", {
+            "mappings": {"properties": {"code": {"type": "keyword"}}}})
+        assert status == 200
+        status, body = _bulk(conn, names[0], '{"index":{}}\n{"code":"x"}\n',
+                             refresh=True)
+        assert status == 200 and body["errors"] is False, body
+        for name, count in zip(names, (1, 3, 3)):
+            status, body = _request(conn, "GET", f"/{name}/_count")
+            assert body["count"] == count, name
+    finally:
+        for name in names:
+            _request(conn, "DELETE", f"/{name}")
 
 
 def test_bulk_bare_url_with_line_index(conn, index):
@@ -541,6 +704,63 @@ def test_search_bool(conn, corpus):
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["1", "2"]
 
 
+@pytest.mark.parametrize("endpoint", ["_search", "_count"])
+@pytest.mark.parametrize("query", [
+    '{"term":{"year":%s}}',
+    '{"term":{"year":{"value":%s}}}',
+    '{"range":{"year":{"gt":%s}}}',
+    '{"range":{"year":{"gte":%s}}}',
+    '{"range":{"year":{"lt":%s}}}',
+    '{"range":{"year":{"lte":%s}}}',
+])
+@pytest.mark.parametrize("token", [
+    "1abc", "9999/**/OR/**/TRUE", "-1/**/OR/**/TRUE", "01", "1.",
+    "1e", "1e+", "0x10", "1+1", "1e9999", "-",
+    "100000000000000000000/**/OR/**/TRUE",
+    "-9223372036854775809/**/OR/**/TRUE", "018446744073709551616",
+])
+def test_query_rejects_malformed_numbers(conn, corpus, endpoint, query, token):
+    conn.request(
+        "POST", f"/{corpus}/{endpoint}",
+        body='{"query":' + query % token + '}',
+        headers={"Content-Type": "application/json"},
+    )
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400, body
+    assert body["status"] == 400
+    assert body["error"]["type"] == "parsing_exception"
+
+
+@pytest.mark.parametrize("query, expected", [
+    ('{"term":{"year":1900}}', ["1"]),
+    ('{"term":{"year":{"value":1950.0}}}', ["2", "3"]),
+    ('{"term":{"year":1.95e3}}', ["2", "3"]),
+    ('{"term":{"year":1.9E+3 \t\r\n}}', ["1"]),
+    ('{"term":{"year":-0}}', []),
+    ('{"range":{"year":{"gt":0,"lte":1900}}}', ["1"]),
+    ('{"range":{"year":{"gte":-42,"lt":1.95e3}}}', ["1"]),
+    ('{"range":{"year":{"gte":9999}}}', []),
+    ('{"range":{"year":{"gt":-9223372036854775808}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"lt":18446744073709551615}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"gt":-9223372036854775809}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"lt":18446744073709551616}}}', ["1", "2", "3"]),
+    ('{"range":{"year":{"lt":100000000000000000000}}}', ["1", "2", "3"]),
+    ('{"term":{"year":100000000000000000000}}', []),
+])
+def test_search_numeric_literals(conn, corpus, query, expected):
+    conn.request(
+        "POST", f"/{corpus}/_search",
+        body='{"query":' + query + '}',
+        headers={"Content-Type": "application/json"},
+    )
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 200, body
+    assert sorted(hit["_id"] for hit in body["hits"]["hits"]) == expected
+    assert body["hits"]["total"]["value"] == len(expected)
+
+
 def test_search_paging_and_source(conn, corpus):
     status, body = _search(conn, corpus, {
         "query": {"match_all": {}}, "size": 2, "from": 1, "sort": ["year"],
@@ -563,17 +783,13 @@ def test_search_paging_and_source(conn, corpus):
     assert body["hits"]["total"] == 3
 
 
-def test_search_visibility_follows_refresh(conn, corpus):
+def test_search_sees_a_written_document_at_once(conn, corpus):
     match_quick = {"query": {"match": {"title": "quick"}}}
     status, body = _request(conn, "POST", f"/{corpus}/_count", match_quick)
     assert body["count"] == 2
 
     _request(conn, "PUT", f"/{corpus}/_doc/4",
              {"title": "quick addendum", "year": 2000})
-    status, body = _request(conn, "POST", f"/{corpus}/_count", match_quick)
-    assert body["count"] == 2  # not searchable until refresh
-
-    _request(conn, "POST", f"/{corpus}/_refresh")
     status, body = _request(conn, "POST", f"/{corpus}/_count", match_quick)
     assert body["count"] == 3
 
@@ -645,6 +861,205 @@ def test_search_match_phrase(conn, corpus):
     status, body = _search(
         conn, corpus, {"query": {"match_phrase": {"title": "brown quick"}}})
     assert body["hits"]["total"]["value"] == 0
+
+
+def test_search_explain(conn, corpus):
+    status, body = _search(
+        conn, corpus,
+        {"query": {"match": {"title": "quick dog"}}, "explain": True})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert len(hits) == 3
+    for hit in hits:
+        explanation = hit["_explanation"]
+        assert set(explanation) == {"value", "description", "details"}
+        assert explanation["value"] == hit["_score"]
+        assert explanation["details"]
+
+    status, body = _search(
+        conn, corpus, {"query": {"match": {"title": "quick"}}},
+        qs="?explain=true")
+    assert status == 200, body
+    assert all("_explanation" in hit for hit in body["hits"]["hits"])
+
+    status, body = _search(
+        conn, corpus,
+        {"query": {"match": {"title": "quick"}}, "explain": False},
+        qs="?explain=true")
+    assert status == 200, body
+    assert all("_explanation" not in hit for hit in body["hits"]["hits"])
+
+    status, body = _search(
+        conn, corpus, {"query": {"term": {"author": "aesop"}}, "explain": True})
+    assert status == 200, body
+    for hit in body["hits"]["hits"]:
+        assert hit["_explanation"]["value"] == 1.0
+
+    status, body = _search(conn, corpus, {
+        "query": {"match": {"title": "quick"}},
+        "sort": [{"year": {"order": "desc"}}],
+        "explain": True,
+    })
+    assert status == 200, body
+    for hit in body["hits"]["hits"]:
+        assert hit["_score"] is None
+        assert hit["_explanation"]["value"] > 0
+
+    for extra in ({"explain": True}, {"sort": [{"year": {"order": "desc"}}]},
+                  {"aggs": {"years": {"terms": {"field": "year"}}}},
+                  {"from": 1}):
+        status, body = _request(
+            conn, "POST", f"/{corpus}/_search?scroll=1m",
+            {"query": {"match": {"title": "quick"}}, **extra})
+        assert status == 400, body
+        assert body["error"]["reason"] == (
+            "scroll supports only plain _doc-ordered requests yet")
+
+    status, body = _search(conn, corpus, {"explain": "yes"})
+    assert status == 400, body
+
+
+def test_explain_one_document(conn, corpus):
+    query = {"query": {"match": {"title": "quick"}}}
+    status, body = _request(conn, "POST", f"/{corpus}/_explain/1", query)
+    assert status == 200, body
+    assert body["_index"] == corpus
+    assert body["_id"] == "1"
+    assert body["matched"] is True
+    status, search = _search(conn, corpus, query)
+    assert status == 200, search
+    score = next(h["_score"] for h in search["hits"]["hits"] if h["_id"] == "1")
+    assert body["explanation"]["value"] == score
+
+    status, body = _request(conn, "POST", f"/{corpus}/_explain/2", query)
+    assert status == 200, body
+    assert body["matched"] is False
+
+    status, body = _request(conn, "POST", f"/{corpus}/_explain/9", query)
+    assert status == 404, body
+    assert body["matched"] is False
+
+    status, body = _request(conn, "GET", f"/{corpus}/_explain/2",
+                            {"query": {"term": {"author": "aesop"}}})
+    assert status == 200, body
+    assert body["matched"] is True
+    assert body["explanation"]["value"] == 1.0
+
+    status, body = _request(conn, "POST", f"/{corpus}/_explain/3",
+                            {"query": {"term": {"author": "aesop"}}})
+    assert status == 200, body
+    assert body["matched"] is False
+
+    status, body = _request(conn, "POST", f"/{corpus}/_explain/9",
+                            {"query": {"match_all": {}}})
+    assert status == 404, body
+    assert body == {"_index": corpus, "_id": "9", "matched": False}
+
+
+def test_explain_errors(conn, corpus):
+    cases = [
+        (f"/{corpus}/_explain/1", None, 400,
+         "action_request_validation_exception"),
+        (f"/{corpus}/_explain/1", {}, 400,
+         "action_request_validation_exception"),
+        (f"/{corpus}/_explain/1", {"match_all": {}}, 400, "parsing_exception"),
+        (f"/{corpus}/_explain/1", {"query": {"term": {"year": "abc"}}}, 400,
+         "mapper_parsing_exception"),
+        ("/drv_es_missing/_explain/1", {"query": {"match_all": {}}}, 404,
+         "index_not_found_exception"),
+    ]
+    for path, body, status, error in cases:
+        got, response = _request(conn, "POST", path, body)
+        assert got == status, (path, body, response)
+        assert response["error"]["type"] == error, (path, body, response)
+
+
+TYPED_INDEX = "drv_es_typed_values"
+TYPED_KEYWORD = 'q"\\é\n'
+
+
+def _raw_search(conn, index, body):
+    conn.request("POST", f"/{index}/_search", body=json.dumps(body),
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.fixture()
+def typed(conn):
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+    status, body = _request(conn, "PUT", f"/{TYPED_INDEX}", {"mappings": {
+        "properties": {
+            "i": {"type": "integer"}, "l": {"type": "long"},
+            "f": {"type": "float"}, "d": {"type": "double"},
+            "b": {"type": "boolean"}, "k": {"type": "keyword"},
+            "t": {"type": "date"},
+        }}})
+    assert status == 200, body
+    doc = json.dumps({"i": -5, "l": 9007199254740993, "f": 0.1, "d": 0.1,
+                      "b": True, "k": TYPED_KEYWORD, "t": 1577836800123},
+                     ensure_ascii=False)
+    payload = ('{"index":{"_id":"1"}}\n' + doc +
+               '\n{"index":{"_id":"2"}}\n{}\n')
+    status, body = _bulk(conn, TYPED_INDEX, payload.encode(), refresh=True)
+    assert status == 200 and not body["errors"], body
+    yield TYPED_INDEX
+    _request(conn, "DELETE", f"/{TYPED_INDEX}")
+
+
+def _float32(value):
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def test_sort_values_render_per_type(conn, typed):
+    status, raw = _raw_search(
+        conn, typed, {"sort": ["i", "l", "f", "d", "b", "k", "t"]})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"sort":[-5,9007199254740993,' in raw
+    assert f',0.1,true,{keyword},1577836800123]' in raw
+    assert '"sort":[null,null,null,null,null,null,null]' in raw
+    hits = json.loads(raw)["hits"]["hits"]
+    assert [h["_id"] for h in hits] == ["1", "2"]
+    assert hits[0]["sort"][2] == _float32(0.1)
+
+
+def test_metric_values_render_per_type(conn, typed):
+    status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
+        "min_f": {"min": {"field": "f"}},
+        "max_d": {"max": {"field": "d"}},
+        "min_k": {"min": {"field": "k"}},
+        "max_b": {"max": {"field": "b"}},
+        "min_t": {"min": {"field": "t"}},
+        "max_l": {"max": {"field": "l"}},
+        "sum_i": {"sum": {"field": "i"}},
+        "avg_f": {"avg": {"field": "f"}},
+        "count_k": {"value_count": {"field": "k"}},
+        "by_b": {"terms": {"field": "b"}},
+        "by_t": {"terms": {"field": "t"}},
+    }})
+    assert status == 200, raw
+    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
+    assert '"max_d":{"value":0.1}' in raw
+    assert f'"min_k":{{"value":{keyword}}}' in raw
+    assert '"max_b":{"value":true}' in raw
+    assert '"min_t":{"value":1577836800123}' in raw
+    assert '"max_l":{"value":9007199254740993}' in raw
+    assert '"count_k":{"value":1}' in raw
+    assert '"buckets":[{"key":true,"doc_count":1}]' in raw
+    assert '"buckets":[{"key":1577836800123,"doc_count":1}]' in raw
+    aggs = json.loads(raw)["aggregations"]
+    assert aggs["min_f"]["value"] == _float32(0.1)
+    assert aggs["sum_i"]["value"] == -5
+    assert aggs["avg_f"]["value"] == _float32(0.1)
+
+    status, raw = _raw_search(conn, typed, {
+        "size": 0, "query": {"term": {"k": "absent"}},
+        "aggs": {"sum_i": {"sum": {"field": "i"}},
+                 "min_t": {"min": {"field": "t"}}}})
+    assert status == 200, raw
+    assert '"sum_i":{"value":null}' in raw
+    assert '"min_t":{"value":null}' in raw
 
 
 # --- aggregations + scroll ---------------------------------------------------
@@ -774,6 +1189,65 @@ def test_index_info(conn, index):
     status, body = _request(conn, "GET", "/drv_es_missing")
     assert status == 404
     assert body["error"]["type"] == "index_not_found_exception"
+
+
+def test_missing_privilege_is_forbidden(index):
+    import http.client
+
+    role = "drv_es_unprivileged"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+    reader = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def request(method, path):
+        reader.request(method, path,
+                       headers={"Authorization": f"Basic {credentials}"})
+        response = reader.getresponse()
+        return response.status, json.loads(response.read())
+
+    try:
+        for method, path in [("GET", f"/{index}/_mapping"),
+                             ("POST", f"/{index}/_search"),
+                             ("POST", f"/{index}/_refresh")]:
+            status, body = request(method, path)
+            assert status == 404, (path, body)
+            assert body["error"]["type"] == "index_not_found_exception", (path, body)
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+            pg.execute(f'GRANT INSERT ON es."{index}" TO {role}')
+        status, body = request("POST", f"/{index}/_search")
+        assert status == 403, body
+        assert body["error"]["type"] == "security_exception", body
+    finally:
+        reader.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
+def test_role_connection_limit_is_too_many_requests(index):
+    import http.client
+
+    role = "drv_es_limited"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(
+            f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw' CONNECTION LIMIT 0")
+    client = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    try:
+        credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+        client.request("GET", f"/{index}/_mapping",
+                       headers={"Authorization": f"Basic {credentials}"})
+        response = client.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 429, body
+        assert body["error"]["type"] == "es_rejected_execution_exception", body
+    finally:
+        client.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_cat_count(conn, index):

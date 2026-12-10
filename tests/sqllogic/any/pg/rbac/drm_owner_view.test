@@ -78,6 +78,14 @@ ALTER VIEW dov_mop_v1 OWNER TO dov_vedernikoff;
 
 # DROP ROLE is refused while vedernikoff owns the view (PG: 2BP01, DETAIL
 # "owner of view dov_mop_v1"). DETAIL wording differs across engines -> ignore.
+skipif serenedb
+statement error
+DROP ROLE dov_vedernikoff;
+----
+db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_vedernikoff;
 ----
@@ -90,6 +98,14 @@ statement ok
 GRANT SELECT ON dov_mop_v1 TO dov_kostya;
 
 
+skipif serenedb
+statement error
+DROP ROLE dov_kostya;
+----
+db error: ERROR: role "dov_kostya" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_kostya;
 ----
@@ -115,6 +131,14 @@ DROP ROLE dov_vedernikoff;
 
 
 # clickclack now owns the view -> its DROP ROLE is refused in turn.
+skipif serenedb
+statement error
+DROP ROLE dov_clickclack;
+----
+db error: ERROR: role "dov_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_clickclack;
 ----
@@ -160,6 +184,14 @@ ALTER VIEW dov_mop_v2 OWNER TO dov_vedernikoff;
 
 
 # DROP ROLE refused -- vedernikoff owns both views (PG DETAIL lists both).
+skipif serenedb
+statement error
+DROP ROLE dov_vedernikoff;
+----
+db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_vedernikoff;
 ----
@@ -181,6 +213,14 @@ ALTER VIEW dov_mop_v2 OWNER TO dov_clickclack;
 
 
 # clickclack owns the dependent view -> DROP ROLE refused.
+skipif serenedb
+statement error
+DROP ROLE dov_clickclack;
+----
+db error: ERROR: role "dov_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_clickclack;
 ----
@@ -188,6 +228,14 @@ db error: ERROR: role "dov_clickclack" cannot be dropped because some objects de
 
 
 # vedernikoff still owns the base view -> DROP ROLE refused.
+skipif serenedb
+statement error
+DROP ROLE dov_vedernikoff;
+----
+db error: ERROR: role "dov_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dov_vedernikoff;
 ----

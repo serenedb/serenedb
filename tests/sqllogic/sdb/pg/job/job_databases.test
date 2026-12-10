@@ -1,0 +1,158 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS jt_log;
+
+
+statement ok
+DROP TABLE IF EXISTS jt_secret;
+
+
+statement ok
+DROP DATABASE IF EXISTS jt_serene;
+
+
+statement ok
+DROP ROLE IF EXISTS jt_arelav;
+
+
+statement ok
+CREATE ROLE jt_arelav;
+
+
+statement ok
+CREATE TABLE jt_log (src text);
+
+
+statement ok
+CREATE TABLE jt_secret (v int);
+
+
+statement ok
+GRANT INSERT ON jt_log TO jt_arelav;
+
+
+statement ok
+CREATE TEMPORARY JOB jt_deadinside AFTER 1 HOUR AS INSERT INTO jt_log VALUES ('temp');
+
+
+statement ok
+DROP JOB jt_deadinside;
+
+
+statement ok
+CREATE DATABASE jt_serene;
+
+
+statement ok
+CREATE TABLE jt_serene.public.jt_log (src text);
+
+
+statement ok
+CREATE JOB jt_serene.public.jt_babsky AFTER 1 HOUR AS INSERT INTO jt_log VALUES ('attached');
+
+
+statement ok
+EXECUTE JOB jt_serene.public.jt_babsky;
+
+
+query
+SELECT src FROM jt_serene.public.jt_log;
+----
+src
+attached
+
+
+statement ok
+DROP JOB jt_serene.public.jt_babsky;
+
+
+statement ok
+CREATE TABLE jt_serene.public.jt_secret (v int);
+
+
+statement ok
+CREATE SCHEMA jt_serene.jt_arelav_space;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA jt_serene.jt_arelav_space TO jt_arelav;
+
+
+statement ok
+SET ROLE jt_arelav;
+
+
+statement ok
+CREATE TABLE jt_serene.jt_arelav_space.jt_mine (src text);
+
+
+statement ok
+CREATE JOB jt_serene.jt_arelav_space.jt_peek AFTER 1 HOUR AS INSERT INTO jt_mine SELECT 'leak' FROM jt_serene.public.jt_secret;
+
+
+statement error
+EXECUTE JOB jt_serene.jt_arelav_space.jt_peek;
+----
+db error: ERROR: Table with name jt_secret does not exist!<slt:ignore>
+
+
+statement ok
+CREATE JOB jt_serene.jt_arelav_space.jt_fine AFTER 1 HOUR AS INSERT INTO jt_mine VALUES ('fine');
+
+
+statement ok
+EXECUTE JOB jt_serene.jt_arelav_space.jt_fine;
+
+
+query
+SELECT src FROM jt_serene.jt_arelav_space.jt_mine;
+----
+src
+fine
+
+
+statement ok
+DROP JOB jt_serene.jt_arelav_space.jt_peek;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE INSERT ON jt_log FROM jt_arelav;
+
+
+statement error
+DROP ROLE jt_arelav;
+----
+db error: ERROR: role "jt_arelav" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+statement ok
+DROP JOB jt_serene.jt_arelav_space.jt_fine;
+
+
+statement ok
+DROP TABLE jt_serene.jt_arelav_space.jt_mine;
+
+
+statement ok
+REVOKE USAGE, CREATE ON SCHEMA jt_serene.jt_arelav_space FROM jt_arelav;
+
+
+statement ok
+DROP DATABASE jt_serene;
+
+
+statement ok
+DROP TABLE jt_secret;
+
+
+statement ok
+DROP TABLE jt_log;
+
+
+statement ok
+DROP ROLE jt_arelav;

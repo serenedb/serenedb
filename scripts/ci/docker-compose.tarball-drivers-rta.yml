@@ -1,9 +1,13 @@
+x-owner: &owner
+  serenedb.owner: ${SDB_DOCKER_OWNER:-none}
+
 services:
   serenedb:
     image: ${BUILD_IMAGE}
+    labels: *owner
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     tmpfs:
-      - /var/lib/serenedb
+      - "/var/lib/serenedb:uid=${DOCKER_UID:-1000},gid=${DOCKER_GID:-1000},mode=0700"
       - /var/log/serenedb
     volumes:
       - "${WORKSPACE}:/workspace:ro"
@@ -25,6 +29,7 @@ services:
 
   tests:
     image: ${BUILD_IMAGE}
+    labels: *owner
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     depends_on:
       - serenedb
@@ -33,7 +38,7 @@ services:
       - "${WORKSPACE}/out/logs:/logs"
       - "${WORKSPACE}/out/drivers-tests:/out"
     environment:
-      - HOME=/tmp/home
+      - HOME=/tmp
       - LOG_DIR=/logs
     networks:
       - rta-network
@@ -54,3 +59,4 @@ networks:
   rta-network:
     driver: bridge
     name: ${COMPOSE_PROJECT_NAME}_rta-network
+    labels: *owner

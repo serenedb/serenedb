@@ -20,77 +20,79 @@
 
 #pragma once
 
-#include <absl/base/call_once.h>
-
 #include <cstdint>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <vector>
 
+#include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
+#include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
-struct HnswHeader {
-  uint32_t version = 0;
-  uint32_t d = 0;
-  VectorMetric metric = VectorMetric::L2Sqr;
-  VectorQuantization quant = VectorQuantization::None;
-  uint32_t ef_construction = 0;
-  uint32_t record_size = 0;
-  uint64_t rows = 0;
-};
-
 struct HnswData {
   HnswGraph graph;
-  std::vector<float> vectors;
-  bstring codes;
+  HugePageVector<float> vectors;
+  std::shared_ptr<const std::vector<float>> rotation;
+  std::shared_ptr<const HnswByteBasis> byte_rotation;
+  HugePageVector<float> norms;
+  HugePageVector<float> tails;
+  HugePageVector<byte_type> codes;
   std::vector<float> centroid;
   std::shared_ptr<const QuantizerStats> stats;
 };
 
-class HnswIndex final : public AnnIndex {
+struct HnswSearchLimits {
+  uint32_t ef = 0;
+  score_t threshold = kHnswNoThreshold;
+  size_t max_results = 0;
+  bool inclusive = false;
+};
+
+class HnswIndex final {
  public:
-  HnswIndex(HnswHeader header, HnswMeta meta) noexcept
-    : _header{header}, _meta{meta} {}
+  HnswIndex(HnswMeta meta, field_id field, HnswBases& bases,
+            const duckdb::InputFile& file) noexcept
+    : _meta{std::move(meta)}, _field{field}, _bases{bases}, _file{file} {}
 
-  AnnKind Kind() const noexcept final { return AnnKind::Hnsw; }
-
-  uint32_t Dim() const noexcept final { return _header.d; }
-
-  bool Empty() const noexcept final { return _header.rows == 0; }
-
-  bool HasQuantStats() const noexcept final {
-    return _header.quant != VectorQuantization::None;
-  }
-
-  bool SupportsFilter() const noexcept final { return false; }
-
-  bool SupportsRange() const noexcept final { return true; }
-
-  QueryBuilder::ptr PrepareKnn(const SubReader& segment,
+  QueryBuilder::ptr PrepareKnn(const SegmentView& segment,
                                const PrepareContext& ctx,
-                               const VectorFilterOptions& opts,
-                               uint32_t effort) const final;
+                               const VectorFilterOptions& opts, uint32_t effort,
+                               AnnQueryCache* cache) const;
 
-  QueryBuilder::ptr PrepareRange(const SubReader& segment,
+  QueryBuilder::ptr PrepareRange(const SegmentView& segment,
                                  const PrepareContext& ctx,
                                  const VectorFilterOptions& opts, float radius,
-                                 bool inclusive, uint32_t effort) const final;
+                                 bool inclusive, uint32_t effort,
+                                 AnnQueryCache* cache) const;
 
-  static HnswHeader ReadHeader(IndexInput& in);
+  AnnExactCodes PrepareExact(const PrepareContext& ctx,
+                             std::span<const float> query,
+                             VectorMetric metric) const;
 
-  std::shared_ptr<const HnswData> Load(const SubReader& segment) const;
+  const HnswData& Load(Parallel parallel) const;
 
-  const HnswHeader& Header() const noexcept { return _header; }
+  const HnswHeader& Header() const noexcept { return _meta.header; }
 
  private:
-  HnswHeader _header;
+  QueryBuilder::ptr PrepareSearch(const SegmentView& segment,
+                                  const PrepareContext& ctx,
+                                  const VectorFilterOptions& opts,
+                                  HnswSearchLimits limits,
+                                  AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
+
   HnswMeta _meta;
-  mutable absl::once_flag _once;
-  mutable std::shared_ptr<const HnswData> _data;
+  field_id _field;
+  HnswBases& _bases;
+  const duckdb::InputFile& _file;
+  Lazy<HnswData> _data;
 };
 
 }  // namespace irs

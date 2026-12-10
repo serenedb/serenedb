@@ -33,7 +33,7 @@ namespace sdb::pg::tokenizer_options {
 
 void CheckFileExists(std::string_view option, std::string_view path) {
   if (!std::filesystem::exists(path)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("File \"", path, "\" referenced by option \"",
                             option, "\" does not exist"));
   }
@@ -68,6 +68,11 @@ void CheckForm(std::string_view option, std::string_view value) {
   CheckEnumValue<irs::analysis::NormForm>(option, value, kForm);
 }
 
+void CheckInputType(std::string_view option, std::string_view value) {
+  CheckEnumValue<irs::analysis::NGramTokenizer::InputType>(option, value,
+                                                           kInputType);
+}
+
 void CheckMode(std::string_view option, std::string_view value) {
   CheckEnumValue<irs::analysis::NGramTokenizer::NGramMode>(option, value,
                                                            kMode);
@@ -88,9 +93,6 @@ void CheckThreshold(std::string_view option, double value) {
 }
 
 void CheckTemplate(std::string_view /*option*/, std::string_view value) {
-  if (value == kDictionaryTemplate) {
-    return;
-  }
   for (const auto& group : kTokenizerSubgroups) {
     if (group.name == value && group.kind != TemplateKind::Features) {
       return;

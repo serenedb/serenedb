@@ -20,15 +20,16 @@
 
 #include "tokenizer_fuzz_specs.hpp"
 
-#include <duckdb.hpp>
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
 
+#include "bound_config.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "text_chain.hpp"
@@ -39,14 +40,8 @@ namespace {
 
 using namespace irs::analysis;
 
-using Cfg = irs::analysis::TokenizerConfig;
+using Cfg = irs::analysis::TokenizerOptions;
 using Ptr = irs::analysis::Tokenizer::ptr;
-
-duckdb::ClientContext& Context() {
-  static thread_local auto* conn =
-    new duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
-  return *conn->context;
-}
 
 irs::bstring Bytes(std::string_view s) {
   return irs::bstring{reinterpret_cast<const irs::byte_type*>(s.data()),
@@ -57,9 +52,7 @@ std::unique_ptr<Cfg> Child(Cfg cfg) {
   return std::make_unique<Cfg>(std::move(cfg));
 }
 
-Ptr MakeChild(Cfg cfg) {
-  return irs::analysis::CreateTokenizer(std::move(cfg), ::tests::Cache());
-}
+Ptr MakeChild(const Cfg& cfg) { return ::tests::MakeBound(cfg); }
 
 duckdb::text::Locale Loc(const char* name) {
   return duckdb::text::Locale::FromName(name);
@@ -1045,13 +1038,11 @@ void AddModels(std::vector<Spec>& out) {
                   .model_location = ModelLocation(), .top_k = 2}};
               },
             .dict = WordDict(),
-            .cost = 16});
+            .cost = 16,
+            .load_parts = 4});
 }
 
 void AddGeo(std::vector<Spec>& out) {
-  const auto wkb = [](irs::analysis::Tokenizer& a) {
-    GeoTokenizer::Cast(a).SetWkbInput(true);
-  };
   Add(out, {.name = "geopoint[array_json]",
             .config = [] { return Cfg{GeoPointTokenizer::Options{}}; },
             .dict = GeoDict(),
@@ -1066,12 +1057,6 @@ void AddGeo(std::vector<Spec>& out) {
               },
             .dict = GeoDict(),
             .native = GeoJsonValues(),
-            .cost = 2});
-  Add(out, {.name = "geopoint[wkb]",
-            .config = [] { return Cfg{GeoPointTokenizer::Options{}}; },
-            .setup = wkb,
-            .dict = GeoDict(),
-            .native = GeoWkbValues(),
             .cost = 2});
 
   using Type = GeoJsonTokenizer::Type;
@@ -1132,7 +1117,7 @@ void AddGeo(std::vector<Spec>& out) {
                 return Cfg{GeoJsonTokenizer::Options{.type = Type::Shape,
                                                      .coding = Coding::Source}};
               },
-            .setup = wkb,
+            .input = duckdb::LogicalTypeId::GEOMETRY,
             .dict = GeoDict(),
             .native = GeoWkbValues(),
             .cost = 2});
@@ -1464,16 +1449,18 @@ void AddSql(std::vector<Spec>& out) {
 
 bool ModelsAvailable() { return HasModel(); }
 
-irs::analysis::Tokenizer::ptr Make(const Spec& spec) {
+duckdb::Connection Connect() {
+  return duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
+}
+
+irs::analysis::Tokenizer::ptr Make(const Spec& spec,
+                                   duckdb::ClientContext& ctx) {
   auto tokenizer =
-    irs::analysis::CreateTokenizer(spec.config(), ::tests::Cache());
+    ::tests::MakeBound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   if (!tokenizer) {
     return tokenizer;
   }
-  tokenizer->Bind(Context());
-  if (spec.setup) {
-    spec.setup(*tokenizer);
-  }
+  tokenizer->Bind(ctx);
   return tokenizer;
 }
 

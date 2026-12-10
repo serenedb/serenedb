@@ -20,25 +20,23 @@
 
 #include "connector/index_source_factory.h"
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "catalog/catalog.h"
 #include "connector/column_id.h"
-#include "connector/duckdb_client_state.h"
 #include "connector/index_source_external_lookup.h"
-#include "connector/index_source_view_file.h"
-#include "connector/index_source_view_table.h"
+#include "connector/index_source_native.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/view_fast_path.h"
 #include "pg/connection_context.h"
-#include "search/inverted_index_storage.h"
+#include "search/store.h"
 
 namespace sdb::connector {
 
 std::unique_ptr<irs::IndexSource> MakeIndexSource(
   duckdb::ClientContext& context, const ScanBindData& bind_data,
+  const search::FileManifest* manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
   std::span<const ColumnId> bind_column_ids,
@@ -60,39 +58,26 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
     // from: the pin travels with the pinned snapshot's manifest, so a
     // refresh mid-query cannot skew this read. No manifest = an external-pk
     // view index, which has no pin to carry.
-    SDB_ASSERT(bind_data.search.snapshot);
-    if (bind_data.search.snapshot->file_manifest) {
-      fp.pinned_iceberg_snapshot_id =
-        bind_data.search.snapshot->file_manifest->version;
-    }
-    if (fp.catalog_ref && fp.pk_spec == PkSpec::DuckDBRowId) {
-      return std::make_unique<ViewTableIndexSource>(
-        context, std::move(fp), projected_columns, projected_types,
-        bind_column_ids, pushed_filters);
+    if (manifest) {
+      fp.pinned_iceberg_snapshot_id = manifest->version;
     }
     if (fp.catalog_ref && IsExternalPK(fp.pk_spec)) {
       return std::make_unique<ExternalLookupIndexSource>(
         context, std::move(fp), projected_columns, projected_types,
         bind_column_ids);
     }
-    if (IsGlobPK(fp.pk_spec)) {
-      return std::make_unique<ViewFileGlobIndexSource>(
-        context, std::move(fp), projected_columns, projected_types,
-        bind_column_ids, pushed_filters,
-        bind_data.search.snapshot->file_manifest);
-    }
-    return std::make_unique<ViewFileSingleFileIndexSource>(
-      context, std::move(fp), projected_columns, projected_types,
-      bind_column_ids, pushed_filters);
+    return std::make_unique<NativeIndexSource>(
+      context, std::move(fp), nullptr, manifest, projected_columns,
+      projected_types, bind_column_ids, pushed_filters);
   }
   SDB_ASSERT(bind_data.relation.table_entry);
   // The bind data is const, but the entry it points at is the live catalog
   // object the fetch reads storage from -- non-owning, so the copy of the
   // pointer is what carries that.
   auto table = bind_data.relation.table_entry;
-  return std::make_unique<TableRowIdIndexSource>(
-    context, *table, projected_columns, projected_types, bind_column_ids,
-    pushed_filters);
+  return std::make_unique<NativeIndexSource>(
+    context, ViewFastPath{}, table, nullptr, projected_columns, projected_types,
+    bind_column_ids, pushed_filters);
 }
 
 }  // namespace sdb::connector

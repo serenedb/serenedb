@@ -28,7 +28,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
@@ -36,9 +35,9 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace duckdb {
@@ -48,10 +47,9 @@ class Vector;
 
 namespace irs {
 
-class ColReader;
 class ColumnReader;
 class ReadContext;
-class IdxWriter;
+class IndexWriter;
 class IvfTermIterator;
 
 struct BuiltIvf {
@@ -91,20 +89,24 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   TermOnlyIterator::ptr iterator() const final;
   field_id id() const final { return _meta.id; }
   FieldProperties properties() const final { return _meta; }
-  bytes_view min() const final { return _min; }
-  bytes_view max() const final { return _max; }
 
   TermPayloadWriter* PayloadWriter() const final {
     SDB_ASSERT(_qw);
     return const_cast<IvfTermReader*>(this);
   }
 
-  void WriteTermPayload(IndexOutput& out, std::span<const doc_id_t> docs) final;
-  void Finish(IndexOutput& out) final;
+  void WriteTermPayload(duckdb::WriteStream& out,
+                        std::span<const doc_id_t> docs) final;
+  void Finish(duckdb::WriteStream& out) final;
 
   uint32_t PendingLanes() const noexcept final {
     SDB_ASSERT(_qw);
     return _qw->PendingLanes();
+  }
+
+  uint32_t Alignment() const noexcept final {
+    SDB_ASSERT(_qw);
+    return _qw->BlockSetting().alignment;
   }
 
  private:
@@ -120,38 +122,24 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   size_t _count;
   size_t _term_idx = 0;
   FieldMeta _meta;
-  std::array<byte_type, 4> _min_buf;
-  std::array<byte_type, 4> _max_buf;
-  bytes_view _min;
-  bytes_view _max;
   mutable std::unique_ptr<IvfTermIterator> _it;
 };
 
-class IvfWriter final : public AnnWriter {
+class IvfWriter final {
  public:
   explicit IvfWriter(AnnInfo info);
 
-  ~IvfWriter() final;
+  ~IvfWriter();
 
-  AnnKind Kind() const noexcept final { return AnnKind::Ivf; }
+  void Compute(const ColumnReader& col, ReadContext& ctx);
 
-  field_id ColumnId() const noexcept final { return _info.centroids_id; }
-
-  bool Empty() const noexcept final { return !_built; }
-
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
-
-  void Flush() final;
-
-  VectorMetric Metric() const noexcept { return _info.metric; }
+  void Flush(IndexWriter& index);
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const ColReader& col_reader);
+                                       const SegmentReader& col_reader);
 
  private:
   struct Result {
-    field_id postings_id;
     std::unique_ptr<QuantizerWriter> qw;
     BuiltIvf data;
   };
@@ -161,29 +149,5 @@ class IvfWriter final : public AnnWriter {
   bool _built = false;
   std::unique_ptr<IvfTermReader> _reader;
 };
-
-inline std::vector<const BasicTermReader*> PrepareIvfClusterReaders(
-  std::span<const std::unique_ptr<AnnWriter>> writers, ColReader* col_reader,
-  std::optional<ReadContext>& ctx) {
-  std::vector<const BasicTermReader*> out;
-  if (col_reader == nullptr || writers.empty()) {
-    return out;
-  }
-  ctx.emplace(*col_reader);
-  out.reserve(writers.size());
-  for (const auto& w : writers) {
-    if (!w) {
-      continue;
-    }
-    if (w->Kind() != AnnKind::Ivf) {
-      continue;
-    }
-    auto& ivf = irs::utils::downCast<IvfWriter>(*w);
-    if (const auto* r = ivf.ClusterReader(ctx.value(), *col_reader)) {
-      out.push_back(r);
-    }
-  }
-  return out;
-}
 
 }  // namespace irs

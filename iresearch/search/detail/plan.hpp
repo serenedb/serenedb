@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <type_traits>
 
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/window.hpp"
@@ -34,20 +35,22 @@
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/node.hpp"
+#include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 
 namespace irs {
 
 class TermQuery;
 class MultiTermQuery;
-class FixedPhraseQuery;
-class VariadicPhraseQuery;
 class AllQuery;
 class NGramSimilarityQuery;
 class WildcardNGramQuery;
+class ApproxQuery;
+class TokenPhraseQuery;
 class ByNestedQuery;
 class HnswQuery;
 class KnnVectorQuery;
+class ExactVectorQuery;
 class RangeVectorQuery;
 class BooleanQuery;
 struct EmptyQueryBuilder;
@@ -150,7 +153,7 @@ inline constexpr uint64_t kPhraseCandidateShare = 16;
 inline uint64_t ChildCandidates(const QueryBuilder& child) noexcept {
   const uint64_t docs = child.EstimateMax();
   if (child.Kind() != QueryKind::Phrase ||
-      docs * kPhraseCandidateShare >= child.Segment().docs_count()) {
+      docs * kPhraseCandidateShare >= child.Segment().Docs()) {
     return docs;
   }
   return std::max<uint64_t>(
@@ -179,14 +182,31 @@ inline constexpr uint32_t kBitplaneMaxMatch = 2;
 
 inline constexpr uint64_t kDensityThresholdInverse = 32;
 
-inline bool SubtractsConjunction(doc_id_t rarest,
-                                 doc_id_t docs_count) noexcept {
-  return rarest >= docs_count / kDensityThresholdInverse;
+inline constexpr uint64_t kBatchThresholdInverse = 4096;
+
+template<typename Result>
+using ApproxNode = std::conditional_t<std::is_same_v<Result, ProbeNode::ptr>,
+                                      probe::Erased, lead::Erased>;
+
+template<typename Result>
+auto PlanApprox(const QueryBuilder& approx, uint64_t interrogations) {
+  if constexpr (std::is_same_v<Result, ProbeNode::ptr>) {
+    return approx.PlanProbe({}, interrogations);
+  } else {
+    return approx.PlanLead({});
+  }
 }
 
-inline bool SubtractsDisjunction(doc_id_t rarest, doc_id_t densest) noexcept {
-  constexpr uint64_t kSkew = 256;
-  return uint64_t{rarest} * kSkew <= densest;
+template<typename Family, typename Ctx>
+typename Family::Result PlanConstant(const QueryBuilder& matches, score_t value,
+                                     const Ctx& ctx) {
+  using Result = typename Family::Result;
+  auto node = PlanApprox<Result>(matches, Family::Interrogations(ctx));
+  if (!node) {
+    return {};
+  }
+  return Family::template Constant<ApproxNode<Result>>(ctx, value,
+                                                       std::move(node));
 }
 
 }  // namespace detail

@@ -20,148 +20,227 @@
 
 #pragma once
 
-#include <roaring/bitset/bitset.h>
+#include <roaring/containers/bitset.h>
+#include <roaring/roaring.h>
 
-#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <iresearch/common/serializer/read_stream.hpp>
+#include <memory>
+#include <roaring/roaring.hh>
+#include <span>
+#include <vector>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
-namespace roaring {
-
-class Roaring;
-}
-
 namespace irs {
-namespace fill {
 
-class DocsMask;
-}
-namespace probe {
+enum class MaskKind : uint8_t {
+  Bitsets,
+  Arrays,
+  Runs,
+  Mixed,
+  Bitset,
+  Array,
+  Run,
+};
 
-class DocsMask;
-}
+class DocumentMaskBuilder;
+
+using MaskRun = roaring::api::roaring_uint32_range_closed_t;
 
 class DocumentMask final {
  public:
-  class Iterator final {
+  static constexpr uint32_t kChunkShift = 16;
+  static constexpr uint64_t kChunkDocs = uint64_t{1} << kChunkShift;
+
+  class Cursor final {
    public:
-    Iterator() = default;
-
-    explicit Iterator(const DocumentMask* mask,
-                      doc_id_t visible_end = doc_limits::eof()) noexcept
-      : _mask{mask}, _visible_end{visible_end} {}
-
-    bool Empty() const noexcept {
-      return doc_limits::eof(_visible_end) &&
-             (_mask == nullptr || _mask->Empty());
+    explicit Cursor(const DocumentMask& mask) noexcept {
+      roaring::api::roaring_iterator_init(&mask._set, &_it);
     }
 
-    bool Contains(doc_id_t doc) const noexcept {
-      return doc >= _visible_end || (_mask != nullptr && _mask->Contains(doc));
+    size_t Read(std::span<doc_id_t> docs) noexcept {
+      return roaring::api::roaring_uint32_iterator_read(
+        &_it, docs.data(), static_cast<uint32_t>(docs.size()));
     }
 
-    doc_id_t Seek(doc_id_t target) noexcept {
-#ifdef SDB_DEV
-      SDB_ASSERT(_prev <= target);
-      _prev = target;
-#endif
-      if (target <= _value) {
-        return _value;
-      }
-      if (target >= _visible_end) {
-        return _value = target;
-      }
-      return _value = std::min(Find(target), _visible_end);
+    size_t ReadRuns(std::span<MaskRun> runs) noexcept {
+      return roaring::api::roaring_uint32_iterator_read_ranges(
+        &_it, runs.data(), runs.size());
     }
 
    private:
-    doc_id_t Find(size_t at) const noexcept {
-      return _mask != nullptr &&
-                 roaring::api::bitset_next_set_bit(&_mask->_bits, &at)
-               ? static_cast<doc_id_t>(at)
-               : doc_limits::eof();
-    }
-
-    const DocumentMask* _mask = nullptr;
-    doc_id_t _value = doc_limits::invalid();
-    doc_id_t _visible_end = doc_limits::eof();
-#ifdef SDB_DEV
-    doc_id_t _prev = doc_limits::invalid();
-#endif
+    roaring::api::roaring_uint32_iterator_t _it;
   };
 
-  DocumentMask() = default;
-  ~DocumentMask();
-
+  DocumentMask(std::shared_ptr<const byte_type> frozen, uint64_t size);
   DocumentMask(DocumentMask&& other) noexcept;
   DocumentMask& operator=(DocumentMask&& other) noexcept;
-  DocumentMask(const DocumentMask& other);
-  DocumentMask& operator=(const DocumentMask& other);
+  DocumentMask(const DocumentMask&) = delete;
+  DocumentMask& operator=(const DocumentMask&) = delete;
+  ~DocumentMask();
 
   friend bool operator==(const DocumentMask& lhs, const DocumentMask& rhs);
 
-  static DocumentMask Read(const char* buf, size_t size);
+  static DocumentMask ReadFrozen(duckdb::ReadStream& in, uint64_t size);
 
-  roaring::Roaring Compress() const;
+  static DocumentMask Union(const std::shared_ptr<const DocumentMask>& base,
+                            const DocumentMask& added,
+                            Parallel parallel = Serial);
 
-  bool Contains(doc_id_t doc) const noexcept {
-    return roaring::api::bitset_get(&_bits, doc);
+  size_t FrozenSize() const noexcept {
+    return roaring::api::roaring_bitmap_frozen_size_in_bytes(&_set);
+  }
+
+  void WriteFrozen(char* buf) const noexcept {
+    roaring::api::roaring_bitmap_frozen_serialize(&_set, buf);
+  }
+
+  bool Contains(doc_id_t doc) const noexcept;
+
+  uint64_t CountInRange(doc_id_t first, doc_id_t last) const noexcept;
+
+  bool Intersects(const DocumentMask& other) const noexcept {
+    return roaring::api::roaring_bitmap_intersect(&_set, &other._set);
+  }
+
+  uint64_t AndCount(const DocumentMask& other) const noexcept {
+    return roaring::api::roaring_bitmap_and_cardinality(&_set, &other._set);
+  }
+
+  void Ranks(std::span<const doc_id_t> docs,
+             std::span<uint64_t> ranks) const noexcept {
+    SDB_ASSERT(docs.size() == ranks.size());
+    roaring::api::roaring_bitmap_rank_many(
+      &_set, docs.data(), docs.data() + docs.size(), ranks.data());
+  }
+
+  void Words(uint32_t first_word, std::span<uint64_t> words) const noexcept {
+    roaring::api::roaring_bitmap_word_range_to_bitset(
+      &_set, first_word, static_cast<uint32_t>(words.size()), words.data());
   }
 
   size_t Count() const noexcept { return _count; }
 
   bool Empty() const noexcept { return _count == 0; }
 
-  size_t ByteSize() const noexcept {
-    return roaring::api::bitset_size_in_bytes(&_bits);
+  doc_id_t Min() const noexcept {
+    return roaring::api::roaring_bitmap_minimum(&_set);
   }
 
-  size_t ByteCapacity() const noexcept {
-    return _bits.capacity * sizeof(uint64_t);
+  doc_id_t Max() const noexcept {
+    return roaring::api::roaring_bitmap_maximum(&_set);
   }
 
-  bool Add(doc_id_t doc) {
-    SDB_ASSERT(doc_limits::valid(doc));
-    SDB_ASSERT(!doc_limits::eof(doc));
-    const bool added = !Contains(doc);
-    Grow(WordsFor(doc));
-    roaring::api::bitset_set(&_bits, doc);
-    _count += added;
-    return added;
+  size_t ByteSize() const noexcept;
+
+  size_t ByteCapacity() const noexcept;
+
+  MaskKind Kind() const noexcept { return _kind; }
+
+  uint64_t RunsBound() const noexcept;
+
+  uint32_t ContainerCount() const noexcept {
+    return static_cast<uint32_t>(_set.high_low_container.size);
   }
 
-  void AddRange(doc_id_t first, doc_id_t last);
-  void Truncate(doc_id_t first) noexcept;
-  void Merge(const DocumentMask& other);
+  const uint16_t* Keys() const noexcept { return _set.high_low_container.keys; }
 
-  void Clear() noexcept {
-    roaring::api::bitset_clear(&_bits);
-    _count = 0;
+  const uint8_t* Types() const noexcept {
+    return _set.high_low_container.typecodes;
   }
 
-  void Trim() noexcept;
+  const void* const* Containers() const noexcept {
+    return reinterpret_cast<const void* const*>(
+      _set.high_low_container.containers);
+  }
 
  private:
-  friend class fill::DocsMask;
-  friend class probe::DocsMask;
+  friend class DocumentMaskBuilder;
 
-  const uint64_t* Words() const noexcept { return _bits.array; }
+  struct ViewFree {
+    void operator()(const roaring::api::roaring_bitmap_t* view) const noexcept {
+      roaring::api::roaring_bitmap_free(view);
+    }
+  };
 
-  size_t WordCount() const noexcept { return _bits.arraysize; }
+  DocumentMask() noexcept;
+  DocumentMask(roaring::api::roaring_bitmap_t& set, size_t count) noexcept;
 
-  static constexpr size_t WordsFor(doc_id_t doc) noexcept {
-    return doc / 64 + 1;
+  std::shared_ptr<const byte_type> _frozen;
+  std::unique_ptr<const roaring::api::roaring_bitmap_t, ViewFree> _view;
+  roaring::api::roaring_bitmap_t _set;
+  std::vector<std::shared_ptr<const void>> _owners;
+  size_t _count = 0;
+  MaskKind _kind = MaskKind::Runs;
+};
+
+class DocumentMaskBuilder final {
+ public:
+  static constexpr uint32_t kCanonical = 4097;
+  static constexpr uint32_t kBitsetFrom = 16;
+
+  DocumentMaskBuilder() noexcept;
+  explicit DocumentMaskBuilder(const DocumentMask& published);
+  ~DocumentMaskBuilder();
+
+  DocumentMaskBuilder(DocumentMaskBuilder&& other) noexcept;
+  DocumentMaskBuilder& operator=(DocumentMaskBuilder&& other) noexcept;
+  DocumentMaskBuilder(const DocumentMaskBuilder& other);
+  DocumentMaskBuilder& operator=(const DocumentMaskBuilder& other);
+
+  size_t Count() const noexcept {
+    return roaring::api::roaring_bitmap_get_cardinality(&_set);
   }
 
-  void Grow(size_t words);
+  bool Empty() const noexcept {
+    return roaring::api::roaring_bitmap_is_empty(&_set);
+  }
 
-  void Assign(const roaring::api::bitset_t& other);
+  size_t ByteSize() const noexcept;
 
-  roaring::api::bitset_t _bits{};
-  size_t _count = 0;
+  size_t ByteCapacity() const noexcept;
+
+  bool Add(doc_id_t doc);
+  void AddRange(doc_id_t first, doc_id_t last);
+  void AddSorted(std::span<const doc_id_t> docs);
+  void AddShifted(const DocumentMask& mask, doc_id_t offset);
+  void AddShifted(const DocumentMaskBuilder& other, doc_id_t offset);
+  void Merge(const DocumentMaskBuilder& other);
+  void Merge(const DocumentMask& published);
+  static std::vector<DocumentMaskBuilder> Union(
+    std::span<std::vector<DocumentMaskBuilder>> groups,
+    Parallel parallel = Serial);
+  void Subtract(const DocumentMask& mask);
+
+  using Bitset = roaring::internal::bitset_container_t;
+
+  struct BitsetFree {
+    void operator()(Bitset* bits) const noexcept;
+  };
+
+  using BitsetPtr = std::unique_ptr<Bitset, BitsetFree>;
+
+  static BitsetPtr NewBitset();
+  static uint64_t* Words(Bitset& bits) noexcept;
+  void AppendBitset(uint16_t chunk, BitsetPtr bits);
+  void Clear() noexcept;
+
+  DocumentMask Finish(uint32_t bitset_from = kBitsetFrom) && noexcept;
+  DocumentMask Take() && noexcept;
+
+ private:
+  explicit DocumentMaskBuilder(const roaring::api::roaring_bitmap_t& set);
+
+  void AddShifted(const roaring::api::roaring_bitmap_t& set, doc_id_t offset);
+
+  roaring::api::roaring_bitmap_t _set;
 };
 
 }  // namespace irs

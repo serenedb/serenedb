@@ -45,33 +45,21 @@ CREATE INDEX logs_idx ON logs
     INCLUDE (service, sev, tag)
 
 
-statement ok
-VACUUM (REFRESH_TABLE) logs
-
-
 # --- inverted+INCLUDE columns: equality and range filters push down ---
 
 # Compound predicate -- all three filters land inside the IRESEARCH_SCAN
 # filter; no residual FILTER node above the scan.
 query
-EXPLAIN SELECT id FROM logs_idx
+EXPLAIN (FORMAT compact) SELECT id FROM logs_idx
 WHERE body @@ 'connection' AND service = 'frontend' AND sev >= 13;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────╮
-│ Index: logs_idx                                                               │
-│ Lookup: table                                                                 │
-│ Index Filter:                                                                 │
-│ ╭─ And ────────────────╮                                                      │
-│ ╰───────────┬──────────╯                                                      │
-│             ├──────────────────────────┬─────────────────────────╮            │
-│ ╭─ Terms ───┴──────────╮  ╭─ Terms ────┴───────────╮  ╭─ Granular Range ────╮ │
-│ │ Field: body(string)  │  │ Field: service(string) │  │ Field: sev(numeric) │ │
-│ │ Values: 'connection' │  │ Values: 'frontend'     │  │ Range: >=13         │ │
-│ ╰──────────────────────╯  ╰────────────────────────╯  ╰─────────────────────╯ │
-│ Projections: id                                                               │
-│ ~1 row                                                                        │
-╰───────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'connection'}
+      Terms {Field: service(string); Values: 'frontend'}
+      Granular Range {Field: sev(numeric); Range: >=13}
 
 
 # Result matches the brute-force interpretation.
@@ -89,22 +77,13 @@ id
 # `tag` has no posting list (INCLUDE-only), so the optimizer cannot push
 # `tag = 'a'` into the iresearch filter -- it stays as a residual FILTER.
 query
-EXPLAIN SELECT id FROM logs_idx
+EXPLAIN (FORMAT compact) SELECT id FROM logs_idx
 WHERE body @@ 'connection' AND tag = 'a';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: logs_idx          │
-│ Lookup: table            │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: connection   │  │
-│ ╰─────────────────────╯  │
-│ Column Filter: tag = 'a' │
-│ Projections: id          │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Column Filter: (tag = 'a'); Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: connection}
 
 
 query

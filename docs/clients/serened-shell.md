@@ -1,33 +1,28 @@
 ---
-title: serened shell
+title: serenedb shell
+description: "Run SQL locally with serenedb shell, without starting a server. Query CSV and Parquet files directly or open a DuckDB database file."
 sidebar_position: 10
 split: headings
 ---
 
-# serened shell
+# serenedb shell
 
-`serened shell` is a local, embedded SQL shell built into the `serened` binary. It runs queries directly against a DuckDB database file — or an in-memory database — **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet, DuckDB), scripting, and formatting SQL.
+`serenedb shell` is a local, embedded SQL shell built into the `serenedb` binary. It runs queries in its own in-memory database **without starting a server or opening a network connection**. It is handy for ad-hoc queries, exploring data files (CSV, Parquet), scripting, and formatting SQL.
 
-To connect to a running SereneDB server instead, use [`serened psql`](./serened-psql.md).
+To connect to a running SereneDB server instead, use [`serenedb psql`](./serened-psql.md).
 
 ## Usage
 
 ```sh
-serened shell [OPTION]... [FILENAME [SQL]]
+serenedb shell [OPTION]... [:memory: [SQL]]
 ```
 
-`FILENAME` is the path to a DuckDB database file; a new file is created if it does not exist. Omit it (or pass `:memory:`) for an in-memory database. The optional `SQL` argument is run before the interactive prompt starts.
+The shell works in its in-memory database `postgres` and opens no database files: a path in place of `:memory:` is refused. The optional `SQL` argument is run before the interactive prompt starts.
 
-Open an in-memory shell:
-
-```sh
-serened shell
-```
-
-Open a database file:
+Open the shell:
 
 ```sh
-serened shell my_data.db
+serenedb shell
 ```
 
 ## Running a single command
@@ -35,7 +30,7 @@ serened shell my_data.db
 Use `-c` to run one statement and exit:
 
 ```sh
-serened shell :memory: -c "SELECT 1 + 1 AS sum;"
+serenedb shell -c "SELECT 1 + 1 AS sum;"
 ```
 
 ```text
@@ -52,7 +47,7 @@ serened shell :memory: -c "SELECT 1 + 1 AS sum;"
 The shell reads files directly through table functions such as `read_csv` and `read_parquet`:
 
 ```sh
-serened shell :memory: -c "SELECT * FROM read_csv('data.csv');"
+serenedb shell -c "SELECT * FROM read_csv('data.csv');"
 ```
 
 ```text
@@ -68,12 +63,18 @@ serened shell :memory: -c "SELECT * FROM read_csv('data.csv');"
 You can also pipe a script via standard input:
 
 ```sh
-echo "SELECT 'piped' AS src;" | serened shell
+echo "SELECT 'piped' AS src;" | serenedb shell
 ```
+
+## SQL dialect
+
+The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.
+
+What lives in a server's catalog or session needs a server: the `pg_catalog` and `information_schema` objects, roles and privileges, search, jobs, replication, and the parameters of the server and its sessions, such as `statement_timeout`, `DateStyle` and `hba`. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, attaching database files, remote URLs) and the dot commands `.shell`, `.system`, `.open`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serened shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
@@ -87,10 +88,10 @@ Files under the listed directories and URL prefixes can be read and written; eve
 
 ## Creating objects
 
-Unlike a server connection, the shell does not pre-select a default database. To create objects, first select a database with `USE` (or fully-qualify the name), otherwise SereneDB reports `Catalog Error: no schema has been selected to create in`:
+Objects are created in the default database, the in-memory database `postgres`. What it holds is gone when the shell exits.
 
 ```sh
-serened shell :memory: -c "USE memory; CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SELECT count(*) AS rows FROM t;"
+serenedb shell -c "CREATE TABLE t (i INTEGER); INSERT INTO t VALUES (1), (2); SELECT count(*) AS rows FROM t;"
 ```
 
 ```text
@@ -104,10 +105,10 @@ serened shell :memory: -c "USE memory; CREATE TABLE t (i INTEGER); INSERT INTO t
 
 ## Output modes
 
-The default output is the aligned `duckbox` table. Switch modes with a `--MODE` flag (`box`, `csv`, `json`, `markdown`, `line`, …) or with `-P format=…`:
+The default output is DuckDB's `duckbox` table. `.mode MODE` or a `--MODE` flag switches to another DuckDB mode (`box`, `csv`, `json`, `markdown`, `line`, …):
 
 ```sh
-serened shell :memory: --markdown -c "SELECT 1 AS a, 2 AS b;"
+serenedb shell --markdown -c "SELECT 1 AS a, 2 AS b;"
 ```
 
 ```text
@@ -116,12 +117,31 @@ serened shell :memory: --markdown -c "SELECT 1 AS a, 2 AS b;"
 | 1 | 2 |
 ```
 
+`.mode psql`, `\pset format aligned` (or `unaligned`) and `-P format=aligned` switch to psql's output, the [output formats of `serenedb psql`](./serened-psql.md#output-formats), with every value in its PostgreSQL text form:
+
+```sh
+serenedb shell <<'EOF'
+.mode psql
+SELECT 1 AS id, 'abc' AS name, NULL::VARCHAR AS note, 'line1' || chr(10) || 'line2' AS multi, 3.5 AS num;
+EOF
+```
+
+```text
+ id | name | note | multi | num 
+----+------+------+-------+-----
+  1 | abc  |      | line1+| 3.5
+    |      |      | line2 | 
+(1 row)
+```
+
+In the DuckDB modes, the psql switches pick the closest DuckDB mode: `-x` and `\x` the `line` mode, `-t` and `\t` the `list` mode without column names, `--csv` and `\pset format csv` the `csv` mode. `-A` switches to psql's unaligned output and `\a` to psql's aligned output.
+
 ## Formatting SQL
 
 `--format` pretty-prints SQL read from standard input (use `--format-file` for a file):
 
 ```sh
-echo "select a,b from t where a>1 order by b" | serened shell --format
+echo "select a,b from t where a>1 order by b" | serenedb shell --format
 ```
 
 ```text
@@ -134,13 +154,13 @@ ORDER BY b
 ## Browsing the documentation
 
 The `.docs` dot-command renders this documentation set inside the shell. The pages are
-compiled into the `serened` binary, so `.docs` needs no server connection, works
+compiled into the `serenedb` binary, so `.docs` needs no server connection, works
 offline, and always matches the version you are running.
 
 With no argument it lists the top-level sections:
 
 ```sh
-serened shell -c ".docs"
+serenedb shell -c ".docs"
 ```
 
 ```text
@@ -222,7 +242,7 @@ matches, search results, the closest candidates, the pages of a section, the obj
 a kind and the `Sections` footer of a page. `.docs <number>` opens an item of the last list, and
 opening a page makes its own sections the list, so a few numbers walk from a page down
 to the heading you want. The list lives for the session, so a number means nothing to
-`serened shell -c`; use the path printed under each item there.
+`serenedb shell -c`; use the path printed under each item there.
 
 In an interactive terminal these lists open in the completion menu instead of being
 printed, the same menu `Tab` shows while you type SQL. `.docs` prints the heading, the
@@ -239,7 +259,7 @@ Rendering a page ends with a `Sections` footer listing its immediate subsections
 number and as pasteable commands:
 
 ```sh
-serened shell -c ".docs sql/indexes/index.md"
+serenedb shell -c ".docs sql/indexes/index.md"
 ```
 
 ```text
@@ -272,7 +292,7 @@ Output is wrapped to the terminal width, colored only when standard output is a
 terminal, and paged the same way query results are. `NO_COLOR=1` or `TERM=dumb` turns
 the colors off.
 
-The same command is available in [`serened psql`](./serened-psql.md) and renders the
+The same command is available in [`serenedb psql`](./serened-psql.md) and renders the
 same pages, because both read the same source: a prebuilt inverted index compiled into
 the binary. Every `.docs` argument is a query against it, browsing and name lookup as
 much as search, so none of them needs a connection, and search ranks with the same
@@ -361,7 +381,6 @@ one and `.docs --kind command` lists them all.
 | `.multiline` | | Render in multi-line mode. |
 | `.nullvalue` | `STRING` | Show `STRING` in place of `NULL` values. |
 | `.once` | `?FILE?` | Send the output of the next SQL command only to `FILE`. |
-| `.open` | `?OPTIONS? ?FILE?` | Close the current database and open `FILE`. |
 | `.output` | `?FILE?` | Send output to `FILE`, or to standard output when `FILE` is omitted. |
 | `.pager` | `OPTIONS` | Control when output goes through the pager. |
 | `.print` | `STRING...` | Print `STRING` literally. |
@@ -379,14 +398,103 @@ one and `.docs --kind command` lists them all.
 | `.shell` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
 | `.show` | | Show the current values of the shell settings. |
 | `.singleline` | | Render in single-line mode. |
-| `.startup_text` | `none\|version\|all` | Choose the text shown at start-up. Set it as the first line of `~/.duckdbrc`. |
+| `.startup_text` | `none\|version\|all` | Choose the text shown at start-up. Set it as the first line of `~/.sdbrc`. |
 | `.system` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
 | `.tables` | `?TABLE?` | List the tables whose names match the `LIKE` pattern `TABLE`. |
 | `.thousand_sep` | `SEP` | Set the thousands separator used to render numbers in `duckbox` mode. |
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |
-| `.ui_command` | `[command]` | Set the command that opens the web interface. |
 | `.version` | | Show the version. |
 | `.width` | `NUM1 NUM2 ...` | Set the minimum column widths for columnar output. |
+
+## Backslash commands
+
+A line that starts with `\` holds psql-style commands. `serenedb shell` and [`serenedb psql`](./serened-psql.md) take the same ones, and `\?` lists them.
+
+| Command | Arguments | Description |
+| :--- | :--- | :--- |
+| `\?` | | List the backslash commands. |
+| `\q`, `\quit` | | Exit, also from a file that `\i` runs. |
+| `\g` | `?FILE?` | Run the statement typed so far, or the last statement again when none is pending. With `FILE` or `\|command`, its result goes there. |
+| `\gx` | `?FILE?` | `\g` with expanded output. |
+| `\copy` | `...` | `COPY` with its data on the client, see [COPY with stdin and stdout](#copy-with-stdin-and-stdout). |
+| `\echo` | `?-n? ?TEXT...?` | Print the text on standard output, followed by a newline unless `-n` comes first. |
+| `\i`, `\include` | `FILE` | Run the commands in `FILE`, like `.read`. |
+| `\o`, `\out` | `?FILE?` | Send the results of the following statements to `FILE` or `\|command`, or back to standard output without `FILE`, like `.output`. |
+| `\l`, `\list` | | List the databases, as `SHOW DATABASES` does. |
+| `\a` | | Switch between psql's aligned and unaligned output. |
+| `\t` | `?on\|off?` | Print rows only, without column names and footer. |
+| `\x` | `?on\|off\|auto?` | Expanded output. |
+| `\pset` | `?NAME ?VALUE??` | Set a printing option, see the [output formats of `serenedb psql`](./serened-psql.md#output-formats). |
+| `\timing` | `?on\|off?` | Print the run time of each statement, like `.timer`. |
+
+Without an argument, `\t`, `\x` and `\timing` switch between on and off. A line can hold several commands, as in `\a \t on`, and an argument a command does not take is ignored with a warning. Text in single quotes is one argument, in which `\n` and `\t` stand for a line break and a tab. A command typed between the lines of a statement leaves the statement pending, to run at its semicolon or at `\g`, and a backslash inside a string literal is part of the SQL.
+
+Catalog commands such as `\d` and `\dt` are not supported: `\dt: catalog commands are not supported; use .tables, .schema or DESCRIBE instead`. Any other unknown command fails with `invalid command \name`.
+
+`\x on` and a query, with psql's output:
+
+```sh
+serenedb shell <<'EOF'
+.mode psql
+\x on
+SELECT * FROM (VALUES (1, 'a'), (2, 'b')) t(n, s);
+EOF
+```
+
+```text
+Expanded display is on.
+-[ RECORD 1 ]
+n | 1
+s | a
+-[ RECORD 2 ]
+n | 2
+s | b
+```
+
+`-q` (`--quiet`) leaves out messages such as `Expanded display is on.`
+
+## COPY with stdin and stdout
+
+`COPY ... FROM STDIN` and `COPY ... TO STDOUT` exchange their data with the shell:
+
+- In a script, run with `-f`, `\i` or `.read` or piped to the shell, `COPY ... FROM STDIN` reads the lines that follow it, up to a line holding only `\.` or the end of the script. When the `COPY` fails, those lines are skipped, not run as statements.
+- Typed at the prompt, it asks for the lines, up to a line holding only `\.` or the end of input.
+- In a command given with `-c`, it reads the standard input of the shell to its end.
+- With `FORMAT binary`, it always reads the standard input of the shell.
+
+`COPY ... TO STDOUT` writes to the output of the shell, in order with the results of the statements around it: the terminal, or the file that `.output`, `\o` or `-o` names.
+
+```sh
+serenedb shell <<'EOF'
+CREATE TABLE t (i INTEGER, s VARCHAR);
+COPY t FROM STDIN (FORMAT csv);
+1,one
+2,two
+\.
+COPY (SELECT * FROM t ORDER BY i) TO STDOUT (FORMAT csv);
+EOF
+```
+
+```text
+1,one
+2,two
+```
+
+`\copy` runs a `COPY` whose data is on the client, as `\copy TABLE [(COLUMNS)] FROM SOURCE [OPTIONS]`, or `\copy TABLE TO TARGET [OPTIONS]` with a table or a query in parentheses. The source or target is one of:
+
+- a file, as a path or a string in single quotes, which the shell reads or writes;
+- `stdin` or `stdout`, the streams of `COPY ... FROM STDIN` and `COPY ... TO STDOUT` above;
+- `pstdin` or `pstdout`, the standard input and output of the shell process, whatever script the shell runs and wherever `\o` points.
+
+The options are those of `COPY`, after an optional `WITH`. `PROGRAM` is not supported.
+
+```sh
+serenedb shell <<'EOF'
+CREATE TABLE t (i INTEGER, s VARCHAR);
+\copy t FROM 'in.csv' (FORMAT csv)
+\copy (SELECT s FROM t ORDER BY i) TO 'out.csv' WITH (FORMAT csv)
+EOF
+```
 
 ## Keyboard shortcuts
 
@@ -440,12 +548,13 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 | `-s COMMAND`                 | Alias for `-c`                                               |
 | `-f`, `--file=FILENAME`      | Execute commands from a file, then exit                      |
 | `--cmd=COMMAND`              | Run a command before reading stdin (does not exit)           |
-| `--init=FILENAME`            | Pre-initialize from a file (overrides the default `~/.duckdbrc`) |
+| `--init=FILENAME`            | Pre-initialize from a file (overrides the default `~/.sdbrc`) |
 | `-X`, `--no-init`            | Do not read the startup file                                 |
 | `--bail`                     | Stop after hitting an error                                  |
 | `-1`, `--single-transaction` | Wrap the `-c` / `-f` batch in `BEGIN` / `COMMIT`             |
 | `--format`                   | Format SQL from stdin and write the result to stdout         |
 | `--format-file=FILENAME`     | Format SQL in a file and write the result to stdout          |
+| `-l`                         | List the attached databases, then exit                       |
 | `-V`, `--version`            | Print the SereneDB version and exit                          |
 | `-?`, `--help`               | Show the help message and exit                               |
 
@@ -465,25 +574,31 @@ The interactive line editor takes these keys, which `.help shortcuts` also lists
 
 | Option                         | Description                                             |
 | :----------------------------- | :------------------------------------------------------ |
-| `-A`, `--no-align`             | Unaligned output                                        |
-| `--csv`                        | CSV output                                              |
+| `-A`, `--no-align`             | psql's unaligned output                                 |
+| `--csv`                        | CSV output (the `csv` mode)                             |
 | `-H`, `--html`                 | HTML output                                             |
-| `-t`, `--tuples-only`          | Print rows only, without column headers                 |
-| `-x`, `--expanded`             | Expanded output (one value per line)                    |
+| `-t`, `--tuples-only`          | Print rows only, without column names (the `list` mode) |
+| `-x`, `--expanded`             | Expanded output, a `column = value` line per value (the `line` mode) |
 | `-F`, `--field-separator=STR`  | Field separator for unaligned output (default `\|`)      |
-| `--nullvalue=TEXT`             | Text shown for `NULL` values (default `NULL`)           |
+| `-P`, `--pset=VAR[=ARG]`       | Set a printing option, as [`\pset`](./serened-psql.md#output-formats) does; `-P format=aligned` switches to psql's output |
+| `--nullvalue=TEXT`             | Text shown for `NULL` values (default `NULL`, empty in psql's output) |
 | `--MODE`                       | Set the output mode directly (`box`, `csv`, `json`, `markdown`, `line`, …) |
 
 ### Database options
 
 | Option                   | Description                                          |
 | :----------------------- | :--------------------------------------------------- |
-| `--readonly`             | Open the database read-only                          |
 | `--safe`                 | Start in [safe mode](#safe-mode)                     |
-| `--storage-version=VER`  | Storage compatibility version for new database files |
-| `--unsigned`             | Allow loading unsigned extensions                    |
-| `--ui`                   | Launch a web interface via the `ui` extension        |
 
 :::note
-The flags `-h`, `-l` and `-s` differ from [`serened psql`](./serened-psql.md): in the shell, `-h` shows the help message, `-l` selects list output mode, and `-s` is an alias for `-c`.
+The flags `-h`, `-s` and `--list` differ from [`serenedb psql`](./serened-psql.md): in the shell, `-h` shows the help message, `-s` is an alias for `-c`, and `--list` selects the `list` output mode. `-l` lists the databases in both.
 :::
+
+### Environment variables
+
+| Variable         | Description                                                                                                     |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------- |
+| `SDB_PAGER`      | The pager command, ahead of `PAGER`                                                                             |
+| `SDB_EDITOR`     | The editor `.edit` opens, ahead of `EDITOR` and `VISUAL`                                                        |
+| `SDB_HISTORY`    | The history file of an interactive session (default `~/.sdb_history`)                                           |
+| `SDB_AGENT_MODE` | `1` or `0` turns agent mode on or off, `auto` leaves it to detection; `-agent` and `-no-agent` take precedence |

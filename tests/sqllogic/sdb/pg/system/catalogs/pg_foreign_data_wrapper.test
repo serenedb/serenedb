@@ -1,0 +1,76 @@
+statement ok
+DROP ROLE IF EXISTS meepo_fdw_poof;
+
+
+statement ok
+CREATE ROLE meepo_fdw_poof LOGIN PASSWORD 'meepo_fdw_poof_pw';
+
+
+query
+SELECT oid::int AS oid, fdwname, fdwowner::regrole::text AS owner, fdwhandler, fdwvalidator, fdwacl::text[] AS fdwacl, fdwoptions
+FROM pg_foreign_data_wrapper
+ORDER BY fdwname;
+----
+oid	fdwname	owner	fdwhandler	fdwvalidator	fdwacl	fdwoptions
+16884	clickhouse_fdw	postgres	0	0	NULL	NULL
+16885	iceberg_fdw	postgres	0	0	NULL	NULL
+16886	postgres_fdw	postgres	0	0	NULL	NULL
+16888	serenedb_fdw	postgres	0	0	NULL	NULL
+
+
+query
+SELECT fdwname FROM pg_foreign_data_wrapper WHERE fdwname = 'meepo_fdw_poof';
+----
+fdwname
+
+
+query
+SELECT fdwname FROM pg_foreign_data_wrapper WHERE fdwname = 'postgres_fdw';
+----
+fdwname
+postgres_fdw
+
+
+query
+SELECT has_foreign_data_wrapper_privilege('meepo_fdw_poof', 'postgres_fdw', 'USAGE') AS by_name,
+       has_foreign_data_wrapper_privilege('meepo_fdw_poof', 16884, 'USAGE') AS by_oid;
+----
+by_name	by_oid
+f	f
+
+
+query
+SELECT fdwname FROM pg_foreign_data_wrapper WHERE oid = 42042;
+----
+fdwname
+
+
+query
+SELECT count(*) AS n FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw;
+----
+n
+0
+
+
+query
+SELECT has_foreign_data_wrapper_privilege('meepo_fdw_poof', 'serenedb_fdw', 'USAGE') AS by_name,
+       has_foreign_data_wrapper_privilege('meepo_fdw_poof', 16888, 'USAGE') AS by_oid;
+----
+by_name	by_oid
+f	f
+
+
+connection meepo_conn user=meepo_fdw_poof password=meepo_fdw_poof_pw
+query
+SELECT fdwname, fdwacl::text[] AS fdwacl, fdwoptions FROM pg_foreign_data_wrapper ORDER BY fdwname;
+----
+fdwname	fdwacl	fdwoptions
+clickhouse_fdw	NULL	NULL
+iceberg_fdw	NULL	NULL
+postgres_fdw	NULL	NULL
+serenedb_fdw	NULL	NULL
+
+
+connection default
+statement ok
+DROP ROLE meepo_fdw_poof;

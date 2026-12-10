@@ -1,5 +1,7 @@
 ---
-title: Constraints
+title: "Constraints: CHECK, NOT NULL, primary and foreign keys"
+sidebar_label: Constraints
+description: "Add CHECK and NOT NULL constraints to a table to reject invalid rows. Declare primary, unique and foreign keys, and defer unique checks to commit."
 sidebar_position: 7
 split: headings
 ---
@@ -10,11 +12,11 @@ import RailroadSource from './diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-In SQL, constraints can be specified for tables. Constraints enforce certain properties over data that is inserted into a table. Constraints can be specified along with the schema of the table as part of the [`CREATE TABLE` statement](../../sql/statements/create_table/index.md). In certain cases, constraints can also be added to a table using the [`ALTER TABLE` statement](../../sql/statements/alter_table/index.md), but this is not currently supported for all constraints.
+In SQL, constraints can be specified for tables. Constraints enforce certain properties over data that is inserted into a table. Constraints can be specified along with the schema of the table as part of the [`CREATE TABLE` statement](../../sql/statements/create_table/index.md). Constraints can also be added to an existing table with the [`ALTER TABLE` statement](../../sql/statements/alter_table/index.md): `ADD CONSTRAINT` for `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints, and `ALTER COLUMN ... SET NOT NULL`.
 
 <DocCallout type="attention">
 
-Constraints have a strong impact on performance: they slow down loading and updates but speed up certain queries. Please consult the [Performance Guide](../../cookbook/performance/schema.md#constraints) for details.
+`PRIMARY KEY`, `UNIQUE` and `FOREIGN KEY` constraints guarantee integrity and cost time on every load and update; most analytical tables are better off without them. See the [Performance Guide](../../cookbook/performance/schema.md#constraints) for when to declare them.
 
 </DocCallout>
 
@@ -42,8 +44,6 @@ Primary key or unique constraints define a column, or set of columns, that are a
 
 <SqlLogicTest id="sql/constraints/index/example_004" />
 
-To enforce this property efficiently, an [ART index is automatically created](../../sql/indexes/index.md) for every primary key or unique constraint that is defined in the table.
-
 Primary key constraints and unique constraints are identical except for two points:
 
 -   A table can only have one primary key constraint defined, but many unique constraints
@@ -53,15 +53,19 @@ Primary key constraints and unique constraints are identical except for two poin
 
 <SqlLogicTest id="sql/constraints/index/example_006" />
 
-<DocCallout type="attention">
-
-Indexes have certain limitations that might result in constraints being evaluated too eagerly, leading to constraint errors such as `violates primary key constraint` and `violates unique constraint`. See the [ART index limitations](../../sql/indexes/art.md#limitations) for more details.
-
-</DocCallout>
-
 You can also define a uniqueness constraint on multiple columns:
 
 <SqlLogicTest id="sql/constraints/index/example_007" />
+
+### Deferred Checking
+
+A primary key or unique constraint is checked by every statement that changes the table. Write `DEFERRED` after `PRIMARY KEY` or `UNIQUE` to check it when the transaction commits instead: in between, the transaction may hold duplicate keys, and the commit fails if any are left. `IMMEDIATE`, the default, can be written out the same way. The PostgreSQL forms `DEFERRABLE`, `INITIALLY DEFERRED` and `SET CONSTRAINTS` are not supported.
+
+<SqlLogicTest id="sql/constraints/index/example_009" />
+
+The `constraint_check_mode` column of [`sdb_constraints()`](../../sql/functions/metadata.md#sdb_constraints) shows which of the two a constraint was declared with, and `DEFAULT` when it names neither:
+
+<SqlLogicTest id="sql/constraints/index/example_010" />
 
 ## Foreign Keys
 
@@ -69,10 +73,4 @@ Foreign keys define a column, or set of columns, that refer to a primary key or 
 
 <SqlLogicTest id="sql/constraints/index/example_008" />
 
-To enforce this property efficiently, an [ART index is automatically created](../../sql/indexes/index.md) for every foreign key constraint that is defined in the table.
-
-<DocCallout type="attention">
-
-Indexes have certain limitations that might result in constraints being evaluated too eagerly, leading to constraint errors such as `violates primary key constraint` and `violates unique constraint`. See the [ART index limitations](../../sql/indexes/art.md#limitations) for more details.
-
-</DocCallout>
+Deleting or updating a row whose key is still referenced fails with `update or delete on table "⟨table⟩" violates foreign key constraint "⟨name⟩" on table "⟨referencing table⟩"`. Referential actions such as `ON DELETE CASCADE` are not supported; see [Foreign Key Constraints](../statements/create_table/index.md#foreign-key-constraints).

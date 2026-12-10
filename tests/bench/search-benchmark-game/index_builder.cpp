@@ -20,38 +20,35 @@
 
 #include "index_builder.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_format.h>
+#include <simdjson.h>
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
-#include <istream>
 #include <memory>
+#include <optional>
+#include <thread>
+#include <vector>
 
 namespace bench {
 
-static irs::IndexWriterOptions MakeWriterOptions(irs::ScorerPtr scorer_ptr,
-                                                 size_t segment_pool_size,
-                                                 size_t segment_mem_max,
-                                                 uint32_t row_group_size) {
-  auto* db = &::irs::DuckDBEngine::Instance().instance();
-  irs::IndexWriterOptions writer_opts;
-  writer_opts.reader_options.scorer = scorer_ptr;
-  writer_opts.segment_pool_size = segment_pool_size;
-  writer_opts.segment_memory_max = segment_mem_max;
-  writer_opts.db = db;
-  writer_opts.reader_options.db = db;
-  writer_opts.row_group_size = row_group_size;
-  writer_opts.norm_column_id =
-    [next = std::make_shared<std::atomic<irs::field_id>>(0)](
-      irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  return writer_opts;
+static std::string MakeDirectory(duckdb::FileSystem& fs,
+                                 std::string_view path) {
+  std::string root{path};
+  if (!fs.DirectoryExists(root)) {
+    fs.CreateDirectory(root);
+  }
+  return root;
 }
 
 IndexBuilder::IndexBuilder(std::string_view path,
@@ -59,101 +56,141 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{path},
-    _writer{irs::IndexWriter::Make(
-      _dir, irs::kOmCreate,
-      MakeWriterOptions(_scorer_ptr, opts.indexer_threads,
-                        config.segment_mem_max, opts.row_group_size))} {}
+    _dir{::irs::DuckDBEngine::Instance().instance(),
+         MakeDirectory(duckdb::FileSystem::GetFileSystem(
+                         ::irs::DuckDBEngine::Instance().instance()),
+                       path)},
+    _options{
+      .scorer = _scorer.get(),
+      .fields = tests::FieldOptions({}, opts.row_group_size),
+      .limits = {.memory = config.segment_mem_max},
+    } {
+  if (opts.segment_docs_max != 0) {
+    _options.limits.docs = opts.segment_docs_max;
+  }
+}
 
-void IndexBuilder::IndexFromStream(std::istream& input,
-                                   BatchHandlerFactory factory) {
-  irs::async_utils::ThreadPool<> thread_pool{_opts.indexer_threads +
-                                             _opts.compaction_threads + 1};
+void IndexBuilder::Compact(const irs::CompactionPolicy& policy) {
+  _dir.Merge(policy, _options);
+  _dir.RemoveReleased();
+}
+
+void IndexBuilder::WriteSegmentList() {
+  const auto reader = _dir.Read();
+  std::vector<const irs::Segment*> segments;
+  for (const auto& segment : reader) {
+    SDB_ASSERT(!segment.HasDeletes());
+    segments.push_back(&segment.Base());
+  }
+  irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
+                  irs::WriteSegmentList(segments), true);
+}
+
+void Batch::Add(std::string_view id, std::string_view text) {
+  _spans.push_back(
+    {.offset = _arena.size(), .id = id.size(), .text = text.size()});
+  _arena.append(id);
+  _arena.append(text);
+}
+
+void Batch::Seal() {
+  _docs.clear();
+  _docs.reserve(_spans.size());
+  const auto* base = _arena.data();
+  for (const auto& span : _spans) {
+    const auto* id = base + span.offset;
+    _docs.push_back({.id = {id, span.id}, .text = {id + span.id, span.text}});
+  }
+}
+
+void IndexBuilder::IndexFrom(LineSource& source, BatchHandlerFactory factory) {
+  std::vector<std::jthread> threads;
 
   struct {
     absl::CondVar cond;
     std::atomic<bool> done{false};
     bool eof{false};
     absl::Mutex mutex;
-    std::vector<std::string> buf;
+    std::optional<Batch> ready;
 
-    bool Swap(std::vector<std::string>& buf) {
+    void Put(Batch&& batch) {
       absl::MutexLock lock{&mutex};
-      for (;;) {
-        this->buf.swap(buf);
-        this->buf.resize(0);
-        cond.notify_all();
+      while (ready) {
+        cond.Wait(&mutex);
+      }
+      ready = std::move(batch);
+      cond.notify_all();
+    }
 
-        if (!buf.empty()) {
-          return true;
+    void Close() {
+      absl::MutexLock lock{&mutex};
+      eof = true;
+      cond.notify_all();
+    }
+
+    bool Take(Batch& batch) {
+      {
+        absl::MutexLock lock{&mutex};
+        while (!ready && !eof) {
+          cond.Wait(&mutex);
         }
-
-        if (eof) {
+        if (!ready) {
           done.store(true);
           return false;
         }
-
-        if (!eof) {
-          cond.Wait(&mutex);
-        }
+        batch = std::move(*ready);
+        ready.reset();
+        cond.notify_all();
       }
+      batch.Seal();
+      return true;
     }
   } batch_provider;
 
-  // stream reader thread
-  thread_pool.run([&batch_provider, &input, batch_size = _opts.batch_size] {
-    absl::MutexLock lock{&batch_provider.mutex};
-
-    for (;;) {
-      batch_provider.buf.resize(batch_provider.buf.size() + 1);
-      batch_provider.cond.notify_all();
-
-      auto& line = batch_provider.buf.back();
-
-      if (std::getline(input, line).eof()) {
-        batch_provider.buf.pop_back();
-        break;
+  threads.emplace_back([&batch_provider, &source,
+                        batch_size = _opts.batch_size] {
+    simdjson::ondemand::parser parser;
+    std::string padded;
+    Batch batch;
+    std::string_view line;
+    while (source.Next(line)) {
+      if (line.empty()) {
+        continue;
       }
-
-      if (batch_size && batch_provider.buf.size() >= batch_size) {
-        batch_provider.cond.Wait(&batch_provider.mutex);
+      const auto* data = line.data();
+      const auto capacity = line.size() + simdjson::SIMDJSON_PADDING;
+      if (static_cast<size_t>(source.End() - data) < capacity) {
+        padded.assign(line);
+        padded.resize(capacity);
+        data = padded.data();
+      }
+      simdjson::ondemand::document json;
+      const auto error = parser.iterate(data, line.size(), capacity).get(json);
+      SDB_ASSERT(error == simdjson::SUCCESS, "Failed to parse JSON document",
+                 line);
+      const std::string_view id = json["id"];
+      const std::string_view text = json["text"];
+      batch.Add(id, text);
+      if (batch_size != 0 && batch.Size() >= batch_size) {
+        batch_provider.Put(std::move(batch));
+        batch = {};
       }
     }
-
-    batch_provider.eof = true;
+    if (batch.Size() != 0) {
+      batch_provider.Put(std::move(batch));
+    }
+    batch_provider.Close();
   });
 
   absl::Mutex compaction_mutex;
   absl::CondVar compaction_cv;
-
-  // commiter thread
-  if (_opts.refresh_interval_ms) {
-    thread_pool.run([&compaction_cv, &compaction_mutex, &batch_provider, this] {
-      while (!batch_provider.done.load()) {
-        {
-          absl::PrintF("[COMMIT]\n");
-          std::fflush(stdout);
-          _writer->RefreshCommit();
-        }
-
-        // notify compaction threads
-        if (_opts.compaction_threads) {
-          absl::MutexLock lock{&compaction_mutex};
-          compaction_cv.notify_all();
-        }
-
-        std::this_thread::sleep_for(
-          std::chrono::milliseconds(_opts.refresh_interval_ms));
-      }
-    });
-  }
 
   // compaction threads
   const irs::index_utils::CompactionTier compaction_options;
   auto policy = irs::index_utils::MakePolicy(compaction_options);
 
   for (size_t i = _opts.compaction_threads; i; --i) {
-    thread_pool.run([&] {
+    threads.emplace_back([&] {
       while (!batch_provider.done.load()) {
         {
           absl::MutexLock lock{&compaction_mutex};
@@ -164,66 +201,49 @@ void IndexBuilder::IndexFromStream(std::istream& input,
           }
         }
 
-        {
-          absl::PrintF("[COMPACT]");
-          std::fflush(stdout);
-          _writer->Compact(policy);
-        }
-
-        irs::directory_utils::RemoveAllUnreferenced(_dir);
+        absl::PrintF("[COMPACT]");
+        std::fflush(stdout);
+        Compact(policy);
       }
     });
   }
 
   // indexer threads
   for (size_t i = _opts.indexer_threads; i; --i) {
-    thread_pool.run([&, factory] {
+    threads.emplace_back([&, factory] {
       SDB_ASSERT(factory, "BatchHandlerFactory must not be null");
       auto handler = factory();
-      std::vector<std::string> buf;
+      Batch batch;
 
-      while (batch_provider.Swap(buf)) {
-        auto ctx = _writer->GetBatch();
-        (*handler)(buf, ctx);
-        ctx.Commit();
+      while (batch_provider.Take(batch)) {
+        auto ctx = _dir.Session(_options);
+        (*handler)(batch, ctx);
+        _dir.Commit(ctx);
+
+        if (_opts.compaction_threads) {
+          absl::MutexLock lock{&compaction_mutex};
+          compaction_cv.notify_all();
+        }
         absl::PrintF(".");
         std::fflush(stdout);
       }
     });
   }
 
-  thread_pool.stop();
-
-  absl::PrintF("[COMMIT]\n");
-  std::fflush(stdout);
-  _writer->RefreshCommit();
+  threads.clear();
 
   if (_opts.compact_all) {
     absl::PrintF("Compacting all segments:\n");
     std::fflush(stdout);
-    CompactAll();
-  } else if (_opts.compaction_threads) {
-    irs::directory_utils::RemoveAllUnreferenced(_dir);
+    Compact(irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
   }
+  WriteSegmentList();
 }
 
-void IndexBuilder::CompactAll() {
-  _writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
-  _writer->RefreshCommit();
-  irs::directory_utils::RemoveAllUnreferenced(_dir);
-}
-
-void Document::Fill(std::string_view line) {
-  simdjson::padded_string padded_input{line};
-  const auto error = parser.iterate(padded_input).get(json_doc);
-  SDB_ASSERT(error == simdjson::SUCCESS, "Failed to parse JSON document", line);
-  fields[0].text = json_doc["id"];
-  fields[1].text = json_doc["text"];
-}
-
-bool TextField::Write(irs::DataOutput& out) const {
-  irs::WriteStr(out, text);
+bool TextField::Write(duckdb::WriteStream& out) const {
+  out.WriteVarint<uint32_t>(static_cast<uint32_t>(text.size()));
+  out.WriteData(reinterpret_cast<const irs::byte_type*>(text.data()),
+                text.size());
   return true;
 }
 

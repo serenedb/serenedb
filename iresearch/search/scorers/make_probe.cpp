@@ -20,10 +20,10 @@
 
 #include "iresearch/search/scorers/make_probe.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 
 #include <bit>
-#include <ranges>
 
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -35,12 +35,12 @@ namespace irs::detail {
 namespace {
 
 template<ScoreMergeType Inner, bool HasConst>
-class ProbeScore : public ScoreOperator {
+class ProbeScore : public ScoreOperatorOf<ProbeScore<Inner, HasConst>, false> {
   static_assert(Inner != ScoreMergeType::Noop);
 
  public:
   ProbeScore(ScoreFunction&& required, std::vector<ScoreFunction>&& probed,
-             uint32_t* held, score_t constant) noexcept
+             ScoreMask* held, score_t constant) noexcept
     : _required{std::move(required)},
       _probed{probed.size(),
               [&](ScoreFunction& slot, size_t i) noexcept {
@@ -51,7 +51,7 @@ class ProbeScore : public ScoreOperator {
     SDB_ASSERT(_probed.empty() || _held != nullptr);
   }
 
-  score_t Score() const noexcept final {
+  score_t ScoreOne() const noexcept {
     score_t res = 0;
     bool covered = false;
     if (!_required.IsDefault()) {
@@ -82,35 +82,14 @@ class ProbeScore : public ScoreOperator {
     return res;
   }
 
-  void Score(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Noop>(res, n);
-  }
-  void ScoreSum(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, n);
-  }
-  void ScoreMax(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, n);
-  }
-
-  void ScoreBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Noop>(res, kScoreBlock);
-  }
-  void ScoreSumBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, kScoreBlock);
-  }
-  void ScoreMaxBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, kScoreBlock);
-  }
-
- private:
-  template<ScoreMergeType Outer>
+  template<ScoreMergeType Outer = ScoreMergeType::Noop>
   IRS_FORCE_INLINE void ScoreImpl(score_t* IRS_RESTRICT res,
                                   scores_size_t n) const noexcept {
     SDB_ASSERT(n <= kScoreBlock);
-    uint32_t covered = 0;
+    ScoreMask covered = 0;
     if (!_required.IsDefault()) {
       _required.Score(_gathered, n);
-      covered = ~uint32_t{0};
+      covered = ~ScoreMask{0};
     }
     for (size_t i = 0, count = _probed.size(); i != count; ++i) {
       const auto held = _held[i];
@@ -119,19 +98,15 @@ class ProbeScore : public ScoreOperator {
         continue;
       }
       _probed[i].Score(_scratch, n);
-      auto fresh = held & ~covered;
-      auto again = held & covered;
+      const auto fresh = held & ~covered;
+      const auto again = held & covered;
       covered |= held;
-      while (fresh != 0) {
-        const auto slot = static_cast<uint32_t>(std::countr_zero(fresh));
-        fresh = PopBit(fresh);
+      ForEachSetBit(fresh, [&](uint32_t slot) IRS_FORCE_INLINE {
         _gathered[slot] = _scratch[slot];
-      }
-      while (again != 0) {
-        const auto slot = static_cast<uint32_t>(std::countr_zero(again));
-        again = PopBit(again);
+      });
+      ForEachSetBit(again, [&](uint32_t slot) IRS_FORCE_INLINE {
         irs::Merge<Inner>(_gathered[slot], _scratch[slot]);
-      }
+      });
     }
     for (scores_size_t i = 0; i != n; ++i) {
       if (CheckBit(covered, i)) {
@@ -148,37 +123,25 @@ class ProbeScore : public ScoreOperator {
     }
   }
 
+ private:
   ScoreFunction _required;
   containers::Fixed<ScoreFunction> _probed;
-  uint32_t* IRS_RESTRICT _held;
+  ScoreMask* IRS_RESTRICT _held;
   [[no_unique_address]] utils::Need<HasConst, score_t> _constant;
   ABSL_CACHELINE_ALIGNED mutable score_t _gathered[kScoreBlock];
   ABSL_CACHELINE_ALIGNED mutable score_t _scratch[kScoreBlock];
 };
 
-template<bool HasConst>
-ScoreFunction Resolve(ScoreMergeType inner, ScoreFunction&& required,
-                      std::vector<ScoreFunction>&& probed, uint32_t* held,
-                      score_t constant) {
-  if (inner == ScoreMergeType::Max) {
-    return ScoreFunction::Make<ProbeScore<ScoreMergeType::Max, HasConst>>(
-      std::move(required), std::move(probed), held, constant);
-  }
-  SDB_ASSERT(inner == ScoreMergeType::Sum);
-  return ScoreFunction::Make<ProbeScore<ScoreMergeType::Sum, HasConst>>(
-    std::move(required), std::move(probed), held, constant);
-}
-
 bool AnyProbed(const std::vector<ScoreFunction>& probed) noexcept {
-  return std::ranges::any_of(
-    probed, [](const ScoreFunction& s) { return !s.IsDefault(); });
+  return absl::c_any_of(probed,
+                        [](const ScoreFunction& s) { return !s.IsDefault(); });
 }
 
 }  // namespace
 
 ScoreFunction MakeProbeScore(ScoreMergeType inner, ScoreFunction&& required,
                              std::vector<ScoreFunction>&& probed,
-                             uint32_t* held, score_t constant) {
+                             ScoreMask* held, score_t constant) {
   if (!AnyProbed(probed)) {
     probed.clear();
     if (constant == 0) {
@@ -188,12 +151,12 @@ ScoreFunction MakeProbeScore(ScoreMergeType inner, ScoreFunction&& required,
       return ScoreFunction::Constant(constant);
     }
   }
-  if (constant != 0) {
-    return Resolve<true>(inner, std::move(required), std::move(probed), held,
-                         constant);
-  }
-  return Resolve<false>(inner, std::move(required), std::move(probed), held,
-                        constant);
+  return Resolve(constant != 0, [&]<bool HasConst> {
+    return Resolve(inner, [&]<ScoreMergeType M> {
+      return ScoreFunction::Make<ProbeScore<M, HasConst>>(
+        std::move(required), std::move(probed), held, constant);
+    });
+  });
 }
 
 }  // namespace irs::detail

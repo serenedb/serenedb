@@ -20,13 +20,22 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <vector>
 
+#include "iresearch/analysis/scan_sink.hpp"
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/types.hpp"
@@ -39,6 +48,7 @@ namespace duckdb {
 class ClientContext;
 
 }
+
 namespace irs {
 
 enum class Case : uint8_t {
@@ -48,6 +58,7 @@ enum class Case : uint8_t {
 };
 
 }
+
 namespace irs::analysis {
 
 template<typename OnRow,
@@ -128,15 +139,46 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
+struct BindContext {
+  duckdb::ClientContext& client;
+  absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
+};
+
+struct MakeContext {
+  duckdb::LogicalTypeId input;
+  duckdb::SharedObjectCache& cache;
+};
+
+template<typename T, typename Config>
+struct ChildOptions {
+  using Owner = T;
+  std::vector<std::unique_ptr<Config>> children;
+};
+
+template<typename T, typename Config>
+auto SerdeFields(ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
+template<typename T, typename Config>
+auto SerdeFields(const ChildOptions<T, Config>& options) {
+  return std::tie(options.children);
+}
+
+duckdb::LogicalTypeId TextOrBytes(std::string_view stage,
+                                  const duckdb::LogicalType& input);
+
 class Tokenizer {
  public:
   using ptr = std::unique_ptr<Tokenizer>;
 
+  explicit Tokenizer(TokenTraits traits) noexcept : _traits{traits} {}
   virtual ~Tokenizer() = default;
 
   virtual TypeInfo::type_id type() const noexcept = 0;
 
-  virtual TokenTraits Traits() const noexcept = 0;
+  TokenTraits Traits() const noexcept { return _traits; }
 
   virtual void Bind(duckdb::ClientContext& /*ctx*/) {}
 
@@ -168,6 +210,12 @@ class Tokenizer {
     return false;
   }
 
+  virtual bool Scan(const duckdb::string_t& value, ScanSink& sink,
+                    BlockTraits known) {
+    return Fill(value, sink,
+                {.layout = TokenLayout::TermsPos, .traits = known});
+  }
+
   bool FillTokens(std::span<const duckdb::string_t> tokens, doc_id_t doc,
                   TokenSink& sink, FillCtx ctx) {
     uint32_t size = 0;
@@ -193,6 +241,9 @@ class Tokenizer {
       return true;
     });
   }
+
+ private:
+  TokenTraits _traits;
 };
 
 // The generic per-block preparation step: derive only the facts some
@@ -223,6 +274,18 @@ class TypedTokenizer : public Tokenizer {
  public:
   using Tokenizer::Fill;
   using Tokenizer::FillTokens;
+  using Tokenizer::Tokenizer;
+
+  template<typename Self = Impl>
+  static ptr Make(const typename Self::Options& options,
+                  const MakeContext& ctx) {
+    if constexpr (std::is_constructible_v<Self, const typename Self::Options&,
+                                          const MakeContext&>) {
+      return std::make_unique<Self>(options, ctx);
+    } else {
+      return std::make_unique<Self>(options);
+    }
+  }
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<Impl>::id();
@@ -230,80 +293,24 @@ class TypedTokenizer : public Tokenizer {
 
   constexpr std::tuple<> PrepareBatch(BlockTraits) { return {}; }
 
-  IRS_NO_INLINE void FillRow(const duckdb::UnifiedVectorFormat& values,
-                             duckdb::idx_t offset, uint32_t count, doc_id_t doc,
-                             TokenSink& sink, FillCtx ctx) override {
-    auto* impl = static_cast<Impl*>(this);
-    FillValues(*impl, values, offset, count, doc, sink, ctx,
-               [&]<TokenLayout Layout, auto... Tags>(duckdb::string_t value) {
-                 return impl->template DoFill<Layout, Tags...>(value, sink);
-               });
-  }
+  void FillRow(const duckdb::UnifiedVectorFormat& values, duckdb::idx_t offset,
+               uint32_t count, doc_id_t doc, TokenSink& sink,
+               FillCtx ctx) override;
 
-  IRS_NO_INLINE bool Fill(const duckdb::string_t& value, TokenSink& sink,
-                          FillCtx ctx) final {
-    auto* impl = static_cast<Impl*>(this);
-    ctx.traits =
-      ComputeValueTraits(value, impl->Impl::WantedBlockTraits(), ctx.traits);
-    return DispatchFill(*impl, ctx.layout, ctx.traits,
-                        [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-                          return impl->template DoFill<layout_tag(), tags()...>(
-                            value, sink);
-                        });
-  }
+  bool Fill(const duckdb::string_t& value, TokenSink& sink, FillCtx ctx) final;
 
-  IRS_NO_INLINE IRS_ALIGN_HOT void Fill(const duckdb::UnifiedVectorFormat& fmt,
-                                        uint32_t count, doc_id_t first_doc,
-                                        TokenSink& sink, FillCtx ctx) final {
-    auto* impl = static_cast<Impl*>(this);
-    SDB_ASSERT(!impl->Impl::Traits().keyword || impl->Impl::Traits().unique);
-    const auto* data =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
-    ctx.traits = ComputeBlockTraits(
-      fmt, count, data, impl->Impl::WantedBlockTraits(), ctx.traits);
-    DispatchFill(*impl, ctx.layout, ctx.traits,
-                 [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-                   ForEachValidRow(
-                     fmt, count,
-                     [&](uint32_t i, uint32_t idx) IRS_FORCE_INLINE {
-                       sink.BeginValue(first_doc + i, data[idx].GetSize());
-                       if (!impl->template DoFill<layout_tag(), tags()...>(
-                             data[idx], sink)) [[unlikely]] {
-                         sink.RejectValue();
-                       }
-                       sink.EndValue();
-                       return true;
-                     });
-                 });
-  }
+  void Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
+            doc_id_t first_doc, TokenSink& sink, FillCtx ctx) final;
 
  protected:
   template<typename AppendValue>
   static bool FillValues(Impl& self, const duckdb::UnifiedVectorFormat& values,
                          duckdb::idx_t offset, uint32_t count, doc_id_t doc,
-                         TokenSink& sink, FillCtx ctx, AppendValue&& append) {
-    const auto* data =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(values);
-    bool filled = false;
-    ForEachValidRow(values, offset, count, [&](uint32_t, uint32_t idx) {
-      const auto& value = data[idx];
-      const auto traits =
-        ComputeValueTraits(value, self.Impl::WantedBlockTraits(), ctx.traits);
-      sink.BeginValue(doc, value.GetSize());
-      const bool ok = DispatchFill(
-        self, ctx.layout, traits,
-        [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-          return append.template operator()<layout_tag(), tags()...>(value);
-        });
-      if (!ok) [[unlikely]] {
-        sink.RejectValue();
-      }
-      filled |= ok;
-      sink.EndValue();
-      return true;
-    });
-    return filled;
-  }
+                         TokenSink& sink, FillCtx ctx, AppendValue&& append);
+
+  template<typename Sink>
+  bool ScanWithProgress(const duckdb::string_t& value, Sink& sink,
+                        BlockTraits known);
 };
 
 }  // namespace irs::analysis

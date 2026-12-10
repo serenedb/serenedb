@@ -212,3 +212,148 @@ SELECT 'SereneDB' ~ 'Serene[A-Z]+';
 ----
 ?column?
 t
+
+
+statement ok
+CREATE TABLE similar_rows AS
+SELECT i AS id,
+       CASE i % 3 WHEN 0 THEN 'SereneDB ' || i WHEN 1 THEN 'DuckDB ' || i ELSE 'Postgres 50% ' || i END AS s,
+       CASE WHEN i <= 300 THEN '(Serene|Duck)DB%'
+            WHEN i <= 600 THEN (CASE i % 2 WHEN 0 THEN 'Postgres%' ELSE '%DB 1%' END)
+            WHEN i <= 800 THEN '%#%%'
+       END AS p
+FROM generate_series(1, 900) AS g(i)
+
+
+query
+SELECT p,
+       count(*) FILTER (WHERE s SIMILAR TO p) AS similar,
+       count(*) FILTER (WHERE s NOT SIMILAR TO p) AS not_similar,
+       count(*) FILTER (WHERE s SIMILAR TO p ESCAPE '#') AS similar_escape
+FROM similar_rows
+GROUP BY p
+ORDER BY p COLLATE "C"
+----
+p	similar	not_similar	similar_escape
+%#%%	0	200	67
+%DB 1%	0	150	0
+(Serene|Duck)DB%	200	100	200
+Postgres%	50	100	50
+NULL	0	0	0
+
+
+statement ok
+PREPARE similar_param AS SELECT count(*) AS n FROM similar_rows WHERE s SIMILAR TO $1
+
+
+query
+EXECUTE similar_param('(Serene|Duck)DB%')
+----
+n
+600
+
+
+query
+EXECUTE similar_param('%50#%%')
+----
+n
+0
+
+
+statement ok
+DEALLOCATE similar_param
+
+query
+SELECT 'a\b' SIMILAR TO 'a\b' ESCAPE '' AS literal_backslash,
+       'ab' SIMILAR TO 'a\b' ESCAPE '' AS no_escape,
+       similar_to_escape('a\b', '') AS regex
+----
+literal_backslash	no_escape	regex
+t	f	^(?:a\\\\b)$
+
+statement error
+SELECT 'abc' SIMILAR TO 'abc' ESCAPE '##'
+----
+db error: ERROR: invalid escape string
+HINT: Escape string must be empty or one character.
+
+
+query
+SELECT '5' SIMILAR TO '#d' ESCAPE '#' AS digit,
+       'a' || chr(8) SIMILAR TO 'a#b' ESCAPE '#' AS backspace,
+       'abc' SIMILAR TO 'a"b"c"d' ESCAPE '"' AS control_backslash,
+       chr(1) SIMILAR TO '#ca' ESCAPE '#' AS control_a,
+       'a\b' SIMILAR TO 'a#Bb' ESCAPE '#' AS backslash,
+       'ab cd' SIMILAR TO 'ab#y cd' ESCAPE '#' AS word_boundary,
+       'AB' SIMILAR TO '#x41#u0042' ESCAPE '#' AS hex,
+       chr(10) SIMILAR TO '#012' ESCAPE '#' AS octal
+----
+digit	backspace	control_backslash	control_a	backslash	word_boundary	hex	octal
+t	t	f	t	t	t	t	t
+
+
+query
+SELECT 'a%' SIMILAR TO 'a§%' ESCAPE '§' AS escaped_percent,
+       'abc' SIMILAR TO 'a§%' ESCAPE '§' AS literal_percent,
+       'a§' SIMILAR TO 'a§§' ESCAPE '§' AS escaped_escape
+----
+escaped_percent	literal_percent	escaped_escape
+t	f	t
+
+
+statement error invalid regular expression: invalid escape
+SELECT 'a' SIMILAR TO '#q' ESCAPE '#'
+
+
+statement error
+SELECT similar_to_escape('a\"b\"c\"d')
+----
+db error: ERROR: SQL regular expression may not contain more than two escape-double-quote separators
+
+
+query
+SELECT substring('foobar' similar '%#"o_b#"%' escape '#') AS part,
+  substring('foobar' similar '#"o_b#"%' escape '#') IS NULL AS no_match,
+  substring('foobar' similar 'f%' escape '#') AS whole,
+  substring('foobar' similar '%#"x?#"bar' escape '#') AS empty_part
+----
+part	no_match	whole	empty_part
+oob	t	foobar	(empty)
+
+
+statement ok
+CREATE TABLE similar_substring (id INT, s TEXT, p TEXT)
+
+
+statement ok
+INSERT INTO similar_substring VALUES (1, 'foobar', '%#"o_b#"%'), (2, 'xyz', '%#"o_b#"%'), (3, NULL, 'f%'), (4, 'foobar', 'f%')
+
+
+query
+SELECT id, substring(s similar '%#"o_b#"%' escape '#') AS constant_pattern, substring(s similar p escape '#') AS column_pattern
+FROM similar_substring ORDER BY id
+----
+id	constant_pattern	column_pattern
+1	oob	oob
+2	NULL	NULL
+3	NULL	NULL
+4	oob	foobar
+
+
+statement ok
+INSERT INTO similar_substring VALUES (5, 'abc', 'a(b')
+
+
+statement error (parentheses \(\) not balanced|missing \))
+SELECT id, substring(s similar p escape '#') AS column_pattern FROM similar_substring ORDER BY id
+
+
+statement ok
+DROP TABLE similar_substring
+
+
+query
+SELECT E'\x1b' SIMILAR TO '#e' ESCAPE '#' AS esc, 'ab' SIMILAR TO 'a#Yb' ESCAPE '#' AS no_boundary, 'a b' SIMILAR TO 'a#Y b' ESCAPE '#' AS boundary, 'ab' SIMILAR TO 'ab#Z' ESCAPE '#' AS string_end
+----
+esc	no_boundary	boundary	string_end
+t	t	f	t

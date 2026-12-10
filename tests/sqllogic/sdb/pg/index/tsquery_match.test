@@ -23,9 +23,6 @@ INSERT INTO tsq values (3, 'slow grey turtle sleeps', 'goodbye world');
 statement ok
 INSERT INTO tsq values (4, 'something else entirely', 'bar');
 
-statement ok
-VACUUM (REFRESH_TABLE) tsq;
-
 # ----------------------------------------------------------------------
 # Basic @@ with PHRASE
 # ----------------------------------------------------------------------
@@ -386,6 +383,37 @@ SELECT a FROM tsq_idx WHERE b @@ ts_regexp('abc', 'pcre');
 statement error
 SELECT a FROM tsq_idx WHERE a @@ ts_regexp('1');
 
+
+statement error
+SELECT a FROM tsq_idx WHERE b @@ ts_regexp('(abc');
+----
+db error: ERROR: invalid regular expression: missing ): (abc
+
+
+# A pattern ending in a lone backslash is invalid, like any other RE2 error.
+statement error
+SELECT a FROM tsq_idx WHERE b @@ ts_regexp('ab\');
+----
+db error: ERROR: invalid regular expression: trailing \
+
+
+statement error
+SELECT a FROM tsq_idx WHERE b @@ ts_regexp('a\.b\');
+----
+db error: ERROR: invalid regular expression: trailing \
+
+
+query
+SELECT a FROM tsq_idx WHERE b @@ ts_regexp('qu\.ck') ORDER BY a;
+----
+a
+
+statement error
+SELECT a FROM tsq_idx WHERE b @@ ts_regexp('\d+', 'posix');
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \d
+
+
 # ----------------------------------------------------------------------
 # ts_between(min, max, min_incl, max_incl) -- TSQUERY range constructor.
 # Mirrors SQL BETWEEN with explicit inclusivity. Either bound may be
@@ -444,13 +472,15 @@ a
 3
 4
 
-# RANGE on a VARCHAR column with a non-keyword analyzer (tsq_english
-# lowercases / stems) is rejected at the standalone level: the indexed
-# tokens don't match the raw bound bytes meaningfully. Use an identity-
-# analyzed column or wrap in `##` (where the bounds are interpreted
-# against the analyzed terms at a phrase position).
-statement error
-SELECT a FROM tsq_idx WHERE b @@ ts_between('a', 'm', true, true);
+# Standalone RANGE analyzes both bounds with the column's dictionary.
+query
+SELECT a FROM tsq_idx WHERE b @@ ts_between('A', 'M', true, true) ORDER BY a;
+----
+a
+1
+2
+3
+4
 
 # RANGE as a phrase part (## context) is allowed on an analyzed
 # column -- the bounds match against indexed tokens at that phrase
@@ -470,6 +500,12 @@ SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_between('brown', 'red', true, fa
 ----
 a
 1
+
+# Phrase-part bounds remain verbatim, unlike standalone range bounds.
+query
+SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_between('BROWN', 'RED', true, true)) ORDER BY a;
+----
+a
 
 # Open-ended bound inside `##`: any token >= 'r' after 'quick'.
 query
@@ -886,21 +922,12 @@ a
 # subtree boolean wrappers, distances from every layer land in the
 # right per-pair slot.
 query
-EXPLAIN SELECT a FROM tsq_idx WHERE b @@ tsquery_phrase(tsquery_phrase(tsquery_phrase(ts_phrase('quick'), ts_phrase('fox'), 2), ts_phrase('jumps'), 1), tsquery_phrase(tsquery_phrase(ts_phrase('over'), ts_phrase('lazy'), 1), ts_phrase('dog'), 1), 1);
+EXPLAIN (FORMAT compact) SELECT a FROM tsq_idx WHERE b @@ tsquery_phrase(tsquery_phrase(tsquery_phrase(ts_phrase('quick'), ts_phrase('fox'), 2), ts_phrase('jumps'), 1), tsquery_phrase(tsquery_phrase(ts_phrase('over'), ts_phrase('lazy'), 1), ts_phrase('dog'), 1), 1);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: tsq_idx                                                                                             │
-│ Lookup: table                                                                                              │
-│ Index Filter:                                                                                              │
-│ ╭─ Phrase ───────────────────────────────────────────────────────────────────────────────────────────────╮ │
-│ │ Field: b(string)                                                                                       │ │
-│ │ Parts:                                                                                                 │ │
-│ │ Term:quick(0, 0); Term:fox(2, 2); Term:jumps(1, 1); Term:over(1, 1); Term:lazy(1, 1); Term:dog(1, 1);  │ │
-│ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: a                                                                                             │
-│ ~1 row                                                                                                     │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tsq_idx; Lookup: search; Projections: a
+  Index Filter:
+    Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:fox(2, 2); Term:jumps(1, 1); Term:over(1, 1); Term:lazy(1, 1); Term:dog(1, 1);"}
 
 
 # Reject distance < 1 (PG's `<0>` is invalid, `<1>` is adjacent).
@@ -998,27 +1025,19 @@ SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('z.*z')) ORDER BY a;
 ----
 a
 
-query
+statement error
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('(')) ORDER BY a;
 ----
-a
+db error: ERROR: invalid regular expression: missing ): (
+
 
 query
-EXPLAIN SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('br.wn') ## ts_regexp('fo.*') ## ts_regexp('jumps'))
+EXPLAIN (FORMAT compact) SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('br.wn') ## ts_regexp('fo.*') ## ts_regexp('jumps'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────╮
-│ Index: tsq_idx                                                                   │
-│ Lookup: table                                                                    │
-│ Index Filter:                                                                    │
-│ ╭─ Phrase ─────────────────────────────────────────────────────────────────────╮ │
-│ │ Field: b(string)                                                             │ │
-│ │ Parts:                                                                       │ │
-│ │ Term:quick(0, 0); Automaton:br.wn(1, 1); Prefix:fo(1, 1); Term:jumps(1, 1);  │ │
-│ ╰──────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: a                                                                   │
-│ ~1 row                                                                           │
-╰──────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: tsq_idx; Lookup: search; Projections: a
+  Index Filter:
+    Phrase {Field: b(string); Parts: "Term:quick(0, 0); Automaton:br.wn(1, 1); Automaton:fo.*(1, 1); Term:jumps(1, 1);"}
 
 statement error
 SELECT a FROM tsq_idx WHERE b @@ ('quick' ## ts_regexp('br.wn', 'lisp'));
@@ -1624,9 +1643,6 @@ CREATE INDEX re_idn_idx ON re_idn USING inverted(a, name);
 statement ok
 INSERT INTO re_idn VALUES (1, 'Foo'), (2, 'foobar'), (3, 'BARFOO'), (4, 'baz');
 
-statement ok
-VACUUM (REFRESH_TABLE) re_idn;
-
 # `~` -- case-sensitive POSIX regex. The literal-prefix range bound
 # pushed by regex_range_filter is upper bound `foo<F4 BF BF C0>`,
 # which (with the BLOB-extraction fix) admits 'foobar' into the range
@@ -2163,9 +2179,6 @@ CREATE INDEX tsq_ngram_idx ON tsq_ngram USING inverted(a, b tsq_ngram_dict);
 statement ok
 INSERT INTO tsq_ngram values (1, 'hello'), (2, 'help'), (3, 'held');
 
-statement ok
-VACUUM (REFRESH_TABLE) tsq_ngram;
-
 query
 SELECT a FROM tsq_ngram_idx WHERE ngram_matches(b, 'hello', 0.3) ORDER BY a;
 ----
@@ -2601,9 +2614,6 @@ CREATE INDEX tsq_kw_idx ON tsq_kw USING inverted(a, b);
 statement ok
 INSERT INTO tsq_kw VALUES (1, 'foo'), (2, 'foobar'), (3, 'bar'), (4, ''), (5, '50%'), (6, 'abc123');
 
-statement ok
-VACUUM (REFRESH_TABLE) tsq_kw;
-
 # contains
 query
 SELECT a FROM tsq_kw_idx WHERE contains(b, 'oo') ORDER BY a;
@@ -2725,6 +2735,181 @@ SELECT a FROM tsq_idx WHERE regexp_matches(b, 'sl[a-z]+') ORDER BY a;
 a
 3
 
+# ~, regexp_matches and regexp_like match anywhere in the value, through the
+# index as on the table.
+statement ok
+CREATE TABLE tsq_rx (id INTEGER PRIMARY KEY, msg VARCHAR);
+
+statement ok
+CREATE INDEX tsq_rx_idx ON tsq_rx USING inverted (id, msg);
+
+statement ok
+INSERT INTO tsq_rx VALUES (1, 'abc123'), (2, 'xyz'), (3, '42'), (4, 'line' || chr(10) || '7');
+
+query
+SELECT id FROM tsq_rx WHERE msg ~ '[0-9]+' ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '[0-9]+' ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE regexp_matches(msg, '[0-9]+') ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE regexp_like(msg, 'b[a-z]') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg !~ '[0-9]+' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM tsq_rx_idx WHERE regexp_matches(msg, '^[0-9]+$') ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM tsq_rx_idx WHERE regexp_matches(msg, '^li[a-z]+$') ORDER BY id;
+----
+id
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rx_idx WHERE msg ~ '[0-9]+';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?s:.*)(?:[0-9]+)(?s:.*)}
+
+query
+SELECT id FROM tsq_rx WHERE msg ~ '[a-z]\Q1' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '[a-z]\Q1' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rx_idx WHERE msg ~ '[a-z]\Q1';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?s:.*)(?:[a-z]\\Q1\\E)(?s:.*)}
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '[a-z]\Q1\E2' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rx_idx WHERE msg ~ '[a-z]\Q1\E2';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?s:.*)(?:[a-z]\\Q1\\E2)(?s:.*)}
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '^[a-z]+[0-9]+$' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rx_idx WHERE msg ~ '^[a-z]+[0-9]+$';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: ^[a-z]+[0-9]+$}
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '^[a-z]+' ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '[0-9]$' ORDER BY id;
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '(?m)^7' ORDER BY id;
+----
+id
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rx_idx WHERE msg ~ '(?m)^7';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?s:.*)(?:(?m)^7)(?s:.*)}
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '^x|7' ORDER BY id;
+----
+id
+2
+4
+
+query
+SELECT id FROM tsq_rx_idx WHERE msg ~ '[a-z]([0-9]+$)' ORDER BY id;
+----
+id
+1
+
+statement ok
+PREPARE tsq_rx_quoted AS SELECT id FROM tsq_rx_idx WHERE msg ~ $1 ORDER BY id;
+
+query
+EXECUTE tsq_rx_quoted('[a-z]\Q1');
+----
+id
+1
+
+statement error
+EXECUTE tsq_rx_quoted('(');
+----
+db error: ERROR: invalid regular expression: missing ): (
+
+
+statement ok
+DEALLOCATE tsq_rx_quoted;
+
 # Mixing built-ins.
 query
 SELECT a FROM tsq_kw_idx WHERE contains(b, 'oo') AND starts_with(b, 'foo') ORDER BY a;
@@ -2740,6 +2925,74 @@ a
 2
 3
 6
+
+# A regex of literals rewritten to LIKE reaches the index with its '_', '%'
+# and '\' still literal.
+statement ok
+CREATE TABLE tsq_rw (id INTEGER PRIMARY KEY, msg VARCHAR);
+
+statement ok
+CREATE INDEX tsq_rw_idx ON tsq_rw USING inverted (id, msg);
+
+statement ok
+INSERT INTO tsq_rw VALUES (1, 'a_b'), (2, 'axb'), (3, 'a%b'), (4, 'aXYb'), (5, 'C:\Windows'), (6, 'C:Windows'), (7, 'xa_bx'), (8, 'a_bc'), (9, 'axbc');
+
+query
+SELECT id FROM tsq_rw_idx WHERE msg ~ 'a_b' ORDER BY id;
+----
+id
+1
+7
+8
+
+query
+SELECT id FROM tsq_rw_idx WHERE msg ~ 'a%b' ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM tsq_rw_idx WHERE msg ~ '^a_b' ORDER BY id;
+----
+id
+1
+8
+
+query
+SELECT id FROM tsq_rw_idx WHERE msg ~ '^C:\\W' ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM tsq_rw_idx WHERE msg ~ '^a_b$' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rw_idx WHERE msg ~ 'a_b';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %a\\_b%}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rw_idx WHERE msg ~ '^a_b';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: a_b}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM tsq_rw_idx WHERE msg ~ '^C:\\W';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: tsq_rw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: C:\\W}
 
 # ----------------------------------------------------------------------
 # Non-FTS expressions unchanged.
@@ -2812,6 +3065,21 @@ query
 SELECT a FROM tsq_idx WHERE b @@ 'my_fn(1)'::tsquery ORDER BY a;
 ----
 a
+
+statement ok
+CREATE TABLE tsq_typed (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+CREATE INDEX tsq_typed_idx ON tsq_typed USING inverted(a, b tsq_english);
+
+statement ok
+INSERT INTO tsq_typed VALUES (1, 'quick fox'), (2, 'tsquery cat');
+
+query
+SELECT a FROM tsq_typed WHERE b @@ 'tsquery ''fox''' ORDER BY a;
+----
+a
+1
 
 # Over the structured-text size cap the value falls back to leaf tokens.
 query
@@ -2898,3 +3166,103 @@ SELECT a FROM tsq_idx WHERE b @@ 'quick'::slop(1);
 
 query error ::slop\(N\) is only valid on a phrase
 SELECT a FROM tsq_idx WHERE b @@ ts_any(['quick'::slop(1), 'turtle']);
+
+
+# In a to_tsquery wildcard term only ? and * are wildcards: %, _ and an
+# escaped backslash before them are ordinary characters.
+statement ok
+CREATE TEXT SEARCH DICTIONARY tsq_codes_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE tsq_codes (id INTEGER PRIMARY KEY, code VARCHAR);
+
+statement ok
+CREATE INDEX tsq_codes_idx ON tsq_codes USING inverted (id, code tsq_codes_kw);
+
+statement ok
+INSERT INTO tsq_codes VALUES
+  (1, '50%x'), (2, '500'), (3, 'a_b'), (4, 'axb'), (5, 'a_bc'), (6, 'axbc'), (7, 'a\bc'), (8, 'abc');
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('50%?') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('a_?') ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('a_b?') ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('a\\b?') ORDER BY id;
+----
+id
+7
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('"50%?"') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('"a_?"') ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('fn:wildcard(a_b)') ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM tsq_codes_idx WHERE code @@ to_tsquery('fn:wildcard(a_b*)') ORDER BY id;
+----
+id
+3
+5
+
+# An expression whose SQL text is just under the 64 KiB folding limit matches
+# like a shorter or a longer one.
+statement ok
+CREATE TABLE tsq_fold(id INTEGER PRIMARY KEY, w VARCHAR);
+
+statement ok
+CREATE INDEX tsq_fold_idx ON tsq_fold USING inverted(id, w);
+
+statement ok
+INSERT INTO tsq_fold VALUES (1, 'fox'), (2, 'dog');
+
+query
+SELECT id FROM tsq_fold WHERE w @@ ts_any([ts_phrase(repeat('a', 65000)), ts_phrase('fox')]) ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_fold WHERE w @@ ts_any([ts_phrase(repeat('a', 65492)), ts_phrase('fox')]) ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_fold WHERE w @@ ts_any([ts_phrase(repeat('a', 65495)), ts_phrase('fox')]) ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM tsq_fold WHERE w @@ ts_any([ts_phrase(repeat('a', 65600)), ts_phrase('fox')]) ORDER BY id;
+----
+id
+1

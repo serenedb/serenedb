@@ -21,56 +21,20 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cmath>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/search/queries/vector_similarity_query.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/search/top/make.hpp>
-#include <iresearch/utils/debugging.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
 #include "connector/index_source_factory.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "query/config.h"
 
 namespace sdb::connector {
 namespace {
-
-void SortByAddress(std::span<irs::ScoreDoc> hits) {
-  absl::c_sort(hits, [](const irs::ScoreDoc& l, const irs::ScoreDoc& r) {
-    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
-  });
-}
-
-bool BetterScore(const irs::ScoreDoc& l, const irs::ScoreDoc& r) noexcept {
-  if (l.score != r.score) {
-    return l.score > r.score;
-  }
-  return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
-}
-
-void RerankHits(ScanGlobalState& g, std::span<irs::ScoreDoc> hits) {
-  SDB_ASSERT(g.vector_scorer != nullptr);
-  const auto& vs = *g.vector_scorer;
-  const std::span<const float> query{vs.query_vector};
-  const auto d = static_cast<uint32_t>(vs.query_vector.size());
-  size_t i = 0;
-  while (i < hits.size()) {
-    const uint32_t seg = hits[i].segment_idx;
-    size_t j = i + 1;
-    while (j < hits.size() && hits[j].segment_idx == seg) {
-      ++j;
-    }
-    const auto& sub = (*g.reader)[seg];
-    if (const auto* vec_col = sub.Column(vs.field_id); vec_col != nullptr) {
-      irs::RerankExactDistances(sub, *vec_col, d, query, vs.metric,
-                                hits.subspan(i, j - i));
-    }
-    i = j;
-  }
-}
 
 void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
   const auto& unit = l.unit;
@@ -81,9 +45,9 @@ void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
   collector.SetSegment(unit.seg);
   const auto range = g.RangeOf(unit);
   if (l.root_seg != unit.seg || range.begin < l.root_end) {
-    const auto& seg = (*g.reader)[unit.seg];
+    const auto& seg = g.reader[unit.seg];
     l.score_fetcher.Clear();
-    const auto& seg_query = EnsureSegmentQuery(g, l, unit.seg);
+    const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that ranks by score has a scorer to rank with");
@@ -92,37 +56,36 @@ void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
       {.scorer = *g.scorer_obj,
        .fetcher = l.score_fetcher,
        .table = table,
-       .prune = g.prune_scorer != nullptr && g.stats_scorer == g.prune_scorer,
+       .prune = true,
+       .bounds = g.prune_scorer != nullptr && g.stats_scorer == g.prune_scorer,
        .k = static_cast<uint32_t>(l.hit_slice.size()),
        .span = g.UnitSpan(unit)});
     EnsurePlanned(plan != nullptr);
     l.root = std::move(plan);
     l.root_seg = unit.seg;
   }
-  irs::utils::downCast<irs::top::Root>(l.root.get())
-    ->Run(range.begin, range.end, collector);
+  l.root->Run(range.begin, range.end, collector);
   l.root_end = range.end;
+  if (g.remote) {
+    l.root.reset();
+    l.root_seg = std::numeric_limits<uint32_t>::max();
+  }
 }
 
 void PublishHits(ScanGlobalState& g, TopKLocalState& l) {
   auto& t = g.topk;
   auto hits = l.collector ? l.hit_slice.first(l.collector->AcceptedCount())
                           : l.hit_slice.first(0);
-  if (t.rerank_pool != 0 && g.vector_scorer != nullptr &&
-      g.vector_scorer->quant != irs::VectorQuantization::None) {
-    SortByAddress(hits);
-    RerankHits(g, hits);
-  }
-  if (!g.has_lookup_filter && hits.size() > t.limit) {
+  if (hits.size() > t.limit) {
     std::nth_element(hits.begin(), hits.begin() + t.limit, hits.end(),
-                     BetterScore);
+                     BetterScore{});
     hits = hits.first(t.limit);
   }
   t.accepted[l.worker].store(static_cast<uint32_t>(hits.size()),
                              std::memory_order_release);
 }
 
-void Merge(ScanGlobalState& g) {
+void Merge(ScanGlobalState& g, TopKLocalState& l) {
   auto& t = g.topk;
   size_t total = 0;
   for (uint32_t w = 0; w < g.workers; ++w) {
@@ -134,56 +97,37 @@ void Merge(ScanGlobalState& g) {
   }
   std::span<irs::ScoreDoc> all{t.hits.data(), total};
   const auto want = static_cast<size_t>(t.limit);
-  if (!g.has_lookup_filter && all.size() > want) {
-    std::nth_element(all.begin(), all.begin() + want, all.end(), BetterScore);
+  if (all.size() > want) {
+    std::nth_element(all.begin(), all.begin() + want, all.end(), BetterScore{});
     all = all.first(want);
   }
-  absl::c_sort(all, BetterScore);
-  t.answer_rank.resize(all.size());
-  std::iota(t.answer_rank.begin(), t.answer_rank.end(), 0);
-  absl::c_sort(t.answer_rank, [&](uint32_t l, uint32_t r) {
-    return std::pair{all[l].segment_idx, all[l].doc} <
-           std::pair{all[r].segment_idx, all[r].doc};
-  });
-  t.answer.resize(all.size());
-  for (uint32_t i = 0; i < t.answer_rank.size(); ++i) {
-    t.answer[i] = all[t.answer_rank[i]];
-  }
-  for (uint32_t i = 0; i < t.answer.size();) {
-    const auto seg = t.answer[i].segment_idx;
-    const auto rg = (t.answer[i].doc - irs::doc_limits::min()) / g.rg_size;
-    uint32_t j = i + 1;
-    while (j < t.answer.size() && j - i < STANDARD_VECTOR_SIZE &&
-           t.answer[j].segment_idx == seg &&
-           (t.answer[j].doc - irs::doc_limits::min()) / g.rg_size == rg) {
-      ++j;
-    }
-    t.fetch_units.push_back({.seg = seg, .first = i, .count = j - i});
-    i = j;
-  }
-  t.fetched.resize(t.fetch_units.size());
-  t.fetched_pk.resize(t.fetch_units.size());
-}
-
-bool FetchedColumn(const ScanGlobalState& g, duckdb::idx_t col) noexcept {
-  return !g.needs_lookup ||
-         g.lookup_projected_columns[col] == duckdb::DConstants::INVALID_INDEX;
+  t.answer.assign(all.begin(), all.end());
+  PlanFetch(g, l);
 }
 
 void CopyFetched(const ScanGlobalState& g, const duckdb::DataChunk& from,
                  duckdb::DataChunk& into, duckdb::idx_t count,
                  duckdb::idx_t offset) {
+  SDB_ASSERT(g.fetched_copy.size() == from.ColumnCount());
   for (duckdb::idx_t c = 0; c < from.ColumnCount(); ++c) {
-    if (FetchedColumn(g, c)) {
-      duckdb::VectorOperations::Copy(from.data[c], into.data[c], count, 0,
-                                     offset);
+    switch (g.fetched_copy[c]) {
+      case FetchedCopy::Skip:
+        break;
+      case FetchedCopy::Null:
+        into.data[c].SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+        duckdb::ConstantVector::SetNull(into.data[c], true);
+        break;
+      case FetchedCopy::Copy:
+        duckdb::VectorOperations::Copy(from.data[c], into.data[c], count, 0,
+                                       offset);
+        break;
     }
   }
   into.SetChildCardinality(offset + count);
 }
 
 void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                 TopKLocalState& l, duckdb::DataChunk& tmp,
+                 FetchLocalState& l, duckdb::DataChunk& tmp,
                  duckdb::DataChunk& into, std::unique_ptr<duckdb::Vector>& pk,
                  duckdb::idx_t capacity, duckdb::idx_t& appended) {
   const auto count = EmitReadyBatch(ctx, g, l, tmp);
@@ -204,35 +148,43 @@ void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
   tmp.Reset();
 }
 
-void FetchUnit(duckdb::ClientContext& ctx, ScanGlobalState& g,
-               TopKLocalState& l, uint32_t index) {
-  auto& t = g.topk;
-  const auto& fu = t.fetch_units[index];
+}  // namespace
+
+FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                      FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
+                      std::span<const irs::ScoreDoc> hits, bool rebind) {
+  const auto& t = g.topk;
   SDB_IF_FAILURE("TopKFetchBudget") {
     static std::atomic_uint64_t gFetchedRows{0};
     const auto fetched =
-      gFetchedRows.fetch_add(fu.count, std::memory_order_relaxed) + fu.count;
+      gFetchedRows.fetch_add(hits.size(), std::memory_order_relaxed) +
+      hits.size();
     if (fetched > t.limit) {
       THROW_SQL_ERROR(ERR_MSG("top-k read columns for ", fetched,
                               " rows against a limit of ", t.limit));
     }
   }
   auto chunk = duckdb::make_uniq<duckdb::DataChunk>();
-  chunk->Initialize(ctx, g.projected_types, fu.count);
-  if (l.fetch_tmp.ColumnCount() == 0) {
-    l.fetch_tmp.Initialize(ctx, g.projected_types);
+  chunk->Initialize(ctx, g.projected_types, hits.size());
+  if (tmp.ColumnCount() == 0) {
+    tmp.Initialize(ctx, g.projected_types);
   }
-  auto& tmp = l.fetch_tmp;
   std::unique_ptr<duckdb::Vector> pk;
   duckdb::idx_t appended = 0;
+  AppendHits(ctx, g, l, tmp, seg, hits, rebind, *chunk, pk, appended);
+  SDB_ASSERT(appended == hits.size());
+  return {.chunk = std::move(chunk), .pk = std::move(pk)};
+}
 
+void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
+                std::span<const irs::ScoreDoc> hits, bool rebind,
+                duckdb::DataChunk& chunk, std::unique_ptr<duckdb::Vector>& pk,
+                duckdb::idx_t& appended) {
   l.EnsureHitBatcher(g);
   auto& batcher = *l.hit_batcher;
-  const std::span<const irs::ScoreDoc> hits{t.answer.data() + fu.first,
-                                            fu.count};
-  if (!batcher.Bound(fu.seg)) {
-    batcher.BeginSegment(fu.seg, (*g.reader)[fu.seg].GetColReader(),
-                         g.client_context);
+  if (rebind || !batcher.Bound(seg)) {
+    batcher.BeginSegment(seg, g.reader[seg], g.client_context);
   }
   const bool scored = g.ScanScore();
   size_t at = 0;
@@ -270,71 +222,141 @@ void FetchUnit(duckdb::ClientContext& ctx, ScanGlobalState& g,
       batcher.CommitWindow(n);
     }
     if (batcher.Ready()) {
-      AppendBatch(ctx, g, l, tmp, *chunk, pk, fu.count, appended);
+      AppendBatch(ctx, g, l, tmp, chunk, pk, chunk.GetCapacity(), appended);
     }
   }
-  SDB_ASSERT(appended == fu.count);
-  t.fetched[index] = std::move(chunk);
-  t.fetched_pk[index] = std::move(pk);
 }
 
+namespace {
+
+void FetchUnits(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                FetchLocalState& l, duckdb::DataChunk& tmp) {
+  auto& t = g.topk;
+  for (auto i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed);
+       i < t.fetch_units.size();
+       i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed)) {
+    const auto& fu = t.fetch_units[i];
+    auto fetched = FetchHits(ctx, g, l, tmp, fu.seg,
+                             {t.answer.data() + fu.first, fu.count}, false);
+    t.fetched[i] = std::move(fetched.chunk);
+    t.fetched_pk[i] = std::move(fetched.pk);
+  }
+}
+
+class FetchTask final : public duckdb::BaseExecutorTask {
+ public:
+  FetchTask(duckdb::TaskExecutor& executor, duckdb::ClientContext& ctx,
+            ScanGlobalState& g, std::span<const FieldEntry> offsets)
+    : BaseExecutorTask{executor}, _ctx{ctx}, _g{g} {
+    _fetch.offsets_entries.reserve(offsets.size());
+    for (const auto& entry : offsets) {
+      _fetch.offsets_entries.push_back(
+        {.output_idx = entry.output_idx, .id = entry.id, .limit = entry.limit});
+    }
+  }
+
+  void ExecuteTask() final {
+    SDB_IF_FAILURE("topk_fetch_task_fails") {
+      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    }
+    FetchUnits(_ctx, _g, _fetch, _tmp);
+  }
+
+ private:
+  duckdb::ClientContext& _ctx;
+  ScanGlobalState& _g;
+  FetchLocalState _fetch;
+  duckdb::DataChunk _tmp;
+};
+
+void FetchAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                 RankedLocalState& l) {
+  const auto fetchers = std::min<size_t>(g.topk.fetch_units.size(), g.workers);
+  if (fetchers < 2) {
+    FetchUnits(ctx, g, l, l.fetch_tmp);
+    return;
+  }
+  duckdb::TaskExecutor executor{ctx};
+  for (size_t i = 1; i < fetchers; ++i) {
+    executor.ScheduleTask(
+      duckdb::make_uniq<FetchTask>(executor, ctx, g, l.offsets_entries));
+  }
+  FetchUnits(ctx, g, l, l.fetch_tmp);
+  executor.WorkOnTasks();
+}
+
+}  // namespace
+
+void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
+                       FetchLocalState& l) {
+  if (!l.index_source) {
+    l.index_source = ProfileLookup(
+      g.profile.get(),
+      MakeIndexSource(ctx, g.Bind(), g.view.manifest,
+                      g.lookup_projected_columns, g.projected_types,
+                      g.Bind().columns.ids,
+                      const_cast<duckdb::TableFilterSet*>(g.pushed_filters)));
+  }
+}
+
+void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
+                     RankedLocalState& l, const duckdb::DataChunk& fetched,
+                     duckdb::Vector& pk, std::span<const irs::ScoreDoc> hits,
+                     duckdb::DataChunk& batch,
+                     std::vector<irs::ScoreDoc>& row_hits) {
+  batch.Reset();
+  CopyFetched(g, fetched, batch, hits.size(), 0);
+  const auto rows = l.index_source->Materialize(ctx, pk, hits.size(), batch);
+  const auto survivors = l.index_source->Survivors();
+  for (duckdb::idx_t i = 0; i < rows; ++i) {
+    row_hits.push_back(hits[survivors[i]]);
+  }
+  batch.SetChildCardinality(rows);
+  l.answer_chunk->Append(batch, duckdb::VectorAppendMode::ALLOW_RESIZE);
+}
+
+namespace {
+
 void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                 TopKLocalState& l) {
+                 RankedLocalState& l) {
   auto& t = g.topk;
   const auto total = t.answer.size();
   l.answer_chunk = duckdb::make_uniq<duckdb::DataChunk>();
   l.answer_chunk->Initialize(ctx, g.projected_types,
                              std::max<size_t>(1, total));
-  std::vector<uint32_t> row_answer;
-  row_answer.reserve(total);
+  std::vector<irs::ScoreDoc> row_hits;
   if (!g.needs_lookup) {
     for (uint32_t u = 0; u < t.fetch_units.size(); ++u) {
       l.answer_chunk->Append(*t.fetched[u],
                              duckdb::VectorAppendMode::ALLOW_RESIZE);
-      const auto& fu = t.fetch_units[u];
-      for (uint32_t i = 0; i < fu.count; ++i) {
-        row_answer.push_back(fu.first + i);
-      }
     }
+    row_hits = t.answer;
   } else {
-    if (!l.index_source) {
-      l.index_source =
-        MakeIndexSource(ctx, g.Bind(), g.lookup_projected_columns,
-                        g.projected_types, g.Bind().columns.ids,
-                        const_cast<duckdb::TableFilterSet*>(g.pushed_filters));
-    }
+    EnsureIndexSource(ctx, g, l);
+    row_hits.reserve(total);
     duckdb::DataChunk batch;
     batch.Initialize(ctx, g.projected_types);
     for (uint32_t u = 0; u < t.fetch_units.size(); ++u) {
       const auto& fu = t.fetch_units[u];
-      auto& fetched = *t.fetched[u];
-      auto& pk = *t.fetched_pk[u];
-      batch.Reset();
-      CopyFetched(g, fetched, batch, fu.count, 0);
-      const auto rows = l.index_source->Materialize(ctx, pk, fu.count, batch);
-      const auto survivors = l.index_source->Survivors();
-      for (duckdb::idx_t i = 0; i < rows; ++i) {
-        row_answer.push_back(fu.first + static_cast<uint32_t>(survivors[i]));
-      }
-      batch.SetChildCardinality(rows);
-      l.answer_chunk->Append(batch, duckdb::VectorAppendMode::ALLOW_RESIZE);
+      MaterializeHits(ctx, g, l, *t.fetched[u], *t.fetched_pk[u],
+                      {t.answer.data() + fu.first, fu.count}, batch, row_hits);
+    }
+    if (g.has_lookup_filter && g.vector_scorer) {
+      VerifyMore(ctx, g, l, row_hits);
     }
   }
-  l.answer_order.resize(row_answer.size());
+  l.answer_order.resize(row_hits.size());
   std::iota(l.answer_order.begin(), l.answer_order.end(), 0);
-  const auto rank_of = [&](uint32_t row) {
-    return t.answer_rank[row_answer[row]];
+  const auto better = [&](uint32_t a, uint32_t b) {
+    return BetterScore{}(row_hits[a], row_hits[b]);
   };
   const auto want = static_cast<size_t>(t.limit);
   if (l.answer_order.size() > want) {
     std::nth_element(l.answer_order.begin(), l.answer_order.begin() + want,
-                     l.answer_order.end(), [&](uint32_t a, uint32_t b) {
-                       return rank_of(a) < rank_of(b);
-                     });
+                     l.answer_order.end(), better);
     l.answer_order.resize(want);
   }
-  absl::c_sort(l.answer_order,
-               [&](uint32_t a, uint32_t b) { return rank_of(a) < rank_of(b); });
+  absl::c_sort(l.answer_order, better);
   if (t.offset != 0) {
     l.answer_order.erase(l.answer_order.begin(),
                          l.answer_order.begin() +
@@ -345,7 +367,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   l.emit_sel.Initialize(l.emit_sel_data);
 }
 
-void EmitNext(TopKLocalState& l, duckdb::DataChunk& output) {
+void EmitNext(RankedLocalState& l, duckdb::DataChunk& output) {
   const auto remaining = l.answer_order.size() - l.emitted;
   const auto n = std::min<duckdb::idx_t>(remaining, STANDARD_VECTOR_SIZE);
   if (n == 0) {
@@ -361,21 +383,115 @@ void EmitNext(TopKLocalState& l, duckdb::DataChunk& output) {
 
 }  // namespace
 
-void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& context) {
-  auto& t = g.topk;
-  const auto& ss = g.Bind();
-  t.limit = *ss.score.top_k;
-  t.offset = ss.score.top_n_consumed ? ss.score.top_offset : 0;
-  if (ss.score.vector &&
-      (ss.score.vector->quant != irs::VectorQuantization::None ||
-       g.has_lookup_filter)) {
-    static constinit SettingRef gRerank{"sdb_rerank_factor"};
-    const auto k = static_cast<double>(*ss.score.top_k);
-    const double pool = std::ceil(gRerank.Double(context) * k);
-    t.rerank_pool = pool == 0 ? 0 : static_cast<uint32_t>(std::max(pool, k));
+void SortByAddress(std::span<irs::ScoreDoc> hits) {
+  absl::c_sort(hits, [](const irs::ScoreDoc& l, const irs::ScoreDoc& r) {
+    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
+  });
+}
+
+std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
+  const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits) {
+  std::vector<ScanGlobalState::TopKState::FetchUnit> units;
+  for (uint32_t i = 0; i < hits.size();) {
+    const auto seg = hits[i].segment_idx;
+    const SegmentRowGroups groups{g.reader[seg], g.rg_size};
+    const auto end =
+      groups.End(groups.Of(hits[i].doc - irs::doc_limits::min()));
+    uint32_t j = i + 1;
+    while (j < hits.size() && j - i < STANDARD_VECTOR_SIZE &&
+           hits[j].segment_idx == seg &&
+           hits[j].doc - irs::doc_limits::min() < end) {
+      ++j;
+    }
+    units.push_back({.seg = seg, .first = i, .count = j - i});
+    i = j;
   }
-  t.pool =
-    t.rerank_pool != 0 ? t.rerank_pool : static_cast<uint32_t>(*ss.score.top_k);
+  return units;
+}
+
+void PrefetchColumns(
+  const ScanGlobalState& g, FetchLocalState& l,
+  std::span<const irs::ScoreDoc> hits,
+  std::span<const ScanGlobalState::TopKState::FetchUnit> units) {
+  if (!g.remote) {
+    return;
+  }
+  l.EnsureHitBatcher(g);
+  const auto& batcher = *l.hit_batcher;
+  std::vector<duckdb::FileRange> extents;
+  for (size_t u = 0; u < units.size();) {
+    const auto seg = units[u].seg;
+    const auto& columns = g.reader[seg].Base().Reader();
+    extents.clear();
+    for (; u < units.size() && units[u].seg == seg; ++u) {
+      const auto& unit = units[u];
+      batcher.CollectBlocks(
+        columns, hits[unit.first].doc - irs::doc_limits::min(),
+        hits[unit.first + unit.count - 1].doc - irs::doc_limits::min(),
+        extents);
+    }
+    if (!extents.empty()) {
+      columns.File()->Prefetch(extents);
+    }
+  }
+}
+
+void PlanFetch(ScanGlobalState& g, FetchLocalState& l) {
+  auto& t = g.topk;
+  SortByAddress(t.answer);
+  t.fetch_units = FetchUnitsOf(g, t.answer);
+  t.fetched.resize(t.fetch_units.size());
+  t.fetched_pk.resize(t.fetch_units.size());
+  PrefetchColumns(g, l, t.answer, t.fetch_units);
+}
+
+void CollectRanked(ScanGlobalState& g, RankedLocalState& l,
+                   absl::FunctionRef<void()> collect,
+                   absl::FunctionRef<void()> publish) {
+  if (l.published) {
+    return;
+  }
+  while (NextLiveUnit(g, l)) {
+    if (!l.claimed) {
+      l.claimed = true;
+      g.topk.claimers.fetch_add(1, std::memory_order_acq_rel);
+    }
+    collect();
+    FinishUnit(g, l);
+  }
+  publish();
+  l.published = true;
+  if (l.claimed) {
+    g.topk.published.fetch_add(1, std::memory_order_acq_rel);
+  }
+}
+
+void RunAnswerStages(duckdb::ClientContext& ctx, ScanGlobalState& g,
+                     RankedLocalState& l, duckdb::DataChunk& output,
+                     absl::FunctionRef<void()> merge) {
+  auto& t = g.topk;
+  if (!l.emitter) {
+    const bool collected =
+      g.units.Done() && t.published.load(std::memory_order_acquire) ==
+                          t.claimers.load(std::memory_order_acquire);
+    if (!collected || t.merge_taken.exchange(true, std::memory_order_acq_rel)) {
+      output.SetChildCardinality(0);
+      return;
+    }
+    merge();
+    FetchAnswer(ctx, g, l);
+    BuildAnswer(ctx, g, l);
+    l.emitter = true;
+  }
+  EmitNext(l, output);
+}
+
+void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& /*context*/) {
+  auto& t = g.topk;
+  t.limit = *g.top_k;
+  t.offset = g.top_offset;
+  const auto k = static_cast<double>(*g.top_k);
+  t.pool = ClampCandidates(k, k, g.view.version->LiveDocs());
   t.hits.resize(size_t{g.workers} * t.pool);
   t.accepted = std::make_unique<std::atomic_uint32_t[]>(g.workers);
   for (uint32_t w = 0; w < g.workers; ++w) {
@@ -383,68 +499,21 @@ void InitTopKGlobal(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
-void InitTopKLocal(ScanGlobalState& g, TopKLocalState& l,
-                   duckdb::TableFunctionInitInput& input) {
+void InitTopKLocal(ScanGlobalState& g, TopKLocalState& l) {
   SDB_ASSERT(l.worker < g.workers);
   l.hit_slice = std::span<irs::ScoreDoc>{g.topk.hits}.subspan(
     size_t{l.worker} * g.topk.pool, g.topk.pool);
-  BuildOffsetsEntries(l, input, g.Bind());
+  l.BindOffsets(g);
 }
 
 void RunTopKScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                  ScanGlobalState& g, TopKLocalState& l,
                  duckdb::DataChunk& output) {
-  auto& t = g.topk;
   if (!RunPrepareStage(input, g, l)) {
     return;
   }
-  if (!l.published) {
-    while (NextLiveUnit(g, l)) {
-      CollectUnit(g, l);
-      FinishUnit(g, l);
-    }
-    PublishHits(g, l);
-    l.published = true;
-    t.published.fetch_add(1, std::memory_order_acq_rel);
-  }
-  if (!t.merge_barrier.Released()) {
-    const bool collected =
-      g.done_segments.load(std::memory_order_acquire) == g.live_segments &&
-      t.published.load(std::memory_order_acquire) ==
-        g.worker_count.load(std::memory_order_acquire);
-    if (collected && !t.merge_taken.exchange(true, std::memory_order_acq_rel)) {
-      Merge(g);
-      t.merge_barrier.Release(input);
-    } else {
-      if (t.merge_barrier.Park(input)) {
-        l.parked_on = &t.merge_barrier;
-        return;
-      }
-      if (!t.merge_barrier.Released()) {
-        output.SetChildCardinality(0);
-        return;
-      }
-    }
-  }
-  for (;;) {
-    const auto i = t.next_fetch_unit.fetch_add(1, std::memory_order_relaxed);
-    if (i >= t.fetch_units.size()) {
-      break;
-    }
-    FetchUnit(ctx, g, l, i);
-    if (t.fetch_done.fetch_add(1, std::memory_order_acq_rel) + 1 ==
-        t.fetch_units.size()) {
-      if (!t.emit_taken.exchange(true, std::memory_order_acq_rel)) {
-        l.emitter = true;
-        BuildAnswer(ctx, g, l);
-      }
-    }
-  }
-  if (!l.emitter) {
-    output.SetChildCardinality(0);
-    return;
-  }
-  EmitNext(l, output);
+  CollectRanked(g, l, [&] { CollectUnit(g, l); }, [&] { PublishHits(g, l); });
+  RunAnswerStages(ctx, g, l, output, [&] { Merge(g, l); });
 }
 
 }  // namespace sdb::connector

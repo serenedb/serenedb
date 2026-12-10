@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/search/lead/family.hpp"
 #include "iresearch/search/lead/make.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
@@ -35,20 +36,12 @@ namespace {
 
 class HnswHits : public Node {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(std::vector<ScoreDoc>&& hits, const SegmentView& segment,
            const detail::ScoreArgs& args)
     : _hits{hits.size(),
             [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }} {
-    SDB_ASSERT(args.scorer != nullptr);
-    _provider.attr.value = _block;
-    _score = args.scorer->PrepareScorer({
-      .segment = segment,
-      .field = detail::NoField(),
-      .doc_attrs = _provider,
-      .fetcher = *args.fetcher,
-      .stats = args.stats,
-      .boost = args.boost,
-    });
+    _score = detail::PrepareBlockScorer(args, segment, detail::NoField(),
+                                        _provider, _block);
   }
 
   HnswHits(HnswHits&&) = delete;
@@ -89,7 +82,7 @@ class HnswHits : public Node {
 
 }  // namespace
 
-Node::ptr Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
+Node::ptr Family::Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
   const auto record = query.Stats(ctx);
   const detail::ScoreArgs args{.scorer = record.scorer,
                                .stats = record.stats,

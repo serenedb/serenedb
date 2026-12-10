@@ -1,9 +1,9 @@
 # RLE on serenedb storage frame-of-references and bitpacks both of its streams (the run values and
-# the run counts), where native duckdb storage keeps them raw. The two layouts live in the same code
-# and are told apart by the top bit of the leading uint64 -- natively a byte offset within one block,
-# so that bit is free. Every dataset below is written to both a serenedb-versioned and a native
-# database from one shared source and read back, so the packed layout has to agree with the raw one
-# value for value.
+# the run counts). Every dataset below is written to a serenedb database from a source table and
+# read back, so the packed layout has to agree with the source value for value.
+#
+# Under auto the columnstore's numeric codec takes most run-heavy columns, so RLE is forced: the
+# layout is what this file pins, not the choice.
 #
 # The shapes are the ones that exercise the layout's edges: runs longer than the uint16 count can
 # hold, runs landing exactly on and one past a bitpacking group, nulls inside runs, all-null, a
@@ -13,14 +13,18 @@ control substitution on
 
 
 statement ok
+SET threads = 1;
+
+
+statement ok
 CREATE DATABASE rle_own;
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/rle_native.db' AS rle_nat (TYPE duckdb, STORAGE_VERSION 'v2.0.0');
+SET force_compression='rle';
 
 
-# --- integral types, run-heavy: RLE is picked by the analyze phase, unforced -----
+# --- integral types, run-heavy ---------------------------------------------------
 statement ok
 CREATE TABLE rle_src_ints AS SELECT
   ((i // 100) % 100)::TINYINT AS i8,
@@ -36,35 +40,24 @@ CREATE TABLE rle_own.ints AS SELECT * FROM rle_src_ints;
 
 
 statement ok
-CREATE TABLE rle_nat.ints AS SELECT * FROM rle_src_ints;
-
-
-statement ok
 CHECKPOINT rle_own;
-
-
-statement ok
-CHECKPOINT rle_nat;
 
 
 query
 SELECT (SELECT count(*) FROM rle_own.ints) AS n,
        (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_own.ints)
-         = (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_src_ints) AS owned_matches,
-       (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_nat.ints)
-         = (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_src_ints) AS native_matches;
+         = (SELECT bit_xor(hash(i8, i32, i64, i128, u64)) FROM rle_src_ints) AS owned_matches;
 ----
-n	owned_matches	native_matches
-120000	t	t
+n	owned_matches
+120000	t
 
 
-# both databases really did use RLE, so the comparison above is layout vs layout
+# the database really did use RLE, so the comparison above reads the packed layout
 query
-SELECT (SELECT count(*) > 0 FROM pragma_storage_info('rle_own.ints') WHERE compression='RLE') AS owned_rle,
-       (SELECT count(*) > 0 FROM pragma_storage_info('rle_nat.ints') WHERE compression='RLE') AS native_rle;
+SELECT count(*) > 0 AS owned_rle FROM pragma_storage_info('rle_own.ints') WHERE compression='RLE';
 ----
-owned_rle	native_rle
-t	t
+owned_rle
+t
 
 
 # --- floating point: no meaningful frame, so the codec falls back to a raw copy ---
@@ -188,6 +181,10 @@ n	checksum
 2000000	99000000
 
 
+statement ok
+SET force_compression='auto';
+
+
 # --- and is not picked when every run is one value -------------------------------
 # RLE would only match a plain bitpack of the values there while fragmenting into far more segments.
 # That it also refuses when explicitly forced is covered in rle_forced_layout.test.
@@ -216,7 +213,3 @@ DROP TABLE rle_src_fp;
 
 statement ok
 DROP DATABASE rle_own;
-
-
-statement ok
-DETACH rle_nat;

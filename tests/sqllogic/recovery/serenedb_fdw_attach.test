@@ -1,0 +1,271 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE sfa_docs(id INTEGER PRIMARY KEY, body VARCHAR);
+
+statement ok
+INSERT INTO sfa_docs VALUES (1, 'alpha');
+
+statement ok
+CHECKPOINT;
+
+statement ok
+INSERT INTO sfa_docs VALUES (2, 'beta');
+
+connection holder
+query
+SELECT pg_backup_start('sfa_dirty') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfa_dirty && mkdir -p $__TEST_DIR__/sfa_dirty && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfa_dirty/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+CREATE TABLE sfa_files AS
+SELECT filename, size, last_modified FROM read_blob('${__TEST_DIR__}/sfa_dirty/**');
+
+statement ok
+CREATE SERVER sfa_dirty FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_dirty', database '${__DATABASE__}');
+
+query
+SELECT id, body FROM sfa_dirty.public.sfa_docs ORDER BY id;
+----
+id	body
+1	alpha
+2	beta
+
+statement ok
+DROP SERVER sfa_dirty;
+
+query
+SELECT count(*) AS changed FROM (
+  (SELECT filename, size, last_modified FROM read_blob('${__TEST_DIR__}/sfa_dirty/**')
+   EXCEPT SELECT * FROM sfa_files)
+  UNION ALL
+  (SELECT * FROM sfa_files
+   EXCEPT SELECT filename, size, last_modified FROM read_blob('${__TEST_DIR__}/sfa_dirty/**')));
+----
+changed
+0
+
+
+statement ok
+ALTER TABLE sfa_docs ADD COLUMN extra INTEGER DEFAULT 7;
+
+statement ok
+INSERT INTO sfa_docs VALUES (3, 'gamma', 8);
+
+statement ok
+CREATE TABLE sfa_empty (a INTEGER);
+
+statement ok
+CREATE PERSISTENT SECRET sfa_secret (TYPE s3, KEY_ID 'k');
+
+statement ok
+SELECT pg_replication_origin_create('sfa_origin');
+
+statement ok
+SELECT pg_replication_origin_advance('sfa_origin', '0/10');
+
+statement ok
+CREATE ROLE sfa_role;
+
+statement ok
+ALTER ROLE sfa_role CREATEDB;
+
+statement ok
+CREATE DATABASE fdw_side;
+
+statement ok
+CREATE SEQUENCE fdw_side.public.s;
+
+query
+SELECT nextval('fdw_side.public.s') AS n;
+----
+n
+1
+
+connection holder
+query
+SELECT pg_backup_start('sfa_new') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfa_new && mkdir -p $__TEST_DIR__/sfa_new && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfa_new/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+CREATE SERVER sfa_new FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_new', database '${__DATABASE__}');
+
+query
+SELECT id, body, extra FROM sfa_new.public.sfa_docs ORDER BY id;
+----
+id	body	extra
+1	alpha	7
+2	beta	7
+3	gamma	8
+
+query
+SELECT count(*) AS n FROM sfa_new.public.sfa_empty;
+----
+n
+0
+
+statement ok
+CREATE SERVER sfa_twice FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_new', database '${__DATABASE__}');
+
+query
+SELECT (SELECT count(*) FROM sfa_new.public.sfa_docs) AS first, (SELECT count(*) FROM sfa_twice.public.sfa_docs) AS second;
+----
+first	second
+3	3
+
+statement ok
+DROP SERVER sfa_new;
+
+query
+SELECT count(*) AS n FROM sfa_twice.public.sfa_docs;
+----
+n
+3
+
+statement ok
+DROP SERVER sfa_twice;
+
+statement ok
+ATTACH '${__TEST_DIR__}/sfa_new' AS sfa_session (TYPE serenedb, READ_ONLY, DATABASE '${__DATABASE__}');
+
+connection sfa_other
+query
+SELECT count(*) AS n FROM sfa_session.public.sfa_docs;
+----
+n
+3
+
+statement ok
+DETACH sfa_session;
+
+
+statement error
+CREATE SERVER sfa_nopath FOREIGN DATA WRAPPER serenedb_fdw;
+----
+db error: ERROR: option "path" is required for serenedb_fdw
+
+
+statement error
+CREATE SERVER sfa_missing FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_nowhere');
+----
+db error: ERROR: could not open server directory "<slt:ignore>/sfa_nowhere": No such file or directory
+
+
+system ok
+rm -rf $__TEST_DIR__/sfa_nolog && mkdir -p $__TEST_DIR__/sfa_nolog && cp -r $__TEST_DIR__/sfa_new/wal $__TEST_DIR__/sfa_new/segments $__TEST_DIR__/sfa_new/PG_VERSION $__TEST_DIR__/sfa_nolog/
+
+statement error
+CREATE SERVER sfa_nolog FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_nolog');
+----
+db error: ERROR: "<slt:ignore>/sfa_nolog" is not a SereneDB server directory
+
+
+statement error
+CREATE SERVER sfa_nodb FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_new', database 'sfa_nowhere');
+----
+db error: ERROR: database "sfa_nowhere" does not exist in "<slt:ignore>/sfa_new"
+
+
+statement error
+CREATE SERVER sfa_option FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_new', colour 'blue');
+----
+db error: ERROR: invalid option "colour"
+HINT: A SereneDB server directory takes the options path and database.
+
+
+statement error
+CREATE SERVER sfa_own FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${SDB_DATADIR}');
+----
+db error: ERROR: could not attach "<slt:ignore>": the server directory is in use: '<slt:ignore>' is locked by a running server; stop it first
+
+
+system ok
+rm -f $__TEST_DIR__/sfa_own_link && ln -s ${SDB_DATADIR} $__TEST_DIR__/sfa_own_link
+
+statement error
+CREATE SERVER sfa_own_link FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_own_link');
+----
+db error: ERROR: could not attach "<slt:ignore>": the server directory is in use: '<slt:ignore>' is locked by a running server; stop it first
+
+
+statement error
+CREATE SERVER sfa_rw FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfa_new', read_only 'false');
+----
+db error: ERROR: cannot attach "<slt:ignore>/sfa_new" as a SereneDB database: a SereneDB database is created with CREATE DATABASE
+HINT: Attach the server directory of another server with READ_ONLY.
+
+
+query
+SELECT count(*) AS n FROM sdb_databases() WHERE database_name LIKE 'sfa_%';
+----
+n
+0
+
+
+statement ok
+INSERT INTO sfa_docs VALUES (4, 'delta', 9);
+
+statement ok
+SET debug_checkpoint_abort = 'before_header';
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: Checkpoint failed for database "<slt:ignore>": Checkpoint aborted before header write because of debug_checkpoint_abort
+
+
+statement ok
+RESET debug_checkpoint_abort;
+
+connection holder
+query
+SELECT pg_backup_start('sfa_aborted') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfa_aborted && mkdir -p $__TEST_DIR__/sfa_aborted && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfa_aborted/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+CREATE SERVER sfa_aborted FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfa_aborted', database '${__DATABASE__}');
+
+query
+SELECT id, body, extra FROM sfa_aborted.public.sfa_docs ORDER BY id;
+----
+id	body	extra
+1	alpha	7
+2	beta	7
+3	gamma	8
+4	delta	9
+
+statement ok
+DROP SERVER sfa_aborted;

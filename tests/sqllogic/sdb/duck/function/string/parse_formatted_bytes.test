@@ -1,0 +1,11 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the parse_formatted_bytes function
+
+# decimal units reach 2^64 below the naive max/multiplier boundary
+statement error Memory value out of range: value is too large
+SELECT parse_formatted_bytes('18446744073709551 KB');
+
+statement error Memory value out of range: value is too large
+SELECT parse_formatted_bytes('18446744073709552 KB');

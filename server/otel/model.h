@@ -21,12 +21,13 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
+#include <iresearch/formats/arena_span.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
-#include <vector>
 
 // The OTLP data model, transcribed from opentelemetry-proto. One in-memory
 // form, filled by either decoder (protojson.cpp, protobuf.cpp) and consumed by
@@ -55,7 +56,7 @@ enum class KeyValueTag : uint32_t {
   Value = 2,
 };
 
-using KeyValueList = std::vector<KeyValue>;
+using KeyValueList = duckdb::ArenaSpan<KeyValue>;
 
 // https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/common/v1/common.proto
 // KeyValueList
@@ -64,7 +65,7 @@ enum class KeyValueListTag : uint32_t {
 };
 
 struct ArrayValue {
-  std::vector<AnyValue*> values;
+  duckdb::ArenaSpan<AnyValue*> values;
 };
 
 // https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/common/v1/common.proto
@@ -78,7 +79,7 @@ struct KvlistValue {
 };
 
 struct BytesValue {
-  std::string data;
+  std::string_view data;
 };
 
 struct AnyValue {
@@ -99,19 +100,41 @@ enum class AnyValueTag : uint32_t {
   BytesValue = 7,
 };
 
+// Everything a decoded request points to that is not in its wire bytes: its
+// values, lists and the text decoding writes (hex ids, base64), freed with it.
 class ValueArena {
  public:
   AnyValue* Make() {
-    return _values.emplace_back(std::make_unique<AnyValue>()).get();
+    return new (_arena.AllocateAligned(sizeof(AnyValue))) AnyValue();
+  }
+
+  template<typename T>
+  T& Append(duckdb::ArenaSpan<T>& list) {
+    return list.Append(_arena);
+  }
+
+  template<typename T>
+  void Reserve(duckdb::ArenaSpan<T>& list, size_t count) {
+    list.Reserve(_arena, count);
+  }
+
+  char* AllocateText(size_t size) {
+    return reinterpret_cast<char*>(_arena.Allocate(size));
+  }
+
+  std::string_view Copy(std::string_view text) {
+    char* out = AllocateText(text.size());
+    std::memcpy(out, text.data(), text.size());
+    return {out, text.size()};
   }
 
  private:
-  std::vector<std::unique_ptr<AnyValue>> _values;
+  duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
 };
 
 template<size_t HexLength>
 struct HexId {
-  std::string hex;
+  std::string_view hex;
 };
 
 using TraceId = HexId<32>;
@@ -279,9 +302,9 @@ struct Span {
   uint64_t end_time_unix_nano = 0;
   KeyValueList attributes;
   uint32_t dropped_attributes_count = 0;
-  std::vector<SpanEvent> events;
+  duckdb::ArenaSpan<SpanEvent> events;
   uint32_t dropped_events_count = 0;
-  std::vector<SpanLink> links;
+  duckdb::ArenaSpan<SpanLink> links;
   uint32_t dropped_links_count = 0;
   Status status;
 };
@@ -337,7 +360,7 @@ struct NumberDataPoint {
   uint64_t start_time_unix_nano = 0;
   uint64_t time_unix_nano = 0;
   std::variant<std::monostate, int64_t, double> value;
-  std::vector<Exemplar> exemplars;
+  duckdb::ArenaSpan<Exemplar> exemplars;
   uint32_t flags = 0;
 };
 
@@ -359,9 +382,9 @@ struct HistogramDataPoint {
   uint64_t time_unix_nano = 0;
   uint64_t count = 0;
   std::optional<double> sum;
-  std::vector<uint64_t> bucket_counts;
-  std::vector<double> explicit_bounds;
-  std::vector<Exemplar> exemplars;
+  duckdb::ArenaSpan<uint64_t> bucket_counts;
+  duckdb::ArenaSpan<double> explicit_bounds;
+  duckdb::ArenaSpan<Exemplar> exemplars;
   uint32_t flags = 0;
   std::optional<double> min;
   std::optional<double> max;
@@ -385,7 +408,7 @@ enum class HistogramDataPointTag : uint32_t {
 
 struct ExponentialHistogramBuckets {
   int32_t offset = 0;
-  std::vector<uint64_t> bucket_counts;
+  duckdb::ArenaSpan<uint64_t> bucket_counts;
 };
 
 // https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/metrics/v1/metrics.proto
@@ -406,7 +429,7 @@ struct ExponentialHistogramDataPoint {
   ExponentialHistogramBuckets positive;
   ExponentialHistogramBuckets negative;
   uint32_t flags = 0;
-  std::vector<Exemplar> exemplars;
+  duckdb::ArenaSpan<Exemplar> exemplars;
   std::optional<double> min;
   std::optional<double> max;
   double zero_threshold = 0;
@@ -449,7 +472,7 @@ struct SummaryDataPoint {
   uint64_t time_unix_nano = 0;
   uint64_t count = 0;
   double sum = 0;
-  std::vector<SummaryQuantileValue> quantile_values;
+  duckdb::ArenaSpan<SummaryQuantileValue> quantile_values;
   uint32_t flags = 0;
 };
 
@@ -466,30 +489,30 @@ enum class SummaryDataPointTag : uint32_t {
 };
 
 struct Gauge {
-  std::vector<NumberDataPoint> data_points;
+  duckdb::ArenaSpan<NumberDataPoint> data_points;
 };
 
 struct Sum {
-  std::vector<NumberDataPoint> data_points;
+  duckdb::ArenaSpan<NumberDataPoint> data_points;
   AggregationTemporality aggregation_temporality =
     AggregationTemporality::Unspecified;
   bool is_monotonic = false;
 };
 
 struct Histogram {
-  std::vector<HistogramDataPoint> data_points;
+  duckdb::ArenaSpan<HistogramDataPoint> data_points;
   AggregationTemporality aggregation_temporality =
     AggregationTemporality::Unspecified;
 };
 
 struct ExponentialHistogram {
-  std::vector<ExponentialHistogramDataPoint> data_points;
+  duckdb::ArenaSpan<ExponentialHistogramDataPoint> data_points;
   AggregationTemporality aggregation_temporality =
     AggregationTemporality::Unspecified;
 };
 
 struct Summary {
-  std::vector<SummaryDataPoint> data_points;
+  duckdb::ArenaSpan<SummaryDataPoint> data_points;
 };
 
 // https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/metrics/v1/metrics.proto
@@ -528,7 +551,7 @@ enum class MetricTag : uint32_t {
 template<typename Record>
 struct ScopeRecords {
   InstrumentationScope scope;
-  std::vector<Record> records;
+  duckdb::ArenaSpan<Record> records;
   std::string_view schema_url;
 };
 
@@ -543,7 +566,7 @@ enum class ScopeRecordsTag : uint32_t {
 template<typename Record>
 struct ResourceRecords {
   Resource resource;
-  std::vector<ScopeRecords<Record>> scopes;
+  duckdb::ArenaSpan<ScopeRecords<Record>> scopes;
   std::string_view schema_url;
 };
 
@@ -557,8 +580,9 @@ enum class ResourceRecordsTag : uint32_t {
 
 template<typename Record>
 struct ExportRequest {
-  std::vector<ResourceRecords<Record>> resources;
+  duckdb::ArenaSpan<ResourceRecords<Record>> resources;
   ValueArena arena;
+  size_t wire_bytes = 0;
 };
 
 // https://github.com/open-telemetry/opentelemetry-proto/blob/main/opentelemetry/proto/collector/logs/v1/logs_service.proto

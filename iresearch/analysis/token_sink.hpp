@@ -24,8 +24,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <magic_enum/magic_enum_switch.hpp>
 #include <span>
@@ -38,6 +38,7 @@
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
@@ -50,12 +51,9 @@ template<bool ToLower>
 IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermViewAscii(
   duckdb::string_t view) noexcept {
   SDB_ASSERT(view.GetSize() <= duckdb::string_t::INLINE_LENGTH);
-  using Block = uint8_t __attribute__((vector_size(sizeof(duckdb::string_t))));
-  constexpr uint8_t kLo = ToLower ? 'A' : 'a';
-  constexpr uint8_t kHi = ToLower ? 'Z' : 'z';
-  auto b = std::bit_cast<Block>(view);
-  b ^= std::bit_cast<Block>((b >= kLo) & (b <= kHi)) & uint8_t{0x20};
-  return std::bit_cast<duckdb::string_t>(b);
+  return std::bit_cast<duckdb::string_t>(
+    analysis::casing::CaseConvertAscii<ToLower>(
+      std::bit_cast<simd::U8x16>(view)));
 }
 
 template<typename T>
@@ -63,19 +61,14 @@ struct DispatchValues {
   static constexpr auto kValues = magic_enum::enum_values<T>();
 };
 
-template<typename T, size_t I, typename With>
-IRS_FORCE_INLINE constexpr decltype(auto) ResolveEnum(T value, With& with) {
-  constexpr auto kValues = DispatchValues<T>::kValues;
-  constexpr auto kValue = kValues[I];
-  if constexpr (I + 1 == kValues.size()) {
-    return with(std::integral_constant<T, kValue>{});
-  } else {
-    if (value == kValue) {
-      return with(std::integral_constant<T, kValue>{});
-    }
-    return ResolveEnum<T, I + 1>(value, with);
-  }
-}
+template<typename T>
+struct ValuesAxis : ArrayAxis<DispatchValues<T>::kValues> {};
+
+template<>
+struct ValuesAxis<bool> : BoolAxis {};
+
+template<>
+struct ValuesAxis<TokenLayout> : LayoutAxis {};
 
 template<typename Visitor>
 IRS_FORCE_INLINE constexpr decltype(auto) ResolveValues(Visitor&& visit) {
@@ -95,19 +88,26 @@ IRS_FORCE_INLINE constexpr decltype(auto) ResolveValues(Visitor&& visit,
         rest...);
     }
   };
-  if constexpr (std::is_same_v<T, bool>) {
-    return value ? with(std::true_type{}) : with(std::false_type{});
-  } else if constexpr (std::is_same_v<T, TokenLayout>) {
-    return ResolveLayout(
-      value, [&]<TokenLayout L>() IRS_FORCE_INLINE -> decltype(auto) {
-        return with(std::integral_constant<TokenLayout, L>{});
-      });
-  } else {
-    static_assert(std::is_enum_v<T>);
-    SDB_ASSERT(std::ranges::contains(DispatchValues<T>::kValues, value),
-               "fill dispatch: option enum out of range");
-    return ResolveEnum<T, 0>(value, with);
-  }
+  return Resolve<ValuesAxis<T>>(value,
+                                [&]<T V> IRS_FORCE_INLINE -> decltype(auto) {
+                                  return with(std::integral_constant<T, V>{});
+                                });
+}
+
+template<typename Impl, typename Fill, typename... Lead>
+IRS_FORCE_INLINE constexpr decltype(auto) DispatchTags(Impl& impl,
+                                                       BlockTraits traits,
+                                                       Fill&& fill,
+                                                       Lead... lead) {
+  constexpr auto kNumTags =
+    std::tuple_size_v<decltype(std::declval<Impl&>().PrepareBatch(
+      std::declval<BlockTraits>()))>;
+  return [&]<size_t... I>(std::index_sequence<I...>)
+           IRS_FORCE_INLINE -> decltype(auto) {
+             [[maybe_unused]] const auto tags = impl.PrepareBatch(traits);
+             return ResolveValues(std::forward<Fill>(fill), lead...,
+                                  std::get<I>(tags)...);
+           }(std::make_index_sequence<kNumTags>{});
 }
 
 template<typename Impl, typename Fill>
@@ -115,15 +115,7 @@ IRS_FORCE_INLINE constexpr decltype(auto) DispatchFill(Impl& impl,
                                                        TokenLayout layout,
                                                        BlockTraits traits,
                                                        Fill&& fill) {
-  constexpr auto kNumTags =
-    std::tuple_size_v<decltype(std::declval<Impl&>().PrepareBatch(
-      std::declval<BlockTraits>()))>;
-  return [&]<size_t... I>(std::index_sequence<I...>)
-           IRS_FORCE_INLINE -> decltype(auto) {
-             [[maybe_unused]] const auto tags = impl.PrepareBatch(traits);
-             return ResolveValues(std::forward<Fill>(fill), layout,
-                                  std::get<I>(tags)...);
-           }(std::make_index_sequence<kNumTags>{});
+  return DispatchTags(impl, traits, std::forward<Fill>(fill), layout);
 }
 
 struct Offs {
@@ -208,11 +200,13 @@ class ArenaTerm final : util::Noncopyable {
   byte_type* _data;
 };
 
-class TokenSink final : util::Noncopyable {
+class TokenSink : util::Noncopyable {
  public:
   explicit TokenSink(
     duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
     : _arena{alloc} {}
+
+  const TokenBatch& Batch() const noexcept { return _batch; }
 
   void Bind(TokenConsumer& consumer, StoreSink* store) noexcept {
     SDB_ASSERT((_batch.count == 0 && _nruns == 0) ||
@@ -558,6 +552,22 @@ class TokenSink final : util::Noncopyable {
     }
   }
 
+ protected:
+  uint32_t Buffered() const noexcept { return _batch.count; }
+
+  bool ReportProgress() { return _consumer->OnProgress(_batch); }
+
+  void Flush() {
+    bool tail_open = false;
+    if (_run_start != kOutsideValue && _batch.count > _run_start) {
+      SDB_ASSERT(_nruns < kMaxRuns);
+      _runs[_nruns++] = {_doc, _batch.count - _run_start};
+      tail_open = true;
+    }
+    _consumer->Consume(_batch, {{_runs, _nruns}, tail_open});
+    Reset();
+  }
+
  private:
   IRS_FORCE_INLINE byte_type* AllocateTerm(size_t size) {
     return _arena.Allocate(std::max(size, kTermViewSlack));
@@ -663,17 +673,6 @@ class TokenSink final : util::Noncopyable {
     if constexpr (L == TokenLayout::TermsPosOffs && kNumOffs == 0) {
       apply(Offs{0, _value_size});
     }
-  }
-
-  void Flush() {
-    bool tail_open = false;
-    if (_run_start != kOutsideValue && _batch.count > _run_start) {
-      SDB_ASSERT(_nruns < kMaxRuns);
-      _runs[_nruns++] = {_doc, _batch.count - _run_start};
-      tail_open = true;
-    }
-    _consumer->Consume(_batch, {{_runs, _nruns}, tail_open});
-    Reset();
   }
 
   void Reset() {

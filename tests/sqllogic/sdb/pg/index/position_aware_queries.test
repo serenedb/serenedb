@@ -5,7 +5,7 @@ CREATE TEXT SEARCH DICTIONARY pq_syn AS
 
 
 statement ok
-CREATE TABLE pq_docs (id INTEGER PRIMARY KEY, body VARCHAR);
+CREATE TABLE pq_docs (id INTEGER PRIMARY KEY, body VARCHAR) WITH (compaction_interval = 0);
 
 
 statement ok
@@ -18,12 +18,7 @@ INSERT INTO pq_docs VALUES
 
 
 statement ok
-CREATE INDEX pq_idx ON pq_docs USING inverted (id, body pq_syn)
-  WITH (compaction_interval = 0);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) pq_docs;
+CREATE INDEX pq_idx ON pq_docs USING inverted (id, body pq_syn);
 
 
 query
@@ -34,26 +29,15 @@ tokens
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ plainto_tsquery('red car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ plainto_tsquery('red car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: pq_idx                                             │
-│ Lookup: table                                             │
-│ Index Filter:                                             │
-│ ╭─ And ───────────────╮                                   │
-│ ╰──────────┬──────────╯                                   │
-│            ├─────────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────────┴──────────────╮ │
-│ │ Field: body(string) │  │ Merge: max                   │ │
-│ │ Values: 'red'       │  ╰───────────────┬──────────────╯ │
-│ ╰─────────────────────╯  ╭─ Terms ───────┴──────────────╮ │
-│                          │ Field: body(string)          │ │
-│                          │ Values: 'auto', 'automobile' │ │
-│                          ╰──────────────────────────────╯ │
-│ Projections: id                                           │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'red'}
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -67,22 +51,13 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ 'red car';
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ 'red car';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: pq_idx                           │
-│ Lookup: table                           │
-│ Index Filter:                           │
-│ ╭─ Or ────────────────────────────────╮ │
-│ ╰──────────────────┬──────────────────╯ │
-│ ╭─ Terms ──────────┴──────────────────╮ │
-│ │ Field: body(string)                 │ │
-│ │ Values: 'auto', 'automobile', 'red' │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: id                         │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'auto', 'automobile', 'red'}
 
 
 query
@@ -97,27 +72,15 @@ id
 
 
 query
-EXPLAIN SELECT id, BM25(pq_idx.tableoid) FROM pq_idx WHERE body @@ 'red car';
+EXPLAIN (FORMAT compact) SELECT id, BM25(pq_idx.tableoid) FROM pq_idx WHERE body @@ 'red car';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: pq_idx                                             │
-│ Lookup: table                                             │
-│ Index Filter:                                             │
-│ ╭─ Or ────────────────╮                                   │
-│ ╰──────────┬──────────╯                                   │
-│            ├─────────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────────┴──────────────╮ │
-│ │ Field: body(string) │  │ Merge: max                   │ │
-│ │ Values: 'red'       │  ╰───────────────┬──────────────╯ │
-│ ╰─────────────────────╯  ╭─ Terms ───────┴──────────────╮ │
-│                          │ Field: body(string)          │ │
-│                          │ Values: 'auto', 'automobile' │ │
-│                          ╰──────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                               │
-│ Projections: id, sdb_inverted_index_score                 │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'red'}
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -132,21 +95,12 @@ id	score
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ ts_phrase('red car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ ts_phrase('red car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pq_idx                                            │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:red(0, 0); Terms:['auto','automobile',](1, 1);  │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Terms:['auto','automobile',](1, 1);"}
 
 
 query
@@ -159,21 +113,12 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('red-car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('red-car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pq_idx                                            │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:red(0, 0); Terms:['auto','automobile',](1, 1);  │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Terms:['auto','automobile',](1, 1);"}
 
 
 query
@@ -186,26 +131,15 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('red car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('red car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: pq_idx                                             │
-│ Lookup: table                                             │
-│ Index Filter:                                             │
-│ ╭─ And ───────────────╮                                   │
-│ ╰──────────┬──────────╯                                   │
-│            ├─────────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────────┴──────────────╮ │
-│ │ Field: body(string) │  │ Merge: max                   │ │
-│ │ Values: 'red'       │  ╰───────────────┬──────────────╯ │
-│ ╰─────────────────────╯  ╭─ Terms ───────┴──────────────╮ │
-│                          │ Field: body(string)          │ │
-│                          │ Values: 'auto', 'automobile' │ │
-│                          ╰──────────────────────────────╯ │
-│ Projections: id                                           │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'red'}
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -219,23 +153,13 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────╮
-│ Index: pq_idx                    │
-│ Lookup: table                    │
-│ Index Filter:                    │
-│ ╭─ Or ─────────────────────────╮ │
-│ │ Merge: max                   │ │
-│ ╰───────────────┬──────────────╯ │
-│ ╭─ Terms ───────┴──────────────╮ │
-│ │ Field: body(string)          │ │
-│ │ Values: 'auto', 'automobile' │ │
-│ ╰──────────────────────────────╯ │
-│ Projections: id                  │
-│ ~1 row                           │
-╰──────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or {Merge: max}
+      Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -250,21 +174,12 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('"red car"');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ websearch_to_tsquery('"red car"');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: pq_idx                                            │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:red(0, 0); Terms:['auto','automobile',](1, 1);  │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Terms:['auto','automobile',](1, 1);"}
 
 
 query
@@ -277,26 +192,15 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ ts_all(ts_tokenize(['red car']));
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ ts_all(ts_tokenize(['red car']));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: pq_idx                                             │
-│ Lookup: table                                             │
-│ Index Filter:                                             │
-│ ╭─ And ───────────────╮                                   │
-│ ╰──────────┬──────────╯                                   │
-│            ├─────────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────────┴──────────────╮ │
-│ │ Field: body(string) │  │ Merge: max                   │ │
-│ │ Values: 'red'       │  ╰───────────────┬──────────────╯ │
-│ ╰─────────────────────╯  ╭─ Terms ───────┴──────────────╮ │
-│                          │ Field: body(string)          │ │
-│                          │ Values: 'auto', 'automobile' │ │
-│                          ╰──────────────────────────────╯ │
-│ Projections: id                                           │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'red'}
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -310,26 +214,15 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ ts_any(ts_tokenize(['red', 'car']), 2);
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ ts_any(ts_tokenize(['red', 'car']), 2);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────╮
-│ Index: pq_idx                                             │
-│ Lookup: table                                             │
-│ Index Filter:                                             │
-│ ╭─ And ───────────────╮                                   │
-│ ╰──────────┬──────────╯                                   │
-│            ├─────────────────────────────╮                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ──────────┴──────────────╮ │
-│ │ Field: body(string) │  │ Merge: max                   │ │
-│ │ Values: 'red'       │  ╰───────────────┬──────────────╯ │
-│ ╰─────────────────────╯  ╭─ Terms ───────┴──────────────╮ │
-│                          │ Field: body(string)          │ │
-│                          │ Values: 'auto', 'automobile' │ │
-│                          ╰──────────────────────────────╯ │
-│ Projections: id                                           │
-│ ~1 row                                                    │
-╰───────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'red'}
+      Or {Merge: max}
+        Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -343,22 +236,13 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ to_tsquery('red car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ to_tsquery('red car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: pq_idx                           │
-│ Lookup: table                           │
-│ Index Filter:                           │
-│ ╭─ Or ────────────────────────────────╮ │
-│ ╰──────────────────┬──────────────────╯ │
-│ ╭─ Terms ──────────┴──────────────────╮ │
-│ │ Field: body(string)                 │ │
-│ │ Values: 'auto', 'automobile', 'red' │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: id                         │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'auto', 'automobile', 'red'}
 
 
 query
@@ -373,22 +257,13 @@ id
 
 
 query
-EXPLAIN SELECT id FROM pq_idx WHERE body @@ to_tsquery('car');
+EXPLAIN (FORMAT compact) SELECT id FROM pq_idx WHERE body @@ to_tsquery('car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────╮
-│ Index: pq_idx                    │
-│ Lookup: table                    │
-│ Index Filter:                    │
-│ ╭─ Or ─────────────────────────╮ │
-│ ╰───────────────┬──────────────╯ │
-│ ╭─ Terms ───────┴──────────────╮ │
-│ │ Field: body(string)          │ │
-│ │ Values: 'auto', 'automobile' │ │
-│ ╰──────────────────────────────╯ │
-│ Projections: id                  │
-│ ~1 row                           │
-╰──────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query
@@ -403,25 +278,13 @@ id
 
 
 query
-EXPLAIN SELECT id, BM25(pq_idx.tableoid) FROM pq_idx WHERE body @@ to_tsquery('car');
+EXPLAIN (FORMAT compact) SELECT id, BM25(pq_idx.tableoid) FROM pq_idx WHERE body @@ to_tsquery('car');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: pq_idx                          │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Or ─────────────────────────╮       │
-│ │ Merge: max                   │       │
-│ ╰───────────────┬──────────────╯       │
-│ ╭─ Terms ───────┴──────────────╮       │
-│ │ Field: body(string)          │       │
-│ │ Values: 'auto', 'automobile' │       │
-│ ╰──────────────────────────────╯       │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: pq_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Or {Merge: max}
+      Terms {Field: body(string); Values: 'auto', 'automobile'}
 
 
 query

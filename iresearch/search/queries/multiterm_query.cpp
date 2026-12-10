@@ -26,64 +26,33 @@
 
 #include <algorithm>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
 namespace {
 
-constexpr size_t kPrefetchTerms = 64;
-constexpr uint64_t kPrefetchGap = 128 * 1024;
-constexpr uint64_t kMaxPrefetch = 32 << 20;
-constexpr uint64_t kPostingBytesPerDoc = 4;
-constexpr uint64_t kPostingSlack = 64;
-
 void PrefetchPostings(const TermReader& reader,
                       std::span<const MultiTermState::Entry> terms) {
-  const auto* doc = reader.Handles().doc;
-  if (doc == nullptr) {
-    return;
-  }
-  const auto& largest = terms.front().cookie;
-  if (largest.docs_count <= 1 ||
-      doc->Resident(largest.doc_start,
-                    kPostingBytesPerDoc * largest.docs_count + kPostingSlack)) {
-    return;
-  }
-  std::vector<std::pair<uint64_t, uint64_t>> ranges;
-  ranges.reserve(terms.size());
-  for (const auto& entry : terms) {
-    const auto& cookie = entry.cookie;
-    if (cookie.docs_count > 1) {
-      ranges.emplace_back(cookie.doc_start,
-                          cookie.doc_start +
-                            kPostingBytesPerDoc * cookie.docs_count +
-                            kPostingSlack);
-    }
-  }
-  absl::c_sort(ranges);
-  size_t n = 0;
-  for (const auto& range : ranges) {
-    if (n != 0 && range.first <= ranges[n - 1].second + kPrefetchGap) {
-      ranges[n - 1].second = std::max(ranges[n - 1].second, range.second);
-    } else {
-      ranges[n++] = range;
-    }
-  }
-  uint64_t budget = kMaxPrefetch;
-  for (size_t i = 0; i != n && budget != 0; ++i) {
-    const auto size = std::min(ranges[i].second - ranges[i].first, budget);
-    doc->Prefetch(ranges[i].first, size);
-    budget -= size;
+  if (const auto* doc = reader.Handles().doc; doc != nullptr) {
+    PrefetchDocExtents(
+      *doc,
+      terms | std::views::transform(
+                [](const MultiTermState::Entry& entry) -> const PostingMeta& {
+                  return entry.cookie;
+                }));
   }
 }
 
@@ -92,6 +61,12 @@ void PrefetchPostings(const TermReader& reader,
 QueryBuilder::ptr MultiTermQuery::Finish(
   memory::managed_ptr<MultiTermQuery> query, const PrepareContext& ctx) {
   auto& terms = query->_state.Terms();
+  const auto* const scorer = ctx.Record().scorer;
+  if (IsConstantScore(scorer)) {
+    for (auto& entry : terms) {
+      entry.boost = kNoBoost;
+    }
+  }
   absl::c_sort(terms, [](const auto& l, const auto& r) {
     if (l.cookie.docs_count != r.cookie.docs_count) {
       return l.cookie.docs_count > r.cookie.docs_count;
@@ -105,25 +80,26 @@ QueryBuilder::ptr MultiTermQuery::Finish(
   if (sum == 0) {
     return QueryBuilder::Empty();
   }
+  query->_estimate_min = terms.front().cookie.docs_count;
   query->_estimate_max = ClampEstimate(sum, query->_segment);
   query->_estimate_matches = query->_estimate_max;
   query->_postings = sum;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  if (terms.size() >= kPrefetchTerms && ctx.Record().scorer == nullptr &&
-      query->_state.Reader() != nullptr) {
+  if (terms.size() > 1 && !scorer && query->_state.Reader() != nullptr) {
     PrefetchPostings(*query->_state.Reader(), terms);
   }
 
   if (terms.size() == 1) {
     const auto& entry = terms.front();
     if (!ctx.KeepsTerms() &&
-        entry.cookie.docs_count == query->_segment.docs_count()) {
+        entry.cookie.docs_count == query->_segment.Docs()) {
       return memory::make_tracked<AllQuery>(ctx.memory, query->_segment,
                                             entry.boost * query->_boost);
     }
     return MakeTermQuery(ctx.memory, query->_segment, query->_state.Reader(),
                          entry.cookie, entry.boost * query->_boost,
-                         detail::StatsRecord{entry.stats, ctx.Record().scorer});
+                         detail::StatsRecord{entry.stats, scorer},
+                         query->_state.HasRangePostings());
   }
   query->SetStats(ctx.Record());
   return query;

@@ -23,9 +23,6 @@ a	b	c
 statement ok
 INSERT INTO foo values (2, 'quick red fox jumps over lazy dog', 'value a');
 
-statement ok
-VACUUM (REFRESH_TABLE) foo;
-
 query
 SELECT a, b FROM foo_idx WHERE b @@ ts_phrase('over lazy dog') ORDER BY a;
 ----
@@ -35,9 +32,6 @@ a	b
 
 statement ok
 UPDATE foo SET c = 'value abc' WHERE a = 1;
-
-statement ok
-VACUUM (REFRESH_TABLE) foo;
 
 query
 SELECT a, b, c FROM foo_idx WHERE c @@ ts_phrase('value abc') AND b @@ ts_phrase('over lazy dog');
@@ -50,9 +44,6 @@ INSERT INTO foo values (3, 'quick red fox jumps over big dog', 'value a');
 
 statement ok
 INSERT INTO foo values (4, 'quick brown fox jumps over big dog', 'value b');
-
-statement ok
-VACUUM (REFRESH_TABLE) foo;
 
 query
 SELECT a, b FROM foo_idx WHERE b @@ ts_phrase('over big dog') OR b @@ ts_phrase('red fox') ORDER BY a;
@@ -81,9 +72,6 @@ INSERT INTO foo values (5, 'quick brown lazy fox runs over big dog', 'value c');
 
 statement ok
 INSERT INTO foo values (6, 'quick fox over big dog', 'value c');
-
-statement ok
-VACUUM (REFRESH_TABLE) foo;
 
 # Exact gap: 1 word between 'quick' and 'fox' -- matches rows with 'quick brown fox' and 'quick red fox'
 query
@@ -233,25 +221,14 @@ count
 
 
 query
-EXPLAIN SELECT COUNT(*) FROM vedernikoff_idx WHERE b @@ ts_phrase('pudge') AND b @@ ts_phrase('game');
+EXPLAIN (FORMAT compact) SELECT COUNT(*) FROM vedernikoff_idx WHERE b @@ ts_phrase('pudge') AND b @@ ts_phrase('game');
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────╮
-│ Aggregates: count_star()    │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: vedernikoff_idx      │
-│ Index Filter:               │
-│ ╭─ And ───────────────────╮ │
-│ ╰────────────┬────────────╯ │
-│ ╭─ Terms ────┴────────────╮ │
-│ │ Field: b(string)        │ │
-│ │ Values: 'game', 'pudge' │ │
-│ ╰─────────────────────────╯ │
-│ Output: row-count only      │
-│ ~1 row                      │
-╰─────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: vedernikoff_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      And
+        Terms {Field: b(string); Values: 'game', 'pudge'}
 
 
 query
@@ -284,10 +261,6 @@ statement ok
 UPDATE vedernikoff SET c = 'deadinside' WHERE a = 3;
 
 
-statement ok
-VACUUM (REFRESH_TABLE) vedernikoff;
-
-
 query
 SELECT a, b, c FROM vedernikoff_idx WHERE c @@ ts_phrase('deadinside') AND b @@ ts_phrase('watches anime');
 ----
@@ -311,42 +284,27 @@ INSERT INTO biksalen_memes VALUES
 
 
 query
-EXPLAIN CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
+EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────╮
-╰───────────┬───────────╯
-╭─ SEQ_SCAN ┴───────────╮
-│ Table: biksalen_memes │
-│ Type: Sequential Scan │
-│ ~3 rows               │
-╰───────────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 query
-EXPLAIN CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
+EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────╮
-╰───────────┬───────────╯
-╭─ SEQ_SCAN ┴───────────╮
-│ Table: biksalen_memes │
-│ Type: Sequential Scan │
-│ ~3 rows               │
-╰───────────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 query
-EXPLAIN CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
+EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────╮
-╰───────────┬───────────╯
-╭─ SEQ_SCAN ┴───────────╮
-│ Table: biksalen_memes │
-│ Type: Sequential Scan │
-│ ~3 rows               │
-╰───────────────────────╯
+EXTENSION
+  EMPTY_RESULT
 
 
 statement ok
@@ -354,21 +312,14 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 
 query
-EXPLAIN ANALYZE CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
+EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b test_english, c test_english);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ EXTENSION ───────────────╮
-│ 1 row                 0µs │
-╰─────────────┒┎────────────╯
-╭─ TABLE_SCAN ┚┖────────────╮
-│ Table: biksalen_memes     │
-│ Type: Sequential Scan     │
-│ Row Groups Scanned: 1 / 1 │
-│ 3 rows                0µs │
-╰───────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    EXTENSION (rows=1, time=0.000000s)
+      EMPTY_RESULT (rows=0, time=0.000000s)
 
 
 # EXPLAIN ANALYZE must actually create the index
@@ -404,7 +355,6 @@ a	b	c
 1	pudge goes mid every game	clickclack university
 2	anchin-chan reads manga all day	clickclack university
 3	vedernikoff carries team again	deadinside academy
-
 
 
 # index backfill from external (file) table
@@ -581,30 +531,14 @@ CREATE INDEX score_parquet_idx ON score_parquet_ext USING inverted(a, b score_en
 
 onlyif serenedb
 query
-EXPLAIN SELECT a, BM25(score_parquet_idx.tableoid) > 0 AS has_score FROM score_parquet_idx WHERE b @@ ts_phrase('fox') ORDER BY a;
+EXPLAIN (FORMAT compact) SELECT a, BM25(score_parquet_idx.tableoid) > 0 AS has_score FROM score_parquet_idx WHERE b @@ ts_phrase('fox') ORDER BY a;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: a ASC                        │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections: a, has_score              │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: score_parquet_idx               │
-│ Lookup: parquet                        │
-│ Index Filter:                          │
-│ ╭─ Term ───────────╮                   │
-│ │ Field: b(string) │                   │
-│ │ Value: fox       │                   │
-│ ╰──────────────────╯                   │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: a,                        │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: a ASC
+  PROJECTION (est=1) Projections: a, has_score
+    IRESEARCH_SCAN (est=1) Index: score_parquet_idx; Lookup: parquet; Score: bm25(k1=1.2, b=0.75); Projections: a, sdb_inverted_index_score
+      Index Filter:
+        Term {Field: b(string); Value: fox}
 
 
 query
@@ -682,13 +616,10 @@ statement ok
 CREATE INDEX multi_seg_idx ON multi_seg USING inverted(a, b score_en);
 
 statement ok
-VACUUM (REFRESH_TABLE) multi_seg;
+VACUUM (FLUSH_TABLE) multi_seg;
 
 statement ok
 INSERT INTO multi_seg VALUES (3, 'gamma fox'), (4, 'delta fox');
-
-statement ok
-VACUUM (REFRESH_TABLE) multi_seg;
 
 query
 SELECT a, BM25(multi_seg_idx.tableoid) > 0 AS has_score FROM multi_seg_idx WHERE b @@ ts_phrase('fox') ORDER BY a;
@@ -859,46 +790,24 @@ CREATE VIEW dense_csv_ext AS
 
 
 query
-EXPLAIN CREATE INDEX dense_csv_idx ON dense_csv_ext USING inverted(a, b test_english, c test_english);
+EXPLAIN (FORMAT compact) CREATE INDEX dense_csv_idx ON dense_csv_ext USING inverted(a, b test_english, c test_english);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────╮
-╰──────────┬─────────╯
-╭─ READ_CSV ─────────╮
-│ Function: READ_CSV │
-│ Projections: a, b, │
-│              c     │
-│ ~13 rows           │
-╰────────────────────╯
+EXTENSION
+  READ_CSV (est=13) Function: READ_CSV; Projections: a, b, c
 
 
 statement ok
 CREATE INDEX dense_csv_idx ON dense_csv_ext USING inverted(a, b test_english, c test_english);
 
 query
-EXPLAIN SELECT a, b FROM dense_csv_idx WHERE b @@ ts_phrase('shared term') ORDER BY a;
+EXPLAIN (FORMAT compact) SELECT a, b FROM dense_csv_idx WHERE b @@ ts_phrase('shared term') ORDER BY a;
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────╮
-│ Order By: a ASC                          │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections: a, b                        │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: dense_csv_idx                     │
-│ Lookup: csv                              │
-│ Index Filter:                            │
-│ ╭─ Phrase ─────────────────────────────╮ │
-│ │ Field: b(string)                     │ │
-│ │ Parts:                               │ │
-│ │ Term:shared(0, 0); Term:term(1, 1);  │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: b, a                        │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: a ASC
+  IRESEARCH_SCAN (est=1) Index: dense_csv_idx; Lookup: csv; Projections: a, b
+    Index Filter:
+      Phrase {Field: b(string); Parts: "Term:shared(0, 0); Term:term(1, 1);"}
 
 
 query
@@ -1020,7 +929,7 @@ statement ok
 CREATE INDEX dense_multi_idx ON dense_multi USING inverted(a, b test_english);
 
 statement ok
-VACUUM (REFRESH_TABLE) dense_multi;
+VACUUM (FLUSH_TABLE) dense_multi;
 
 statement ok
 INSERT INTO dense_multi VALUES
@@ -1028,9 +937,6 @@ INSERT INTO dense_multi VALUES
   (6, 'universal token zeta'),
   (7, 'universal token eta'),
   (8, 'universal token theta');
-
-statement ok
-VACUUM (REFRESH_TABLE) dense_multi;
 
 query
 SELECT a, b FROM dense_multi_idx WHERE b @@ ts_phrase('universal token') ORDER BY a;
@@ -1069,9 +975,6 @@ statement ok
 INSERT INTO dense_multi VALUES
   (9, 'universal token iota'),
   (10, 'universal token kappa');
-
-statement ok
-VACUUM (REFRESH_TABLE) dense_multi;
 
 query
 SELECT a, b FROM dense_multi_idx WHERE b @@ ts_phrase('universal token') ORDER BY a;
@@ -1199,18 +1102,23 @@ CREATE INDEX dup_tok_same_idx ON dup_tok USING inverted(id, txt tok_kw, txt tok_
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 
 
-# A bare column (no opclass) implicitly binds the default tokenizer, so it
-# counts as a tokenizer entry too. Listing the same bare column twice or a
-# bare column alongside an explicit tokenizer opclass on the same column must
-# also be rejected by the dedup path in `IsTokenizerOpclass`.
-statement error
+# A bare column (no opclass) asks for the column's default term index, so the
+# same bare column listed twice adds nothing and is accepted, while a bare
+# column next to a tokenizer opclass on the same column is rejected.
+statement ok
 CREATE INDEX dup_tok_bare_idx ON dup_tok USING inverted(id, txt, txt);
+
+statement ok
+DROP INDEX dup_tok_bare_idx;
+
+statement error
+CREATE INDEX dup_tok_bare_mix_idx ON dup_tok USING inverted(id, txt, txt tok_kw);
 ----
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 
 
 statement error
-CREATE INDEX dup_tok_bare_mix_idx ON dup_tok USING inverted(id, txt, txt tok_kw);
+CREATE INDEX dup_tok_mix_bare_idx ON dup_tok USING inverted(id, txt tok_kw, txt);
 ----
 db error: ERROR: Column 'txt' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed column. Stack `included(...)` on the same column instead, or remove the duplicate.
 
@@ -1226,9 +1134,6 @@ CREATE INDEX dup_tok_stack_idx ON dup_tok USING inverted(id, txt tok_kw, txt inc
 statement ok
 INSERT INTO dup_tok VALUES (1, 'alpha'), (2, 'beta'), (3, 'gamma');
 
-statement ok
-VACUUM (REFRESH_TABLE) dup_tok;
-
 query
 SELECT id, txt FROM dup_tok_stack_idx WHERE txt @@ 'alpha';
 ----
@@ -1240,3 +1145,29 @@ SELECT id, txt FROM dup_tok_stack_idx WHERE txt @@ 'gamma';
 ----
 id	txt
 3	gamma
+
+
+statement ok
+CREATE TABLE dup_ann (id INTEGER PRIMARY KEY, emb FLOAT[3]);
+
+
+statement error
+CREATE INDEX dup_ann_mix_idx ON dup_ann USING inverted(id, emb ivf (metric = 'l2'), emb hnsw (metric = 'cosine'));
+----
+db error: ERROR: Column 'emb' is listed more than once with a vector opclass; the catalog stores a single vector index per indexed column. Remove the duplicate.
+
+
+statement error
+CREATE INDEX dup_ann_same_idx ON dup_ann USING inverted(id, emb hnsw (metric = 'l2'), emb hnsw (metric = 'l2'));
+----
+db error: ERROR: Column 'emb' is listed more than once with a vector opclass; the catalog stores a single vector index per indexed column. Remove the duplicate.
+
+
+statement ok
+CREATE TABLE dup_ann_search (id INTEGER PRIMARY KEY, emb FLOAT[3]);
+
+
+statement error
+CREATE INDEX dup_ann_search_idx ON dup_ann_search USING inverted(id, emb hnsw (metric = 'l2'), emb ivf (metric = 'l2'));
+----
+db error: ERROR: Column 'emb' is listed more than once with a vector opclass; the catalog stores a single vector index per indexed column. Remove the duplicate.

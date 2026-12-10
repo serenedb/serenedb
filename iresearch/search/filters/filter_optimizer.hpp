@@ -20,16 +20,22 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "iresearch/search/filters/deferral.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace irs {
 
@@ -38,13 +44,39 @@ struct OptimizeContext {
   bool fuse_seekable_acceptors = false;
   bool fuse_acceptor_intersections = false;
   irs::containers::FlatHashSet<irs::field_id> analyzed_fields;
-  const irs::containers::FlatHashMap<irs::field_id, irs::field_id>*
-    null_markers = nullptr;
+  const Scorer* scorer = nullptr;
+  Deferral* deferral = nullptr;
 
   bool HasAnalyzer(irs::field_id field) const noexcept {
     return analyzed_fields.contains(field);
   }
 };
+
+namespace optimizer {
+
+void ApplyDeferral(Filter::ptr& root, const OptimizeContext& ctx);
+
+size_t EraseFilters(std::vector<Filter::ptr>& filters, auto predicate) {
+  auto tail = filters.begin();
+  for (auto it = tail, end = filters.end(); it != end; ++it) {
+    if (!predicate(**it)) {
+      if (tail != it) {
+        std::iter_swap(tail, it);
+      }
+      ++tail;
+    }
+  }
+  const auto erased = static_cast<size_t>(std::distance(tail, filters.end()));
+  filters.erase(tail, filters.end());
+  return erased;
+}
+
+bool AnyFilter(std::span<const Filter::ptr> filters, auto predicate) {
+  return absl::c_any_of(
+    filters, [&](const Filter::ptr& child) { return predicate(*child); });
+}
+
+}  // namespace optimizer
 
 template<typename Visit>
 void TraverseFilter(Filter::ptr& root, Visit&& visit) {
@@ -108,6 +140,8 @@ void RegisterRule() {
 }
 
 void InitOptimizeRules();
+
+void RunRules(Filter::ptr& slot, const OptimizeContext& ctx);
 
 void Optimize(Filter::ptr& root, const OptimizeContext& ctx = {});
 

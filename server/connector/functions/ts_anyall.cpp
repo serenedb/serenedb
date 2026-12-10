@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -105,7 +105,9 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper = AcquireTokenizer(ctx.client_context, analyzer_name);
+      override_wrapper =
+        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
+                         analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -166,10 +168,9 @@ void FromTokenizeListInAnyAllOf(
 
   const size_t min_match_value =
     is_any ? std::max<size_t>(min_match, 1) : groups.size();
-  AddTokenGroups(
-    MaybeNegated(parent, ctx, column_info),
-    PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR), groups,
-    min_match_value, ctx.boost, LeafScorer(column_info));
+  AddTokenGroups(MaybeNegated(parent, ctx, column_info), column_info.field_id,
+                 TextOf(column_info), groups, min_match_value, ctx.boost,
+                 LeafScorer(column_info));
 }
 
 }  // namespace

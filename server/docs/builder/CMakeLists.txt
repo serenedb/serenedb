@@ -1,3 +1,6 @@
+add_library(serene_docs_builder OBJECT docs_loader.cpp docs_bootstrap.cpp)
+target_link_libraries(serene_docs_builder PRIVATE sereneserver)
+
 if(NOT SDB_EMBEDDED_DOCS)
     add_library(serene_docs_corpus OBJECT docs_data_stub.cpp)
     target_include_directories(
@@ -15,12 +18,6 @@ set(SDB_DOCS_CORPUS
     CACHE INTERNAL
     ""
 )
-set(SDB_DOCS_INDEX_WORK
-    ${CMAKE_CURRENT_BINARY_DIR}/docs_index
-    CACHE INTERNAL
-    ""
-)
-
 file(
     GLOB_RECURSE SDB_DOCS_SOURCES
     CONFIGURE_DEPENDS
@@ -40,7 +37,7 @@ file(
 add_custom_command(
     OUTPUT ${SDB_DOCS_GENERATED} ${SDB_DOCS_CORPUS}
     COMMAND
-        ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_docs.py
+        ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_docs.py
         ${SDB_DOCS_DIR} ${SDB_DOCS_GENERATED}.tmp --tests-dir
         ${SDB_DOCS_TESTS_DIR} --corpus ${SDB_DOCS_CORPUS}.tmp
     COMMAND
@@ -68,12 +65,6 @@ target_include_directories(
     PRIVATE ${CMAKE_SOURCE_DIR}/server
 )
 
-add_library(serene_docs_builder OBJECT docs_loader.cpp)
-target_link_libraries(serene_docs_builder PRIVATE sereneserver)
-
-add_library(serene_docs_bootstrap OBJECT docs_bootstrap.cpp)
-target_link_libraries(serene_docs_bootstrap PRIVATE sereneserver)
-
 add_library(
     serene_docs_index
     OBJECT
@@ -81,18 +72,15 @@ add_library(
 )
 target_include_directories(serene_docs_index PRIVATE ${CMAKE_SOURCE_DIR}/server)
 
-function(sdb_embed_docs_index TARGET)
-    if(NOT APPLE)
-        set(_script ${CMAKE_SOURCE_DIR}/server/docs/docs_index.ld)
-        target_link_options(${TARGET} PRIVATE -Wl,-T,${_script})
-        set_property(TARGET ${TARGET} APPEND PROPERTY LINK_DEPENDS ${_script})
-    endif()
+function(sdb_embed_docs_index TARGET BUILDER)
     add_custom_command(
         TARGET ${TARGET}
         POST_BUILD
         COMMAND
-            ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/embed_docs_index.py
-            ${SDB_DOCS_INDEX_WORK}/index $<TARGET_FILE:${TARGET}>
+            ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/scripts/embed_docs_index.py
+            $<TARGET_FILE:${TARGET}> --corpus ${SDB_DOCS_CORPUS} --builder
+            $<TARGET_FILE:${BUILDER}>
         VERBATIM
     )
     if(APPLE)
@@ -102,21 +90,19 @@ function(sdb_embed_docs_index TARGET)
             COMMAND codesign --force --sign - $<TARGET_FILE:${TARGET}>
             VERBATIM
         )
+    else()
+        set(script ${CMAKE_SOURCE_DIR}/server/docs/docs_index.ld)
+        target_link_options(${TARGET} PRIVATE -Wl,-T,${script})
+        set_property(TARGET ${TARGET} APPEND PROPERTY LINK_DEPENDS ${script})
     endif()
 endfunction()
 
 function(sdb_build_docs_index TARGET)
     add_dependencies(${TARGET} serene_docs_corpus_file)
-    add_custom_command(
+    set_property(
         TARGET ${TARGET}
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}
-        COMMAND
-            $<TARGET_FILE:${TARGET}> ${SDB_DOCS_INDEX_WORK}/datadir
-            --build_docs_index=${SDB_DOCS_INDEX_WORK}/index
-            --docs_corpus=${SDB_DOCS_CORPUS}
-        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SDB_DOCS_INDEX_WORK}/datadir
-        VERBATIM
+        APPEND
+        PROPERTY LINK_DEPENDS ${SDB_DOCS_CORPUS}
     )
-    sdb_embed_docs_index(${TARGET})
+    sdb_embed_docs_index(${TARGET} ${TARGET})
 endfunction()

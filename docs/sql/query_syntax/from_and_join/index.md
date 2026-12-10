@@ -1,5 +1,6 @@
 ---
 title: FROM / JOIN
+description: "Query tables, files and table functions in the FROM clause, and join them with outer, LATERAL or ASOF joins. Write FROM-first queries without SELECT."
 sidebar_position: 2
 split: headings
 ---
@@ -94,6 +95,10 @@ All table functions support a `WITH ORDINALITY` suffix, which extends the return
 Note that the same result could be achieved using the [`row_number` window function](../../functions/window_functions/index.md#row_numberorder-by-ordering).
 In the presence of [joins](#joins), however, `WITH ORDINALITY` allows enumerating one side of the join instead of the final result set, without having to resort to sub-queries.
 
+The `generate_series` table function returns `integer` values for `integer` arguments and `bigint` values for `bigint` arguments, and `range` returns `bigint` values. `range` and `generate_series` produce their rows on all threads. `range_st` takes the same arguments as the `range` table function and produces the rows on one thread, for a query whose result depends on which thread produced a row, such as one that fills a table from a seeded `random()`:
+
+<SqlLogicTest id="sql/query_syntax/from_and_join/index/range_st" />
+
 ## Joins
 
 Joins are a fundamental relational operation used to connect two tables or relations horizontally.
@@ -155,7 +160,7 @@ Return the regions for the nations:
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/example_024" />
 
-The expressions do not have to be equalities – any predicate can be used:
+The expressions do not have to be equalities - any predicate can be used:
 
 Return the pairs of jobs where one ran longer but cost less:
 
@@ -189,7 +194,7 @@ Anti joins provide the same logic as the `NOT IN` operator, except anti joins ig
 
 #### Semi Join Example
 
-Return a list of city–airport code pairs from the `city_airport` table where the airport name **is available** in the `airport_names` table:
+Return a list of city-airport code pairs from the `city_airport` table where the airport name **is available** in the `airport_names` table:
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/example_029" />
 
@@ -199,7 +204,7 @@ This query is equivalent to:
 
 #### Anti Join Example
 
-Return a list of city–airport code pairs from the `city_airport` table where the airport name **is not available** in the `airport_names` table:
+Return a list of city-airport code pairs from the `city_airport` table where the airport name **is not available** in the `airport_names` table:
 
 <SqlLogicTest id="sql/query_syntax/from_and_join/index/example_031" />
 

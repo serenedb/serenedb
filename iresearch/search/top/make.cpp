@@ -21,164 +21,289 @@
 #include "iresearch/search/top/make.hpp"
 
 #include <span>
-#include <vector>
+#include <typeinfo>
 
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/collectors.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/detail/ngram_of.hpp"
-#include "iresearch/search/detail/phrase_of.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
-#include "iresearch/search/filters/all_filter.hpp"
-#include "iresearch/search/filters/wildcard_ngram_filter.hpp"
+#include "iresearch/search/detail/make.hpp"
+#include "iresearch/search/detail/make_term.hpp"
+#include "iresearch/search/detail/phrase_match.hpp"
+#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/lead/bitset_docs.hpp"
 #include "iresearch/search/lead/impl.hpp"
-#include "iresearch/search/lead/make.hpp"
-#include "iresearch/search/lead/two_phase_docs.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/ngram_similarity_query.hpp"
 #include "iresearch/search/queries/phrase_query.hpp"
-#include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/search/queries/token_phrase_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
+#include "iresearch/search/top/constant_union_member.hpp"
 #include "iresearch/search/top/empty.hpp"
-#include "iresearch/search/top/make_boolean.hpp"
-#include "iresearch/search/top/walk.hpp"
+#include "iresearch/search/top/family.hpp"
+#include "iresearch/search/top/make_pruned_disjunction.hpp"
 
 namespace irs::top {
 namespace {
 
-Root::ptr MakeUnscored(const FixedPhraseQuery& query, const Context& ctx) {
-  if (ctx.table != nullptr) {
-    return irs::detail::MakeFixedPhrase<FilteredConstantWalk, Root::ptr>(
-      query, ctx.table, score_t{0});
+class ProfiledMember : public QueryProfile::Profiled<UnionMember> {
+ public:
+  ProfiledMember(UnionMember::ptr inner, QueryProfile::Executed& slot)
+    : Profiled{std::move(inner), slot} {
+    _doc = _inner->Value();
   }
-  return irs::detail::MakeFixedPhrase<PlainConstantWalk, Root::ptr>(
-    query, utils::Empty{}, score_t{0});
-}
 
-Root::ptr MakeUnscored(const VariadicPhraseQuery& query, const Context& ctx) {
-  if (ctx.table != nullptr) {
-    return irs::detail::MakeVariadicPhrase<FilteredConstantWalk, Root::ptr>(
-      query, ctx.table, score_t{0});
+  doc_id_t Seek(doc_id_t target) final {
+    const auto doc = _counter.Sample([&] { return _inner->Seek(target); });
+    _counter.Docs(doc == target);
+    return _doc = doc;
   }
-  return irs::detail::MakeVariadicPhrase<PlainConstantWalk, Root::ptr>(
-    query, utils::Empty{}, score_t{0});
-}
 
-Root::ptr MakeUnscored(const NGramSimilarityQuery& query, const Context& ctx) {
-  return irs::detail::Build(
-    query, [&]<typename Slots>(auto&&... args) -> Root::ptr {
-      using Node = lead::TwoPhaseDocs<Slots>;
-      return MakeShape<ConstantWalk, Node>(
-        ctx, score_t{0}, std::forward<decltype(args)>(args)...);
+  doc_id_t AdvanceBlock(doc_id_t target) final {
+    const auto last =
+      _counter.Sample([&] { return _inner->AdvanceBlock(target); });
+    _doc = _inner->Value();
+    return last;
+  }
+
+  score_t MaxScore(doc_id_t last) final { return _inner->MaxScore(last); }
+
+  doc_id_t SkipNonCompetitive(doc_id_t first, doc_id_t second,
+                              score_t threshold) final {
+    const auto doc = _counter.Sample(
+      [&] { return _inner->SkipNonCompetitive(first, second, threshold); });
+    _doc = _inner->Value();
+    return doc;
+  }
+
+  void ForEachScoredBlock(doc_id_t max, Visit visit) final {
+    uint64_t docs = 0;
+    _counter.Time([&] {
+      _inner->ForEachScoredBlock(
+        max, [&](doc_id_t* block, uint32_t count, score_t* scores) {
+          docs += count;
+          visit(block, count, scores);
+        });
     });
+    _counter.Docs(docs);
+    _doc = _inner->Value();
+  }
+
+  void Fill(doc_id_t min, doc_id_t max, uint64_t* mask, score_t* window) final {
+    const auto before = QueryProfile::WindowDocs(mask, min, max);
+    _counter.Time([&] { _inner->Fill(min, max, mask, window); });
+    _counter.Docs(QueryProfile::WindowDocs(mask, min, max) - before);
+    _doc = _inner->Value();
+  }
+
+  uint32_t ScoreCandidates(doc_id_t* docs, score_t* scores, uint32_t count,
+                           bool required) final {
+    const auto kept = _counter.Time(
+      [&] { return _inner->ScoreCandidates(docs, scores, count, required); });
+    _counter.Docs(kept);
+    _doc = _inner->Value();
+    return kept;
+  }
+};
+
+class ProfiledClause : public QueryProfile::Profiled<PrunedClause> {
+ public:
+  using Profiled::Profiled;
+
+  doc_id_t Probe(doc_id_t target) final {
+    const auto doc = _counter.Sample([&] { return _inner->Probe(target); });
+    _counter.Docs(doc == target);
+    return doc;
+  }
+
+  doc_id_t AdvanceBlock(doc_id_t target) final {
+    return _counter.Sample([&] { return _inner->AdvanceBlock(target); });
+  }
+
+  score_t MaxScore(doc_id_t last) final { return _inner->MaxScore(last); }
+
+  void FetchScoreArgs(uint32_t slot) final { _inner->FetchScoreArgs(slot); }
+
+  ScoreFunction PrepareScore() final { return _inner->PrepareScore(); }
+
+  uint32_t TakeReads() final { return _inner->TakeReads(); }
+};
+
+template<typename Wrapper, typename Ptr>
+Ptr ProfileMember(const QueryBuilder& query, Ptr node) {
+  if (auto* profile = query.Profile(); profile && node) [[unlikely]] {
+    return profile->WrapAs<Wrapper>(std::move(node), query.ProfileNode());
+  }
+  return node;
+}
+
+template<typename Query>
+Root::ptr MakeAnyPhrase(const Query& query, const Context& ctx) {
+  return Resolve<irs::detail::PhraseMatchAxis>(
+    query, [&]<irs::detail::PhraseMatch M> -> Root::ptr {
+      if constexpr (M != irs::detail::PhraseMatch::Slop) {
+        if (ctx.prune) {
+          if (auto pruned = PhraseMaker<M, Query>::Pruned(query, ctx)) {
+            return pruned;
+          }
+        }
+      }
+      return irs::detail::ScoredMaker<Family, irs::detail::PhraseKind<M>,
+                                      Query>::Make(query, ctx);
+    });
+}
+
+template<typename Result, typename Make>
+Result MakePhraseOf(const QueryBuilder& query, Make&& make) {
+  if (query.Kind() != QueryKind::Phrase) {
+    return {};
+  }
+  const auto resolve = [&](const auto& phrase) {
+    return Resolve<irs::detail::PhraseMatchAxis>(
+      phrase, [&]<irs::detail::PhraseMatch M> -> Result {
+        if constexpr (M != irs::detail::PhraseMatch::Slop) {
+          return make.template operator()<M>(phrase);
+        } else {
+          return {};
+        }
+      });
+  };
+  if (utils::downCast<PhraseQuery>(query).state.Fixed()) {
+    return resolve(utils::downCast<FixedPhraseQuery>(query));
+  }
+  return resolve(utils::downCast<VariadicPhraseQuery>(query));
+}
+
+UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
+                                    const Context& ctx) {
+  if (query.Kind() != QueryKind::Terms) {
+    return {};
+  }
+  const auto& multi = utils::downCast<MultiTermQuery>(query);
+  if (multi.MergeType() != ScoreMergeType::Max ||
+      !IsConstantScore(multi.Stats(ScoredOf(ctx)).scorer)) {
+    return {};
+  }
+  const auto score = irs::detail::AllDocsScoreOf(multi, ScoredOf(ctx));
+  const auto& state = multi.State();
+  const auto* const field = state.Reader();
+  const std::span<const MultiTermState::Entry> terms{state.Terms()};
+  const auto* const doc = irs::detail::DocOf(*field);
+  const auto docs_count = static_cast<doc_id_t>(multi.Segment().Docs());
+  if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
+                                                          docs_count)) {
+    auto buckets = irs::detail::DisjunctionBuckets(terms, field);
+    return memory::make_managed<ConstantUnionMember<lead::BitsetDocs>>(
+      score, irs::detail::BuildBitset(buckets, doc, docs_count));
+  }
+  auto docs = multi.PlanLead({});
+  if (!docs) {
+    return {};
+  }
+  return memory::make_managed<ConstantUnionMember<lead::Erased>>(
+    score, std::move(docs));
 }
 
 }  // namespace
 
+UnionMember::ptr MakeUnionMember(const QueryBuilder& query,
+                                 const Context& ctx) {
+  auto member = MakePhraseOf<UnionMember::ptr>(
+    query,
+    [&]<irs::detail::PhraseMatch M, typename Phrase>(const Phrase& phrase) {
+      return PhraseMaker<M, Phrase>::Member(phrase, ctx);
+    });
+  if (!member) {
+    member = MakeConstantMember(query, ctx);
+  }
+  return ProfileMember<ProfiledMember>(query, std::move(member));
+}
+
+PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
+                                        const Context& ctx) {
+  return ProfileMember<ProfiledClause>(
+    query, MakePhraseOf<PrunedClause::ptr>(
+             query, [&]<irs::detail::PhraseMatch M, typename Phrase>(
+                      const Phrase& phrase) {
+               return PhraseMaker<M, Phrase>::Clause(phrase, ctx);
+             }));
+}
+
 Root::ptr MakeEmpty() { return memory::make_managed<Empty>(); }
-
-Root::ptr Make(const TermQuery& query, const Context& ctx) {
-  const irs::detail::PostingClause posting{.state = query.State(),
-                                           .boost = query.Boost(),
-                                           .stats = query.Stats(ScoredOf(ctx))};
-  if (posting.state.cookie.docs_count == 1) {
-    return MakeSinglePosting(posting, query.Segment(), ctx);
-  }
-  if (ctx.prune) {
-    if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
-      return pruned;
-    }
-  }
-  return MakePosting(posting, query.Segment(), ctx);
-}
-
-Root::ptr Make(const MultiTermQuery& query, const Context& ctx) {
-  const auto& state = query.State();
-  const auto merge = query.MergeType();
-  const auto* const field = state.Reader();
-  const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
-  const auto boost = query.Boost();
-  const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  if (terms.size() == 1) {
-    const auto posting =
-      irs::detail::ClauseOf(terms.front(), field, scorer, boost);
-    if (posting.state.cookie.docs_count == 1) {
-      return MakeSinglePosting(posting, query.Segment(), ctx);
-    }
-    if (ctx.prune) {
-      if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
-        return pruned;
-      }
-    }
-    return MakePosting(posting, query.Segment(), ctx);
-  }
-  const auto uniformity = irs::detail::UniformityOf(*state.Reader(), scorer);
-  if (ctx.prune) {
-    if (merge == ScoreMergeType::Sum) {
-      if (auto pruned =
-            MakePrunedDisjunction(terms, {}, uniformity, field, scorer, boost,
-                                  {}, {}, query.Segment(), ctx, merge)) {
-        return pruned;
-      }
-    }
-  }
-  return MakeWindowDisjunction(terms, {}, uniformity, field, scorer, boost,
-                               query.Segment(), ctx, merge, 0);
-}
-
-Root::ptr Make(const FixedPhraseQuery& query, const Context& ctx) {
-  if (query.Stats().stats == nullptr) {
-    return MakeUnscored(query, ctx);
-  }
-  const auto match = irs::detail::MatchOf(query);
-  if (match == irs::detail::PhraseMatch::Slop) {
-    return MakeFixedPhraseSlop(query, ctx);
-  }
-  const auto intervals = match == irs::detail::PhraseMatch::Intervals;
-  if (ctx.prune) {
-    if (auto pruned = intervals ? MakeFixedPhraseIntervalsPruned(query, ctx)
-                                : MakeFixedPhrasePruned(query, ctx)) {
-      return pruned;
-    }
-  }
-  return intervals ? MakeFixedPhraseIntervals(query, ctx)
-                   : MakeFixedPhrase(query, ctx);
-}
-
-Root::ptr Make(const VariadicPhraseQuery& query, const Context& ctx) {
-  if (query.Stats().stats == nullptr) {
-    return MakeUnscored(query, ctx);
-  }
-  return irs::detail::ResolveMatch(
-    query, [&] { return MakeVariadicPhraseSlop(query, ctx); },
-    [&] { return MakeVariadicPhraseIntervals(query, ctx); },
-    [&] { return MakeVariadicPhrase(query, ctx); });
-}
-
-Root::ptr Make(const NGramSimilarityQuery& query, const Context& ctx) {
-  if (query.Stats().stats == nullptr) {
-    return MakeUnscored(query, ctx);
-  }
-  return query.Every() ? MakeNGramAll(query, ctx) : MakeNGram(query, ctx);
-}
-
-Root::ptr Make(const AllQuery& query, const Context& ctx) {
-  return MakeAll(query.Segment(), ctx, query.Stats(ScoredOf(ctx)),
-                 query.Boost());
-}
-
-Root::ptr Make(const WildcardNGramQuery& query, const Context& ctx) {
-  return MakeWildcardNGram(query, ctx);
-}
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
     return MakeEmpty();
   }
   const detail::FoldReachScope reach{ctx.span};
-  return query.PlanTop(ctx);
+  return ProfileRoot(query, ctx, [&](const Context& profiled) {
+    return query.PlanTop(profiled);
+  });
+}
+
+Root::ptr Family::Make(const FixedPhraseQuery& query, const Context& ctx) {
+  return MakeAnyPhrase(query, ctx);
+}
+
+Root::ptr Family::Make(const VariadicPhraseQuery& query, const Context& ctx) {
+  return MakeAnyPhrase(query, ctx);
+}
+
+Root::ptr Family::Make(const TokenPhraseQuery& query, const Context& ctx) {
+  if (PruneByBounds(ctx)) {
+    if (auto pruned = MakeTokenPhrasePruned(query, ctx)) {
+      return pruned;
+    }
+  }
+  return irs::detail::ScoredMaker<Family, irs::detail::TokenPhraseKind,
+                                  TokenPhraseQuery>::Make(query, ctx);
+}
+
+Root::ptr Family::Make(const TermQuery& query, const Context& ctx) {
+  if (PruneByBounds(ctx) && query.State().cookie.docs_count != 1) {
+    const irs::detail::PostingClause posting{
+      .state = query.State(),
+      .boost = query.Boost(),
+      .stats = query.Stats(ScoredOf(ctx)),
+    };
+    if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
+      return pruned;
+    }
+  }
+  return irs::detail::MakeQuery<Family>(query, ctx);
+}
+
+Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
+  const auto& state = query.State();
+  const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
+  const std::span<const MultiTermState::Entry> terms{state.Terms()};
+  if (ctx.prune && terms.size() > 1 &&
+      query.MergeType() == ScoreMergeType::Max && IsConstantScore(scorer)) {
+    return irs::detail::PlanConstant<Family>(
+      query, irs::detail::AllDocsScoreOf(query, ScoredOf(ctx)), ctx);
+  }
+  if (PruneByBounds(ctx)) {
+    const auto* const field = state.Reader();
+    const auto boost = query.Boost();
+    if (terms.size() == 1) {
+      const auto posting =
+        irs::detail::ClauseOf(terms.front(), field, scorer, boost);
+      if (posting.state.cookie.docs_count != 1) {
+        if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
+          return pruned;
+        }
+      }
+    } else if (query.MergeType() == ScoreMergeType::Sum) {
+      if (auto pruned =
+            PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
+              terms, {}, irs::detail::UniformityOf(*field, scorer), field,
+              scorer, boost, {}, {}, query.Segment(), ctx,
+              ScoreMergeType::Sum)) {
+        return pruned;
+      }
+    }
+  }
+  return irs::detail::MakeQuery<Family>(query, ctx);
 }
 
 }  // namespace irs::top

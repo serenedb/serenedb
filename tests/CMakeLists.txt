@@ -1,4 +1,15 @@
-add_compile_warnings_flags()
+add_library(
+    iresearch-test-writer
+    OBJECT
+    EXCLUDE_FROM_ALL
+    iresearch/hook_file_system.cpp
+    iresearch/index_dir.cpp
+)
+target_include_directories(
+    iresearch-test-writer
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/iresearch
+)
+target_link_libraries(iresearch-test-writer PUBLIC iresearch)
 
 add_subdirectory(bench EXCLUDE_FROM_ALL)
 

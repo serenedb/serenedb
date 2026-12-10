@@ -6,9 +6,7 @@
 # individual privilege, by REVOKE ALL, or by dropping the table itself.
 #
 # The grantee here is always a role distinct from the table owner (the table is
-# owned by the superuser that creates it). DETAIL wording differs across engines
-# (PG says "privileges for table ...", serenedb says "N object(s) ... depend on
-# role ...") so it is swallowed with <slt:ignore>.
+# owned by the superuser that creates it).
 #
 # Column-level grants (GRANT SELECT (col) ...) are deliberately NOT covered:
 # real PG refuses DROP ROLE while a column grant exists, but serenedb does not
@@ -48,6 +46,14 @@ statement ok
 GRANT SELECT ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -71,6 +77,14 @@ statement ok
 GRANT INSERT ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -94,6 +108,14 @@ statement ok
 GRANT UPDATE ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -117,6 +139,14 @@ statement ok
 GRANT DELETE ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -140,6 +170,14 @@ statement ok
 GRANT TRUNCATE ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -163,6 +201,14 @@ statement ok
 GRANT REFERENCES ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -186,6 +232,14 @@ statement ok
 GRANT TRIGGER ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -209,6 +263,14 @@ statement ok
 GRANT ALL ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -232,6 +294,14 @@ statement ok
 GRANT SELECT ON dat_iceberg TO dat_vedernikoff WITH GRANT OPTION;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -255,6 +325,14 @@ statement ok
 GRANT SELECT, INSERT, UPDATE ON dat_iceberg TO dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -266,6 +344,14 @@ statement ok
 REVOKE SELECT ON dat_iceberg FROM dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -277,6 +363,14 @@ statement ok
 REVOKE INSERT ON dat_iceberg FROM dat_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -301,6 +395,14 @@ statement ok
 GRANT SELECT, INSERT ON dat_iceberg TO dat_kostya;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_kostya;
+----
+db error: ERROR: role "dat_kostya" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_kostya;
 ----
@@ -332,6 +434,14 @@ statement ok
 GRANT SELECT ON dat_iceberg TO dat_clickclack;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_vedernikoff;
+----
+db error: ERROR: role "dat_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_vedernikoff;
 ----
@@ -348,6 +458,14 @@ DROP ROLE dat_vedernikoff;
 
 
 # clickclack's grant is untouched, so clickclack is still refused.
+skipif serenedb
+statement error
+DROP ROLE dat_clickclack;
+----
+db error: ERROR: role "dat_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_clickclack;
 ----
@@ -389,6 +507,14 @@ statement ok
 GRANT INSERT ON dat_iceberg TO dat_kostya;
 
 
+skipif serenedb
+statement error
+DROP ROLE dat_kostya;
+----
+db error: ERROR: role "dat_kostya" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dat_kostya;
 ----

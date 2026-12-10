@@ -18,28 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/bitset_of.hpp"
+#include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/detail/fill_posting_scored.hpp"
+#include "iresearch/search/detail/window_set.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/constant_scored.hpp"
 #include "iresearch/search/fill/impl.hpp"
-#include "iresearch/search/fill/plan.hpp"
-#include "iresearch/search/scorers/all_docs_score.hpp"
+#include "iresearch/search/fill/make.hpp"
+#include "iresearch/search/fill/set_leaves.hpp"
 
 namespace irs::fill {
 
-Node::ptr MakeAllScored(const SubReader& segment, const detail::ScoredCtx& ctx,
-                        const detail::StatsRecord& record, ScoreMergeType merge,
-                        score_t boost) {
-  const auto value =
-    detail::AllDocsScore(segment, detail::ScoreArgs{.scorer = record.scorer,
-                                                    .stats = record.stats,
-                                                    .fetcher = ctx.fetcher,
-                                                    .boost = boost});
-  return memory::make_managed<Impl<ConstantScored<AllDocs>>>(merge, value,
-                                                             segment);
-}
-
-Node::ptr MakeAllScored(const SubReader& segment, ScoreMergeType merge,
+Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score) {
   return memory::make_managed<Impl<ConstantScored<AllDocs>>>(merge, score,
                                                              segment);

@@ -28,12 +28,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <markdown_utils.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "connector/functions/markdown_render.h"
@@ -360,11 +361,10 @@ TEST_F(DocsIndex, LayoutMustNameTheTermsOfEveryIndexedColumn) {
       line = line.substr(0, line.rfind(' '));
     }
   }
-  const auto layout = absl::StrJoin(lines, "\n");
+  auto layout = absl::StrJoin(lines, "\n");
   const IndexFile file{
     .name = kLayoutFile,
-    .bytes = {reinterpret_cast<const std::uint8_t*>(layout.data()),
-              layout.size()}};
+    .bytes = {reinterpret_cast<std::uint8_t*>(layout.data()), layout.size()}};
   try {
     CheckLayout({&file, 1});
     FAIL() << "a layout without the title terms was accepted";
@@ -530,10 +530,10 @@ TEST(DocsRender, ShallowNestingKeepsItsLayout) {
 }
 
 TEST(DocsRender, LinkLabelPrecedesItsResolvedTarget) {
-  const auto out =
-    connector::RenderMarkdown("see [`serened shell`](./serened-shell.md#x) now",
-                              80, false, "clients/serened-psql.md");
-  EXPECT_NE(out.find("see serened shell (clients/serened-shell.md) now"),
+  const auto out = connector::RenderMarkdown(
+    "see [`serenedb shell`](./serened-shell.md#x) now", 80, false,
+    "clients/serened-psql.md");
+  EXPECT_NE(out.find("see serenedb shell (clients/serened-shell.md) now"),
             std::string::npos);
 }
 
@@ -664,32 +664,9 @@ TEST(DocsRender, GluedPunctuationWrapsWithItsWord) {
 }
 
 size_t InvalidUtf8At(std::string_view text) {
-  size_t i = 0;
-  while (i < text.size()) {
-    const auto c = static_cast<unsigned char>(text[i]);
-    size_t len = 1;
-    if ((c & 0x80) == 0) {
-      len = 1;
-    } else if ((c & 0xE0) == 0xC0) {
-      len = 2;
-    } else if ((c & 0xF0) == 0xE0) {
-      len = 3;
-    } else if ((c & 0xF8) == 0xF0) {
-      len = 4;
-    } else {
-      return i;
-    }
-    if (i + len > text.size()) {
-      return i;
-    }
-    for (size_t k = 1; k < len; ++k) {
-      if ((static_cast<unsigned char>(text[i + k]) & 0xC0) != 0x80) {
-        return i;
-      }
-    }
-    i += len;
-  }
-  return std::string_view::npos;
+  const auto valid =
+    duckdb::Utf8Proc::ValidPrefixLength(text.data(), text.size());
+  return valid == text.size() ? std::string_view::npos : valid;
 }
 
 void ExpectValidUtf8(std::string_view out, std::string_view path, bool color) {

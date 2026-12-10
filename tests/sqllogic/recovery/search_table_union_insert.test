@@ -9,35 +9,24 @@ RESET sdb_faults;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 SET profiling_renderer_settings = {'deterministic': true};
 
 query
-EXPLAIN INSERT INTO u
+EXPLAIN (FORMAT compact) INSERT INTO u
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y)
   UNION ALL
   SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet');
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────────────────╮
-╰─────────────────┬─────────────────╯
-╭─ PROJECTION ────┴─────────────────╮
-│ Projections: CAST(#0 AS INTEGER), │
-│              #1                   │
-│ ~60,002 rows                      │
-╰─────────────────┬─────────────────╯
-╭─ UNION ─────────┴─────────────────╮
-╰─────────────────┬─────────────────╯
-                  ├─────────────────────────────────╮
-╭─ PROJECTION ────┴─────────────────╮  ╭─ READ_PARQUET ─────────╮
-│ Projections: x, y                 │  │ Function: READ_PARQUET │
-│ ~2 rows                           │  │ Projections: x, y      │
-╰─────────────────┬─────────────────╯  │ ~60,000 rows           │
-╭─ COLUMN_DATA_SCAN ────────────────╮  ╰────────────────────────╯
-│ ~2 rows                           │
-╰───────────────────────────────────╯
+INSERT
+  PROJECTION (est=60002) Projections: CAST(#0 AS INTEGER), #1
+    UNION
+      PROJECTION (est=2) Projections: x, y
+        COLUMN_DATA_SCAN (est=2)
+      READ_PARQUET (est=60000) Function: READ_PARQUET; Projections: x, y
 
 statement ok
 SET threads = 1;
@@ -49,7 +38,7 @@ INSERT INTO u
   SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet');
 
 statement ok
-VACUUM (REFRESH_TABLE) u;
+VACUUM (FLUSH_TABLE) u;
 
 query
 SELECT value FROM sdb_metrics
@@ -79,7 +68,7 @@ DROP TABLE u;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO u
@@ -88,7 +77,7 @@ INSERT INTO u
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y);
 
 statement ok
-VACUUM (REFRESH_TABLE) u;
+VACUUM (FLUSH_TABLE) u;
 
 query
 SELECT value FROM sdb_metrics
@@ -112,16 +101,20 @@ SET threads = 4;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO u
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y)
   UNION ALL
-  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet');
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x < 20000
+  UNION ALL
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x >= 20000 AND x < 40000
+  UNION ALL
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x >= 40000;
 
 statement ok
-VACUUM (REFRESH_TABLE) u;
+VACUUM (FLUSH_TABLE) u;
 
 query
 SELECT value > 2 AS parallel FROM sdb_metrics
@@ -151,16 +144,20 @@ DROP TABLE u;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO u
-  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet')
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x < 20000
+  UNION ALL
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x >= 20000 AND x < 40000
+  UNION ALL
+  SELECT x, y FROM read_parquet('${__TEST_DIR__}/union_src.parquet') WHERE x >= 40000
   UNION ALL
   SELECT * FROM (VALUES (5, 'i5'), (7, 'i7')) v(x, y);
 
 statement ok
-VACUUM (REFRESH_TABLE) u;
+VACUUM (FLUSH_TABLE) u;
 
 query
 SELECT value > 2 AS parallel FROM sdb_metrics
@@ -181,7 +178,7 @@ DROP TABLE u;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 BEGIN;
@@ -199,7 +196,7 @@ statement ok
 COMMIT;
 
 statement ok
-VACUUM (REFRESH_TABLE) u;
+VACUUM (FLUSH_TABLE) u;
 
 query
 SELECT count(x) AS n, count(DISTINCT y) AS d FROM u;
@@ -223,10 +220,10 @@ DROP TABLE u;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
-  WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'crash_after_search_wal_commit';
+SET sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO u

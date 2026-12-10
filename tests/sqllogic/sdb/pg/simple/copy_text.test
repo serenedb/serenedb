@@ -145,3 +145,221 @@ SELECT count(*) AS nulls FROM bdst WHERE maybe IS NULL;
 ----
 nulls
 6666
+
+
+statement ok
+CREATE TABLE csv_case (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO csv_case VALUES (1, ''), (2, NULL);
+
+
+statement ok
+COPY csv_case TO '${__TEST_DIR__}/copy_text_csv_case.csv' (FORMAT 'CSV');
+
+
+query
+SELECT count(*) AS lines FROM read_csv('${__TEST_DIR__}/copy_text_csv_case.csv', header = false, all_varchar = true);
+----
+lines
+2
+
+
+statement ok
+CREATE TABLE csv_case_dst (a INT, b TEXT);
+
+
+statement ok
+COPY csv_case_dst FROM '${__TEST_DIR__}/copy_text_csv_case.csv' (FORMAT 'CSV');
+
+
+query
+SELECT a, b IS NULL AS null_b, length(b) AS len FROM csv_case_dst ORDER BY a;
+----
+a	null_b	len
+1	f	0
+2	t	NULL
+
+
+statement ok
+CREATE TABLE xml_src (id INT, body TEXT);
+
+
+statement ok
+CREATE TABLE xml_dst (id INT, body XML);
+
+
+statement count 2
+INSERT INTO xml_src VALUES (1, '<a/>'), (2, '<a/><b/>');
+
+
+statement count 2
+COPY xml_src TO '${__TEST_DIR__}/copy_text_xml.txt' (FORMAT text);
+
+
+statement ok
+SET xmloption = document;
+
+
+statement error
+COPY xml_dst FROM '${__TEST_DIR__}/copy_text_xml.txt' (FORMAT text);
+----
+db error: ERROR: invalid XML document
+DETAIL: line 1: Extra content at the end of the document
+
+
+statement ok
+RESET xmloption;
+
+
+statement count 2
+COPY xml_dst FROM '${__TEST_DIR__}/copy_text_xml.txt' (FORMAT text);
+
+
+query
+SELECT id, body FROM xml_dst ORDER BY id;
+----
+id	body
+1	<a/>
+2	<a/><b/>
+
+
+statement ok
+CREATE TABLE huge_dst (h HUGEINT, u UHUGEINT);
+
+
+statement ok
+COPY (SELECT ('-170141183460469231731687303715884105728' || chr(9) || '340282366920938463463374607431768211455' || chr(10) || '170141183460469231731687303715884105727' || chr(9) || '0' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/copy_text_huge.txt' (FORMAT BLOB);
+
+
+statement count 2
+COPY huge_dst FROM '${__TEST_DIR__}/copy_text_huge.txt' (FORMAT text);
+
+
+query
+SELECT h, u FROM huge_dst ORDER BY h;
+----
+h	u
+-170141183460469231731687303715884105728	340282366920938463463374607431768211455
+170141183460469231731687303715884105727	0
+
+
+statement ok
+COPY (SELECT ('1' || chr(9) || '340282366920938463463374607431768211456' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/copy_text_huge_bad.txt' (FORMAT BLOB);
+
+
+statement error
+COPY huge_dst FROM '${__TEST_DIR__}/copy_text_huge_bad.txt' (FORMAT text);
+----
+db error: ERROR: value "340282366920938463463374607431768211456" is out of range for type uhugeint
+
+
+statement ok
+CREATE TABLE lsrc (id INT, s TEXT);
+
+
+statement count 4
+INSERT INTO lsrc VALUES
+  (1, '|' || repeat('a', 40) || chr(9) || repeat('b', 40) || chr(13) || 'cd'),
+  (2, repeat('c', 33) || chr(7) || chr(14) || chr(8) || repeat('d', 40) || chr(92) || 'eee'),
+  (3, repeat('f', 32) || chr(10) || chr(11) || chr(12) || repeat('g', 40)),
+  (4, repeat('h', 10) || chr(92) || repeat('i', 40));
+
+
+statement count 4
+COPY (SELECT * FROM lsrc ORDER BY id) TO '${__TEST_DIR__}/copy_text_long.txt' (FORMAT text, DELIMITER '|');
+
+
+query
+SELECT replace(replace(line, chr(7), '<7>'), chr(14), '<14>') AS line
+FROM (SELECT unnest(string_to_array(rtrim(content, chr(10)), chr(10))) AS line
+      FROM read_text('${__TEST_DIR__}/copy_text_long.txt')) lines;
+----
+line
+1|\\|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\rcd
+2|ccccccccccccccccccccccccccccccccc<7><14>\\bdddddddddddddddddddddddddddddddddddddddd\\\\eee
+3|ffffffffffffffffffffffffffffffff\\n\\v\\fgggggggggggggggggggggggggggggggggggggggg
+4|hhhhhhhhhh\\\\iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
+
+
+statement ok
+CREATE TABLE copy_text_ts (s TIMESTAMP_S, m TIMESTAMP_MS, n TIMESTAMP_NS);
+
+
+statement ok
+COPY (SELECT 'x'::BLOB) TO '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT BLOB);
+
+
+statement error
+COPY copy_text_ts (s) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type timestamp: "x"
+
+
+statement error
+COPY copy_text_ts (m) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type timestamp: "x"
+
+
+statement error
+COPY copy_text_ts (n) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
+----
+db error: ERROR: invalid input syntax for type timestamp: "x"
+
+
+statement ok
+SET TimeZone = 'Asia/Kolkata';
+
+
+statement count 1
+COPY (SELECT '294247-01-10 04:00:54.775806+00'::TIMESTAMPTZ AS t) TO '${__TEST_DIR__}/copy_text_tz_max.txt' (FORMAT text);
+
+
+query
+SELECT replace(content, chr(10), '|') AS content FROM read_text('${__TEST_DIR__}/copy_text_tz_max.txt');
+----
+content
+294247-01-10 09:30:54.775806+05:30|
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+CREATE TABLE copy_text_tns (a TIME_NS, b TEXT);
+
+
+statement ok
+INSERT INTO copy_text_tns VALUES ('01:02:03.123456789', 'x:y'), (NULL, NULL);
+
+
+statement count 2
+COPY copy_text_tns TO '${__TEST_DIR__}/copy_text_tns_colon.txt' (FORMAT text, DELIMITER ':');
+
+
+query
+SELECT replace(replace(content, chr(10), '|'), chr(92), '/') AS content FROM read_text('${__TEST_DIR__}/copy_text_tns_colon.txt');
+----
+content
+01/:02/:03.123456789:x/:y|/N:/N|
+
+
+statement ok
+CREATE TABLE copy_text_tns_in (a TIME_NS, b TEXT);
+
+
+statement count 2
+COPY copy_text_tns_in FROM '${__TEST_DIR__}/copy_text_tns_colon.txt' (FORMAT text, DELIMITER ':');
+
+
+query
+SELECT a::TEXT AS a, b FROM copy_text_tns_in ORDER BY a NULLS LAST;
+----
+a	b
+01:02:03.123456789	x:y
+NULL	NULL

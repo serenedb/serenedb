@@ -22,7 +22,7 @@
 
 namespace sdb::app {
 
+void ReserveFileDescriptors();
 void InitProcess(const char* argv0);
-void ShutdownGlobals();
 
 }  // namespace sdb::app

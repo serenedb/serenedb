@@ -21,7 +21,9 @@
 #pragma once
 
 #include <cmath>
-#include <duckdb/common/enums/order_type.hpp>
+#include <iresearch/common/enums/order_type.hpp>
+#include <iresearch/index/column_info.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -36,9 +38,10 @@ namespace sdb::connector {
 // distance kernels), so the emit is applied directly -- no negation here.
 enum class ScoreEmit : uint8_t {
   Identity,  // score        (cosine_similarity, inner_product)
-  SqrtNeg,   // sqrt(-score) (l2_distance / `<->` / l2_norm)
+  SqrtNeg,   // sqrt(0 - score) (l2_distance / `<->` / l2_norm)
   OneMinus,  // 1 - score    (cosine_distance)
-  Negate,    // -score       (l1, l2_sqr, negative_ip, l1_norm)
+  Negate,    // -score       (negative_ip)
+  ZeroMinus,
 };
 
 // Maps one raw "larger = nearer" score to its user-facing value. Single source
@@ -50,11 +53,13 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
     case ScoreEmit::Identity:
       return score;
     case ScoreEmit::SqrtNeg:
-      return std::sqrt(-score);
+      return std::sqrt(0.0F - score);
     case ScoreEmit::OneMinus:
       return 1.0F - score;
     case ScoreEmit::Negate:
       return -score;
+    case ScoreEmit::ZeroMinus:
+      return 0.0F - score;
   }
   SDB_UNREACHABLE();
 }
@@ -62,18 +67,39 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
 struct VectorScorerOptions {
   irs::field_id field_id;
   std::vector<float> query_vector;
+  std::shared_ptr<const duckdb::Expression> query_expr;
+  uint32_t dims = 0;
   irs::VectorMetric metric;
   ScoreEmit score_emit;
   duckdb::OrderType natural_order;
-  irs::field_id centroids_id = irs::field_limits::invalid();
-  irs::field_id postings_id = irs::field_limits::invalid();
+  irs::field_id ann_id = irs::field_limits::invalid();
   irs::VectorQuantization quant = irs::VectorQuantization::None;
+  uint32_t nb_bits = 0;
+  irs::AnnKind kind = irs::AnnKind::Ivf;
   uint32_t nprobe = 1;
-  uint32_t max_search_fanout = 16;
+  uint32_t min_search_fanout = 0;
+  uint32_t max_search_fanout = 0;
   uint32_t ef_search = 0;
+  uint32_t ef_construction = 0;
+  uint32_t posting_size = 0;
   uint32_t min_ef = 0;
+  uint32_t top_k = 0;
+  float rescore_width = 0.f;
+  bool rescore_all = false;
+  irs::HnswFilterMode hnsw_filter_mode = irs::HnswFilterMode::Auto;
+  irs::HnswColumnFilter hnsw_column_filter = irs::HnswColumnFilter::Auto;
+  bool exact = false;
   float radius = std::numeric_limits<float>::max();
   bool radius_inclusive = false;
+
+  bool PerRow() const noexcept {
+    return exact && top_k == 0 && radius == std::numeric_limits<float>::max();
+  }
+
+  bool ChecksColumns() const noexcept {
+    return exact || kind != irs::AnnKind::Hnsw ||
+           radius == std::numeric_limits<float>::max();
+  }
 
   float EffectiveRadius() const {
     if (radius == std::numeric_limits<float>::max()) {
@@ -86,21 +112,21 @@ struct VectorScorerOptions {
       case ScoreEmit::Identity:
         return radius;
       case ScoreEmit::SqrtNeg:
-        return radius * radius;
+        return std::copysign(radius * radius, radius);
       case ScoreEmit::OneMinus:
         return 1.0f - radius;
       case ScoreEmit::Negate:
-        return (metric == irs::VectorMetric::L2Sqr ||
-                metric == irs::VectorMetric::L1)
-                 ? radius
-                 : -radius;
+        return -radius;
+      case ScoreEmit::ZeroMinus:
+        return radius;
     }
     SDB_UNREACHABLE();
   }
 };
 
-irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
-                                  std::shared_ptr<const irs::Filter> inner,
-                                  float radius);
+irs::Filter::ptr MakeVectorFilter(
+  const VectorScorerOptions& vs, std::shared_ptr<const irs::Filter> inner,
+  float radius, std::shared_ptr<const irs::Filter> index_part = nullptr,
+  bool has_column_part = false);
 
 }  // namespace sdb::connector

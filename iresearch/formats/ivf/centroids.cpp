@@ -21,25 +21,28 @@
 #include "iresearch/formats/ivf/centroids.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/random/random.h>
+#include <absl/random/distributions.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/vector/array_vector.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <numeric>
-#include <random>
+#include <pcg_random.hpp>
 #include <utility>
 
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/store/data_output.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shuffle.hpp"
 
 namespace irs {
 namespace {
@@ -52,28 +55,26 @@ constexpr size_t kMaxTrainSample = 4ull * 1024 * 1024;
 constexpr size_t kClusterIters = 15;
 constexpr size_t kLeafClusterIters = 8;
 constexpr size_t kClusterRedos = 1;
-
-uint32_t CeilRoot(uint32_t target, uint32_t exp) noexcept {
-  if (exp <= 1 || target <= 1) {
-    return target;
-  }
-  auto w = static_cast<uint32_t>(std::ceill(
-    std::pow(static_cast<double>(target), 1.0 / static_cast<double>(exp))));
-  w = std::max<uint32_t>(w, 1);
-  SDB_ASSERT(std::pow(static_cast<double>(w), static_cast<double>(exp)) >=
-             target);
-  return w;
-}
+constexpr size_t kLayerRanges = 64;
 
 struct LayerLayout {
   size_t n_total;
   size_t body_start;
   size_t offsets_start;
 
-  static LayerLayout Read(IndexInput& in, size_t d) {
-    const size_t n_total = static_cast<size_t>(in.ReadI64());
-    const size_t body_start = static_cast<size_t>(in.Position());
+  static LayerLayout Read(duckdb::InputFileReader& in, size_t d) {
+    const size_t n_total = in.Read<uint64_t>();
+    const size_t body_start = BodyStart(in.Position());
     return {n_total, body_start, body_start + n_total * d * sizeof(float)};
+  }
+  static size_t BodyStart(uint64_t position) {
+    return static_cast<size_t>(position + (-position & (alignof(float) - 1)));
+  }
+  static void PadBody(duckdb::WriteStream& out) {
+    for (auto pad = BodyStart(out.Position()) - out.Position(); pad != 0;
+         --pad) {
+      out.Write<byte_type>(0);
+    }
   }
   size_t CentroidPos(size_t start, size_t d) const {
     return body_start + start * d * sizeof(float);
@@ -91,8 +92,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
                                         ReadContext& ctx, uint64_t n_train,
                                         uint32_t seed) {
   std::vector<float> sample(static_cast<size_t>(n_train) * d);
-  // TODO(codeworse): replace with PCG
-  absl::InsecureBitGen rng(std::seed_seq{seed});
+  pcg32 rng{seed};
   uint64_t seen = 0;
   const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
                                   const float* data,
@@ -105,8 +105,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
       if (seen < n_train) {
         std::memcpy(sample.data() + seen * d, v, d * sizeof(float));
       } else {
-        const uint64_t j =
-          std::uniform_int_distribution<uint64_t>{0, seen}(rng);
+        const uint64_t j = absl::Uniform<uint64_t>(rng, 0, seen + 1);
         if (j < n_train) {
           std::memcpy(sample.data() + j * d, v, d * sizeof(float));
         }
@@ -117,14 +116,14 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
 
   const auto* child = vector_column.Child();
   SDB_ASSERT(child);
-  const size_t n_seg = child->DataRgCount();
+  const size_t n_seg = child->DataBlocks().size();
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
     StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
   } else {
     std::vector<size_t> order(n_seg);
     std::iota(order.begin(), order.end(), size_t{0});
-    absl::InsecureBitGen seg_rng(std::seed_seq{seed});
-    std::shuffle(order.begin(), order.end(), seg_rng);
+    pcg32 seg_rng{seed};
+    Shuffle<size_t>(order, seg_rng);
 
     ColumnReader::VectorScratch scratch{vector_column.Type()};
     auto scan = vector_column.InitScan(ctx);
@@ -156,6 +155,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
     }
   }
   sample.resize(std::min<uint64_t>(seen, n_train) * d);
+  KeepTrainableRows(sample, d);
   return sample;
 }
 
@@ -318,8 +318,8 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
 }  // namespace
 
 std::vector<CentroidsNode> CentroidsNode::Deserialize(
-  IndexInput& in, size_t level, size_t d, std::span<const size_t> starts,
-  std::span<const size_t> sizes) {
+  duckdb::InputFileReader& in, size_t level, size_t d,
+  std::span<const size_t> starts, std::span<const size_t> sizes) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
   std::vector<CentroidsNode> nodes;
@@ -331,14 +331,14 @@ std::vector<CentroidsNode> CentroidsNode::Deserialize(
     in.Seek(layout.CentroidPos(start, d));
     node.centroids.resize(node.size * d);
     if (node.size != 0) {
-      in.ReadData(reinterpret_cast<byte_type*>(node.centroids.data()),
+      in.ReadOnce(reinterpret_cast<byte_type*>(node.centroids.data()),
                   node.size * sizeof(node.centroids[0]) * d);
     }
 
     if (level > 0) {
       node.child_offsets.resize(node.size + 1);
       in.Seek(layout.OffsetsPos(start));
-      in.ReadData(reinterpret_cast<byte_type*>(node.child_offsets.data()),
+      in.ReadOnce(reinterpret_cast<byte_type*>(node.child_offsets.data()),
                   (node.size + 1) * sizeof(size_t));
     }
     nodes.emplace_back(std::move(node));
@@ -350,14 +350,31 @@ std::vector<CentroidsNode> CentroidsNode::Deserialize(
 }
 
 std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
-  IndexInput& in, size_t level, size_t d, std::span<const size_t> starts,
-  std::span<const size_t> sizes, LayerBuffers& bufs, size_t& n_total) {
+  duckdb::InputFileReader& in, size_t level, size_t d,
+  std::span<const size_t> starts, std::span<const size_t> sizes,
+  LayerBuffers& bufs, size_t& n_total) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
   n_total = layout.n_total;
   std::vector<CentroidsNodeView> nodes;
   nodes.reserve(starts.size());
-  bufs.centroids.reserve(starts.size());
+  const auto& file = *in.File();
+  if (!file.IsMapped()) {
+    bufs.centroids.reserve(starts.size());
+  }
+  containers::SmallVector<duckdb::FileRange, kLayerRanges> ranges;
+  for (auto&& [start, size] : std::views::zip(starts, sizes)) {
+    if (size == 0) {
+      continue;
+    }
+    ranges.push_back({.offset = layout.CentroidPos(start, d),
+                      .size = size * d * sizeof(float)});
+    if (level > 0) {
+      ranges.push_back({.offset = layout.OffsetsPos(start),
+                        .size = (size + 1) * sizeof(size_t)});
+    }
+  }
+  file.Prefetch(ranges);
   bufs.child_offsets.reserve(starts.size());
   for (auto&& [start, size] : std::views::zip(starts, sizes)) {
     CentroidsNodeView node;
@@ -367,21 +384,19 @@ std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
       nodes.emplace_back(node);
       continue;
     }
-    const uint64_t offset = layout.CentroidPos(start, d);
-    const size_t centroids_bytes = size * d * sizeof(float);
-    if (const byte_type* p = in.ReadStable(offset, centroids_bytes)) {
-      node.centroids =
-        std::span<const float>{reinterpret_cast<const float*>(p), size * d};
-    } else {
-      auto& buf = bufs.centroids.emplace_back(size * d);
-      in.ReadData(offset, reinterpret_cast<byte_type*>(buf.data()),
-                  centroids_bytes);
-      node.centroids = std::span<const float>{buf.data(), size * d};
+    auto pinned =
+      in.PinShared(layout.CentroidPos(start, d), size * d * sizeof(float));
+    const auto* p = pinned.Ptr();
+    SDB_ASSERT(reinterpret_cast<uintptr_t>(p) % alignof(float) == 0);
+    node.centroids =
+      std::span<const float>{reinterpret_cast<const float*>(p), size * d};
+    if (pinned.IsValid()) {
+      bufs.centroids.push_back(std::move(pinned));
     }
     if (level > 0) {
       auto& off = bufs.child_offsets.emplace_back(size + 1);
-      in.ReadData(layout.OffsetsPos(start),
-                  reinterpret_cast<byte_type*>(off.data()),
+      in.Seek(layout.OffsetsPos(start));
+      in.ReadData(reinterpret_cast<byte_type*>(off.data()),
                   (size + 1) * sizeof(size_t));
       node.child_offsets = std::span<const size_t>{off.data(), size + 1};
     }
@@ -393,8 +408,9 @@ std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
   return nodes;
 }
 
-void CentroidsNode::Serialize(IndexOutput& out) const {
-  out.WriteU64(size);
+void CentroidsNode::Serialize(duckdb::WriteStream& out) const {
+  out.Write<uint64_t>(size);
+  LayerLayout::PadBody(out);
   if (size != 0) {
     out.WriteData(reinterpret_cast<const byte_type*>(centroids.data()),
                   size * d * sizeof(centroids[0]));
@@ -406,68 +422,78 @@ void CentroidsNode::Serialize(IndexOutput& out) const {
   }
 }
 
-IVFHeader IVFHeader::Deserialize(IndexInput& in) {
-  IVFHeader head;
-  head.metric = static_cast<VectorMetric>(in.ReadByte());
-  head.d = static_cast<uint32_t>(in.ReadI32());
-  return head;
+CentroidsTree::CentroidsTree(const IvfMeta& meta, field_id field,
+                             const duckdb::InputFile& file)
+  : _meta{meta}, _field{field}, _file{file} {
+  if (_meta.size == 0) {
+    _root.Get([&] {
+      CentroidsNode root{_meta.level, _meta.d};
+      root.size = 0;
+      return root;
+    });
+  }
 }
 
-void IVFHeader::Serialize(IndexOutput& out) const {
-  out.WriteByte(static_cast<byte_type>(metric));
-  out.WriteU32(d);
+const CentroidsNode& CentroidsTree::Root() const {
+  return _root.Get([&] {
+    SDB_ASSERT(_meta.size != 0);
+    return format_utils::ReadRange(
+      _file, _meta.offset, _meta.size, [&](duckdb::InputFileReader& in) {
+        const auto layout = LayerLayout::Read(in, _meta.d);
+        const auto end =
+          _meta.level > 0 ? layout.FooterPos() : layout.OffsetsPos(0);
+        if (end != _meta.offset + _meta.size) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+            ERR_MSG("IVF root of field ", _field, " with ", layout.n_total,
+                    " centroids at offset ", _meta.offset,
+                    " does not fill its ", _meta.size, " bytes"));
+        }
+        in.Seek(_meta.offset);
+        auto nodes = CentroidsNode::Deserialize(in, _meta.level, _meta.d, {0},
+                                                {layout.n_total});
+        return std::move(nodes.front());
+      });
+  });
 }
 
-CentroidsTree CentroidsTree::Deserialize(IndexInput& in, uint64_t byte_size) {
-  auto head = IVFHeader::Deserialize(in);
-  const size_t level = static_cast<size_t>(in.ReadI64());
-  const size_t n_total_pos = static_cast<size_t>(in.Position());
-  const size_t n_total = static_cast<size_t>(in.ReadI64());
-  in.Seek(n_total_pos);
-  auto nodes = CentroidsNode::Deserialize(in, level, head.d, {0}, {n_total});
-  auto node = std::move(nodes.front());
-  const size_t next_level_offset = static_cast<size_t>(in.Position());
-  return {std::move(head), std::move(node), next_level_offset};
-}
-
-uint32_t CentroidsTree::EffectiveFanout(
-  uint32_t nprobe, uint32_t max_search_fanout) const noexcept {
-  return std::max(max_search_fanout,
-                  CeilRoot(nprobe, static_cast<uint32_t>(_root.level)));
-}
-
-void CentroidsTree::Search(std::span<const float> query, IndexInput& in,
-                           uint32_t nprobe, std::vector<uint32_t>& out_ids,
+void CentroidsTree::Search(std::span<const float> query,
+                           duckdb::InputFileReader& in, uint32_t nprobe,
+                           std::vector<uint32_t>& out_ids,
                            std::vector<float>* out_centroids,
-                           uint32_t max_search_fanout) const {
-  if (_root.size == 0) {
+                           uint32_t beam) const {
+  SDB_ASSERT(in.File().get() == &_file);
+  const auto& root = Root();
+  if (root.size == 0) {
     out_ids.push_back(0);
     return;
   }
-  SDB_ASSERT(max_search_fanout > 0);
-  const auto fanout = EffectiveFanout(nprobe, max_search_fanout);
-  if (_root.level > 0) {
-    in.Seek(_next_level_offset);
+  const auto width = beam != 0 ? beam : nprobe;
+  if (root.level > 0) {
+    in.Seek(_meta.offset + _meta.size);
   }
   const CentroidsNodeView root_view{
-    .centroids = std::span<const float>{_root.centroids},
-    .child_offsets = std::span<const size_t>{_root.child_offsets},
+    .centroids = std::span<const float>{root.centroids},
+    .child_offsets = std::span<const size_t>{root.child_offsets},
     .base = 0,
-    .size = _root.size};
+    .size = root.size};
+  std::vector<LayerBuffers> layers;
   std::vector<CentroidsNode::Candidate> leaves;
-  irs::ResolveEnum<VectorMetric>(_head.metric, [&]<VectorMetric Metric>() {
-    CentroidsNode::Search<Metric>(query, in, fanout, out_centroids != nullptr,
-                                  _root.level, std::span{&root_view, 1}, 0,
-                                  _root.size, leaves);
+  Resolve(_meta.metric, [&]<VectorMetric Metric>() {
+    CentroidsNode::Search<Metric>(query, in, width, root.level,
+                                  std::span{&root_view, 1}, 0, root.size,
+                                  layers, leaves);
     const auto k = std::min<size_t>(nprobe, leaves.size());
     const auto mid = leaves.begin() + k;
-    std::ranges::nth_element(leaves, mid, std::greater{},
-                             &CentroidsNode::Candidate::dist);
-    std::ranges::sort(leaves.begin(), mid, std::greater{},
-                      &CentroidsNode::Candidate::dist);
+    const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
+                                 const CentroidsNode::Candidate& r) {
+      return l.dist > r.dist;
+    };
+    absl::c_nth_element(leaves, mid, by_dist_desc);
+    std::sort(leaves.begin(), mid, by_dist_desc);
     out_ids.reserve(out_ids.size() + k);
     if (out_centroids) {
-      out_centroids->reserve(out_centroids->size() + k * _head.d);
+      out_centroids->reserve(out_centroids->size() + k * _meta.d);
     }
     for (auto it = leaves.begin(); it != mid; ++it) {
       out_ids.emplace_back(static_cast<uint32_t>(it->id));
@@ -544,19 +570,10 @@ CentroidsBuilder CentroidsBuilder::CreateFromSample(
                          params.max_fanout);
 }
 
-CentroidsSpan CentroidsBuilder::Serialize(IndexOutput& out) const {
-  const IVFHeader head{.metric = _metric, .d = _d};
-  const size_t offset = static_cast<size_t>(out.Position());
-  const auto span = [&] {
-    return CentroidsSpan{
-      .offset = offset,
-      .byte_size = static_cast<size_t>(out.Position()) - offset};
-  };
-  head.Serialize(out);
+IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
+  IvfMeta meta{.offset = out.Position(), .d = _d, .metric = _metric};
   if (_nodes.empty()) {
-    out.WriteU64(0);
-    out.WriteU64(0);
-    return span();
+    return meta;
   }
 
   std::vector<size_t> depth(_nodes.size(), 0);
@@ -586,11 +603,15 @@ CentroidsSpan CentroidsBuilder::Serialize(IndexOutput& out) const {
     layers.emplace_back(layer);
   }
 
-  out.WriteU64(layers.size() - 1);
+  meta.level = static_cast<uint32_t>(layers.size() - 1);
   std::vector<size_t> offsets;
   for (size_t p = 0; p < layers.size(); ++p) {
+    if (p == 1) {
+      meta.size = out.Position() - meta.offset;
+    }
     const auto& layer = layers[p];
-    out.WriteU64(layer.rows);
+    out.Write<uint64_t>(layer.rows);
+    LayerLayout::PadBody(out);
     for (size_t j = layer.first; j < layer.last; ++j) {
       out.WriteData(
         reinterpret_cast<const byte_type*>(_nodes[j].centroids.data()),
@@ -614,7 +635,10 @@ CentroidsSpan CentroidsBuilder::Serialize(IndexOutput& out) const {
     out.WriteData(reinterpret_cast<const byte_type*>(offsets.data()),
                   offsets.size() * sizeof(size_t));
   }
-  return span();
+  if (layers.size() == 1) {
+    meta.size = out.Position() - meta.offset;
+  }
+  return meta;
 }
 
 void CentroidsBuilder::AssignCentroidsImpl(

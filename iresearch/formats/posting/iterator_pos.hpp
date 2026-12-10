@@ -21,23 +21,22 @@
 #pragma once
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/error/error.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs {
 
 struct DocState {
-  const IndexInput* pos_in;
-  const IndexInput* pay_in;
+  const duckdb::InputFile* pos_in;
+  const duckdb::InputFile* pay_in;
   const PostingMeta* term_state;
   uint32_t* enc_buf;
+  bool scan = false;
 };
 
-template<typename IteratorTraits>
+template<typename IteratorTraits, typename InputType>
 class PositionImpl final : public PosAttr {
  public:
   Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
@@ -55,7 +54,7 @@ class PositionImpl final : public PosAttr {
       _pend_pos = freq;
     }
     while (_value < target && _pend_pos) {
-      if (_buf_pos == doc_limits::kBlockSize) {
+      if (_buf_pos == pos_limits::kBlockSize) [[unlikely]] {
         ReadBlock();
         _buf_pos = 0;
       }
@@ -86,7 +85,7 @@ class PositionImpl final : public PosAttr {
       _pend_pos = freq;
     }
 
-    if (_buf_pos == doc_limits::kBlockSize) {
+    if (_buf_pos == pos_limits::kBlockSize) {
       ReadBlock();
       _buf_pos = 0;
     }
@@ -99,69 +98,84 @@ class PositionImpl final : public PosAttr {
     return true;
   }
 
-  void reset() final {
-    Clear();
-    if (_cookie.pos_file_pointer != std::numeric_limits<uint64_t>::max()) {
-      _buf_pos = doc_limits::kBlockSize;
-      _pend_pos = _cookie.pend_pos;
-      _pos_in->Seek(_cookie.pos_file_pointer);
-      if constexpr (IteratorTraits::Offset()) {
-        _pay_in->Seek(_cookie.pay_file_pointer);
+  void ReadDeltas(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
+                  uint32_t n) {
+    if (_pend_pos != 0) {
+      Skip(_pend_pos);
+      _pend_pos = 0;
+    }
+    while (n != 0) {
+      if (_buf_pos == pos_limits::kBlockSize) {
+        ReadBlock();
+        _buf_pos = 0;
       }
+      const auto take = static_cast<uint32_t>(
+        std::min<uint64_t>(n, pos_limits::kBlockSize - _buf_pos));
+      std::copy_n(_pos_deltas + _buf_pos, take, pos);
+      pos += take;
+      if constexpr (IteratorTraits::Offset()) {
+        if (offs_start != nullptr) {
+          std::copy_n(_offs_start_deltas + _buf_pos, take, offs_start);
+          std::copy_n(_offs_lengths + _buf_pos, take, offs_len);
+          offs_start += take;
+          offs_len += take;
+        }
+      }
+      _buf_pos += take;
+      n -= take;
     }
   }
 
-  // prepares iterator to work
-  template<typename InputType>
-  void Prepare(const DocState& state) {
-    SDB_ASSERT(!_pos_in);
-    _pos_in = irs::utils::downCast<InputType>(*state.pos_in).Reopen();
+  void SkipDeltas(uint64_t n) noexcept { _pend_pos += n; }
 
-    if (!_pos_in) {
-      // implementation returned wrong pointer
-      SDB_ERROR(IRESEARCH, "Failed to reopen positions input");
-
-      throw IoError("failed to reopen positions input");
+  void reset() final {
+    Clear();
+    if (_cookie.pos_group != std::numeric_limits<uint64_t>::max()) {
+      Land(_cookie.pos_group, PayGroupOf(_cookie), _cookie.pend_pos);
     }
+  }
 
-    _cookie.pos_file_pointer = state.term_state->pos_start;
-    _cookie.pend_pos = state.term_state->pos_offset;
-    irs::utils::downCast<InputType>(*_pos_in).Seek(state.term_state->pos_start);
-    LimitPosReadahead(irs::utils::downCast<InputType>(*_pos_in),
-                      *state.term_state);
+  const duckdb::InputFile& File() const noexcept { return *_pos.in.File(); }
+
+  // prepares iterator to work
+  void Prepare(const DocState& state) {
+    if (!_pos.in) {
+      _pos.in = InputType{*state.pos_in};
+      if constexpr (IteratorTraits::Offset()) {
+        _pay.in = InputType{*state.pay_in};
+      }
+      if (state.scan) {
+        _pos.in.ReadAheadUntil(state.pos_in->GetSize(),
+                               duckdb::ReadAheadSteps::SCANNING);
+        if constexpr (IteratorTraits::Offset()) {
+          _pay.in.ReadAheadUntil(state.pay_in->GetSize(),
+                                 duckdb::ReadAheadSteps::SCANNING);
+        }
+      }
+    }
+    _pos.in.Seek(state.term_state->pos_start);
+    if (!state.scan) {
+      _pos.in.ReadAheadUntil(
+        state.term_state->pos_start + PosExtent(*state.term_state),
+        duckdb::ReadAheadSteps::SKIPPING);
+    }
     _enc_buf = state.enc_buf;
-    _pend_pos = _cookie.pend_pos;
 
     if constexpr (IteratorTraits::Offset()) {
-      SDB_ASSERT(!_pay_in);
-      _pay_in = irs::utils::downCast<InputType>(*state.pay_in).Reopen();
-
-      if (!_pay_in) {
-        // implementation returned wrong pointer
-        SDB_ERROR(IRESEARCH, "Failed to reopen payload input");
-
-        throw IoError("failed to reopen payload input");
+      _pay.in.Seek(state.term_state->pay_start);
+      if (!state.scan) {
+        _pay.in.ReadAheadUntil(
+          state.term_state->pay_start + PayExtent(*state.term_state),
+          duckdb::ReadAheadSteps::SKIPPING);
       }
-
-      _cookie.pay_file_pointer = state.term_state->pay_start;
-      irs::utils::downCast<InputType>(*_pay_in).Seek(
-        state.term_state->pay_start);
     }
+    Land(state.term_state->pos_start, state.term_state->pay_start,
+         state.term_state->pos_offset);
   }
 
   // notifies iterator that doc iterator has skipped to a new block
-  template<typename InputType>
-  void Prepare(const SkipState& state) {
-    irs::utils::downCast<InputType>(*_pos_in).Seek(state.pos_ptr);
-    _pend_pos = state.pos_offset;
-    _buf_pos = doc_limits::kBlockSize;
-    _cookie.pos_file_pointer = state.pos_ptr;
-    _cookie.pend_pos = _pend_pos;
-
-    if constexpr (IteratorTraits::Offset()) {
-      _cookie.pay_file_pointer = state.pay_ptr;
-      irs::utils::downCast<InputType>(*_pay_in).Seek(state.pay_ptr);
-    }
+  void Prepare(const BlockLanding& state) noexcept {
+    Land(state.pos_ptr, state.pay_ptr, state.pos_offset);
   }
 
   // notify the positions that the document stream has moved forward
@@ -169,6 +183,20 @@ class PositionImpl final : public PosAttr {
     _freq = freq;
     _pend_pos += n;
     _cookie.pend_pos += n;
+  }
+
+  void Follow(const PositionImpl& lead) noexcept {
+    if (_cookie.pos_group == lead._cookie.pos_group &&
+        PayGroupOf(_cookie) == PayGroupOf(lead._cookie)) {
+      SDB_ASSERT(_cookie.pend_pos <= lead._cookie.pend_pos);
+      _pend_pos += lead._cookie.pend_pos - _cookie.pend_pos;
+      _cookie.pend_pos = lead._cookie.pend_pos;
+    } else {
+      Land(lead._cookie.pos_group, PayGroupOf(lead._cookie),
+           lead._cookie.pend_pos);
+    }
+    _freq = lead._freq;
+    Clear();
   }
 
   void Clear() noexcept {
@@ -179,24 +207,110 @@ class PositionImpl final : public PosAttr {
   uint32_t DocFreq() const noexcept { return _freq; }
 
  private:
+  struct Stream {
+    void Load() {
+      in.Seek(group);
+      in.Advance();
+      ReadHeader();
+    }
+
+    void Hop() {
+      group = PosGroup::Next(group, header);
+      Load();
+    }
+
+    void Step() {
+      group = PosGroup::Next(group, header);
+      SDB_ASSERT(in.Position() == group);
+      ReadHeader();
+    }
+
+    void ReadHeader() {
+      if constexpr (InputType::CONTIGUOUS) {
+        header = in.Current();
+        in.Consume(PosGroup::kHeaderBytes);
+      } else {
+        in.ReadData(copy, PosGroup::kHeaderBytes);
+        header = copy;
+      }
+    }
+
+    void SeekBlock(uint32_t block) {
+      in.Seek(group + PosGroup::kHeaderBytes + PosGroup::Start(header, block));
+    }
+
+    InputType in;
+    uint64_t group = 0;
+    const byte_type* header = nullptr;
+    [[no_unique_address]] utils::Need<!InputType::CONTIGUOUS,
+                                      byte_type[PosGroup::kHeaderBytes]> copy;
+  };
+
+  struct Cookie {
+    uint64_t pend_pos = 0;
+    uint64_t pos_group = std::numeric_limits<uint64_t>::max();
+    [[no_unique_address]] utils::Need<IteratorTraits::Offset(), uint64_t>
+      pay_group;
+  };
+
+  static uint64_t PayGroupOf(const Cookie& cookie) noexcept {
+    if constexpr (IteratorTraits::Offset()) {
+      return cookie.pay_group;
+    } else {
+      return 0;
+    }
+  }
+
+  void Land(uint64_t pos_group, uint64_t pay_group, uint64_t pend) noexcept {
+    _pos.group = pos_group;
+    _pos.header = nullptr;
+    _cookie.pos_group = pos_group;
+    if constexpr (IteratorTraits::Offset()) {
+      _pay.group = pay_group;
+      _cookie.pay_group = pay_group;
+    }
+    _next = 0;
+    _buf_pos = pos_limits::kBlockSize;
+    _pend_pos = pend;
+    _cookie.pend_pos = pend;
+  }
+
+  void Enter(uint64_t block) {
+    if (_pos.header == nullptr) {
+      _pos.Load();
+      if constexpr (IteratorTraits::Offset()) {
+        _pay.Load();
+      }
+    }
+    for (; block >= PosGroup::kBlocks; block -= PosGroup::kBlocks) {
+      _pos.Hop();
+      if constexpr (IteratorTraits::Offset()) {
+        _pay.Hop();
+      }
+    }
+    _next = static_cast<uint32_t>(block);
+    _pos.SeekBlock(_next);
+    if constexpr (IteratorTraits::Offset()) {
+      _pay.SeekBlock(_next);
+    }
+  }
+
   void Skip(uint64_t count) {
     SDB_ASSERT(count != 0);
-    auto left = doc_limits::kBlockSize - _buf_pos;
+    const uint64_t left = pos_limits::kBlockSize - _buf_pos;
     if (count > left) {
       count -= left;
-      while (count >= doc_limits::kBlockSize) {
-        SkipBlock();
-        count -= doc_limits::kBlockSize;
-      }
+      Enter(_next + count / pos_limits::kBlockSize);
+      count %= pos_limits::kBlockSize;
       if (count == 0) {
-        _buf_pos = doc_limits::kBlockSize;
+        _buf_pos = pos_limits::kBlockSize;
       } else {
         ReadBlock();
         _buf_pos = 0;
       }
     }
     _buf_pos += count;
-    SDB_ASSERT(_buf_pos <= doc_limits::kBlockSize);
+    SDB_ASSERT(_buf_pos <= pos_limits::kBlockSize);
     Clear();
   }
 
@@ -213,49 +327,53 @@ class PositionImpl final : public PosAttr {
     }
   }
 
-  void ReadBlock() {
-    IteratorTraits::ReadBlock(*_pos_in, _enc_buf, _pos_deltas);
-    if constexpr (IteratorTraits::Offset()) {
-      IteratorTraits::ReadBlock(*_pay_in, _enc_buf, _offs_start_deltas);
-      IteratorTraits::ReadBlock(*_pay_in, _enc_buf, _offs_lengths);
+  IRS_NO_INLINE void ReadBlock() {
+    if (_pos.header == nullptr) [[unlikely]] {
+      Enter(_next);
+    } else if (_next == PosGroup::kBlocks) [[unlikely]] {
+      _pos.Step();
+      if constexpr (IteratorTraits::Offset()) {
+        _pay.Step();
+      }
+      _next = 0;
     }
+    Decode();
+    ++_next;
   }
 
-  void SkipBlock() {
-    IteratorTraits::SkipBlock(*_pos_in);
+  IRS_FORCE_INLINE void Decode() {
+    auto& pos = _pos.in;
+    pos.Advance();
+    block_io::ReadBlock(pos, _enc_buf, _pos_deltas);
     if constexpr (IteratorTraits::Offset()) {
-      IteratorTraits::SkipBlock(*_pay_in);
-      IteratorTraits::SkipBlock(*_pay_in);
+      auto& pay = _pay.in;
+      pay.Advance();
+      block_io::ReadBlock(pay, _enc_buf, _offs_start_deltas);
+      block_io::ReadBlock(pay, _enc_buf, _offs_lengths);
     }
   }
-
-  struct Cookie {
-    uint64_t pend_pos = 0;
-    uint64_t pos_file_pointer = std::numeric_limits<uint64_t>::max();
-    [[no_unique_address]] utils::Need<IteratorTraits::Offset(), uint64_t>
-      pay_file_pointer;
-  };
 
   template<typename T>
   using ForOffset = utils::Need<IteratorTraits::Offset(), T>;
 
-  uint32_t _pos_deltas[doc_limits::kBlockSize];
-  [[no_unique_address]] ForOffset<uint32_t[doc_limits::kBlockSize]>
+  uint32_t _pos_deltas[pos_limits::kBlockSize];
+  [[no_unique_address]] ForOffset<uint32_t[pos_limits::kBlockSize]>
     _offs_start_deltas;
-  [[no_unique_address]] ForOffset<uint32_t[doc_limits::kBlockSize]>
+  [[no_unique_address]] ForOffset<uint32_t[pos_limits::kBlockSize]>
     _offs_lengths;
-  uint32_t _freq = 0;      // length of the posting list for a document
+  uint32_t _freq = 0;  // length of the posting list for a document
+  uint32_t _next = 0;
   uint32_t* _enc_buf;      // auxillary buffer to decode data
   uint64_t _pend_pos = 0;  // how many positions "behind" we are
-  uint64_t _buf_pos = doc_limits::kBlockSize;  // position in pos_deltas_
+  uint64_t _buf_pos = pos_limits::kBlockSize;  // position in pos_deltas_
   Cookie _cookie;
-  IndexInput::ptr _pos_in;
-  [[no_unique_address]] ForOffset<IndexInput::ptr> _pay_in;
+  Stream _pos;
+  [[no_unique_address]] ForOffset<Stream> _pay;
   [[no_unique_address]] ForOffset<OffsAttr> _offs;
 };
 
 // use base PosAttr type for ancestors
-template<typename IteratorTraits>
-struct Type<PositionImpl<IteratorTraits>> : Type<PosAttr> {};
+template<typename IteratorTraits, typename InputType>
+struct Type<PositionImpl<IteratorTraits, InputType>> : Type<PosAttr> {};
 
 }  // namespace irs

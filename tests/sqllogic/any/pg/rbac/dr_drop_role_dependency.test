@@ -39,6 +39,14 @@ GRANT SELECT ON dr_kostya TO dr_vedernikoff;
 
 # DROP ROLE is refused while the grant exists (PG: 2BP01, "cannot be dropped
 # because some objects depend on it"). DETAIL differs across engines -> ignore.
+skipif serenedb
+statement error
+DROP ROLE dr_vedernikoff;
+----
+db error: ERROR: role "dr_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dr_vedernikoff;
 ----

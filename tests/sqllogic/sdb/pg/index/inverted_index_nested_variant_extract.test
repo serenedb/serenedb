@@ -41,10 +41,6 @@ INSERT INTO nv_t VALUES
                 '{"a": 20, "inner": {"x": 9, "y": 11}}'::json::variant)
 
 
-statement ok
-VACUUM (REFRESH_TABLE) nv_t
-
-
 # --- controls: whole-value access round-trips ---------------------------
 
 query
@@ -137,3 +133,10 @@ ORDER BY pk;
 pk	k	x
 1	1	7
 2	2	9
+
+
+query
+SELECT sum((s.n)::BIGINT) AS total, sum((s.n)::DOUBLE)::BIGINT AS doubles FROM nv_t_idx;
+----
+total	doubles
+300	300

@@ -20,8 +20,13 @@
 
 #include "pg/progress_registry.h"
 
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <absl/algorithm/container.h>
+
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
+#include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
 
@@ -37,12 +42,12 @@ std::string_view ProgressCommandName(ProgressCommand command) {
       return "CREATE INDEX";
     case ProgressCommand::CreateTableAs:
       return "CREATE TABLE AS";
-    case ProgressCommand::Analyze:
-      return "ANALYZE";
     case ProgressCommand::Vacuum:
       return "VACUUM";
     case ProgressCommand::Reindex:
       return "REINDEX";
+    case ProgressCommand::BaseBackup:
+      return "BASEBACKUP";
   }
   return "";
 }
@@ -87,14 +92,6 @@ std::string_view ProgressPhaseName(ProgressCommand command, int64_t phase) {
           return "finalizing";
       }
       return "";
-    case ProgressCommand::Analyze:
-      switch (static_cast<progress_phase::Analyze>(phase)) {
-        case progress_phase::Analyze::Initializing:
-          return "initializing";
-        case progress_phase::Analyze::ComputingStatistics:
-          return "computing statistics";
-      }
-      return "";
     case ProgressCommand::Vacuum:
       switch (static_cast<progress_phase::Vacuum>(phase)) {
         case progress_phase::Vacuum::Initializing:
@@ -111,34 +108,121 @@ std::string_view ProgressPhaseName(ProgressCommand command, int64_t phase) {
           return "refreshing index";
       }
       return "";
+    case ProgressCommand::BaseBackup:
+      switch (static_cast<progress_phase::BaseBackup>(phase)) {
+        case progress_phase::BaseBackup::Initializing:
+          return "initializing";
+        case progress_phase::BaseBackup::WaitingForCheckpoint:
+          return "waiting for checkpoint to finish";
+        case progress_phase::BaseBackup::WaitingForCommits:
+          return "waiting for in-flight commits";
+      }
+      return "";
     default:
       return "";
   }
 }
 
 void ProgressMetrics::Reset() {
-  for (auto* slot :
-       {&command, &io_type, &relid, &current_relid, &phase, &bytes_processed,
-        &bytes_total, &tuples_processed, &tuples_total, &stage, &stages_total,
-        &step, &steps_total, &items_processed, &items_total}) {
+  for (auto* slot : {&command, &io_type, &relid, &current_relid, &phase,
+                     &bytes_total, &tuples_total, &stage, &stages_total, &step,
+                     &steps_total, &items_processed, &items_total}) {
     slot->store(0, std::memory_order_relaxed);
   }
+  processed.Reset();
 }
 
-void ProgressSource::BeginQuery(std::string query_text) {
-  metrics.Reset();
-  {
-    absl::MutexLock lock{&mu};
-    query = std::move(query_text);
+BackendState IdleState(duckdb::TransactionContext& transaction) {
+  if (transaction.IsAutoCommit()) {
+    return BackendState::Idle;
   }
-  query_start_us.store(duckdb::Timestamp::GetCurrentTimestamp().value,
-                       std::memory_order_relaxed);
+  if (transaction.HasActiveTransaction() &&
+      duckdb::ValidChecker::IsInvalidated(transaction.ActiveTransaction())) {
+    return BackendState::IdleInTransactionAborted;
+  }
+  return BackendState::IdleInTransaction;
 }
 
-void ProgressSource::EndQuery() {
-  // PG keeps the last statement's text visible with state=idle; only the
-  // start timestamp is cleared.
-  query_start_us.store(0, std::memory_order_relaxed);
+void BackendStatusEntry::Write(const BackendStatus& status) noexcept {
+  const auto changes = _changes.load(std::memory_order_relaxed);
+  _changes.store(changes + 1, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
+  _state.store(status.state, std::memory_order_relaxed);
+  _xact_start_us.store(status.xact_start_us, std::memory_order_relaxed);
+  _query_start_us.store(status.query_start_us, std::memory_order_relaxed);
+  _state_change_us.store(status.state_change_us, std::memory_order_relaxed);
+  _changes.store(changes + 2, std::memory_order_release);
+}
+
+BackendStatus BackendStatusEntry::Read() const noexcept {
+  for (;;) {
+    const auto changes = _changes.load(std::memory_order_acquire);
+    const BackendStatus status{
+      .state = _state.load(std::memory_order_relaxed),
+      .xact_start_us = _xact_start_us.load(std::memory_order_relaxed),
+      .query_start_us = _query_start_us.load(std::memory_order_relaxed),
+      .state_change_us = _state_change_us.load(std::memory_order_relaxed),
+    };
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (changes % 2 == 0 &&
+        _changes.load(std::memory_order_relaxed) == changes) {
+      return status;
+    }
+  }
+}
+
+void ProgressSource::BeginQuery(std::string_view query_text, int64_t start_us,
+                                bool continues) {
+  metrics.Reset();
+  const auto previous = status.Read();
+  absl::MutexLock lock{&mu};
+  query = query_text;
+  status.Write({
+    .state = BackendState::Active,
+    .xact_start_us = continues && previous.xact_start_us != 0
+                       ? previous.xact_start_us
+                       : start_us,
+    .query_start_us = start_us,
+    .state_change_us = start_us,
+  });
+}
+
+void ProgressSource::ReportIdle(BackendState state) {
+  SDB_ASSERT(state != BackendState::Active);
+  const auto previous = status.Read();
+  status.Write({
+    .state = state,
+    .xact_start_us =
+      state == BackendState::IdleInTransaction ? previous.xact_start_us : 0,
+    .query_start_us = previous.query_start_us,
+    .state_change_us = duckdb::Timestamp::GetCurrentTimestamp().value,
+  });
+}
+
+namespace {
+
+void AddSessionStats(DatabaseStats& stats, const ProgressSource& source,
+                     int64_t until_us) {
+  if (!source.client_backend) {
+    return;
+  }
+  ++stats.sessions;
+  stats.session_time_us +=
+    std::max<int64_t>(until_us - source.backend_start_us, 0);
+}
+
+void TakeTransactions(DatabaseStats& stats, ProgressSource& source) {
+  stats.xact_commit +=
+    source.xact_commit.exchange(0, std::memory_order_relaxed);
+  stats.xact_rollback +=
+    source.xact_rollback.exchange(0, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+void ProgressSource::SetApplicationName(std::string_view name) {
+  absl::MutexLock lock{&mu};
+  application_name = name;
 }
 
 void ProgressSource::Detach() {
@@ -151,9 +235,109 @@ void ProgressRegistry::Register(std::shared_ptr<ProgressSource> source) {
   _sources.emplace(source.get(), std::move(source));
 }
 
-void ProgressRegistry::Unregister(const ProgressSource* source) {
+void ProgressRegistry::Unregister(ProgressSource* source) {
+  const auto now = duckdb::Timestamp::GetCurrentTimestamp().value;
   absl::MutexLock lock{&_mu};
+  auto& stats = _ended_stats[source->datid];
+  TakeTransactions(stats, *source);
+  AddSessionStats(stats, *source, now);
   _sources.erase(source);
+}
+
+void ProgressRegistry::CollectTransactions(ProgressSource& source) {
+  absl::MutexLock lock{&_mu};
+  SDB_ASSERT(!_sources.contains(&source));
+  if (const auto it = _ended_stats.find(source.datid);
+      it != _ended_stats.end()) {
+    TakeTransactions(it->second, source);
+  }
+}
+
+DatabaseStats ProgressRegistry::GetDatabaseStats(int64_t datid) const {
+  const auto now = duckdb::Timestamp::GetCurrentTimestamp().value;
+  absl::MutexLock lock{&_mu};
+  DatabaseStats stats;
+  if (const auto it = _ended_stats.find(datid); it != _ended_stats.end()) {
+    stats = it->second;
+  }
+  for (const auto& [_, source] : _sources) {
+    if (source->datid == datid) {
+      stats.xact_commit += source->xact_commit.load(std::memory_order_relaxed);
+      stats.xact_rollback +=
+        source->xact_rollback.load(std::memory_order_relaxed);
+      AddSessionStats(stats, *source, now);
+    }
+  }
+  return stats;
+}
+
+void ProgressRegistry::ForgetDatabase(int64_t datid) {
+  absl::MutexLock lock{&_mu};
+  _ended_stats.erase(datid);
+}
+
+ProgressRegistration::ProgressRegistration(
+  std::shared_ptr<ProgressSource> source)
+  : _source{std::move(source)} {
+  ProgressRegistry::Instance().Register(_source);
+}
+
+ProgressRegistration& ProgressRegistration::operator=(
+  ProgressRegistration&& other) noexcept {
+  if (this != &other) {
+    Close();
+    _source = std::move(other._source);
+  }
+  return *this;
+}
+
+ProgressRegistration::~ProgressRegistration() { Close(); }
+
+void ProgressRegistration::Close() noexcept {
+  if (_source) {
+    _source->Detach();
+    ProgressRegistry::Instance().Unregister(_source.get());
+    _source.reset();
+  }
+}
+
+size_t ProgressRegistry::OtherSessions(int64_t datid, int32_t pid,
+                                       absl::Duration wait) const {
+  const auto count = [&] {
+    return static_cast<size_t>(
+      absl::c_count_if(_sources, [&](const auto& entry) {
+        return entry.second->client_backend && entry.second->datid == datid &&
+               entry.second->pid != pid;
+      }));
+  };
+  const auto none = [&] { return count() == 0; };
+  absl::MutexLock lock{&_mu};
+  _mu.AwaitWithTimeout(absl::Condition{&none}, wait);
+  return count();
+}
+
+size_t ProgressRegistry::SessionsOf(duckdb::idx_t role) const {
+  absl::MutexLock lock{&_mu};
+  return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
+    return entry.second->client_backend && entry.second->role == role;
+  }));
+}
+
+size_t ProgressRegistry::SessionsIn(int64_t datid) const {
+  absl::MutexLock lock{&_mu};
+  return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
+    return entry.second->client_backend && entry.second->datid == datid;
+  }));
+}
+
+irs::containers::FlatHashMap<int64_t, int32_t>
+ProgressRegistry::BackendsPerDatabase() const {
+  irs::containers::FlatHashMap<int64_t, int32_t> backends;
+  absl::MutexLock lock{&_mu};
+  for (const auto& [_, source] : _sources) {
+    ++backends[source->datid];
+  }
+  return backends;
 }
 
 std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
@@ -172,10 +356,12 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
     auto& s = result.emplace_back();
     s.pid = source->pid;
     s.datid = source->datid;
+    s.role = source->role;
+    s.client_backend = source->client_backend;
     s.user = source->user;
     s.database = source->database;
     s.backend_start_us = source->backend_start_us;
-    s.query_start_us = source->query_start_us.load(std::memory_order_relaxed);
+    s.network = source->network;
 
     const auto& m = source->metrics;
     s.command = m.command.load(std::memory_order_relaxed);
@@ -183,9 +369,9 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
     s.relid = m.relid.load(std::memory_order_relaxed);
     s.current_relid = m.current_relid.load(std::memory_order_relaxed);
     s.phase = m.phase.load(std::memory_order_relaxed);
-    s.bytes_processed = m.bytes_processed.load(std::memory_order_relaxed);
+    s.bytes_processed = m.Bytes();
     s.bytes_total = m.bytes_total.load(std::memory_order_relaxed);
-    s.tuples_processed = m.tuples_processed.load(std::memory_order_relaxed);
+    s.tuples_processed = m.Tuples();
     s.tuples_total = m.tuples_total.load(std::memory_order_relaxed);
     s.stage = m.stage.load(std::memory_order_relaxed);
     s.stages_total = m.stages_total.load(std::memory_order_relaxed);
@@ -196,7 +382,9 @@ std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {
 
     absl::MutexLock lock{&source->mu};
     s.query = source->query;
-    if (source->ctx && s.query_start_us != 0) {
+    s.application_name = source->application_name;
+    s.status = source->status.Read();
+    if (source->ctx && s.status.state == BackendState::Active) {
       auto progress = source->ctx->GetQueryProgress();
       s.percent = progress.GetPercentage();
       s.rows_processed = static_cast<int64_t>(progress.GetRowsProcessed());

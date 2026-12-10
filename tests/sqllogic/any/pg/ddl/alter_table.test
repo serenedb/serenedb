@@ -106,3 +106,250 @@ val	name
 
 statement ok
 DROP TABLE invoker;
+
+
+statement ok
+ALTER TABLE IF EXISTS vedernikoff ADD COLUMN r float8 DEFAULT random();
+
+
+statement ok
+ALTER TABLE IF EXISTS vedernikoff ADD COLUMN n int NOT NULL DEFAULT 1;
+
+
+statement ok
+ALTER TABLE IF EXISTS vedernikoff ADD COLUMN u int UNIQUE;
+
+
+statement error (relation "vedernikoff" does not exist|Table with name vedernikoff does not exist)
+ALTER TABLE vedernikoff ADD COLUMN r float8 DEFAULT random();
+
+
+statement ok
+CREATE TABLE nullable(v int);
+
+
+statement error
+ALTER TABLE nullable ADD COLUMN a int NOT NULL NULL;
+----
+db error: ERROR: conflicting NULL/NOT NULL declarations for column "a" of table "nullable"
+
+
+statement error
+ALTER TABLE nullable ADD COLUMN b int NULL NOT NULL;
+----
+db error: ERROR: conflicting NULL/NOT NULL declarations for column "b" of table "nullable"
+
+
+statement error
+ALTER TABLE nullable ADD COLUMN c int NULL PRIMARY KEY;
+----
+db error: ERROR: conflicting NULL/NOT NULL declarations for column "c" of table "nullable"
+
+
+statement ok
+ALTER TABLE nullable ADD COLUMN d int NULL UNIQUE;
+
+
+statement ok
+ALTER TABLE nullable ADD COLUMN e int NULL NULL;
+
+
+query
+SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'nullable' ORDER BY ordinal_position;
+----
+column_name	is_nullable
+v	YES
+d	YES
+e	YES
+
+
+statement ok
+DROP TABLE nullable;
+
+
+statement ok
+CREATE TABLE fkdrop_p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkdrop_q (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkdrop_c (a INT CONSTRAINT fkdrop_c_a_fkey REFERENCES fkdrop_p (id),
+  c INT CONSTRAINT fkdrop_c_c_fkey REFERENCES fkdrop_q (id));
+
+
+statement ok
+ALTER TABLE fkdrop_c DROP CONSTRAINT fkdrop_c_a_fkey;
+
+
+statement ok
+DROP TABLE fkdrop_p;
+
+
+statement error (depend on it|main key table)
+DROP TABLE fkdrop_q;
+
+
+statement ok
+DROP TABLE fkdrop_c;
+
+
+statement ok
+DROP TABLE fkdrop_q;
+
+
+statement ok
+CREATE TABLE fkdrop_twice_p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkdrop_twice_c (a INT CONSTRAINT fkdrop_twice_c_a_fkey REFERENCES fkdrop_twice_p (id),
+  b INT CONSTRAINT fkdrop_twice_c_b_fkey REFERENCES fkdrop_twice_p (id));
+
+
+statement ok
+ALTER TABLE fkdrop_twice_c DROP CONSTRAINT fkdrop_twice_c_a_fkey;
+
+
+statement error (depend on it|main key table)
+DROP TABLE fkdrop_twice_p;
+
+
+statement error (?i)violates foreign key constraint
+INSERT INTO fkdrop_twice_c VALUES (NULL, 7);
+
+
+statement ok
+INSERT INTO fkdrop_twice_c VALUES (7, NULL);
+
+
+statement ok
+DROP TABLE fkdrop_twice_c;
+
+
+statement ok
+DROP TABLE fkdrop_twice_p;
+
+
+statement ok
+CREATE TABLE fkcol_p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fkcol_c (x INT REFERENCES fkcol_p (id), y INT, z INT);
+
+
+statement ok
+ALTER TABLE fkcol_c DROP COLUMN y;
+
+
+statement ok
+INSERT INTO fkcol_p VALUES (1);
+
+
+statement ok
+INSERT INTO fkcol_c VALUES (1, 3);
+
+
+statement error (?i)violates foreign key constraint
+INSERT INTO fkcol_c VALUES (2, 3);
+
+
+statement ok
+ALTER TABLE fkcol_c DROP COLUMN x;
+
+
+statement ok
+INSERT INTO fkcol_c VALUES (4);
+
+
+query
+SELECT count(*) AS fks FROM pg_constraint WHERE conrelid = 'fkcol_c'::regclass AND contype = 'f';
+----
+fks
+0
+
+
+statement ok
+DROP TABLE fkcol_p;
+
+
+query
+SELECT z FROM fkcol_c ORDER BY z;
+----
+z
+3
+4
+
+
+statement ok
+DROP TABLE fkcol_c;
+
+
+statement ok
+CREATE TABLE selfref (id INTEGER PRIMARY KEY, up INTEGER REFERENCES selfref (id));
+
+
+statement error
+ALTER TABLE selfref DROP CONSTRAINT selfref_pkey;
+----
+db error: ERROR: cannot drop constraint selfref_pkey on table selfref because other objects depend on it
+DETAIL: constraint selfref_up_fkey on table selfref depends on index selfref_pkey
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE selfref DROP CONSTRAINT selfref_pkey CASCADE;
+
+
+statement ok
+INSERT INTO selfref VALUES (1, 7), (1, 8);
+
+
+query
+SELECT count(*) AS constraints FROM pg_constraint WHERE conrelid = 'selfref'::regclass AND contype IN ('p', 'f');
+----
+constraints
+0
+
+
+statement ok
+DROP TABLE selfref;
+
+
+statement ok
+CREATE TABLE tablespace_t (id INT);
+
+
+statement ok
+CREATE INDEX tablespace_t_id ON tablespace_t (id);
+
+
+onlyif postgres
+statement ok
+ALTER TABLE tablespace_t SET TABLESPACE pg_default;
+
+
+skipif postgres
+statement error
+ALTER TABLE tablespace_t SET TABLESPACE pg_default;
+----
+db error: ERROR: SET TABLESPACE is not supported
+
+
+onlyif postgres
+statement ok
+ALTER INDEX tablespace_t_id SET TABLESPACE pg_default;
+
+
+skipif postgres
+statement error
+ALTER INDEX tablespace_t_id SET TABLESPACE pg_default;
+----
+db error: ERROR: SET TABLESPACE is not supported
+
+
+statement ok
+DROP TABLE tablespace_t;

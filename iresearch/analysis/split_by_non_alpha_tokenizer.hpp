@@ -46,9 +46,14 @@ class SplitByNonAlphaTokenizer final
     Case case_convert{Case::None};
     Chars chars{Chars::Ascii};
   };
-  static ptr Make(Options opts);
 
-  explicit SplitByNonAlphaTokenizer(Options opts) noexcept : _options{opts} {}
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
+    return {.offsets = true,
+            .stable = opts.case_convert == Case::None,
+            .keeps_ascii = true};
+  }
+
+  explicit SplitByNonAlphaTokenizer(Options opts) noexcept;
 
   BlockTraits WantedBlockTraits() const noexcept final {
     using enum Options::Chars;
@@ -61,18 +66,18 @@ class SplitByNonAlphaTokenizer final
     return std::tuple{_options.case_convert, _options.chars, traits.ascii};
   }
 
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true,
-            .stable = _options.case_convert == Case::None,
-            .keeps_ascii = true};
-  }
+  bool Scan(const duckdb::string_t& value, ScanSink& sink,
+            BlockTraits known) final;
 
-  template<TokenLayout Layout, Case C, Options::Chars W, bool KnownAscii>
-  bool DoFill(duckdb::string_t value, TokenSink& sink);
+  template<TokenLayout Layout, Case C, Options::Chars W, bool KnownAscii,
+           typename Progress = classify::NoProgress>
+  bool DoFill(duckdb::string_t value, TokenSink& sink, Progress progress = {});
 
  private:
   Options _options;
 };
+
+extern template class TypedTokenizer<SplitByNonAlphaTokenizer>;
 
 }  // namespace irs::analysis
 namespace magic_enum {

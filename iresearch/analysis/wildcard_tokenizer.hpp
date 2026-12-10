@@ -35,27 +35,36 @@ class SharedObjectCache;
 }  // namespace duckdb
 namespace irs::analysis {
 
-struct TokenizerConfig;
+struct TokenizerOptions;
 
 class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
                                 private util::Noncopyable {
   using NGram = NGramTokenizer;
 
  public:
-  struct Options {
+  template<typename Config>
+  struct Fields {
     using Owner = WildcardTokenizer;
-    std::unique_ptr<TokenizerConfig> base_analyzer;
+    std::unique_ptr<Config> base_analyzer;
     size_t ngram_size = 3;
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  using Options = Fields<TokenizerOptions>;
+  static constexpr TokenTraits kTraits{.store = true};
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static duckdb::LogicalTypeId ResolvePatternTermType(
+    const Options& options, duckdb::LogicalTypeId input);
 
   static constexpr std::string_view type_name() noexcept {
     return "generate_wildcard_ngrams";
   }
 
-  static constexpr byte_type kBoundary{0x1F};
+  static constexpr byte_type kBoundary{0xFF};
 
-  explicit WildcardTokenizer(Tokenizer::ptr base_analyzer, size_t ngram_size);
+  WildcardTokenizer(Tokenizer::ptr base_analyzer, size_t ngram_size,
+                    bool binary_terms = false);
   ~WildcardTokenizer() override;
 
   template<TokenLayout Layout, bool KnownAscii>
@@ -68,8 +77,6 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
                uint32_t count, doc_id_t doc, TokenSink& sink,
                FillCtx ctx) final;
 
-  TokenTraits Traits() const noexcept final { return {.store = true}; }
-
   BlockTraits WantedBlockTraits() const noexcept final {
     return {.ascii = true};
   }
@@ -79,6 +86,10 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   void Bind(duckdb::ClientContext& ctx) final { _analyzer->Bind(ctx); }
 
   void Unbind() noexcept final { _analyzer->Unbind(); }
+
+  bool BinaryTerms() const noexcept { return _binary_terms; }
+
+  bool KeepsWholeValues() const noexcept;
 
   size_t MemoryUsage() const noexcept final {
     return _analyzer->MemoryUsage() + _terms.capacity() +
@@ -107,7 +118,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
   bstring _terms;
   std::vector<uint32_t> _fill_bounds;
   std::unique_ptr<SubSink> _sub_sink;
-  bool _base_stable = false;
+  bool _base_keeps_ascii = false;
+  bool _binary_terms = false;
 };
 
 extern template class TypedTokenizer<WildcardTokenizer>;

@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/ivf/clustering.hpp"
 
+#include <absl/algorithm/container.h>
 #include <faiss/Clustering.h>
 #include <faiss/IndexFlat.h>
 #include <faiss/SuperKMeans.h>
@@ -27,13 +28,25 @@
 #include <faiss/utils/distances.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/dispatch.hpp"
+
+extern "C" {
+
+int ssyrk_(const char* uplo, const char* trans, const int* n, const int* k,
+           const float* alpha, const float* a, const int* lda,
+           const float* beta, float* c, const int* ldc);
+
+int ssyevd_(const char* jobz, const char* uplo, const int* n, float* a,
+            const int* lda, float* w, float* work, const int* lwork, int* iwork,
+            const int* liwork, int* info);
+}
 
 namespace irs {
 namespace {
@@ -51,6 +64,7 @@ void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
   cp.min_points_per_centroid = 1;
   cp.max_points_per_centroid = std::max<int>(cp.max_points_per_centroid,
                                              static_cast<int>((n + k - 1) / k));
+  cp.check_input_data_for_NaNs = false;
 }
 
 std::vector<float> RunSuperKMeans(const float* data, size_t n, uint32_t k,
@@ -113,21 +127,117 @@ std::vector<float> MakeRotation(uint32_t d, uint32_t seed) {
 
 faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d) {
   SDB_ASSERT(d);
+  SDB_ASSERT(n != 0);
   const auto dim = static_cast<int>(d);
   faiss::PCAMatrix pca{dim, dim, /*eigen_power=*/0.f,
                        /*random_rotation=*/false};
   pca.have_bias = false;
-  pca.train(static_cast<faiss::idx_t>(n), data);
-  SDB_ASSERT(pca.is_trained);
-  SDB_ASSERT(pca.is_orthonormal);
-  SDB_ASSERT(pca.A.size() == size_t{d} * d);
+  std::vector<double> mean(d);
+  for (size_t i = 0; i < n; ++i) {
+    for (uint32_t j = 0; j < d; ++j) {
+      mean[j] += data[i * d + j];
+    }
+  }
+  const double inv_n = 1.0 / static_cast<double>(n);
+  for (auto& m : mean) {
+    m *= inv_n;
+  }
+  std::vector<float> cov(size_t{d} * d);
+  const int rows = static_cast<int>(n);
+  const auto alpha = static_cast<float>(inv_n);
+  const float beta = 0.f;
+  ssyrk_("U", "N", &dim, &rows, &alpha, data, &dim, &beta, cov.data(), &dim);
+  for (uint32_t c = 0; c < d; ++c) {
+    for (uint32_t r = 0; r <= c; ++r) {
+      cov[size_t{c} * d + r] -= static_cast<float>(mean[r] * mean[c]);
+    }
+  }
+  std::vector<float> eigenvalues(d);
+  int info = 0;
+  int lwork = 1 + 6 * dim + 2 * dim * dim;
+  int liwork = 3 + 5 * dim;
+  std::vector<float> work(static_cast<size_t>(lwork));
+  std::vector<int> iwork(static_cast<size_t>(liwork));
+  ssyevd_("V", "U", &dim, cov.data(), &dim, eigenvalues.data(), work.data(),
+          &lwork, iwork.data(), &liwork, &info);
+  SDB_ENSURE(info == 0, "ssyevd failed: ", info);
+  pca.A.resize(size_t{d} * d);
+  for (uint32_t i = 0; i < d; ++i) {
+    std::copy_n(cov.data() + size_t{d - 1 - i} * d, d,
+                pca.A.data() + size_t{i} * d);
+  }
+  pca.is_trained = true;
+  pca.is_orthonormal = true;
   return pca;
+}
+
+void RotateVector(const float* rotation, const float* in, float* out,
+                  uint32_t d) {
+  for (uint32_t i = 0; i < d; ++i) {
+    out[i] = duckdb::InnerProductOp::Operation(rotation + size_t{i} * d, in, d);
+  }
 }
 
 void NormalizeRows(float* data, size_t n, uint32_t d) {
   for (size_t i = 0; i < n; ++i) {
     float* row = data + i * d;
     duckdb::L2NormalizeOp::Operation(row, row, d);
+  }
+}
+
+namespace {
+
+auto TrainablePredicate(size_t d) {
+  const float bound = std::sqrt(std::numeric_limits<float>::max() /
+                                (4.f * static_cast<float>(d)));
+  return [bound, d](const float* row) {
+    return absl::c_all_of(std::span{row, d},
+                          [&](float x) { return std::abs(x) <= bound; });
+  };
+}
+
+}  // namespace
+
+std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
+                                     std::vector<float>& kept) {
+  const auto trainable = TrainablePredicate(d);
+  const size_t n = rows.size() / d;
+  size_t i = 0;
+  while (i != n && trainable(rows.data() + i * d)) {
+    ++i;
+  }
+  if (i == n) {
+    return rows;
+  }
+  kept.assign(rows.begin(), rows.begin() + static_cast<ptrdiff_t>(i * d));
+  for (++i; i != n; ++i) {
+    if (const float* row = rows.data() + i * d; trainable(row)) {
+      kept.insert(kept.end(), row, row + d);
+    }
+  }
+  if (kept.empty()) {
+    kept.assign(d, 0.f);
+  }
+  return kept;
+}
+
+void KeepTrainableRows(std::vector<float>& rows, size_t d) {
+  const auto trainable = TrainablePredicate(d);
+  const size_t n = rows.size() / d;
+  size_t kept = 0;
+  for (size_t i = 0; i != n; ++i) {
+    const float* row = rows.data() + i * d;
+    if (!trainable(row)) {
+      continue;
+    }
+    if (kept != i) {
+      std::copy_n(row, d, rows.data() + kept * d);
+    }
+    ++kept;
+  }
+  rows.resize(kept * d);
+  if (kept == 0 && n != 0) {
+    rows.assign(d, 0.f);
   }
 }
 
@@ -156,12 +266,11 @@ namespace {
 template<VectorMetric Metric>
 uint32_t NearestCentroidT(const float* v, const float* centroids, uint32_t k,
                           uint32_t d) noexcept {
-  const auto dd = static_cast<uint16_t>(d);
   uint32_t best = 0;
   float best_score = -std::numeric_limits<float>::max();
   for (uint32_t s = 0; s < k; ++s) {
     const float score =
-      ComputeDistance<Metric>(v, centroids + static_cast<size_t>(s) * d, dd);
+      ComputeDistance<Metric>(v, centroids + static_cast<size_t>(s) * d, d);
     if (score > best_score) {
       best_score = score;
       best = s;
@@ -194,7 +303,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
                        indexes.data());
     }
     for (size_t i = 0; i < n; ++i) {
-      out[base + i] = static_cast<uint32_t>(indexes[i]);
+      out[base + i] = indexes[i] < 0 ? 0 : static_cast<uint32_t>(indexes[i]);
     }
   }
 }
@@ -202,7 +311,7 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
 void AssignNearest(VectorMetric metric, const float* data, size_t n,
                    const float* centroids, uint32_t k, uint32_t d,
                    std::vector<uint32_t>& out) {
-  ResolveEnum<VectorMetric>(metric, [&]<VectorMetric Metric>() {
+  Resolve(metric, [&]<VectorMetric Metric>() {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }

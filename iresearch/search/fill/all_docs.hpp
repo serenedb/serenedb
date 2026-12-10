@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <roaring/bitset_util.h>
+
 #include <algorithm>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -33,47 +35,22 @@ namespace irs::fill {
 
 class AllDocs {
  public:
-  explicit AllDocs(const SubReader& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.docs_count())} {}
+  explicit AllDocs(const SegmentView& segment) noexcept
+    : _last{static_cast<doc_id_t>(segment.Docs())} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return FillOrImpl(min, max, mask, [](doc_id_t, doc_id_t) noexcept {});
   }
 
-  doc_id_t FillSum(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
-                   score_t* IRS_RESTRICT scores, score_t constant) {
+  template<ScoreMergeType M>
+  doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
+                     score_t* IRS_RESTRICT scores, score_t constant) {
     return FillOrImpl(min, max, mask,
                       [=](doc_id_t begin, doc_id_t end) IRS_FORCE_INLINE {
                         for (auto i = begin; i != end; ++i) {
-                          Merge<ScoreMergeType::Sum>(scores[i], constant);
+                          Merge<M>(scores[i], constant);
                         }
                       });
-  }
-
-  doc_id_t FillMax(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
-                   score_t* IRS_RESTRICT scores, score_t constant) {
-    return FillOrImpl(min, max, mask,
-                      [=](doc_id_t begin, doc_id_t end) IRS_FORCE_INLINE {
-                        for (auto i = begin; i != end; ++i) {
-                          Merge<ScoreMergeType::Max>(scores[i], constant);
-                        }
-                      });
-  }
-
-  doc_id_t FillAnd(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    doc_id_t begin = 0;
-    doc_id_t end = 0;
-    if (!Span(min, max, begin, end)) {
-      detail::Clear(mask, detail::WindowWords(min, max));
-      return doc_limits::eof();
-    }
-    if (begin != min) {
-      detail::ClearInclusive(mask, 0, begin - min - 1);
-    }
-    if (end != max) {
-      detail::ClearInclusive(mask, end - min, max - min - 1);
-    }
-    return end > _last ? doc_limits::eof() : end;
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
@@ -82,7 +59,7 @@ class AllDocs {
     if (!Span(min, max, begin, end)) {
       return doc_limits::eof();
     }
-    detail::ClearInclusive(mask, begin - min, end - min - 1);
+    roaring::internal::bitset_reset_range(mask, begin - min, end - min);
     return end > _last ? doc_limits::eof() : end;
   }
 
@@ -95,7 +72,7 @@ class AllDocs {
     if (!Span(min, max, begin, end)) {
       return doc_limits::eof();
     }
-    SetBitRange(mask, begin - min, end - min);
+    roaring::internal::bitset_set_range(mask, begin - min, end - min);
     write(begin - min, end - min);
     return end > _last ? doc_limits::eof() : end;
   }

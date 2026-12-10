@@ -23,6 +23,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <iresearch/utils/static_strings.hpp>
+
 #include "network/http/common.h"
 
 namespace sdb::network::http {
@@ -43,22 +45,43 @@ bool TakeScheme(std::string_view& header, std::string_view scheme) {
   return true;
 }
 
+AuthResult LocalOnly(const pg::LoginPeer& peer) {
+  return peer.address.is_loopback()
+           ? AuthResult{}
+           : AuthResult{.status = HttpStatus::Unauthorized};
+}
+
+bool PasswordMatches(const Credential& stored, pg::hba::Method method,
+                     std::string_view user, std::string_view password) {
+  if (method == pg::hba::Method::Scram) {
+    return stored.scram &&
+           network::VerifyCleartextAgainstScram(*stored.scram, password);
+  }
+  return network::VerifyCleartext(stored, user, password);
+}
+
+bool CertificateAdmits(const pg::hba::Rule& rule, const pg::LoginPeer& peer,
+                       std::string_view user) {
+  if (rule.clientcert == pg::hba::ClientCert::Off) {
+    return true;
+  }
+  const auto cert =
+    peer.ssl ? pg::ReadPeerCertificate(peer.ssl) : pg::PeerCertificate{};
+  return cert.verified && (rule.clientcert != pg::hba::ClientCert::VerifyFull ||
+                           pg::CertificateMatches(rule, cert, user));
+}
+
 }  // namespace
 
 AuthResult HttpAuthenticator::Authenticate(
-  std::string_view authorization_header, bool is_loopback) const {
+  std::string_view authorization_header, const pg::LoginPeer& peer,
+  std::string_view database, pg::hba::HostLookup& host) const {
   if (!Enabled()) {
-    // Unconfigured server: trust a local (loopback/unix) client, but never
-    // blanket-trust a remote HTTP peer.
-    return is_loopback ? AuthResult{}
-                       : AuthResult{.status = HttpStatus::Unauthorized};
+    return LocalOnly(peer);
   }
   std::string_view header = authorization_header;
-  if (header.empty()) {
-    return {.status = HttpStatus::Unauthorized};
-  }
   if (TakeScheme(header, "Basic")) {
-    return Basic(header, is_loopback);
+    return Basic(header, peer, database, host);
   }
   if (TakeScheme(header, "ApiKey")) {
     return ApiKey(header);
@@ -70,7 +93,9 @@ AuthResult HttpAuthenticator::Authenticate(
 }
 
 AuthResult HttpAuthenticator::Basic(std::string_view payload,
-                                    bool is_loopback) const {
+                                    const pg::LoginPeer& peer,
+                                    std::string_view database,
+                                    pg::hba::HostLookup& host) const {
   const auto decoded = network::Base64Decode(payload);
   if (!decoded) {
     return {.status = HttpStatus::Unauthorized};
@@ -80,36 +105,58 @@ AuthResult HttpAuthenticator::Basic(std::string_view payload,
   if (colon == std::string_view::npos) {
     return {.status = HttpStatus::Unauthorized};
   }
-  const std::string_view user = pair.substr(0, colon);
-  const std::string_view password = pair.substr(colon + 1);
+  return Password(pair.substr(0, colon), pair.substr(colon + 1), peer, database,
+                  host);
+}
 
-  const auto credential = _credentials->LookupCredential(user);
-  if (!credential) {
-    // Same trust semantics as the pg session: a user without a configured
-    // credential is not challenged -- but ONLY over a local (loopback/unix)
-    // connection. A remote peer to a passwordless role is refused, so the
-    // loopback convenience never extends to the network.
-    if (is_loopback) {
-      return {.context = {.user = std::string{user}}};
-    }
+AuthResult HttpAuthenticator::Password(std::string_view user,
+                                       std::string_view password,
+                                       const pg::LoginPeer& peer,
+                                       std::string_view database,
+                                       pg::hba::HostLookup& host) const {
+  using pg::hba::Method;
+  if (user.empty()) {
     return {.status = HttpStatus::Unauthorized};
   }
-  if (credential->cleartext) {
-    const auto& expected = *credential->cleartext;
-    if (password.size() == expected.size() &&
-        network::ConstantTimeEqual(
-          {reinterpret_cast<const uint8_t*>(password.data()), password.size()},
-          {reinterpret_cast<const uint8_t*>(expected.data()),
-           expected.size()})) {
-      return {.context = {.user = std::string{user}}};
-    }
+  const auto ruleset = pg::hba::GetHbaRuleset();
+  const auto decision = pg::DecideLogin(
+    *ruleset, peer, user,
+    database.empty() ? irs::StaticStrings::kDefaultDatabase : database, host);
+  bool checks_password = false;
+  switch (decision.method) {
+    case Method::Trust:
+    case Method::Cert:
+      break;
+    case Method::Password:
+    case Method::Md5:
+    case Method::Scram:
+      checks_password = true;
+      break;
+    case Method::ImplicitReject:
+    case Method::Reject:
+    case Method::Ident:
+    case Method::Peer:
+    case Method::Gss:
+    case Method::Sspi:
+    case Method::Pam:
+    case Method::Bsd:
+    case Method::Ldap:
+    case Method::Radius:
+    case Method::Oauth:
+      return {.status = HttpStatus::Unauthorized};
+  }
+  const auto role = pg::ReadRoleLogin(user);
+  if (!role.can_login || !CertificateAdmits(*decision.rule, peer, user)) {
     return {.status = HttpStatus::Unauthorized};
   }
-  if (credential->scram &&
-      network::VerifyCleartextAgainstScram(*credential->scram, password)) {
-    return {.context = {.user = std::string{user}}};
+  if (checks_password) {
+    const auto credential = _credentials->LookupCredential(user);
+    if (!credential || role.password_expired ||
+        !PasswordMatches(*credential, decision.method, user, password)) {
+      return {.status = HttpStatus::Unauthorized};
+    }
   }
-  return {.status = HttpStatus::Unauthorized};
+  return {.context = {.user = std::string{user}}};
 }
 
 AuthResult HttpAuthenticator::ApiKey(std::string_view payload) const {
@@ -164,7 +211,7 @@ std::optional<AuthContext> FlagApiKeyValidator::Validate(
   const bool id_ok = SecureEquals(id, _id);
   const bool key_ok = SecureEquals(key, _key);
   if (id_ok && key_ok) {
-    return AuthContext{.user = _user};
+    return AuthContext{.user = std::string{irs::StaticStrings::kDefaultUser}};
   }
   return std::nullopt;
 }
@@ -172,7 +219,7 @@ std::optional<AuthContext> FlagApiKeyValidator::Validate(
 std::optional<AuthContext> FlagBearerValidator::Validate(
   std::string_view token) const {
   if (SecureEquals(token, _token)) {
-    return AuthContext{.user = _user};
+    return AuthContext{.user = std::string{irs::StaticStrings::kDefaultUser}};
   }
   return std::nullopt;
 }

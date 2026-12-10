@@ -34,9 +34,9 @@ namespace irs::count {
 template<typename Input>
 class TermCountsOf : public TermCounts {
  public:
-  TermCountsOf(detail::LazyBitset& set, const IndexInput& doc,
+  TermCountsOf(detail::LazyBitset& set, const duckdb::InputFile* doc,
                IndexFeatures layout, bool bounds) noexcept
-    : _set{set}, _reader{doc}, _doc{&doc}, _layout{layout}, _bounds{bounds} {}
+    : _set{set}, _reader{doc}, _doc{doc}, _layout{layout}, _bounds{bounds} {}
 
   uint64_t Count(const PostingMeta& term, doc_id_t min, doc_id_t max) final {
     SDB_ASSERT(term.docs_count != 0);
@@ -44,8 +44,7 @@ class TermCountsOf : public TermCounts {
     if (term.docs_count == 1) {
       sink.Doc(doc_limits::min() + term.doc_delta);
     } else {
-      ReadPosting(term, _reader.In(), _reader.Enc(), _reader.Docs(), _bounds,
-                  FeaturesHaveFreq(_layout), sink);
+      _reader.Read(term, _bounds, FeaturesHaveFreq(_layout), sink);
     }
     return sink.Total();
   }
@@ -58,7 +57,7 @@ class TermCountsOf : public TermCounts {
       return doc >= min && doc < max && _set.Contains(doc);
     }
     if (ordinal == kNoOrdinal) {
-      detail::PostingProbe<Input> posting{term, *_doc, _layout, _bounds};
+      detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
       return Scan(posting, min, max);
     }
     if (_probes.size() <= ordinal) {
@@ -66,7 +65,7 @@ class TermCountsOf : public TermCounts {
     }
     auto& slot = _probes[ordinal];
     if (!slot) {
-      slot = std::make_unique<detail::PostingProbe<Input>>(term, *_doc, _layout,
+      slot = std::make_unique<detail::PostingProbe<Input>>(term, _doc, _layout,
                                                            _bounds);
     }
     return Scan(*slot, min, max);
@@ -77,7 +76,7 @@ class TermCountsOf : public TermCounts {
     if (term.docs_count == 1) {
       return _set.Contains(doc_limits::min() + term.doc_delta);
     }
-    detail::PostingProbe<Input> posting{term, *_doc, _layout, _bounds};
+    detail::PostingProbe<Input> posting{term, _doc, _layout, _bounds};
     auto doc = doc_limits::min();
     for (;;) {
       doc = posting.Probe(doc);
@@ -118,7 +117,7 @@ class TermCountsOf : public TermCounts {
   detail::LazyBitset& _set;
   std::vector<std::unique_ptr<detail::PostingProbe<Input>>> _probes;
   detail::PostingReader<Input> _reader;
-  const IndexInput* _doc;
+  const duckdb::InputFile* _doc;
   IndexFeatures _layout;
   bool _bounds;
 };

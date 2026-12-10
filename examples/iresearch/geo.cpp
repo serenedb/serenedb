@@ -22,17 +22,15 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/database.hpp>
 #include <iostream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/store/memory_directory.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
 #include <memory>
@@ -43,6 +41,7 @@
 #include "s2/s2latlng.h"
 #include "s2/s2loop.h"
 #include "s2/s2polygon.h"
+#include "segments.h"
 
 // This example demonstrates iresearch's S2-based geospatial filters:
 //   1. Index a corpus of points (GeoJSON) with the geojson analyzer
@@ -73,7 +72,9 @@ struct GeoField {
   irs::field_id id{kGeoColumnId};
   std::string_view shape_text;
   irs::analysis::Tokenizer::ptr analyzer{irs::analysis::GeoJsonTokenizer::Make(
-    irs::analysis::GeoJsonTokenizer::Options{})};
+    irs::analysis::GeoJsonTokenizer::Options{},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = Db().GetSharedObjectCache()})};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -86,16 +87,16 @@ struct GeoField {
   std::string_view Value() const noexcept { return shape_text; }
 };
 
-bool InsertTokens(const irs::IndexWriter::Document& doc, const auto& field) {
+bool InsertTokens(const irs::SegmentWriter::Batch& doc, const auto& field) {
   const duckdb::string_t value{field.Value().data(),
                                static_cast<uint32_t>(field.Value().size())};
   const irs::doc_id_t doc_id = doc.DocId();
-  return doc.WithTokens(field.Id(), field.GetIndexFeatures(), nullptr,
-                        [&](irs::FieldInverter& fld, irs::TokenSink& w) {
-                          fld.Configure(field.GetTokens().Traits());
-                          field.GetTokens().Fill(value, doc_id, w,
-                                                 {fld.Layout()});
-                        });
+  return doc.WithTokens(
+    field.Id(), irs::StringLayout::kStrings, field.GetIndexFeatures(), nullptr,
+    [&](irs::FieldInverter& fld, irs::TokenSink& w) {
+      fld.Configure(field.GetTokens().Traits());
+      field.GetTokens().Fill(value, doc_id, w, {fld.Layout()});
+    });
 }
 
 // Append one BLOB row (the GeoJSON source text of the shape) to the cs column.
@@ -166,28 +167,16 @@ constexpr std::string_view kCorpus = R"([
   { "name": "2", "geometry": { "type": "Point", "coordinates": [37.525177, 55.802825] } }
 ])";
 
-irs::IndexWriterOptions MakeWriterOptions() {
-  irs::IndexWriterOptions options;
-  options.db = &Db();
-  options.reader_options.db = &Db();
-  options.norm_column_id = [next = std::make_shared<std::atomic<irs::field_id>>(
-                              0)](irs::field_id) -> irs::field_id {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
-  return options;
-}
-
-// Build a tiny index from the corpus above. Returns the writer's snapshot.
-irs::DirectoryReader BuildIndex(irs::Directory& dir,
-                                const std::vector<GeoEntry>& docs,
-                                std::vector<std::string>& names_out) {
-  auto writer =
-    irs::IndexWriter::Make(dir, irs::kOmCreate, MakeWriterOptions());
+// Build a tiny index from the corpus above.
+examples::Segments BuildIndex(std::string_view root,
+                              const std::vector<GeoEntry>& docs,
+                              std::vector<std::string>& names_out) {
+  examples::Segments segments{Db(), root};
 
   GeoField geo;
 
   {
-    auto trx = writer->GetBatch();
+    auto trx = segments.Session();
     irs::ColumnWriter* geo_cw = nullptr;
     for (const auto& entry : docs) {
       names_out.emplace_back(entry.name);
@@ -197,19 +186,18 @@ irs::DirectoryReader BuildIndex(irs::Directory& dir,
       InsertTokens(doc, geo);
 
       if (geo_cw == nullptr) {
-        geo_cw = &doc.GetColWriter()->OpenColumn(kGeoColumnId,
-                                                 duckdb::LogicalType::BLOB);
+        geo_cw =
+          &doc.Columns()->OpenColumn(kGeoColumnId, duckdb::LogicalType::BLOB);
       }
       AppendStoredShape(*geo_cw, doc.DocId(), geo.shape_text);
     }
-    trx.Commit();
+    segments.Add(trx.Flush(true));
   }
-  writer->RefreshCommit();
-  return writer->GetSnapshot();
+  return segments;
 }
 
 // Run a prepared filter over all segments, collect names of matching docs.
-std::vector<std::string> RunFilter(const irs::DirectoryReader& reader,
+std::vector<std::string> RunFilter(std::span<const irs::SegmentView> reader,
                                    const irs::Filter& filter,
                                    const std::vector<std::string>& names) {
   // Nothing here scores, so there is no collector and no statistics.
@@ -232,8 +220,8 @@ std::vector<std::string> RunFilter(const irs::DirectoryReader& reader,
     // carries slack beyond the window it is asked for.
     constexpr auto kWindow = irs::doc_limits::kMinCapacity;
     irs::SlackBuf<irs::doc_id_t, kWindow, irs::doc_limits::kDocsSlack> docs;
-    const auto end = irs::doc_limits::min() +
-                     static_cast<irs::doc_id_t>(reader[seg].docs_count());
+    const auto end =
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[seg].Docs());
     for (auto min = irs::doc_limits::min(); min < end; min += kWindow) {
       const auto max = std::min<irs::doc_id_t>(min + kWindow, end);
       const auto n = plan->Run(min, max, docs.data());
@@ -270,15 +258,14 @@ int GeoMain() {
   auto& engine = irs::DuckDBEngine::Instance();
   engine.Initialize();
 
-  // Nested scope so reader/dir destruct before DuckDBEngine::Shutdown tears
-  // down the duckdb::DuckDB they were dispatching through.
+  // Nested scope so the reader destructs before DuckDBEngine::Shutdown tears
+  // down the duckdb::DuckDB it was dispatching through.
   {
     auto docs = ParseCorpus(kCorpus);
     std::vector<std::string> names;
 
-    irs::MemoryDirectory dir;
-    auto reader = BuildIndex(dir, docs, names);
-    std::cout << "Indexed " << reader.docs_count() << " points across "
+    auto reader = BuildIndex("memory://geo", docs, names);
+    std::cout << "Indexed " << reader.Docs() << " points across "
               << reader.size() << " segment(s).\n\n";
 
     // 1) Distance query: everything within 300m of a center point.

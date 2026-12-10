@@ -33,14 +33,15 @@
 #include <filesystem>
 #include <fstream>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/directory_reader.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
-#include <iresearch/store/data_output.hpp>
-#include <iresearch/store/mmap_directory.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <memory>
 #include <string>
@@ -48,6 +49,7 @@
 #include <utility>
 #include <vector>
 
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "test_resources.hpp"
 #include "text_chain.hpp"
@@ -64,7 +66,7 @@ inline constexpr irs::field_id kFieldId = 1;
 // body_anl field. Original supports many fields (title, date, id, body
 // in several variants, with payloads); the bench needs none of that.
 
-// Field interface, matches tests::Ifield contract that IndexWriter
+// Field interface, matches tests::Ifield contract that SegmentWriter
 // expects.
 struct IField {
   using ptr = std::shared_ptr<IField>;
@@ -74,7 +76,7 @@ struct IField {
   virtual irs::IndexFeatures GetIndexFeatures() const = 0;
   virtual irs::analysis::Tokenizer& GetTokens() const = 0;
   virtual std::string_view Value() const = 0;
-  virtual bool Write(irs::DataOutput& out) const = 0;
+  virtual bool Write(duckdb::WriteStream& out) const = 0;
 };
 
 class FieldBase : public IField {
@@ -114,7 +116,7 @@ class TextField final : public FieldBase {
 
   std::string_view Value() const final { return _value; }
 
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
  private:
   irs::analysis::Tokenizer::ptr _stream;
@@ -308,8 +310,7 @@ constexpr int kRepetitions = 5;
 
 struct Corpus {
   std::filesystem::path dir_path;
-  std::unique_ptr<irs::MMapDirectory> dir;
-  irs::DirectoryReader reader;
+  tests::Reader reader;
 };
 
 [[noreturn]] void Die(const char* msg) {
@@ -340,20 +341,20 @@ Corpus BuildIndex() {
   std::filesystem::remove_all(tmp_root);
   std::filesystem::create_directories(tmp_root);
 
-  auto dir = std::make_unique<irs::MMapDirectory>(tmp_root);
+  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db);
+  const auto root = tmp_root.string();
+  tests::IndexDir dir{*db, fs, root};
 
-  auto writer =
-    irs::IndexWriter::Make(*dir, irs::kOmCreate, irs::IndexWriterOptions{});
-  if (!writer) {
-    Die("IndexWriter::Make returned null");
-  }
+  tests::IndexOptions options;
+  auto writer = dir.Session(std::move(options));
 
   bench_regexp::EuroparlBodyTemplate tpl;
   bench_regexp::EuroparlReader reader{data_path, tpl};
 
   size_t inserted = 0;
   while (auto* doc = reader.Next()) {
-    auto trx = writer->GetBatch();
+    auto& trx = writer;
     {
       auto inserter = trx.Insert();
       if (!tests::InsertFields(inserter, doc->indexed.begin(),
@@ -361,10 +362,9 @@ Corpus BuildIndex() {
         Die("Insert returned false");
       }
     }
-    trx.Commit();
     ++inserted;
   }
-  writer->RefreshCommit();
+  dir.Commit(writer);
 
   if (inserted == 0) {
     Die("inserted 0 documents - dataset file empty?");
@@ -374,15 +374,17 @@ Corpus BuildIndex() {
                "regexp_vs_wildcard bench: indexed %zu documents from %s\n",
                inserted, data_path.string().c_str());
 
-  auto rdr = irs::DirectoryReader{*dir};
-  return Corpus{.dir_path = std::move(tmp_root),
-                .dir = std::move(dir),
-                .reader = std::move(rdr)};
+  auto rdr = dir.Read();
+  return Corpus{.dir_path = std::move(tmp_root), .reader = std::move(rdr)};
 }
 
+constinit std::unique_ptr<const Corpus> gCorpus;
+
 const Corpus& GetCorpus() {
-  static const Corpus corpus = BuildIndex();
-  return corpus;
+  if (!gCorpus) {
+    gCorpus = std::make_unique<const Corpus>(BuildIndex());
+  }
+  return *gCorpus;
 }
 
 // Fixture
@@ -428,7 +430,7 @@ irs::ByRegexp MakeRegexp(std::string_view pattern) {
 // gNoop
 
 template<typename MakeFn>
-void BenchPrepare(benchmark::State& state, const irs::DirectoryReader& rdr,
+void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
                   MakeFn make) {
   // Sanity check before entering the timed loop. A null prepared
   // filter means an invalid pattern slipped through. The timed loop
@@ -457,7 +459,7 @@ void BenchPrepare(benchmark::State& state, const irs::DirectoryReader& rdr,
 }
 
 template<typename MakeFn>
-void BenchExecuteOnly(benchmark::State& state, const irs::DirectoryReader& rdr,
+void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
                       MakeFn make) {
   auto q = make();
   std::vector<irs::QueryBuilder::ptr> prepared;
@@ -697,3 +699,14 @@ REGISTER(RegexpOnlyPerlClassPrepare);
 #undef REGISTER
 
 }  // namespace
+
+static int Main(int argc, char** argv) {
+  sdb::bench::InitEngine();
+  const int rc = sdb::bench::RunBenchmarks(argc, argv);
+  gCorpus.reset();
+  sdb::bench::StopEngine();
+  return rc;
+}
+
+[[maybe_unused]] static const bool kMain =
+  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);

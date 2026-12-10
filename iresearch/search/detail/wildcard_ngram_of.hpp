@@ -22,19 +22,20 @@
 
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/detail/make.hpp"
+#include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/detail/verified_slots.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/fill/walk.hpp"
 #include "iresearch/search/filters/wildcard_ngram_filter.hpp"
 #include "iresearch/search/lead/all_docs.hpp"
 #include "iresearch/search/lead/boolean_window.hpp"
-#include "iresearch/search/lead/two_phase_docs.hpp"
-#include "iresearch/search/lead/wildcard_ngram_slots_docs.hpp"
+#include "iresearch/search/lead/two_phase.hpp"
 #include "iresearch/search/probe/all_docs.hpp"
 #include "iresearch/search/probe/leaves.hpp"
-#include "iresearch/search/probe/two_phase_docs.hpp"
-#include "iresearch/search/probe/wildcard_ngram_slots_docs.hpp"
+#include "iresearch/search/probe/two_phase.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -52,53 +53,27 @@ inline const MultiTermState& AsTerms(const QueryBuilder& query) noexcept {
   return irs::utils::downCast<MultiTermQuery>(query).State();
 }
 
-template<template<typename> class Impl, typename Result,
-         bool kErasedNGrams = true, typename... Prefix>
-Result MakeWildcardNGram(const WildcardNGramQuery& query,
-                         uint64_t interrogations, Prefix&&... prefix) {
+template<typename Result, bool Scored, typename F>
+Result Build(WildcardNGramKind, const WildcardNGramQuery& query,
+             uint64_t interrogations, F&& f) {
+  static_assert(!Scored);
   constexpr bool kProbed = std::is_same_v<Result, ProbeNode::ptr>;
   SDB_ASSERT(query.Kind() != QueryKind::Empty);
   const auto& ngrams = query.NGrams();
   const auto kind = ngrams.Kind();
   SDB_ASSERT(kind != QueryKind::Empty);
 
-  if constexpr (kErasedNGrams) {
-    if (!query.HasMatcher()) {
-      if constexpr (kProbed) {
-        auto node = ngrams.PlanProbe({}, interrogations);
-        if (!node) {
-          return {};
-        }
-        return memory::make_managed<Impl<probe::Erased>>(
-          std::forward<Prefix>(prefix)..., std::move(node));
-      } else {
-        auto node = ngrams.PlanLead({});
-        if (!node) {
-          return {};
-        }
-        return memory::make_managed<Impl<lead::Erased>>(
-          std::forward<Prefix>(prefix)..., std::move(node));
-      }
-    }
-  } else {
-    SDB_ASSERT(query.HasMatcher());
-  }
-
   const auto recipe = query.MakeRecipe();
+  const auto make = [&]<typename Approx>(auto&&... args) -> Result {
+    using Slots = VerifiedSlots<Approx, WildcardNGramQuery::Recipe, !kProbed>;
+    return f.template operator()<Slots>(
+      std::piecewise_construct,
+      std::forward_as_tuple(std::forward<decltype(args)>(args)...), recipe);
+  };
 
   if (kind == QueryKind::All) {
-    const auto& segment = query.Segment();
-    if constexpr (kProbed) {
-      using Slots = probe::WildcardNGramSlotsDocs<probe::AllDocs>;
-      return memory::make_managed<Impl<probe::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct,
-        std::forward_as_tuple(segment), recipe);
-    } else {
-      using Slots = lead::WildcardNGramSlotsDocs<lead::AllDocs>;
-      return memory::make_managed<Impl<lead::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct,
-        std::forward_as_tuple(segment), recipe);
-    }
+    using All = std::conditional_t<kProbed, probe::AllDocs, lead::AllDocs>;
+    return make.template operator()<All>(query.Segment());
   }
 
   const auto erased = [&]() -> Result {
@@ -107,19 +82,13 @@ Result MakeWildcardNGram(const WildcardNGramQuery& query,
       if (!node) {
         return {};
       }
-      using Slots = probe::WildcardNGramSlotsDocs<probe::Erased>;
-      return memory::make_managed<Impl<probe::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct,
-        std::forward_as_tuple(std::move(node)), recipe);
+      return make.template operator()<probe::Erased>(std::move(node));
     } else {
       auto node = ngrams.PlanLead({});
       if (!node) {
         return {};
       }
-      using Slots = lead::WildcardNGramSlotsDocs<lead::Erased>;
-      return memory::make_managed<Impl<lead::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct,
-        std::forward_as_tuple(std::move(node)), recipe);
+      return make.template operator()<lead::Erased>(std::move(node));
     }
   };
 
@@ -129,36 +98,22 @@ Result MakeWildcardNGram(const WildcardNGramQuery& query,
 
   const auto* const field =
     kind == QueryKind::Term ? AsTerm(ngrams).reader : AsTerms(ngrams).Reader();
-  if (field == nullptr || DocOf(*field) == nullptr) {
+  if (!field) {
     return erased();
   }
-  const auto make = [&]<typename Approx>(auto&&... args) -> Result {
-    const auto one =
-      std::forward_as_tuple(std::forward<decltype(args)>(args)...);
-    if constexpr (kProbed) {
-      using Slots = probe::WildcardNGramSlotsDocs<Approx>;
-      return memory::make_managed<Impl<probe::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct, one, recipe);
-    } else {
-      using Slots = lead::WildcardNGramSlotsDocs<Approx>;
-      return memory::make_managed<Impl<lead::TwoPhaseDocs<Slots>>>(
-        std::forward<Prefix>(prefix)..., std::piecewise_construct, one, recipe);
-    }
-  };
-
   const auto* single =
     kind == QueryKind::Term ? &AsTerm(ngrams).cookie : nullptr;
 
   if (single != nullptr) {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       if constexpr (kProbed) {
         using Leaf = PostingProbe<Input>;
         return make.template operator()<Leaf>(
-          *single, *DocOf(*field), LayoutOf(*field), BoundsOf(*field));
+          *single, DocOf(*field), LayoutOf(*field), BoundsOf(*field));
       } else {
         using Leaf = PostingLead<Input>;
         return make.template operator()<Leaf>(
-          *single, *DocOf(*field), LayoutOf(*field), BoundsOf(*field));
+          *single, DocOf(*field), LayoutOf(*field), BoundsOf(*field));
       }
     });
   }
@@ -166,16 +121,16 @@ Result MakeWildcardNGram(const WildcardNGramQuery& query,
   const auto& terms = AsTerms(ngrams).Terms();
   SDB_ASSERT(terms.size() > 1);
   if constexpr (kProbed) {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingProbe<Input>;
       return make.template operator()<probe::OrLeaves<Leaf>>(
         terms.size(), [&](Leaf& leaf, size_t i) {
-          leaf.Prepare(terms[i].cookie, *DocOf(*field), LayoutOf(*field),
+          leaf.Prepare(terms[i].cookie, DocOf(*field), LayoutOf(*field),
                        BoundsOf(*field));
         });
     });
   } else {
-    return ResolveInput(*DocOf(*field), [&]<typename Input> -> Result {
+    return Resolve(DocOf(*field), [&]<typename Input> -> Result {
       using Leaf = PostingFill<Input>;
       using Optional = OrGroup<fill::SetLeaves<Leaf>>;
       using Node =
@@ -185,13 +140,19 @@ Result MakeWildcardNGram(const WildcardNGramQuery& query,
         std::forward_as_tuple(),
         std::forward_as_tuple(terms.size(),
                               [&](Leaf& leaf, size_t i) {
-                                leaf.Prepare(terms[i].cookie, *DocOf(*field),
+                                leaf.Prepare(terms[i].cookie, DocOf(*field),
                                              LayoutOf(*field), BoundsOf(*field),
                                              FreqOf(*field));
                               }),
         std::forward_as_tuple());
     });
   }
+}
+
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const WildcardNGramQuery& query,
+                                  const Ctx& ctx) {
+  return MakeKind<Family, WildcardNGramKind>(query, ctx);
 }
 
 }  // namespace irs::detail

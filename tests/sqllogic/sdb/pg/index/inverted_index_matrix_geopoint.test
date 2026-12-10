@@ -17,7 +17,7 @@ CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
 # longitude). Acceptance is JSON-only -- GEOMETRY columns are explicitly
 # rejected (geopoint's JSON-path config is meaningless on WKB), and any
 # non-JSON / non-GEOMETRY scalar (VARCHAR, BLOB, INTEGER) trips the generic
-# geo-analyzer column-type check in ValidateTokenizerVsColumn.
+# geo-analyzer column-type check in ValidateColumn.
 # ============================================================================
 
 statement ok
@@ -36,9 +36,6 @@ statement ok
 INSERT INTO g4_j VALUES
     (1, '{"name":"a","lat":55.703900,"lng":37.615895}'),
     (2, '{"name":"b","lat":55.704831,"lng":37.616297}');
-
-statement ok
-VACUUM (REFRESH_TABLE) g4_j;
 
 query
 SELECT count(*) FROM g4_j_col_geo_st;
@@ -71,7 +68,8 @@ CREATE TABLE g4_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 statement error
 CREATE INDEX g4_reject_geo_g ON g4_g USING inverted(pk, g geopoint_dict);
 ----
-db error: ERROR: Column 'g' is GEOMETRY but the analyzer is geopoint; geopoint's latitude/longitude paths are JSON-only -- use a geojson analyzer for GEOMETRY columns
+db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # Non-JSON / non-GEOMETRY scalars: generic geo-analyzer column-type rejection.
@@ -104,7 +102,7 @@ db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOME
 #   (a) JSON scalar + INCLUDE(col)              -- accept (mirrors g4 explicitly)
 #   (b) JSON-returning expression + INCLUDE     -- accept (sidecar on tag)
 #   (c) LIST<JSON>                              -- reject (falls through
-#       IsJSONType() in ValidateTokenizerVsColumn; LIST itself is not JSON)
+#       IsJSONType() in ValidateColumn; LIST itself is not JSON)
 #   (d) ARRAY<JSON, 2>                          -- reject (same reason)
 #   (e) LIST<GEOMETRY>                          -- reject EARLY in
 #       term_dict::Validate (LIST<GEOMETRY> child trips the
@@ -133,9 +131,6 @@ statement ok
 INSERT INTO g12_j VALUES
     (1, '{"name":"a","lat":55.703900,"lng":37.615895}', 'north'),
     (2, '{"name":"b","lat":55.704831,"lng":37.616297}', 'south');
-
-statement ok
-VACUUM (REFRESH_TABLE) g12_j;
 
 query
 SELECT count(*) FROM g12_j_col_geo_st;
@@ -217,14 +212,15 @@ db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOME
 statement error
 CREATE INDEX g12_reject_geo_g ON g12_reject USING inverted(pk, g geopoint_dict);
 ----
-db error: ERROR: Column 'g' is GEOMETRY but the analyzer is geopoint; geopoint's latitude/longitude paths are JSON-only -- use a geojson analyzer for GEOMETRY columns
+db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # ============================================================================
 # g18 -- Geo non-CRS84 rejection for geo_src_dict and geopoint_dict
 #
-# ValidateTokenizerVsColumn (server/catalog/index.cpp) runs ValidateGeometryCRS84
-# *first* inside the GEOMETRY branch, before the geopoint-on-GEOMETRY check.
+# ValidateColumn (server/connector/inverted_index_bind.cpp) runs ValidateGeometryCRS84
+# *first*, before the geopoint tokenizer refuses GEOMETRY.
 # So for geopoint_dict on a GEOMETRY column the JSON-only error is only
 # reachable when the CRS already passes CRS84 validation -- g4 already pins
 # that case on a valid GEOMETRY('OGC:CRS84') column. Here we pin the two CRS84

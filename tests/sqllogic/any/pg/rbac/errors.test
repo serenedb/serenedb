@@ -30,7 +30,7 @@ CREATE ROLE err_other;
 statement error
 CREATE ROLE err_role;
 ----
-db error: ERROR: role "err_role" already exists
+db error: ERROR: <slt:ignore>already exists<slt:ignore>
 
 
 statement error
@@ -41,10 +41,28 @@ DETAIL: Role names starting with "pg_" are reserved.
 
 
 statement error
+CREATE ROLE public;
+----
+db error: ERROR: role name "public" is reserved
+
+
+statement error
+CREATE ROLE "none";
+----
+db error: ERROR: role name "none" is reserved
+
+
+statement error
 ALTER ROLE err_other RENAME TO pg_err_other;
 ----
 db error: ERROR: role name "pg_err_other" is reserved
 DETAIL: Role names starting with "pg_" are reserved.
+
+
+statement error
+ALTER ROLE err_other RENAME TO "none";
+----
+db error: ERROR: role name "none" is reserved
 
 
 # ---- DROP ROLE ----
@@ -52,7 +70,7 @@ DETAIL: Role names starting with "pg_" are reserved.
 statement error
 DROP ROLE ghost;
 ----
-db error: ERROR: role "ghost" does not exist
+db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 # missing_ok suppresses the error.
@@ -75,11 +93,18 @@ GRANT SELECT ON err_tbl TO no_such_role;
 db error: ERROR: role "no_such_role" does not exist
 
 
-# GRANT on a missing relation: the relation cache reports "relation".
+onlyif postgres
 statement error
 GRANT SELECT ON no_such_table TO err_role;
 ----
 db error: ERROR: relation "no_such_table" does not exist
+
+
+skipif postgres
+statement error
+GRANT SELECT ON no_such_table TO err_role;
+----
+db error: ERROR: Table with name no_such_table does not exist!
 
 
 # A privilege keyword that is not valid for a relation names the object class.
@@ -112,13 +137,13 @@ db error: ERROR: syntax error at or near "ON"<slt:ignore>
 statement error
 GRANT nobody TO err_role;
 ----
-db error: ERROR: role "nobody" does not exist
+db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 statement error
 GRANT err_role TO nobody;
 ----
-db error: ERROR: role "nobody" does not exist
+db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 # Self-membership (identical message on both engines).

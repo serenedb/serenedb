@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3042
+show-column-names false
+
+# description: Test describe all
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER, a INTEGER);
+
+statement ok
+DESCRIBE;
+
+query
+DESCRIBE
+----
+memory	main	integers	{i,j,a}	{INTEGER,INTEGER,INTEGER}	f
+
+# Issue 6393
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE t(plant TEXT, dt DATE, mwh BIGINT);
+
+query
+DESCRIBE;
+----
+memory	main	t	{plant,dt,mwh}	{VARCHAR,DATE,BIGINT}	f

@@ -50,6 +50,29 @@ async def conn():
 
 
 @pytest.mark.asyncio
+async def test_a_startup_role_needs_the_right_to_set_it():
+    kw = conn_kwargs()
+    admin = await asyncpg.connect(
+        host=kw["host"], port=kw["port"],
+        database=kw["dbname"], user=kw["user"],
+    )
+    try:
+        await admin.execute("CREATE ROLE asp_vedernikoff LOGIN PASSWORD 'asp_pw'")
+        try:
+            with pytest.raises(asyncpg.InsufficientPrivilegeError,
+                               match='permission denied to set role "postgres"'):
+                await asyncpg.connect(
+                    host=kw["host"], port=kw["port"], database=kw["dbname"],
+                    user="asp_vedernikoff", password="asp_pw",
+                    server_settings={"role": "postgres"},
+                )
+        finally:
+            await admin.execute("DROP ROLE asp_vedernikoff")
+    finally:
+        admin.terminate()
+
+
+@pytest.mark.asyncio
 async def test_smoke_select_one(conn):
     v = await conn.fetchval("SELECT 1")
     assert v == 1
@@ -161,4 +184,31 @@ def _coerce_for_asyncpg(pg_typname: str, sample):
         if s.startswith("\\x"):
             return bytes.fromhex(s[2:])
         return s.encode("utf-8")
+    if pg_typname == "pg_lsn":
+        high, low = s.split("/")
+        return (int(high, 16) << 32) | int(low, 16)
+    if pg_typname == "tid":
+        block, offset = s.strip("()").split(",")
+        return (int(block), int(offset))
+    if pg_typname == "oidvector":
+        return [int(oid) for oid in s.split()]
     return s
+
+
+@pytest.mark.asyncio
+async def test_fixed_size_array_parameters(conn):
+    assert await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0, 3.0]) == [
+        1.0,
+        2.0,
+        3.0,
+    ]
+    assert await conn.fetchval("SELECT $1::INTEGER[2]", [4, None]) == [4, None]
+    assert await conn.fetchval(
+        "SELECT $1::FLOAT[3] <-> [0, 0, 0]::FLOAT[3]", [3.0, 4.0, 0.0]
+    ) == pytest.approx(5.0)
+
+
+@pytest.mark.asyncio
+async def test_fixed_size_array_parameter_of_the_wrong_length(conn):
+    with pytest.raises(asyncpg.exceptions.InvalidBinaryRepresentationError):
+        await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0])

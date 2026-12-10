@@ -195,6 +195,9 @@ CREATE INDEX clickclack_ranks_idx ON clickclack_ranks(rank);
 statement ok
 CREATE INDEX IF NOT EXISTS clickclack_ranks_idx ON clickclack_ranks(rank);
 
+statement ok
+CREATE INDEX IF NOT EXISTS clickclack_ranks ON clickclack_ranks(rank);
+
 statement error
 CREATE INDEX clickclack_ranks_idx ON clickclack_ranks(rank);
 
@@ -923,17 +926,14 @@ INSERT INTO babsky_composite VALUES
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, tag FROM babsky_composite WHERE city = 'berlin' AND level = 10;
+EXPLAIN (FORMAT compact) SELECT pid, tag FROM babsky_composite WHERE city = 'berlin' AND level = 10;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ──────────────────────╮
-│ Table: babsky_composite         │
-│ Type: Sequential Scan           │
-│ Projections: pid, tag           │
-│ Column Filter: city = 'berlin', │
-│                level = 10       │
-│ ~2 rows                         │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: babsky_composite; Projections: pid, tag
+  Index Filter:
+    And
+      Terms {Field: city(string); Values: 'berlin'}
+      Terms {Field: level(numeric); Values: 10}
 
 
 query
@@ -997,21 +997,11 @@ INSERT INTO gayazov_dual VALUES
   (4, 'gayazov plays games', 30);
 
 onlyif serenedb
-statement ok
-VACUUM (REFRESH_TABLE) gayazov_dual;
-
-onlyif serenedb
 query
-EXPLAIN SELECT pid, name FROM gayazov_dual_inv_idx WHERE rank = 10;
+EXPLAIN (FORMAT compact) SELECT pid, name FROM gayazov_dual_inv_idx WHERE rank = 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: gayazov_dual_inv_idx │
-│ Lookup: table               │
-│ Projections: pid, name      │
-│ Column Filter: rank = 10    │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: gayazov_dual_inv_idx; Lookup: search; Projections: pid, name; Column Filter: (rank = 10)
 
 onlyif serenedb
 statement ok
@@ -1081,16 +1071,12 @@ pid	nickname	stocks
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, nickname FROM vedernikoff_csv_crew WHERE stocks = 30;
+EXPLAIN (FORMAT compact) SELECT pid, nickname FROM vedernikoff_csv_crew WHERE stocks = 30;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ──────────────────╮
-│ Table: vedernikoff_csv_crew │
-│ Type: Sequential Scan       │
-│ Projections: pid, nickname  │
-│ Column Filter: stocks = 30  │
-│ ~2 rows                     │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_csv_crew; Projections: pid, nickname
+  Index Filter:
+    Term {Field: stocks(numeric); Value: 30}
 
 statement ok
 DROP TABLE vedernikoff_csv_crew;
@@ -1239,16 +1225,12 @@ pid	nickname	stocks
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, nickname FROM vedernikoff_pq_crew WHERE stocks = 30;
+EXPLAIN (FORMAT compact) SELECT pid, nickname FROM vedernikoff_pq_crew WHERE stocks = 30;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ─────────────────╮
-│ Table: vedernikoff_pq_crew │
-│ Type: Sequential Scan      │
-│ Projections: pid, nickname │
-│ Column Filter: stocks = 30 │
-│ ~2 rows                    │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_pq_crew; Projections: pid, nickname
+  Index Filter:
+    Term {Field: stocks(numeric); Value: 30}
 
 statement ok
 DROP TABLE vedernikoff_pq_crew;
@@ -1374,15 +1356,10 @@ count
 
 skipif postgres # TODO(Misha) How to test this? Fix index scan in pg
 query
-EXPLAIN SELECT * FROM babsky_from_idx_val_idx;
+EXPLAIN (FORMAT compact) SELECT * FROM babsky_from_idx_val_idx;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ─────────────────────╮
-│ Table: babsky_from_idx_val_idx │
-│ Type: Sequential Scan          │
-│ Projections: pid, val, tag     │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: babsky_from_idx_val_idx; Lookup: search; Projections: pid, val, tag
 
 statement ok
 DROP TABLE babsky_from_idx;
@@ -1591,8 +1568,6 @@ statement ok
 DROP TABLE babsky_tri_null;
 
 
-
-
 statement ok
 CREATE TABLE vedernikoff_same_pk (pid INTEGER PRIMARY KEY, name VARCHAR);
 
@@ -1635,8 +1610,6 @@ pid	name
 
 statement ok
 DROP TABLE vedernikoff_same_pk;
-
-
 
 
 statement ok
@@ -1693,8 +1666,6 @@ a	b	val
 
 statement ok
 DROP TABLE babsky_full_cpk;
-
-
 
 
 statement ok
@@ -1780,8 +1751,6 @@ statement ok
 DROP TABLE clickclack_subset_cpk;
 
 
-
-
 statement ok
 CREATE TABLE babsky_partial_cpk (a INTEGER, b INTEGER, c INTEGER, val VARCHAR, PRIMARY KEY(a, b, c));
 
@@ -1853,8 +1822,6 @@ statement ok
 DROP TABLE babsky_partial_cpk;
 
 
-
-
 statement ok
 CREATE TABLE vedernikoff_in_test (pid INTEGER PRIMARY KEY, score INTEGER, tag VARCHAR);
 
@@ -1908,8 +1875,6 @@ statement ok
 DROP TABLE vedernikoff_in_test;
 
 
-
-
 statement ok
 CREATE TABLE babsky_or_test (pid INTEGER PRIMARY KEY, rank INTEGER, team VARCHAR);
 
@@ -1948,8 +1913,6 @@ pid	team
 
 statement ok
 DROP TABLE babsky_or_test;
-
-
 
 
 statement ok
@@ -2997,7 +2960,7 @@ INSERT INTO vedernikoff_idx_scan VALUES (5, NULL, 'e');
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx ORDER BY pid;
 ----
 pid	score	name
 1	30	c
@@ -3008,7 +2971,7 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score = 10;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score = 10 ORDER BY pid;
 ----
 pid	score	name
 2	10	a
@@ -3029,13 +2992,13 @@ DELETE FROM vedernikoff_idx_scan WHERE pid = 4;
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx ORDER BY pid;
 ----
 pid	score	name
+1	5	c
 2	10	a
 3	10	b
 5	NULL	e
-1	5	c
 
 onlyif serenedb
 query
@@ -3061,13 +3024,13 @@ INSERT INTO vedernikoff_idx_scan VALUES (10, 50, 'j');
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx ORDER BY pid;
 ----
 pid	score	name
+1	5	c
 2	10	a
 3	10	b
 5	NULL	e
-1	5	c
 6	10	f
 7	40	g
 8	NULL	h
@@ -3076,18 +3039,18 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (5, 10);
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (5, 10) ORDER BY pid;
 ----
 pid	score	name
+1	5	c
 2	10	a
 3	10	b
-1	5	c
 6	10	f
 9	5	i
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score = 5 OR score = 40;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score = 5 OR score = 40 ORDER BY pid;
 ----
 pid	score	name
 1	5	c
@@ -3096,18 +3059,18 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (10, 10, 5);
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (10, 10, 5) ORDER BY pid;
 ----
 pid	score	name
+1	5	c
 2	10	a
 3	10	b
-1	5	c
 6	10	f
 9	5	i
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IS NULL;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IS NULL ORDER BY pid;
 ----
 pid	score	name
 5	NULL	e
@@ -3115,7 +3078,7 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IS NULL OR score = 50;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IS NULL OR score = 50 ORDER BY pid;
 ----
 pid	score	name
 5	NULL	e
@@ -3131,7 +3094,7 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE (score = 5 AND name = 'c') OR score = 40;
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE (score = 5 AND name = 'c') OR score = 40 ORDER BY pid;
 ----
 pid	score	name
 1	5	c
@@ -3139,7 +3102,7 @@ pid	score	name
 
 onlyif serenedb
 query
-SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (5, 10) AND name >= 'c';
+SELECT pid, score, name FROM vedernikoff_idx_scan_score_idx WHERE score IN (5, 10) AND name >= 'c' ORDER BY pid;
 ----
 pid	score	name
 1	5	c
@@ -3340,27 +3303,23 @@ pid
 # because one branch (e IN ...) only constrains the tail of the SK.
 onlyif serenedb
 query
-EXPLAIN SELECT pid FROM mbkkt_or_suffix_in
+EXPLAIN (FORMAT compact) SELECT pid FROM mbkkt_or_suffix_in
   WHERE (a=10 AND b=20 AND c=30 AND d=40 AND e=50) OR e IN (100, 500);
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #5                                                                            │
-│ ~1 row                                                                                     │
-╰──────────────────────────────────────────────┬─────────────────────────────────────────────╯
-╭─ FILTER ─────────────────────────────────────┴─────────────────────────────────────────────╮
-│ Expression:                                                                                │
-│ ((e = 100) OR (e = 500)) OR ((a = 10) AND (b = 20) AND (c = 30) AND (d = 40) AND (e = 50)) │
-│ ~1 row                                                                                     │
-╰──────────────────────────────────────────────┬─────────────────────────────────────────────╯
-╭─ SEQ_SCAN ───────────────────────────────────┴─────────────────────────────────────────────╮
-│ Table: mbkkt_or_suffix_in                                                                  │
-│ Type: Sequential Scan                                                                      │
-│ Projections: a, b, c, d, e, pid                                                            │
-│ Column Filter:                                                                             │
-│ (e = 50) OR (e IN (100, 500))                                                              │
-│ ~2 rows                                                                                    │
-╰────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: mbkkt_or_suffix_in; Projections: pid
+  Index Filter:
+    And
+      Or
+        Terms {Field: e(numeric); Values: 100, 500}
+        And
+          Terms {Field: a(numeric); Values: 10}
+          Terms {Field: b(numeric); Values: 20}
+          Terms {Field: c(numeric); Values: 30}
+          Terms {Field: d(numeric); Values: 40}
+          Terms {Field: e(numeric); Values: 50}
+      Or
+        Terms {Field: e(numeric); Values: 50, 100, 500}
 
 # Positive case: OR where *every* branch constrains the leading column IS
 # still extractable -- the sweep produces disjoint prefix ranges that the
@@ -3377,27 +3336,20 @@ pid
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid FROM mbkkt_or_suffix_in
+EXPLAIN (FORMAT compact) SELECT pid FROM mbkkt_or_suffix_in
   WHERE a IN (10, 12) OR (a = 14 AND b = 24);
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────╮
-│ Projections: #2                                   │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ FILTER ────────────────┴─────────────────────────╮
-│ Expression:                                       │
-│ ((a = 10) OR (a = 12)) OR ((a = 14) AND (b = 24)) │
-│ ~1 row                                            │
-╰─────────────────────────┬─────────────────────────╯
-╭─ SEQ_SCAN ──────────────┴─────────────────────────╮
-│ Table: mbkkt_or_suffix_in                         │
-│ Type: Sequential Scan                             │
-│ Projections: a, b, pid                            │
-│ Column Filter:                                    │
-│ (a IN (10, 12)) OR (a = 14)                       │
-│ ~2 rows                                           │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: mbkkt_or_suffix_in; Projections: pid
+  Index Filter:
+    And
+      Or
+        Terms {Field: a(numeric); Values: 10, 12}
+        And
+          Terms {Field: a(numeric); Values: 14}
+          Terms {Field: b(numeric); Values: 24}
+      Or
+        Terms {Field: a(numeric); Values: 10, 12, 14}
 
 statement ok
 DROP TABLE mbkkt_or_suffix_in;

@@ -35,8 +35,25 @@ set(OPENSSL_MODULESDIR "/usr/local/lib/ossl-modules" CACHE PATH "Set the default
 
 add_definitions(-DOPENSSL_NO_KTLS -DOPENSSLDIR="${OPENSSLDIR}" -DENGINESDIR="${OPENSSL_ENGINESDIR}" -DMODULESDIR="${OPENSSL_MODULESDIR}" -DOPENSSL_USE_NODELETE -DOPENSSL_PIC)
 
-if(ARCH_AMD64)
-    if(OS_DARWIN)
+option(OPENSSL_NO_ASM "Build OpenSSL from the portable C sources instead of the hand-written assembly" OFF)
+
+if(NOT (ARCH_AMD64 OR ARCH_AARCH64 OR ARCH_PPC64LE OR ARCH_S390X OR ARCH_RISCV64 OR ARCH_LOONGARCH64))
+    message(STATUS "OpenSSL: no assembly for ${CMAKE_SYSTEM_PROCESSOR}, building the portable C sources")
+    set(OPENSSL_NO_ASM ON)
+elseif(SDB_SANITIZE MATCHES "^Memory")
+    message(STATUS "OpenSSL: MSan build, building the portable C sources instead of the assembly")
+    set(OPENSSL_NO_ASM ON)
+endif()
+
+if(OPENSSL_NO_ASM)
+    set(PLATFORM_DIRECTORY generic)
+    if(CMAKE_CXX_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+        add_definitions(-DB_ENDIAN)
+    else()
+        add_definitions(-DL_ENDIAN)
+    endif()
+elseif(ARCH_AMD64)
+    if(APPLE)
         set(PLATFORM_DIRECTORY darwin_x86_64)
         add_definitions(-DL_ENDIAN)
     else()
@@ -44,7 +61,7 @@ if(ARCH_AMD64)
         add_definitions(-DAES_ASM -DBSAES_ASM -DCMLL_ASM -DECP_NISTZ256_ASM -DGHASH_ASM -DKECCAK1600_ASM -DMD5_ASM -DOPENSSL_BN_ASM_GF2m -DOPENSSL_BN_ASM_MONT -DOPENSSL_BN_ASM_MONT5 -DOPENSSL_CPUID_OBJ -DOPENSSL_IA32_SSE2 -DPOLY1305_ASM -DRC4_ASM -DSHA1_ASM -DSHA256_ASM -DSHA512_ASM -DVPAES_ASM -DWHIRLPOOL_ASM -DX25519_ASM -DL_ENDIAN)
     endif()
 elseif(ARCH_AARCH64)
-    if(OS_DARWIN)
+    if(APPLE)
         set(PLATFORM_DIRECTORY darwin_aarch64)
         add_definitions(-DL_ENDIAN)
     else()
@@ -1084,8 +1101,22 @@ if(NOT ENABLE_OPENSSL_DYNAMIC)
     )
 endif()
 
-if(ARCH_AMD64)
-    if (OS_DARWIN)
+if(OPENSSL_NO_ASM)
+    set(CRYPTO_SRC ${CRYPTO_SRC}
+        ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_cbc.c
+        ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_core.c
+        ${OPENSSL_SOURCE_DIR}/crypto/bn/bn_asm.c
+        ${OPENSSL_SOURCE_DIR}/crypto/camellia/camellia.c
+        ${OPENSSL_SOURCE_DIR}/crypto/camellia/cmll_cbc.c
+        ${OPENSSL_SOURCE_DIR}/crypto/chacha/chacha_enc.c
+        ${OPENSSL_SOURCE_DIR}/crypto/mem_clr.c
+        ${OPENSSL_SOURCE_DIR}/crypto/rc4/rc4_enc.c
+        ${OPENSSL_SOURCE_DIR}/crypto/rc4/rc4_skey.c
+        ${OPENSSL_SOURCE_DIR}/crypto/sha/keccak1600.c
+        ${OPENSSL_SOURCE_DIR}/crypto/whrlpool/wp_block.c
+    )
+elseif(ARCH_AMD64)
+    if (APPLE)
         set(CRYPTO_SRC ${CRYPTO_SRC}
             ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_cbc.c
             ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_core.c
@@ -1149,7 +1180,7 @@ if(ARCH_AMD64)
         )
     endif()
 elseif(ARCH_AARCH64)
-    if (OS_DARWIN)
+    if (APPLE)
         set(CRYPTO_SRC ${CRYPTO_SRC}
             ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_cbc.c
             ${OPENSSL_SOURCE_DIR}/crypto/aes/aes_core.c
@@ -1455,3 +1486,4 @@ add_library(OpenSSL::SSL ALIAS ssl)
 
 set(OPENSSL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/common/include" "${OPENSSL_SOURCE_DIR}/include" PARENT_SCOPE)
 set(OPENSSL_LIBRARIES OpenSSL::Crypto OpenSSL::SSL PARENT_SCOPE)
+set(OPENSSL_VERSION "${OPENSSL_VERSION}" PARENT_SCOPE)

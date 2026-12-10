@@ -21,8 +21,8 @@
 #pragma once
 
 #include <array>
-#include <core_functions/array_kernels.hpp>
 #include <cstdint>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -31,8 +31,8 @@
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/detail/ann_index.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
 #include "iresearch/utils/string.hpp"
@@ -45,43 +45,41 @@ inline bool SeekClusterTerm(auto& terms, uint32_t cluster_id,
   return terms.seek(bytes_view{term_buf.data(), term_buf.size()});
 }
 
+enum class CodebookUse : uint8_t {
+  Search,
+  Range,
+};
+
 inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
-  const CentroidsTree& ivf, IndexInput& idx_in, VectorQuantization quant,
-  uint32_t d, VectorMetric metric, std::span<const float> query) {
+  const CentroidsTree& ivf, duckdb::InputFileReader& idx_in,
+  VectorQuantization quant, uint32_t d, VectorMetric metric,
+  std::span<const float> query, CodebookUse use) {
   idx_in.Seek(ivf.QuantStatsOffset());
-  const auto stats_size = static_cast<size_t>(idx_in.ReadI64());
-  std::span<const byte_type> stats;
-  bstring owned;
-  if (const byte_type* p = idx_in.ReadVolatile(stats_size)) {
-    stats = {p, stats_size};
-  } else {
-    owned.resize(stats_size);
-    idx_in.ReadData(owned.data(), stats_size);
-    stats = owned;
+  auto quant_stats = ReadQuantizerStats(idx_in, quant, d, metric);
+  if (!quant_stats) {
+    return nullptr;
   }
-  auto quant_stats = MakeQuantizerStats(quant, d, stats, metric);
-  return quant_stats ? quant_stats->MakeCodebook(query) : nullptr;
+  return use == CodebookUse::Range ? quant_stats->MakeRangeCodebook(query)
+                                   : quant_stats->MakeCodebook(query);
 }
 
-inline bool PrepareVectorState(
-  const CentroidsTree& ivf, const SubReader& segment, const PrepareContext& ctx,
-  const VectorFilterOptions& opts, uint32_t nprobe, VectorState& state,
-  QueryBuilder::ptr& inner_query, uint32_t max_search_fanout = 1) {
-  if (opts.query.empty() || nprobe == 0 ||
-      !field_limits::valid(opts.centroids_id) ||
-      !field_limits::valid(opts.postings_id)) {
+inline bool PrepareVectorState(const CentroidsTree& ivf,
+                               const SegmentView& segment,
+                               const PrepareContext& ctx,
+                               const VectorFilterOptions& opts, uint32_t nprobe,
+                               VectorState& state,
+                               QueryBuilder::ptr& inner_query, CodebookUse use,
+                               uint32_t beam = 0) {
+  if (opts.query.empty() || nprobe == 0 || !field_limits::valid(opts.ann_id)) {
     return false;
   }
 
-  const auto* postings = segment.field(opts.postings_id);
+  const auto* postings = segment.Field(opts.ann_id);
   if (!postings || ivf.Empty() || opts.query.size() != ivf.Dim()) {
     return false;
   }
 
-  auto idx_in = segment.ReopenAnn();
-  if (!idx_in) {
-    return false;
-  }
+  duckdb::InputFileReader idx_in{ivf.File()};
 
   const auto d = static_cast<uint32_t>(ivf.Dim());
 
@@ -94,7 +92,7 @@ inline bool PrepareVectorState(
   }
 
   auto codebook =
-    ReadQuantizerCodebook(ivf, *idx_in, opts.quant, d, opts.metric, query);
+    ReadQuantizerCodebook(ivf, idx_in, opts.quant, d, opts.metric, query, use);
   if (!codebook) {
     return false;
   }
@@ -102,8 +100,8 @@ inline bool PrepareVectorState(
 
   std::vector<uint32_t> fine_ids;
   std::vector<float> probed_centroids;
-  ivf.Search(query, *idx_in, nprobe, fine_ids,
-             needs_centroids ? &probed_centroids : nullptr, max_search_fanout);
+  ivf.Search(query, idx_in, nprobe, fine_ids,
+             needs_centroids ? &probed_centroids : nullptr, beam);
   if (fine_ids.empty()) {
     return false;
   }
@@ -113,14 +111,14 @@ inline bool PrepareVectorState(
     return false;
   }
 
-  state.payload = postings->ReopenPayload();
+  state.payload = postings->Handles().pay;
   if (!state.payload) {
     return false;
   }
 
   state.reader = postings;
-  state.vector_column = segment.Column(opts.centroids_id);
-  state.col_reader = segment.GetColReader();
+  state.vector_column = segment.Column(opts.column_id);
+  state.col_reader = &segment.Base().Reader();
   state.quant = opts.quant;
   state.d = d;
   state.codebook = std::move(codebook);

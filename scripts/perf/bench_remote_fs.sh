@@ -5,10 +5,10 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")"/../.. && pwd)
 
 usage() {
 	cat <<'EOF'
-bench_remote_fs.sh -- remote file read/write benchmark: serened shell vs upstream duckdb CLI.
+bench_remote_fs.sh -- remote file read/write benchmark: serenedb shell vs upstream duckdb CLI.
 
 Engines (BRFS_ENGINES):
-  sdb               serened shell (patched httpfs, curl-only; azure routed through duckdb's HTTPUtil)
+  sdb               serenedb shell (patched httpfs, curl-only; azure routed through duckdb's HTTPUtil)
   duckdb-curl       duckdb CLI, SET httpfs_client_implementation='curl'    (s3/http backends)
   duckdb-azure-sdk  duckdb CLI, Azure SDK transport (libcurl on Linux)     (az backend)
 
@@ -21,7 +21,7 @@ Scenarios (BRFS_SCENARIOS): read_large read_glob read_pruned write_large write_m
 Modes (BRFS_MODES): warm (one session, .timer, first rep discarded) | cold (one fresh process, /usr/bin/time -v).
 
 Requires: docker, python3, curl, GNU /usr/bin/time; network on first run (duckdb CLI zip,
-duckdb extensions, container images, pip wheels for the upload/iceberg prep container).
+duckdb extensions, container images).
 
 Output: aligned table in BRFS_RESULTS (default scripts/perf/results/bench_remote_fs_<ts>.txt)
 and on stdout; per-cell engine output under BRFS_DATA/logs. Columns: engine client backend
@@ -47,7 +47,7 @@ EOF
 	exit 0
 }
 
-: "${BRFS_SDB_BIN:=$ROOT/build_bench/bin/serened}"
+: "${BRFS_SDB_BIN:=$ROOT/build_bench/bin/serenedb}"
 : "${BRFS_DUCKDB_BIN:=}"
 : "${BRFS_DUCKDB_VERSION:=v1.5.5}"
 : "${BRFS_DATA:=${HOME}/.cache/serenedb-bench-remote-fs}"
@@ -80,7 +80,7 @@ EOF
 : "${BRFS_AZURITE_IMAGE:=mcr.microsoft.com/azure-storage/azurite}"
 : "${BRFS_TOXIPROXY_IMAGE:=ghcr.io/shopify/toxiproxy}"
 : "${BRFS_NETSHOOT_IMAGE:=nicolaka/netshoot}"
-: "${BRFS_PYTHON_IMAGE:=python:3.12-slim}"
+: "${BRFS_PYTHON_IMAGE:=$(python3 "$ROOT/scripts/ci/ci.py" image)}"
 
 MINIO_NAME="${BRFS_PREFIX}-minio"
 AZURITE_NAME="${BRFS_PREFIX}-azurite"
@@ -390,7 +390,7 @@ COPY (SELECT *, id % ${BRFS_SMALL_FILES} AS f FROM big WHERE id < ${BRFS_ROWS_SM
 }
 
 net_up() {
-	docker rm -f "$MINIO_NAME" "$AZURITE_NAME" "$TOXI_NAME" >/dev/null 2>&1 || true
+	docker rm -fv "$MINIO_NAME" "$AZURITE_NAME" "$TOXI_NAME" >/dev/null 2>&1 || true
 	docker run -d --name "$MINIO_NAME" --network host \
 		-e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
 		"$BRFS_MINIO_IMAGE" server /data \
@@ -421,7 +421,7 @@ net_down() {
 		echo "keeping containers: $MINIO_NAME $AZURITE_NAME $TOXI_NAME" >&2
 		return
 	fi
-	docker rm -f "$MINIO_NAME" "$AZURITE_NAME" "$TOXI_NAME" >/dev/null 2>&1 || true
+	docker rm -fv "$MINIO_NAME" "$AZURITE_NAME" "$TOXI_NAME" >/dev/null 2>&1 || true
 }
 
 tc_host() {
@@ -585,9 +585,7 @@ prep_remote() {
 		-e BRFS_AZ_CONN="DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=${AZ_KEY};BlobEndpoint=http://127.0.0.1:${AZURITE_PORT}/devstoreaccount1;" \
 		-e BRFS_BUCKET="$BRFS_BUCKET" -e BRFS_CONTAINER="$BRFS_CONTAINER" \
 		-e BRFS_ROWS_ICEBERG="$BRFS_ROWS_ICEBERG" \
-		-e PIP_CACHE_DIR=/bench/.pipcache \
-		-v "$BRFS_DATA:/bench" "$BRFS_PYTHON_IMAGE" bash -c \
-		"pip install -q --target /tmp/deps boto3 azure-storage-blob 'pyiceberg[sql-sqlite]==0.11.1' pyarrow==25.0.1 && PYTHONPATH=/tmp/deps python /bench/prep_remote.py" >&2
+		-v "$BRFS_DATA:/bench" "$BRFS_PYTHON_IMAGE" python3 /bench/prep_remote.py >&2
 }
 
 main() {

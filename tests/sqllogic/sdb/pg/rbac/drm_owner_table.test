@@ -54,12 +54,11 @@ statement ok
 ALTER TABLE dot_kostya OWNER TO dot_vedernikoff;
 
 
-# DROP ROLE refused while the role owns the table (PG 2BP01, DETAIL "owner of
-# table dot_kostya" -- ignored, wording differs across engines).
 statement error
 DROP ROLE dot_vedernikoff;
 ----
-db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it
+DETAIL: owner of table dot_kostya
 
 
 # IF EXISTS does not soften the dependency error: the role exists, so the
@@ -263,7 +262,7 @@ CREATE VIEW dot_iceberg AS SELECT * FROM dot_kostya;
 statement error
 DROP TABLE dot_kostya RESTRICT;
 ----
-db error: ERROR: Cannot drop entry "dot_kostya" because there are entries that depend on it.<slt:ignore>
+db error: ERROR: cannot drop table dot_kostya because other objects depend on it<slt:ignore>
 
 
 # Table still present and still owned by vedernikoff -> the role is still pinned.

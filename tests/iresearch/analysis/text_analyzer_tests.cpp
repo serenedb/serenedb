@@ -25,16 +25,17 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <limits>
 #include <map>
 #include <memory>
 #include <string>
-#include <text_locale.hpp>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "gtest/gtest.h"
 #include "test_resources.hpp"
-#include "tests_config.hpp"
+#include "tests_shared.hpp"
 #include "token_sink_asserts.hpp"
 
 namespace {
@@ -61,9 +62,9 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
   const bool locale_case =
     lang == "tr" || lang == "az" || lang == "lt" || lang == "el";
   PipelineTokenizer::Options pipeline;
-  const auto add = [&](TokenizerConfig cfg) {
+  const auto add = [&](TokenizerOptions cfg) {
     pipeline.children.push_back(
-      std::make_unique<TokenizerConfig>(std::move(cfg)));
+      std::make_unique<TokenizerOptions>(std::move(cfg)));
   };
   add({TextTokenizer::Options{.convert = locale_case ? irs::Case::None
                                                      : opts.case_convert}});
@@ -89,12 +90,14 @@ irs::analysis::Tokenizer::ptr MakeText(TextOpts opts = {}) {
       .stream_bytes_type = NGramTokenizer::InputType::UTF8,
       .ngram_mode = NGramTokenizer::NGramMode::Prefix}});
   }
-  return CreateTokenizer(TokenizerConfig{std::move(pipeline)}, tests::Cache());
+  return tests::MakeBound(TokenizerOptions{std::move(pipeline)});
 }
 
-const std::string kStopwordsDir = IRS_TEST_RESOURCE_DIR "/en";
-const std::string kStopwordsFile =
-  IRS_TEST_RESOURCE_DIR "/en/text_analyzer_stopwords.txt";
+std::string StopwordsDir() { return TestEnv::resource("en").string(); }
+
+std::string StopwordsFile() {
+  return TestEnv::resource("en/text_analyzer_stopwords.txt").string();
+}
 
 }  // namespace
 namespace tests {
@@ -254,18 +257,32 @@ TEST_F(TextAnalyzerParserTestSuite, test_fail_load_stopwords) {
   ASSERT_ANY_THROW(MakeText({.stopwords_path = "invalid stopwords path"}));
 }
 
+TEST_F(TextAnalyzerParserTestSuite, test_fail_load_stopwords_it_cannot_read) {
+  const auto root = TestEnv::test_results_dir() / "stopwords_it_cannot_read";
+  std::filesystem::remove_all(root);
+  for (const auto* name : {"readable", "looping"}) {
+    std::filesystem::create_directories(root / name);
+    std::filesystem::copy_file(StopwordsFile(), root / name / "stopwords.txt");
+  }
+  std::filesystem::create_symlink("loop", root / "looping" / "loop");
+  ASSERT_NE(nullptr,
+            MakeText({.stopwords_path = (root / "readable").string()}));
+  ASSERT_ANY_THROW(MakeText({.stopwords_path = (root / "looping").string()}));
+  std::filesystem::remove_all(root);
+}
+
 TEST_F(TextAnalyzerParserTestSuite, test_load_stopwords) {
   const std::vector<tests::AnalyzerToken> expected{{"e", 1, 2, 3},
                                                    {"u", 2, 8, 9}};
   {
-    auto stream = MakeText({.stopwords_path = kStopwordsDir});
+    auto stream = MakeText({.stopwords_path = StopwordsDir()});
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, "A E I O U");
     ASSERT_TRUE(tokens.has_value());
     ASSERT_EQ(expected, *tokens);
   }
   {
-    auto stream = MakeText({.stopwords_path = kStopwordsFile});
+    auto stream = MakeText({.stopwords_path = StopwordsFile()});
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, "A E I O U");
     ASSERT_TRUE(tokens.has_value());
@@ -273,7 +290,7 @@ TEST_F(TextAnalyzerParserTestSuite, test_load_stopwords) {
   }
   {
     auto stream =
-      MakeText({.stopwords = {"e"}, .stopwords_path = kStopwordsFile});
+      MakeText({.stopwords = {"e"}, .stopwords_path = StopwordsFile()});
     ASSERT_NE(nullptr, stream);
     auto tokens = tests::Analyze(*stream, "A E I O U");
     ASSERT_TRUE(tokens.has_value());
@@ -458,6 +475,7 @@ TEST(text_tokenizer_batch, native_fills_match_pull) {
     auto fill_stream = MakeText(base);
     ASSERT_NE(nullptr, pull_stream);
     ASSERT_NE(nullptr, fill_stream);
+    const bool dense = !fill_stream->Traits().explicit_pos;
 
     for (const auto& v : values) {
       SCOPED_TRACE(v);
@@ -468,7 +486,9 @@ TEST(text_tokenizer_batch, native_fills_match_pull) {
                                std::span<const irs::DocRun> /*runs*/) {
         for (uint32_t i = 0; i < batch.count; ++i) {
           const auto& t = batch.terms[i];
-          filled.push_back({std::string{t.GetData(), t.GetSize()}, batch.pos[i],
+          const uint32_t pos =
+            dense ? static_cast<uint32_t>(filled.size() + 1) : batch.pos[i];
+          filled.push_back({std::string{t.GetData(), t.GetSize()}, pos,
                             batch.offs_start[i], batch.offs_end[i]});
         }
       };

@@ -22,31 +22,33 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/count/make_boolean.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/count/family.hpp"
 #include "iresearch/search/count/subtract.hpp"
+#include "iresearch/search/detail/boolean_builder.hpp"
 #include "iresearch/search/detail/collect.hpp"
 
 namespace irs::count {
 
 Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
                                   std::span<const QueryBuilder::ptr> filters,
-                                  const SubReader& segment,
+                                  const SegmentView& segment,
                                   const Context& ctx) {
   SDB_ASSERT(terms.size() + filters.size() == 2);
-  const IndexInput* doc = nullptr;
+  SDB_ASSERT(!ctx.table);
+  const duckdb::InputFile* doc = nullptr;
   if (!detail::WindowTerms(terms, filters, nullptr, doc)) {
     return {};
   }
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
-  auto disjunction =
-    MakeDisjunctionOfTerms(terms, nullptr, *doc, docs_count, ctx);
+  const auto docs_count = static_cast<doc_id_t>(segment.Docs());
+  auto disjunction = detail::builder::MakeDisjunctionOfTerms<Family>(
+    terms, nullptr, doc, docs_count, ctx);
   if (!disjunction) {
     return {};
   }
   return memory::make_managed<Subtract>(
-    MakeSum(MakeTermCount(terms.front(), ctx),
-            MakeTermCount(terms.back(), ctx)),
+    MakeSum(MakeTermCount(terms.front(), ctx.partial),
+            MakeTermCount(terms.back(), ctx.partial)),
     std::move(disjunction), ctx.partial);
 }
 

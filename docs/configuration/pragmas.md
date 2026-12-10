@@ -1,5 +1,7 @@
 ---
-title: Pragmas
+title: "Pragmas: PRAGMA statements for metadata and settings"
+sidebar_label: Pragmas
+description: "Use PRAGMA statements in SereneDB to list tables and read table_info or database_size. Change settings for memory, profiling and the optimizer."
 split: headings
 ---
 
@@ -8,7 +10,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 <!-- markdownlint-disable MD001 -->
 
-The `PRAGMA` statement is a SQL extension adopted by SereneDB from SQLite. `PRAGMA` statements can be issued in a similar manner to regular SQL statements. `PRAGMA` commands may alter the internal state of the database engine, and can influence the subsequent execution or behavior of the engine.
+`PRAGMA` statements are issued like regular SQL statements. They read information about the server and its databases, or change settings that influence the subsequent execution or behavior of the engine.
 
 `PRAGMA` statements that assign a value to an option can also be issued using the [`SET` statement](../sql/statements/set/index.md) and the value of an option can be retrieved using `SELECT current_setting(option_name)`.
 
@@ -36,9 +38,7 @@ To list all functions:
 
 <SqlLogicTest id="configuration/pragmas/example_004" />
 
-For queries targeting non-existing schemas, SereneDB generates “did you mean...” style error messages.
-When there are thousands of attached databases, these errors can take a long time to generate.
-To limit the number of schemas SereneDB looks through, use the `catalog_error_max_schemas` option:
+For queries targeting non-existing schemas, SereneDB generates "did you mean..." style error messages. When there are thousands of attached databases, these errors can take a long time to generate. To limit the number of schemas SereneDB looks through, use the `catalog_error_max_schemas` option:
 
 <SqlLogicTest id="configuration/pragmas/example_005" />
 
@@ -58,7 +58,7 @@ Get the file and memory size of each database:
 
 <SqlLogicTest id="configuration/pragmas/example_008" />
 
-`database_size` returns information about the file and memory size of each database. The column types of the returned results are given below:
+`database_size` returns information about the file and memory size of each database. A database whose size cannot be read, such as an attached PostgreSQL database whose server is unreachable, is left out, and the other databases are still listed. The column types of the returned results are given below:
 
 <SqlLogicTest id="configuration/pragmas/example_009" hideResult />
 
@@ -68,7 +68,7 @@ To get storage information:
 
 <SqlLogicTest id="configuration/pragmas/example_010" />
 
-This call returns the following information for the given table:
+This call returns the following information for the given table, one row per stored block of a column. In a table of the server's databases, `row_group_id` and `segment_id` both number the table's segment, `block_offset` is the block's position in the segment's file, and `block_id` is `-1`.
 
 | Name           | Type      | Description                                                                                                                                        |
 | -------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,16 +80,18 @@ This call returns the following information for the given table:
 | `segment_type` | `VARCHAR` |                                                                                                                                                    |
 | `start`        | `BIGINT`  | The start row id of this chunk                                                                                                                     |
 | `count`        | `BIGINT`  | The amount of entries in this storage chunk                                                                                                        |
-| `compression`  | `VARCHAR` | Compression type used for this column                                                                                                              |
-| `stats`        | `VARCHAR` |                                                                                                                                                    |
+| `compression`  | `VARCHAR` | Compression type used for this column; `Uncompressed` for the rows a table still holds in memory                                                  |
+| `stats`        | `VARIANT` |                                                                                                                                                    |
 | `has_updates`  | `BOOLEAN` |                                                                                                                                                    |
-| `persistent`   | `BOOLEAN` | `false` if temporary table                                                                                                                         |
+| `persistent`   | `BOOLEAN` | Always `true`                                                                                                                                      |
 | `block_id`     | `BIGINT`  | Empty unless persistent                                                                                                                            |
 | `block_offset` | `BIGINT`  | Empty unless persistent                                                                                                                            |
+| `segment_info` | `VARCHAR` | Only from `pragma_storage_info('<table>', include_segment_info := true)` |
+| `additional_block_ids` | `BIGINT[]` | Empty unless persistent |
 
 #### Show Databases
 
-The following statement is equivalent to the [`SHOW DATABASES` statement](../sql/statements/attach/index.md):
+The following statement is equivalent to the [`SHOW DATABASES` statement](../sql/statements/show.md#show-databases):
 
 <SqlLogicTest id="configuration/pragmas/example_011" />
 
@@ -107,7 +109,7 @@ Set the memory limit for the buffer manager:
 
 #### Threads
 
-Set the amount of threads for parallel query execution:
+Cap the threads the queries of the current session run on:
 
 <SqlLogicTest id="configuration/pragmas/example_013" />
 
@@ -145,44 +147,39 @@ To allow this behavior, use the `order_by_non_integer_literal` option:
 
 #### Version
 
-Show SereneDB version:
+`PRAGMA version` shows the SereneDB release and the commit it was built from, the `SDB_VERSION` and `SDB_COMMIT` rows of [`pg_config`](../cookbook/meta/environment.md#build); `codename` is `NULL`. `SELECT version()` returns the release with the PostgreSQL version SereneDB reports, for example `PostgreSQL 18.3 (SereneDB 26.10.0)`.
 
 <SqlLogicTest id="configuration/pragmas/example_020" />
 
 #### Platform
 
-`platform` returns an identifier for the platform the current SereneDB executable has been compiled for, e.g., `osx_arm64`.
-The format of this identifier matches the platform name:
+`platform` returns an identifier for the platform the current SereneDB executable has been compiled for, `linux_amd64` or `linux_arm64`:
 
 <SqlLogicTest id="configuration/pragmas/example_021" />
 
 #### User Agent
 
-The following statement returns the user agent information, e.g., `duckdb/v0.0.1(linux_arm64) cpp`:
+The following statement returns the user agent that HTTP requests carry, `serenedb/<version>(<platform>) cpp`:
 
 <SqlLogicTest id="configuration/pragmas/example_022" />
 
-#### Metadata Information
-
-The following statement returns information on the metadata store (`block_id`, `total_blocks`, `free_blocks`, and `free_list`):
-
-<SqlLogicTest id="configuration/pragmas/example_023" />
-
 ## Progress Bar
 
-Show progress bar when running queries:
+A progress bar is printed to the standard output of the `serened` process, not to the client. Every session tracks the progress of its queries, and none prints it by default.
+
+Track the progress of running queries:
 
 <SqlLogicTest id="configuration/pragmas/example_024" />
 
-Or:
+Print a progress bar for long queries:
 
 <SqlLogicTest id="configuration/pragmas/example_025" />
 
-Don't show a progress bar for running queries:
+Stop tracking the progress of running queries:
 
 <SqlLogicTest id="configuration/pragmas/example_026" />
 
-Or:
+Stop printing the progress bar:
 
 <SqlLogicTest id="configuration/pragmas/example_027" />
 
@@ -206,30 +203,25 @@ To show all query plans:
 
 ### Enable Profiling
 
-The following query enables profiling with the default format, `query_tree`.
-Independent of the format, `enable_profiling` is **mandatory** to enable profiling.
+The following query enables profiling with the default format, `query_tree`. Independent of the format, `enable_profiling` is **mandatory** to enable profiling.
 
 <SqlLogicTest id="configuration/pragmas/example_031" />
 
 ### Profiling Coverage
 
-By default, the profiling coverage is set to `SELECT`.
-`SELECT` runs the profiler for each operator in the physical plan of a `SELECT` statement.
+By default, the profiling coverage is set to `SELECT`. `SELECT` runs the profiler for each operator in the physical plan of a `SELECT` statement.
 
 <SqlLogicTest id="configuration/pragmas/example_032" />
 
-By default, the profiler **does not** emit profiling information for other statement types (`INSERT INTO`, `ATTACH`, etc.).
-To run the profiler for all statement types, change this setting to `ALL`.
+By default, the profiler **does not** emit profiling information for other statement types (`INSERT INTO`, `ATTACH`, etc.). To run the profiler for all statement types, change this setting to `ALL`.
 
 <SqlLogicTest id="configuration/pragmas/example_033" />
 
 ### Profiling Format
 
-The format of `enable_profiling` can be specified as `query_tree`, `json`, `query_tree_optimizer`, or `no_output`.
-Each format prints its output to the configured output, except `no_output`.
+The format of `enable_profiling` can be specified as `query_tree`, `query_tree_optimizer`, `json`, `text`, `html`, `graphviz`, `yaml`, `mermaid`, `compact` or `no_output`. Each format prints its output to the configured output, except `no_output`.
 
-The default format is `query_tree`.
-It prints the physical query plan and the metrics of each operator in the tree.
+The default format is `query_tree`. It prints the physical query plan and the metrics of each operator in the tree.
 
 <SqlLogicTest id="configuration/pragmas/example_034" />
 
@@ -241,16 +233,13 @@ To return the physical query plan, including optimizer and planner metrics:
 
 <SqlLogicTest id="configuration/pragmas/example_036" />
 
-Database drivers and other applications can also access profiling information through API calls, in which case users can disable any other output.
-Even though the parameter reads `no_output`, it is essential to note that this **only** affects printing to the configurable output.
-When accessing profiling information through API calls, it is still crucial to enable profiling:
+Database drivers and other applications can also access profiling information through API calls, in which case users can disable any other output. Even though the parameter reads `no_output`, it is essential to note that this **only** affects printing to the configurable output. When accessing profiling information through API calls, it is still crucial to enable profiling:
 
 <SqlLogicTest id="configuration/pragmas/example_037" />
 
 ### Profiling Output
 
-By default, SereneDB prints profiling information to the standard output.
-However, if you prefer to write the profiling information to a file, you can use `PRAGMA` `profiling_output` to specify a filepath.
+Without `profiling_output`, the profile is printed to the standard error of the `serened` process, and the client receives nothing; [`EXPLAIN ANALYZE`](../sql/statements/profiling.md) returns a profile to the client instead. To write the profile to a file on the server, set `profiling_output` to its path:
 
 <DocCallout type="attention">
     The file contents will be overwritten for every newly issued query. Hence, the file will only contain the profiling information of the last run query:
@@ -278,8 +267,7 @@ To enable the query optimizer:
 
 #### Selectively Disabling Optimizers
 
-The `disabled_optimizers` option allows selectively disabling optimization steps.
-For example, to disable `filter_pushdown` and `statistics_propagation`, run:
+The `disabled_optimizers` option allows selectively disabling optimization steps. For example, to disable `filter_pushdown` and `statistics_propagation`, run:
 
 <SqlLogicTest id="configuration/pragmas/example_046" />
 
@@ -295,7 +283,7 @@ To re-enable the optimizers, run:
 
 ## Logging
 
-Set a path for query logging:
+Log the text of every statement the session runs to a file on the server:
 
 <SqlLogicTest id="configuration/pragmas/example_048" />
 
@@ -303,22 +291,11 @@ Disable query logging:
 
 <SqlLogicTest id="configuration/pragmas/example_049" />
 
-## Object Cache
-
-Enable caching of objects for e.g., Parquet metadata:
-
-<SqlLogicTest id="configuration/pragmas/example_054" />
-
-Disable caching of objects:
-
-<SqlLogicTest id="configuration/pragmas/example_055" />
-
 ## Checkpointing
 
 #### Compression
 
-During checkpointing, the existing column data + any new changes get compressed.
-There exist a couple of pragmas to influence which compression functions are considered.
+Column data gets compressed when a table writes its segments. There exist a couple of pragmas to influence which compression functions are considered.
 
 ##### Force Compression
 
@@ -332,25 +309,9 @@ Avoid using any of the listed compression methods from the comma separated list:
 
 <SqlLogicTest id="configuration/pragmas/example_057" />
 
-#### Force Checkpoint
-
-When `CHECKPOINT` is called when no changes are made, force a checkpoint regardless:
-
-<SqlLogicTest id="configuration/pragmas/example_058" />
-
-#### Checkpoint on Shutdown
-
-Run a `CHECKPOINT` on successful shutdown and delete the WAL, to leave only a single database file behind:
-
-<SqlLogicTest id="configuration/pragmas/example_059" />
-
-Don't run a `CHECKPOINT` on shutdown:
-
-<SqlLogicTest id="configuration/pragmas/example_060" />
-
 ## Temp Directory for Spilling Data to Disk
 
-By default, SereneDB uses a temporary directory named `⟨database_file_name⟩.tmp`{:.language-sql .highlight} to spill to disk, located in the same directory as the database file. To change this, use:
+By default, the server spills to disk in the `temp` directory of its server directory, or in the directory the `--temp_directory` flag names. The directory takes at most `max_temp_directory_size`, 90% of the disk space available where it lies by default, or what the `--max_temp_directory_size` flag sets at startup, such as when several servers share a disk. To change the directory, use:
 
 <SqlLogicTest id="configuration/pragmas/example_061" />
 
@@ -366,33 +327,25 @@ With the setting enabled, a failing query in the shell prints a JSON object such
 {"exception_type":"Catalog","exception_message":"Table with name nonexistent_tbl does not exist!","type":"Table","name":"nonexistent_tbl","error_subtype":"MISSING_ENTRY"}
 ```
 
-Over the PostgreSQL wire protocol, errors are always returned as standard PostgreSQL error messages, regardless of this setting.
-
-<DocCallout type="note">
-
-The JSON error format applies to SereneDB's native interface. When connected over the PostgreSQL wire protocol (for example via `psql` or any PostgreSQL driver), errors are always delivered through the standard PostgreSQL error fields, so `errors_as_json` has no visible effect on the client.
-
-</DocCallout>
+Over the PostgreSQL wire protocol (for example via `psql` or any PostgreSQL driver), errors are always returned as standard PostgreSQL error messages, so `errors_as_json` has no visible effect on the client.
 
 ## IEEE Floating-Point Operation Semantics
 
-SereneDB follows IEEE floating-point operation semantics. If you would like to turn this off, run:
+A floating-point division by zero fails with a `Division by zero` error, as in PostgreSQL; with `error_on_division_by_zero` off, it returns `NULL`:
+
+<SqlLogicTest id="configuration/pragmas/example_071" />
+
+To follow IEEE floating-point operation semantics instead, run:
 
 <SqlLogicTest id="configuration/pragmas/example_064" />
 
-In this case, floating point division by zero (e.g., `1.0 / 0.0`, `0.0 / 0.0` and `-1.0 / 0.0`) will all return `NULL`.
+Then a floating-point division by zero returns `Infinity`, `NaN` or `-Infinity`:
+
+<SqlLogicTest id="configuration/pragmas/example_072" />
 
 ## Query Verification (for Development)
 
 The following `PRAGMA`s are mostly used for development and internal testing.
-
-Enable query verification:
-
-<SqlLogicTest id="configuration/pragmas/example_065" />
-
-Disable query verification:
-
-<SqlLogicTest id="configuration/pragmas/example_066" />
 
 Enable force parallel query processing:
 
@@ -404,9 +357,7 @@ Disable force parallel query processing:
 
 ## Block Sizes
 
-When persisting a database to disk, SereneDB writes to a dedicated file containing a list of blocks holding the data.
-In the case of a file that only holds very little data, e.g., a small table, the default block size of 256 kB might not be ideal.
-Therefore, SereneDB's storage format supports different block sizes.
+A table compresses its columns in blocks. For a table that only holds very little data, the default block size of 256 kB might not be ideal. Therefore, SereneDB supports different block sizes.
 
 There are a few constraints on possible block size values.
 
@@ -414,8 +365,8 @@ There are a few constraints on possible block size values.
 -   Must be greater or equal to 16384 (16 kB).
 -   Must be lesser or equal to 262144 (256 kB).
 
-You can set the default block size for all new SereneDB files created by an instance like so:
+You can set the default block size of new tables in databases created without `BLOCK_SIZE` like so:
 
 <SqlLogicTest id="configuration/pragmas/example_069" />
 
-It is also possible to set the block size on a per-file basis, see [`ATTACH`](../sql/statements/attach/index.md) for details.
+A database can also be created with its own block size, see [`CREATE DATABASE`](../sql/statements/create_database/index.md), and so can a table, see [`CREATE TABLE`](../sql/statements/create_table/index.md#table-options).

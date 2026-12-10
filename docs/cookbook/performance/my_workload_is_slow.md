@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/my-workload-is-slow
 - /docs/guides/performance/my_workload_is_slow
 - /docs/preview/guides/performance/my_workload_is_slow
 - /docs/stable/guides/performance/my_workload_is_slow
-title: My Workload Is Slow
+title: "My Workload Is Slow: a troubleshooting checklist"
+sidebar_label: My Workload Is Slow
+description: "Troubleshoot slow SereneDB queries with a checklist that covers memory, disks and query plans, and what to try for each."
 split: page
 ---
 

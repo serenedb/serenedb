@@ -1,5 +1,6 @@
 ---
 title: Quick Start
+description: "Install SereneDB, connect with psql and run your first queries. Load a Hugging Face dataset, generate embeddings with ai_embed and run hybrid search."
 sidebar_position: 1
 split: page
 ---
@@ -26,7 +27,7 @@ curl https://install.serenedb.com | sh
 Or run the image directly:
 
 ```sh
-docker run -d --name serenedb -p 7890:7890 serenedb/serenedb
+docker run -d --name serenedb -p 7890:7890 -e SERENEDB_HOST_AUTH_METHOD=trust serenedb/serenedb
 ```
 
 </TabItem>
@@ -46,7 +47,7 @@ Direct downloads are available on the [GitHub releases page](https://github.com/
 SereneDB speaks the PostgreSQL wire protocol. Connect with `psql` or any PostgreSQL-compatible client:
 
 ```sh
-psql -h localhost -p 7890
+psql -h localhost -p 7890 -U postgres
 ```
 
 No credentials are required by default.
@@ -119,13 +120,13 @@ Query types:
 
 - [Full-Text Search](sql/indexes/inverted/full-text-search.md) — the `@@` operator, phrases, fuzzy, boolean queries
 - [Ranking](sql/indexes/inverted/ranking.md) — BM25 and other scorers, boosting, top-K / WAND
-- [Vector Search](sql/indexes/inverted/vector-search.md) — IVF indexing, kNN and range search
+- [Vector Search](sql/indexes/inverted/vector-search.md) — IVF and HNSW indexing, kNN and range search
 - [Hybrid Search](sql/indexes/inverted/hybrid-search.md) — combine full-text filters with vector ranking
 - [Geospatial Search](sql/indexes/inverted/geospatial-search.md) — `ST_*` predicates over GeoJSON / `GEOMETRY`
 
 Going further:
 
 - [Indexing External Data](sql/indexes/inverted/external-data.md) — zero-ETL search over a Parquet / CSV / JSON / Iceberg data lake
-- [Maintenance & Introspection](sql/indexes/inverted/maintenance.md) — refresh, compaction and inspecting indexes
+- [Maintenance & Introspection](sql/indexes/inverted/maintenance.md) — flushing, compaction and inspecting indexes
 - [Migrating from Elasticsearch](sql/indexes/inverted/migrating-from-elasticsearch.md) — feature mapping, including aggregations
 - [AI Functions](sql/functions/ai.md) — generate embeddings with `ai_embed`

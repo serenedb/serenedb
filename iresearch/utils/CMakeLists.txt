@@ -1,0 +1,41 @@
+target_sources(
+    iresearch
+    PRIVATE
+        application_exit.cpp
+        attributes.cpp
+        compression.cpp
+        conjunction_acceptor.cpp
+        cpu_features.cpp
+        crash_handler.cpp
+        duckdb_engine.cpp
+        huge_page_allocator.cpp
+        index_utils.cpp
+        levenshtein_default_pdp.cpp
+        levenshtein_utils.cpp
+        log.cpp
+        log_flags.cpp
+        parallel_for.cpp
+        pg/error_mapping.cpp
+        regexp_acceptor.cpp
+        regexp_ngram.cpp
+        regexp_utils.cpp
+        remap_executable.cpp
+        resource_manager.cpp
+        wildcard_utils.cpp
+)
+
+if(IRESEARCH_BENCH)
+    return()
+endif()
+
+target_sources(
+    iresearch
+    PRIVATE
+        geo/coding.cpp
+        geo/geo_json.cpp
+        geo/s2/multi_point_region.cpp
+        geo/s2/multi_polyline_region.cpp
+        geo/shape_container.cpp
+        geo/wkb.cpp
+        snowball_stemmer.cpp
+)

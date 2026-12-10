@@ -21,9 +21,6 @@ statement ok
 INSERT INTO tqp VALUES (1, 'quick brown fox'), (2, 'lazy dog'), (3, NULL),
                        (4, 'quick dog');
 
-statement ok
-VACUUM (REFRESH_TABLE) tqp;
-
 # ----------------------------------------------------------------------
 # Whole-value parameter, re-executed with different values
 # ----------------------------------------------------------------------
@@ -329,14 +326,11 @@ a	o
 1	{12,15}
 
 # ----------------------------------------------------------------------
-# Re-EXECUTE after a catalog refresh sees the new rows
+# Re-EXECUTE sees the new rows
 # ----------------------------------------------------------------------
 
 statement ok
 INSERT INTO tqp VALUES (5, 'quick turtle');
-
-statement ok
-VACUUM (REFRESH_TABLE) tqp;
 
 query
 EXECUTE tqp_match('quick');
@@ -531,6 +525,9 @@ a
 # included). Bare `@@ $1` with an array has no overload by design --
 # ts_any / ts_all / ts_compound are the array carriers.
 # ----------------------------------------------------------------------
+
+statement ok
+DEALLOCATE tqp_any;
 
 statement ok
 PREPARE tqp_any AS SELECT a FROM tqp_idx WHERE b @@ ts_any($1) ORDER BY a;
@@ -773,6 +770,22 @@ SELECT ('fox red'::tsquery)::boost(2)::merge('max')::min_match(2) AS wire,
 ----
 wire	cast
 ('fox red'::tsquery ^ 2)::merge('max')::min_match(2)	('fox red'::tsquery ^ 2)::merge('max')::min_match(2)
+
+
+query
+SELECT ($$a'$$::tsquery)::boost(3) AS wire,
+       ($$a'$$::tsquery)::boost(3)::VARCHAR AS cast;
+----
+wire	cast
+('a'''::tsquery ^ 3)	('a'''::tsquery ^ 3)
+
+
+query
+SELECT ('fox red'::tsquery)::slop(2)::boost(3) AS wire,
+       ('fox red'::tsquery)::slop(2)::boost(3)::VARCHAR AS cast;
+----
+wire	cast
+('fox red'::slop(2) ^ 3)	('fox red'::slop(2) ^ 3)
 
 
 # An unmodified value still renders as its bare text, in both paths.

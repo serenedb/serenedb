@@ -20,292 +20,676 @@
 
 #include "catalog/boot.h"
 
-#include <absl/container/flat_hash_set.h>
-#include <absl/flags/flag.h>
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/storage/storage_manager.hpp>
-#include <duckdb/storage/write_ahead_log.hpp>
-#include <duckdb/transaction/duck_transaction_manager.hpp>
+#include <algorithm>
 #include <filesystem>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/storage/temporary_file_manager.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/parallel_for.hpp>
+#include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "backup/pg_control.h"
+#include "backup/restore.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "catalog/entry/database.h"
+#include "catalog/database_directory.h"
 #include "catalog/entry/foreign_server.h"
+#include "catalog/entry/inverted_index.h"
+#include "catalog/entry/search_table.h"
+#include "catalog/log.h"
+#include "catalog/pins.h"
+#include "catalog/record.h"
+#include "catalog/transaction.h"
+#include "pg/catalog/oids.h"
+#include "search/store.h"
 #include "search/wal_recovery.h"
-#include "storage_engine/search_engine.h"
-
-ABSL_FLAG(std::string, missing_database, "refuse",
-          "What boot does with a database whose data file is missing: "
-          "'refuse' (default) stops the server, 'skip' leaves it unattached, "
-          "'drop' removes it from the catalog.");
 
 namespace sdb::catalog {
 namespace {
 
-constexpr const char* kCatalogDir = "engine_catalog";
-constexpr const char* kDatabaseDir = "engine_duckdb";
+constexpr std::string_view kWalDir = "wal";
+constexpr std::string_view kTempDir = "temp";
+constexpr std::string_view kSnapshotFile = "snapshot";
+constexpr std::string_view kBackupsDir = "backups";
 
-struct MissingDatabases {
-  bool fresh_cluster = false;
-  std::string policy;
-  absl::flat_hash_set<duckdb::idx_t> missing;
-  std::vector<duckdb::Identifier> skipped;
-  std::vector<duckdb::Identifier> dropped;
+std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
+                                        const ServerDirectory& layout) {
+  const auto path = fs.JoinPath(layout.directory, kOwnerFile);
+  if (!fs.FileExists(path)) {
+    return std::nullopt;
+  }
+  auto owner = UniqueId::FromBytes(
+    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path));
+  if (!owner) {
+    SDB_FATAL(STARTUP, "'", path,
+              "' is damaged: it must hold the last 16 bytes of the ",
+              kOwnerFile, " file of a WAL directory, the id of that directory");
+  }
+  return owner;
+}
+
+void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
+                     const UniqueId& wal_id, bool replace) {
+  const auto path = fs.JoinPath(layout.directory, kOwnerFile);
+  try {
+    if (replace) {
+      irs::WriteWhole(fs, path, wal_id.Bytes(), true);
+      return;
+    }
+    const auto file =
+      fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                          duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
+    auto bytes = wal_id.Bytes();
+    file->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
+    file->Close();
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, "could not take the server directory '",
+              layout.directory, "' for the WAL directory ", wal_id.Hex(), ": ",
+              duckdb::ErrorData{e}.RawMessage());
+  }
+}
+
+UniqueId ClaimWal(LockedOwner& owner, const ServerDirectory& layout,
+                  const UniqueId& server_id) {
+  if (owner.content.empty()) {
+    const auto wal_id = UniqueId::New();
+    WriteOwner(owner, absl::StrCat(server_id.Bytes(), wal_id.Bytes()));
+    return wal_id;
+  }
+  const auto server = UniqueId::FromBytes(
+    std::string_view{owner.content}.substr(0, UniqueId::kBytes));
+  const auto wal =
+    owner.content.size() == 2 * UniqueId::kBytes
+      ? UniqueId::FromBytes(
+          std::string_view{owner.content}.substr(UniqueId::kBytes))
+      : std::nullopt;
+  if (server && owner.content.size() == UniqueId::kBytes) {
+    SDB_FATAL(STARTUP, "'", owner.path,
+              "' names a server and no WAL directory, as the ", kOwnerFile,
+              " of a tablespace location or a temporary directory does: "
+              "give --wal_directory a directory of its own");
+  }
+  if (!server || !wal) {
+    SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
+  }
+  if (*server != server_id) {
+    SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
+              "' belongs to the server ", server->Hex(), ", and '",
+              layout.directory, "' holds the server ", server_id.Hex());
+  }
+  return *wal;
+}
+
+void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
+               const UniqueId& server_id) {
+  const auto self = server_id.Bytes();
+  const bool own = owner.content == self;
+  if (!own && !owner.content.empty()) {
+    SDB_INFO(STARTUP,
+             "removing what another server left in the temporary "
+             "directory '",
+             layout.temp, "'");
+  }
+  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(
+    irs::DuckDBEngine::Instance().instance(), layout.temp, own);
+  if (!own) {
+    WriteOwner(owner, self);
+  }
+}
+
+Log::Identity NewIdentity() {
+  return {.server_id = UniqueId::New(), .mock_nonce = backup::NewMockNonce()};
+}
+
+void AdoptIdentity(const Log::Identity& identity, const ServerDirectory& layout,
+                   bool fresh) {
+  try {
+    backup::PositionSource::Instance().Adopt(
+      layout.Remote() ? std::string{} : layout.directory, identity.server_id,
+      identity.mock_nonce, fresh);
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+}
+
+struct LiveStorage {
+  search::Store* storage;
+  const duckdb::CatalogEntry* entry;
 };
 
-MissingDatabases gMissingDatabases;
+struct StoreListing {
+  std::string directory;
+  std::vector<std::string> files;
+  uint64_t top_segment = 0;
+};
 
-duckdb::unique_ptr<duckdb::Catalog> AttachCluster(
-  duckdb::optional_ptr<duckdb::StorageExtensionInfo> storage_info,
-  duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
-  const std::string& name, duckdb::AttachInfo& info,
-  duckdb::AttachOptions& options) {
-  RequestSereneDBStorageVersion(options);
-  return duckdb::make_uniq<ClusterCatalog>(db);
-}
-
-duckdb::unique_ptr<duckdb::TransactionManager> MakeClusterTransactionManager(
-  duckdb::optional_ptr<duckdb::StorageExtensionInfo> storage_info,
-  duckdb::AttachedDatabase& db, duckdb::Catalog& catalog) {
-  return duckdb::make_uniq<duckdb::DuckTransactionManager>(db);
-}
-
-const DataDirectory& Layout(duckdb::AttachedDatabase& db) {
-  return static_cast<const DataDirectory&>(
-    *db.GetStorageExtension()->storage_info);
-}
-
-void ApplyMissingDatabasePolicy(duckdb::AttachedDatabase& cluster,
-                                const duckdb::Identifier& name,
-                                duckdb::idx_t oid) {
-  const auto file = Layout(cluster).DatabaseFile(oid);
-  const auto& policy = gMissingDatabases.policy;
-  if (policy == "refuse") {
-    SDB_FATAL(STARTUP, "database '", name.GetIdentifierName(), "' (oid ", oid,
-              ") cannot be opened: '", file,
-              "' does not exist. Pass --missing_database=skip to leave it "
-              "unattached or --missing_database=drop to remove it from "
-              "the catalog.");
+std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
+  std::vector<StoreListing> listings(directories.size());
+  irs::ParallelFor(
+    irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+    directories.size(), [&](size_t i) {
+      auto& listing = listings[i];
+      listing.directory = std::move(directories[i]);
+      try {
+        StorageFileSystem().ListFiles(
+          listing.directory,
+          [&](duckdb::OpenFileInfo& info) {
+            uint64_t id = 0;
+            if (!duckdb::FileSystem::IsDirectory(info) &&
+                irs::ParseSegmentId(info.path, id)) {
+              listing.top_segment = std::max(listing.top_segment, id);
+              listing.files.push_back(std::move(info.path));
+            }
+          },
+          nullptr, {.strict = true});
+      } catch (const std::exception& e) {
+        SDB_FATAL(STARTUP, "cannot list directory '", listing.directory,
+                  "': ", duckdb::ErrorData{e}.RawMessage());
+      }
+    });
+  for (const auto& listing : listings) {
+    irs::ReserveSegmentId(*SegmentIds(), listing.top_segment);
   }
-  if (policy == "skip") {
-    SDB_WARN(STARTUP, "database '", name.GetIdentifierName(),
-             "' is not attached: '", file, "' does not exist");
-    gMissingDatabases.skipped.push_back(name);
-  } else {
-    SDB_WARN(STARTUP, "dropping database '", name.GetIdentifierName(),
-             "' from the catalog: '", file, "' does not exist");
-    gMissingDatabases.dropped.push_back(name);
+  return listings;
+}
+
+bool RemoveOrphans(std::span<const StoreListing> listings,
+                   std::span<const LiveStorage> live) {
+  irs::containers::FlatHashMap<std::string_view,
+                               irs::containers::FlatHashSet<std::string>>
+    owned;
+  for (const auto& one : live) {
+    one.storage->CollectFiles(owned[one.storage->Path()]);
+  }
+  auto& pins = Pins::Get();
+  bool removed = true;
+  for (const auto& listing : listings) {
+    const auto& keep = owned[listing.directory];
+    std::vector<std::string> orphans;
+    for (const auto& file : listing.files) {
+      uint64_t id = 0;
+      if (keep.contains(file) ||
+          (irs::ParseSegmentId(file, id) &&
+           pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
+        continue;
+      }
+      orphans.push_back(file);
+    }
+    removed =
+      irs::RemoveIndexFiles(StorageFileSystem(), listing.directory, orphans) &&
+      removed;
+  }
+  return removed;
+}
+
+enum class WalStart : uint8_t {
+  kContinue,
+  kEmpty,
+  kAtSnapshot,
+};
+
+enum class OwnerStart : uint8_t {
+  kKept,
+  kTaken,
+  kReplaced,
+};
+
+struct ServerStart {
+  Log::Identity identity;
+  UniqueId wal_id;
+  bool created = false;
+  WalStart wal = WalStart::kContinue;
+  OwnerStart owner = OwnerStart::kKept;
+};
+
+ServerStart OpenServer(duckdb::FileSystem& fs, const ServerDirectory& layout,
+                       const CatalogStart& start) {
+  ServerStart opened;
+  const bool remote = layout.Remote();
+  auto restore = backup::FindRestore(layout);
+  if (restore && !remote) {
+    backup::Restore(layout, *restore);
+    restore.reset();
+  }
+  std::optional<Log::Head> stored;
+  try {
+    stored = restore ? Log::Head{.identity = restore->identity}
+                     : Log::ReadHead(fs, layout.SnapshotPath());
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+  opened.created = !stored;
+  if (opened.created) {
+    if (start.require_existing) {
+      SDB_FATAL(STARTUP, "'", layout.directory,
+                "' holds no server, and --require_existing refuses to "
+                "create one");
+    }
+    if (HoldsFiles(fs, layout.StoreDir())) {
+      SDB_FATAL(STARTUP, "'", layout.directory,
+                "' holds segments but no snapshot: refusing to start an "
+                "empty server over them");
+    }
+    opened.wal = WalStart::kEmpty;
+  }
+  opened.identity = opened.created ? NewIdentity() : stored->identity;
+  try {
+    if (start.wal_owner) {
+      opened.wal_id =
+        ClaimWal(*start.wal_owner, layout, opened.identity.server_id);
+    }
+    if (start.temp_owner) {
+      ClaimTemp(*start.temp_owner, layout, opened.identity.server_id);
+    }
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+  if (!remote) {
+    return opened;
+  }
+  const auto owner = ReadServerOwner(fs, layout);
+  if (!owner) {
+    const auto owner_path = fs.JoinPath(layout.directory, kOwnerFile);
+    if (!restore && stored && !stored->clean) {
+      SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                "' has no ", kOwnerFile,
+                ", and its snapshot needs the WAL directory that wrote it: "
+                "write the last 16 bytes of the ",
+                kOwnerFile, " file of that WAL directory to '", owner_path,
+                "' and start the server with that WAL directory");
+    }
+    if (!restore && stored) {
+      if (opened.wal_id.Hex() == start.abandon_wal) {
+        SDB_WARN(STARTUP, "starting '", layout.directory,
+                 "' from its snapshot: the WAL directory ", opened.wal_id.Hex(),
+                 " is cleared, with any commits it holds past the snapshot");
+      } else {
+        bool past = false;
+        try {
+          past = Log::HoldsPast(fs, layout.wal, *stored, &ChangesNothing);
+        } catch (const std::exception& e) {
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and its WAL directory '",
+                    layout.wal,
+                    "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+                    "; to drop what it holds, start with --abandon_wal=",
+                    opened.wal_id.Hex());
+        }
+        if (past) {
+          SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                    "' has no ", kOwnerFile, ", and the WAL directory '",
+                    layout.wal,
+                    "' holds commits past its snapshot: when they are this "
+                    "server's, write the last 16 bytes of '",
+                    fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+                    "' and start again; to drop them, start with "
+                    "--abandon_wal=",
+                    opened.wal_id.Hex());
+        }
+      }
+    }
+    opened.owner = OwnerStart::kTaken;
+    if (!restore) {
+      opened.wal = WalStart::kEmpty;
+    }
+  } else if (*owner != opened.wal_id) {
+    if (!restore && owner->Hex() != start.abandon_wal) {
+      SDB_FATAL(STARTUP, "the server directory '", layout.directory,
+                "' belongs to the WAL directory ", owner->Hex(),
+                ", which may hold commits its snapshot does not have: "
+                "start the server with that WAL directory, or, when it is "
+                "lost, start with --abandon_wal=",
+                owner->Hex(), " and lose those commits");
+    }
+    if (!restore) {
+      SDB_WARN(STARTUP, "starting '", layout.directory,
+               "' from its snapshot without the WAL directory ", owner->Hex(),
+               ": the commits only that WAL holds are lost");
+    }
+    opened.owner = OwnerStart::kReplaced;
+    if (!opened.created) {
+      opened.wal = WalStart::kAtSnapshot;
+    }
+  }
+  if (restore) {
+    backup::Restore(layout, *restore);
+  }
+  return opened;
+}
+
+void OpenStorages(SereneDBCatalog& catalog, std::vector<LiveStorage>& live) {
+  const auto open = [&](search::Store& storage,
+                        const duckdb::CatalogEntry& entry) {
+    if (!storage.Opened()) {
+      storage.Open();
+    }
+    live.push_back({&storage, &entry});
+  };
+  ForEachSearchStorage(
+    catalog, [&](SearchTableEntry& table) { open(*table.Storage(), table); },
+    [&](InvertedIndexEntry& index) { open(*index.Storage(), index); });
+}
+
+void AssignOverloadOids(duckdb::ClientContext& context, BaseCatalog& catalog) {
+  auto& manager = duckdb::DatabaseManager::Get(catalog.GetDatabase());
+  std::vector<duckdb::unique_ptr<duckdb::CreateInfo>> definitions;
+  catalog.ScanSchemas([&](Schema& schema) {
+    for (const auto type : {duckdb::CatalogType::MACRO_ENTRY,
+                            duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
+      schema.Scan(type, [&](duckdb::CatalogEntry& entry) {
+        if (entry.type != type || &entry.ParentCatalog() != &catalog) {
+          return;
+        }
+        auto& function = entry.Cast<duckdb::MacroCatalogEntry>();
+        if (!function.internal) {
+          if (absl::c_count_if(function.macros, [](const auto& overload) {
+                return !overload->oid;
+              }) > 1) {
+            definitions.push_back(function.GetInfo());
+          }
+          return;
+        }
+        bool entry_oid = true;
+        for (auto& overload : function.macros) {
+          if (overload->oid || std::exchange(entry_oid, false)) {
+            continue;
+          }
+          overload->oid = manager.NextOid();
+          catalog.Oids().Alias({&overload->oid, 1}, function.oid);
+        }
+      });
+    }
+  });
+  for (auto& definition : definitions) {
+    context.RunFunctionInTransaction([&] {
+      duckdb::ReplaceDefinitionInfo replace{std::move(definition)};
+      catalog.Alter(context, replace);
+    });
+  }
+}
+
+void RequirePresent(std::span<const LiveStorage> live) {
+  irs::containers::FlatHashSet<std::string_view> seen;
+  std::vector<const LiveStorage*> first;
+  for (const auto& one : live) {
+    if (seen.insert(one.storage->Path()).second) {
+      first.push_back(&one);
+    }
+  }
+  std::vector<uint8_t> absent(first.size());
+  irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+                   first.size(),
+                   [&](size_t i) { absent[i] = first[i]->storage->Absent(); });
+  for (size_t i = 0; i != first.size(); ++i) {
+    if (absent[i]) {
+      SDB_FATAL(STARTUP, "the directory '", first[i]->storage->Path(), "' of ",
+                first[i]->entry->name.GetIdentifierName(), " (oid ",
+                first[i]->entry->oid, ") is missing");
+    }
   }
 }
 
 }  // namespace
 
-DataDirectory::DataDirectory(std::string directory_p)
-  : directory{std::move(directory_p)} {}
-
-void RequestSereneDBStorageVersion(duckdb::AttachOptions& options) {
-  static_assert(
-    duckdb::SERENEDB_VERSION_LOWER == duckdb::StorageVersion::SERENEDB_LATEST,
-    "a file below SERENEDB_LATEST is raised on attach only in memory: "
-    "checkpoint it before anything writes its WAL or search WAL, so "
-    "neither log gets ahead of the file header");
-  options.options["storage_version"] =
-    duckdb::Value{duckdb::StorageVersionInfo::GetStorageVersionString(
-      duckdb::StorageVersion::SERENEDB_LATEST)};
+std::string ServerDirectory::DefaultWal(std::string_view directory) {
+  return duckdb::FileSystem::JoinPath(std::string{directory}, kWalDir);
 }
 
-std::string DataDirectory::CatalogLogFile() const {
-  return absl::StrCat(directory, "/", kCatalogDir, "/catalog.wal");
+std::string ServerDirectory::DefaultTemp(std::string_view directory) {
+  return duckdb::FileSystem::JoinPath(std::string{directory}, kTempDir);
 }
 
-std::string DataDirectory::DatabaseDir() const {
-  return absl::StrCat(directory, "/", kDatabaseDir);
+bool ServerDirectory::Remote() const {
+  return !InMemory() && duckdb::Path::IsRemote(directory);
 }
 
-std::string DataDirectory::DatabaseFile(duckdb::idx_t oid) const {
-  return absl::StrCat(DatabaseDir(), "/", oid, ".db");
+std::string ServerDirectory::SnapshotPath() const {
+  return duckdb::FileSystem::JoinPath(directory, kSnapshotFile);
+}
+
+std::string ServerDirectory::StoreDir() const { return StoreDirOf(directory); }
+
+std::string ServerDirectory::BackupsDir() const {
+  return duckdb::FileSystem::JoinPath(directory, kBackupsDir);
+}
+
+std::string_view ServerDirectory::KindOf(const std::string& path) const {
+  if (duckdb::Path::IsRemote(path)) {
+    return {};
+  }
+  std::error_code ec;
+  if (!wal.empty() && std::filesystem::equivalent(path, wal, ec)) {
+    return "the WAL directory";
+  }
+  if (!temp.empty() && std::filesystem::equivalent(path, temp, ec)) {
+    return "the temporary directory";
+  }
+  return {};
 }
 
 void Attach(duckdb::ClientContext& context, duckdb::AttachInfo& info,
-            std::string_view type, duckdb::AttachVisibility visibility,
-            bool defer_storage_load) {
-  duckdb::AttachOptions options{info.options, duckdb::AccessMode::READ_WRITE};
-  options.db_type = std::string{type};
+            std::string_view type, duckdb::AccessMode access_mode,
+            duckdb::AttachVisibility visibility,
+            duckdb::optional_idx foreign_server) {
+  duckdb::AttachOptions options{info.options, access_mode};
+  options.db_type.assign(type);
   options.visibility = visibility;
-  options.defer_storage_load = defer_storage_load;
+  options.foreign_server = foreign_server;
   duckdb::DatabaseManager::Get(context).AttachDatabase(context, info, options);
 }
 
-duckdb::Catalog& AttachDatabaseCatalog(duckdb::ClientContext& context,
-                                       const duckdb::Identifier& name,
-                                       duckdb::idx_t oid) {
-  auto& manager = duckdb::DatabaseManager::Get(context);
-  if (auto attached = manager.GetDatabase(name)) {
-    if (attached->oid == oid) {
-      return attached->GetCatalog();
-    }
-    manager.DetachDatabase(context, name, duckdb::OnEntryNotFound::RETURN_NULL);
+duckdb::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
+  duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
+  duckdb::AttachedDatabase& db, duckdb::Catalog&) {
+  return duckdb::make_uniq<TransactionManager>(db);
+}
+
+duckdb::InternalCatalog CreateInternalCatalog(duckdb::AttachedDatabase& db,
+                                              const ServerDirectory& layout) {
+  duckdb::unique_ptr<duckdb::Catalog> catalog;
+  if (db.IsSystem()) {
+    catalog = duckdb::make_uniq<ClusterCatalog>(db, layout);
+  } else {
+    catalog = duckdb::make_uniq<SereneDBCatalog>(
+      db, std::make_shared<DatabaseDirectory>(std::string{}), false);
   }
-  auto& cluster = ClusterOf(context);
-  const auto file = Layout(cluster.GetAttached()).DatabaseFile(oid);
-  duckdb::AttachInfo info;
-  info.name = name;
-  auto visibility = duckdb::AttachVisibility::SHOWN;
-  std::error_code ec;
-  if (!gMissingDatabases.fresh_cluster && !std::filesystem::exists(file, ec)) {
-    gMissingDatabases.missing.insert(oid);
-    info.path = IN_MEMORY_PATH;
-    visibility = duckdb::AttachVisibility::HIDDEN;
-  } else if (const auto entry =
-               cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
-                 .GetEntry(cluster.GetCatalogTransaction(context), name)) {
-    for (const auto& [key, value] :
-         entry->Cast<DatabaseCatalogEntry>().Options()) {
-      info.options.emplace(key, value);
-    }
-  }
-  Attach(context, info, SereneDBCatalog::kStorageType, visibility, true);
-  return manager.GetDatabase(name)->GetCatalog();
+  return {.catalog = std::move(catalog),
+          .transaction_manager = duckdb::make_uniq<TransactionManager>(db)};
 }
 
-const DataDirectory& ClusterLayout(duckdb::AttachedDatabase& cluster) {
-  return Layout(cluster);
-}
-
-std::vector<std::filesystem::path> DatabaseArtifacts(
-  duckdb::AttachedDatabase& cluster, duckdb::idx_t oid) {
-  const auto file = Layout(cluster).DatabaseFile(oid);
-  return {file, file + ".wal", file + ".wal.checkpoint", file + ".wal.recovery",
-          search::GetSearchEngine().GetPersistedPath(oid)};
-}
-
-void RemoveDatabaseFiles(duckdb::AttachedDatabase& cluster, duckdb::idx_t oid) {
-  std::error_code ec;
-  for (const auto& path : DatabaseArtifacts(cluster, oid)) {
-    std::filesystem::remove_all(path, ec);
-  }
-}
-
-void RegisterClusterStorage(duckdb::DBConfig& config,
-                            duckdb::shared_ptr<DataDirectory> layout) {
-  auto extension = duckdb::make_shared_ptr<duckdb::StorageExtension>();
-  extension->attach = AttachCluster;
-  extension->create_transaction_manager = MakeClusterTransactionManager;
-  extension->storage_info = std::move(layout);
-  duckdb::StorageExtension::Register(config, ClusterCatalog::kStorageType,
-                                     std::move(extension));
-}
-
-void InitCatalog(std::string_view directory) {
-  const DataDirectory layout{std::string{directory}};
-  std::filesystem::create_directories(
-    absl::StrCat(directory, "/", kCatalogDir));
-  std::filesystem::create_directories(layout.DatabaseDir());
-  auto conn = irs::DuckDBEngine::Instance().CreateConnection();
-  auto& context = *conn->context;
-  const auto log_path = layout.CatalogLogFile();
-  std::error_code log_ec;
-  gMissingDatabases.fresh_cluster = !std::filesystem::exists(log_path, log_ec);
-  gMissingDatabases.policy = absl::GetFlag(FLAGS_missing_database);
-  const auto& missing_policy = gMissingDatabases.policy;
-  if (missing_policy != "refuse" && missing_policy != "skip" &&
-      missing_policy != "drop") {
-    SDB_FATAL(STARTUP, "--missing_database must be refuse, skip or drop, not '",
-              missing_policy, "'");
-  }
-  duckdb::AttachInfo cluster_info;
-  cluster_info.name = duckdb::Identifier{ClusterCatalog::kDatabaseName};
-  cluster_info.path = IN_MEMORY_PATH;
-  context.RunFunctionInTransaction([&] {
-    Attach(context, cluster_info, ClusterCatalog::kStorageType,
-           duckdb::AttachVisibility::HIDDEN, false);
-  });
+void InitCatalog(const CatalogStart& start) {
   auto& instance = irs::DuckDBEngine::Instance().instance();
   auto& cluster = ClusterOf(instance);
-  auto catalog_log = duckdb::WriteAheadLog::Replay(
-    context, cluster.GetAttached().GetStorageManager(), log_path);
-  cluster.OpenCatalogLog(std::move(catalog_log),
-                         gMissingDatabases.policy != "skip");
-  context.RunFunctionInTransaction([&] { cluster.Bootstrap(context); });
-  std::vector<std::pair<duckdb::Identifier, duckdb::idx_t>> databases;
-  cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
-    .Scan(cluster.LoginTransaction(), [&](duckdb::CatalogEntry& entry) {
-      databases.emplace_back(entry.name, entry.oid);
-    });
-  for (const auto& [name, oid] : databases) {
-    context.RunFunctionInTransaction(
-      [&] { AttachDatabaseCatalog(context, name, oid); });
-    if (gMissingDatabases.missing.contains(oid)) {
-      ApplyMissingDatabasePolicy(cluster.GetAttached(), name, oid);
+  const auto& layout = cluster.Layout();
+  auto& fs = StorageFileSystem();
+  ServerStart opened;
+  if (!layout.InMemory()) {
+    BeginStorageWork();
+    opened = OpenServer(fs, layout, start);
+    AdoptIdentity(opened.identity, layout, opened.created);
+  }
+  auto conn = irs::DuckDBEngine::Instance().CreateConnection();
+  auto& context = *conn->context;
+  auto& transactions = Transactions::Get();
+  bool clean = false;
+  bool initialized = true;
+  if (!layout.InMemory()) {
+    auto log = std::make_unique<Log>(fs, layout.wal, layout.SnapshotPath());
+    if (opened.wal == WalStart::kAtSnapshot) {
+      Log::Discard(fs, layout.wal, layout.SnapshotPath());
+    } else if (opened.wal == WalStart::kEmpty) {
+      log->Clear();
+    }
+    const auto target = [&](duckdb::idx_t id) {
+      return InstanceCatalog(context, id);
+    };
+    transactions.SetReplaying(true);
+    const auto role = context.security.current_role_id;
+    context.security.SetCurrentRole(context, duckdb::DConstants::INVALID_INDEX);
+    const auto replayed = log->Replay(
+      [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+        context.RunFunctionInTransaction(
+          [&] { clean = ReplayRecord(context, target, payload, version); });
+      },
+      &CatalogPart);
+    if (const auto oids = log->SnapshotOids(); oids != 0) {
+      duckdb::DatabaseManager::Get(instance).ClaimOid(oids - 1);
+    }
+    transactions.SetReplaying(false);
+    context.security.SetCurrentRole(context, role);
+    initialized = replayed.snapshot;
+    clean = opened.owner != OwnerStart::kReplaced && (clean || replayed.clean);
+    try {
+      Pins::Get().Load(fs, layout.BackupsDir());
+    } catch (const std::exception& e) {
+      SDB_FATAL(STARTUP, "cannot read the backups of '", layout.directory,
+                "': ", duckdb::ErrorData{e}.RawMessage());
+    }
+    log->SetIdentity(opened.identity);
+    if (opened.owner != OwnerStart::kKept) {
+      TakeServerOwner(fs, layout, opened.wal_id,
+                      opened.owner == OwnerStart::kReplaced);
+    }
+    fs.CreateDirectoryExtended(
+      layout.StoreDir(),
+      {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+    if (clean) {
+      log->Append(StartupRecord());
+    }
+    transactions.Open(std::move(log));
+  }
+  context.RunFunctionInTransaction(
+    [&] { cluster.Bootstrap(context, start.default_database); });
+  cluster.PublishSecurity();
+  if (layout.InMemory()) {
+    return;
+  }
+  if (!initialized) {
+    if (const auto status = transactions.TruncateLog(); !status.ok()) {
+      SDB_FATAL(STARTUP, "cannot write the first snapshot of '",
+                layout.directory, "': ", status.message());
     }
   }
-  auto& manager = duckdb::DatabaseManager::Get(instance);
-  for (const auto& db : manager.GetDatabases()) {
-    if (db->GetCatalog().GetCatalogType() == SereneDBCatalog::kStorageType &&
-        !FindDatabase(db->GetName().GetIdentifierName())) {
-      manager.DetachDatabase(context, db->GetName(),
-                             duckdb::OnEntryNotFound::RETURN_NULL);
+  const auto attached =
+    SereneDBDatabases(duckdb::DatabaseManager::Get(instance));
+  for (const auto& db : attached) {
+    AssignOverloadOids(context, db->GetCatalog().Cast<SereneDBCatalog>());
+  }
+  std::vector<LiveStorage> stores;
+  for (const auto& db : attached) {
+    OpenStorages(db->GetCatalog().Cast<SereneDBCatalog>(), stores);
+  }
+  RequirePresent(stores);
+  std::vector<std::string> directories;
+  std::vector<std::string> locations;
+  context.RunFunctionInTransaction([&] {
+    for (auto& tablespace :
+         cluster.TablespaceDirs(cluster.GetCatalogTransaction(context))) {
+      directories.push_back(StoreDirOf(tablespace));
+      if (tablespace != layout.directory) {
+        locations.push_back(std::move(tablespace));
+      }
     }
-  }
-  for (const auto& name : gMissingDatabases.skipped) {
-    manager.DetachDatabase(context, name, duckdb::OnEntryNotFound::RETURN_NULL);
-  }
-  for (const auto& name : gMissingDatabases.dropped) {
-    manager.DetachDatabase(context, name, duckdb::OnEntryNotFound::RETURN_NULL);
-    context.RunFunctionInTransaction([&] {
-      duckdb::DropInfo drop;
-      drop.type = duckdb::CatalogType::DATABASE_ENTRY;
-      drop.SetName(name);
-      drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
-      cluster.DropDatabase(cluster.GetCatalogTransaction(context), drop);
-    });
-  }
-  for (const auto& db : manager.GetDatabases()) {
-    if (db->GetCatalog().GetCatalogType() == SereneDBCatalog::kStorageType) {
-      db->GetStorageManager().FinishLoad(context);
-    }
-  }
-  search::InitInvertedIndexes();
-  cluster.ResolveArtifacts();
-  std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
-  for (const auto& db : manager.GetDatabases()) {
-    auto& catalog = db->GetCatalog();
-    if (catalog.GetCatalogType() != SereneDBCatalog::kStorageType) {
+  });
+  for (const auto& location : locations) {
+    const bool remote = duckdb::Path::IsRemote(location);
+    if (clean && remote) {
       continue;
     }
-    catalog.Cast<duckdb::DuckCatalog>()
-      .GetCatalogSet(duckdb::CatalogType::FOREIGN_SERVER_ENTRY)
-      .Scan([&](duckdb::CatalogEntry& entry) {
+    if (!remote && !fs.DirectoryExists(location)) {
+      SDB_WARN(
+        STARTUP, "the tablespace location '", location,
+        "' does not exist, and no table or index can be placed in it "
+        "until it does: mount it, or create it with an empty directory '",
+        kStoreDir, "' in it");
+      continue;
+    }
+    if (const auto kind = layout.KindOf(location); !kind.empty()) {
+      SDB_FATAL(STARTUP, "the tablespace location '", location, "' is also ",
+                kind,
+                " of this server: give --wal_directory and --temp_directory "
+                "directories of their own");
+    }
+    try {
+      ClaimLocation(location);
+    } catch (const std::exception& e) {
+      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    }
+    if (!remote && !fs.DirectoryExists(StoreDirOf(location))) {
+      SDB_WARN(STARTUP, "the tablespace location '", location,
+               "' has no directory '", kStoreDir,
+               "', and no table or index can be placed in it until it does: "
+               "mount the location if it is a mount point, or create '",
+               StoreDirOf(location), "' if the location was recreated empty");
+    }
+  }
+  const bool sweep = !clean || !Pins::Get().Empty();
+  std::vector<StoreListing> listings;
+  if (sweep) {
+    listings = ListStores(std::move(directories));
+  }
+  const bool recovered = search::RecoverSearchStorages(context, attached);
+  const bool removed = !sweep || RemoveOrphans(listings, stores);
+  EndStorageWork(removed && recovered);
+  std::vector<duckdb::reference<ForeignServerCatalogEntry>> servers;
+  for (const auto& db : attached) {
+    db->GetCatalog()
+      .Cast<SereneDBCatalog>()
+      .Set(duckdb::CatalogType::FOREIGN_SERVER_ENTRY)
+      .ScanCommitted([&](duckdb::CatalogEntry& entry) {
         servers.emplace_back(entry.Cast<ForeignServerCatalogEntry>());
       });
   }
+  context.security.Refresh(context);
   for (auto& server : servers) {
     try {
       context.RunFunctionInTransaction([&] { server.get().Attach(context); });
     } catch (const std::exception& e) {
       SDB_WARN(GENERAL, "failed to re-attach foreign server '",
-               server.get().name.GetIdentifierName(), "': ", e.what());
+               server.get().name.GetIdentifierName(),
+               "': ", duckdb::ErrorData{e}.RawMessage());
     }
+  }
+}
+
+void CloseLog() {
+  auto& transactions = Transactions::Get();
+  if (auto* log = transactions.GetLog(); log && StorageTidy()) {
+    log->Append(ShutdownRecord());
+  }
+  transactions.Close();
+}
+
+void ReleaseServerOwner(const ServerDirectory& layout) {
+  if (layout.Remote()) {
+    auto& fs = StorageFileSystem();
+    fs.TryRemoveFile(fs.JoinPath(layout.directory, kOwnerFile));
   }
 }
 

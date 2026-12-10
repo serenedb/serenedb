@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE dcs_t (s INT GENERATED ALWAYS AS (1) STORED, a INT PRIMARY KEY, b INT);
+
+
+statement ok
+INSERT INTO dcs_t (a) VALUES (1);
+
+
+statement error
+INSERT INTO dcs_t (a) VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "dcs_t_pkey"
+DETAIL: Key (a)=(1) already exists.
+
+
+statement ok
+ALTER TABLE dcs_t DROP COLUMN b;
+
+
+statement error
+INSERT INTO dcs_t (a) VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "dcs_t_pkey"
+DETAIL: Key (a)=(1) already exists.
+
+
+query
+SELECT count(*) AS n FROM dcs_t WHERE a = 1;
+----
+n
+1

@@ -1,6 +1,7 @@
 ---
 title: CREATE INDEX … USING inverted
 sidebar_label: Inverted Indexes
+description: "Build an inverted index for full-text, vector or geospatial search with CREATE INDEX. Pick a dictionary per column, add INCLUDE columns and set index options."
 split: headings
 ---
 
@@ -8,37 +9,40 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import RailroadDiagram from '@site/src/components/RailroadDiagram';
 import RailroadSource from './inverted_diagram.js';
 
-Adding `USING inverted` to [`CREATE INDEX`](./index.md) builds an [inverted index](../../indexes/inverted/index.md), which powers [full-text](../../indexes/inverted/full-text-search.md), [vector](../../indexes/inverted/vector-search.md) and [geospatial](../../indexes/inverted/geospatial-search.md) search. This page is the syntax reference; for a conceptual guide with query examples, see [Inverted Index](../../indexes/inverted/index.md).
+[`CREATE INDEX`](./index.md) builds an [inverted index](../../indexes/inverted/index.md), with or without `USING inverted`, which powers [full-text](../../indexes/inverted/full-text-search.md), [vector](../../indexes/inverted/vector-search.md) and [geospatial](../../indexes/inverted/geospatial-search.md) search. This page is the syntax reference; for a conceptual guide with query examples, see [Inverted Index](../../indexes/inverted/index.md).
 
 ## Column specification
 
 Each entry in the `USING inverted (...)` list is an **indexed column**.
 
-- **Text and scalar columns** may name a [text search dictionary](../create_text_search_dictionary/index.md) (the analyzer). With no dictionary the column is indexed verbatim — one token per value — giving exact, case-sensitive matching suitable for identifiers, tags and categories. Numeric and temporal columns are indexed for [exact and range](../../indexes/inverted/full-text-search.md#range-queries) queries.
-- **Vector columns** use `ivf (...)` to build an [IVF](../../indexes/inverted/vector-search.md) index. `metric` is required; `nlist` / `nlist_factor` size the coarse clustering and `quant` enables optional compression (`sq8`, `sq4`, `pq`, `rabitq`).
-- **Expressions** — an entry may be a parenthesized expression over one or more columns, e.g. `(lower(name)) my_dict` or `(price * 110 / 100)`. The query must use the identical expression. Aggregates, subqueries and volatile functions (e.g. `random()`) are rejected.
+- **Text and scalar columns** may name a [text search dictionary](../create_text_search_dictionary/index.md) (the analyzer). With no dictionary the column is indexed verbatim — one token per value — giving exact, case-sensitive matching suitable for identifiers, tags and categories. Numeric, `UUID` and temporal columns are indexed for [exact and range](../../indexes/inverted/full-text-search.md#range-queries) queries.
+- **Vector columns** use `ivf (...)` or `hnsw (...)` to build an [IVF or HNSW](../../indexes/inverted/vector-search.md) index. `metric` is required; the other options, among them the vector compression `quant`, are listed on the [Vector Search](../../indexes/inverted/vector-search.md) page.
+- **Expressions** — an entry may be a parenthesized expression over one or more columns, e.g. `(lower(name)) my_dict` or `(price * 110 / 100)`. The query must use the identical expression. Aggregates, window functions, subqueries, volatile functions (e.g. `random()`) and functions that read the clock, the session or the catalog (e.g. `now()`, `current_user`) are rejected.
 - **JSON** — index a JSON extraction expression such as `(doc ->> 'host') my_dict`, optionally with a dictionary; this indexes exactly the sub-field you search. (See also the [`VARIANT`](../../data_types/variant.md) type for storing typed payloads.)
 - **Generated columns** — index a [generated column](./index.md) the same as any other column (index the column itself, not its defining expression).
 - **Array columns** — a `TEXT[]` / `VARCHAR[]` column is indexed element-by-element; a row matches if any element matches.
+- **`INET` and `CIDR` columns** take no dictionary. The index answers `=`, `IN`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `<<=`, `>>=`, `<<`, `>>` and `&&`; see [Inet](../../data_types/inet.md#indexing).
 
-`HUGEINT`, `DECIMAL`, `UUID` and `INTERVAL` columns cannot be indexed. Composite `ROW(...)` columns are not supported. For a guided treatment of these choices, see [What to Index](../../indexes/inverted/modeling.md).
+Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be indexed, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays; such a column fails with `Column '<name>' has unsupported type <type> and can not be indexed`. Without `USING inverted`, a `CREATE INDEX` on a table stores such a column in the index instead of failing, and `CREATE UNIQUE INDEX` enforces its uniqueness; the index's definition, as `pg_get_indexdef` and `EXPORT DATABASE` print it, gives such a column the operator class `plain ()`, which `USING inverted` accepts for a column of any type. A `GEOMETRY` column is indexed only with a [geo dictionary](../../indexes/inverted/geospatial-search.md). `INCLUDE` stores values of every type. A column or expression takes at most one dictionary as an indexed key: listing it again without a dictionary or with `included()` is allowed, while listing it with a second dictionary, or with a dictionary next to its bare form, fails. For a guided treatment of these choices, see [What to Index](../../indexes/inverted/modeling.md).
 
-### Operator-class options (feature flags)
+### Feature flags
 
-A column's trailing `WITH (...)` sets per-column **feature flags** controlling what the index records. They are off by default; enable only what your queries need.
+A column takes the **feature flags** of its text search dictionary, which control what the index records; `CREATE INDEX` has no per-column flags, so columns that need different flags use different dictionaries. The flags are off by default; enable only what your queries need.
 
 | Flag | Default | Enables |
 | :--- | :--- | :--- |
-| `frequency` | `false` | Term frequency — required for [relevance scoring](../../indexes/inverted/ranking.md) |
-| `position` | `false` | Term positions — required for [phrase / proximity](../../indexes/inverted/full-text-search.md#phrase-search) queries |
-| `offset` | `false` | Character offsets — required for [highlighting](../../indexes/inverted/full-text-search.md#highlighting) |
+| `frequency` | `false` | Term frequency — lets [relevance scoring](../../indexes/inverted/ranking.md) rank by how often terms occur; without it every match of a term scores the same |
+| `position` | `false` | Term positions — answer [phrase / proximity](../../indexes/inverted/full-text-search.md#phrase-search) queries from the index alone; without them a phrase needs the column's text in the index ([phrases without positions](../../indexes/inverted/full-text-search.md#phrases-without-positions)) |
+| `offset` | `false` | Byte offsets — stored for [highlighting](../../indexes/inverted/full-text-search.md#highlighting); without them `ts_offsets` recomputes them for each matching row |
 | `norm` | `false` | The length-normalization factor used by some scorers |
 
-The same flags can be set on the dictionary itself, in which case every column using it inherits them. See the [feature flags](../create_text_search_dictionary/index.md#feature-flags) reference.
+They are set in the dictionary's `WITH` clause; see the [feature flags](../create_text_search_dictionary/index.md#feature-flags) reference.
 
 ## `INCLUDE` columns
 
-Columns in `INCLUDE (...)` are **stored but not indexed**: they cannot be searched, but a query that selects from the index can return them without a separate base-table lookup. Each may set a storage `compression` codec: `auto`, the default, or one of `uncompressed`, `rle`, `bitpacking`, `zstd`, `alp`, `alprd`, `roaring` or `dict_fsst`, for example `INCLUDE (payload included (compression = 'alp'))`.
+Columns in `INCLUDE (...)` are **stored but not indexed**: they cannot be searched, but a query that selects from the index can return them without a separate base-table lookup. A column listed both in `USING inverted (...)` and in `INCLUDE (...)` is searchable and stored, which lets [phrase queries](../../indexes/inverted/full-text-search.md#phrases-without-positions) on it work without `position`; an indexed expression gets the same when it is listed a second time with `included()` to store its value, as in `USING inverted (id, (lower(body)) words, (lower(body)) included())`. Each may set a storage `compression` codec: `auto`, the default, or one of `uncompressed`, `rle`, `bitpacking`, `zstd`, `alp`, `alprd`, `roaring`, `delta`, `dict`, `delta_lz4`, `delta_zstd`, `rle_lz4`, `rle_zstd`, `dict_fsst`, `fsst`, `dict_lz4`, `dict_zstd` or `lz4`, and a `compression_level` for a codec that takes one, for example `INCLUDE (payload included (compression = 'alp'), body included (compression = 'dict_zstd', compression_level = 9))`. The codecs and the columnstore they write to are described in [Columnstore Storage & Compression](../../indexes/inverted/columnstore.md).
+
+Each may also set `distinct` to keep a count of the column's distinct values, which the query planner uses to estimate joins and equality filters on it: `'exact'` counts every value, `'sampled'` counts a sample of the values and extrapolates, at a fraction of the cost, and `'none'`, the default, keeps no count. A count on a `BOOLEAN` or `BIT` column does not improve plans, so setting one there raises a warning. A table's own columns get a distinct count without the option where their keys and indexes give one: a single-column primary key or unique constraint has as many values as rows, and a foreign key or an index without a tokenizing dictionary counts the distinct values it holds.
 
 ## Index options
 
@@ -46,11 +50,22 @@ The trailing `WITH (...)` clause sets index-level options.
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `refresh_interval` | `1000` | Background refresh interval in milliseconds; `0` disables it |
+| `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../indexes/inverted/views.md#automatic-refresh); `0` disables it |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
-| `cleanup_interval_step` | `1` | Commit ticks between cleanup passes; `0` disables it |
+| `compaction_max_segments` | `10` | Segments merged by one background compaction |
+| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `segment_memory_max` | `268435456` (256 MB) | Bytes a build or refresh fills before it starts a new segment |
+| `segment_docs_max` | `0` | Rows a build or refresh writes to one segment before it starts a new one; `0` leaves it to `segment_memory_max` |
+| `key_columns` | — | Row key of an attached PostgreSQL or ClickHouse table; see [Row identity](../../indexes/inverted/views.md#row-identity) |
 | `row_group_size` | `122880` | Row-group size for stored (`INCLUDE`d) columns and for norm columns; there is no separate norm setting. Must be a multiple of the vector size (2048). A scan claims one row group per worker, so a smaller value spreads one segment over more threads at the cost of more per-unit setup |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |
+
+These options apply to an index over a view. Where a setting of the same name exists, it holds the default. `row_group_size`, `optimize_top_k` and `key_columns` are fixed at `CREATE INDEX`; `ALTER INDEX ... SET` and `RESET` change the others. An index on a table takes none of them but `key_columns`, which has no effect there. It has no storage or background tasks of its own: the table's options run compaction for every index on it, and the table keeps the score bounds that `optimize_top_k` prunes with. So `CREATE INDEX` rejects them on a table, with an error that names the option, such as `row_group_size is a table option`. Set them on the table instead; see [Background intervals](../../indexes/inverted/maintenance.md#background-intervals).
+
+## Tablespace
+
+`TABLESPACE name`, after the `WITH (...)` options and before `WHERE`, puts the files of an index on a view in a [tablespace](../create_tablespace/index.md): another local directory or an object store. Without it, the index goes to the tablespace `default_tablespace` names, else to its database's. An index on a table is stored with the table, so it takes no `TABLESPACE` clause.
 
 ## Partial indexes
 
@@ -61,13 +76,41 @@ CREATE INDEX recent_errors ON logs USING inverted(message log_dict)
   WHERE level = 'error';
 ```
 
-The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, following PostgreSQL semantics. DML keeps membership current — rows enter and leave the index as updates move them across the predicate boundary — and queries against the index only ever see matching rows.
+The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, following PostgreSQL semantics. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters.
 
-Partial indexes are an inverted-index feature. A plain (ART) `CREATE INDEX … WHERE …` is accepted, but the predicate filters only the rows present when the index is built; see [PostgreSQL compatibility](../../../compatibility/core-sql-compatibility.md#indexes).
+A constant predicate, one that reads no column and calls no function whose result can change (such as `now()`), is evaluated once by `CREATE INDEX`, the way a query's `WHERE` evaluates it. `WHERE 'true'` or `WHERE 1 + 1 = 2` builds an ordinary index, which `pg_indexes` shows without a `WHERE`; `WHERE 'f'` is stored as `WHERE false` and the index stays empty. A string that is not a boolean fails as in a query: `WHERE 'abc'` raises `Could not convert string 'abc' to BOOL`. This holds for plain indexes too.
 
 ## Indexing tables and views
 
-An inverted index can be built over a base table or a view (including a view over `read_parquet`/`read_csv` on local disk or S3). The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../indexes/inverted/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../indexes/inverted/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../indexes/inverted/index.md#indexing-a-table-or-a-view).
+An inverted index can be built over a base table, a [temporary table](../create_table/index.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3); a temporary view takes no inverted index. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../indexes/inverted/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../indexes/inverted/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../indexes/inverted/index.md#indexing-a-table-or-a-view).
+
+## Several indexes on a table column
+
+A table can have several indexes on the same column or expression, each with its own text search dictionary. A query on the table itself (`FROM <table>`) answers a predicate on that column through the index created first, also after a restart. To search through another of them, query that index (`FROM <index>`).
+
+## Replacing an index
+
+`CREATE OR REPLACE INDEX` rebuilds an inverted index under its name, for example to give a column another dictionary, to give a vector column another quantization, or to add `INCLUDE` columns. The new index indexes every row of the table or view; other connections keep querying the old index until the replacing transaction commits. See [`CREATE OR REPLACE INDEX`](./index.md#create-or-replace-index).
+
+Switch a column from verbatim matching to a lowercasing dictionary:
+
+<SqlLogicTest id="sql/statements/create_index/inverted/example_001" />
+
+## Concurrent changes
+
+The indexes of a table share its storage. A transaction that creates, replaces or drops an index of a table, or alters or drops the table, holds the table until it commits or rolls back. Meanwhile any such change from another transaction fails with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends. Reads and writes of the table are not affected, except by the `ALTER TABLE` forms that rewrite or check its rows (see [Rewrites and concurrent changes](../alter_table/index.md#rewrites-and-concurrent-changes)), and one transaction can make any number of these changes.
+
+Writes to a table never wait for an index change, and `CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table don't wait for the other transactions that wrote to it; they wait only for a commit of the table that is already under way. Rows another transaction still holds in memory are indexed when it commits. A transaction whose rows were already written to disk before the index existed, as a large `INSERT` does, fails at `COMMIT` with `could not serialize access due to concurrent update` (SQLSTATE `40001`), and so can a transaction whose `UPDATE` changed a column of the new index before the index existed; retry it.
+
+Other transactions write as if a `UNIQUE` index did not exist until it commits: `INSERT ... ON CONFLICT` doesn't take it as an arbiter, and their rows are not checked against it. Its `COMMIT` checks the rows other transactions committed meanwhile and fails with `could not create unique index "<name>"` (SQLSTATE `23505`) when one repeats a key. A transaction that commits after the index checks its rows against it and fails at `COMMIT` with `duplicate key value violates unique constraint "<name>"` (SQLSTATE `23505`) when one repeats a key.
+
+`CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging the table's segments to finish, and no other compaction of the table starts meanwhile. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it rebuilds alone and merges only the segments written during it.
+
+The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../../configuration/overview.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of at most about twice one group while it runs.
+
+The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
+
+An inverted index on a view has storage of its own, so transactions can create, replace or drop different indexes of the same view at the same time.
 
 ## Examples
 
@@ -82,7 +125,7 @@ Store an extra column alongside the index with `INCLUDE` so it can be returned w
 ## See also
 
 - [Inverted Index](../../indexes/inverted/index.md) — conceptual guide
-- [CREATE INDEX](./index.md) — the general statement (ART)
+- [CREATE INDEX](./index.md) — the general statement
 - [CREATE TEXT SEARCH DICTIONARY](../create_text_search_dictionary/index.md) — analyzer reference
 - [Full-Text Search Functions](../../functions/search/full-text.md)
 
@@ -90,7 +133,7 @@ Store an extra column alongside the index with `INCLUDE` so it can be returned w
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-A `column_spec` is an indexed column with an optional analyzer ([dictionary](../create_text_search_dictionary/index.md)) or, for vectors, an `ivf` configuration:
+A `column_spec` is an indexed column with an optional analyzer ([dictionary](../create_text_search_dictionary/index.md)) or, for vectors, an `ivf` or `hnsw` configuration:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 

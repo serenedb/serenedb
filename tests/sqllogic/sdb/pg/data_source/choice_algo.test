@@ -43,23 +43,14 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE cat = 20 AND score > 50;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE cat = 20 AND score > 50;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────╮
-│ Projections: pid, cat,     │
-│              code, score   │
-│ ~1 row                     │
-╰──────────────┬─────────────╯
-╭─ SEQ_SCAN ───┴─────────────╮
-│ Table: t_choice            │
-│ Type: Sequential Scan      │
-│ Projections: cat, score,   │
-│              pid, code     │
-│ Column Filter: cat = 20,   │
-│                score > 50  │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: cat(numeric); Values: 20}
+      Granular Range {Field: score(numeric); Range: >50}
 
 
 # --- Case 2: For point lookups, choose the index with fewer points ---
@@ -77,27 +68,15 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE cat IN (10, 20, 30) AND code = 200;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE cat IN (10, 20, 30) AND code = 200;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections: pid, cat, code, score     │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ FILTER ───────────┴───────────────────╮
-│ Expression:                            │
-│ (cat = 10) OR (cat = 20) OR (cat = 30) │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ SEQ_SCAN ─────────┴───────────────────╮
-│ Table: t_choice                        │
-│ Type: Sequential Scan                  │
-│ Projections: cat, code, pid, score     │
-│ Column Filter:                         │
-│ optional: (cat IN (10, 20, 30)),       │
-│ code = 200                             │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: code(numeric); Values: 200}
+      Or
+        Terms {Field: cat(numeric); Values: 10, 20, 30}
 
 
 # --- Case 3: For range lookups, PK beats SK (fewer effective columns) ---
@@ -115,23 +94,14 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE pid > 2 AND score > 100;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid > 2 AND score > 100;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────╮
-│ Projections: pid, cat,      │
-│              code, score    │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ SEQ_SCAN ───┴──────────────╮
-│ Table: t_choice             │
-│ Type: Sequential Scan       │
-│ Projections: pid, score,    │
-│              cat, code      │
-│ Column Filter: pid > 2,     │
-│                score > 100  │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Granular Range {Field: pid(numeric); Range: >2}
+      Granular Range {Field: score(numeric); Range: >100}
 
 
 # --- Case 4: When both PK and SK give a point lookup, PK wins ---
@@ -148,18 +118,14 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE pid = 1 AND cat = 10;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid = 1 AND cat = 10;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ───────────────╮
-│ Table: t_choice          │
-│ Type: Sequential Scan    │
-│ Projections: pid, cat,   │
-│              code, score │
-│ Column Filter: pid = 1,  │
-│                cat = 10  │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: pid(numeric); Values: 1}
+      Terms {Field: cat(numeric); Values: 10}
 
 
 # --- Case 5: SK unique point beats PK with more points ---
@@ -176,23 +142,15 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE pid IN (1, 2, 3) AND code = 200;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid IN (1, 2, 3) AND code = 200;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────╮
-│ Projections: pid, cat,     │
-│              code, score   │
-│ ~1 row                     │
-╰──────────────┬─────────────╯
-╭─ SEQ_SCAN ───┴─────────────╮
-│ Table: t_choice            │
-│ Type: Sequential Scan      │
-│ Projections: pid, code,    │
-│              cat, score    │
-│ Column Filter: pid <= 3,   │
-│                code = 200  │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=3) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: code(numeric); Values: 200}
+      Or
+        Terms {Field: pid(numeric); Values: 1, 2, 3}
 
 
 # --- Case 6: SK point beats PK range (scan type wins over index type) ---
@@ -208,18 +166,14 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE pid > 2 AND cat = 30;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE pid > 2 AND cat = 30;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ───────────────╮
-│ Table: t_choice          │
-│ Type: Sequential Scan    │
-│ Projections: pid, cat,   │
-│              code, score │
-│ Column Filter: pid > 2,  │
-│                cat = 30  │
-│ ~1 row                   │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: cat(numeric); Values: 30}
+      Granular Range {Field: pid(numeric); Range: >2}
 
 
 # --- Case 7: For range lookups, wider SK beats narrower SK ---
@@ -240,19 +194,11 @@ pid	cat	code	score
 
 onlyif serenedb
 query
-EXPLAIN SELECT * FROM t_choice WHERE score = 150 AND cat > 5;
+EXPLAIN (FORMAT compact) SELECT * FROM t_choice WHERE score = 150 AND cat > 5;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────╮
-│ Projections: pid, cat,     │
-│              code, score   │
-│ ~1 row                     │
-╰──────────────┬─────────────╯
-╭─ SEQ_SCAN ───┴─────────────╮
-│ Table: t_choice            │
-│ Type: Sequential Scan      │
-│ Projections: score, cat,   │
-│              pid, code     │
-│ Column Filter: score = 150 │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: t_choice; Projections: pid, cat, code, score
+  Index Filter:
+    And
+      Terms {Field: score(numeric); Values: 150}
+      Granular Range {Field: cat(numeric); Range: >5}

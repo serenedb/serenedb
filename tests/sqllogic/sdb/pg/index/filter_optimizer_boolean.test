@@ -16,300 +16,160 @@ INSERT INTO fo_bool VALUES
   (3, 'gamma', 3, 'gamma delta alpha'),
   (4, 'delta', 4, 'delta alpha beta');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_bool;
-
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE (t @@ ts_phrase('alpha') AND t @@ ts_phrase('beta')) AND t @@ ts_phrase('gamma');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────╮
-│ Index: fo_bool_idx                   │
-│ Lookup: table                        │
-│ Index Filter:                        │
-│ ╭─ And ────────────────────────────╮ │
-│ ╰─────────────────┬────────────────╯ │
-│ ╭─ Terms ─────────┴────────────────╮ │
-│ │ Field: t(string)                 │ │
-│ │ Values: 'alpha', 'beta', 'gamma' │ │
-│ ╰──────────────────────────────────╯ │
-│ Projections: id                      │
-│ ~1 row                               │
-╰──────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha', 'beta', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE (t @@ ts_phrase('alpha') AND t @@ ts_phrase('beta')) AND (t @@ ts_phrase('gamma') AND t @@ ts_phrase('delta'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: fo_bool_idx                    │
-│ Lookup: table                         │
-│ Index Filter:                         │
-│ ╭─ And ─────────────────────────────╮ │
-│ ╰─────────────────┬─────────────────╯ │
-│ ╭─ Terms ─────────┴─────────────────╮ │
-│ │ Field: t(string)                  │ │
-│ │ Values:                           │ │
-│ │ 'alpha', 'beta', 'delta', 'gamma' │ │
-│ ╰───────────────────────────────────╯ │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha', 'beta', 'delta', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE (t @@ ts_phrase('alpha') AND t @@ ts_phrase('beta'))::boost(2.0) AND t @@ ts_phrase('gamma');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: fo_bool_idx                           │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ And ────────────────────────────────────╮ │
-│ ╰─────────────────────┬────────────────────╯ │
-│ ╭─ Terms ─────────────┴────────────────────╮ │
-│ │ Field: t(string)                         │ │
-│ │ Values: 'alpha' (2), 'beta' (2), 'gamma' │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha' (2), 'beta' (2), 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE (t @@ ts_phrase('alpha') OR t @@ ts_phrase('beta')) OR t @@ ts_phrase('gamma');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────╮
-│ Index: fo_bool_idx                   │
-│ Lookup: table                        │
-│ Index Filter:                        │
-│ ╭─ Or ─────────────────────────────╮ │
-│ ╰─────────────────┬────────────────╯ │
-│ ╭─ Terms ─────────┴────────────────╮ │
-│ │ Field: t(string)                 │ │
-│ │ Values: 'alpha', 'beta', 'gamma' │ │
-│ ╰──────────────────────────────────╯ │
-│ Projections: id                      │
-│ ~1 row                               │
-╰──────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: t(string); Values: 'alpha', 'beta', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ (ts_phrase('gamma') || ts_any(['alpha', 'beta'], 2));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: fo_bool_idx                                │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Or ─────────────╮                              │
-│ ╰─────────┬────────╯                              │
-│           ├────────────────────────╮              │
-│ ╭─ Terms ─┴────────╮  ╭─ And ──────┴────────────╮ │
-│ │ Field: t(string) │  ╰────────────┬────────────╯ │
-│ │ Values: 'gamma'  │  ╭─ Terms ────┴────────────╮ │
-│ ╰──────────────────╯  │ Field: t(string)        │ │
-│                       │ Values: 'alpha', 'beta' │ │
-│                       ╰─────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: t(string); Values: 'gamma'}
+      And
+        Terms {Field: t(string); Values: 'alpha', 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx WHERE s = 'alpha' OR s = 'gamma';
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE s = 'alpha' OR s = 'gamma';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Index: fo_bool_idx           │
-│ Lookup: table                │
-│ Index Filter:                │
-│ ╭─ Or ─────────────────────╮ │
-│ ╰─────────────┬────────────╯ │
-│ ╭─ Terms ─────┴────────────╮ │
-│ │ Field: s(string)         │ │
-│ │ Values: 'alpha', 'gamma' │ │
-│ ╰──────────────────────────╯ │
-│ Projections: id              │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: s(string); Values: 'alpha', 'gamma'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx WHERE t @@ ('alpha'::TSQUERY && 'beta'::TSQUERY);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE t @@ ('alpha'::TSQUERY && 'beta'::TSQUERY);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: fo_bool_idx          │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ And ───────────────────╮ │
-│ ╰────────────┬────────────╯ │
-│ ╭─ Terms ────┴────────────╮ │
-│ │ Field: t(string)        │ │
-│ │ Values: 'alpha', 'beta' │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha', 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx WHERE s = 'alpha' AND t @@ ts_phrase('beta');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE s = 'alpha' AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_bool_idx                         │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ And ────────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: s(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: s(string); Values: 'alpha'}
+      Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ ts_phrase('alpha') AND n @@ ts_between(2, 2, false, false);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: fo_bool_idx │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Empty ─╮        │
-│ ╰─────────╯        │
-│ Projections: id    │
-│ ~0 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=0) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ ts_phrase('alpha') OR n @@ ts_between(2, 2, false, false);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_bool_idx   │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE s = 'alpha' OR n @@ ts_between(2, 2, false, false) OR t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_bool_idx                         │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ Or ─────────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ─┴────────╮ │
-│ │ Field: s(string) │  │ Field: t(string) │ │
-│ │ Values: 'alpha'  │  │ Values: 'beta'   │ │
-│ ╰──────────────────╯  ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: s(string); Values: 'alpha'}
+      Terms {Field: t(string); Values: 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE n @@ ts_between(2, 2, false, false) OR n @@ ts_between(3, 3, false, false);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: fo_bool_idx │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Empty ─╮        │
-│ ╰─────────╯        │
-│ Projections: id    │
-│ ~0 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=0) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ ts_phrase('alpha') AND n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_bool_idx   │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx
 WHERE t @@ ts_phrase('alpha') OR n @@ ts_between(NULL, NULL, true, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: fo_bool_idx │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ All ──╮         │
-│ ╰────────╯         │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=4) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    All
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx WHERE t @@ ts_all(['alpha', 'beta']);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE t @@ ts_all(['alpha', 'beta']);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: fo_bool_idx          │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ And ───────────────────╮ │
-│ ╰────────────┬────────────╯ │
-│ ╭─ Terms ────┴────────────╮ │
-│ │ Field: t(string)        │ │
-│ │ Values: 'alpha', 'beta' │ │
-│ ╰─────────────────────────╯ │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha', 'beta'}
 
 query
-EXPLAIN SELECT id FROM fo_bool_idx WHERE t @@ ts_any(['alpha', 'beta', 'gamma'], 2);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE t @@ ts_any(['alpha', 'beta', 'gamma'], 2);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────╮
-│ Index: fo_bool_idx                   │
-│ Lookup: table                        │
-│ Index Filter:                        │
-│ ╭─ Bool ───────────────────────────╮ │
-│ ╰─────────────────┬────────────────╯ │
-│ ╭─ Should ────────┴────────────────╮ │
-│ │ Min Match: 2                     │ │
-│ ╰─────────────────┬────────────────╯ │
-│ ╭─ Terms ─────────┴────────────────╮ │
-│ │ Field: t(string)                 │ │
-│ │ Values: 'alpha', 'beta', 'gamma' │ │
-│ ╰──────────────────────────────────╯ │
-│ Projections: id                      │
-│ ~1 row                               │
-╰──────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Should {Min Match: 2}
+        Terms {Field: t(string); Values: 'alpha', 'beta', 'gamma'}
 
 statement ok
 CREATE TABLE ts_table (id INTEGER PRIMARY KEY, body VARCHAR, ts TIMESTAMP);
@@ -326,72 +186,35 @@ INSERT INTO ts_table VALUES
 
 
 query
-EXPLAIN SELECT id FROM ts_table_idx WHERE ts BETWEEN TIMESTAMP '1989-12-12 00:00:00.000' AND TIMESTAMP '1991-04-04 10:00:00.000';
+EXPLAIN (FORMAT compact) SELECT id FROM ts_table_idx WHERE ts BETWEEN TIMESTAMP '1989-12-12 00:00:00.000' AND TIMESTAMP '1991-04-04 10:00:00.000';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: ts_table_idx                      │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Granular Range ─────────────────────╮ │
-│ │ Field: ts(numeric)                   │ │
-│ │ Range:                               │ │
-│ │ >=629424000000000, <=670759200000000 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ts_table_idx; Lookup: search; Projections: id
+  Index Filter:
+    Granular Range {Field: ts(numeric); Range: >=629424000000000, <=670759200000000}
 
 
 query
-EXPLAIN SELECT id, BM25(ts_table_idx.tableoid) FROM ts_table_idx WHERE ts BETWEEN TIMESTAMP '1989-12-12 00:00:00.000' AND TIMESTAMP '1991-04-04 10:00:00.000';
+EXPLAIN (FORMAT compact) SELECT id, BM25(ts_table_idx.tableoid) FROM ts_table_idx WHERE ts BETWEEN TIMESTAMP '1989-12-12 00:00:00.000' AND TIMESTAMP '1991-04-04 10:00:00.000';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: ts_table_idx                      │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Granular Range ─────────────────────╮ │
-│ │ Field: ts(numeric)                   │ │
-│ │ Range:                               │ │
-│ │ >=629424000000000, <=670759200000000 │ │
-│ │ Boost: 2                             │ │
-│ ╰──────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)              │
-│ Projections: id,                         │
-│              sdb_inverted_index_score    │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ts_table_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Granular Range {Field: ts(numeric); Range: >=629424000000000, <=670759200000000; Boost: 2}
 
 
 query
-EXPLAIN SELECT id FROM ts_table_idx
+EXPLAIN (FORMAT compact) SELECT id FROM ts_table_idx
   WHERE ts BETWEEN TIMESTAMP '1989-12-12 00:00:00.000' AND TIMESTAMP '1991-04-04 10:00:00.000'
   AND body @@ ts_any(['morning', 'afternoon', 'lunch'], 2)
   ORDER BY BM25(ts_table_idx.tableoid);
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────────────────────────────────────────────────────────────────────╮
-│ Order By: #1 ASC                                                                      │
-│ ~1 row                                                                                │
-╰───────────────────────────────────────────┬───────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────┴───────────────────────────────────────────╮
-│ Index: ts_table_idx                                                                   │
-│ Lookup: table                                                                         │
-│ Index Filter:                                                                         │
-│ ╭─ And ───────────────────────────────────╮                                           │
-│ ╰────────────────────┬────────────────────╯                                           │
-│                      ├───────────────────────────────────────────╮                    │
-│ ╭─ Bool ─────────────┴────────────────────╮  ╭─ Granular Range ──┴──────────────────╮ │
-│ ╰────────────────────┬────────────────────╯  │ Field: ts(numeric)                   │ │
-│ ╭─ Should ───────────┴────────────────────╮  │ Range:                               │ │
-│ │ Min Match: 2                            │  │ >=629424000000000, <=670759200000000 │ │
-│ ╰────────────────────┬────────────────────╯  │ Boost: 2                             │ │
-│ ╭─ Terms ────────────┴────────────────────╮  ╰──────────────────────────────────────╯ │
-│ │ Field: body(string)                     │                                           │
-│ │ Values: 'afternoon', 'lunch', 'morning' │                                           │
-│ ╰─────────────────────────────────────────╯                                           │
-│ Score: bm25(k1=1.2, b=0.75)                                                           │
-│ Projections: id, sdb_inverted_index_score                                             │
-│ ~1 row                                                                                │
-╰───────────────────────────────────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 ASC
+  IRESEARCH_SCAN (est=1) Index: ts_table_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And
+        Bool
+          Should {Min Match: 2}
+            Terms {Field: body(string); Values: 'afternoon', 'lunch', 'morning'}
+        Granular Range {Field: ts(numeric); Range: >=629424000000000, <=670759200000000; Boost: 2}

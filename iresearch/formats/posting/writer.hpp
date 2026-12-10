@@ -20,26 +20,31 @@
 
 #pragma once
 
+#include <bit>
+#include <iresearch/common/serializer/memory_stream.hpp>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/posting/block_encode.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/format_block_128.hpp"
-#include "iresearch/formats/posting/skip_list.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 
 struct DocBuffer {
   bool Full() const noexcept { return size == doc_limits::kBlockSize; }
-
-  bool Empty() const noexcept { return size == 0; }
 
   void Push(doc_id_t doc) noexcept {
     docs[size] = doc;
@@ -48,14 +53,13 @@ struct DocBuffer {
   }
 
   void Push(doc_id_t doc, uint32_t freq) noexcept {
+    SDB_ASSERT(freq >= block_io::kFreqBias);
     freqs[size] = freq;
     Push(doc);
   }
 
   doc_id_t docs[doc_limits::kBlockSize]{};
   uint32_t freqs[doc_limits::kBlockSize]{};
-  doc_id_t skip_doc[doc_limits::kMaxSkipLevels]{};
-  uint64_t skip_ptr[doc_limits::kMaxSkipLevels]{};
   uint32_t size{};
   doc_id_t last{doc_limits::invalid()};        // last buffered document id
   doc_id_t block_last{doc_limits::invalid()};  // last document id in a block
@@ -79,7 +83,6 @@ struct PosBuffer {
   }
 
   uint32_t buf[pos_limits::kBlockSize]{};
-  uint64_t skip_ptr[doc_limits::kMaxSkipLevels]{};
   uint32_t size{};  // number of buffered position deltas
   uint32_t last{};  // last buffered position
 };
@@ -103,25 +106,69 @@ struct PayBuffer {
 
   uint32_t offs_start_buf[pos_limits::kBlockSize]{};
   uint32_t offs_len_buf[pos_limits::kBlockSize]{};
-  uint64_t skip_ptr[doc_limits::kMaxSkipLevels]{};
   uint32_t size{};  // number of buffered offsets
   uint32_t last{};  // last start offset
 };
 
-inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer,
-                                                     size_t max_levels) {
+class BlockGroup {
+ public:
+  bool Empty() const noexcept { return _blocks == 0; }
+
+  uint32_t Blocks() const noexcept { return _blocks; }
+
+  uint64_t Bytes() const noexcept { return _data.size(); }
+
+  void Reset() noexcept {
+    _data.clear();
+    _blocks = 0;
+  }
+
+  void Append(const uint32_t* data, uint32_t size) {
+    const auto* bytes = reinterpret_cast<const byte_type*>(data);
+    _data.insert(_data.end(), bytes, bytes + size);
+  }
+
+  void Close(duckdb::WriteStream& out) {
+    SDB_ASSERT(_blocks < PosGroup::kBlocks);
+    SDB_ASSERT(_data.size() <= std::numeric_limits<uint16_t>::max());
+    _ends[_blocks] = static_cast<uint16_t>(_data.size());
+    if (++_blocks == PosGroup::kBlocks) {
+      Flush(out);
+    }
+  }
+
+  void Flush(duckdb::WriteStream& out) {
+    SDB_ASSERT(_blocks != 0);
+    byte_type header[PosGroup::kHeaderBytes];
+    for (uint32_t i = 0; i != PosGroup::kBlocks; ++i) {
+      absl::little_endian::Store16(header + i * sizeof(uint16_t),
+                                   _ends[std::min(i, _blocks - 1)]);
+    }
+    out.WriteData(header, sizeof(header));
+    out.WriteData(_data.data(), _data.size());
+    _data.clear();
+    _blocks = 0;
+  }
+
+ private:
+  std::vector<byte_type> _data;
+  uint16_t _ends[PosGroup::kBlocks]{};
+  uint32_t _blocks = 0;
+};
+
+inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer) {
   ScoreBoundWriter::ptr writer = nullptr;
   if (scorer) {
-    writer = (*scorer).PrepareScoreBoundWriter(max_levels);
+    writer = (*scorer).PrepareScoreBoundWriter();
   }
   return writer;
 }
 
-// Assume that doc_count = 28, skip_n = skip_0 = 12
-//
-//  |       block#0       | |      block#1        | |vInts|
-//  d d d d d d d d d d d d d d d d d d d d d d d d d d d d (posting list)
-//                          ^                       ^       (level 0 skip point)
+struct DocTee {
+  std::vector<doc_id_t>* docs = nullptr;
+  size_t limit = 0;
+};
+
 class PostingsWriter final {
  public:
   static constexpr std::string_view kDocExt = "doc";
@@ -133,10 +180,6 @@ class PostingsWriter final {
     doc_id_t docs_count;
   };
 
-  PostingsWriter(bool volatile_attributes, IResourceManager& rm)
-    : _skip{doc_limits::kBlockSize, doc_limits::kSkipSize, rm},
-      _volatile_attributes{volatile_attributes} {}
-
   void Prepare(const FlushState& state);
   void BeginField(const FieldProperties& meta);
 
@@ -144,24 +187,25 @@ class PostingsWriter final {
     _term_pay = writer;
   }
 
-  void Write(TermPostings& docs, PostingMeta& meta);
-  void WritePostings(const PostingRows& postings, PostingMeta& meta);
+  void Write(TermPostings& docs, PostingMeta& meta, DocTee tee = {});
+  void WritePostings(const PostingRows& postings, PostingMeta& meta,
+                     DocTee tee = {});
 
-  void BeginBlock() noexcept {
-    // clear state in order to write
-    // absolute address of the first
-    // entry in the block
+  void Encode(duckdb::WriteStream& out, const PostingMeta& meta);
+
+  void EncodeAbsolute(duckdb::WriteStream& out, const PostingMeta& meta) {
+    const auto last = _last_state;
     _last_state.clear();
+    Encode(out, meta);
+    _last_state = last;
   }
 
-  void Encode(BufferedOutput& out, const PostingMeta& state);
-
   FieldStats EndField() {
-    if (_features.HasVector() && _term_pay != nullptr) {
-      SDB_ASSERT(_pay_out);
-      _term_pay->Finish(*_pay_out);
+    if (IsSubsetOf(IndexFeatures::Vec, _features) && _term_pay &&
+        _term_pay->PendingLanes() != 0) {
+      _term_pay->Finish(_pay_out.Get());
     }
-    const auto count = _docs.count();
+    const auto count = _docs.count(_docs_first_word, _docs_end_word);
     SDB_ASSERT(count < doc_limits::eof());
     return {.has_score_bounds = _valid_writer != nullptr,
             .docs_count = static_cast<doc_id_t>(count)};
@@ -169,76 +213,47 @@ class PostingsWriter final {
 
   void End();
 
+  PostingsInputs TakeInputs() noexcept { return std::move(_inputs); }
+
  private:
-  class Features {
-   public:
-    void Reset(IndexFeatures features) noexcept {
-      _has_freq = (IndexFeatures::None != (features & IndexFeatures::Freq));
-      _has_pos = (IndexFeatures::None != (features & IndexFeatures::Pos));
-      _has_offs = (IndexFeatures::None != (features & IndexFeatures::Offs));
-      _has_vec = (IndexFeatures::None != (features & IndexFeatures::Vec));
-    }
-
-    bool HasFrequency() const noexcept { return _has_freq; }
-    bool HasPosition() const noexcept { return _has_pos; }
-    bool HasOffset() const noexcept { return _has_offs; }
-    bool HasVector() const noexcept { return _has_vec; }
-
-   private:
-    bool _has_freq{};
-    bool _has_pos{};
-    bool _has_offs{};
-    bool _has_vec{};
-  };
-
-  struct Attributes final : AttributeProvider {
-    ValueIndex doc;
-    FreqAttr freq;
-
-    FreqAttr* score_bound_freq{};
-    PosAttr* pos{};
-    const OffsAttr* offs{};
-
-    Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
-      if (type == irs::Type<ValueIndex>::id()) {
-        return &doc;
-      }
-
-      if (type == irs::Type<FreqAttr>::id()) {
-        return score_bound_freq;
-      }
-
-      return nullptr;
-    }
-
-    void Reset(TermPostings& docs) noexcept {
-      if (auto* p = docs.Positions()) {
-        pos = p;
-        offs = irs::get<OffsAttr>(*pos);
-      } else {
-        pos = &PosAttr::empty();
-        offs = nullptr;
-      }
-    }
-  };
-
-  void WriteSkip(size_t level, MemoryIndexOutput& out);
+  void AddBlock(const PostingMeta& meta, doc_id_t last);
   void BeginTerm(PostingMeta& meta);
-  void ArmSkip(const PostingMeta& meta);
   void EndTerm(PostingMeta& meta);
   void PrepareWriters(const FieldProperties& meta);
-  void FlushTailDoc();
+  void WriteDocBlock(duckdb::WriteStream& out);
+  void UpdateBounds();
   void FlushTailPos();
   void FlushTailPay();
+  void WritePosBlock();
+  void WritePayBlock();
   template<bool HasOffs>
   void PushPosition(uint32_t pos, uint32_t offs_start = 0,
                     uint32_t offs_end = 0);
   template<bool HasOffs>
   void PushPositions(const uint32_t* pos, const uint32_t* offs_start,
                      const uint32_t* offs_end, size_t n);
-  void AddPosition(uint32_t pos);
-  void BeginDocInTerm(doc_id_t doc, uint32_t freq, uint32_t docs_count,
-                      PostingMeta& meta, bool has_freq);
+  template<bool HasOffs>
+  void PushDeltas(TermPostings& docs, uint64_t n);
+  void FlushDocBlock(const PostingMeta& meta);
+  void BeginDocInTerm(doc_id_t doc, uint32_t freq, PostingMeta& meta,
+                      bool has_freq);
+  static duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
+    format_utils::LazyOutput& out);
+
+  uint32_t PosIndex() const noexcept {
+    const auto index = _pos_group.Blocks() * pos_limits::kBlockSize + _pos.size;
+    SDB_ASSERT(index < PosGroup::kPositions);
+    return index;
+  }
+
+  void FlushGroups() {
+    if (!_pos_group.Empty()) {
+      _pos_group.Flush(_pos_out.Get());
+    }
+    if (!_pay_group.Empty()) {
+      _pay_group.Flush(_pay_out.Get());
+    }
+  }
 
   template<typename Func>
   void ApplyToWriter(Func&& func) {
@@ -247,31 +262,39 @@ class PostingsWriter final {
     }
   }
 
-  SkipWriter _skip;
-  PostingMeta _last_state;    // Last final term state
-  bitset _docs;               // Set of all processed documents
-  IndexOutput::ptr _doc_out;  // Postings (doc + freq)
-  IndexOutput::ptr _pos_out;  // Positions
-  IndexOutput::ptr _pay_out;  // Payload (pay + offs)
-  DocBuffer _doc;             // Document stream
-  PosBuffer _pos;             // Proximity stream
-  PayBuffer _pay;             // Payloads and offsets stream
-  Attributes _attrs;          // Set of attributes
-  const NormProvider* _norms{};
+  void MarkDocs(doc_id_t first, doc_id_t last) noexcept {
+    _docs_first_word = std::min(_docs_first_word, bitset::word(first));
+    _docs_end_word = std::max(_docs_end_word, bitset::word(last) + 1);
+  }
+
+  void ForgetDocs() noexcept {
+    _docs_first_word = std::numeric_limits<size_t>::max();
+    _docs_end_word = 0;
+  }
+
+  BlockIndexWriter _index;
+  PostingMeta _last_state;  // Last final term state
+  bitset _docs;             // Set of all processed documents
+  size_t _docs_first_word = std::numeric_limits<size_t>::max();
+  size_t _docs_end_word = 0;
+  format_utils::LazyOutput _doc_out{kDocFile};  // Postings (doc+freq)
+  format_utils::LazyOutput _pos_out{kPosFile};  // Positions
+  format_utils::LazyOutput _pay_out{kPayFile};  // Payload (pay+offs)
+  PostingsInputs _inputs;
+  DocBuffer _doc;  // Document stream
+  PosBuffer _pos;  // Proximity stream
+  PayBuffer _pay;  // Payloads and offsets stream
+  BlockGroup _pos_group;
+  BlockGroup _pay_group;
+  const SegmentNorms* _norms{};
   ScoreBoundWriter::ptr _writer;      // Score bound writer
   ScoreBoundWriter* _valid_writer{};  // Valid score bound writer
-  Features _features;                 // Features supported by current field
+  IndexFeatures _features = IndexFeatures::None;
   // Per-term payload writer for IndexFeatures::Vec fields (e.g. IVF codes).
   TermPayloadWriter* _term_pay{};
   // Scratch list of the current term's document ids (collected when
   // HasVector).
   std::vector<doc_id_t> _term_docs;
-  // Whether the current term armed the skip writer (it does at its first
-  // block fill).
-  bool _skip_armed{false};
-  // Buffer for block encoding (worst case)
-  uint32_t _enc_buf[std::max(doc_limits::kBlockSize, pos_limits::kBlockSize)];
-  bool _volatile_attributes;
 };
 
 inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
@@ -281,133 +304,133 @@ inline void PostingsWriter::PrepareWriters(const FieldProperties& meta) {
     return;
   }
 
-  _attrs.score_bound_freq = _features.HasFrequency() ? &_attrs.freq : nullptr;
-
-  if (_writer && _writer->Prepare(*_norms, meta, _attrs)) {
+  if (_writer && _writer->Prepare(*_norms, meta,
+                                  IsSubsetOf(IndexFeatures::Freq, _features))) {
     _valid_writer = _writer.get();
   }
 }
 
-inline void PostingsWriter::WriteSkip(size_t level, MemoryIndexOutput& out) {
-  SDB_ASSERT(_doc_out);
-  const doc_id_t doc = _doc.block_last;
-  const uint64_t doc_ptr = _doc_out->Position();
-
-  out.WriteV32(doc);  // - doc_.skip_doc[level];
-  out.WriteV64(doc_ptr - _doc.skip_ptr[level]);
-
-  _doc.skip_doc[level] = doc;
-  _doc.skip_ptr[level] = doc_ptr;
-
-  if (_features.HasPosition()) {
-    SDB_ASSERT(_pos_out);
-    const uint64_t pos_ptr = _pos_out->Position();
-    out.WriteV64(pos_ptr - _pos.skip_ptr[level]);
-    _pos.skip_ptr[level] = pos_ptr;
-    if (_features.HasOffset()) {
-      SDB_ASSERT(_pay_out);
-      const uint64_t pay_ptr = _pay_out->Position();
-      out.WriteV64(pay_ptr - _pay.skip_ptr[level]);
-      _pay.skip_ptr[level] = pay_ptr;
+inline void PostingsWriter::AddBlock(const PostingMeta& meta, doc_id_t last) {
+  uint64_t pos_group = 0;
+  uint32_t pos_index = 0;
+  uint64_t pay_group = 0;
+  if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+    pos_group = _pos_out.Position() - meta.pos_start;
+    pos_index = PosIndex();
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      pay_group = _pay_out.Position() - meta.pay_start;
     }
-    SDB_ASSERT(_pos.size <= std::numeric_limits<uint8_t>::max());
-    out.WriteByte(_pos.size);
   }
+  _index.Add(last, _doc_out.Position() - meta.doc_start, pos_group, pos_index,
+             pay_group);
+  ApplyToWriter([&](auto& writer) {
+    writer.Take(0, _index.AddBound());
+    if (_index.Size() % BlockIndex::kRun == 0) {
+      writer.Take(1, _index.AddRunBound());
+    }
+  });
 }
 
 inline void PostingsWriter::Prepare(const FlushState& state) {
-  SDB_ASSERT(state.dir);
-  SDB_ASSERT(!IsNull(state.name));
-
-  std::string name;
-
-  // Prepare document stream
-  format_utils::PrepareOutput(name, _doc_out, state, kDocExt);
+  _inputs = {};
+  _doc_out.Prepare(state.tracker);
+  _pos_out.Prepare(state.tracker);
+  _pay_out.Prepare(state.tracker);
 
   if (IndexFeatures::None != (state.index_features & IndexFeatures::Pos)) {
-    // Prepare proximity stream
     _pos.Reset();
-    format_utils::PrepareOutput(name, _pos_out, state, kPosExt);
+    _pos_group.Reset();
   }
-
-  // The ".pay" stream holds position-level offsets (IndexFeatures::Offs) and/or
-  // fixed-width per-document payloads (IndexFeatures::Vec, e.g. IVF codes).
-  const bool has_offs =
-    IndexFeatures::None != (state.index_features & IndexFeatures::Offs);
-  const bool has_vec =
-    IndexFeatures::None != (state.index_features & IndexFeatures::Vec);
-  if (has_offs) {
+  if (IndexFeatures::None != (state.index_features & IndexFeatures::Offs)) {
     _pay.Reset();
-  }
-  if (has_offs || has_vec) {
-    format_utils::PrepareOutput(name, _pay_out, state, kPayExt);
+    _pay_group.Reset();
   }
 
-  _skip.Prepare(doc_limits::kMaxSkipLevels, state.doc_count);
-
-  _writer = PrepareScoreBoundWriter(state.scorer, doc_limits::kMaxSkipLevels);
+  _writer = PrepareScoreBoundWriter(state.scorer);
   _norms = state.norms;
 
   // Prepare documents bitset
   _docs.reset(doc_limits::min() + state.doc_count);
+  ForgetDocs();
 }
 
-inline void PostingsWriter::Encode(BufferedOutput& out,
+inline void PostingsWriter::Encode(duckdb::WriteStream& out,
                                    const PostingMeta& meta) {
-  SDB_ASSERT(!_features.HasVector() ||
-             (!_features.HasPosition() && !_features.HasOffset()));
+  SDB_ASSERT(!IsSubsetOf(IndexFeatures::Vec, _features) ||
+             (!IsSubsetOf(IndexFeatures::Pos, _features) &&
+              !IsSubsetOf(IndexFeatures::Offs, _features)));
 
-  out.WriteV32(meta.docs_count);
-  if (_features.HasFrequency()) {
-    SDB_ASSERT(meta.freq >= meta.docs_count);
-    out.WriteV32(meta.freq - meta.docs_count);
+  const bool single = meta.docs_count == 1;
+  SDB_ASSERT(meta.docs_count != 0);
+  const bool same_freq =
+    IsSubsetOf(IndexFeatures::Freq, _features) && meta.freq == meta.docs_count;
+  const uint64_t next = uint64_t{_last_state.pos_offset} + _last_state.freq;
+  const bool follows =
+    IsSubsetOf(IndexFeatures::Pos, _features) && _last_state.docs_count != 0 &&
+    meta.pos_offset == next % PosGroup::kPositions &&
+    (next >= PosGroup::kPositions || meta.pos_start == _last_state.pos_start);
+  const auto layout = RecordLayoutOf(IsSubsetOf(IndexFeatures::Freq, _features),
+                                     IsSubsetOf(IndexFeatures::Pos, _features));
+  const uint64_t flags =
+    uint64_t{follows} << layout.follows | uint64_t{same_freq} << 1;
+  out.WriteVarint<uint64_t>(
+    single ? uint64_t{meta.doc_delta} << layout.payload | flags | 1
+           : uint64_t{meta.docs_count} << layout.payload | flags);
+  if (IsSubsetOf(IndexFeatures::Freq, _features) && !same_freq) {
+    SDB_ASSERT(meta.freq > meta.docs_count);
+    out.WriteVarint<uint32_t>(meta.freq - meta.docs_count - 1);
   }
 
-  out.WriteV64(meta.doc_start - _last_state.doc_start);
-  if (_features.HasPosition()) {
-    out.WriteV64(meta.pos_start - _last_state.pos_start);
-    if (_features.HasOffset()) {
-      out.WriteV64(meta.pay_start - _last_state.pay_start);
+  const auto doc_start = _last_state.doc_start;
+  if (!single) {
+    out.WriteVarint<uint64_t>(meta.doc_start - doc_start);
+  }
+  if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+    if (!follows || next >= PosGroup::kPositions) {
+      out.WriteVarint<uint64_t>(meta.pos_start - _last_state.pos_start);
+      if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+        out.WriteVarint<uint64_t>(meta.pay_start - _last_state.pay_start);
+      }
+    } else {
+      SDB_ASSERT(!IsSubsetOf(IndexFeatures::Offs, _features) ||
+                 meta.pay_start == _last_state.pay_start);
     }
-    SDB_ASSERT(meta.pos_offset <= std::numeric_limits<uint8_t>::max());
-    out.WriteByte(meta.pos_offset);
-  } else if (_features.HasVector()) {
-    out.WriteV64(meta.pay_start - _last_state.pay_start);
-    SDB_ASSERT(meta.pos_offset <= std::numeric_limits<uint8_t>::max());
-    out.WriteByte(meta.pos_offset);
+    if (!follows) {
+      out.WriteVarint<uint32_t>(meta.pos_offset);
+    }
+  } else if (IsSubsetOf(IndexFeatures::Vec, _features)) {
+    out.WriteVarint<uint64_t>(meta.pay_start - _last_state.pay_start);
+    out.WriteVarint<uint32_t>(meta.pos_offset);
   }
 
-  if (meta.docs_count == 1 || meta.docs_count > _skip.Skip0()) {
-    out.WriteV32(meta.doc_delta);
+  if (meta.docs_count > doc_limits::kBlockSize) {
+    out.WriteVarint<uint32_t>(meta.doc_delta);
+  }
+
+  if (IsSubsetOf(IndexFeatures::Pos, _features) &&
+      pos_limits::kBlockSize < meta.freq) {
+    out.WriteVarint<uint32_t>(meta.pos_extent);
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      out.WriteVarint<uint32_t>(meta.pay_extent);
+    }
   }
 
   _last_state = meta;
+  if (single) {
+    _last_state.doc_start = doc_start;
+  }
 }
 
 inline void PostingsWriter::BeginTerm(PostingMeta& meta) {
-  meta.doc_start = _doc_out->Position();
-  if (_features.HasPosition()) {
-    SDB_ASSERT(_pos_out);
-    meta.pos_start = _pos_out->Position();
-    if (_features.HasOffset()) {
-      SDB_ASSERT(_pay_out);
-      meta.pay_start = _pay_out->Position();
+  _index.Reset();
+  meta.doc_start = _doc_out.Position();
+  if (IsSubsetOf(IndexFeatures::Pos, _features)) {
+    meta.pos_start = _pos_out.Position();
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      meta.pay_start = _pay_out.Position();
     }
-    SDB_ASSERT(_pos.size <= std::numeric_limits<uint8_t>::max());
-    meta.pos_offset = static_cast<uint8_t>(_pos.size);
+    meta.pos_offset = static_cast<uint16_t>(PosIndex());
   }
-}
-
-inline void PostingsWriter::ArmSkip(const PostingMeta& meta) {
-  std::fill_n(_doc.skip_ptr, doc_limits::kMaxSkipLevels, meta.doc_start);
-  if (_features.HasPosition()) {
-    std::fill_n(_pos.skip_ptr, doc_limits::kMaxSkipLevels, meta.pos_start);
-    if (_features.HasOffset()) {
-      std::fill_n(_pay.skip_ptr, doc_limits::kMaxSkipLevels, meta.pay_start);
-    }
-  }
-  _skip.Reset();
-  _skip_armed = true;
 }
 
 inline void PostingsWriter::EndTerm(PostingMeta& meta) {
@@ -415,96 +438,140 @@ inline void PostingsWriter::EndTerm(PostingMeta& meta) {
     return;  // no documents to write
   }
 
-  const bool has_skip_list = _skip.Skip0() < meta.docs_count;
-  SDB_ASSERT(!has_skip_list || _skip_armed);
-  auto write_max_score = [&](size_t level) {
-    ApplyToWriter([&](auto& writer) {
-      const uint8_t size = writer.SizeRoot(level);
-      _doc_out->WriteByte(size);
-    });
-    ApplyToWriter([&](auto& writer) { writer.WriteRoot(level, *_doc_out); });
-  };
+  const bool has_index = doc_limits::kBlockSize < meta.docs_count;
 
   if (1 == meta.docs_count) {
     meta.doc_delta = _doc.docs[0] - doc_limits::min();
+    MarkDocs(_doc.docs[0], _doc.docs[0]);
+  } else if (!has_index) {
+    UpdateBounds();
+    auto& doc_out = _doc_out.Get();
+    ApplyToWriter([&](auto& writer) {
+      doc_out.Write<byte_type>(writer.SizeRoot());
+      writer.WriteRoot(doc_out);
+    });
+    WriteDocBlock(doc_out);
   } else {
-    if (!has_skip_list) {
-      write_max_score(0);
-    }
-    if ((meta.docs_count & (_skip.Skip0() - 1)) != 0) {
-      FlushTailDoc();
-    }
+    UpdateBounds();
+    WriteDocBlock(_doc_out.Get());
   }
 
-  // if we have flushed at least
-  // one block there was buffered
-  // skip data, so we need to flush it
-  if (has_skip_list) {
-    const uint64_t skip_start = _doc_out->Position() - meta.doc_start;
-    SDB_ENSURE(skip_start <= std::numeric_limits<uint32_t>::max(),
+  if (has_index) {
+    AddBlock(meta, _doc.last);
+    if (_index.Size() % BlockIndex::kRun != 0) {
+      ApplyToWriter(
+        [&](auto& writer) { writer.Take(1, _index.AddRunBound()); });
+    }
+    const uint64_t index_start = _doc_out.Position() - meta.doc_start;
+    SDB_ENSURE(index_start <= std::numeric_limits<uint32_t>::max(),
                "postings writer: a single term's `.doc` footprint of ",
-               skip_start, " bytes exceeds the ",
+               index_start, " bytes exceeds the ",
                std::numeric_limits<uint32_t>::max(), " byte limit");
-    meta.doc_delta = static_cast<uint32_t>(skip_start);
-    const auto num_levels = _skip.CountLevels();
-    write_max_score(num_levels);
-    _skip.FlushLevels(num_levels, *_doc_out);
+    meta.doc_delta = static_cast<uint32_t>(index_start);
+    ApplyToWriter([&](auto& writer) { writer.Take(2, _index.Root()); });
+    _index.Write(_doc_out.Get(),
+                 {
+                   .pos = IsSubsetOf(IndexFeatures::Pos, _features),
+                   .offs = IsSubsetOf(IndexFeatures::Offs, _features),
+                   .bounds = static_cast<bool>(_valid_writer),
+                 });
+  }
+
+  if (IsSubsetOf(IndexFeatures::Pos, _features) &&
+      pos_limits::kBlockSize < meta.freq) {
+    const auto extent = [](uint64_t position, uint64_t start,
+                           const BlockGroup& group, bool partial,
+                           uint32_t blocks) {
+      const uint64_t bytes =
+        position - start + PosGroup::kHeaderBytes + group.Bytes() +
+        (partial ? blocks * block_codec::kMaxBlockBytes : 0);
+      SDB_ENSURE(bytes <= std::numeric_limits<uint32_t>::max(),
+                 "postings writer: a single term's positions footprint of ",
+                 bytes, " bytes exceeds the ",
+                 std::numeric_limits<uint32_t>::max(), " byte limit");
+      return static_cast<uint32_t>(bytes);
+    };
+    meta.pos_extent = extent(_pos_out.Position(), meta.pos_start, _pos_group,
+                             _pos.size != 0, 1);
+    if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+      meta.pay_extent = extent(_pay_out.Position(), meta.pay_start, _pay_group,
+                               _pay.size != 0, 2);
+    }
   }
 
   _doc.size = 0;
   _doc.last = doc_limits::invalid();
   _doc.block_last = doc_limits::invalid();
-  _skip_armed = false;
 
   _pos.last = pos_limits::invalid();
 
   _pay.last = 0;
 }
 
-inline void PostingsWriter::FlushTailDoc() {
-  const auto tail = _doc.size;
-  SDB_ASSERT(tail != 0);
-  FormatTraits128::WriteTailDelta(tail, *_doc_out, _doc.docs, _doc.block_last,
-                                  _enc_buf);
-  if (_features.HasFrequency()) {
-    FormatTraits128::WriteTail(tail, *_doc_out, _doc.freqs, _enc_buf);
+inline void PostingsWriter::WriteDocBlock(duckdb::WriteStream& out) {
+  const auto size = _doc.size;
+  SDB_ASSERT(size != 0);
+  MarkDocs(_doc.docs[0], _doc.docs[size - 1]);
+  uint32_t enc_buf[block_io::kEncWords];
+  block_io::WriteTailDelta(size, out, _doc.docs, _doc.block_last, enc_buf);
+  if (IsSubsetOf(IndexFeatures::Freq, _features)) {
+    uint32_t freqs[doc_limits::kBlockSize];
+    for (uint32_t i = 0; i != size; ++i) {
+      freqs[i] = _doc.freqs[i] - block_io::kFreqBias;
+    }
+    block_io::WriteTail(size, out, freqs, enc_buf, block_io::kFreqOptions);
   }
 }
 
+inline void PostingsWriter::UpdateBounds() {
+  ApplyToWriter([&](auto& writer) {
+    writer.Update(std::span<const doc_id_t>{_doc.docs, _doc.size}, _doc.freqs);
+  });
+}
+
 inline void PostingsWriter::FlushTailPos() {
-  SDB_ASSERT(_pos_out);
   SDB_ASSERT(_pos.size != 0);
-  const auto tail_size = doc_limits::kBlockSize - _pos.size;
+  const auto tail_size = pos_limits::kBlockSize - _pos.size;
   SDB_ASSERT(tail_size != 0);
 
   auto* pos_tail = _pos.buf + _pos.size;
   std::fill_n(pos_tail, tail_size, pos_tail[-1]);
-  FormatTraits128::WriteBlock(*_pos_out, _pos.buf, _enc_buf);
-
-  _pos.size = 0;
+  WritePosBlock();
 }
 
 inline void PostingsWriter::FlushTailPay() {
-  SDB_ASSERT(_pay_out);
   SDB_ASSERT(_pay.size != 0);
-  const auto tail_size = doc_limits::kBlockSize - _pay.size;
+  const auto tail_size = pos_limits::kBlockSize - _pay.size;
   SDB_ASSERT(tail_size != 0);
 
   auto* offs_start_tail = _pay.offs_start_buf + _pay.size;
   std::fill_n(offs_start_tail, tail_size, offs_start_tail[-1]);
-  FormatTraits128::WriteBlock(*_pay_out, _pay.offs_start_buf, _enc_buf);
-
   auto* offs_len_tail = _pay.offs_len_buf + _pay.size;
   std::fill_n(offs_len_tail, tail_size, offs_len_tail[-1]);
-  FormatTraits128::WriteBlock(*_pay_out, _pay.offs_len_buf, _enc_buf);
+  WritePayBlock();
+}
 
+inline void PostingsWriter::WritePosBlock() {
+  uint32_t enc_buf[block_io::kEncWords];
+  _pos_group.Append(enc_buf, block_io::EncodeBlock(_pos.buf, enc_buf));
+  _pos_group.Close(_pos_out.Get());
+  _pos.size = 0;
+}
+
+inline void PostingsWriter::WritePayBlock() {
+  uint32_t enc_buf[block_io::kEncWords];
+  _pay_group.Append(enc_buf,
+                    block_io::EncodeBlock(_pay.offs_start_buf, enc_buf));
+  _pay_group.Append(enc_buf, block_io::EncodeBlock(_pay.offs_len_buf, enc_buf));
+  _pay_group.Close(_pay_out.Get());
   _pay.size = 0;
 }
 
 inline void PostingsWriter::BeginField(const FieldProperties& meta) {
-  _features.Reset(meta.index_features);
+  _features = meta.index_features;
   PrepareWriters(meta);
-  _docs.clear();
+  _docs.clear(_docs_first_word, _docs_end_word);
+  ForgetDocs();
   _last_state.clear();
 
   // It's needed because offsets block should be aligned with positions block.
@@ -512,14 +579,28 @@ inline void PostingsWriter::BeginField(const FieldProperties& meta) {
   // So if it was case when we didn't have offsets we need to flush positions.
   // And if we had positions and offsets and now we will write only positions
   // we need to flush positions and offsets.
-  if (_features.HasOffset()) {
-    if (_pos.size != _pay.size) [[unlikely]] {
+  if (IsSubsetOf(IndexFeatures::Offs, _features)) {
+    if (_pos.size != _pay.size || _pos_group.Blocks() != _pay_group.Blocks())
+      [[unlikely]] {
       SDB_ASSERT(_pay.size == 0);
-      FlushTailPos();
+      if (_pos.size != 0) {
+        FlushTailPos();
+      }
+      FlushGroups();
     }
-  } else if (_pay.size != 0) [[unlikely]] {
-    FlushTailPos();
-    FlushTailPay();
+  } else if (_pay.size != 0 || !_pay_group.Empty()) [[unlikely]] {
+    if (_pay.size != 0) {
+      FlushTailPos();
+      FlushTailPay();
+    }
+    FlushGroups();
+  }
+  if (_term_pay) {
+    const uint64_t alignment = _term_pay->Alignment();
+    SDB_ASSERT(std::has_single_bit(alignment));
+    for (auto pad = -_pay_out.Position() & (alignment - 1); pad != 0; --pad) {
+      _pay_out.Get().Write<byte_type>(0);
+    }
   }
 }
 
@@ -527,8 +608,8 @@ template<bool HasOffs>
 void PostingsWriter::PushPosition(uint32_t pos, uint32_t offs_start,
                                   uint32_t offs_end) {
   // at least positions stream should be created
-  SDB_ASSERT(_features.HasPosition());
-  SDB_ASSERT(_features.HasOffset() == HasOffs);
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, _features));
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Offs, _features) == HasOffs);
 
   SDB_ASSERT(_pos.size == _pay.size || _pay.size == 0);
   _pos.Next(pos);
@@ -538,16 +619,10 @@ void PostingsWriter::PushPosition(uint32_t pos, uint32_t offs_start,
   SDB_ASSERT(_pos.size == _pay.size || _pay.size == 0);
 
   if (_pos.Full()) [[unlikely]] {
-    SDB_ASSERT(_pos_out);
-    FormatTraits128::WriteBlock(*_pos_out, _pos.buf, _enc_buf);
-    _pos.size = 0;
-
+    WritePosBlock();
     if constexpr (HasOffs) {
-      SDB_ASSERT(_pay_out);
       SDB_ASSERT(_pay.size != 0);
-      FormatTraits128::WriteBlock(*_pay_out, _pay.offs_start_buf, _enc_buf);
-      FormatTraits128::WriteBlock(*_pay_out, _pay.offs_len_buf, _enc_buf);
-      _pay.size = 0;
+      WritePayBlock();
     }
   }
 }
@@ -560,8 +635,8 @@ template<bool HasOffs>
 void PostingsWriter::PushPositions(const uint32_t* pos,
                                    const uint32_t* offs_start,
                                    const uint32_t* offs_end, size_t n) {
-  SDB_ASSERT(_features.HasPosition());
-  SDB_ASSERT(_features.HasOffset() == HasOffs);
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, _features));
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Offs, _features) == HasOffs);
 
   size_t k = 0;
   while (k < n) {
@@ -596,84 +671,94 @@ void PostingsWriter::PushPositions(const uint32_t* pos,
     SDB_ASSERT(_pos.size == _pay.size || _pay.size == 0);
 
     if (_pos.Full()) [[unlikely]] {
-      SDB_ASSERT(_pos_out);
-      FormatTraits128::WriteBlock(*_pos_out, _pos.buf, _enc_buf);
-      _pos.size = 0;
-
+      WritePosBlock();
       if constexpr (HasOffs) {
-        SDB_ASSERT(_pay_out);
         SDB_ASSERT(_pay.size != 0);
-        FormatTraits128::WriteBlock(*_pay_out, _pay.offs_start_buf, _enc_buf);
-        FormatTraits128::WriteBlock(*_pay_out, _pay.offs_len_buf, _enc_buf);
-        _pay.size = 0;
+        WritePayBlock();
       }
     }
     k += take;
   }
 }
 
-inline void PostingsWriter::AddPosition(uint32_t pos) {
-  SDB_ASSERT(!_features.HasOffset() == !_attrs.offs);
-  if (_features.HasOffset()) {
-    PushPosition<true>(pos, _attrs.offs->start, _attrs.offs->end);
-  } else {
-    PushPosition<false>(pos);
+template<bool HasOffs>
+void PostingsWriter::PushDeltas(TermPostings& docs, uint64_t n) {
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, _features));
+  SDB_ASSERT(IsSubsetOf(IndexFeatures::Offs, _features) == HasOffs);
+
+  while (n != 0) {
+    SDB_ASSERT(_pos.size < pos_limits::kBlockSize);
+    const auto take = static_cast<uint32_t>(
+      std::min<uint64_t>(n, pos_limits::kBlockSize - _pos.size));
+    if constexpr (HasOffs) {
+      SDB_ASSERT(_pos.size == _pay.size);
+      docs.NextPositions(_pos.buf + _pos.size, _pay.offs_start_buf + _pay.size,
+                         _pay.offs_len_buf + _pay.size, take);
+      _pay.size += take;
+    } else {
+      docs.NextPositions(_pos.buf + _pos.size, nullptr, nullptr, take);
+    }
+    _pos.size += take;
+
+    if (_pos.Full()) {
+      WritePosBlock();
+      if constexpr (HasOffs) {
+        WritePayBlock();
+      }
+    }
+    n -= take;
   }
 }
 
+inline void PostingsWriter::FlushDocBlock(const PostingMeta& meta) {
+  UpdateBounds();
+  WriteDocBlock(_doc_out.Get());
+  _doc.block_last = _doc.last;
+  _doc.size = 0;
+  AddBlock(meta, _doc.block_last);
+}
+
+inline duckdb::shared_ptr<duckdb::InputFile> PostingsWriter::CloseOutput(
+  format_utils::LazyOutput& out) {
+  if (!out.Opened()) {
+    return nullptr;
+  }
+  block_io::WriteSlack(out.Get());
+  return out.Close();
+}
+
 inline void PostingsWriter::End() {
-  format_utils::WriteFooter(*_doc_out);
-  _doc_out.reset();  // ensure stream is closed
-
-  if (_pos_out) {
-    if (_pos.size != 0) {
-      FlushTailPos();
-    }
-    format_utils::WriteFooter(*_pos_out);
-    _pos_out.reset();  // ensure stream is closed
-  } else {
-    SDB_ASSERT(_pos.size == 0);
+  if (_pos.size != 0) {
+    FlushTailPos();
   }
-
-  // ".pay" may be open for offsets (with positions) and/or for fixed-width
-  // per-document payloads (IndexFeatures::Vec, no positions).
-  if (_pay_out) {
-    if (_pay.size != 0) {
-      FlushTailPay();
-    }
-    format_utils::WriteFooter(*_pay_out);
-    _pay_out.reset();  // ensure stream is closed
-  } else {
-    SDB_ASSERT(_pay.size == 0);
+  if (!_pos_group.Empty()) {
+    _pos_group.Flush(_pos_out.Get());
   }
+  if (_pay.size != 0) {
+    FlushTailPay();
+  }
+  if (!_pay_group.Empty()) {
+    _pay_group.Flush(_pay_out.Get());
+  }
+  _inputs.doc = CloseOutput(_doc_out);
+  _inputs.pos = CloseOutput(_pos_out);
+  _inputs.pay = CloseOutput(_pay_out);
 }
 
 IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
                                                             uint32_t freq,
-                                                            uint32_t docs_count,
                                                             PostingMeta& meta,
                                                             bool has_freq) {
   if (_doc.last >= doc) [[unlikely]] {
-    throw IndexError{
-      absl::StrCat("While beginning document in postings_writer, error: "
-                   "docs out of order '",
-                   doc, "' < '", _doc.last, "'")};
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("While beginning document in postings_writer, error: "
+              "docs out of order '",
+              doc, "' < '", _doc.last, "'"));
   }
 
-  if (doc_limits::valid(_doc.last) && _doc.Empty()) {
-    if (!_skip_armed) {
-      ArmSkip(meta);
-    }
-    _skip.Skip(docs_count, [this](size_t level, MemoryIndexOutput& out) {
-      WriteSkip(level, out);
-
-      ApplyToWriter([&](auto& writer) {
-        const uint8_t size = writer.Size(level);
-        SDB_ASSERT(size <= ScoreBoundWriter::kMaxSize);
-        out.WriteByte(size);
-      });
-      ApplyToWriter([&](auto& writer) { writer.Write(level, out); });
-    });
+  if (_doc.Full()) {
+    FlushDocBlock(meta);
   }
 
   if (has_freq) {
@@ -681,73 +766,82 @@ IRS_FORCE_INLINE inline void PostingsWriter::BeginDocInTerm(doc_id_t doc,
   } else {
     _doc.Push(doc);
   }
-  if (_doc.Full()) {
-    FormatTraits128::WriteBlockDelta(*_doc_out, _doc.docs, _doc.block_last,
-                                     _enc_buf);
-    if (has_freq) {
-      FormatTraits128::WriteBlock(*_doc_out, _doc.freqs, _enc_buf);
-    }
-    _doc.block_last = _doc.last;
-    _doc.size = 0;
-  }
 
   _docs.set(doc);
 
   // First position offsets now is format dependent
   _pos.last = pos_limits::invalid();
   _pay.last = 0;
-
-  if (_valid_writer) {
-    _attrs.doc.value = doc;
-    _attrs.freq.value = freq;
-    _valid_writer->Update();
-  }
 }
 
-inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta) {
-  auto refresh = [&](TermPostings& attrs) noexcept { _attrs.Reset(attrs); };
-
-  if (!_volatile_attributes) {
-    refresh(docs);
-  } else {
-    docs.Subscribe(refresh);
-  }
-
+inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta,
+                                  DocTee tee) {
   BeginTerm(meta);
   ApplyToWriter([&](auto& writer) { writer.Reset(); });
 
-  const bool has_vec = _features.HasVector();
+  const bool has_vec = IsSubsetOf(IndexFeatures::Vec, _features);
   if (has_vec) {
     _term_docs.clear();
   }
-  const bool has_freq = _features.HasFrequency();
-  const bool has_pos = _features.HasPosition();
+  const bool has_freq = IsSubsetOf(IndexFeatures::Freq, _features);
+  const bool has_pos = IsSubsetOf(IndexFeatures::Pos, _features);
+  const bool has_offs = IsSubsetOf(IndexFeatures::Offs, _features);
 
   uint32_t docs_count = 0;
   uint32_t total_freq = 0;
 
-  while (true) {
-    const auto doc = docs.Next();
-    SDB_ASSERT(doc_limits::valid(doc));
-    if (doc_limits::eof(doc)) {
-      break;
+  doc_id_t run_docs[doc_limits::kBlockSize];
+  uint32_t run_freqs[doc_limits::kBlockSize];
+  while (const auto n = docs.NextDocs(run_docs, run_freqs)) {
+    SDB_ASSERT(n <= doc_limits::kBlockSize);
+    SDB_ASSERT(std::is_sorted(run_docs, run_docs + n, std::less_equal{}));
+    if (_doc.last >= run_docs[0]) [[unlikely]] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("While beginning document in postings_writer, error: "
+                "docs out of order '",
+                run_docs[0], "' < '", _doc.last, "'"));
     }
-    const uint32_t freq = has_freq ? docs.GetFreq() : 0;
     if (has_vec) {
-      _term_docs.push_back(doc);
+      _term_docs.insert(_term_docs.end(), run_docs, run_docs + n);
+    }
+    if (tee.docs && tee.docs->size() < tee.limit) {
+      tee.docs->insert(
+        tee.docs->end(), run_docs,
+        run_docs + std::min<size_t>(n, tee.limit - tee.docs->size()));
     }
 
-    BeginDocInTerm(doc, freq, docs_count, meta, has_freq);
-
-    if (has_pos) {
-      SDB_ASSERT(_attrs.pos);
-      while (_attrs.pos->next()) {
-        SDB_ASSERT(pos_limits::valid(_attrs.pos->value()));
-        AddPosition(_attrs.pos->value());
+    for (uint32_t k = 0; k != n;) {
+      if (_doc.Full()) {
+        FlushDocBlock(meta);
       }
+      const auto take = std::min(doc_limits::kBlockSize - _doc.size, n - k);
+      auto* docs_out = _doc.docs + _doc.size;
+      std::copy_n(run_docs + k, take, docs_out);
+      for (uint32_t i = 0; i != take; ++i) {
+        _docs.set(docs_out[i]);
+      }
+      uint64_t positions = 0;
+      if (has_freq) {
+        const auto* freqs = run_freqs + k;
+        std::copy_n(freqs, take, _doc.freqs + _doc.size);
+        for (uint32_t i = 0; i != take; ++i) {
+          SDB_ASSERT(freqs[i] >= block_io::kFreqBias);
+          positions += freqs[i];
+        }
+      }
+      _doc.size += take;
+      _doc.last = docs_out[take - 1];
+
+      if (has_pos) {
+        Resolve(has_offs, [&]<bool Offs> IRS_FORCE_INLINE {
+          PushDeltas<Offs>(docs, positions);
+        });
+      }
+      total_freq += static_cast<uint32_t>(positions);
+      k += take;
     }
-    ++docs_count;
-    total_freq += freq;
+    docs_count += n;
   }
 
   meta.docs_count = docs_count;
@@ -757,52 +851,49 @@ inline void PostingsWriter::Write(TermPostings& docs, PostingMeta& meta) {
   // Stream this term's fixed-width per-document payload (e.g. IVF quantized
   // codes) into ".pay", contiguous per term.
   if (has_vec) {
-    SDB_ASSERT(_pay_out && _term_pay);
-    meta.pay_start = _pay_out->Position();
-    meta.pos_offset = _term_pay->PendingLanes();
-    _term_pay->WriteTermPayload(*_pay_out, _term_docs);
+    SDB_ASSERT(_term_pay);
+    meta.pay_start = _pay_out.Position();
+    meta.pos_offset = static_cast<uint16_t>(_term_pay->PendingLanes());
+    _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
   }
 }
 
-// Span fast path: the same per-doc protocol as Write, fed straight from
-// the term's row columns instead of per-doc iterator dispatch; the row
-// walk itself lives in TermPostings::VisitRuns.
 inline void PostingsWriter::WritePostings(const PostingRows& postings,
-                                          PostingMeta& meta) {
+                                          PostingMeta& meta, DocTee tee) {
   BeginTerm(meta);
   ApplyToWriter([&](auto& writer) { writer.Reset(); });
 
-  const bool has_vec = _features.HasVector();
+  const bool has_vec = IsSubsetOf(IndexFeatures::Vec, _features);
   if (has_vec) {
     _term_docs.clear();
   }
-  const bool has_freq = _features.HasFrequency();
-  const bool has_pos = _features.HasPosition();
-  const bool has_offs = _features.HasOffset();
-
-  _attrs.pos = nullptr;
-  _attrs.offs = nullptr;
+  const bool has_freq = IsSubsetOf(IndexFeatures::Freq, _features);
+  const bool has_pos = IsSubsetOf(IndexFeatures::Pos, _features);
+  const bool has_offs = IsSubsetOf(IndexFeatures::Offs, _features);
 
   uint32_t docs_count = 0;
   uint32_t total_freq = 0;
 
-  const auto begin_doc = [&](doc_id_t doc,
-                             uint32_t occurrences) IRS_FORCE_INLINE {
-    const uint32_t freq = has_freq ? occurrences : 0;
-    if (has_vec) {
-      _term_docs.push_back(doc);
-    }
-    BeginDocInTerm(doc, freq, docs_count, meta, has_freq);
-    ++docs_count;
-    total_freq += freq;
-  };
+  const auto begin_doc = [&](doc_id_t doc, uint32_t occurrences)
+                           IRS_FORCE_INLINE {
+                             const uint32_t freq = has_freq ? occurrences : 0;
+                             if (has_vec) {
+                               _term_docs.push_back(doc);
+                             }
+                             if (tee.docs && tee.docs->size() < tee.limit) {
+                               tee.docs->push_back(doc);
+                             }
+                             BeginDocInTerm(doc, freq, meta, has_freq);
+                             ++docs_count;
+                             total_freq += freq;
+                           };
 
   SDB_ASSERT(!has_pos || postings.span.pos != nullptr ||
              postings.pos_blocks != nullptr);
   SDB_ASSERT(!has_pos || !has_offs || postings.span.offs_start != nullptr ||
              postings.offs_start_blocks != nullptr);
   if (has_pos) {
-    ResolveBool(has_offs, [&]<bool HasOffs> {
+    Resolve(has_offs, [&]<bool HasOffs> IRS_FORCE_INLINE {
       const auto emit_positions =
         [&](const uint32_t* pos, const uint32_t* offs_start,
             const uint32_t* offs_end, size_t n) IRS_FORCE_INLINE {
@@ -828,10 +919,10 @@ inline void PostingsWriter::WritePostings(const PostingRows& postings,
   EndTerm(meta);
 
   if (has_vec) {
-    SDB_ASSERT(_pay_out && _term_pay);
-    meta.pay_start = _pay_out->Position();
-    meta.pos_offset = _term_pay->PendingLanes();
-    _term_pay->WriteTermPayload(*_pay_out, _term_docs);
+    SDB_ASSERT(_term_pay);
+    meta.pay_start = _pay_out.Position();
+    meta.pos_offset = static_cast<uint16_t>(_term_pay->PendingLanes());
+    _term_pay->WriteTermPayload(_pay_out.Get(), _term_docs);
   }
 }
 

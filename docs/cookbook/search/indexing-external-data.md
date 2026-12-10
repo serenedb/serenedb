@@ -1,5 +1,6 @@
 ---
 title: Indexing External Data
+description: "Add full-text search to Parquet, CSV or JSON files on S3 or local disk: create an inverted index over a view of the files and refresh it with REINDEX."
 sidebar_position: 32
 split: page
 ---
@@ -8,7 +9,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Indexing External Data
 
-SereneDB can create inverted indexes over external files — Parquet, CSV or ORC files on local disk or S3 — enabling full-text search, phrase queries, fuzzy matching and relevance ranking without importing data into the database. You expose the files through a view over a reader function, then index the view.
+SereneDB can create inverted indexes over external files — Parquet, CSV or JSON files on local disk or S3 — enabling full-text search, phrase queries, fuzzy matching and relevance ranking without importing data into the database. You expose the files through a view over a reader function, then index the view.
 
 ## Expose the files through a view
 

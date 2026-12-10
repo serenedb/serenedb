@@ -1,0 +1,623 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY ppa_dict AS split_text(case := 'lower')
+  WITH (frequency, position);
+
+statement ok
+CREATE TABLE ppa (pk INTEGER PRIMARY KEY, v INTEGER, b VARCHAR, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX ppa_idx ON ppa
+  USING inverted(pk, v, b ppa_dict, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+CREATE TABLE ppas (pk INTEGER PRIMARY KEY, v INTEGER, b VARCHAR, emb FLOAT[2])
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX ppas_idx ON ppas
+  USING inverted(pk, v, b ppa_dict, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO ppa SELECT i, i % 10,
+  CASE WHEN i < 5 THEN repeat('zeta ', i + 1) || 'alpha' ELSE 'alpha' END,
+  [i, 0]::FLOAT[2] FROM range(100) t(i);
+
+statement ok
+INSERT INTO ppas SELECT i, i % 10,
+  CASE WHEN i < 5 THEN repeat('zeta ', i + 1) || 'alpha' ELSE 'alpha' END,
+  [i, 0]::FLOAT[2] FROM range(100) t(i);
+
+statement ok
+PREPARE ppa_knn AS SELECT pk FROM ppa_idx WHERE v = $1
+  ORDER BY emb <-> $2::FLOAT[2] LIMIT $3;
+
+statement ok
+PREPARE ppa_bm25 AS SELECT pk FROM ppa_idx WHERE b @@ $1::VARCHAR
+  ORDER BY bm25(tableoid) DESC LIMIT $2 OFFSET $3;
+
+statement ok
+PREPARE ppa_in AS SELECT count(*) AS n FROM ppa_idx WHERE v IN ($1, $2);
+
+statement ok
+PREPARE ppa_range AS SELECT count(*) AS n FROM ppa_idx
+  WHERE v BETWEEN $1 AND $2;
+
+statement ok
+PREPARE ppa_text AS SELECT count(*) AS n FROM ppa_idx WHERE b @@ $1::VARCHAR;
+
+statement ok
+PREPARE ppas_knn AS SELECT pk FROM ppas WHERE v = $1
+  ORDER BY emb <-> $2::FLOAT[2] LIMIT $3;
+
+statement ok
+PREPARE ppas_bm25 AS SELECT pk FROM ppas WHERE b @@ $1::VARCHAR
+  ORDER BY bm25(tableoid) DESC LIMIT $2 OFFSET $3;
+
+statement ok
+PREPARE ppas_range AS SELECT count(*) AS n FROM ppas_idx
+  WHERE v BETWEEN $1 AND $2;
+
+statement ok
+PREPARE ppas_in AS SELECT count(*) AS n FROM ppas WHERE v IN ($1, $2);
+
+statement ok
+PREPARE ppas_between AS SELECT count(*) AS n FROM ppas
+  WHERE v BETWEEN $1 AND $2;
+
+statement ok
+PREPARE ppas_text AS SELECT count(*) AS n FROM ppas WHERE b @@ $1::VARCHAR;
+
+statement ok
+PREPARE ppas_beyond AS SELECT count(*) AS n FROM ppas WHERE v > 1000;
+
+query
+EXECUTE ppa_knn(3, [150, 0], 2);
+----
+pk
+93
+83
+
+query
+SELECT pk FROM ppa_idx WHERE v = 3 ORDER BY emb <-> [150, 0]::FLOAT[2] LIMIT 2;
+----
+pk
+93
+83
+
+query
+EXECUTE ppa_knn(5, [0, 0], 3);
+----
+pk
+5
+15
+25
+
+query
+EXECUTE ppa_bm25('zeta', 2, 1);
+----
+pk
+3
+2
+
+query
+SELECT pk FROM ppa_idx WHERE b @@ 'zeta'
+  ORDER BY bm25(tableoid) DESC LIMIT 2 OFFSET 1;
+----
+pk
+3
+2
+
+query
+EXECUTE ppa_bm25('zeta', 3, 0);
+----
+pk
+4
+3
+2
+
+query
+EXECUTE ppa_in(3, 5);
+----
+n
+20
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE v IN (3, 5);
+----
+n
+20
+
+query
+EXECUTE ppa_range(2, 4);
+----
+n
+30
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE v BETWEEN 2 AND 4;
+----
+n
+30
+
+query
+EXECUTE ppa_text('zeta');
+----
+n
+5
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE b @@ 'zeta';
+----
+n
+5
+
+query
+EXECUTE ppa_text('alpha');
+----
+n
+100
+
+query
+EXECUTE ppas_knn(3, [150, 0], 2);
+----
+pk
+93
+83
+
+query
+SELECT pk FROM ppas WHERE v = 3 ORDER BY emb <-> [150, 0]::FLOAT[2] LIMIT 2;
+----
+pk
+93
+83
+
+query
+EXECUTE ppas_bm25('zeta', 2, 1);
+----
+pk
+3
+2
+
+query
+SELECT pk FROM ppas WHERE b @@ 'zeta'
+  ORDER BY bm25(tableoid) DESC LIMIT 2 OFFSET 1;
+----
+pk
+3
+2
+
+query
+EXECUTE ppas_range(2, 4);
+----
+n
+30
+
+query
+SELECT count(*) AS n FROM ppas_idx WHERE v BETWEEN 2 AND 4;
+----
+n
+30
+
+query
+EXECUTE ppas_in(3, 5);
+----
+n
+20
+
+query
+SELECT count(*) AS n FROM ppas WHERE v IN (3, 5);
+----
+n
+20
+
+query
+EXECUTE ppas_between(2, 4);
+----
+n
+30
+
+query
+SELECT count(*) AS n FROM ppas WHERE v BETWEEN 2 AND 4;
+----
+n
+30
+
+query
+EXECUTE ppas_text('zeta');
+----
+n
+5
+
+query
+SELECT count(*) AS n FROM ppas WHERE b @@ 'zeta';
+----
+n
+5
+
+query
+EXECUTE ppas_beyond;
+----
+n
+0
+
+statement ok
+INSERT INTO ppa SELECT i, i,
+  CASE WHEN i = 150 THEN 'omega alpha' ELSE 'alpha' END,
+  [i, 0]::FLOAT[2] FROM range(100, 200) t(i);
+
+statement ok
+INSERT INTO ppas SELECT i, i,
+  CASE WHEN i = 150 THEN 'omega alpha' ELSE 'alpha' END,
+  [i, 0]::FLOAT[2] FROM range(100, 200) t(i);
+
+statement ok
+INSERT INTO ppas VALUES (200, 5000, 'beta', [500, 0]);
+
+query
+EXECUTE ppa_knn(3, [150, 0], 2);
+----
+pk
+93
+83
+
+query
+EXECUTE ppa_knn(150, [0, 0], 1);
+----
+pk
+150
+
+query
+EXECUTE ppa_bm25('omega', 3, 0);
+----
+pk
+150
+
+query
+EXECUTE ppa_bm25('zeta', 2, 1);
+----
+pk
+3
+2
+
+query
+EXECUTE ppa_in(3, 150);
+----
+n
+11
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE v IN (3, 150);
+----
+n
+11
+
+query
+EXECUTE ppa_range(100, 149);
+----
+n
+50
+
+query
+EXECUTE ppa_range(2, 4);
+----
+n
+30
+
+query
+EXECUTE ppa_text('omega');
+----
+n
+1
+
+query
+EXECUTE ppa_text('alpha');
+----
+n
+200
+
+query
+EXECUTE ppas_knn(150, [0, 0], 1);
+----
+pk
+150
+
+query
+EXECUTE ppas_bm25('omega', 3, 0);
+----
+pk
+150
+
+query
+EXECUTE ppas_range(100, 149);
+----
+n
+50
+
+query
+EXECUTE ppas_in(3, 150);
+----
+n
+11
+
+query
+SELECT count(*) AS n FROM ppas WHERE v IN (3, 150);
+----
+n
+11
+
+query
+EXECUTE ppas_between(100, 149);
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM ppas WHERE v BETWEEN 100 AND 149;
+----
+n
+50
+
+query
+EXECUTE ppas_text('alpha');
+----
+n
+200
+
+query
+EXECUTE ppas_beyond;
+----
+n
+1
+
+query
+SELECT count(*) AS n FROM ppas WHERE v > 1000;
+----
+n
+1
+
+query
+SELECT pk FROM ppas WHERE b @@ 'omega'
+  ORDER BY bm25(tableoid) DESC LIMIT 3;
+----
+pk
+150
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE v BETWEEN 100 AND 149;
+----
+n
+50
+
+query
+SELECT count(*) AS n FROM ppa_idx WHERE b @@ 'alpha';
+----
+n
+200
+
+statement ok
+PREPARE ppa_text_cast(text) AS SELECT count(*) AS n FROM ppa_idx
+  WHERE v = $1::int;
+
+query
+EXECUTE ppa_text_cast('3');
+----
+n
+10
+
+statement ok
+PREPARE ppa_text_concat(text) AS SELECT count(*) AS n FROM ppa_idx
+  WHERE v = ('' || $1)::int;
+
+query
+EXECUTE ppa_text_concat('4');
+----
+n
+10
+
+statement ok
+CREATE TABLE ppr (pk INTEGER PRIMARY KEY, v INTEGER, s VARCHAR, f BOOLEAN);
+
+statement ok
+CREATE INDEX ppr_idx ON ppr USING inverted(pk, v, s, f);
+
+statement ok
+INSERT INTO ppr SELECT i, i % 10, (i % 7)::VARCHAR, i % 4 = 0 FROM range(100) t(i);
+
+statement ok
+PREPARE ppr_range(text) AS SELECT count(*) AS n FROM ppr_idx
+  WHERE v >= ltrim($1, 'x')::int;
+
+query
+EXECUTE ppr_range('x7');
+----
+n
+30
+
+query
+EXECUTE ppr_range('0');
+----
+n
+100
+
+statement ok
+PREPARE ppr_text(int) AS SELECT count(*) AS n FROM ppr_idx
+  WHERE s = $1::text;
+
+query
+EXECUTE ppr_text(5);
+----
+n
+14
+
+statement ok
+PREPARE ppr_bool(text) AS SELECT count(*) AS n FROM ppr_idx
+  WHERE f = ltrim($1, 'x')::boolean;
+
+query
+EXECUTE ppr_bool('xtrue');
+----
+n
+25
+
+statement ok
+CREATE TABLE ppu (id UUID PRIMARY KEY, v INTEGER);
+
+statement ok
+INSERT INTO ppu VALUES ('00000000-0000-0000-0000-000000000001', 1), ('00000000-0000-0000-0000-000000000002', 2), ('00000000-0000-0000-0000-000000000003', 3);
+
+statement ok
+PREPARE ppu_eq(uuid) AS SELECT v FROM ppu WHERE id = $1;
+
+query
+EXECUTE ppu_eq('00000000-0000-0000-0000-000000000002');
+----
+v
+2
+
+statement ok
+PREPARE ppu_in(uuid, uuid) AS SELECT v FROM ppu WHERE id IN ($1, $2) ORDER BY v;
+
+query
+EXECUTE ppu_in('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000009');
+----
+v
+3
+
+statement ok
+PREPARE ppu_delete(uuid) AS DELETE FROM ppu WHERE id = $1;
+
+statement ok
+EXECUTE ppu_delete('00000000-0000-0000-0000-000000000001');
+
+query
+SELECT v FROM ppu ORDER BY v;
+----
+v
+2
+3
+
+statement ok
+CREATE TYPE ppm_mood AS ENUM ('happy', 'sad');
+
+statement ok
+CREATE TABLE ppm (m ppm_mood PRIMARY KEY, v INTEGER);
+
+statement ok
+INSERT INTO ppm VALUES ('happy', 1), ('sad', 2);
+
+statement ok
+PREPARE ppm_eq(ppm_mood) AS SELECT v FROM ppm WHERE m = $1;
+
+query
+EXECUTE ppm_eq('sad');
+----
+v
+2
+
+statement ok
+DEALLOCATE ALL;
+
+statement ok
+DROP TABLE ppm;
+
+statement ok
+DROP TYPE ppm_mood;
+
+statement ok
+DROP TABLE ppu;
+
+statement ok
+DROP TABLE ppr;
+
+statement ok
+DROP TABLE ppa;
+
+statement ok
+DROP TABLE ppas;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ppa_dict;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ppn_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE ppn (pk INTEGER PRIMARY KEY, v INTEGER, s VARCHAR);
+
+statement ok
+CREATE INDEX ppn_idx ON ppn USING inverted(pk, v, s ppn_kw);
+
+statement ok
+INSERT INTO ppn VALUES (1, 3, 'ab'), (2, 4, 'cd'), (3, 9, 'ce');
+
+statement ok
+PREPARE ppn_eq(bigint) AS SELECT pk FROM ppn_idx WHERE v = $1 ORDER BY pk;
+
+query
+EXECUTE ppn_eq(3);
+----
+pk
+1
+
+query
+EXECUTE ppn_eq(NULL);
+----
+pk
+
+statement ok
+PREPARE ppn_or(bigint, bigint) AS SELECT pk FROM ppn_idx WHERE v = $1 OR v = $2 ORDER BY pk;
+
+query
+EXECUTE ppn_or(NULL, 4);
+----
+pk
+2
+
+statement ok
+PREPARE ppn_between(bigint, bigint) AS SELECT pk FROM ppn_idx WHERE v BETWEEN $1 AND $2 ORDER BY pk;
+
+query
+EXECUTE ppn_between(NULL, 4);
+----
+pk
+
+statement ok
+PREPARE ppn_not_between(bigint, bigint) AS SELECT pk FROM ppn_idx WHERE v NOT BETWEEN $1 AND $2 ORDER BY pk;
+
+query
+EXECUTE ppn_not_between(NULL, 4);
+----
+pk
+3
+
+statement ok
+PREPARE ppn_like(text) AS SELECT pk FROM ppn_idx WHERE s LIKE $1 ORDER BY pk;
+
+query
+EXECUTE ppn_like('c%');
+----
+pk
+2
+3
+
+query
+EXECUTE ppn_like(NULL);
+----
+pk
+
+statement ok
+PREPARE ppn_not_like(text) AS SELECT pk FROM ppn_idx WHERE s NOT LIKE $1 ORDER BY pk;
+
+query
+EXECUTE ppn_not_like(NULL);
+----
+pk
+
+statement ok
+DEALLOCATE ALL;
+
+statement ok
+DROP TABLE ppn;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ppn_kw;

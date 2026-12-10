@@ -131,8 +131,11 @@ inline constexpr OptionInfo kMaxGram{"max_gram", 3, "Maximum n-gram length"};
 inline constexpr OptionInfo kPreserveOriginal{
   "preserve_original", false, "Emit the original token alongside n-grams"};
 
+void CheckInputType(std::string_view option, std::string_view value);
+
 inline constexpr OptionInfo kInputType{"input_type", "utf8"sv,
-                                       "Input stream encoding: binary, utf8"};
+                                       "Input stream encoding: binary, utf8",
+                                       CheckInputType};
 
 inline constexpr OptionInfo kStartMarker{
   "start_marker", ""sv, "Prefix marker appended at n-gram boundary"};
@@ -252,12 +255,6 @@ inline constexpr OptionInfo kDelimiters{
   "Delimiters: a list of strings, or a comma-separated string of "
   "double-quoted delimiters (e.g. '\",\", \"|\", \"!\"')"};
 
-inline constexpr std::string_view kDictionaryTemplate = "dictionary";
-
-inline constexpr OptionInfo kFrom{"from",
-                                  OptionInfo::RequiredTag<std::string_view>{},
-                                  "the source tokenizer name"};
-
 // Template
 
 void CheckTemplate(std::string_view option, std::string_view value);
@@ -375,8 +372,13 @@ inline constexpr OptionInfo kNormLocale{
   "locale", ""sv,
   "Locale for case conversion; omit for locale-independent simple case"};
 
+inline constexpr OptionInfo kKeepMarks{
+  "keep_marks", OptionInfo::ListTag{},
+  "Nonspacing marks that accent := false keeps: a list of single marks, each "
+  "given as the character or as U+XXXX"};
+
 inline constexpr OptionInfo kNormOptions[] = {kNormLocale, kNormCase, kAccent,
-                                              kForm};
+                                              kForm, kKeepMarks};
 
 inline constexpr OptionInfo kSplitByNonAlphaOptions[] = {kCase, kNonAlphaBreak};
 
@@ -582,3 +584,15 @@ inline constexpr OptionGroup kTokenizerSubgroups[] = {
 };
 
 }  // namespace sdb::pg::tokenizer_options
+namespace sdb::pg {
+
+constexpr std::string_view ConstructorName(const OptionGroup& group) {
+  return group.function.empty() ? group.name : group.function;
+}
+
+constexpr bool IsUserTemplate(const OptionGroup& group) {
+  return group.kind != TemplateKind::Features &&
+         group.name != tokenizer_options::kSqlGroup.name;
+}
+
+}  // namespace sdb::pg

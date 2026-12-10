@@ -22,10 +22,10 @@
 
 #include <simdjson.h>
 
-#include <duckdb/common/types/geometry_crs.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/common/types/geometry_crs.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/geo/coding.hpp>
@@ -215,7 +215,7 @@ std::pair<irs::GeoDistanceFilter*, double> PrepareGeoDistanceFilter(
     AddMaybeNegated<irs::GeoDistanceFilter>(parent, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
@@ -316,7 +316,7 @@ void FromGeoInRange(BoolTarget filter, const FilterContext& ctx,
     AddMaybeNegated<irs::GeoDistanceFilter>(filter, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);
@@ -386,7 +386,7 @@ bool FromGeoFilter(BoolTarget filter, const FilterContext& ctx,
   auto& geo_filter = AddMaybeNegated<irs::GeoFilter>(filter, ctx, *column_info);
   geo_filter.SetBoost(ctx.boost);
   geo_filter.SetScorer(&irs::ForceConstScore());
-  *geo_filter.mutable_field_id() = column_info->field_id;
+  SetField(geo_filter, *column_info);
 
   auto* options = geo_filter.mutable_options();
   SetupGeoFilter(*column_info, *options);

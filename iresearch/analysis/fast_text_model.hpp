@@ -20,8 +20,11 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
+#include <streambuf>
 #include <string>
 #include <string_view>
 
@@ -29,6 +32,14 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::fast_text {
+
+class TextBuf final : public std::streambuf {
+ public:
+  explicit TextBuf(std::string_view text) noexcept {
+    auto* data = const_cast<char*>(text.data());
+    setg(data, data, data + text.size());
+  }
+};
 
 class Model final : public fasttext::ImmutableFastText,
                     public duckdb::ObjectCacheEntry {
@@ -39,26 +50,27 @@ class Model final : public fasttext::ImmutableFastText,
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
-  explicit Model(std::string_view location) {
-    loadModel(std::string{location});
-  }
+  explicit Model(const std::string& location) { loadModel(location); }
 
   duckdb::optional_idx GetEstimatedCacheMemory() const final;
 };
 
 template<typename T>
 duckdb::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
-                                            std::string_view location) {
+                                            const std::string& location) {
   try {
+    const auto key = absl::StrCat(Model::ObjectType(), ":", location);
     auto model = cache.GetOrBuild<Model>(
-      location, [&] { return duckdb::make_uniq<Model>(location); });
+      key, [&] { return duckdb::make_uniq<Model>(location); });
     const T* raw = model.get();
     return duckdb::shared_ptr<const T>{std::move(model), raw};
   } catch (const std::exception& e) {
-    THROW_SQL_ERROR(ERR_MSG("failed to load fasttext model from: ", location,
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG("failed to load fasttext model from: ", location,
                             ", error: ", e.what()));
   } catch (...) {
-    THROW_SQL_ERROR(ERR_MSG("failed to load fasttext model from: ", location));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG("failed to load fasttext model from: ", location));
   }
 }
 

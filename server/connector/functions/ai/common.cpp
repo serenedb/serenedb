@@ -28,18 +28,16 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension_helper.hpp>
-#include <duckdb/main/secret/secret.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
-#include <duckdb/parallel/task.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/parallel/task.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -50,23 +48,13 @@
 #include <utility>
 
 #include "query/config.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
 
 constexpr uint64_t kMaxRetryDelayMs = 60'000;
 constexpr size_t kMaxErrorBody = 256;
-
-constinit SettingRef gAllowInsecure{"sdb_ai_allow_insecure_endpoint"};
-constinit SettingRef gConcurrency{"sdb_ai_max_concurrent_requests"};
-constinit SettingRef gEmbeddingBatch{"sdb_ai_embedding_max_batch_size"};
-constinit SettingRef gMaxCalls{"sdb_ai_max_api_calls_per_query"};
-constinit SettingRef gMaxOutputTokens{"sdb_ai_max_output_tokens_per_query"};
-constinit SettingRef gMaxRetries{"sdb_ai_max_retries"};
-constinit SettingRef gRetryDelay{"sdb_ai_retry_initial_delay_ms"};
-constinit SettingRef gTimeout{"sdb_ai_request_timeout"};
-constinit SettingRef gThrowOnError{"sdb_ai_throw_on_error"};
-constinit SettingRef gThrowOnQuota{"sdb_ai_throw_on_quota_exceeded"};
 
 std::string ReadStringSetting(duckdb::ClientContext& context,
                               std::string_view name) {
@@ -207,11 +195,11 @@ std::string ProviderError(std::string_view body) {
 [[noreturn]] void ThrowReplyError(const Endpoint& endpoint,
                                   const Response& response) {
   if (response.status == 0) {
-    ThrowRowError(absl::StrCat(endpoint.fn, ": request to '", endpoint.url,
-                               "' failed: ", ReadableText(response.body)));
+    ThrowRowError(absl::StrCat(endpoint.fn, ": request to ", endpoint.shown,
+                               " failed: ", ReadableText(response.body)));
   }
   auto message =
-    absl::StrCat(endpoint.fn, ": '", endpoint.url, "' returned HTTP ",
+    absl::StrCat(endpoint.fn, ": ", endpoint.shown, " returned HTTP ",
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
@@ -242,6 +230,18 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                     ERR_HINT("Pass secret_name := '<name>' or SET ",
                              api.default_secret, " = '<name>'."));
   }
+  if (!ref.superuser) {
+    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
+                                         api.default_secret);
+    if (shared.IsNull() || shared.ToString() != name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
+        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+                 "other than the server-wide ",
+                 api.default_secret, "."));
+    }
+  }
   auto& secret_manager = duckdb::SecretManager::Get(context);
   auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
   auto entry = secret_manager.GetSecretByName(txn, name);
@@ -267,18 +267,24 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
     return std::string{fallback};
   };
   auto base_url = get("base_url", api.base_url);
-  if (IsInsecureEndpoint(base_url) && !gAllowInsecure.Bool(context)) {
+  if (IsInsecureEndpoint(base_url) &&
+      !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint '",
-              base_url, "'"),
+      ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
+              ref.superuser ? absl::StrCat(" '", base_url, "'") : ""),
       ERR_HINT("Use an https:// base_url, or SET "
                "sdb_ai_allow_insecure_endpoint = true to send requests over "
                "plain HTTP to hosts other than localhost."));
   }
+  auto url = JoinUrl(std::move(base_url), get(api.path_key, api.path));
+  auto shown = ref.superuser
+                 ? absl::StrCat("'", url, "'")
+                 : absl::StrCat("the endpoint of secret '", name, "'");
   Endpoint endpoint{
     .fn = ref.fn,
-    .url = JoinUrl(std::move(base_url), get(api.path_key, api.path)),
+    .url = std::move(url),
+    .shown = std::move(shown),
     .api_key = get("api_key", ""),
     .model = ref.model ? *ref.model : get("model", api.default_model),
     .usage_key = api.usage_key,
@@ -402,10 +408,11 @@ struct FetchState {
       work{work},
       out{out},
       scheduler{duckdb::TaskScheduler::GetScheduler(exec.context)},
-      token{scheduler.CreateProducer()} {}
+      token{scheduler.CreateProducer(exec.context.GetSchedulerAccount())} {}
 
   bool Stop() const {
-    return stop.load(std::memory_order_relaxed) || exec.context.IsInterrupted();
+    return stop.load(std::memory_order_relaxed) ||
+           exec.context.InterruptPending();
   }
 
   bool Pending() const {
@@ -464,6 +471,7 @@ struct FetchState {
       if (helpers == 0) {
         return;
       }
+      duckdb::TaskScheduler::BlockingScope blocking;
       mutex.AwaitWithTimeout(absl::Condition(
                                +[](size_t* n) { return *n == 0; }, &helpers),
                              absl::Milliseconds(5));
@@ -542,8 +550,9 @@ void TopUp(const duckdb::shared_ptr<FetchState>& state) {
   const auto remaining =
     s.out.size() -
     std::min(s.next.load(std::memory_order_relaxed), s.out.size());
-  const auto cap = std::min<size_t>(query.limiter.Available(),
-                                    s.scheduler.NumberOfAsyncThreads());
+  const auto cap =
+    std::min<size_t>(query.limiter.Available(),
+                     duckdb::TaskScheduler::QueryAsyncThreads(s.exec.context));
   absl::MutexLock lock{&s.mutex};
   while (s.helpers + 1 < remaining) {
     absl::Cleanup release = [&] {
@@ -622,27 +631,26 @@ void ThrowBadReply(std::string_view fn, std::string_view problem,
   ThrowRowError(absl::StrCat(fn, ": ", problem, ": ", ReadableText(reply)));
 }
 
-std::optional<duckdb::Value> FoldArgument(duckdb::ClientContext& context,
-                                          duckdb::Expression& expr,
-                                          std::string_view fn,
-                                          std::string_view arg) {
+std::optional<duckdb::Value> FoldArgument(
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
+  std::string_view fn, std::string_view arg) {
+  const auto& expr = *input.GetArguments()[index];
   if (expr.HasParameter() || !expr.IsFoldable()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
   }
-  auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+  auto value = input.GetConstant(index);
   if (value.IsNull()) {
     return std::nullopt;
   }
   return value;
 }
 
-std::optional<std::string> FoldString(duckdb::ClientContext& context,
-                                      duckdb::Expression& expr,
-                                      std::string_view fn,
+std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
+                                      duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg) {
-  auto value = FoldArgument(context, expr, fn, arg);
+  auto value = FoldArgument(input, index, fn, arg);
   if (!value) {
     return std::nullopt;
   }
@@ -651,13 +659,12 @@ std::optional<std::string> FoldString(duckdb::ClientContext& context,
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
-  duckdb::ExtensionHelper::TryAutoLoadExtension(*context.db, "httpfs");
 }
 
 std::string ToJson(std::string_view text) {
-  simdjson::builder::string_builder builder(text.size() + 8);
-  builder.escape_and_append_with_quotes(text);
-  return std::string{builder.view().value()};
+  sdb::utils::JsonBuilder builder(text.size() + 8);
+  builder.AppendQuoted(text);
+  return std::string{builder.View()};
 }
 
 std::string MinifyJson(std::string_view json) {
@@ -740,7 +747,7 @@ Inputs CollectInputs(duckdb::Vector& input, duckdb::idx_t count, bool dedup,
       continue;
     }
     const auto& text = value.GetValue();
-    const std::string_view view{text.GetData(), text.GetSize()};
+    const auto view = text.AsView();
     if (skip_empty && view.empty()) {
       continue;
     }
@@ -809,15 +816,17 @@ AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
 
 void AIQuery::Begin(duckdb::ClientContext& context) {
   settings = {
-    .max_calls = gMaxCalls.Int(context),
-    .max_output_tokens = gMaxOutputTokens.Int(context),
-    .max_retries = gMaxRetries.Int(context),
-    .retry_delay_ms = gRetryDelay.Int(context),
-    .timeout = gTimeout.Int(context),
-    .concurrency = gConcurrency.Int(context),
-    .embedding_batch = gEmbeddingBatch.Int(context),
-    .throw_on_error = gThrowOnError.Bool(context),
-    .throw_on_quota = gThrowOnQuota.Bool(context),
+    .max_calls = GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
+    .max_output_tokens =
+      GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
+    .max_retries = GetIntSetting(context, "sdb_ai_max_retries"),
+    .retry_delay_ms = GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
+    .timeout = GetIntSetting(context, "sdb_ai_request_timeout"),
+    .concurrency = GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
+    .embedding_batch =
+      GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
+    .throw_on_error = GetBoolSetting(context, "sdb_ai_throw_on_error"),
+    .throw_on_quota = GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);

@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/utils/conjunction_acceptor.hpp>
+#include <iresearch/utils/levenshtein_acceptor.hpp>
+#include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
 #include <iresearch/utils/regexp_utils.hpp>
 #include <latch>
@@ -57,78 +59,94 @@ class RegexpUtilsTest : public TestBase {
 // ComputeRegexpType - pattern classification
 
 TEST_F(RegexpUtilsTest, regexp_type_empty) {
-  ASSERT_EQ(irs::RegexpType::Literal, irs::ComputeRegexpType(ToBytesView("")));
+  ASSERT_EQ(irs::RegexpType::Literal,
+            irs::ComputeRegexpType(ToBytesView(""), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_literal) {
-  ASSERT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("foo")));
-  ASSERT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("hello world")));
-  ASSERT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("123abc")));
-  ASSERT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("foo\\.bar")));
-  ASSERT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("a\\*b")));
-  ASSERT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("a\\+b\\?c")));
+  for (const auto syntax :
+       {irs::RegexpSyntax::Perl, irs::RegexpSyntax::PosixEre}) {
+    ASSERT_EQ(irs::RegexpType::Literal,
+              irs::ComputeRegexpType(ToBytesView("foo"), syntax));
+    ASSERT_EQ(irs::RegexpType::Literal,
+              irs::ComputeRegexpType(ToBytesView("hello world"), syntax));
+    ASSERT_EQ(irs::RegexpType::Literal,
+              irs::ComputeRegexpType(ToBytesView("123abc"), syntax));
+    ASSERT_EQ(irs::RegexpType::LiteralEscaped,
+              irs::ComputeRegexpType(ToBytesView("foo\\.bar"), syntax));
+    ASSERT_EQ(irs::RegexpType::LiteralEscaped,
+              irs::ComputeRegexpType(ToBytesView("a\\*b"), syntax));
+    ASSERT_EQ(irs::RegexpType::LiteralEscaped,
+              irs::ComputeRegexpType(ToBytesView("a\\+b\\?c"), syntax));
+  }
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix) {
+  const auto perl = irs::RegexpSyntax::Perl;
   ASSERT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("foo.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)foo.*"), perl));
   ASSERT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("abc.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)x.*"), perl));
   ASSERT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("x.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)hello world.*"), perl));
   ASSERT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("hello world.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s).*"), perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_escaped) {
+  const auto perl = irs::RegexpSyntax::Perl;
   ASSERT_EQ(irs::RegexpType::PrefixEscaped,
-            irs::ComputeRegexpType(ToBytesView("foo\\.bar.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)foo\\.bar.*"), perl));
   ASSERT_EQ(irs::RegexpType::PrefixEscaped,
-            irs::ComputeRegexpType(ToBytesView("a\\*b.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)a\\*b.*"), perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_complex) {
+  for (const auto syntax :
+       {irs::RegexpSyntax::Perl, irs::RegexpSyntax::PosixEre}) {
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("fo+"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("a|b"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView(".*foo"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("a.*b"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("[abc]"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("a?b"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("(ab)+"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("fo+.*"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("a|b.*"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("foo.*"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView(".*"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("(?s)foo"), syntax));
+    ASSERT_EQ(irs::RegexpType::Complex,
+              irs::ComputeRegexpType(ToBytesView("(?s)fo+.*"), syntax));
+  }
   ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("fo+")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a|b")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView(".*foo")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a.*b")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("[abc]")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a?b")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("(ab)+")));
-  // .* is classified as Prefix with empty prefix
-  ASSERT_EQ(irs::RegexpType::Prefix, irs::ComputeRegexpType(ToBytesView(".*")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("fo+.*")));
-  ASSERT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a|b.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)foo.*"),
+                                   irs::RegexpSyntax::PosixEre));
 }
 
 // ExtractRegexpPrefix
 
 TEST_F(RegexpUtilsTest, extract_prefix) {
+  EXPECT_EQ("foo", irs::ViewCast<char>(
+                     irs::ExtractRegexpPrefix(ToBytesView("(?s)foo.*"))));
   EXPECT_EQ(
-    "foo", irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView("foo.*"))));
+    "x", irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView("(?s)x.*"))));
   EXPECT_EQ(
-    "abc", irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView("abc.*"))));
-  EXPECT_EQ("x",
-            irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView("x.*"))));
-  EXPECT_EQ("",
-            irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView(".*"))));
+    "", irs::ViewCast<char>(irs::ExtractRegexpPrefix(ToBytesView("(?s).*"))));
   EXPECT_EQ("hello world", irs::ViewCast<char>(irs::ExtractRegexpPrefix(
-                             ToBytesView("hello world.*"))));
+                             ToBytesView("(?s)hello world.*"))));
 }
 
 // UnescapeRegexp
@@ -191,14 +209,6 @@ TEST_F(RegexpUtilsTest, unescape_mixed_literals_and_escapes) {
   EXPECT_EQ("foo.bar*baz", irs::ViewCast<char>(result));
 }
 
-TEST_F(RegexpUtilsTest, unescape_trailing_backslash_kept) {
-  // Documented behavior: lone trailing backslash is appended to output.
-  // Not a valid regexp on its own, but UnescapeRegexp must be robust.
-  irs::bstring out;
-  auto result = irs::UnescapeRegexp(ToBytesView("foo\\"), out);
-  EXPECT_EQ("foo\\", irs::ViewCast<char>(result));
-}
-
 TEST_F(RegexpUtilsTest, unescape_clears_output_buffer) {
   // The function must clear() out before writing - callers may reuse
   // a buffer across multiple patterns.
@@ -216,74 +226,89 @@ TEST_F(RegexpUtilsTest, unescape_clears_output_buffer) {
 
 TEST_F(RegexpUtilsTest, regexp_type_single_escape_only) {
   // "\." on wire - one literal dot -> LiteralEscaped
-  EXPECT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("\\.")));
+  EXPECT_EQ(
+    irs::RegexpType::LiteralEscaped,
+    irs::ComputeRegexpType(ToBytesView("\\."), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_literal_backslash) {
   // "\\" on wire (2 bytes: \, \) = one literal backslash -> LiteralEscaped
-  EXPECT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("\\\\")));
+  EXPECT_EQ(
+    irs::RegexpType::LiteralEscaped,
+    irs::ComputeRegexpType(ToBytesView("\\\\"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_two_literal_backslashes) {
   // "\\\\" on wire (4 bytes) = two literal backslashes -> LiteralEscaped
-  EXPECT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("\\\\\\\\")));
+  EXPECT_EQ(
+    irs::RegexpType::LiteralEscaped,
+    irs::ComputeRegexpType(ToBytesView("\\\\\\\\"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_trailing_backslash) {
-  // "foo\" on wire - trailing lone backslash. HasMetacharacters sees
-  // the \, sets escaped=true, loop ends - no unescaped metacharacter
-  // was returned as true. HasEscapes returns true -> LiteralEscaped.
-  EXPECT_EQ(irs::RegexpType::LiteralEscaped,
-            irs::ComputeRegexpType(ToBytesView("foo\\")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("foo\\"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("a\\.b\\"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_escaped_dot_then_star) {
   // "\.*" on wire = literal dot, then unescaped *. The * is a
   // metacharacter but not part of a .* tail (no preceding unescaped
   // dot) -> Complex.
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_escaped_backslash_plus_dotstar) {
-  // "\\.*" on wire (4 bytes: \, \, ., *) = one literal backslash,
-  // then .* -> PrefixEscaped with prefix "\\" (one backslash literal).
-  EXPECT_EQ(irs::RegexpType::PrefixEscaped,
-            irs::ComputeRegexpType(ToBytesView("\\\\.*")));
+  // "(?s)\\.*" on wire = one literal backslash, then .* -> PrefixEscaped
+  // with prefix "\\" (one backslash literal).
+  EXPECT_EQ(
+    irs::RegexpType::PrefixEscaped,
+    irs::ComputeRegexpType(ToBytesView("(?s)\\\\.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_escaped_prefix_with_dotstar) {
-  // "\.foo.*" on wire = \., then foo, then .* -> PrefixEscaped
+  // "(?s)\.foo.*" on wire = \., then foo, then .* -> PrefixEscaped
   EXPECT_EQ(irs::RegexpType::PrefixEscaped,
-            irs::ComputeRegexpType(ToBytesView("\\.foo.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)\\.foo.*"),
+                                   irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_perl_escape_sequences) {
   // \d, \w, \s, \b, \p{...} - all change matching semantics and
   // must route to the full acceptor path (Complex).
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\d"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\w+"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\s"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\bfoo"), irs::RegexpSyntax::Perl));
   EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\d")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\w+")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\s")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\bfoo")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\p{Cyrillic}")));
+            irs::ComputeRegexpType(ToBytesView("\\p{Cyrillic}"),
+                                   irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_cstyle_escape) {
   // These change matching semantics, so they route to the full acceptor.
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\n")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("\\t")));
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("foo\\n")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\n"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("\\t"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("foo\\n"), irs::RegexpSyntax::Perl));
 }
 
 // Patterns that look prefix-shaped but are not
@@ -291,46 +316,54 @@ TEST_F(RegexpUtilsTest, regexp_type_cstyle_escape) {
 TEST_F(RegexpUtilsTest, regexp_type_prefix_two_dotstars) {
   // "a.*.*" - has unescaped . in the middle, not just the final .*
   // -> Complex (not Prefix)
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a.*.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)a.*.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_star_before_dotstar) {
   // "abc*.*" - has unescaped * before .*, so the "prefix" would contain
   // metacharacters -> Complex.
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("abc*.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)abc*.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_inner_dot) {
   // "a.b.*" - unescaped dot in prefix position -> Complex
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a.b.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)a.b.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_only_dot_no_star) {
   // "foo." - literal prefix with trailing unescaped dot, no .* tail
   // -> Complex (not Prefix, because there's no trailing *)
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("foo.")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)foo."), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_only_star_no_dot) {
   // "foo*" - ends in *, but * preceded by 'o' (literal), not '.'
   // -> Complex
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("foo*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)foo*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_empty_prefix_dotstar) {
-  EXPECT_EQ(irs::RegexpType::Prefix, irs::ComputeRegexpType(ToBytesView(".*")));
+  EXPECT_EQ(
+    irs::RegexpType::Prefix,
+    irs::ComputeRegexpType(ToBytesView("(?s).*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_prefix_escaped_dotstar_in_middle) {
   // "a\.*" - escaped dot, then *. The * is applied to the literal dot,
   // so the pattern is "a, then zero-or-more dots" -> Complex.
-  EXPECT_EQ(irs::RegexpType::Complex,
-            irs::ComputeRegexpType(ToBytesView("a\\.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Complex,
+    irs::ComputeRegexpType(ToBytesView("(?s)a\\.*"), irs::RegexpSyntax::Perl));
 }
 
 // UTF-8: a multi-byte literal prefix must still be recognised as one, or
@@ -338,39 +371,45 @@ TEST_F(RegexpUtilsTest, regexp_type_prefix_escaped_dotstar_in_middle) {
 
 TEST_F(RegexpUtilsTest, regexp_type_utf8_cyrillic_prefix) {
   EXPECT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("привет.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)привет.*"),
+                                   irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_utf8_chinese_prefix) {
-  EXPECT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("中文.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Prefix,
+    irs::ComputeRegexpType(ToBytesView("(?s)中文.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_utf8_emoji_prefix) {
-  EXPECT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("😀.*")));
+  EXPECT_EQ(
+    irs::RegexpType::Prefix,
+    irs::ComputeRegexpType(ToBytesView("(?s)😀.*"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_utf8_mixed_prefix) {
   EXPECT_EQ(irs::RegexpType::Prefix,
-            irs::ComputeRegexpType(ToBytesView("aб中😀.*")));
+            irs::ComputeRegexpType(ToBytesView("(?s)aб中😀.*"),
+                                   irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, regexp_type_utf8_literal) {
   // UTF-8 string with no metacharacters at all -> Literal
+  EXPECT_EQ(
+    irs::RegexpType::Literal,
+    irs::ComputeRegexpType(ToBytesView("привет"), irs::RegexpSyntax::Perl));
+  EXPECT_EQ(
+    irs::RegexpType::Literal,
+    irs::ComputeRegexpType(ToBytesView("中文"), irs::RegexpSyntax::Perl));
   EXPECT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("привет")));
-  EXPECT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("中文")));
-  EXPECT_EQ(irs::RegexpType::Literal,
-            irs::ComputeRegexpType(ToBytesView("😀")));
+            irs::ComputeRegexpType(ToBytesView("😀"), irs::RegexpSyntax::Perl));
 }
 
 TEST_F(RegexpUtilsTest, extract_prefix_utf8) {
   EXPECT_EQ("привет", irs::ViewCast<char>(
-                        irs::ExtractRegexpPrefix(ToBytesView("привет.*"))));
+                        irs::ExtractRegexpPrefix(ToBytesView("(?s)привет.*"))));
   EXPECT_EQ("中文", irs::ViewCast<char>(
-                      irs::ExtractRegexpPrefix(ToBytesView("中文.*"))));
+                      irs::ExtractRegexpPrefix(ToBytesView("(?s)中文.*"))));
 }
 
 // The classifier and the acceptor have to agree about which dialect a pattern
@@ -383,8 +422,9 @@ TEST_F(RegexpUtilsTest, complex_patterns_compile) {
   };
   for (const auto pattern : kComplex) {
     SCOPED_TRACE(testing::Message("Pattern: '") << pattern << "'");
-    ASSERT_EQ(irs::RegexpType::Complex,
-              irs::ComputeRegexpType(ToBytesView(pattern)));
+    ASSERT_EQ(
+      irs::RegexpType::Complex,
+      irs::ComputeRegexpType(ToBytesView(pattern), irs::RegexpSyntax::Perl));
     const irs::RegexpAcceptor acceptor{ToBytesView(pattern)};
     EXPECT_TRUE(acceptor.ok());
   }
@@ -1810,7 +1850,22 @@ TEST_F(RegexpUtilsTest, posix_ere_default_is_perl) {
 // an accept-all, which would turn a typo into a full-dictionary scan.
 
 TEST_F(RegexpUtilsTest, invalid_unclosed_paren) {
-  EXPECT_FALSE(FromPerl("(abc").ok());
+  const auto a = FromPerl("(abc");
+  EXPECT_FALSE(a.ok());
+  EXPECT_EQ("missing ): (abc", a.Error());
+}
+
+TEST_F(RegexpUtilsTest, invalid_part_rejects_the_union) {
+  using Part = irs::RegexpAcceptor::Part;
+  using Kind = irs::RegexpAcceptor::PartKind;
+  const Part parts[] = {
+    {Kind::Prefix, ToBytesView("auto")},
+    {Kind::Perl, ToBytesView("(abc")},
+    {Kind::Term, ToBytesView("zeta")},
+  };
+  const irs::RegexpAcceptor a{parts};
+  EXPECT_FALSE(a.ok());
+  EXPECT_EQ("missing ): (abc", a.Error());
 }
 
 TEST_F(RegexpUtilsTest, invalid_unexpected_rparen) {
@@ -1876,6 +1931,7 @@ TEST_F(RegexpUtilsTest, max_mem_too_small_rejects_everything) {
   const irs::RegexpAcceptor a{ToBytesView("[abc]{5}"), irs::RegexpSyntax::Perl,
                               1};
   EXPECT_FALSE(a.ok());
+  EXPECT_EQ("regular expression is too complex", a.Error());
   EXPECT_FALSE(Accepts(a, "abcab"));
   EXPECT_FALSE(Accepts(a, ""));
 }
@@ -1929,6 +1985,7 @@ TEST_F(RegexpUtilsTest, max_mem_generous_budget_builds_normal_pattern) {
                               irs::RegexpSyntax::Perl,
                               irs::RegexpAcceptor::kDefaultMaxMem};
   ASSERT_TRUE(a.ok());
+  EXPECT_TRUE(a.Error().empty());
   EXPECT_TRUE(Accepts(a, "ace"));
   EXPECT_TRUE(Accepts(a, "bdf"));
   EXPECT_FALSE(Accepts(a, "acg"));
@@ -2105,6 +2162,24 @@ TEST_F(RegexpUtilsTest, step_run_stops_at_the_first_moving_byte) {
     irs::RegexpAcceptor::State out{};
     EXPECT_EQ(0, a.StepRun(a.Start(), nullptr, 0, out));
     EXPECT_EQ(a.Start(), out);
+  }
+}
+
+TEST_F(RegexpUtilsTest, step_run_stops_at_every_position) {
+  const auto a = FromPerl("[ab]*c");
+  ASSERT_TRUE(a.ok());
+  for (size_t size = 0; size <= 40; ++size) {
+    for (size_t at = 0; at <= size; ++at) {
+      SCOPED_TRACE(testing::Message("size ") << size << " at " << at);
+      std::string run(size, 'b');
+      if (at != size) {
+        run[at] = 'c';
+      }
+      const auto* p = ToBytesView(run).data();
+      irs::RegexpAcceptor::State out{};
+      ASSERT_EQ(at, a.StepRun(a.Start(), p, run.size(), out));
+      ASSERT_EQ(at == size ? a.Start() : a.Step(a.Start(), 'c'), out);
+    }
   }
 }
 
@@ -2473,6 +2548,243 @@ TEST_F(RegexpUtilsTest, required_suffix) {
   const irs::RegexpAcceptor unconstrained{open};
   EXPECT_EQ("", suffix(unconstrained));
   EXPECT_TRUE(unconstrained.ExemptKeys().empty());
+}
+
+TEST_F(RegexpUtilsTest, required_bytes) {
+  const auto bytes = [](const irs::ByteSet& set) {
+    std::string out;
+    for (uint32_t b = 0; b != 256; ++b) {
+      if (set.Contains(static_cast<irs::byte_type>(b))) {
+        out.push_back(static_cast<char>(b));
+      }
+    }
+    return out;
+  };
+  const auto perl = [&](std::string_view pattern) {
+    return bytes(FromPerl(pattern).Bytes().required);
+  };
+  const auto wildcard = [&](std::string_view pattern) {
+    return bytes(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
+                                     ToBytesView(pattern)}
+                   .Bytes()
+                   .required);
+  };
+  EXPECT_EQ("inot", wildcard("%tion"));
+  EXPECT_EQ("inot", wildcard("%tion%"));
+  EXPECT_EQ("abr", wildcard("b_r%a%"));
+  EXPECT_EQ("", wildcard("%"));
+  EXPECT_EQ("abc", perl("(ab)+c"));
+  EXPECT_EQ("", perl("a|b"));
+  EXPECT_EQ("a", perl("ab|ac"));
+  EXPECT_EQ("y", perl("x{0,2}y"));
+  EXPECT_EQ("xy", perl("x{1,2}y"));
+  EXPECT_EQ("y", perl("x*y?y"));
+  EXPECT_EQ("qz", perl("[q]z"));
+  EXPECT_EQ("", perl("[ab]"));
+  EXPECT_EQ("", perl("(?i)ab"));
+  EXPECT_EQ("1", perl("(?i)a1"));
+  EXPECT_EQ("", perl(".*"));
+  EXPECT_EQ("\xB0\xB4\xD0", perl("\xD0\xB4\xD0\xB0"));
+
+  using Part = irs::RegexpAcceptor::Part;
+  using Kind = irs::RegexpAcceptor::PartKind;
+  const Part parts[] = {
+    {Kind::Prefix, ToBytesView("auto")},
+    {Kind::Wildcard, ToBytesView("%ska")},
+    {Kind::Term, ToBytesView("zeta")},
+  };
+  EXPECT_EQ("a", bytes(irs::RegexpAcceptor{parts}.Bytes().required));
+
+  const std::shared_ptr<const irs::RegexpAcceptor> patterns[]{
+    std::make_shared<const irs::RegexpAcceptor>(ToBytesView("a.*")),
+    std::make_shared<const irs::RegexpAcceptor>(ToBytesView(".*b")),
+  };
+  EXPECT_EQ("ab", bytes(irs::RegexpConjunction{patterns}.Bytes().required));
+
+  const auto description = irs::MakeParametricDescription(1, false);
+  const irs::BasicLevenshteinAcceptor<false> fuzzy{
+    description, ToBytesView("x"), ToBytesView("aabc")};
+  EXPECT_EQ("ax", bytes(fuzzy.Bytes().required));
+  EXPECT_EQ("abx",
+            bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>{
+              std::span{patterns}.last(1),
+              std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+                description, ToBytesView("x"), ToBytesView("aabc"))}
+                    .Bytes()
+                    .required));
+  const auto inner =
+    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+      description, ToBytesView("x"), ToBytesView("aabc"));
+  EXPECT_EQ(
+    "ax",
+    bytes(irs::BasicLevenshteinPrefixAcceptor<false>{inner}.Bytes().required));
+  EXPECT_EQ(
+    "abx",
+    bytes(irs::FuzzyConjunctionOf<irs::BasicLevenshteinPrefixAcceptor<false>>{
+      std::span{patterns}.last(1),
+      std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(inner)}
+            .Bytes()
+            .required));
+}
+
+TEST_F(RegexpUtilsTest, required_bytes_hold_in_every_match) {
+  constexpr std::string_view kAlphabet = "abxy01";
+  std::vector<std::string> terms{""};
+  for (size_t from = 0; terms.back().size() != 5;) {
+    const size_t to = terms.size();
+    for (size_t i = from; i != to; ++i) {
+      for (const char c : kAlphabet) {
+        terms.push_back(terms[i] + c);
+      }
+    }
+    from = to;
+  }
+  for (const std::string_view pattern :
+       {"(ab|ba)+x?", "a(b|x)y*", "(a|b)(a|b)0", "x{2,}|xa", "[ab]1+y",
+        ".*a.*b.*", "(xy)*1", "a?b?x", "(?i)AB1", "(a1|1a)(y|y0)"}) {
+    const auto a = FromPerl(pattern);
+    ASSERT_TRUE(a.ok()) << pattern;
+    const auto& required = a.Bytes().required;
+    size_t hits = 0;
+    for (const auto& term : terms) {
+      if (!Accepts(a, term)) {
+        continue;
+      }
+      ++hits;
+      irs::ByteSet seen;
+      irs::AddBytes(seen, ToBytesView(term));
+      for (size_t i = 0; i != seen.words.size(); ++i) {
+        EXPECT_EQ(required.words[i], required.words[i] & seen.words[i])
+          << pattern << " " << term;
+      }
+    }
+    EXPECT_NE(0, hits) << pattern;
+  }
+
+  const auto description = irs::MakeParametricDescription(1, false);
+  const irs::BasicLevenshteinPrefixAcceptor<false> prefix{
+    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+      description, ToBytesView("x"), ToBytesView("aab1"))};
+  const auto& required = prefix.Bytes().required;
+  ASSERT_TRUE(required.Contains('a'));
+  ASSERT_TRUE(required.Contains('x'));
+  size_t hits = 0;
+  for (const auto& term : terms) {
+    if (!prefix.Matches(ToBytesView(term))) {
+      continue;
+    }
+    ++hits;
+    irs::ByteSet seen;
+    irs::AddBytes(seen, ToBytesView(term));
+    for (size_t i = 0; i != seen.words.size(); ++i) {
+      EXPECT_EQ(required.words[i], required.words[i] & seen.words[i]) << term;
+    }
+  }
+  EXPECT_NE(0, hits);
+}
+
+TEST_F(RegexpUtilsTest, dead_bytes) {
+  struct Dead {
+    std::string ascii;
+    uint32_t high = 0;
+    bool operator==(const Dead&) const = default;
+  };
+  const auto dead = [](const irs::ByteSet& set) {
+    Dead out;
+    for (uint32_t b = 0; b != 256; ++b) {
+      if (set.Contains(static_cast<irs::byte_type>(b))) {
+        if (b < 0x80) {
+          out.ascii.push_back(static_cast<char>(b));
+        } else {
+          ++out.high;
+        }
+      }
+    }
+    return out;
+  };
+  const auto ascii_but = [](std::string_view kept) {
+    std::string out;
+    for (uint32_t b = 0; b != 0x80; ++b) {
+      if (!kept.contains(static_cast<char>(b))) {
+        out.push_back(static_cast<char>(b));
+      }
+    }
+    return out;
+  };
+  constexpr uint32_t kLeads = 0xF4 - 0xC2 + 1;
+  const auto perl = [&](std::string_view pattern) {
+    return dead(FromPerl(pattern).Bytes().dead);
+  };
+  const auto wildcard = [&](std::string_view pattern) {
+    return dead(irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
+                                    ToBytesView(pattern)}
+                  .Bytes()
+                  .dead);
+  };
+  const auto bytes = [&](std::string_view pattern) {
+    const irs::RegexpAcceptor::Part parts[]{
+      {irs::RegexpAcceptor::PartKind::WildcardBytes, ToBytesView(pattern)}};
+    return dead(irs::RegexpAcceptor{parts}.Bytes().dead);
+  };
+  EXPECT_EQ(Dead{}, wildcard("%tion"));
+  EXPECT_EQ(Dead{}, wildcard("%nnec%"));
+  EXPECT_EQ(Dead{}, wildcard("%a_b%"));
+  EXPECT_EQ(Dead{}, wildcard("%tion_"));
+  EXPECT_EQ(Dead{}, wildcard("%"));
+  EXPECT_EQ((Dead{ascii_but(""), kLeads}), wildcard("conn%"));
+  EXPECT_EQ(Dead{}, perl("(?s).*tion"));
+  EXPECT_EQ(Dead{}, perl("(?s).*(card|visa).*"));
+  EXPECT_EQ(Dead{"\n"}, perl(".*tion"));
+  EXPECT_EQ((Dead{ascii_but("abcdefghijklmnopqrstuvwxyz"), kLeads}),
+            perl("[a-z]+ms"));
+  EXPECT_EQ((Dead{ascii_but(""), kLeads}), perl("c.che"));
+  EXPECT_EQ(Dead{}, bytes("%tion"));
+  EXPECT_EQ((Dead{ascii_but(""), 128}), bytes("ab%"));
+
+  const auto conjunction = [&](std::string_view l, std::string_view r) {
+    const std::shared_ptr<const irs::RegexpAcceptor> patterns[]{
+      std::make_shared<const irs::RegexpAcceptor>(ToBytesView(l)),
+      std::make_shared<const irs::RegexpAcceptor>(ToBytesView(r)),
+    };
+    return dead(irs::RegexpConjunction{patterns}.Bytes().dead);
+  };
+  EXPECT_EQ(Dead{}, conjunction("(?s).*a.*", "(?s).*b"));
+  EXPECT_EQ(Dead{"\n"}, conjunction(".*a.*", "(?s).*b"));
+  EXPECT_EQ((Dead{ascii_but("b"), kLeads}),
+            conjunction("(?s).*a.*", "(?s)b.*"));
+}
+
+TEST_F(RegexpUtilsTest, an_automaton_dies_only_on_its_dead_bytes) {
+  constexpr std::string_view kAlphabet[]{"a", "b", "x", "0", "\n", "\xD0\xB4"};
+  std::vector<std::string> terms{""};
+  for (size_t from = 0, length = 0; length != 5; ++length) {
+    const size_t to = terms.size();
+    for (size_t i = from; i != to; ++i) {
+      for (const auto c : kAlphabet) {
+        terms.push_back(absl::StrCat(terms[i], c));
+      }
+    }
+    from = to;
+  }
+  for (const std::string_view pattern :
+       {".*a.*", "(?s).*ab", "a.*", "(a|b)+0", ".*x?\xD0\xB4", "[^0]*",
+        "(?s)(x\xD0\xB4)*.*", "^a|b$", "a\\b.*", "(?s).*\\bx", "[a-z]+0"}) {
+    const auto a = FromPerl(pattern);
+    ASSERT_TRUE(a.ok()) << pattern;
+    const auto& dead = a.Bytes().dead;
+    for (const auto& term : terms) {
+      auto state = a.Start();
+      for (const char c : term) {
+        const auto b = static_cast<irs::byte_type>(c);
+        const auto next = a.Step(state, b);
+        if (!irs::RegexpAcceptor::Alive(next)) {
+          EXPECT_TRUE(dead.Contains(b)) << pattern << " " << term;
+          break;
+        }
+        state = next;
+      }
+    }
+  }
 }
 
 TEST_F(RegexpUtilsTest, finite_language) {

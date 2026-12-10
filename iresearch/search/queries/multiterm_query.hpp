@@ -31,7 +31,7 @@ namespace irs {
 
 class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
  public:
-  explicit MultiTermQuery(const SubReader& segment, IResourceManager& memory,
+  explicit MultiTermQuery(const SegmentView& segment, IResourceManager& memory,
                           score_t boost, ScoreMergeType merge_type)
     : QueryBuilderImpl{segment, 0, QueryKind::Terms},
       _state{memory},
@@ -51,12 +51,12 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
 
   score_t Boost() const noexcept final { return _boost; }
 
-  void SetBoost(score_t value) noexcept final { _boost = value; }
-
  private:
   MultiTermState _state;
   score_t _boost;
   ScoreMergeType _merge_type;
 };
+
+extern template class QueryBuilderImpl<MultiTermQuery>;
 
 }  // namespace irs

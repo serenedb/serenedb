@@ -1,0 +1,46 @@
+show-column-names false
+
+# description: Test handling of overflow doubles and floats;
+
+# this is tested extra because floats and doubles can represent inf and nan as well. And we 
+# want to make sure we still catch overflows for these functions
+
+query
+SELECT 1e308::DOUBLE + 1e308::DOUBLE;
+----
+Infinity
+
+query
+SELECT 0::DOUBLE - 1e308::DOUBLE - 1e308::DOUBLE;
+----
+-Infinity
+
+query
+SELECT 1e308::DOUBLE * 1e308::DOUBLE;
+----
+Infinity
+
+query
+SELECT 1e308::DOUBLE * 1e308::DOUBLE;
+----
+Infinity
+
+query
+SELECT 1e308::DOUBLE / 0.1;
+----
+Infinity
+
+query
+SELECT 2e38::FLOAT + 2e38::FLOAT;
+----
+Infinity
+
+query
+SELECT 2e38::FLOAT * 2e38::FLOAT;
+----
+Infinity
+
+query
+SELECT 2e38::FLOAT / 0.1;
+----
+Infinity

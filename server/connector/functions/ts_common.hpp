@@ -20,14 +20,17 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/planner/column_binding_map.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/planner/column_binding_map.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -44,7 +47,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
-#include "connector/common.h"
 #include "connector/functions/ts_query_codec.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
@@ -56,6 +58,20 @@ class ShingleTokenizer;
 }  // namespace irs::analysis
 namespace sdb::connector {
 
+struct ExprCacheKey {
+  irs::field_id field;
+  duckdb::LogicalTypeId type;
+
+  bool operator==(const ExprCacheKey&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const ExprCacheKey& key) {
+  return H::combine(std::move(h), key.field, key.type);
+}
+
+using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
+
 struct FilterContext {
   bool negated = false;
   irs::score_t boost = irs::kNoBoost;
@@ -63,10 +79,13 @@ struct FilterContext {
   const ColumnGetter& column_getter;
   const ExpressionGetter* expr_getter = nullptr;
   duckdb::column_binding_map_t<SearchColumnInfo>& column_cache;
-  irs::containers::NodeHashMap<irs::field_id, SearchColumnInfo>& expr_cache;
+  ExprCache& expr_cache;
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
+  const duckdb::RoleAccess* role = nullptr;
+  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+    search_path;
   uint32_t levenshtein_max_terms = 50;
   FilterScorers* scorer_sink = nullptr;
   uint32_t* min_match = nullptr;
@@ -83,6 +102,8 @@ struct FilterContext {
       .identity = identity,
       .tokenizer = tokenizer,
       .client_context = client_context,
+      .role = role,
+      .search_path = search_path,
       .levenshtein_max_terms = levenshtein_max_terms,
       .scorer_sink = scorer_sink,
       .min_match = min_match,
@@ -104,6 +125,13 @@ struct FilterContext {
   FilterContext WithMinMatch(uint32_t* pending) const {
     auto out = *this;
     out.min_match = pending;
+    return out;
+  }
+
+  FilterContext WithCall(const duckdb::BoundFunctionExpression& call) const {
+    auto out = *this;
+    out.role = &duckdb::Role(client_context, call.BoundRole());
+    out.search_path = call.BoundSearchPath().get();
     return out;
   }
 
@@ -151,7 +179,29 @@ Filter& AddMaybeNegated(BoolTarget parent, const FilterContext& ctx,
                            std::forward<Args>(args)...);
 }
 
+// A boolean comparison is the union of the values it accepts: `b = v` is
+// one value, `b <> v` the other, an ordering one, both or none.
+void AddBools(BoolTarget parent, const SearchColumnInfo& info,
+              bool accept_false, bool accept_true, irs::score_t boost);
+
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr);
+
+inline size_t PositionalArgumentCount(
+  const duckdb::BoundFunctionExpression& call) {
+  return call.GetChildren().size() - call.Function().GetNamedArguments().size();
+}
+
+inline const duckdb::Expression* NamedArgument(
+  const duckdb::BoundFunctionExpression& call, std::string_view name) {
+  const auto& names = call.Function().GetNamedArguments();
+  const auto it = absl::c_find(names, name);
+  if (it == names.end()) {
+    return nullptr;
+  }
+  return call
+    .GetChildren()[PositionalArgumentCount(call) + (it - names.begin())]
+    .get();
+}
 
 inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
   const duckdb::Value& value) {
@@ -162,16 +212,6 @@ inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
 
 const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr);
 
-// True when `type_id` is a filterable column type; speculative claim sites
-// decline on false.
-bool IsFilterableType(duckdb::LogicalTypeId type_id);
-// Same check for ts_* callers, where an unfilterable column type is a user
-// error: throws THROW_SQL_ERROR("Unsupported type id ... for filter").
-void ValidateFilterType(duckdb::LogicalTypeId type_id);
-
-bool IsNumericTypeId(duckdb::LogicalTypeId id);
-bool IsRangeNumericValueType(duckdb::LogicalTypeId id);
-
 struct ArgError {
   std::string_view label;
   std::string_view hint;
@@ -179,43 +219,21 @@ struct ArgError {
 
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err);
+inline bool IsBlob(const duckdb::Expression& expr) {
+  return expr.GetReturnType().id() == duckdb::LogicalTypeId::BLOB;
+}
+inline bool ComparesBytes(const SearchColumnInfo& column_info,
+                          const duckdb::BoundFunctionExpression& func) {
+  return TermsAreBytes(column_info) || IsBlob(*func.GetChildren()[0]);
+}
 void GetIntArg(const duckdb::Expression& expr, int64_t& out, ArgError err);
 void GetBoolArg(const duckdb::Expression& expr, bool& out, ArgError err);
 void GetDoubleArg(const duckdb::Expression& expr, double& out, ArgError err);
 
-// Dispatches `value` as the numeric type the sink indexed for `type_id`
-// (TIME_TZ order-preserving remap, raw INT64 for types BIGINT casts can't
-// represent) and invokes `f` with it.
-template<typename F>
-void WithNumericValue(duckdb::LogicalTypeId type_id, const duckdb::Value& value,
-                      F&& f) {
-  switch (term_dict::Classify(type_id)) {
-    case term_dict::Kind::NumericI32:
-      f(value.GetValue<int32_t>());
-      break;
-    case term_dict::Kind::NumericI64:
-      if (type_id == duckdb::LogicalTypeId::TIME_TZ) {
-        f(TimeTzIndexTerm(value.GetValueUnsafe<int64_t>()));
-      } else if (value.type().InternalType() == duckdb::PhysicalType::INT64) {
-        f(value.GetValueUnsafe<int64_t>());
-      } else {
-        f(value.GetValue<int64_t>());
-      }
-      break;
-    case term_dict::Kind::NumericF32:
-      f(value.GetValue<float>());
-      break;
-    case term_dict::Kind::NumericF64:
-      f(value.GetValue<double>());
-      break;
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Expected a numeric value, got type id ",
-                static_cast<int>(type_id)),
-        ERR_HINT("The value's type must match the column's indexed type."));
-  }
-}
+void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+                     const SearchColumnInfo& info, const duckdb::Value* min,
+                     bool min_strict, const duckdb::Value* max,
+                     bool max_strict);
 
 // Throws THROW_SQL_ERROR on invalid arguments: ts_* syntax is only
 // reachable through the inverted index, so there is no fallback plan.
@@ -233,17 +251,20 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     bool require_all);
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text);
+bool MatchesPhrases(const SearchColumnInfo& column_info);
 
 using TokenGroups = std::vector<std::vector<irs::bstring>>;
 
 void AppendTokenGroups(std::span<const duckdb::string_t> terms,
                        std::span<const uint32_t> pos, TokenGroups& groups);
-void AddTokenGroups(BoolTarget parent, irs::field_id field, TokenGroups& groups,
-                    size_t min_match, irs::score_t boost,
+void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
+                    TokenGroups& groups, size_t min_match, irs::score_t boost,
                     const irs::Scorer* scorer = nullptr);
 
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
                                               const duckdb::Expression& expr);
+const SearchColumnInfo* FindIndexedExpressionInfo(
+  const FilterContext& ctx, const duckdb::Expression& expr);
 
 // Pointers reference constants in the bound expression tree;
 // nullptr means an unbounded side (NULL).
@@ -256,6 +277,8 @@ struct RangeArgs {
 // All Parse*/Fill*/Extract*/Flatten*/Attach*/Emit* helpers below throw
 // THROW_SQL_ERROR on any failure -- callers don't need to wrap.
 RangeArgs ParseRangeArgs(const duckdb::BoundFunctionExpression& func);
+// Phrase-part ranges compare verbatim bounds against indexed terms.
+// Standalone ranges instead analyze each bound with the column's tokenizer.
 void FillByRangeOptionsVarchar(const RangeArgs& args, irs::ByRangeOptions& out);
 
 // ts_levenshtein-as-part dispatch.
@@ -263,12 +286,14 @@ struct LevenshteinArgs {
   std::string text;
   int64_t distance = 1;
   bool with_transpositions = true;
+  bool starts_with = false;
+  bool bytes = false;
   // Literal prefix that must match exactly; only the suffix beyond it
   // participates in edit-distance computation. Empty by default.
   std::string prefix;
 };
 LevenshteinArgs ParseLevenshteinArgs(
-  const duckdb::BoundFunctionExpression& func);
+  const duckdb::BoundFunctionExpression& func, const SearchColumnInfo& column);
 void FillByEditDistanceOptions(const LevenshteinArgs& args,
                                irs::ByEditDistanceOptions& out,
                                size_t max_terms);
@@ -278,6 +303,8 @@ struct RegexpArgs {
   irs::RegexpSyntax syntax = irs::RegexpSyntax::Perl;
 };
 RegexpArgs ParseRegexpArgs(const duckdb::BoundFunctionExpression& func);
+
+void CheckLikePattern(std::string_view pattern);
 
 // ts_any/ts_all arg unpacker: handles single TSQUERY, TSQUERY[]
 // (extracts elements), and the optional min_should_match suffix.
@@ -312,9 +339,14 @@ irs::analysis::ShingleTokenizer* QueryShingle(
   const FilterContext& ctx, const SearchColumnInfo& column_info);
 irs::analysis::Tokenizer& PhraseAnalyzer(const FilterContext& ctx,
                                          const SearchColumnInfo& column_info);
-void PlanShinglePhrases(
-  irs::Filter& root,
-  absl::FunctionRef<const SearchColumnInfo*(irs::field_id)> column_of);
+
+struct PhraseField {
+  const SearchColumnInfo* info = nullptr;
+  const irs::analysis::ShingleTokenizer* shingle = nullptr;
+};
+
+void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
+                 absl::FunctionRef<PhraseField(irs::field_id)> field_of);
 
 enum class TSQueryOp {
   Unknown,

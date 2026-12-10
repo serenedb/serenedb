@@ -8,11 +8,19 @@ hash-threshold 100
 #   - pure ORDER BY score LIMIT k        -> TopK scan (emit-side exact rerank)
 #   - ORDER BY score, <tiebreak> LIMIT k -> Stream scan (compound order)
 #   - projected score, no pushed LIMIT   -> Stream scan
-# so a default (quantized) index returns the same distances as a quant='none'
+# so a re-scoring quantized index returns the same distances as a quant='none'
 # one. Vectors are chosen so every true distance is an exact integer.
+#
+# The exactness holds only for the rows a rescore reads back, so the width is
+# pinned to re-score every candidate rather than left to the default: what this
+# file checks is that a rescore resolves the exact distance on every execution
+# path, not what the default chooses to spend.
 
 statement ok
 SET sdb_ivf_search_nprobe = 1000
+
+statement ok
+SET sdb_ann_rescore_width = 100
 
 # --- L2 + sq8: exact distances across TopK, Stream, and no-limit paths --------
 
@@ -41,12 +49,6 @@ INSERT INTO ed_l2_n VALUES
   (2, [6, 8, 0]::FLOAT[3]),
   (3, [0, 0, 12]::FLOAT[3]),
   (4, [9, 12, 0]::FLOAT[3])
-
-statement ok
-VACUUM (REFRESH_TABLE) ed_l2
-
-statement ok
-VACUUM (REFRESH_TABLE) ed_l2_n
 
 # pure ORDER BY score LIMIT k (TopK scan): exact distances.
 query
@@ -100,9 +102,6 @@ INSERT INTO ed_l2_sq4t VALUES
   (3, [0, 0, 12]::FLOAT[3]),
   (4, [9, 12, 0]::FLOAT[3])
 
-statement ok
-VACUUM (REFRESH_TABLE) ed_l2_sq4t
-
 query
 SELECT pk, emb <-> [0, 0, 0]::FLOAT[3] AS d FROM ed_l2_sq4 ORDER BY d, pk LIMIT 3;
 ----
@@ -125,9 +124,6 @@ INSERT INTO ed_ip VALUES
   (2, [2, 0, 0]::FLOAT[3]),
   (3, [3, 0, 0]::FLOAT[3])
 
-statement ok
-VACUUM (REFRESH_TABLE) ed_ip
-
 query
 SELECT pk, emb <#> [1, 0, 0]::FLOAT[3] AS d FROM ed_ip_sq8 ORDER BY d, pk;
 ----
@@ -148,9 +144,6 @@ statement count 2
 INSERT INTO ed_cos VALUES
   (1, [10, 0, 0]::FLOAT[3]),
   (2, [0, 5, 0]::FLOAT[3])
-
-statement ok
-VACUUM (REFRESH_TABLE) ed_cos
 
 query
 SELECT pk, emb <=> [2, 0, 0]::FLOAT[3] AS d FROM ed_cos_sq8 ORDER BY d, pk;

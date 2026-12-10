@@ -1,0 +1,99 @@
+hash-threshold 100
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE MACRO walk_vec(i) AS
+  list_transform(range(16), lambda j: ((hash(i * 16 + j) % 10000) / 10000.0)::FLOAT)::FLOAT[16];
+
+
+statement ok
+CREATE TABLE walk_docs (id INTEGER PRIMARY KEY, grp INTEGER, emb FLOAT[16]);
+
+
+statement ok
+INSERT INTO walk_docs SELECT i, i % 2, walk_vec(i) FROM range(20000) t(i);
+
+
+statement ok
+CREATE INDEX walk_docs_l2 ON walk_docs
+  USING inverted(id, grp, emb hnsw (metric = 'l2', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) walk_docs;
+
+
+statement ok
+SET sdb_hnsw_ef_search = 16;
+
+
+statement ok
+SET sdb_faults = 'irs::HnswFilteredScan';
+
+
+query
+SELECT count(*) FROM (
+  SELECT id FROM walk_docs_l2 WHERE grp = 0 ORDER BY emb <-> walk_vec(123456) LIMIT 5) t;
+----
+count
+5
+
+
+statement error
+SELECT id FROM walk_docs_l2 WHERE id BETWEEN 100 AND 119
+ORDER BY emb <-> walk_vec(110) LIMIT 5;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-irs::HnswFilteredScan';
+
+
+query
+SELECT count(*) FROM (
+  (SELECT id FROM walk_docs_l2 WHERE id BETWEEN 100 AND 119
+   ORDER BY emb <-> walk_vec(110) LIMIT 5)
+  EXCEPT (SELECT id FROM walk_docs WHERE id BETWEEN 100 AND 119
+   ORDER BY emb <-> walk_vec(110) LIMIT 5)) t;
+----
+count
+0
+
+
+statement ok
+CREATE TABLE corner_docs (id INTEGER PRIMARY KEY, far INTEGER, emb FLOAT[16]);
+
+
+statement ok
+INSERT INTO corner_docs
+  SELECT i, (list_sum(walk_vec(i)) > 8.8)::INTEGER, walk_vec(i) FROM range(20000) t(i);
+
+
+statement ok
+CREATE INDEX corner_docs_l2 ON corner_docs
+  USING inverted(id, far, emb hnsw (metric = 'l2', quant = 'none'));
+
+
+statement ok
+VACUUM (FLUSH_TABLE) corner_docs;
+
+
+statement ok
+SET sdb_faults = 'irs::HnswFilteredScan';
+
+
+query
+SELECT count(*) FROM (
+  SELECT id FROM corner_docs_l2 WHERE far = 1
+  ORDER BY emb <-> list_transform(range(16), lambda j: 0.0)::FLOAT[16] LIMIT 5) t;
+----
+count
+5
+
+
+statement ok
+SET sdb_faults = '-irs::HnswFilteredScan';

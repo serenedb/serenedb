@@ -44,4 +44,7 @@ CREATE ROLE doc_mr_dupe;
 # DOCS_TEST_BODY
 
 statement ok
-DROP ROLE doc_mr_admin, doc_mr_dupe;
+DROP ROLE doc_mr_admin;
+
+statement ok
+DROP ROLE doc_mr_dupe;

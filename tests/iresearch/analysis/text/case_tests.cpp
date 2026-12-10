@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <gtest/gtest.h>
+#include <util/utf.h>
 
 #include <iresearch/analysis/text/case/case.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -40,15 +41,15 @@ std::string Reference(std::string_view in) {
   while (it != end) {
     const auto* start = it;
     uint32_t cp = irs::utf8_utils::ToChar32(it, end);
-    if (cp == irs::utf8_utils::kInvalidChar32) {
-      out.push_back(static_cast<char>(*start));
+    if (cp > re2::Runemax) {
+      out.append(reinterpret_cast<const char*>(start),
+                 static_cast<size_t>(it - start));
       continue;
     }
-    cp = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
-                 : irs::utf8_utils::CharToUpperSimple(cp);
-    irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-    const auto n = irs::utf8_utils::FromChar32(cp, buf);
-    out.append(reinterpret_cast<const char*>(buf), n);
+    const re2::Rune rune = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
+                                   : irs::utf8_utils::CharToUpperSimple(cp);
+    char buf[re2::UTFmax];
+    out.append(buf, re2::runetochar(buf, &rune));
   }
   return out;
 }
@@ -130,11 +131,39 @@ TEST(case_convert_utf8_test, invalid_bytes_pass_through) {
   Check(std::string(32, 'A') + "\xC3");
 }
 
+TEST(case_convert_utf8_test, ffff_keeps_all_its_bytes) {
+  EXPECT_EQ(
+    "ab\xEF\xBF\xBF"
+    "c",
+    Convert<true>("aB\xEF\xBF\xBF"
+                  "C"));
+  EXPECT_EQ(
+    "AB\xEF\xBF\xBF"
+    "C",
+    Convert<false>("aB\xEF\xBF\xBF"
+                   "c"));
+  EXPECT_EQ("\xEF\xBF\xBE", Convert<true>("\xEF\xBF\xBE"));
+  Check(std::string(31, 'A') + "\xEF\xBF\xBF" + std::string(31, 'b'));
+}
+
+TEST(case_convert_utf8_test, past_the_code_points_keeps_all_its_bytes) {
+  EXPECT_EQ(
+    "ab\xF4\x90\x80\x80"
+    "c",
+    Convert<true>("aB\xF4\x90\x80\x80"
+                  "C"));
+  EXPECT_EQ(
+    "AB\xF4\x90\x80\x80"
+    "C",
+    Convert<false>("aB\xF4\x90\x80\x80"
+                   "c"));
+  EXPECT_EQ("\xF7\xBF\xBF\xBF", Convert<true>("\xF7\xBF\xBF\xBF"));
+}
+
 TEST(case_convert_utf8_test, every_two_byte_codepoint_at_block_offsets) {
-  for (uint32_t cp = 0; cp < 0x800; ++cp) {
-    irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-    const auto len = irs::utf8_utils::FromChar32(cp, buf);
-    const std::string c{reinterpret_cast<const char*>(buf), len};
+  for (re2::Rune cp = 0; cp < 0x800; ++cp) {
+    char buf[re2::UTFmax];
+    const std::string c(buf, re2::runetochar(buf, &cp));
     for (const size_t pad : {0, 1, 29, 30, 31, 32, 61, 62, 63}) {
       Check(std::string(pad, 'a') + c + "Zz" + c + std::string(pad % 7, 'Q'));
     }

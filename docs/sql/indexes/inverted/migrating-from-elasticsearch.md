@@ -1,5 +1,6 @@
 ---
 title: Migrating from Elasticsearch
+description: "Map Elasticsearch queries, analyzers and aggregations to SereneDB SQL. Tables list the inverted index function or SQL clause that replaces each feature."
 sidebar_position: 13
 split: headings
 ---
@@ -43,7 +44,7 @@ Existing Elasticsearch clients can also talk to SereneDB directly: the [Elastics
 | [`bool`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-bool-query.html) | ✅ | [`&&`](../../functions/search/full-text.md#a--b-and) [`\|\|`](../../functions/search/full-text.md#a--b-or) [`!!`](../../functions/search/full-text.md#-a-not), [`ts_compound`](../../functions/search/full-text.md#ts_compound) |
 | [`term`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-term-query.html) / [`terms`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-terms-query.html) | ✅ | verbatim columns; [`ts_any`](../../functions/search/full-text.md#ts_any) / [`ts_all`](../../functions/search/full-text.md#ts_all) |
 | [`range`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-range-query.html) | ✅ | [`ts_between`](../../functions/search/full-text.md#ts_between), [`ts_lt`](../../functions/search/full-text.md#ts_lt)/[`le`](../../functions/search/full-text.md#ts_le)/[`gt`](../../functions/search/full-text.md#ts_gt)/[`ge`](../../functions/search/full-text.md#ts_ge) |
-| [`query_string`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-query-string-query.html) | ✅ | [`to_tsquery`](../../functions/search/full-text.md#to_tsquery), [`websearch_to_tsquery`](../../functions/search/full-text.md#websearch_to_tsquery) |
+| [`query_string`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-query-string-query.html) | ✅ | [`to_tsquery`](../../functions/search/full-text.md#to_tsquery), [`websearch_to_tsquery`](../../functions/search/full-text.md#websearch_to_tsquery); `a*~N` is a fuzzy prefix in `to_tsquery`, where `query_string` drops the `~N` |
 | [`more_like_this`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-mlt-query.html) | ⚠️ | No direct function; use the [`minhash`](../../functions/search/tokenizers/minhash.md) scalar function or [vector](./vector-search.md) similarity |
 
 ## Function mapping
@@ -56,7 +57,7 @@ The detailed mapping from each Elasticsearch query to the specific SereneDB func
 | [`match`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query.html) (`operator: and`) | [`plainto_tsquery`](../../functions/search/full-text.md#plainto_tsquery) |
 | [`match`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query.html) (`minimum_should_match`) | [`query::min_match(K)`](../../functions/search/full-text.md#query-min_matchk), for example `body @@ 'quick red fox'::min_match(2)` |
 | [`match_phrase`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query-phrase.html) | [`ts_phrase`](../../functions/search/full-text.md#ts_phrase) / [`phraseto_tsquery`](../../functions/search/full-text.md#phraseto_tsquery) |
-| [`match_phrase`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query-phrase.html) (`slop`) | [`ts_phrase`](../../functions/search/full-text.md#ts_phrase) with `slop := N` or `::slop(N)` |
+| [`match_phrase`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query-phrase.html) (`slop`) | [`ts_phrase`](../../functions/search/full-text.md#ts_phrase) with `slop := N` or `::slop(N)`; [how slop is counted](https://serenedb.com/blog/phrases-gaps-intervals-slop#slop) |
 | [`prefix`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-prefix-query.html) | [`ts_starts_with`](../../functions/search/full-text.md#ts_starts_with) |
 | [`wildcard`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-wildcard-query.html) | [`ts_like`](../../functions/search/full-text.md#ts_like) |
 | [`regexp`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-regexp-query.html) | [`ts_regexp`](../../functions/search/full-text.md#ts_regexp) |
@@ -73,7 +74,7 @@ The detailed mapping from each Elasticsearch query to the specific SereneDB func
 | [boost](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-boosting-query.html) (`^`) | [`^`](../../functions/search/full-text.md#a--factor-boost) operator |
 | [`_score`](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-similarity.html) (BM25) | [`BM25`](../../functions/search/scoring.md) and other [scorers](../../functions/search/scoring.md) |
 | [highlighting](https://www.elastic.co/guide/en/elasticsearch/reference/current/highlighting.html) | [`ts_highlight`](../../functions/search/highlighting.md), [`ts_offsets`](../../functions/search/highlighting.md) |
-| [kNN](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) | [`<->`](../../functions/vector.md) / [`<=>`](../../functions/vector.md) / [`<#>`](../../functions/vector.md) + `ORDER BY … LIMIT` |
+| [kNN](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) | [`<->`](../../functions/vector.md) / [`<=>`](../../functions/vector.md) / [`<+>`](../../functions/vector.md) / [`<#>`](../../functions/vector.md) + `ORDER BY … LIMIT` |
 | [geo queries](https://www.elastic.co/guide/en/elasticsearch/reference/current/geo-queries.html) | [`ST_Intersects`](../../functions/search/geo.md), [`ST_Contains`](../../functions/search/geo.md), [`ST_Distance_*`](../../functions/search/geo.md) |
 | [analyzer test](https://www.elastic.co/guide/en/elasticsearch/reference/current/test-analyzer.html) | [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) |
 
@@ -115,7 +116,7 @@ Elasticsearch suggesters read a field's terms to complete and correct what a use
 
 | Elasticsearch | SereneDB | Notes |
 |---|:---:|---|
-| [`completion` suggester](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-suggesters#completion-suggester) | ✅ | prefix match over the dictionary, ranked by document frequency ([Autocomplete](../../../cookbook/search/autocomplete.md)) |
+| [`completion` suggester](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-suggesters#completion-suggester) | ✅ | prefix match over the dictionary, ranked by document frequency; `fuzzy` is [`ts_levenshtein`](../../functions/search/full-text.md#ts_levenshtein) with `starts_with := true` ([Autocomplete](../../../cookbook/search/autocomplete.md)) |
 | [`term` suggester](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-suggesters#term-suggester) | ✅ | [`ts_levenshtein`](../../functions/search/full-text.md#ts_levenshtein) over the dictionary, ranked by [`ts_dict_score`](../../functions/search/term-dictionary.md) ([Spell Correction](../../../cookbook/search/spell-correction.md)) |
 | [`phrase` suggester](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-suggesters#phrase-suggester) | ⚠️ | correct each term with [`ts_levenshtein`](../../functions/search/full-text.md#ts_levenshtein); no whole-phrase language model ([Spell Correction](../../../cookbook/search/spell-correction.md)) |
 | [context suggester](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-suggesters#context-suggester) | ✅ | autocomplete with a `WHERE` filter on another indexed column |
@@ -124,7 +125,7 @@ Elasticsearch suggesters read a field's terms to complete and correct what a use
 
 | Elasticsearch | SereneDB | Notes |
 |---|:---:|---|
-| [Dense vector / kNN (IVF)](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) | ✅ | [Vector Search](./vector-search.md) |
+| [Dense vector / kNN](https://www.elastic.co/guide/en/elasticsearch/reference/current/knn-search.html) | ✅ | [Vector Search](./vector-search.md): [HNSW](./vector-search.md#hnsw) (`hnsw (...)`) or IVF (`ivf (...)`) indexes |
 | [Geo queries](https://www.elastic.co/guide/en/elasticsearch/reference/current/geo-queries.html) | ✅ | [Geospatial Search](./geospatial-search.md) (`ST_*`) |
 
 ## Aggregations
@@ -174,7 +175,7 @@ Pipeline aggregations post-process the output of other aggregations — SereneDB
 | [`bucket_selector`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-selector-aggregation.html) | [`HAVING`](../../query_syntax/having/index.md) |
 | [`bucket_sort`](https://www.elastic.co/guide/en/elasticsearch/reference/current/search-aggregations-pipeline-bucket-sort-aggregation.html) | [`ORDER BY`](../../query_syntax/orderby/index.md) `… ` [`LIMIT`](../../query_syntax/limit/index.md) |
 
-Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate functions over indexed (and [`INCLUDE`d](./modeling.md#indexed-vs-included-columns)) columns are answered without materializing the base table. Add columns you frequently aggregate to the index. On a keyword column a `terms` aggregation goes further and reads the [term dictionary](../../functions/search/term-dictionary.md) directly, so facet counts cost a dictionary walk rather than a scan; see [Faceted Search](../../../cookbook/search/faceted-search.md). The query below filters with `@@` and buckets the matches by category in one statement — the Elasticsearch equivalent of a `terms` aggregation inside a query:
+Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate functions over [`INCLUDE`d](./modeling.md#indexed-vs-included-columns) columns are answered without materializing the base table, so `INCLUDE` the columns you frequently aggregate. On an indexed keyword column a `terms` aggregation, a count grouped by the column, reads the [term dictionary](../../functions/search/term-dictionary.md) directly, so facet counts cost a dictionary walk rather than a scan; see [Faceted Search](../../../cookbook/search/faceted-search.md). The query below filters with `@@` and buckets the matches by category in one statement — the Elasticsearch equivalent of a `terms` aggregation inside a query:
 
 <SqlLogicTest id="sql/indexes/inverted/migrating-from-elasticsearch/example_001" />
 
@@ -184,7 +185,7 @@ Aggregates run **over the inverted index itself** — `GROUP BY` and aggregate f
 |---|:---:|---|
 | [Create / delete index](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-create-index.html) | ✅ | [`CREATE INDEX … USING inverted`](../../statements/create_index/inverted.md) / [`DROP INDEX`](../../statements/drop/index.md) |
 | [Reindex](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html) | ✅ | [`REINDEX INDEX`](./views.md#refreshing-the-index) for indexes over views, files and lakes; an index on a table follows its writes |
-| [Refresh](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-refresh.html) | ✅ | [`VACUUM (REFRESH_TABLE)`](../../statements/vacuum/index.md) ([Maintenance](./maintenance.md)) |
+| [Refresh](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-refresh.html) | ✅ | Not needed: a search through an index on a table finds every row committed before its snapshot was taken ([Maintenance](./maintenance.md#visibility)) |
 | [Force merge](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-forcemerge.html) | ✅ | [`VACUUM (COMPACT_TABLE)`](../../statements/vacuum/index.md) |
 | [Aliases](https://www.elastic.co/guide/en/elasticsearch/reference/current/aliases.html) | ✅ | Use a [view](../../statements/create_view/index.md) |
 | [Pagination](https://www.elastic.co/guide/en/elasticsearch/reference/current/paginate-search-results.html) (`from`/`size`, `search_after`) | ✅ | [`LIMIT` / `OFFSET`](../../query_syntax/limit/index.md), keyset pagination |

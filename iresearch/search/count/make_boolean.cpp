@@ -18,81 +18,95 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/search/count/make_boolean.hpp"
-
 #include <span>
-#include <utility>
 
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/search/count/boolean_sparse.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/count/disjoint.hpp"
+#include "iresearch/search/count/family.hpp"
+#include "iresearch/search/count/live_count.hpp"
+#include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/subtract.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
+#include "iresearch/search/detail/make_query.hpp"
+#include "iresearch/search/detail/with_mask.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 
 namespace irs::count {
+namespace {
 
-Root::ptr Api::MakeNegation(
-  std::span<const detail::PostingClause> exclude_terms,
-  std::span<const QueryBuilder::ptr> exclude_filters, const SubReader& segment,
-  uint64_t candidates, const Context& ctx) {
-  if (detail::builder::ExcludesDocsMask(exclude_terms, exclude_filters)) {
-    return detail::builder::MakeWindowNegation<Api>(
-      exclude_terms, exclude_filters, segment, ctx);
-  }
-  if (ctx.table != nullptr) {
-    return detail::builder::MakeSparseNegation<Api>(
-      exclude_terms, exclude_filters, segment, candidates, ctx);
-  }
-  Root::ptr excluded;
-  if (exclude_terms.size() + exclude_filters.size() == 1) {
-    excluded = exclude_terms.empty()
-                 ? exclude_filters.front()->PlanCount(ctx)
-                 : count::MakeTerm(exclude_terms.front(), segment, ctx);
-  } else {
-    if (exclude_filters.empty() && SubtractsPair(exclude_terms)) {
-      excluded = MakeSubtractDisjunction(exclude_terms.front(),
-                                         exclude_terms.back(), segment, ctx);
-    }
-    if (!excluded) {
-      excluded = detail::builder::MakeDisjunction<Api>(
-        exclude_terms, exclude_filters, segment, ctx);
-    }
-  }
-  if (!excluded) {
-    return {};
-  }
-  return memory::make_managed<Subtract>(
-    MakeAllCount(static_cast<doc_id_t>(segment.docs_count())),
-    std::move(excluded), ctx.partial);
+bool FewRuns(const detail::PostingClause& term,
+             const SegmentView& segment) noexcept {
+  const auto* mask = segment.Deleted();
+  const uint64_t runs = mask != nullptr ? mask->RunsBound() : 0;
+  return runs * doc_limits::kBlockSize <
+         uint64_t{kDenseRuns} * detail::CookieOf(term).docs_count;
 }
 
-Root::ptr Make(const BooleanQuery& query, const Context& ctx) {
+Root::ptr MakeShortcut(const BooleanQuery& query, const Context& ctx) {
+  if (ShouldSums(query, ctx)) {
+    const auto terms = query.Terms(Occur::Should);
+    return MakeWholeCount(detail::SumDocs(terms), ctx, [terms, ctx] {
+      return MakeTermsSum(terms, nullptr, ctx);
+    });
+  }
   const auto& segment = query.Segment();
   const auto must_terms = query.Terms(Occur::Must);
   const auto must_filters = query.Queries(Occur::Must);
   const auto should_terms = query.Terms(Occur::Should);
   const auto should_filters = query.Queries(Occur::Should);
   const bool no_must = must_terms.empty() && must_filters.empty();
+  if (ctx.table == nullptr && must_terms.size() == 1 && must_filters.empty() &&
+      should_terms.empty() && should_filters.empty() &&
+      detail::OnlyMask(query.Terms(Occur::MustNot),
+                       query.Queries(Occur::MustNot))) {
+    const auto& term = must_terms.front();
+    if (FewRuns(term, segment)) {
+      if (auto live = MakeLiveTerm(term, segment)) {
+        return live;
+      }
+    }
+    if (auto folded = detail::builder::MakeBitset<Family>(
+          {.must = must_terms,
+           .must_not_filters = query.Queries(Occur::MustNot)},
+          segment, ctx)) {
+      return folded;
+    }
+    if (auto live = MakeLiveTerm(term, segment)) {
+      return live;
+    }
+  }
   if (query.Terms(Occur::MustNot).empty() &&
       query.Queries(Occur::MustNot).empty()) {
     if (ctx.table == nullptr && should_terms.empty() &&
         should_filters.empty() && must_filters.empty() &&
         must_terms.size() == 2 &&
-        detail::SubtractsConjunction(
-          RarestOf(must_terms), static_cast<doc_id_t>(segment.docs_count()))) {
+        !detail::ProbeBeatsFold(RarestOf(must_terms), DensestOf(must_terms),
+                                static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted =
             MakeSubtractConjunction(must_terms, must_filters, segment, ctx)) {
         return subtracted;
       }
     } else if (ctx.table == nullptr && no_must && query.MinShouldMatch() == 1 &&
-               should_filters.empty() && SubtractsPair(should_terms)) {
+               should_filters.empty() &&
+               SubtractsPair(should_terms,
+                             static_cast<doc_id_t>(segment.Docs()))) {
       if (auto subtracted = MakeSubtractDisjunction(
             should_terms.front(), should_terms.back(), segment, ctx)) {
         return subtracted;
       }
     }
   }
-  return detail::builder::Make<Api>(query, ctx);
+  return {};
+}
+
+}  // namespace
+
+Root::ptr Family::Make(const BooleanQuery& query, const Context& ctx) {
+  if (auto shortcut = MakeShortcut(query, ctx)) {
+    return shortcut;
+  }
+  return detail::MakeQuery<Family>(query, ctx);
 }
 
 }  // namespace irs::count

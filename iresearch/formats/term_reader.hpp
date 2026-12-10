@@ -24,36 +24,43 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
+#include <span>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/store/data_input.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 struct FieldMeta;
 
-// The streams a posting list lives in. Handed to whatever decodes a term's
-// postings so it can reopen what it needs; `pos` and `pay` are null for a
-// field that stores neither.
 struct PostingsHandles {
-  const IndexInput* doc = nullptr;
-  const IndexInput* pos = nullptr;
-  const IndexInput* pay = nullptr;
+  const duckdb::InputFile* doc = nullptr;
+  const duckdb::InputFile* pos = nullptr;
+  const duckdb::InputFile* pay = nullptr;
 };
 
 struct TermReader : public AttributeProvider {
   using ptr = std::unique_ptr<TermReader>;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
+  using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
+  using TermAt = absl::FunctionRef<bytes_view(size_t)>;
+  using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
+
+  virtual SeekTermIterator::ptr IteratorUntil(bytes_view) const {
+    return iterator();
+  }
 
   // Feeds `acceptor` the documents containing `term`, stopping when it returns
   // false. Bounds-checks against the field's term range first, and answers a
@@ -61,6 +68,7 @@ struct TermReader : public AttributeProvider {
   // goes through here rather than building a term iterator and a postings
   // iterator per key.
   virtual void ReadDocs(bytes_view term, Acceptor acceptor) const = 0;
+  virtual void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const = 0;
 
   // The record of `term`; `docs_count == 0` when the field does not hold it,
   // which no record of a real term has -- a term is in the dictionary because
@@ -70,19 +78,34 @@ struct TermReader : public AttributeProvider {
   // has nowhere to walk to afterwards.
   virtual PostingMeta Lookup(bytes_view term) const = 0;
 
+  virtual bool Prefetch(bytes_view term) const { return false; }
+
+  virtual void LookupBatch(size_t count, TermAt term,
+                           FoundTerm found) const = 0;
+
+  virtual bool CoverRange(bytes_view from, bytes_view to,
+                          TermVisitor visit) const = 0;
+
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const LevenshteinAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&) const = delete;
+
+  virtual SeekTermIterator::ptr iterator(
+    const LevenshteinPrefixAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&) const =
+    delete;
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpConjunction& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpConjunction&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const FuzzyConjunction& acceptor) const = 0;
-
-  virtual std::unique_ptr<IndexInput> ReopenPayload() const { return nullptr; }
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;
@@ -99,11 +122,39 @@ struct TermReader : public AttributeProvider {
   // Returns the most significant term.
   virtual bytes_view max() const = 0;
 
+  virtual void SampleTerms(
+    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
+
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;
 
   // The streams this field's postings live in.
   virtual PostingsHandles Handles() const noexcept = 0;
+
+  uint32_t key_width = 0;
+  bool single_valued = false;
 };
+
+template<typename Field>
+void ReadPostingDocs(const Field& field, const PostingMeta& meta,
+                     TermReader::Acceptor acceptor) {
+  if (meta.docs_count == 0) {
+    return;
+  }
+  if (meta.docs_count == 1) {
+    acceptor(doc_limits::min() + meta.doc_delta);
+    return;
+  }
+  auto docs_it = field.PostingsOf(IndexFeatures::None, meta, {});
+  doc_id_t docs[doc_limits::kBlockSize];
+  while (const auto n = docs_it->NextDocs(docs, nullptr)) {
+    for (uint32_t i = 0; i != n; ++i) {
+      SDB_ASSERT(doc_limits::valid(docs[i]));
+      if (!acceptor(docs[i])) {
+        return;
+      }
+    }
+  }
+}
 
 }  // namespace irs

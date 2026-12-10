@@ -1,5 +1,6 @@
 ---
 title: UPDATE
+description: "Change column values in existing rows with UPDATE ... SET and a WHERE filter, or update one table from another with FROM and joins."
 split: headings
 ---
 
@@ -52,6 +53,8 @@ In this example `AS true_original` and `AS new` are both required.
 To select the rows to update, `UPDATE` statements can use the `FROM` clause and express joins via the `WHERE` clause. For example:
 
 <SqlLogicTest id="sql/statements/update/index/example_008" />
+
+A row that the join matches more than once is updated once, with the values of one of its matches; which match is not defined. It is counted and returned by `RETURNING` once.
 
 To increase the revenue of all cities in France, join the `city` and the `country` tables, and filter on the latter:
 

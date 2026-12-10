@@ -20,21 +20,20 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <memory>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
 
-#include "search/search_table.h"
+#include "catalog/entry/search_table.h"
 
 namespace sdb::connector {
 
 class SereneDBSearchTruncate final : public duckdb::PhysicalOperator {
  public:
   SereneDBSearchTruncate(duckdb::PhysicalPlan& plan,
-                         std::shared_ptr<search::SearchTable> data,
-                         duckdb::Identifier table_name,
-                         duckdb::idx_t estimated_cardinality,
-                         bool clears_shard);
+                         const catalog::SearchTableEntry& table,
+                         duckdb::idx_t estimated_cardinality);
+
+  std::string GetName() const final { return "TRUNCATE"; }
 
   bool IsSource() const final { return true; }
   duckdb::SourceResultType GetDataInternal(
@@ -42,9 +41,7 @@ class SereneDBSearchTruncate final : public duckdb::PhysicalOperator {
     duckdb::OperatorSourceInput& input) const final;
 
  private:
-  std::shared_ptr<search::SearchTable> _data;
-  duckdb::Identifier _table_name;
-  bool _clears_shard;
+  const catalog::SearchTableEntry& _table;
 };
 
 }  // namespace sdb::connector

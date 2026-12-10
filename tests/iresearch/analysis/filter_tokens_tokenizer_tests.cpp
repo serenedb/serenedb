@@ -18,17 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/filter_tokens_tokenizer.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <random>
 #include <string>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
+#include "bound_config.hpp"
 #include "gtest/gtest.h"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 
 namespace {
@@ -36,15 +38,14 @@ namespace {
 using irs::analysis::FilterTokensTokenizer;
 using Options = FilterTokensTokenizer::Options;
 
-duckdb::ClientContext& TestContext() {
-  static auto* conn =
-    new duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
-  return *conn->context;
+Options Bind(Options opts) {
+  return std::get<Options>(
+    tests::Bound(irs::analysis::TokenizerOptions{std::move(opts)}).config);
 }
 
 bool Passes(Options opts, std::string_view value) {
-  FilterTokensTokenizer stream{opts};
-  stream.Bind(TestContext());
+  FilterTokensTokenizer stream{Bind(std::move(opts)), tests::MakeCtx()};
+  stream.Bind(tests::EngineContext());
   const auto tokens = tests::Analyze(stream, value);
   EXPECT_TRUE(tokens.has_value());
   EXPECT_LE(tokens->size(), 1);
@@ -62,7 +63,7 @@ bool Passes(Options opts, std::string_view value) {
 size_t RefChars(std::string_view value) {
   size_t n = 0;
   for (const char c : value) {
-    n += (static_cast<uint8_t>(c) & 0xC0) != 0x80;
+    n += !duckdb::Utf8Proc::IsContinuation(static_cast<uint8_t>(c));
   }
   return n;
 }
@@ -70,8 +71,10 @@ size_t RefChars(std::string_view value) {
 irs::analysis::PipelineTokenizer SplitThenFilter(Options opts) {
   std::vector<irs::analysis::Tokenizer::ptr> stages;
   stages.emplace_back(irs::analysis::DelimitedTokenizer::Make(
-    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "}));
-  stages.emplace_back(FilterTokensTokenizer::Make(std::move(opts)));
+    irs::analysis::DelimitedTokenizer::Options{.delimiter = " "},
+    tests::MakeCtx()));
+  stages.emplace_back(
+    FilterTokensTokenizer::Make(Bind(std::move(opts)), tests::MakeCtx()));
   return irs::analysis::PipelineTokenizer{std::move(stages)};
 }
 
@@ -82,7 +85,7 @@ TEST(filter_tokens_tokenizer_test, consts) {
 }
 
 TEST(filter_tokens_tokenizer_test, traits) {
-  auto stream = FilterTokensTokenizer::Make({});
+  auto stream = FilterTokensTokenizer::Make({}, tests::MakeCtx());
   ASSERT_NE(nullptr, stream);
   ASSERT_EQ(irs::Type<FilterTokensTokenizer>::id(), stream->type());
   ASSERT_TRUE(stream->Traits().unique);
@@ -162,13 +165,11 @@ TEST(filter_tokens_tokenizer_test, predicate_and_length_combine) {
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_must_be_boolean) {
-  FilterTokensTokenizer stream{{.predicate = "length(input)"}};
-  ASSERT_THROW(stream.Bind(TestContext()), irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = "length(input)"}), irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, predicate_rejects_subqueries) {
-  ASSERT_THROW(FilterTokensTokenizer({.predicate = "input IN (SELECT 'a')"}),
-               irs::SqlException);
+  ASSERT_THROW(Bind({.predicate = "input IN (SELECT 'a')"}), irs::SqlException);
 }
 
 TEST(filter_tokens_tokenizer_test, pipeline_drops_without_position_gaps) {
@@ -185,7 +186,7 @@ TEST(filter_tokens_tokenizer_test, pipeline_drops_without_position_gaps) {
 TEST(filter_tokens_tokenizer_test, pipeline_predicate_keeps_offsets) {
   auto pipe = SplitThenFilter(
     {.min_length = 2, .predicate = "input NOT IN ('the', 'over')"});
-  pipe.Bind(TestContext());
+  pipe.Bind(tests::EngineContext());
   const std::string data = "the quick fox a over the lazy dog";
   const auto tokens = tests::Analyze(pipe, data);
   ASSERT_TRUE(tokens.has_value());
@@ -198,7 +199,7 @@ TEST(filter_tokens_tokenizer_test, pipeline_predicate_keeps_offsets) {
 
 TEST(filter_tokens_tokenizer_test, pipeline_predicate_spans_batches) {
   auto pipe = SplitThenFilter({.predicate = "length(input) % 3 = 0"});
-  pipe.Bind(TestContext());
+  pipe.Bind(tests::EngineContext());
   std::string data;
   std::vector<std::string> expected;
   for (size_t i = 0; i < 5000; ++i) {
@@ -231,8 +232,8 @@ TEST(filter_tokens_tokenizer_test, column_fill_matches_per_value) {
   }
   const Options opts{
     .min_length = 2, .max_length = 40, .predicate = "input NOT LIKE 'http%'"};
-  FilterTokensTokenizer stream{opts};
-  stream.Bind(TestContext());
+  FilterTokensTokenizer stream{Bind(opts), tests::MakeCtx()};
+  stream.Bind(tests::EngineContext());
   std::vector<duckdb::string_t> vals;
   for (const auto& v : values) {
     vals.emplace_back(v.data(), static_cast<uint32_t>(v.size()));

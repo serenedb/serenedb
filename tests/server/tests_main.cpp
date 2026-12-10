@@ -21,17 +21,33 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
-#include "query/config.h"
+#include "app/embedded.h"
+#include "engine_context.h"
+
+namespace sdb::test {
+namespace {
+
+constinit duckdb::Connection* gEngineConnection = nullptr;
+
+}  // namespace
+
+duckdb::ClientContext& EngineContext() { return *gEngineConnection->context; }
+
+}  // namespace sdb::test
 
 int main(int argc, char** argv) {
+  irs::CheckCpuFeatures(argv[0]);
   ::testing::InitGoogleTest(&argc, argv);
   irs::InitOptimizeRules();
-  irs::DuckDBEngine::Instance().Initialize(
-    &sdb::connector::RegisterConfigVariables);
+  sdb::app::StartEmbedded(true);
+  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  sdb::test::gEngineConnection = connection.get();
   const int rc = RUN_ALL_TESTS();
-  irs::DuckDBEngine::Instance().CloseDatabases();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::test::gEngineConnection = nullptr;
+  connection.reset();
+  sdb::app::StopEmbedded();
   return rc;
 }

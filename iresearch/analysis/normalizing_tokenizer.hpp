@@ -20,11 +20,12 @@
 
 #pragma once
 
+#include <iresearch/icu/text/text_transform.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
-#include <text_transform.hpp>
 #include <tuple>
+#include <vector>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/utils/locale_serde.hpp"
@@ -53,22 +54,19 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     bool accent{true};
     NormForm form{NormForm::Nfc};
     bool fold{false};
+    std::vector<uint32_t> keep_marks;
   };
-  static ptr Make(Options opts);
+
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "normalize_tokens";
   }
 
-  explicit NormalizingTokenizer(Options options);
+  static TokenTraits ResolveTraits(const Options& opts);
 
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true,
-      .offsets = true,
-      .keeps_ascii = _case_path != CasePath::Icu,
-    };
-  }
+  explicit NormalizingTokenizer(Options options,
+                                duckdb::SharedObjectCache& cache);
 
   std::tuple<Case, bool, bool> PrepareBatch(BlockTraits traits);
 
@@ -94,6 +92,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
     Icu,
   };
 
+  static CasePath PathFor(const Options& opts);
+
   template<TokenLayout Layout, typename Sink>
   IRS_NO_INLINE bool UnicodeEmit(const duckdb::string_t& raw, Sink& sink);
   template<TokenLayout Layout, Case C, NormForm F, typename Sink>
@@ -112,6 +112,9 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   std::string _decompose_buf;
   CasePath _case_path = CasePath::Fast;
 };
+
+extern template class TypedTokenizer<NormalizingTokenizer>;
+extern template struct TypedTokenStage<NormalizingTokenizer>;
 
 }  // namespace analysis
 }  // namespace irs

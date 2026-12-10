@@ -69,6 +69,14 @@ doc_vedernikoff
 
 
 # Refused while the role still owns the table it created and holds schema grants.
+skipif serenedb
+statement error
+DROP ROLE doc_vedernikoff;
+----
+db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE doc_vedernikoff;
 ----
@@ -117,6 +125,14 @@ REVOKE ALL ON SCHEMA public FROM doc_vedernikoff;
 
 
 # Still refused: it owns the created table even after schema grants are gone.
+skipif serenedb
+statement error
+DROP ROLE doc_vedernikoff;
+----
+db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE doc_vedernikoff;
 ----
@@ -164,6 +180,14 @@ DROP ROLE doc_vedernikoff;
 
 
 # The new owner is now pinned by the table (and its owned PK sequence).
+skipif serenedb
+statement error
+DROP ROLE doc_kostya;
+----
+db error: ERROR: role "doc_kostya" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE doc_kostya;
 ----
@@ -220,6 +244,14 @@ REVOKE SELECT ON doc_base FROM doc_vedernikoff;
 
 
 # Still refused: owns the view it created.
+skipif serenedb
+statement error
+DROP ROLE doc_vedernikoff;
+----
+db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE doc_vedernikoff;
 ----
@@ -256,6 +288,14 @@ statement ok
 REVOKE ALL ON SCHEMA public FROM doc_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE doc_vedernikoff;
+----
+db error: ERROR: role "doc_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE doc_vedernikoff;
 ----

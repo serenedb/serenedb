@@ -20,15 +20,19 @@
 
 #include "iresearch/search/detail/term_acceptor.hpp"
 
-#include <absl/base/call_once.h>
-
 #include <algorithm>
+#include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 
 namespace irs {
@@ -168,35 +172,55 @@ class WalkSource final : public TermAcceptorSource {
   std::shared_ptr<const A> _acceptor;
 };
 
+template<bool kStartsWith>
 class FuzzySource final : public TermAcceptorSource {
+  using Acceptor = std::conditional_t<kStartsWith, LevenshteinPrefixAcceptor,
+                                      LevenshteinAcceptor>;
+
  public:
-  explicit FuzzySource(
-    std::shared_ptr<const LevenshteinAcceptor> fuzzy) noexcept
-    : _fuzzy{std::move(fuzzy)} {}
+  explicit FuzzySource(std::shared_ptr<const LevenshteinAcceptor> fuzzy)
+    : _acceptor{Wrap(std::move(fuzzy))} {}
 
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
-    absl::call_once(_once, [this] {
-      if (_fuzzy->LowerBound().empty()) {
-        _dfa = FuzzyConjunction::Make(_fuzzy);
-      }
-    });
-    if (_dfa) {
-      return reader.iterator(*_dfa);
+    const auto& dfa =
+      _dfa.Get([this]() -> std::unique_ptr<const FuzzyConjunction> {
+        if (!_acceptor->LowerBound().empty()) {
+          return nullptr;
+        }
+        return _acceptor->Visit([&]<typename A>(const A& typed)
+                                  -> std::unique_ptr<const FuzzyConjunction> {
+          return FuzzyConjunctionOf<A>::Make(
+            std::shared_ptr<const A>{_acceptor, &typed});
+        });
+      });
+    if (dfa) {
+      return reader.iterator(*dfa);
     }
-    return reader.iterator(*_fuzzy);
+    return reader.iterator(*_acceptor);
   }
 
   TermPredicate::ptr Predicate() const final {
-    return MakeTermPredicate(
-      [fuzzy = _fuzzy](bytes_view term) { return fuzzy->Matches(term); });
+    return _acceptor->Visit([&]<typename A>(const A& typed) {
+      return MakeTermPredicate(
+        [acceptor = std::shared_ptr<const A>{_acceptor, &typed}](
+          bytes_view term) { return acceptor->Matches(term); });
+    });
   }
 
  private:
-  std::shared_ptr<const LevenshteinAcceptor> _fuzzy;
-  mutable absl::once_flag _once;
-  mutable std::shared_ptr<const FuzzyConjunction> _dfa;
+  static std::shared_ptr<const Acceptor> Wrap(
+    std::shared_ptr<const LevenshteinAcceptor> fuzzy) {
+    if constexpr (kStartsWith) {
+      return MakeLevenshteinPrefixAcceptor(std::move(fuzzy));
+    } else {
+      return fuzzy;
+    }
+  }
+
+  std::shared_ptr<const Acceptor> _acceptor;
+  Lazy<std::unique_ptr<const FuzzyConjunction>> _dfa;
 };
 
 class BothPredicate final : public TermPredicate {
@@ -213,16 +237,20 @@ class BothPredicate final : public TermPredicate {
   TermPredicate::ptr _rhs;
 };
 
-class BorrowedPredicate final : public TermPredicate {
- public:
-  explicit BorrowedPredicate(const TermPredicate& impl) noexcept
-    : _impl{&impl} {}
-
-  bool Accepts(bytes_view term) const final { return _impl->Accepts(term); }
-
- private:
-  const TermPredicate* _impl;
+struct Residual {
+  Filter::ptr filter;
+  TermPredicate::ptr predicate;
 };
+
+std::shared_ptr<const Residual> MakeResidual(Filter::ptr&& filter) {
+  if (!filter) {
+    return nullptr;
+  }
+  auto predicate = filter->CompileTermPredicate();
+  SDB_ASSERT(predicate);
+  return std::make_shared<const Residual>(std::move(filter),
+                                          std::move(predicate));
+}
 
 class ConjunctionSource final : public TermAcceptorSource {
  public:
@@ -230,40 +258,39 @@ class ConjunctionSource final : public TermAcceptorSource {
                     Filter::ptr&& residual)
     : _driver{std::move(driver)},
       _bounds{std::move(bounds)},
-      _residual{std::move(residual)},
-      _predicate{_residual ? _residual->CompileTermPredicate() : nullptr} {
-    SDB_ASSERT(!_residual || _predicate);
-  }
+      _residual{MakeResidual(std::move(residual))} {}
 
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
-    auto it = _driver ? _driver->Iterator(reader) : reader.iterator();
-    if (!_predicate && _bounds.lower.empty() && _bounds.upper.empty()) {
+    auto it =
+      _driver ? _driver->Iterator(reader) : reader.IteratorUntil(_bounds.upper);
+    if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
       return it;
     }
     return memory::make_managed<BoundedTermIterator>(
-      std::move(it), _bounds.lower, _bounds.upper, _predicate.get());
+      std::move(it), _bounds.lower, _bounds.upper,
+      _residual ? _residual->predicate.get() : nullptr);
   }
 
   TermPredicate::ptr Predicate() const final {
+    if (!_residual) {
+      return _driver->Predicate();
+    }
+    auto checked = MakeTermPredicate([residual = _residual](bytes_view term) {
+      return residual->predicate->Accepts(term);
+    });
     if (!_driver) {
-      SDB_ASSERT(_predicate);
-      return std::make_unique<BorrowedPredicate>(*_predicate);
+      return checked;
     }
-    auto exact = _driver->Predicate();
-    if (!_predicate) {
-      return exact;
-    }
-    return std::make_unique<BothPredicate>(
-      std::move(exact), std::make_unique<BorrowedPredicate>(*_predicate));
+    return std::make_unique<BothPredicate>(_driver->Predicate(),
+                                           std::move(checked));
   }
 
  private:
   TermAcceptorSource::ptr _driver;
   TermBounds _bounds;
-  Filter::ptr _residual;
-  TermPredicate::ptr _predicate;
+  std::shared_ptr<const Residual> _residual;
 };
 
 }  // namespace
@@ -272,6 +299,14 @@ TermAcceptorSource::ptr MakePatternSource(bytes_view pattern,
                                           PatternKind kind) {
   SDB_ASSERT(kind != PatternKind::Fused);
   auto acceptor = PatternCache::Instance().Get(pattern, kind);
+  if (const auto error = acceptor->Error(); !error.empty()) {
+    if (kind == PatternKind::Wildcard || kind == PatternKind::WildcardBytes) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("pattern is too complex"));
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+                    ERR_MSG("invalid regular expression: ", error));
+  }
   if (acceptor->Finite()) {
     return std::make_shared<const LiteralSetSource>(std::move(acceptor));
   }
@@ -279,8 +314,10 @@ TermAcceptorSource::ptr MakePatternSource(bytes_view pattern,
 }
 
 TermAcceptorSource::ptr MakeFuzzySource(
-  std::shared_ptr<const LevenshteinAcceptor> fuzzy) {
-  return std::make_shared<const FuzzySource>(std::move(fuzzy));
+  std::shared_ptr<const LevenshteinAcceptor> fuzzy, bool starts_with) {
+  return Resolve(starts_with, [&]<bool kStartsWith> -> TermAcceptorSource::ptr {
+    return std::make_shared<const FuzzySource<kStartsWith>>(std::move(fuzzy));
+  });
 }
 
 TermAcceptorSource::ptr MakeJointSource(
@@ -291,12 +328,16 @@ TermAcceptorSource::ptr MakeJointSource(
     return std::make_shared<const WalkSource<RegexpConjunction>>(
       std::make_shared<const RegexpConjunction>(patterns));
   }
-  if (patterns.empty()) {
-    return std::make_shared<const WalkSource<LevenshteinAcceptor>>(
-      std::move(fuzzy));
-  }
-  return std::make_shared<const WalkSource<FuzzyConjunction>>(
-    std::make_shared<const FuzzyConjunction>(patterns, std::move(fuzzy)));
+  return fuzzy->Visit(
+    [&]<typename A>(const A& typed) -> TermAcceptorSource::ptr {
+      std::shared_ptr<const A> acceptor{fuzzy, &typed};
+      if (patterns.empty()) {
+        return std::make_shared<const WalkSource<A>>(std::move(acceptor));
+      }
+      return std::make_shared<const WalkSource<FuzzyConjunction>>(
+        std::make_shared<const FuzzyConjunctionOf<A>>(patterns,
+                                                      std::move(acceptor)));
+    });
 }
 
 TermAcceptorSource::ptr MakeConjunctionSource(TermAcceptorSource::ptr driver,

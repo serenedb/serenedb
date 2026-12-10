@@ -21,66 +21,73 @@
 #include "sql_tokenizer.hpp"
 
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/column_definition.hpp>
-#include <duckdb/parser/column_list.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder/check_binder.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/parser/column_list.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder/check_binder.hpp>
 #include <memory>
 #include <vector>
 
+#include "iresearch/analysis/token_type.hpp"
+#include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace irs::analysis {
 namespace {
 
-constexpr std::string_view kInputColumn = "input";
 constexpr uint32_t kBatch = STANDARD_VECTOR_SIZE;
-
-duckdb::LogicalTypeId ElementType(const duckdb::LogicalType& type) noexcept {
-  return type.id() == duckdb::LogicalTypeId::LIST
-           ? duckdb::ListType::GetChildType(type).id()
-           : type.id();
-}
 
 void ValidateParsed(std::string_view owner, duckdb::ParsedExpression& expr) {
   switch (expr.GetExpressionClass()) {
     case duckdb::ExpressionClass::SUBQUERY:
-      THROW_SQL_ERROR(ERR_MSG(owner, ": subqueries are not allowed"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(owner, ": subqueries are not allowed"));
     case duckdb::ExpressionClass::PARAMETER:
-      THROW_SQL_ERROR(ERR_MSG(owner, ": parameters are not allowed"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(owner, ": parameters are not allowed"));
     case duckdb::ExpressionClass::FUNCTION: {
       auto& func = expr.Cast<duckdb::FunctionExpression>();
       const auto& name = func.GetQualifiedName();
-      if ((!name.Catalog().empty() && name.Catalog() != SYSTEM_CATALOG) ||
-          (!name.Schema().empty() && name.Schema() != DEFAULT_SCHEMA)) {
-        THROW_SQL_ERROR(ERR_MSG(owner, ": function \"",
-                                name.Name().GetIdentifierName(),
-                                "\": only built-in functions are allowed"));
+      if (!func.IsBuiltin() &&
+          (!name.Catalog().empty() ||
+           (!name.Schema().empty() &&
+            name.Schema() != irs::StaticStrings::kPgCatalogSchema))) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+          ERR_MSG(owner, ": function \"", name.Name().GetIdentifierName(),
+                  "\": only built-in functions are allowed"));
       }
       if (name.Name().GetIdentifierName().starts_with("ts_")) {
-        THROW_SQL_ERROR(ERR_MSG(
-          owner, ": text-search function \"", name.Name().GetIdentifierName(),
-          "\" is not allowed in a ", owner,
-          " tokenizer expression (it would recurse into the tokenizer)"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+          ERR_MSG(
+            owner, ": text-search function \"", name.Name().GetIdentifierName(),
+            "\" is not allowed in a ", owner,
+            " tokenizer expression (it would recurse into the tokenizer)"));
       }
-      func.SetQualifiedName(duckdb::Identifier{SYSTEM_CATALOG},
-                            duckdb::Identifier{DEFAULT_SCHEMA}, name.Name());
+      func.SetQualifiedName(duckdb::QualifiedName{name.Name()});
+      func.BuiltinMutable() = true;
     } break;
     default:
       break;
@@ -94,12 +101,13 @@ std::unique_ptr<duckdb::ParsedExpression> ParseInputExpression(
   std::string_view owner, std::string_view text) {
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> exprs;
   try {
-    exprs = duckdb::Parser::ParseExpressionList(std::string{text});
+    exprs = duckdb::Parser::GetBuiltinParser().ParseExpressionList(text);
   } catch (const std::exception& e) {
-    THROW_SQL_ERROR(ERR_MSG(owner, ": ", e.what()));
+    irs::pg::ThrowWithContext(owner, e);
   }
   if (exprs.size() != 1) {
-    THROW_SQL_ERROR(ERR_MSG(owner, ": expected exactly one expression"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(owner, ": expected exactly one expression"));
   }
   ValidateParsed(owner, *exprs[0]);
   return std::move(exprs[0]);
@@ -110,17 +118,16 @@ void VerifyFunctionsExist(duckdb::ClientContext& ctx, std::string_view owner,
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
     const auto& name =
       expr.Cast<duckdb::FunctionExpression>().GetQualifiedName().Name();
-    auto& sys = duckdb::Catalog::GetSystemCatalog(ctx);
     const auto exists = [&](duckdb::CatalogType type) {
-      return sys
-               .GetEntry(ctx, type, duckdb::Identifier{DEFAULT_SCHEMA}, name,
-                         duckdb::OnEntryNotFound::RETURN_NULL)
-               .get() != nullptr;
+      return duckdb::Catalog::GetBuiltinEntry(
+               ctx, type, name, duckdb::OnEntryNotFound::RETURN_NULL) !=
+             nullptr;
     };
     if (!exists(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY) &&
         !exists(duckdb::CatalogType::MACRO_ENTRY) &&
         !exists(duckdb::CatalogType::AGGREGATE_FUNCTION_ENTRY)) {
-      THROW_SQL_ERROR(ERR_MSG(owner, ": function \"", name.GetIdentifierName(),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                      ERR_MSG(owner, ": function \"", name.GetIdentifierName(),
                               "\": only built-in functions are allowed"));
     }
   }
@@ -131,14 +138,17 @@ void VerifyFunctionsExist(duckdb::ClientContext& ctx, std::string_view owner,
 }
 
 duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
-  duckdb::ClientContext& ctx, std::string_view owner,
-  const duckdb::ParsedExpression& parsed) {
+  BindContext& bind_ctx, std::string_view owner,
+  const duckdb::ParsedExpression& parsed, const duckdb::LogicalType& input) {
+  auto& ctx = bind_ctx.client;
   VerifyFunctionsExist(ctx, owner, parsed);
   auto expr = parsed.Copy();
-  auto binder = duckdb::Binder::CreateBinder(ctx);
+  auto binder = bind_ctx.schema
+                  ? duckdb::Binder::CreateTableBinder(ctx, *bind_ctx.schema)
+                  : duckdb::Binder::CreateBinder(ctx);
   duckdb::ColumnList columns;
-  columns.AddColumn(duckdb::ColumnDefinition{duckdb::Identifier{kInputColumn},
-                                             duckdb::LogicalType::VARCHAR});
+  columns.AddColumn(
+    duckdb::ColumnDefinition{duckdb::Identifier{kInputColumn}, input});
   duckdb::physical_index_set_t bound_columns;
   duckdb::CheckBinder check_binder{*binder, ctx, duckdb::Identifier{owner},
                                    columns, bound_columns};
@@ -148,10 +158,13 @@ duckdb::unique_ptr<duckdb::Expression> BindInputExpression(
   try {
     bound = check_binder.Bind(expr);
   } catch (const std::exception& e) {
-    THROW_SQL_ERROR(ERR_MSG(owner, ": ", duckdb::ErrorData{e}.RawMessage()));
+    irs::pg::ThrowWithContext(owner, e);
   }
-  if (bound->IsVolatile()) {
-    THROW_SQL_ERROR(ERR_MSG(owner, ": volatile expressions are not allowed"));
+  if (!bound->IsConsistent() ||
+      binder->GetStatementProperties().always_require_rebind) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG(owner, ": functions in the expression must be immutable"));
   }
   return bound;
 }
@@ -163,6 +176,21 @@ void RunInTransaction(duckdb::ClientContext& ctx, Fn&& fn) {
   } else {
     ctx.RunFunctionInTransaction(fn);
   }
+}
+
+duckdb::unique_ptr<duckdb::Expression> AsTokens(
+  duckdb::ClientContext& ctx, duckdb::unique_ptr<duckdb::Expression> bound) {
+  const auto& type = bound->GetReturnType();
+  const auto id = type.id();
+  const bool list =
+    id == duckdb::LogicalTypeId::LIST || id == duckdb::LogicalTypeId::ARRAY;
+  const auto term = ResolveTokenType(type);
+  if (id != duckdb::LogicalTypeId::ARRAY &&
+      ElementType(type).id() == term.id()) {
+    return bound;
+  }
+  return duckdb::BoundCastExpression::AddCastToType(
+    ctx, std::move(bound), list ? duckdb::LogicalType::LIST(term) : term);
 }
 
 bool IsDirectCall(const duckdb::Expression& expr) {
@@ -261,7 +289,7 @@ struct SqlCall {
     Node(const duckdb::Expression& expr, duckdb::ExpressionState& node_state,
          const duckdb::Vector& input, duckdb::Allocator& allocator) {
       if (!IsDirectCall(expr)) {
-        const duckdb::LogicalType type = duckdb::LogicalType::VARCHAR;
+        const auto& type = input.GetType();
         args.InitializeEmpty(std::span{&type, 1});
         args.data[0].Reference(input);
         return;
@@ -314,15 +342,16 @@ struct SqlCall {
     std::vector<Child> children;
   };
 
-  SqlCall(duckdb::ClientContext& ctx, const duckdb::Expression& expr)
+  SqlCall(duckdb::ClientContext& ctx, const duckdb::Expression& expr,
+          const duckdb::LogicalType& input)
     : executor{ctx, expr},
       result_cache{executor.GetAllocator(), expr.GetReturnType()},
       result{result_cache},
-      root{expr, *executor.GetStates()[0]->root_state,
-           duckdb::Vector{duckdb::LogicalType::VARCHAR,
-                          reinterpret_cast<duckdb::data_ptr_t>(values.data()),
-                          kBatch},
-           executor.GetAllocator()} {}
+      root{
+        expr, *executor.GetStates()[0]->root_state,
+        duckdb::Vector{
+          input, reinterpret_cast<duckdb::data_ptr_t>(values.data()), kBatch},
+        executor.GetAllocator()} {}
 
   void Run(uint32_t count) {
     result.ResetFromCache(result_cache);
@@ -346,47 +375,107 @@ struct SqlCall {
   Node root;
 };
 
-SqlTokenizer::SqlTokenizer(Options opts)
-  : _parsed{ParseInputExpression(type_name(), opts.expression)} {}
+namespace {
+
+std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
+                                  BoundSqlExpression& expression,
+                                  std::string_view owner,
+                                  const duckdb::LogicalType& input) {
+  const auto& expr = expression.Get(ctx, owner);
+  try {
+    return std::make_unique<SqlCall>(ctx, expr, input);
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(owner, e);
+  }
+}
+
+}  // namespace
+
+BoundSql BindSql(BindContext& ctx, std::string_view owner,
+                 std::string_view text, const duckdb::LogicalType& input,
+                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
+                   duckdb::unique_ptr<duckdb::Expression>)>
+                   shape) {
+  const auto parsed = ParseInputExpression(owner, text);
+  duckdb::unique_ptr<duckdb::Expression> bound;
+  RunInTransaction(ctx.client, [&] {
+    bound = shape(BindInputExpression(ctx, owner, *parsed, input));
+  });
+  if (!ctx.row_alone(*bound)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG(owner, ": the expression depends on the session"),
+                    ERR_HINT("Its result must follow from the value alone, "
+                             "not from settings such as TimeZone or "
+                             "bytea_output."));
+  }
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer::Serialize(*bound, stream);
+  auto type = bound->GetReturnType();
+  return {
+    .expression = std::make_shared<BoundSqlExpression>(
+      std::string{reinterpret_cast<const char*>(stream.GetData()),
+                  stream.GetPosition()},
+      std::move(bound)),
+    .type = std::move(type),
+  };
+}
+
+BoundSqlExpression::BoundSqlExpression(
+  std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr)
+  : _bytes{std::move(bytes)}, _expr{std::move(expr)} {}
+
+BoundSqlExpression::~BoundSqlExpression() = default;
+
+const duckdb::Expression& BoundSqlExpression::Get(duckdb::ClientContext& ctx,
+                                                  std::string_view owner) {
+  const absl::MutexLock lock{&_mutex};
+  if (!_expr) {
+    duckdb::MemoryStream stream{
+      reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
+    duckdb::bound_parameter_map_t params;
+    duckdb::unique_ptr<duckdb::Expression> expr;
+    RunInTransaction(ctx, [&] {
+      try {
+        expr = duckdb::BinaryDeserializer::Deserialize<duckdb::Expression>(
+          stream, ctx, params);
+      } catch (const std::exception& e) {
+        irs::pg::ThrowWithContext(owner, e);
+      }
+    });
+    _expr = std::move(expr);
+  }
+  return *_expr;
+}
+
+SqlTokenizer::SqlTokenizer(const Options& options, const MakeContext& ctx)
+  : Tokenizer{ResolveTraits(options)},
+    _expression{options.bound},
+    _input{ctx.input} {
+  SDB_ASSERT(_expression);
+}
 
 SqlTokenizer::~SqlTokenizer() = default;
 
-Tokenizer::ptr SqlTokenizer::Make(Options opts) {
-  return std::make_unique<SqlTokenizer>(std::move(opts));
+Tokenizer::ptr SqlTokenizer::Make(const Options& options,
+                                  const MakeContext& ctx) {
+  return std::make_unique<SqlTokenizer>(options, ctx);
 }
 
-void SqlTokenizer::BindExpression(duckdb::ClientContext& ctx) {
-  auto bound = BindInputExpression(ctx, type_name(), *_parsed);
-  const auto& type = bound->GetReturnType();
-  const auto element = ElementType(type);
-  if (element != duckdb::LogicalTypeId::VARCHAR &&
-      element != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_MSG(
-      "sql: expression must return VARCHAR, BLOB, or a list of them, got ",
-      type.ToString()));
-  }
-  _expr = std::move(bound);
-  _parsed.reset();
-}
-
-TokenTraits SqlTokenizer::Traits() const noexcept {
-  if (!_expr) {
-    return {};
-  }
-  const auto& type = _expr->GetReturnType();
-  return {.output = ElementType(type),
-          .unique = type.id() != duckdb::LogicalTypeId::LIST};
+TokenizerOptions SqlTokenizer::Bind(Options def,
+                                    const duckdb::LogicalType& input,
+                                    BindContext& ctx) {
+  const duckdb::LogicalType text{TextOrBytes(type_name(), input)};
+  auto bound = BindSql(ctx, type_name(), def.expression, text, [&](auto expr) {
+    return AsTokens(ctx.client, std::move(expr));
+  });
+  def.list = bound.type.id() == duckdb::LogicalTypeId::LIST;
+  const auto term_type = ElementType(bound.type).id();
+  def.bound = std::move(bound.expression);
+  return {.config = std::move(def), .term_type = term_type};
 }
 
 void SqlTokenizer::Bind(duckdb::ClientContext& ctx) {
-  if (!_expr) {
-    RunInTransaction(ctx, [&] { BindExpression(ctx); });
-  }
-  try {
-    _call = std::make_unique<SqlCall>(ctx, *_expr);
-  } catch (const std::exception& e) {
-    THROW_SQL_ERROR(ERR_MSG("sql: ", e.what()));
-  }
+  _call = BindCall(ctx, *_expression, type_name(), _input);
 }
 
 void SqlTokenizer::Unbind() noexcept { _call.reset(); }
@@ -405,8 +494,8 @@ bool SqlTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
   if (!rows.Valid(0)) {
     return false;
   }
-  ResolveLayout(ctx.layout,
-                [&]<TokenLayout Layout>() { rows.Emit<Layout>(0, sink); });
+  Resolve(ctx.layout, [&]<TokenLayout Layout>()
+                        IRS_FORCE_INLINE { rows.Emit<Layout>(0, sink); });
   return true;
 }
 
@@ -417,7 +506,7 @@ void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
   auto& call = *_call;
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
-  ResolveLayout(ctx.layout, [&]<TokenLayout Layout>() {
+  Resolve(ctx.layout, [&]<TokenLayout Layout>() IRS_FORCE_INLINE {
     for (uint32_t base = 0; base < count; base += kBatch) {
       uint32_t staged = 0;
       ForEachValidRow(fmt, duckdb::idx_t{base}, std::min(kBatch, count - base),
@@ -455,30 +544,17 @@ bool Accepted(const duckdb::UnifiedVectorFormat& verdicts, uint32_t row) {
 
 }  // namespace
 
-SqlPredicate::SqlPredicate(std::string_view owner, std::string_view expression)
-  : _owner{owner}, _parsed{ParseInputExpression(owner, expression)} {}
+SqlPredicate::SqlPredicate(std::string_view owner,
+                           std::shared_ptr<BoundSqlExpression> expression,
+                           duckdb::LogicalTypeId input)
+  : _owner{owner}, _expression{std::move(expression)}, _input{input} {
+  SDB_ASSERT(_expression);
+}
 
 SqlPredicate::~SqlPredicate() = default;
 
-void SqlPredicate::BindExpression(duckdb::ClientContext& ctx) {
-  auto bound = BindInputExpression(ctx, _owner, *_parsed);
-  if (bound->GetReturnType() != duckdb::LogicalType::BOOLEAN) {
-    THROW_SQL_ERROR(ERR_MSG(_owner, ": the lambda must return BOOLEAN, got ",
-                            bound->GetReturnType().ToString()));
-  }
-  _expr = std::move(bound);
-  _parsed.reset();
-}
-
 void SqlPredicate::Bind(duckdb::ClientContext& ctx) {
-  if (!_expr) {
-    RunInTransaction(ctx, [&] { BindExpression(ctx); });
-  }
-  try {
-    _call = std::make_unique<SqlCall>(ctx, *_expr);
-  } catch (const std::exception& e) {
-    THROW_SQL_ERROR(ERR_MSG(_owner, ": ", e.what()));
-  }
+  _call = BindCall(ctx, *_expression, _owner, _input);
 }
 
 void SqlPredicate::Unbind() noexcept { _call.reset(); }

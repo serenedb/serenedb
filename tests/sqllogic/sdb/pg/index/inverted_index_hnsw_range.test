@@ -35,33 +35,17 @@ INSERT INTO hnsw_r VALUES
   (6, [8, 0, 0]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_r;
-
-
 # The scan serves the radius itself -- a plain filter above a full scan would
 # make every assertion below pass without the graph being involved at all.
 query
-EXPLAIN SELECT pk FROM hnsw_r_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_r_idx
   WHERE emb <-> [11, 0, 0]::FLOAT[3] < 12 ORDER BY pk;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────╮
-│ Order By: pk ASC   │
-│ ~6 rows            │
-╰──────────┬─────────╯
-╭─ IRESEARCH_SCAN ───╮
-│ Index: hnsw_r_idx  │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: l2     │ │
-│ │ Radius: < 12   │ │
-│ ╰────────────────╯ │
-│ Projections: pk    │
-│ ~6 rows            │
-╰────────────────────╯
+ORDER_BY (est=6) Order By: pk ASC
+  IRESEARCH_SCAN (est=6) Index: hnsw_r_idx; Lookup: search; Projections: pk
+    Index Filter:
+      Vector Range {Field: emb; Metric: l2; Radius: < 12}
 
 
 # Distances from [11,0,0] are 1, 3, 3, 11, 31, 89.
@@ -162,10 +146,6 @@ statement ok
 INSERT INTO hnsw_rq SELECT pk, emb FROM hnsw_r;
 
 
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_rq;
-
-
 query
 SELECT pk FROM hnsw_rq_idx
   WHERE emb <-> [11, 0, 0]::FLOAT[3] < 5 ORDER BY pk;
@@ -193,6 +173,46 @@ SELECT count(*) FROM hnsw_rq_idx
 ----
 count
 4
+
+
+statement ok
+CREATE TABLE hnsw_rq4 (pk INTEGER PRIMARY KEY, emb FLOAT[3]);
+
+
+statement ok
+CREATE INDEX hnsw_rq4_idx ON hnsw_rq4
+  USING inverted(pk, emb hnsw (metric = 'l2', quant = 'sq4'));
+
+
+statement ok
+INSERT INTO hnsw_rq4 VALUES
+  (1, [2, 0, 0]::FLOAT[3]),
+  (2, [6, 0, 0]::FLOAT[3]),
+  (3, [100, 0, 0]::FLOAT[3]),
+  (4, [-20, 0, 0]::FLOAT[3]);
+
+
+query
+SELECT count(*) FROM hnsw_rq4_idx
+  WHERE emb <-> [0, 0, 0]::FLOAT[3] < 1;
+----
+count
+0
+
+
+query
+SELECT pk FROM hnsw_rq4_idx
+  WHERE emb <-> [0, 0, 0]::FLOAT[3] < 1;
+----
+pk
+
+
+query
+SELECT pk, round(emb <-> [0, 0, 0]::FLOAT[3], 3) AS d FROM hnsw_rq4_idx
+  WHERE emb <-> [0, 0, 0]::FLOAT[3] < 3 ORDER BY pk;
+----
+pk	d
+1	2
 
 
 # ============================================================================
@@ -260,7 +280,7 @@ count
 
 
 # A segment whose emb column is entirely NULL builds no graph, so the writer
-# emits no ANN footer entry and the segment has no index to prepare against.
+# emits no ANN metadata entry and the segment has no index to prepare against.
 # The radius filter used to assert-and-dereference that null, which is a no-op
 # assert plus a segfault in release.
 statement ok
@@ -277,16 +297,12 @@ INSERT INTO hnsw_r_null VALUES (1, NULL), (2, NULL);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) hnsw_r_null;
+VACUUM (FLUSH_TABLE) hnsw_r_null;
 
 
 statement ok
 INSERT INTO hnsw_r_null VALUES (3, [1, 0, 0]::FLOAT[3]),
   (4, [50, 0, 0]::FLOAT[3]);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) hnsw_r_null;
 
 
 query
@@ -303,3 +319,71 @@ SELECT count(*) FROM hnsw_r_null_idx
 ----
 count
 1
+
+
+statement ok
+CREATE TABLE hnsw_r_grid (pk INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+
+statement ok
+CREATE INDEX hnsw_r_grid_idx ON hnsw_r_grid
+  USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none'));
+
+
+statement ok
+INSERT INTO hnsw_r_grid SELECT x * 100 + y, [x, y]::FLOAT[2]
+  FROM range(60) a(x), range(60) b(y);
+
+
+query
+SELECT count(*) FROM hnsw_r_grid_idx
+  WHERE emb <-> [30.5, 30.5]::FLOAT[2] < 10;
+----
+count
+316
+
+
+query
+SELECT count(*) FROM (
+  (SELECT pk FROM hnsw_r_grid WHERE emb <-> [30.5, 30.5]::FLOAT[2] < 10)
+  EXCEPT (SELECT pk FROM hnsw_r_grid_idx
+    WHERE emb <-> [30.5, 30.5]::FLOAT[2] < 10)) t;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM hnsw_r_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < -1;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM hnsw_r_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] <= -0.5;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM hnsw_r_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] <= 0;
+----
+count
+1
+
+
+statement ok
+SET sdb_ann_force_exact = true;
+
+
+query
+SELECT count(*) FROM hnsw_r_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < -1;
+----
+count
+0
+
+
+statement ok
+RESET sdb_ann_force_exact;

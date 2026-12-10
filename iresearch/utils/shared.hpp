@@ -23,9 +23,12 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cfloat>  // for FLT_EVAL_METHOD
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
 #ifndef __cplusplus
 #error C++ is required
@@ -54,28 +57,17 @@
 #define IRS_RESTRICT __restrict__
 #endif
 
+#if defined(__clang__)
+#define IRS_UNPREDICTABLE(x) __builtin_unpredictable(x)
+#else
+#define IRS_UNPREDICTABLE(x) (x)
+#endif
+
 // hook for MSVC-only code
 #if defined(_MSC_VER) && !defined(__clang__)
 #define MSVC_ONLY(...) __VA_ARGS__
 #else
 #define MSVC_ONLY(...)
-#endif
-
-// check if sizeof(float_t) == sizeof(double_t)
-#if defined(FLT_EVAL_METHOD) && \
-  ((FLT_EVAL_METHOD == 1) || (FLT_EVAL_METHOD == 2))
-static_assert(sizeof(float_t) == sizeof(double_t));
-#define FLOAT_T_IS_DOUBLE_T
-#else
-static_assert(sizeof(float_t) != sizeof(double_t));
-#undef FLOAT_T_IS_DOUBLE_T
-#endif
-
-// Windows uses wchar_t for unicode handling
-#ifdef _WIN32
-#define IR_NATIVE_STRING(s) L##s
-#else
-#define IR_NATIVE_STRING(s) s
 #endif
 
 #ifndef IRS_FUNC_NAME

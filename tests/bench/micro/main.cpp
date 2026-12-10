@@ -23,10 +23,35 @@
 
 #include <cstdio>
 #include <functional>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/utils/cpu_features.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "app/embedded.h"
 #include "bench_module.h"
+#include "test_resources.hpp"
+
+namespace {
+
+std::optional<duckdb::Connection> gEngineConnection;
+
+}  // namespace
+
+duckdb::ClientContext& tests::EngineContext() {
+  if (!gEngineConnection) {
+    gEngineConnection.emplace(irs::DuckDBEngine::Instance().instance());
+  }
+  return *gEngineConnection->context;
+}
+
+duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
+  return sdb::app::NewInstance(config);
+}
+
+duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 namespace sdb::bench {
 namespace {
@@ -45,16 +70,6 @@ Modules& GetModules() {
 
 Module& GetModule(std::string_view name) { return GetModules()[name]; }
 
-int RunBenchmarks(int argc, char** argv) {
-  ::benchmark::Initialize(&argc, argv);
-  if (::benchmark::ReportUnrecognizedArguments(argc, argv)) {
-    return 1;
-  }
-  ::benchmark::RunSpecifiedBenchmarks();
-  ::benchmark::Shutdown();
-  return 0;
-}
-
 int Run(Module& module, int argc, char** argv) {
   for (auto& benchmark : module.benchmarks) {
     (::benchmark::internal::RegisterBenchmarkInternal)(std::move(benchmark));
@@ -64,6 +79,16 @@ int Run(Module& module, int argc, char** argv) {
 }
 
 }  // namespace
+
+int RunBenchmarks(int argc, char** argv) {
+  ::benchmark::Initialize(&argc, argv);
+  if (::benchmark::ReportUnrecognizedArguments(argc, argv)) {
+    return 1;
+  }
+  ::benchmark::RunSpecifiedBenchmarks();
+  ::benchmark::Shutdown();
+  return 0;
+}
 
 bool AddMain(std::string_view module, int (*main)(int argc, char** argv)) {
   GetModule(module).main = main;
@@ -83,6 +108,13 @@ bool AddMain(std::string_view module, int (*main)()) {
   return true;
 }
 
+void InitEngine() { app::StartEmbedded(true); }
+
+void StopEngine() {
+  gEngineConnection.reset();
+  app::StopEmbedded();
+}
+
 }  // namespace sdb::bench
 namespace benchmark::internal {
 
@@ -96,6 +128,7 @@ namespace benchmark::internal {
 }  // namespace benchmark::internal
 
 int main(int argc, char** argv) {
+  irs::CheckCpuFeatures(argv[0]);
   ::benchmark::MaybeReenterWithoutASLR(argc, argv);
   auto& modules = sdb::bench::GetModules();
   std::string_view self{argv[0]};

@@ -1,0 +1,71 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test querying multidimensional arrays that were previously defined
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+query
+SELECT * FROM many_multidimensional_arrays
+----
+{"{\\"{1,2,3}\\"}","{\\"{4,5,6}\\"}","{\\"{7,8,9}\\"}"}	{"{\\"hello world\\",abc}","{\\"this is\\",\\"an array\\"}"}
+
+statement ok
+UPDATE many_multidimensional_arrays SET i=[[[1, 2]], [[4, 5]], [[7, 8]]]
+
+query
+SELECT * FROM many_multidimensional_arrays
+----
+{"{\\"{1,2}\\"}","{\\"{4,5}\\"}","{\\"{7,8}\\"}"}	{"{\\"hello world\\",abc}","{\\"this is\\",\\"an array\\"}"}
+
+statement ok
+DELETE FROM many_multidimensional_arrays
+
+statement ok
+INSERT INTO many_multidimensional_arrays VALUES (
+        ARRAY[ARRAY[[1, 2, 3]], ARRAY[[4, 5, 6]], ARRAY[[7, 8, 9]]],
+        ARRAY[ARRAY['hello world', 'abc'], ARRAY['this is', 'an array']]);
+
+query
+SELECT * FROM many_multidimensional_arrays
+----
+{"{\\"{1,2,3}\\"}","{\\"{4,5,6}\\"}","{\\"{7,8,9}\\"}"}	{"{\\"hello world\\",abc}","{\\"this is\\",\\"an array\\"}"}
+
+statement error The array stored in Postgres does not match the schema
+SELECT * FROM mixed_arrays
+
+statement ok
+SET pg_array_as_varchar=true
+
+statement ok
+CALL pg_clear_cache();
+
+query rowsort
+SELECT * FROM mixed_arrays
+----
+{1,2,3}
+{{{1,2,3}},{{4,5,6}},{{7,8,9}}}
+
+# pg_array_as_varchar also applies to postgres_query
+query rowsort
+SELECT * FROM postgres_query('s', 'SELECT * FROM mixed_arrays')
+----
+{1,2,3}
+{{{1,2,3}},{{4,5,6}},{{7,8,9}}}

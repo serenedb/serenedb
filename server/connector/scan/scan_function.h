@@ -20,12 +20,20 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
+#include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
+
+#include <algorithm>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
+#include <span>
+#include <vector>
 
 #include "connector/scan/scan_plan.h"
+#include "connector/search_filter_printer.hpp"
 
 namespace sdb::connector {
 
@@ -58,11 +66,18 @@ void IResearchSetScanOrder(
   duckdb::optional_ptr<duckdb::FunctionData> bind_data);
 
 bool IResearchConsumeTopN(duckdb::ClientContext& context,
-                          duckdb::FunctionData& bind_data, duckdb::idx_t limit,
-                          duckdb::idx_t offset);
+                          duckdb::FunctionData& bind_data,
+                          const duckdb::BoundLimitNode& limit,
+                          const duckdb::BoundLimitNode& offset);
 
 duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   duckdb::TableFunctionToStringInput& input);
+
+duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
+IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input);
+
+irs::FilterTree IndexFilterTree(const ScanBindData& bind,
+                                const irs::Filter& filter);
 
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data,
                                       const duckdb::LogicalIndex& col_idx);
@@ -78,5 +93,66 @@ bool IResearchPushdownExpression(duckdb::ClientContext& context,
 duckdb::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   duckdb::ClientContext& context,
   duckdb::TableFunctionGetStatisticsInput& input);
+
+duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
+  duckdb::ClientContext& context, duckdb::GetPartitionStatsInput& input);
+
+struct ScanRowGroup {
+  uint32_t seg = 0;
+  uint32_t rg = 0;
+
+  auto operator<=>(const ScanRowGroup&) const = default;
+};
+
+struct SegmentRowGroups {
+  SegmentRowGroups() = default;
+  SegmentRowGroups(const irs::SegmentView& segment, uint64_t row_group_size);
+
+  uint32_t Count() const noexcept {
+    return starts.empty() ? static_cast<uint32_t>(std::max<uint64_t>(
+                              1, (docs + row_group_size - 1) / row_group_size))
+                          : static_cast<uint32_t>(starts.size());
+  }
+  uint64_t Begin(uint32_t rg) const noexcept {
+    return std::min(
+      docs, starts.empty() ? uint64_t{rg} * row_group_size : starts[rg]);
+  }
+  uint64_t End(uint32_t rg) const noexcept {
+    return rg + 1 < Count() ? Begin(rg + 1) : docs;
+  }
+  uint32_t Of(uint64_t row) const noexcept {
+    return static_cast<uint32_t>(
+      starts.empty() ? row / row_group_size
+                     : absl::c_upper_bound(starts, row) - starts.begin() - 1);
+  }
+
+  std::span<const uint64_t> starts;
+  uint64_t row_group_size = 0;
+  uint64_t docs = 0;
+};
+
+uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
+                     uint64_t end);
+
+void SelectScannedRowGroups(const ScanBindData& bind,
+                            std::span<const irs::SegmentView> reader,
+                            bool order_prunes, bool limit_prunes,
+                            absl::FunctionRef<void(ScanRowGroup)> scan);
+
+duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
+  duckdb::ClientContext& context,
+  duckdb::optional_ptr<duckdb::FunctionData> bind_data);
+
+bool IResearchSupportsLookup(duckdb::ClientContext& context,
+                             const duckdb::LogicalGet& get,
+                             duckdb::TableFunctionLookupInfo& info);
+
+duckdb::TableFunction IResearchGetLookupFunction(
+  duckdb::ClientContext& context, const duckdb::LogicalGet& source);
+
+duckdb::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
+  duckdb::ClientContext& context, const duckdb::LogicalGet& get,
+  const duckdb::vector<duckdb::ProjectionIndex>& columns,
+  duckdb::TableIndex table_index);
 
 }  // namespace sdb::connector

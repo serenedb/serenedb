@@ -3,9 +3,6 @@ hash-threshold 100
 statement ok
 SET compaction_interval = 0
 
-statement ok
-SET refresh_interval = 0
-
 # Doc-restricted term enumeration (facets / significant-terms): a WHERE on
 # any indexed field filters DOCUMENTS; terms are counted against the matched
 # doc set per segment (postings intersection, delete-aware).
@@ -33,17 +30,13 @@ INSERT INTO dr_docs VALUES
 
 
 statement ok
-VACUUM (REFRESH_TABLE) dr_docs;
+VACUUM (FLUSH_TABLE) dr_docs;
 
 
 # A second segment: the global term enumeration still merges counts across
 # segments (this is the supported, postings-free behavior).
 statement ok
 INSERT INTO dr_docs VALUES (5, 'apple apple grape', 'news'), (6, 'kiwi', 'blog')
-
-
-statement ok
-VACUUM (REFRESH_TABLE) dr_docs;
 
 
 query TI
@@ -82,43 +75,18 @@ list_sort
 
 # The document WHERE ships as the scan's document filter; no plan-level
 # FILTER node survives.
-query T
-EXPLAIN SELECT list_sort(ts_dict_agg(body)) FROM dr_idx
+query
+EXPLAIN (FORMAT compact) SELECT list_sort(ts_dict_agg(body)) FROM dr_idx
 WHERE category @@ ts_starts_with('news')
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections:                              │
-│ list_sort(ts_dict_agg(body))              │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ UNGROUPED_AGGREGATE ─────────────────────╮
-│ Aggregates:                               │
-│ list(#0) FILTER (WHERE #1) Filter: #1     │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ PROJECTION ────────┴─────────────────────╮
-│ Projections:                              │
-│ sdb_inverted_index_term$body,             │
-│ sdb_inverted_index_term$body IS NOT NULL  │
-│ ~4 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ ~4 rows                                   │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: dr_idx                             │
-│ Index Filter:                             │
-│ ╭─ Starts With ───────────╮               │
-│ │ Field: category(string) │               │
-│ │ Prefix: news            │               │
-│ ╰─────────────────────────╯               │
-│ TsDict: body                              │
-│ Projections:                              │
-│ sdb_inverted_index_term$body              │
-│ ~8 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: list_sort(ts_dict_agg(body))
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=4) Projections: sdb_inverted_index_term$body, (sdb_inverted_index_term$body IS NOT NULL)
+      HASH_GROUP_BY (est=4) Groups: #0
+        IRESEARCH_SCAN (est=8) Index: dr_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body
+          Index Filter:
+            Starts With {Field: category(string); Prefix: news}
 
 # Document-level negation: NOT over a tokenized-field or cross-field @@
 # lowers into the document filter (exclusion), same-field and cross-field.
@@ -180,20 +148,16 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY drkw AS keyword() WITH (frequency)
 
 statement ok
-CREATE TABLE drf(id INTEGER PRIMARY KEY, body VARCHAR NOT NULL, scope VARCHAR NOT NULL)
+CREATE TABLE drf(id INTEGER PRIMARY KEY, body VARCHAR NOT NULL, scope VARCHAR NOT NULL) WITH (compaction_interval = 0)
 
 statement ok
 CREATE INDEX drf_idx ON drf USING inverted(body drtx, scope drkw)
-    WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 INSERT INTO drf VALUES
   (1, 'red blue', 'a'),
   (2, 'blue',     'a'),
   (3, 'red',      'b')
-
-statement ok
-VACUUM (REFRESH_TABLE) drf;
 
 query TI
 SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS c
@@ -210,31 +174,12 @@ term	c
 blue	2
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS c
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(body)) AS term, unnest(ts_dict_count(body)) AS c
 FROM drf_idx WHERE body != 'red' AND scope = 'a'
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────╮
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ CAST(sdb_inverted_index_term_count$body AS INTEGER)  │
-│ ~0 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ───────────┴──────────────────────────╮
-│ Groups: #0                                           │
-│ Aggregates: sum(#1)                                  │
-│ ~0 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Index: drf_idx                                       │
-│ Index Filter:                                        │
-│ ╭─ Term ───────────────╮                             │
-│ │ Field: scope(string) │                             │
-│ │ Value: a             │                             │
-│ ╰──────────────────────╯                             │
-│ TsDict: body                                         │
-│ Projections:                                         │
-│ sdb_inverted_index_term$body,                        │
-│ sdb_inverted_index_term_count$body                   │
-│ ~1 row                                               │
-╰──────────────────────────────────────────────────────╯
+PROJECTION (est=0) Projections: term, CAST(sdb_inverted_index_term_count$body AS INTEGER)
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: drf_idx; Lookup: search; TsDict: body; Projections: sdb_inverted_index_term$body, sdb_inverted_index_term_count$body
+      Index Filter:
+        Term {Field: scope(string); Value: a}

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <memory>
 
 namespace irs {
@@ -32,6 +32,8 @@ class DuckDBEngine {
   using DBConfigMutator = void (*)(duckdb::DBConfig&);
   static void NoopMutator(duckdb::DBConfig&) noexcept {}
 
+  static void Configure(duckdb::DBConfig& config);
+
   void Initialize(DBConfigMutator mutator = &NoopMutator);
 
   // Checkpoints and closes every attached database, ahead of Shutdown. The
@@ -40,6 +42,7 @@ class DuckDBEngine {
   // down before the engine that owns the allocator its objects were built
   // from. Nothing between the two, and the logger stays alive for both.
   void CloseDatabases();
+  void CloseUserDatabases();
 
   void Shutdown();
 
@@ -48,7 +51,8 @@ class DuckDBEngine {
 
  private:
   DuckDBEngine() = default;
-  std::unique_ptr<duckdb::DuckDB> _db;
+
+  duckdb::shared_ptr<duckdb::DatabaseInstance> _instance;
 };
 
 }  // namespace irs

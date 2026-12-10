@@ -76,16 +76,16 @@ Filter MakeFilter(irs::field_id field, std::string_view term) {
 // (ByTerm / ByPrefix / AutomatonFilter), mirroring how callers build and
 // optimize wildcard filters in production.
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term) {
-  auto filter =
-    irs::CreateByWildcard(field, irs::ViewCast<irs::byte_type>(term));
+  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
+                                      irs::ViewCast<irs::byte_type>(term));
   irs::Optimize(filter);
   return filter;
 }
 
 irs::Filter::ptr MakeWildcard(irs::field_id field, std::string_view term,
                               const irs::Scorer* scorer) {
-  auto filter =
-    irs::CreateByWildcard(field, irs::ViewCast<irs::byte_type>(term));
+  auto filter = irs::CreateByWildcard(field, irs::StringLayout::kStrings,
+                                      irs::ViewCast<irs::byte_type>(term));
   filter->SetScorer(scorer);
   irs::Optimize(filter, {.scored = true});
   return filter;
@@ -112,6 +112,10 @@ TEST(by_wildcard_test, equal) {
   ASSERT_EQ(q, MakeFilter(kFieldId, "bar*"));
   ASSERT_NE(q, MakeFilter(kField1Id, "bar*"));
   ASSERT_NE(q, MakeFilter(kFieldId, "bar"));
+
+  auto bytes = MakeFilter(kFieldId, "bar*");
+  bytes.mutable_options()->bytes = true;
+  ASSERT_NE(q, bytes);
 }
 
 TEST(by_wildcard_test, boost) {
@@ -127,13 +131,14 @@ TEST(by_wildcard_test, boost) {
     irs::score_t boost = 1.5f;
 
     irs::Filter::ptr q = irs::CreateByWildcard(
-      kFieldId, irs::ViewCast<irs::byte_type>(std::string_view("bar*")), boost);
+      kFieldId, irs::StringLayout::kStrings,
+      irs::ViewCast<irs::byte_type>(std::string_view("bar*")), boost);
     irs::Optimize(q);
     ASSERT_EQ(boost, q->GetBoost());
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -439,7 +444,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   ASSERT_EQ(1, index.size());
   auto& segment = index[0];
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
 
   {
@@ -502,7 +507,7 @@ TEST_P(WildcardFilterTestCase, visit) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 // A term other terms extend is written inside the block it names, as the
 // entry with an empty suffix, so finding it means descending into that block.

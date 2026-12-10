@@ -20,18 +20,30 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {
 
-inline duckdb::DuckDB& Database() {
-  static duckdb::DuckDB gDb{nullptr};
-  return gDb;
+inline duckdb::DatabaseInstance& Database() {
+  return irs::DuckDBEngine::Instance().instance();
 }
 
 inline duckdb::SharedObjectCache& Cache() {
-  return Database().instance->GetSharedObjectCache();
+  return Database().GetSharedObjectCache();
 }
+
+inline irs::analysis::MakeContext MakeCtx(
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
+  return {.input = input, .cache = Cache()};
+}
+
+duckdb::ClientContext& EngineContext();
+
+duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
+
+duckdb::DuckDB NewInstance();
 
 }  // namespace tests

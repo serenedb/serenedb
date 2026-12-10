@@ -56,9 +56,6 @@ INSERT INTO geo_data VALUES (5, '{"type":"Point","coordinates":[37.701645,55.832
 statement ok
 INSERT INTO geo_data VALUES (6, '{"type":"Polygon","coordinates":[[[37.614323,55.705898],[37.615825,55.705898],[37.615825,55.706520],[37.614323,55.706520],[37.614323,55.705898]]]}')
 
-statement ok
-VACUUM (REFRESH_TABLE) geo_data
-
 
 # --- ST_Intersects ---
 
@@ -199,9 +196,6 @@ id
 
 statement ok
 INSERT INTO geo_data VALUES (7, '{"type":"Point","coordinates":[37.614800,55.704500]}')
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_data
 
 
 # New point [37.6148, 55.7045] is inside both large_poly and medium_poly.
@@ -358,9 +352,6 @@ CREATE INDEX geo_plain_idx ON geo_plain USING inverted(id, geo plain_text)
 statement ok
 INSERT INTO geo_plain VALUES (1, '{"type":"Point","coordinates":[0,0]}')
 
-statement ok
-VACUUM (REFRESH_TABLE) geo_plain
-
 
 statement error
 SELECT id FROM geo_plain_idx WHERE ST_Intersects(geo, '{"type":"Point","coordinates":[0,0]}')
@@ -411,9 +402,6 @@ INSERT INTO geo_data_g VALUES (5, 'POINT(37.701645 55.832144)'::GEOMETRY('OGC:CR
 
 statement ok
 INSERT INTO geo_data_g VALUES (6, 'POLYGON((37.614323 55.705898, 37.615825 55.705898, 37.615825 55.706520, 37.614323 55.706520, 37.614323 55.705898))'::GEOMETRY('OGC:CRS84'))
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_data_g
 
 
 # --- GEOMETRY field + JSON (GeoJSON) shape ---
@@ -631,9 +619,6 @@ id
 statement ok
 INSERT INTO geo_data_g VALUES (7, 'POINT(37.614800 55.704500)'::GEOMETRY('OGC:CRS84'))
 
-statement ok
-VACUUM (REFRESH_TABLE) geo_data_g
-
 
 query
 SELECT id FROM geo_data_g_idx
@@ -700,7 +685,8 @@ CREATE TABLE geo_data_g_bad (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'))
 statement error
 CREATE INDEX geo_data_g_bad_idx ON geo_data_g_bad USING inverted(id, geo geojson_latlng)
 ----
-db error: ERROR: Column 'geo' is GEOMETRY but the geo analyzer uses a LatLng coding;<slt:ignore>
+db error: ERROR: Column 'geo': encode_geojson: a LatLng coding does not take GEOMETRY
+HINT: Use the S2Point or the source coding.
 
 
 # --- CREATE INDEX rejection: GEOMETRY column with geopoint analyzer ---
@@ -715,7 +701,8 @@ CREATE TEXT SEARCH DICTIONARY geopoint_dict AS
 statement error
 CREATE INDEX geo_data_g_pt_idx ON geo_data_g_bad USING inverted(id, geo geopoint_dict)
 ----
-db error: ERROR: Column 'geo' is GEOMETRY but the analyzer is geopoint;<slt:ignore>
+db error: ERROR: Column 'geo': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # --- CREATE INDEX rejection: GEOMETRY column without CRS ---
@@ -798,9 +785,6 @@ INSERT INTO places VALUES (6, '{"type":"Point","coordinates":[37.559509,55.71589
 
 statement ok
 INSERT INTO places VALUES (7, '{"type":"Point","coordinates":[37.701645,55.832144]}', 'blue restaurant outpost')
-
-statement ok
-VACUUM (REFRESH_TABLE) places
 
 
 # --- AND: geo predicate AND text @@ ---
@@ -1009,24 +993,10 @@ id
 
 
 query
-EXPLAIN SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.616 55.704)' < 0.01
+EXPLAIN (FORMAT compact) SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.616 55.704)' < 0.01
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections: #1                                    │
-│ ~1 row                                             │
-╰──────────────────────────┬─────────────────────────╯
-╭─ FILTER ─────────────────┴─────────────────────────╮
-│ Expression:                                        │
-│ (geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01 │
-│ ~1 row                                             │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Index: geo_data_g_idx                              │
-│ Lookup: table                                      │
-│ Projections: geo, id                               │
-│ ~7 rows                                            │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id; Column Filter: ((geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01)
 
 
 query error
@@ -1053,36 +1023,21 @@ db error: ERROR: No function matches the given name and argument types '<->(JSON
 # would surface here.
 
 query
-EXPLAIN SELECT id, BM25(places_idx.tableoid) > 0 as has_score FROM places_idx
+EXPLAIN (FORMAT compact) SELECT id, BM25(places_idx.tableoid) > 0 as has_score FROM places_idx
 WHERE body @@ 'cafe'
   AND ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
 ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────────────────────────────╮
-│ Order By: id ASC                                │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ PROJECTION ───────────┴────────────────────────╮
-│ Projections: id, has_score                      │
-│ ~1 row                                          │
-╰────────────────────────┬────────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴────────────────────────╮
-│ Index: places_idx                               │
-│ Lookup: table                                   │
-│ Index Filter:                                   │
-│ ╭─ And ───────────────╮                         │
-│ ╰──────────┬──────────╯                         │
-│            ├────────────────────────╮           │
-│ ╭─ Terms ──┴──────────╮  ╭─ Geo ────┴─────────╮ │
-│ │ Field: body(string) │  │ Field: geo(string) │ │
-│ │ Values: 'cafe'      │  │ Op: Intersects     │ │
-│ ╰─────────────────────╯  │ Shape: S2Polygon   │ │
-│                          ╰────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.75)                     │
-│ Projections: id, sdb_inverted_index_score       │
-│ ~1 row                                          │
-╰─────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: id ASC
+  PROJECTION (est=1) Projections: id, has_score
+    IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'cafe'}
+          Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false}
+      Table Filter:
+        Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
 
 
 # Locks the GEO_DISTANCE printer's range rendering (unbounded lower
@@ -1092,33 +1047,21 @@ QUERY PLAN
 # so the OR shows the term pair only.
 
 query
-EXPLAIN SELECT id FROM places_idx
+EXPLAIN (FORMAT compact) SELECT id FROM places_idx
 WHERE body @@ ('blue'::TSQUERY ^ 1000.0 || 'red')
   AND ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 500.0
 ORDER BY BM25(places_idx.tableoid) DESC, id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ───────────────────────────────────────────────╮
-│ Order By: #1 DESC, id ASC                                │
-│ ~1 row                                                   │
-╰─────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────┴────────────────────────────╮
-│ Index: places_idx                                        │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ And ────────────────────────╮                         │
-│ ╰───────────────┬──────────────╯                         │
-│                 ├────────────────────────────╮           │
-│ ╭─ Or ──────────┴──────────────╮  ╭─ Geo Distance ─────╮ │
-│ ╰───────────────┬──────────────╯  │ Field: geo(string) │ │
-│ ╭─ Terms ───────┴──────────────╮  │ Range: *, <500     │ │
-│ │ Field: body(string)          │  ╰────────────────────╯ │
-│ │ Values: 'blue' (1000), 'red' │                         │
-│ ╰──────────────────────────────╯                         │
-│ Score: bm25(k1=1.2, b=0.75)                              │
-│ Projections: id, sdb_inverted_index_score                │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC, id ASC
+  IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      And
+        Or
+          Terms {Field: body(string); Values: 'blue' (1000), 'red'}
+        Geo Distance {Field: geo(string); Range: *, <500; Verify: false}
+    Table Filter:
+      Geo Distance {Field: geo(string); Range: *, <500; Verify: table filter}
 
 
 # --- GEOMETRY column + source coding ---
@@ -1162,9 +1105,6 @@ INSERT INTO geo_data_g_src VALUES (6, 'POLYGON((37.614323 55.705898, 37.615825 5
 
 statement ok
 INSERT INTO geo_data_g_src VALUES (7, 'POINT(37.614800 55.704500)'::GEOMETRY('OGC:CRS84'))
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_data_g_src
 
 
 # --- source-coded GEOMETRY field + GeoJSON shape (SourceWkbParser path) ---
@@ -1249,9 +1189,6 @@ INSERT INTO geo_pt VALUES (5, '{"name":"e","loc":{"lat":55.832144,"lng":37.70164
 
 statement ok
 INSERT INTO geo_pt VALUES (6, '{"name":"orphan"}')
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_pt
 
 
 # --- ST_Intersects + path-mode geopoint ---
@@ -1346,9 +1283,6 @@ INSERT INTO geo_pt_arr VALUES (5, '[55.832144,37.701645]')
 statement ok
 INSERT INTO geo_pt_arr VALUES (6, '[55.704,37.616,0.0]')
 
-statement ok
-VACUUM (REFRESH_TABLE) geo_pt_arr
-
 
 # --- ST_Distance_Centroid + array-mode geopoint ---
 
@@ -1384,3 +1318,254 @@ ORDER BY id
 id
 4
 5
+
+statement ok
+CREATE TABLE geo_parts (id INTEGER PRIMARY KEY, geo JSON)
+
+statement ok
+INSERT INTO geo_parts VALUES
+    (1, '{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]],[[1,1],[1,2],[2,2],[2,1],[1,1]],[[5,5],[5,6],[6,6],[6,5],[5,5]]]}'),
+    (2, '{"type":"MultiPolygon","coordinates":[[[[20,0],[30,0],[30,10],[20,10],[20,0]],[[24,4],[24,6],[26,6],[26,4],[24,4]]],[[[40,0],[50,0],[50,10],[40,10],[40,0]]]]}'),
+    (3, '{"type":"MultiLineString","coordinates":[[[60,0],[61,1],[62,0]],[[63,0],[64,1],[65,0],[66,1]]]}')
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_parts_source AS encode_geojson()
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_parts_s2point AS encode_geojson(coding := 's2point')
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_parts_f64 AS encode_geojson(coding := 's2latlngf64')
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_parts_u32 AS encode_geojson(coding := 's2latlngu32')
+
+statement ok
+CREATE INDEX geo_parts_source_idx ON geo_parts USING inverted(id, geo geo_parts_source)
+
+statement ok
+CREATE INDEX geo_parts_s2point_idx ON geo_parts USING inverted(id, geo geo_parts_s2point)
+
+statement ok
+CREATE INDEX geo_parts_f64_idx ON geo_parts USING inverted(id, geo geo_parts_f64)
+
+statement ok
+CREATE INDEX geo_parts_u32_idx ON geo_parts USING inverted(id, geo geo_parts_u32)
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[1.4,1.4],[1.6,1.4],[1.6,1.6],[1.4,1.6],[1.4,1.4]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[1.4,1.4],[1.6,1.4],[1.6,1.6],[1.4,1.6],[1.4,1.4]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[1.4,1.4],[1.6,1.4],[1.6,1.6],[1.4,1.6],[1.4,1.4]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[1.4,1.4],[1.6,1.4],[1.6,1.6],[1.4,1.6],[1.4,1.4]]]}')
+ORDER BY coding, id
+----
+coding	id
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[5.4,5.4],[5.6,5.4],[5.6,5.6],[5.4,5.6],[5.4,5.4]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[5.4,5.4],[5.6,5.4],[5.6,5.6],[5.4,5.6],[5.4,5.4]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[5.4,5.4],[5.6,5.4],[5.6,5.6],[5.4,5.6],[5.4,5.4]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[5.4,5.4],[5.6,5.4],[5.6,5.6],[5.4,5.6],[5.4,5.4]]]}')
+ORDER BY coding, id
+----
+coding	id
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[2.9,2.9],[3.1,2.9],[3.1,3.1],[2.9,3.1],[2.9,2.9]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[2.9,2.9],[3.1,2.9],[3.1,3.1],[2.9,3.1],[2.9,2.9]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[2.9,2.9],[3.1,2.9],[3.1,3.1],[2.9,3.1],[2.9,2.9]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[2.9,2.9],[3.1,2.9],[3.1,3.1],[2.9,3.1],[2.9,2.9]]]}')
+ORDER BY coding, id
+----
+coding	id
+f64	1
+s2point	1
+source	1
+u32	1
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[24.9,4.9],[25.1,4.9],[25.1,5.1],[24.9,5.1],[24.9,4.9]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[24.9,4.9],[25.1,4.9],[25.1,5.1],[24.9,5.1],[24.9,4.9]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[24.9,4.9],[25.1,4.9],[25.1,5.1],[24.9,5.1],[24.9,4.9]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[24.9,4.9],[25.1,4.9],[25.1,5.1],[24.9,5.1],[24.9,4.9]]]}')
+ORDER BY coding, id
+----
+coding	id
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[21.9,1.9],[22.1,1.9],[22.1,2.1],[21.9,2.1],[21.9,1.9]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[21.9,1.9],[22.1,1.9],[22.1,2.1],[21.9,2.1],[21.9,1.9]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[21.9,1.9],[22.1,1.9],[22.1,2.1],[21.9,2.1],[21.9,1.9]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[21.9,1.9],[22.1,1.9],[22.1,2.1],[21.9,2.1],[21.9,1.9]]]}')
+ORDER BY coding, id
+----
+coding	id
+f64	2
+s2point	2
+source	2
+u32	2
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[44.9,4.9],[45.1,4.9],[45.1,5.1],[44.9,5.1],[44.9,4.9]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[44.9,4.9],[45.1,4.9],[45.1,5.1],[44.9,5.1],[44.9,4.9]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[44.9,4.9],[45.1,4.9],[45.1,5.1],[44.9,5.1],[44.9,4.9]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[44.9,4.9],[45.1,4.9],[45.1,5.1],[44.9,5.1],[44.9,4.9]]]}')
+ORDER BY coding, id
+----
+coding	id
+f64	2
+s2point	2
+source	2
+u32	2
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[61.4,0.4],[61.6,0.4],[61.6,0.6],[61.4,0.6],[61.4,0.4]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[61.4,0.4],[61.6,0.4],[61.6,0.6],[61.4,0.6],[61.4,0.4]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[61.4,0.4],[61.6,0.4],[61.6,0.6],[61.4,0.6],[61.4,0.4]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[61.4,0.4],[61.6,0.4],[61.6,0.6],[61.4,0.6],[61.4,0.4]]]}')
+ORDER BY coding, id
+----
+coding	id
+f64	3
+s2point	3
+source	3
+u32	3
+
+query
+SELECT 'source' AS coding, id FROM geo_parts_source_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[64.4,0.4],[64.6,0.4],[64.6,0.6],[64.4,0.6],[64.4,0.4]]]}')
+UNION ALL SELECT 's2point', id FROM geo_parts_s2point_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[64.4,0.4],[64.6,0.4],[64.6,0.6],[64.4,0.6],[64.4,0.4]]]}')
+UNION ALL SELECT 'f64', id FROM geo_parts_f64_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[64.4,0.4],[64.6,0.4],[64.6,0.6],[64.4,0.6],[64.4,0.4]]]}')
+UNION ALL SELECT 'u32', id FROM geo_parts_u32_idx WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[64.4,0.4],[64.6,0.4],[64.6,0.6],[64.4,0.6],[64.4,0.4]]]}')
+ORDER BY coding, id
+----
+coding	id
+f64	3
+s2point	3
+source	3
+u32	3
+
+query
+SELECT id FROM places_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') AND body @@ 'blue'
+ORDER BY id
+----
+id
+1
+3
+4
+
+query
+SELECT id FROM places_idx
+WHERE (ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') OR id < 0) AND body @@ 'blue'
+ORDER BY id
+----
+id
+1
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM places_idx
+WHERE (ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') OR id < 0) AND body @@ 'blue'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: places_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'blue'}
+      Or
+        Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: inline}
+        Granular Range {Field: id(numeric); Range: <0}
+
+query
+SELECT id FROM places_idx
+WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 300.0 AND body @@ 'cafe'
+ORDER BY id
+----
+id
+1
+2
+
+query
+SELECT id FROM places_idx
+WHERE (ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 300.0 OR id < 0) AND body @@ 'cafe'
+ORDER BY id
+----
+id
+1
+2
+
+query
+SELECT id, round(BM25(places_idx.tableoid)::numeric, 4) AS score
+FROM places_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') AND body @@ 'blue'
+ORDER BY id
+----
+id	score
+1	1.2507
+3	1.2507
+4	1.2931
+
+query
+SELECT id, round(BM25(places_idx.tableoid)::numeric, 4) AS score
+FROM places_idx
+WHERE (ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}') OR id < 0) AND body @@ 'blue'
+ORDER BY id
+----
+id	score
+1	1.2507
+3	1.2507
+4	1.2931
+
+statement ok
+CREATE TABLE geo_pt_s2 (id INTEGER PRIMARY KEY, geo JSON)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geojson_point_s2point AS
+    encode_geojson(type := 'point', coding := 's2point')
+
+statement ok
+CREATE INDEX geo_pt_s2_idx ON geo_pt_s2 USING inverted(id, geo geojson_point_s2point)
+
+statement ok
+INSERT INTO geo_pt_s2 VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}'), (2, '{"type":"Point","coordinates":[37.616297,55.704831]}'), (3, '{"type":"Point","coordinates":[37.617053,55.704610]}'), (4, '{"type":"Point","coordinates":[37.559509,55.715895]}'), (5, '{"type":"Point","coordinates":[37.701645,55.832144]}')
+
+query
+SELECT id FROM geo_pt_s2_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
+ORDER BY id
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM geo_pt_s2_idx
+WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 300.0 OR id < 0
+ORDER BY id
+----
+id
+1
+2
+3
+
+statement ok
+CREATE TABLE geo_none (id INTEGER PRIMARY KEY, geo JSON)
+
+statement ok
+CREATE INDEX geo_none_idx ON geo_none USING inverted(id, geo geojson_shape)
+
+query
+SELECT id FROM geo_none_idx
+WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.610,55.700],[37.620,55.700],[37.620,55.710],[37.610,55.710],[37.610,55.700]]]}')
+ORDER BY id
+----
+id
+
+query
+SELECT id FROM geo_idx
+WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 0.0
+ORDER BY id
+----
+id

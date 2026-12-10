@@ -25,24 +25,60 @@
 
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
+
+enum class PointRead : uint8_t {
+  None,
+  Row,
+  Vector,
+};
+
+inline constexpr double kUnknownShare = 1.0;
 
 struct TableFilter {
   virtual ~TableFilter() = default;
 
   virtual doc_id_t Live(doc_id_t doc) = 0;
 
+  virtual bool Foldable() const noexcept = 0;
+
   virtual uint64_t CountAndClear(doc_id_t base, uint64_t* mask,
                                  uint32_t words) = 0;
 
   virtual uint32_t Narrow(doc_id_t* docs, score_t* scores, uint32_t n) = 0;
 
-  virtual uint32_t Narrow(doc_id_t base, uint64_t* mask, score_t* scores,
-                          uint32_t words) = 0;
+  virtual uint32_t Narrow(doc_id_t base, const uint64_t* in, uint64_t* out,
+                          score_t* scores, uint32_t words) = 0;
+
+  virtual void Rewind() {}
+
+  virtual PointRead PointReads() const noexcept { return PointRead::None; }
+
+  virtual double Share() const = 0;
+
+  virtual bool Admits(doc_id_t doc) {
+    Rewind();
+    return Narrow(&doc, nullptr, 1) == 1;
+  }
 };
+
+struct TableAxis : BoolAxis {};
+
+template<typename P = NoPins, typename Make>
+auto WithTable(TableFilter* table, Make&& make) {
+  return Resolve<TableAxis, P>(table != nullptr, [&]<bool HasTable> {
+    if constexpr (HasTable) {
+      return make(table);
+    } else {
+      return make(utils::Empty{});
+    }
+  });
+}
 
 template<typename Table>
 class Narrowing {
@@ -103,10 +139,10 @@ class Narrowing {
     }
   }
 
-  IRS_FORCE_INLINE void Window(doc_id_t base, uint64_t* mask, score_t* scores,
-                               uint32_t words) const {
+  IRS_FORCE_INLINE void Window(doc_id_t base, const uint64_t* in, uint64_t* out,
+                               score_t* scores, uint32_t words) const {
     if constexpr (kTable) {
-      _table->Narrow(base, mask, scores, words);
+      _table->Narrow(base, in, out, scores, words);
     }
   }
 
@@ -124,7 +160,7 @@ class Narrowing {
     if constexpr (kTable) {
       return _table->CountAndClear(base, mask, words);
     } else {
-      return Cardinality(mask, words);
+      return static_cast<uint32_t>(CountBits(mask, words));
     }
   }
 

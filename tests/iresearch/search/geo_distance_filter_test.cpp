@@ -18,20 +18,20 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/index/directory_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_writer.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <set>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "geo_test_helpers.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "s2/s2point_region.h"
 #include "s2/s2polygon.h"
@@ -86,12 +86,12 @@ struct CustomSort final : public irs::ScorerBase<void> {
 
     const irs::AttributeProvider& document_attrs;
     const irs::byte_type* stats;
-    const irs::NormProvider& segment_reader;
+    const irs::SegmentView& segment_reader;
     const CustomSort& sort;
   };
 
   void collect(irs::byte_type* stats, const irs::FieldCollector* field,
-               const irs::TermCollector* term) const final {
+               const irs::TermCollector* term, irs::StatsArena&) const final {
     if (collector_finish) {
       collector_finish(stats, field, term);
     }
@@ -259,6 +259,46 @@ TEST(GeoDistanceFilterTest, equal) {
   }
 }
 
+TEST(GeoDistanceFilterTest, plan_kinds) {
+  using Kind = GeoPlan::Kind;
+  GeoDistanceFilterOptions options;
+  options.origin = S2LatLng::FromDegrees(55.70, 37.61).ToPoint();
+  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+
+  options.range.max = -1.;
+  options.range.max_type = BoundType::Inclusive;
+  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+
+  options.range.max = 0.;
+  options.range.max_type = BoundType::Exclusive;
+  EXPECT_EQ(Kind::Empty, PlanGeo(options)->kind);
+
+  options.range.max = 1000.;
+  options.range.max_type = BoundType::Inclusive;
+  const auto within = PlanGeo(options);
+  EXPECT_EQ(Kind::Cells, within->kind);
+  EXPECT_FALSE(within->terms.empty());
+  EXPECT_TRUE(
+    std::holds_alternative<GeoDistanceAcceptor<true>>(within->acceptor));
+
+  options.range.min = 0.;
+  options.range.min_type = BoundType::Inclusive;
+  const auto ring = PlanGeo(options);
+  EXPECT_EQ(Kind::Cells, ring->kind);
+  EXPECT_TRUE((std::holds_alternative<GeoDistanceRangeAcceptor<true, true>>(
+    ring->acceptor)));
+
+  options.range.max_type = BoundType::Unbounded;
+  options.range.min_type = BoundType::Exclusive;
+  EXPECT_EQ(Kind::AllButCentre, PlanGeo(options)->kind);
+
+  options.range.min_type = BoundType::Inclusive;
+  EXPECT_EQ(Kind::All, PlanGeo(options)->kind);
+
+  options.plan = within;
+  EXPECT_EQ(within, PlanGeo(options));
+}
+
 TEST(GeoDistanceFilterTest, boost) {
   {
     GeoDistanceFilter q;
@@ -270,7 +310,7 @@ TEST(GeoDistanceFilterTest, boost) {
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->store_field_id = kGeo;
 
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -288,7 +328,7 @@ TEST(GeoDistanceFilterTest, boost) {
     *q.mutable_field_id() = kFieldFieldId;
     q.mutable_options()->store_field_id = kGeo;
 
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -308,7 +348,7 @@ TEST(GeoDistanceFilterTest, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -331,7 +371,7 @@ TEST(GeoDistanceFilterTest, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    ::tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    ::tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -369,14 +409,12 @@ TEST(GeoDistanceFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  irs::MemoryDirectory dir;
-  irs::DirectoryReader reader;
+  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  ::tests::Reader reader;
 
   // index data
   {
-    auto writer = irs::IndexWriter::Make(dir, irs::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
@@ -384,8 +422,8 @@ TEST(GeoDistanceFilterTest, query) {
     name_field.field_name = "name";
     name_field.id = kName;
     {
-      auto segment0 = writer->GetBatch();
-      auto segment1 = writer->GetBatch();
+      auto segment0 = dir.Session();
+      auto segment1 = dir.Session();
       {
         size_t i = 0;
         for (const auto& doc_entry : docs) {
@@ -395,23 +433,21 @@ TEST(GeoDistanceFilterTest, query) {
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
           ASSERT_TRUE(::tests::InsertField(doc, name_field));
           ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                    name_field);
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
                                    geo_field);
         }
       }
-      segment1.Commit();
-      segment0.Commit();
+      dir.Commit(segment1);
+      dir.Commit(segment0);
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
+    reader = dir.Read();
   }
 
-  ASSERT_NE(nullptr, reader);
-  ASSERT_EQ(2U, reader->size());
-  ASSERT_EQ(docs.size(), reader->docs_count());
-  ASSERT_EQ(docs.size(), reader->live_docs_count());
+  ASSERT_EQ(2U, reader.size());
+  ASSERT_EQ(docs.size(), reader.Docs());
+  ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](GeoDistanceFilter q,
                                  const std::vector<uint64_t>& costs,
@@ -439,9 +475,9 @@ TEST(GeoDistanceFilterTest, query) {
 
     MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    *reader, nullptr, counter};
+                                                    reader, nullptr, counter};
     auto expected_cost = costs.begin();
-    for (size_t i = 0; auto& segment : *reader) {
+    for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
@@ -453,7 +489,7 @@ TEST(GeoDistanceFilterTest, query) {
       EXPECT_NE(expected_cost, costs.end());
       EXPECT_EQ(*expected_cost, estimate);
       ++expected_cost;
-      EXPECT_LE(estimate, segment.live_docs_count());
+      EXPECT_LE(estimate, segment.LiveDocs());
 
       size_t matched = 0;
       EXPECT_FALSE(irs::doc_limits::valid(it->Value()));
@@ -640,7 +676,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist < 100 || dist > 2000) {
         continue;
       }
@@ -673,7 +709,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist >= 2000) {
         continue;
       }
@@ -792,7 +828,7 @@ TEST(GeoDistanceFilterTest, query) {
       ASSERT_TRUE(ParseShape<irs::geo::Parsing::OnlyPoint>(
         irs::tests::FromJson(doc_entry.geometry).value(), rhs, cache,
         irs::geo::coding::Options::Invalid, nullptr));
-      const auto dist = lhs.distanceFromCentroid(rhs.centroid());
+      const auto dist = irs::tests::DistanceFromCentroid(lhs, rhs.centroid());
       if (dist <= 2000) {
         continue;
       }
@@ -879,14 +915,12 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  irs::MemoryDirectory dir;
-  irs::DirectoryReader reader;
+  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  ::tests::Reader reader;
 
   // index data
   {
-    auto writer = irs::IndexWriter::Make(dir, irs::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    ASSERT_NE(nullptr, writer);
     GeoField geo_field;
     geo_field.field_name = "geometry";
     geo_field.id = kGeo;
@@ -894,8 +928,8 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     name_field.field_name = "name";
     name_field.id = kName;
     {
-      auto segment0 = writer->GetBatch();
-      auto segment1 = writer->GetBatch();
+      auto segment0 = dir.Session();
+      auto segment1 = dir.Session();
       {
         size_t i = 0;
         for (const auto& doc_entry : docs) {
@@ -905,29 +939,27 @@ TEST(GeoDistanceFilterTest, checkScorer) {
           auto doc = (i++ % 2 ? segment0 : segment1).Insert();
           ASSERT_TRUE(::tests::InsertField(doc, name_field));
           ASSERT_TRUE(::tests::InsertField(doc, geo_field));
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(),
                                    name_field);
-          irs::tests::StoreFieldAt(*doc.GetColWriter(), kGeo, doc.DocId(),
+          irs::tests::StoreFieldAt(*doc.Columns(), kGeo, doc.DocId(),
                                    geo_field);
         }
       }
-      segment1.Commit();
-      segment0.Commit();
+      dir.Commit(segment1);
+      dir.Commit(segment0);
     }
-    writer->RefreshCommit();
-    reader = writer->GetSnapshot();
+    reader = dir.Read();
   }
 
-  ASSERT_NE(nullptr, reader);
-  ASSERT_EQ(2, reader->size());
-  ASSERT_EQ(docs.size(), reader->docs_count());
-  ASSERT_EQ(docs.size(), reader->live_docs_count());
+  ASSERT_EQ(2, reader.size());
+  ASSERT_EQ(docs.size(), reader.Docs());
+  ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&](const irs::Filter& q, const irs::Scorer& ord) {
     std::map<std::string, irs::score_t> actual_results;
 
-    ::tests::PreparedFilter prepared{q, *reader, &ord};
-    for (size_t i = 0; [[maybe_unused]] auto& segment : *reader) {
+    ::tests::PreparedFilter prepared{q, reader, &ord};
+    for (size_t i = 0; [[maybe_unused]] auto& segment : reader) {
       const auto* column = segment.Column(kName);
       EXPECT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};

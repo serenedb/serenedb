@@ -51,6 +51,7 @@
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -181,18 +182,6 @@ void MoveClauses(BooleanFilter& to, Occur occur, Clauses& from) {
   from.filters.clear();
 }
 
-size_t EraseFilters(std::vector<Filter::ptr>& filters, auto predicate) {
-  const auto before = filters.size();
-  std::erase_if(filters,
-                [&](const Filter::ptr& child) { return predicate(*child); });
-  return before - filters.size();
-}
-
-bool AnyFilter(std::span<const Filter::ptr> filters, auto predicate) {
-  return absl::c_any_of(
-    filters, [&](const Filter::ptr& child) { return predicate(*child); });
-}
-
 bool Overlaps(const Clauses& lhs, const Clauses& rhs) {
   constexpr TermPostingLess kLess{};
   auto left = lhs.terms.begin();
@@ -223,7 +212,9 @@ size_t DedupTerms(std::vector<TermClause>& terms, ScoreMergeType merge,
   size_t kept = 0;
   for (size_t i = 1; i != terms.size(); ++i) {
     if (same(terms[kept], terms[i])) {
-      MergeBoost(terms[kept].boost, terms[i].boost, merge);
+      if (scored) {
+        MergeBoost(terms[kept].boost, terms[i].boost, merge);
+      }
       continue;
     }
     if (++kept != i) {
@@ -399,11 +390,11 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
   auto& should = node.Bucket(Occur::Should);
   for (const auto occur : {Occur::Must, Occur::MustNot}) {
     const bool required = occur == Occur::Must;
-    const bool by_posting = !required || ScoreIsIgnored(node, ctx);
-    const auto less = [by_posting](const TermClause& lhs,
-                                   const TermClause& rhs) noexcept {
-      return by_posting ? TermPostingLess{}(lhs, rhs)
-                        : TermClauseLess{}(lhs, rhs);
+    const bool by_scorer = required && !ScoreIsIgnored(node, ctx);
+    const auto less = [by_scorer](const TermClause& lhs,
+                                  const TermClause& rhs) noexcept {
+      return by_scorer ? TermClauseLess{}(lhs, rhs)
+                       : TermPostingLess{}(lhs, rhs);
     };
     auto& other = node.Bucket(occur);
     size_t dropped = 0;
@@ -415,7 +406,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
         ++match;
       }
       if (match != other.terms.end() && !less(*it, *match)) {
-        if (required) {
+        if (by_scorer) {
           MergeBoost(match->boost, it->boost, node.MergeType());
         }
         ++dropped;
@@ -428,7 +419,6 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     }
     should.terms.erase(out, should.terms.end());
 
-    const bool by_scorer = required && !ScoreIsIgnored(node, ctx);
     dropped += EraseFilters(should.filters, [&](const Filter& child) {
       const auto survivor =
         absl::c_find_if(other.filters, [&](const Filter::ptr& candidate) {
@@ -438,7 +428,7 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
       if (survivor == other.filters.end()) {
         return false;
       }
-      if (required && !ScoreIsIgnored(node, ctx)) {
+      if (by_scorer) {
         auto boost = (**survivor).GetBoost();
         MergeBoost(boost, child.GetBoost(), node.MergeType());
         (**survivor).SetBoost(boost);
@@ -491,19 +481,38 @@ bool BooleanDedupRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
 
 namespace {
 
-template<typename... Ts>
-field_id AnyFieldOf(const Filter& node) {
+struct LeafField {
   field_id field = field_limits::invalid();
+  DictRef dict;
+};
+
+template<typename... Ts>
+LeafField AnyFieldOf(const Filter& node) {
+  LeafField leaf;
   (void)((node.type() == Type<Ts>::id()
-            ? (field = irs::utils::downCast<Ts>(node).field_id(), true)
+            ? (leaf = {.field = irs::utils::downCast<Ts>(node).field_id(),
+                       .dict = irs::utils::downCast<Ts>(node).dict()},
+               true)
             : false) ||
          ...);
-  return field;
+  return leaf;
 }
 
-field_id RequiringLeafFieldOf(const Filter& node) {
-  return AnyFieldOf<ByTerm, ByPrefix, ByRange, ByGranularRange, ByPhrase,
-                    AutomatonFilter, LevenshteinAutomatonFilter>(node);
+LeafField RequiringLeafFieldOf(const Filter& node) {
+  return AnyFieldOf<ByTerm, ByPrefix, ByPrefixes, ByRange, ByGranularRange,
+                    ByPhrase, AutomatonFilter, LevenshteinAutomatonFilter>(
+    node);
+}
+
+bool IsNullMarker(DictRef dict) noexcept {
+  return dict.member == DictMember::Nulls;
+}
+
+void AddAnchor(field_id field, DictRef dict,
+               irs::containers::FlatHashSet<field_id>& out) {
+  if (field_limits::valid(field) && !IsNullMarker(dict)) {
+    out.insert(field);
+  }
 }
 
 void CollectAnchors(const Filter& node,
@@ -513,7 +522,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
                           irs::containers::FlatHashSet<field_id>& out) {
   const auto& must = node.Bucket(Occur::Must);
   for (const auto& term : must.terms) {
-    out.insert(term.field);
+    AddAnchor(term.field, term.dict, out);
   }
   for (const auto& child : must.filters) {
     CollectAnchors(*child, out);
@@ -541,7 +550,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
       common, [&](const field_id field) { return !branch.contains(field); });
   };
   for (const auto& term : should.terms) {
-    fold([&](auto& b) { b.insert(term.field); });
+    fold([&](auto& b) { AddAnchor(term.field, term.dict, b); });
   }
   for (const auto& child : should.filters) {
     fold([&](auto& b) { CollectAnchors(*child, b); });
@@ -555,19 +564,13 @@ void CollectAnchors(const Filter& node,
     CollectBucketAnchors(irs::utils::downCast<BooleanFilter>(node), out);
     return;
   }
-  if (const auto field = RequiringLeafFieldOf(node);
-      field_limits::valid(field)) {
-    out.insert(field);
-  }
+  const auto leaf = RequiringLeafFieldOf(node);
+  AddAnchor(leaf.field, leaf.dict, out);
 }
 
 }  // namespace
 
-bool BooleanNullMarkerRule::Apply(Filter::ptr& slot,
-                                  const OptimizeContext& ctx) {
-  if (ctx.null_markers == nullptr || ctx.null_markers->empty()) {
-    return false;
-  }
+bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   auto& node = irs::utils::downCast<BooleanFilter>(*slot);
   auto& excluded = node.Bucket(Occur::MustNot);
   if (excluded.empty()) {
@@ -575,25 +578,24 @@ bool BooleanNullMarkerRule::Apply(Filter::ptr& slot,
   }
   irs::containers::FlatHashSet<field_id> anchors;
   bool ready = false;
-  const auto vacuous = [&](field_id marker) {
-    const auto it = ctx.null_markers->find(marker);
-    if (it == ctx.null_markers->end()) {
+  const auto vacuous = [&](field_id field, DictRef dict) {
+    if (!IsNullMarker(dict) || !field_limits::valid(field)) {
       return false;
     }
     if (!ready) {
       ready = true;
       CollectBucketAnchors(node, anchors);
     }
-    return anchors.contains(it->second);
+    return anchors.contains(field);
   };
 
   const auto before = excluded.size();
   std::erase_if(excluded.terms, [&](const TermClause& clause) {
-    return vacuous(clause.field);
+    return vacuous(clause.field, clause.dict);
   });
   std::erase_if(excluded.filters, [&](const Filter::ptr& child) {
-    const auto field = RequiringLeafFieldOf(*child);
-    return field_limits::valid(field) && vacuous(field);
+    const auto leaf = RequiringLeafFieldOf(*child);
+    return vacuous(leaf.field, leaf.dict);
   });
   return excluded.size() != before;
 }
@@ -683,6 +685,7 @@ bool BooleanSingleClauseRule::Apply(Filter::ptr& slot,
     auto& clause = bucket.terms.front();
     auto by_term = std::make_unique<ByTerm>();
     *by_term->mutable_field_id() = clause.field;
+    *by_term->mutable_dict() = clause.dict;
     by_term->mutable_options()->term = std::move(clause.term);
     by_term->SetBoost(node.GetBoost() * clause.boost);
     by_term->SetScorer(ResolveScorer(clause.scorer, node.GetScorer()));
@@ -708,7 +711,9 @@ struct OrAcceptorFusionRule {
  private:
   struct AcceptorInfo {
     field_id field;
+    DictRef dict;
     score_t boost;
+    std::optional<ScoreMergeType> merge;
   };
 
   static std::optional<AcceptorInfo> InfoOf(const Filter& child);
@@ -721,13 +726,14 @@ struct AndAcceptorFusionRule {
  private:
   struct Operand {
     field_id field;
+    DictRef dict;
     bstring pattern;
     TermBounds bounds;
     TermAcceptorSource::ptr exact;
     std::shared_ptr<const LevenshteinAcceptor> fuzzy;
   };
 
-  static Operand OperandOf(const TermClause& term);
+  static std::optional<Operand> OperandOf(const TermClause& term);
   static std::optional<Operand> OperandOf(const Filter& child);
 };
 
@@ -755,7 +761,8 @@ size_t DriverRank(const Filter& filter) noexcept {
       irs::utils::downCast<AutomatonFilter>(filter).options().source;
     return source && source->Automaton() ? kPatternRank : kLiteralsRank;
   }
-  if (type == Type<ByPrefix>::id() || type == Type<ByRange>::id()) {
+  if (type == Type<ByPrefix>::id() || type == Type<ByPrefixes>::id() ||
+      type == Type<ByRange>::id()) {
     return kRangeRank;
   }
   return kRangeRank + 1;
@@ -765,8 +772,13 @@ size_t DriverRank(const Filter& filter) noexcept {
 
 std::optional<OrAcceptorFusionRule::AcceptorInfo> OrAcceptorFusionRule::InfoOf(
   const Filter& child) {
-  const auto info = [](const auto& filter) {
-    return AcceptorInfo{filter.field_id(), filter.GetBoost()};
+  const auto info = [](const auto& filter) -> std::optional<AcceptorInfo> {
+    std::optional<ScoreMergeType> merge;
+    if constexpr (requires { filter.options().merge; }) {
+      merge = filter.options().merge;
+    }
+    return AcceptorInfo{filter.field_id(), filter.dict(), filter.GetBoost(),
+                        merge};
   };
   const auto type = child.type();
   if (type == Type<ByTerm>::id()) {
@@ -805,9 +817,10 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   }
   bstring buf;
   if (type == Type<ByWildcard>::id()) {
+    const auto& options = irs::utils::downCast<ByWildcard>(child).options();
     return ExecuteWildcard(
-      buf, irs::utils::downCast<ByWildcard>(child).options().term,
-      part(Kind::Term), part(Kind::Prefix), part(Kind::Wildcard));
+      buf, options.term, options.bytes, part(Kind::Term), part(Kind::Prefix),
+      part(options.bytes ? Kind::WildcardBytes : Kind::Wildcard));
   }
   if (type == Type<AutomatonFilter>::id()) {
     const auto& options =
@@ -819,6 +832,12 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
         return part(Kind::PosixEre)(options.pattern);
       case PatternKind::Wildcard:
         return part(Kind::Wildcard)(options.pattern);
+      case PatternKind::RegexpPerlBytes:
+        return part(Kind::PerlBytes)(options.pattern);
+      case PatternKind::RegexpPosixEreBytes:
+        return part(Kind::PosixEreBytes)(options.pattern);
+      case PatternKind::WildcardBytes:
+        return part(Kind::WildcardBytes)(options.pattern);
       case PatternKind::Union:
         key += options.pattern;
         return true;
@@ -829,9 +848,11 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   }
   SDB_ASSERT(type == Type<ByRegexp>::id());
   const auto& options = irs::utils::downCast<ByRegexp>(child).options();
-  return ExecuteRegexp(
-    buf, options.pattern, part(Kind::Term), part(Kind::Prefix),
-    part(options.syntax == RegexpSyntax::Perl ? Kind::Perl : Kind::PosixEre));
+  const auto kind = options.syntax == RegexpSyntax::Perl
+                      ? (options.bytes ? Kind::PerlBytes : Kind::Perl)
+                      : (options.bytes ? Kind::PosixEreBytes : Kind::PosixEre);
+  return ExecuteRegexp(buf, options.pattern, options.syntax, part(Kind::Term),
+                       part(Kind::Prefix), part(kind));
 }
 
 bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
@@ -842,18 +863,24 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
     return false;
   }
   const bool scores = !ScoreIsIgnored(node, ctx);
+  if (scores && node.MergeType() != ScoreMergeType::Max) {
+    return false;
+  }
   const auto terms = node.Terms(Occur::Should);
   const auto filters = node.Filters(Occur::Should);
 
   field_id field;
+  DictRef dict;
   score_t boost;
   const Scorer* scorer;
   if (!terms.empty()) {
     field = terms.front().field;
+    dict = terms.front().dict;
     boost = terms.front().boost;
     scorer = terms.front().scorer;
   } else if (const auto head = InfoOf(*filters.front()); head) {
     field = head->field;
+    dict = head->dict;
     boost = head->boost;
     scorer = filters.front()->GetScorer();
   } else {
@@ -862,7 +889,8 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
 
   size_t seekable = terms.size();
   for (const auto& term : terms) {
-    if (term.field != field || (scores && term.scorer != scorer)) {
+    if (term.field != field || term.dict != dict ||
+        (scores && term.scorer != scorer)) {
       return false;
     }
     if (scores && term.boost != boost) {
@@ -871,11 +899,12 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
   }
   for (const auto& child : filters) {
     const auto info = InfoOf(*child);
-    if (!info || info->field != field ||
+    if (!info || info->field != field || info->dict != dict ||
         (scores && child->GetScorer() != scorer)) {
       return false;
     }
-    if (scores && info->boost != boost) {
+    if (scores && (info->boost != boost ||
+                   (info->merge && *info->merge != node.MergeType()))) {
       return false;
     }
     seekable += child->type() == Type<ByPrefix>::id();
@@ -900,8 +929,12 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
   if (!options.source->ok()) {
     return false;
   }
+  if (scores) {
+    options.merge = node.MergeType();
+  }
   auto fused = std::make_unique<AutomatonFilter>();
   *fused->mutable_field_id() = field;
+  *fused->mutable_dict() = dict;
   *fused->mutable_options() = std::move(options);
   fused->SetBoost(scores ? node.GetBoost() * boost : node.GetBoost());
   fused->SetScorer(scorer);
@@ -909,27 +942,28 @@ bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,
   return true;
 }
 
-AndAcceptorFusionRule::Operand AndAcceptorFusionRule::OperandOf(
+std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
   const TermClause& term) {
-  return Operand{term.field, term.term,
+  return Operand{term.field, term.dict, term.term,
                  TermBounds{term.term, AfterKey(term.term)}, nullptr};
 }
 
 std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
   const Filter& child) {
+  const auto leaf = RequiringLeafFieldOf(child);
   const auto type = child.type();
   if (type == Type<ByTerm>::id()) {
     const auto& filter = irs::utils::downCast<ByTerm>(child);
     const auto& term = filter.options().term;
-    return Operand{filter.field_id(), term, TermBounds{term, AfterKey(term)},
-                   nullptr};
+    return Operand{filter.field_id(), leaf.dict, term,
+                   TermBounds{term, AfterKey(term)}, nullptr};
   }
   if (type == Type<ByPrefix>::id()) {
     const auto& filter = irs::utils::downCast<ByPrefix>(child);
     const auto& prefix = filter.options().term;
     auto pattern = prefix;
     pattern += static_cast<byte_type>('%');
-    return Operand{filter.field_id(), std::move(pattern),
+    return Operand{filter.field_id(), leaf.dict, std::move(pattern),
                    TermBounds{prefix, UpperBoundOf(prefix)}, nullptr};
   }
   if (type == Type<ByRange>::id()) {
@@ -954,8 +988,8 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
         bounds.upper += byte_type{0};
       }
     }
-    return Operand{filter.field_id(), std::move(pattern), std::move(bounds),
-                   nullptr};
+    return Operand{filter.field_id(), leaf.dict, std::move(pattern),
+                   std::move(bounds), nullptr};
   }
   if (type == Type<AutomatonFilter>::id()) {
     const auto& filter = irs::utils::downCast<AutomatonFilter>(child);
@@ -963,21 +997,25 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
     if (!options.source) {
       return std::nullopt;
     }
-    return Operand{filter.field_id(), options.pattern, TermBounds{},
+    return Operand{filter.field_id(), leaf.dict, options.pattern, TermBounds{},
                    options.source};
   }
   if (type == Type<LevenshteinAutomatonFilter>::id()) {
     const auto& filter =
       irs::utils::downCast<LevenshteinAutomatonFilter>(child);
     const auto& options = filter.options();
-    if (!options.parametric) {
+    SDB_ASSERT(options.parametric);
+    if (options.starts_with) {
       return std::nullopt;
     }
     auto pattern = options.target;
     pattern += static_cast<byte_type>('~');
     const auto prefix = options.parametric->LowerBound();
-    return Operand{filter.field_id(), std::move(pattern),
-                   TermBounds{bstring{prefix}, UpperBoundOf(prefix)}, nullptr,
+    return Operand{filter.field_id(),
+                   leaf.dict,
+                   std::move(pattern),
+                   TermBounds{bstring{prefix}, UpperBoundOf(prefix)},
+                   nullptr,
                    options.parametric};
   }
   return std::nullopt;
@@ -1043,7 +1081,8 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
   absl::InlinedVector<size_t, 8> joined;
   for (const auto index : std::span{order}.subspan(1)) {
     auto operand = operand_of(index);
-    if (!operand || operand->field != driver->field) {
+    if (!operand || operand->field != driver->field ||
+        operand->dict != driver->dict) {
       continue;
     }
     pattern += static_cast<byte_type>('&');
@@ -1099,6 +1138,7 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
 
   auto fused_filter = std::make_unique<AutomatonFilter>();
   *fused_filter->mutable_field_id() = driver->field;
+  *fused_filter->mutable_dict() = driver->dict;
   *fused_filter->mutable_options() = AutomatonOptions{
     pattern, MakeConjunctionSource(std::move(exact), std::move(bounds),
                                    std::move(residual))};
@@ -1144,7 +1184,8 @@ size_t AcceptorRank(const Filter& filter) noexcept {
   if (type == Type<ByTerm>::id()) {
     return kTermRank;
   }
-  if (type == Type<ByPrefix>::id() || type == Type<ByRange>::id()) {
+  if (type == Type<ByPrefix>::id() || type == Type<ByPrefixes>::id() ||
+      type == Type<ByRange>::id()) {
     return 2;
   }
   if (type == Type<AutomatonFilter>::id() ||

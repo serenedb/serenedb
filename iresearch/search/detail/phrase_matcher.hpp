@@ -22,14 +22,17 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <limits>
 #include <memory>
+#include <span>
+#include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/format_block_128.hpp"
 #include "iresearch/formats/posting/iterator_pos.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
@@ -48,42 +51,22 @@ struct TermInterval {
 };
 
 template<bool Offs>
-using FixedTermTraits = IteratorTraitsImpl<FormatTraits128, true, true, Offs>;
+using FixedTermTraits = IteratorTraitsImpl<true, true, Offs>;
 
-template<bool Offs>
-using FixedTermPositionImpl = PositionImpl<FixedTermTraits<Offs>>;
+template<bool Offs, typename Input>
+using FixedTermPositionImpl = PositionImpl<FixedTermTraits<Offs>, Input>;
 
-template<bool Offs>
-using FixedTermPosition = std::pair<FixedTermPositionImpl<Offs>*, TermInterval>;
+template<bool Offs, typename Input>
+using FixedTermPosition =
+  std::pair<FixedTermPositionImpl<Offs, Input>*, TermInterval>;
 
 template<typename T>
-struct TermPositionTraits {
-  using PositionImpl = PosAttr;
+struct TermPositionTraits;
 
-  static PosAttr::value_t Position(T& pos) {
-    auto res = pos_limits::eof();
-    pos.first->visit(&res, [](void* ctx, auto& it) {
-      SDB_ASSERT(ctx);
-      auto& position = *reinterpret_cast<PosAttr::value_t*>(ctx);
-      if (pos_limits::valid(it.position->value())) {
-        position = std::min(position, it.position->value());
-      }
-      return true;
-    });
-    return res;
-  }
-
-  static const TermInterval& Interval(const T& pos) noexcept {
-    return pos.second;
-  }
-
-  static void ResetPos(const T&) {}
-};
-
-template<bool Offs>
-struct TermPositionTraits<FixedTermPosition<Offs>> {
-  using T = FixedTermPosition<Offs>;
-  using PositionImpl = FixedTermPositionImpl<Offs>;
+template<typename Pos>
+struct TermPositionTraits<std::pair<Pos*, TermInterval>> {
+  using T = std::pair<Pos*, TermInterval>;
+  using PositionImpl = Pos;
 
   static PosAttr::value_t Position(T& pos) noexcept {
     return pos.first->value();
@@ -96,15 +79,21 @@ struct TermPositionTraits<FixedTermPosition<Offs>> {
   static void ResetPos(const T& pos) { pos.first->reset(); }
 
   static const OffsAttr& Offsets(const T& pos) noexcept {
-    static_assert(Offs);
-    const auto* offs = irs::get<OffsAttr>(*pos.first);
-    SDB_ASSERT(offs);
-    return *offs;
+    if constexpr (requires(const Pos& p) { p.Offsets(); }) {
+      return pos.first->Offsets();
+    } else {
+      const auto* offs = irs::get<OffsAttr>(*pos.first);
+      SDB_ASSERT(offs);
+      return *offs;
+    }
+  }
+
+  static score_t Boost(const T& pos) noexcept
+    requires requires(const Pos& p) { p.Boost(); }
+  {
+    return pos.first->Boost();
   }
 };
-
-// clang-format off
-// clang-format on
 
 template<typename Iterator>
 class SinglePositionStrategy {
@@ -113,9 +102,8 @@ class SinglePositionStrategy {
   using Traits = TermPositionTraits<Value>;
   using PositionImpl = Traits::PositionImpl;
 
-  SinglePositionStrategy(Iterator& it, PositionImpl& lead_position,
-                         bool = false)
-    : _lead_it{it}, _lead_pos{lead_position} {}
+  SinglePositionStrategy(Iterator&, PositionImpl& lead_position, bool = false)
+    : _lead_pos{lead_position} {}
 
   void NotifyNextLead(const Iterator&) noexcept {
     SDB_ASSERT(pos_limits::valid(_lead_pos.value()));
@@ -146,7 +134,6 @@ class SinglePositionStrategy {
   consteval bool NextPermutation(Iterator&, const Iterator&) { return false; }
 
  private:
-  Iterator& _lead_it;
   PositionImpl& _lead_pos;
   PosAttr::value_t _base_position{pos_limits::eof()};
 };
@@ -187,6 +174,17 @@ class IntervalPositionStrategy {
 
   bool AdvanceIterators(bool match, PosAttr::value_t sought,
                         const Iterator& end, Iterator& it) {
+    PosAttr::value_t lead_bound;
+    if (AdvanceIterators(match, sought, end, it, lead_bound)) {
+      return true;
+    }
+    _lead_pos.seek(lead_bound);
+    return false;
+  }
+
+  bool AdvanceIterators(bool match, PosAttr::value_t sought,
+                        const Iterator& end, Iterator& it,
+                        PosAttr::value_t& lead_bound) {
     const auto fail_it = it;
     _interval_delta = 0;
     if (match) {
@@ -208,7 +206,7 @@ class IntervalPositionStrategy {
     }
 
     const auto bound = _skipped ? 0 : Reach(sought, _lead_it, fail_it);
-    _lead_pos.seek(std::max(bound, _lead_pos.value() + 1));
+    lead_bound = std::max(bound, _lead_pos.value() + 1);
     return false;
   }
 
@@ -327,8 +325,10 @@ class PhraseMatcher {
   static_assert(!HasBoost || HasFreq);
 
   static constexpr bool kHasScale = HasBoost;
-  static constexpr bool kHasFreq = HasFreq;
   static constexpr bool kOffsets = Offs;
+  static constexpr size_t kRarestLeadSlots = 4;
+  static constexpr bool kRarestLead =
+    HasIntervals && !Offs && (N == 0 || N >= kRarestLeadSlots);
 
   explicit PhraseMatcher(size_t size) : _pos{size} {}
 
@@ -372,8 +372,7 @@ class PhraseMatcher {
   }
 
   uint32_t DocFreqBound() {
-    OrderByDocFreq();
-    const auto freq = _pos.front().first->DocFreq();
+    const auto freq = LeadFreq();
     if constexpr (HasIntervals) {
       uint64_t by_window = uint64_t{freq} * _freq_scale;
       uint64_t by_occurrence = 1;
@@ -384,6 +383,14 @@ class PhraseMatcher {
         }
       }
       return static_cast<uint32_t>(std::min<uint64_t>(by_occurrence, kMaxFreq));
+    }
+    return freq;
+  }
+
+  uint32_t FreqBoundOf(uint32_t freq) const noexcept {
+    if constexpr (HasIntervals) {
+      return static_cast<uint32_t>(
+        std::min<uint64_t>(uint64_t{freq} * _freq_scale, kMaxFreq));
     }
     return freq;
   }
@@ -408,21 +415,48 @@ class PhraseMatcher {
       _phrase_boost = 0.f;
     }
     if constexpr (HasIntervals || Offs) {
+      if constexpr (kRarestLead) {
+        if (_pos.size() >= kRarestLeadSlots) {
+          return NextPositionRarest();
+        }
+      }
       return NextPositionGeneric<Ordered>();
     } else {
       return NextPositionOptimized<Ordered>();
     }
   }
 
+  uint32_t LeadFreq() {
+    if constexpr (kRarestLead) {
+      if (_pos.size() >= kRarestLeadSlots) {
+        return Rarest()->first->DocFreq();
+      }
+    }
+    OrderByDocFreq();
+    return _pos.front().first->DocFreq();
+  }
+
   IRS_FORCE_INLINE void TakeBoost() noexcept {
     if constexpr (HasBoost) {
-      score_t match = kNoBoost;
-      for (const auto& slot : _pos) {
-        match = std::min(match, Traits::Boost(slot));
-      }
-      _phrase_boost = std::max(_phrase_boost, match);
+      _phrase_boost =
+        std::max(_phrase_boost, MinBoost(_pos.begin(), _pos.end()));
     }
   }
+
+  template<typename Iterator>
+  IRS_FORCE_INLINE static score_t MinBoost(Iterator it,
+                                           const Iterator& end) noexcept {
+    score_t match = kNoBoost;
+    for (; it != end; ++it) {
+      match = std::min(match, Traits::Boost(*it));
+    }
+    return match;
+  }
+
+  static constexpr auto kByDocFreq = [](const TermPosition& lhs,
+                                        const TermPosition& rhs) noexcept {
+    return lhs.first->DocFreq() < rhs.first->DocFreq();
+  };
 
   template<bool Ordered = false>
   uint32_t NextPositionGeneric() {
@@ -493,18 +527,160 @@ class PhraseMatcher {
     return phrase_freq;
   }
 
- private:
+  struct Side {
+    uint32_t matches = 0;
+    PosAttr::value_t lead_bound = 0;
+    bool exhausted = false;
+    [[no_unique_address]] utils::Need<HasBoost, score_t> boost{};
+  };
+
+  uint32_t NextPositionRarest() {
+    SDB_ASSERT(_pos.size() > 1);
+    const auto lead_it = Rarest();
+    if (lead_it == _pos.begin()) {
+      return NextPositionFrom<true, false>(lead_it);
+    }
+    if (lead_it + 1 == _pos.end()) {
+      return NextPositionFrom<false, true>(lead_it);
+    }
+    const std::span before{_pos.begin(), lead_it};
+    const std::span after{lead_it + 1, _pos.end()};
+    if (kByDocFreq(*absl::c_min_element(before, kByDocFreq),
+                   *absl::c_min_element(after, kByDocFreq))) {
+      return NextPositionFrom<true, true, true>(lead_it);
+    }
+    return NextPositionFrom<true, true>(lead_it);
+  }
+
+  static Side Whole() noexcept { return {.matches = 1, .boost = kNoBoost}; }
+
+  template<bool Forward, bool Backward, bool BackwardFirst = false>
+  uint32_t NextPositionFrom(typename Positions::iterator lead_it) {
+    using Iterator = typename Positions::iterator;
+    using ReverseIterator = std::reverse_iterator<Iterator>;
+    auto& lead = *lead_it->first;
+    const auto end = _pos.end();
+    auto reverse_lead_it = ReverseIterator{lead_it + 1};
+    const ReverseIterator reverse_end{_pos.begin()};
+    IntervalPositionStrategy<Iterator> forward{lead_it, lead};
+    IntervalPositionStrategy<ReverseIterator> backward{reverse_lead_it, lead,
+                                                       true};
+    uint32_t phrase_freq = 0;
+    for (lead.next(); !pos_limits::eof(lead.value());) {
+      auto after = Whole();
+      auto before = Whole();
+      if constexpr (BackwardFirst) {
+        before = Complete(backward, reverse_lead_it, reverse_end);
+        if (before.matches != 0) {
+          after = Complete(forward, lead_it, end);
+        }
+      } else {
+        if constexpr (Forward) {
+          after = Complete(forward, lead_it, end);
+        }
+        if constexpr (Backward) {
+          if (after.matches != 0) {
+            before = Complete(backward, reverse_lead_it, reverse_end);
+          }
+        }
+      }
+      if (after.matches != 0 && before.matches != 0) {
+        if constexpr (!HasFreq) {
+          return 1;
+        }
+        phrase_freq += after.matches * before.matches;
+        if constexpr (HasBoost) {
+          _phrase_boost = std::max(
+            _phrase_boost,
+            std::min({after.boost, before.boost, Traits::Boost(*lead_it)}));
+        }
+      }
+      if (after.exhausted || before.exhausted) {
+        return phrase_freq;
+      }
+      lead.seek(
+        std::max({after.lead_bound, before.lead_bound, lead.value() + 1}));
+    }
+    return phrase_freq;
+  }
+
+  template<typename Strategy, typename Iterator>
+  IRS_FORCE_INLINE Side Complete(Strategy& strategy, const Iterator& lead_it,
+                                 const Iterator& end) {
+    Side side;
+    strategy.NotifyNextLead(end);
+    bool match = true;
+    for (auto it = lead_it + 1; it != end;) {
+      auto& pos = *it->first;
+
+      const auto term_position = strategy.NextPosition(it);
+      if (!pos_limits::valid(term_position)) {
+        side.exhausted = true;
+        return side;
+      }
+      const auto sought = pos.seek(term_position);
+
+      if (pos_limits::eof(sought)) {
+        if constexpr (HasFreq) {
+          if (!strategy.NextPermutation(it, end)) {
+            side.exhausted = true;
+            return side;
+          }
+          if (it == end) {
+            match = false;
+          }
+          continue;
+        } else {
+          side.exhausted = true;
+          return side;
+        }
+      }
+      match =
+        strategy.AdvanceIterators(strategy.Match(term_position, sought, it),
+                                  sought, end, it, side.lead_bound);
+
+      if constexpr (HasFreq) {
+        if (it == end && match) {
+          if (!strategy.NextPermutation(it, end)) {
+            break;
+          }
+          Count(side, lead_it, end);
+        }
+      }
+      if (!match) {
+        break;
+      }
+    }
+    if (match) {
+      Count(side, lead_it, end);
+    }
+    return side;
+  }
+
+  template<typename Iterator>
+  IRS_FORCE_INLINE static void Count(Side& side, const Iterator& lead_it,
+                                     const Iterator& end) noexcept {
+    ++side.matches;
+    if constexpr (HasBoost) {
+      side.boost = std::max(side.boost, MinBoost(lead_it + 1, end));
+    }
+  }
+
+  auto Rarest() { return absl::c_min_element(_pos, kByDocFreq); }
+
   void OrderByDocFreq() {
     if constexpr (Offs) {
     } else if constexpr (HasIntervals) {
-      if (_pos.back().first->DocFreq() < _pos.front().first->DocFreq()) {
+      if (kByDocFreq(_pos.back(), _pos.front())) {
         absl::c_reverse(_pos);
         _reversed = !_reversed;
       }
+    } else if constexpr (N == 2) {
+      if (kByDocFreq(_pos.back(), _pos.front())) {
+        std::swap(_pos.front(), _pos.back());
+      }
     } else {
-      absl::c_sort(_pos, [](const auto& l, const auto& r) {
-        return l.first->DocFreq() < r.first->DocFreq();
-      });
+      absl::c_sort(_pos, kByDocFreq);
     }
   }
 
@@ -558,8 +734,9 @@ class PhraseMatcher {
   bool _reversed = false;
 };
 
-template<bool Offs, bool HasFreq, bool HasIntervals, size_t N = 0>
-using FixedPhraseMatcher =
-  PhraseMatcher<FixedTermPosition<Offs>, Offs, HasFreq, HasIntervals, false, N>;
+template<typename Input, bool Offs, bool HasFreq, bool HasIntervals,
+         size_t N = 0>
+using FixedPhraseMatcher = PhraseMatcher<FixedTermPosition<Offs, Input>, Offs,
+                                         HasFreq, HasIntervals, false, N>;
 
 }  // namespace irs

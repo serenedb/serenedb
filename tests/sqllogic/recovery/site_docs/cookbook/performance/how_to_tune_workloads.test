@@ -7,16 +7,6 @@ control substitution on
 statement ok
 SET preserve_insertion_order = false;
 
-# DOCS_TEST: example_002
-
-statement ok
-DETACH IF EXISTS db151;
-
-# DOCS_TEST_BODY
-
-statement ok
-ATTACH '${__TEST_DIR__}/db151.db' AS db151 (ROW_GROUP_SIZE 16384);
-
 # DOCS_TEST: example_003
 
 # DOCS_TEST_BODY
@@ -31,15 +21,20 @@ SET temp_directory = '/path/to/temp_dir.tmp/';
 statement ok
 FROM sdb_external_file_cache();
 
-# DOCS_TEST: example_005
-
-# DOCS_TEST_RAW
-#| CALL dbgen(sf = 30);
-#|
-#| .timer on
-#| PRAGMA tpch(1);
+# DOCS_TEST: filter_reorder
 
 # DOCS_TEST_BODY
 
+query
+SELECT count(*) FROM range(1000) WHERE range < 100 AND range::TINYINT < range + 1;
+----
+count
+100
+
 statement ok
-DETACH IF EXISTS db151;
+SET filter_reorder = 'safe';
+
+statement error
+SELECT count(*) FROM range(1000) WHERE range < 100 AND range::TINYINT < range + 1;
+----
+db error: ERROR: Type INT64 with value 128 can't be cast because the value is out of range for the destination type INT8 when casting from source column range

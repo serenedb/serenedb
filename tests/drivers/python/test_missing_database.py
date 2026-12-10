@@ -1,20 +1,22 @@
-"""A database whose data file is missing at boot.
+"""What boot does with a server directory that lost files.
 
-The default refuses to start, since coming back with an empty database would
-turn a lost file into silent data loss. --missing_database=skip boots without
-attaching it, and --missing_database=drop removes it from the catalog.
+A table or index whose files are missing starts, and the queries that read
+those files fail, naming the missing file, instead of returning the table
+without its data. A missing WAL after a snapshot that needs it refuses to
+start, and so does a damaged snapshot, which boot leaves as it found it.
 """
 
 from __future__ import annotations
 
 import os
-import socket
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
 import psycopg
 import pytest
+from serened import listens_on, reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -27,15 +29,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 class _Server:
     def __init__(self, datadir: Path, *flags: str) -> None:
-        self.port = _free_port()
+        self.reserved = reserve_port()
+        self.port = self.reserved.getsockname()[1]
         self.log = datadir.parent / f"serened-{self.port}.log"
         with self.log.open("w") as out:
             self.proc = subprocess.Popen(
@@ -53,71 +50,102 @@ class _Server:
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 return False
-            try:
-                self.connect().close()
-                return True
-            except psycopg.OperationalError:
-                time.sleep(0.2)
+            if listens_on(self.proc.pid, [self.port]):
+                try:
+                    self.connect().close()
+                    return True
+                except psycopg.OperationalError:
+                    pass
+            time.sleep(0.2)
         return False
 
     def stop(self) -> None:
         if self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait(timeout=60)
+        self.reserved.close()
 
     def output(self) -> str:
         return self.log.read_text()
 
 
-def _databases(server: _Server) -> list[str]:
-    with server.connect() as conn:
-        rows = conn.execute(
-            "SELECT datname FROM pg_database ORDER BY datname").fetchall()
-    return [row[0] for row in rows]
-
-
-def test_missing_database_file(tmp_path: Path) -> None:
+def test_missing_catalog_log(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     server = _Server(datadir)
     try:
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
-            conn.execute("CREATE DATABASE lost")
-            conn.execute("CREATE TABLE lost.public.t(a INTEGER)")
-            conn.execute("INSERT INTO lost.public.t VALUES (1)")
-            oid = conn.execute(
-                "SELECT oid FROM pg_database WHERE datname = 'lost'"
-            ).fetchone()[0]
+            conn.execute("CREATE TABLE kept(a INTEGER)")
+            conn.execute("INSERT INTO kept VALUES (1)")
+            conn.execute("VACUUM (FLUSH_TABLE) kept")
     finally:
         server.stop()
-    for path in (datadir / "engine_duckdb").glob(f"{oid}.db*"):
-        path.unlink()
+    store = datadir / "segments"
+    files = sorted(store.iterdir())
+    assert files
+    shutil.rmtree(datadir / "wal")
 
     refused = _Server(datadir)
     try:
         assert not refused.wait_ready(timeout=30)
         assert refused.proc.wait(timeout=30) != 0
-        assert "--missing_database=skip" in refused.output()
+        assert "which is missing" in refused.output()
     finally:
         refused.stop()
+    assert sorted(store.iterdir()) == files
 
-    skipped = _Server(datadir, "--missing_database=skip")
-    try:
-        assert skipped.wait_ready(), skipped.output()
-        assert _databases(skipped) == ["lost", "postgres"]
-    finally:
-        skipped.stop()
 
-    dropped = _Server(datadir, "--missing_database=drop")
+def test_missing_segment_file(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
     try:
-        assert dropped.wait_ready(), dropped.output()
-        assert _databases(dropped) == ["postgres"]
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE docs(id BIGINT PRIMARY KEY, body TEXT) ")
+            conn.execute("INSERT INTO docs VALUES (1, 'kept')")
+            conn.execute("VACUUM (FLUSH_TABLE) docs")
     finally:
-        dropped.stop()
+        server.stop()
+    lost = min((datadir / "segments").iterdir())
+    lost.unlink()
 
-    after = _Server(datadir)
+    restarted = _Server(datadir)
     try:
-        assert after.wait_ready(), after.output()
-        assert _databases(after) == ["postgres"]
+        assert restarted.wait_ready(), restarted.output()
+        with restarted.connect() as conn:
+            with pytest.raises(psycopg.Error) as failed:
+                conn.execute("SELECT id, body FROM docs").fetchall()
+            assert lost.name in str(failed.value)
     finally:
-        after.stop()
+        restarted.stop()
+
+
+def _contents(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes()
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def test_a_damaged_snapshot_is_refused_untouched(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("CREATE TABLE docs(id BIGINT PRIMARY KEY, body TEXT)")
+            conn.execute("INSERT INTO docs VALUES (1, 'kept')")
+            conn.execute("VACUUM (FLUSH_TABLE) docs")
+    finally:
+        server.stop()
+    (datadir / "snapshot").write_bytes(b"")
+    kept = {name: _contents(datadir / name) for name in ("wal", "segments")}
+
+    refused = _Server(datadir)
+    try:
+        assert not refused.wait_ready(timeout=30)
+        assert refused.proc.wait(timeout=30) != 0
+        assert "is damaged" in refused.output()
+    finally:
+        refused.stop()
+    assert {name: _contents(datadir / name) for name in kept} == kept
+    assert (datadir / "snapshot").read_bytes() == b""

@@ -30,6 +30,8 @@
 namespace sdb::network {
 
 inline constexpr int kScramKeyLen = 32;  // SCRAM_SHA_256_KEY_LEN
+inline constexpr int kScramIterations = 4096;
+inline constexpr size_t kScramSaltLen = 16;
 
 // A parsed SCRAM-SHA-256 verifier (the secret a server keeps; never the
 // password). StoredKey = H(HMAC(SaltedPassword,"Client Key")),
@@ -41,23 +43,17 @@ struct ScramVerifier {
   int iterations = 0;
 };
 
-// What's needed to authenticate a user -- NOT how it's stored. `scram` enables
-// the SCRAM mechanism; `cleartext` enables AuthenticationCleartextPassword and
-// is what a future RBAC layer that only has plaintext would supply.
 struct Credential {
   std::optional<ScramVerifier> scram;
-  std::optional<std::string> cleartext;
   std::optional<std::string> md5;
 };
 
-// The storage-decoupled seam. Returning nullopt => no credential for this user
-// => trust (unconfigured-server behavior). The colleague's RBAC provides a real
-// implementation later; nothing else in the auth path changes.
 class CredentialProvider {
  public:
   virtual ~CredentialProvider() = default;
   virtual std::optional<Credential> LookupCredential(
     std::string_view username) const = 0;
+  virtual ScramVerifier MockScram(std::string_view username) const = 0;
 };
 
 // --- crypto helpers (auth.cpp wraps the vendored libpq src/common crypto) ---
@@ -77,6 +73,9 @@ std::string ScramVerifierToString(const ScramVerifier& verifier);
 // iterations) -- used to hash CREATE/ALTER ROLE ... PASSWORD and by the config
 // credential source.
 std::optional<ScramVerifier> BuildScramVerifier(std::string_view password);
+
+ScramVerifier MockScramVerifier(std::string_view username,
+                                std::span<const uint8_t> nonce);
 
 // Hash a cleartext password straight to the stored SCRAM verifier string
 // (BuildScramVerifier + ScramVerifierToString); nullopt on crypto failure. The
@@ -103,6 +102,14 @@ bool RandomBytes(std::span<uint8_t> out);
 
 std::optional<std::string> Base64Decode(std::string_view text);
 
+struct ScramClientProof {
+  std::array<uint8_t, kScramKeyLen> client_proof{};
+  std::array<uint8_t, kScramKeyLen> server_signature{};
+};
+std::optional<ScramClientProof> ScramClientProofFromPassword(
+  std::string_view password, std::span<const uint8_t> salt, int iterations,
+  std::string_view auth_message);
+
 // Verify the SCRAM client proof against the verifier + AuthMessage
 // (constant-time). `proof` must be kScramKeyLen bytes.
 bool VerifyClientProof(const ScramVerifier& verifier,
@@ -113,6 +120,9 @@ bool VerifyClientProof(const ScramVerifier& verifier,
 // credential store as the pg wire's SCRAM exchange.
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,
                                  std::string_view password);
+
+bool VerifyCleartext(const Credential& stored, std::string_view username,
+                     std::string_view password);
 
 // ServerSignature = HMAC(ServerKey, AuthMessage), for the server-final v=.
 std::array<uint8_t, kScramKeyLen> ScramServerSignature(

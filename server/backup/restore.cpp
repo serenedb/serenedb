@@ -1,0 +1,164 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "backup/restore.h"
+
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/system_compiler.hpp>
+#include <string>
+#include <string_view>
+
+#include "backup/pg_control.h"
+#include "catalog/cluster.h"
+#include "catalog/database_directory.h"
+
+namespace sdb::backup {
+namespace {
+
+constexpr std::string_view kRetiredLabelFile = "backup_label.old";
+constexpr std::string_view kSubscriptionHoldFile = "subscriptions.hold";
+
+const std::string& ServerDir() {
+  return catalog::ClusterOf().Layout().directory;
+}
+
+[[noreturn]] void Fail(std::string_view what, std::string_view path,
+                       std::string_view why) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                  ERR_MSG(what, " \"", path, "\": ", why));
+}
+
+void RequireDirectory(duckdb::FileSystem& fs, const std::string& path) {
+  if (!fs.DirectoryExists(path)) {
+    Fail("the backup names a missing directory", path, "it does not exist");
+  }
+}
+
+template<typename Prepare>
+auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
+  try {
+    return prepare();
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, "cannot prepare server directory '", layout.directory,
+              "': ", duckdb::ErrorData{e}.RawMessage());
+  }
+}
+
+}  // namespace
+
+std::optional<BackupCopy> FindBackupCopy(
+  duckdb::FileSystem& fs, const catalog::ServerDirectory& layout) {
+  auto label_path = fs.JoinPath(layout.directory, kBackupLabelFile);
+  if (!fs.FileExists(label_path)) {
+    return std::nullopt;
+  }
+  auto label = ParseBackupLabel(
+    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path));
+  if (!label.ok()) {
+    Fail("cannot use", label_path, label.status().message());
+  }
+  auto pin = fs.JoinPath(layout.BackupsDir(), label->cut.snapshot);
+  const auto head = catalog::Log::ReadHead(fs, pin);
+  if (!head) {
+    Fail("the copy has no snapshot of the backup", pin,
+         "copy the whole server directory");
+  }
+  const auto& identity = head->identity;
+  if (identity.server_id != label->server_id) {
+    Fail("the backup belongs to another server:", label_path,
+         absl::StrCat("it names the server ", label->server_id.Hex(),
+                      ", its snapshot the server ", identity.server_id.Hex()));
+  }
+  return BackupCopy{
+    .label_path = std::move(label_path),
+    .label = *std::move(label),
+    .pin = std::move(pin),
+    .identity = identity,
+  };
+}
+
+std::optional<BackupCopy> FindRestore(const catalog::ServerDirectory& layout) {
+  return Fatally(layout, [&] {
+    auto& fs = catalog::StorageFileSystem();
+    auto copy = FindBackupCopy(fs, layout);
+    if (copy && !layout.Remote()) {
+      RequireDirectory(fs, layout.StoreDir());
+    }
+    return copy;
+  });
+}
+
+void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy) {
+  Fatally(layout, [&] {
+    auto& fs = catalog::StorageFileSystem();
+    const auto& directory = layout.directory;
+    const bool remote = layout.Remote();
+    catalog::Log::Copy(fs, copy.pin, layout.SnapshotPath());
+    catalog::Log::Discard(fs, layout.wal, layout.SnapshotPath());
+    SDB_IF_FAILURE("crash_in_restore_after_log") { SDB_IMMEDIATE_ABORT(); }
+
+    if (!remote) {
+      fs.TryRemoveFile(fs.JoinPath(directory, "recovery.signal"));
+      fs.TryRemoveFile(fs.JoinPath(directory, "standby.signal"));
+    }
+    SDB_IF_FAILURE("crash_in_restore_after_cleanup") { SDB_IMMEDIATE_ABORT(); }
+    irs::WriteWhole(fs, fs.JoinPath(directory, kSubscriptionHoldFile), {},
+                    true);
+    if (!remote) {
+      WritePgControl(directory,
+                     {.system_identifier = copy.label.server_id.High(),
+                      .checkpoint = copy.label.start_lsn});
+    }
+    SDB_IF_FAILURE("crash_in_restore_after_control") { SDB_IMMEDIATE_ABORT(); }
+
+    fs.SyncDirectory(layout.StoreDir());
+    SDB_IF_FAILURE("crash_in_restore_before_retire") { SDB_IMMEDIATE_ABORT(); }
+    fs.MoveFile(copy.label_path, fs.JoinPath(directory, kRetiredLabelFile));
+    fs.SyncDirectory(directory);
+    fs.RemoveFile(copy.pin);
+    fs.SyncDirectory(layout.BackupsDir());
+    SDB_INFO(STARTUP, "restored the backup described by '", copy.label_path,
+             "'");
+  });
+}
+
+bool SubscriptionsHeld() {
+  auto& fs = catalog::StorageFileSystem();
+  return fs.FileExists(fs.JoinPath(ServerDir(), kSubscriptionHoldFile));
+}
+
+void ReleaseSubscriptionHold() {
+  auto& fs = catalog::StorageFileSystem();
+  const auto& dir = ServerDir();
+  fs.TryRemoveFile(fs.JoinPath(dir, kSubscriptionHoldFile));
+  fs.SyncDirectory(dir);
+}
+
+}  // namespace sdb::backup

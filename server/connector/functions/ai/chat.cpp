@@ -25,17 +25,28 @@
 #include <simdjson.h>
 
 #include <cmath>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <tuple>
 
 #include "connector/functions/ai/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector::ai {
 namespace {
 
 constexpr int32_t kDefaultMaxTokens = 1024;
+
+std::string StrictJsonSchemaOf(std::string_view name,
+                               std::string_view properties,
+                               const auto& required) {
+  return absl::StrCat(
+    R"({"type":"json_schema","json_schema":{"name":)", ToJson(name),
+    R"(,"strict":true,"schema":{"type":"object","properties":)", properties,
+    R"(,"required":)", JsonArray(required),
+    R"(,"additionalProperties":false}}})");
+}
 
 }  // namespace
 
@@ -46,19 +57,19 @@ void AddChatOptions(duckdb::FunctionSignature& signature) {
   AddOption(signature, "max_tokens", duckdb::LogicalType::INTEGER);
 }
 
-ChatConfig BindChat(duckdb::ClientContext& context, std::string_view fn,
-                    std::span<duckdb::unique_ptr<duckdb::Expression>> options,
+ChatConfig BindChat(const duckdb::BindFunctionInput& input, bool superuser,
+                    std::string_view fn, duckdb::idx_t options,
                     double default_temperature, EndpointRef& endpoint) {
   endpoint = {
     .fn = std::string{fn},
     .api = &kChatApi,
-    .secret_name = FoldString(context, *options[1], fn, "secret_name"),
-    .model = FoldString(context, *options[0], fn, "model"),
+    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
+    .model = FoldString(input, options, fn, "model"),
+    .superuser = superuser,
   };
-  const auto temperature =
-    FoldArgument(context, *options[2], fn, "temperature");
-  const auto max_tokens = FoldArgument(context, *options[3], fn, "max_tokens");
-  LoadEndpoint(context, endpoint);
+  const auto temperature = FoldArgument(input, options + 2, fn, "temperature");
+  const auto max_tokens = FoldArgument(input, options + 3, fn, "max_tokens");
+  LoadEndpoint(input.GetClientContext(), endpoint);
   ChatConfig chat{
     .temperature =
       temperature ? temperature->GetValue<double>() : default_temperature,
@@ -79,52 +90,48 @@ ChatConfig BindChat(duckdb::ClientContext& context, std::string_view fn,
 
 std::string StrictJsonSchema(std::string_view name, std::string_view properties,
                              std::span<const std::string> required) {
-  return absl::StrCat(
-    R"({"type":"json_schema","json_schema":{"name":)", ToJson(name),
-    R"(,"strict":true,"schema":{"type":"object","properties":)", properties,
-    R"(,"required":)", JsonArray(required),
-    R"(,"additionalProperties":false}}})");
+  return StrictJsonSchemaOf(name, properties, required);
 }
 
 std::string StrictJsonSchema(std::string_view name, std::string_view key,
                              std::string_view type) {
-  const std::string required[] = {std::string{key}};
-  return StrictJsonSchema(name, absl::StrCat("{", ToJson(key), ":", type, "}"),
-                          required);
+  const std::string_view required[] = {key};
+  return StrictJsonSchemaOf(
+    name, absl::StrCat("{", ToJson(key), ":", type, "}"), required);
 }
 
 ChatTemplate MakeChatTemplate(std::string_view model, const ChatConfig& cfg,
                               std::string_view system) {
-  simdjson::builder::string_builder prefix(128 + model.size() + system.size());
-  prefix.append_raw(R"({"model":)");
-  prefix.escape_and_append_with_quotes(model);
-  prefix.append_raw(R"(,"messages":[{"role":"system","content":)");
-  prefix.escape_and_append_with_quotes(system);
-  prefix.append_raw(R"(},{"role":"user","content":)");
+  sdb::utils::JsonBuilder prefix(128 + model.size() + system.size());
+  prefix.AppendRaw(R"({"model":)");
+  prefix.AppendQuoted(model);
+  prefix.AppendRaw(R"(,"messages":[{"role":"system","content":)");
+  prefix.AppendQuoted(system);
+  prefix.AppendRaw(R"(},{"role":"user","content":)");
 
-  simdjson::builder::string_builder suffix(128 + cfg.response_format.size());
-  suffix.append_raw(R"(}],"temperature":)");
-  suffix.append(cfg.temperature);
-  suffix.append_raw(R"(,"max_tokens":)");
-  suffix.append(cfg.max_tokens);
+  sdb::utils::JsonBuilder suffix(128 + cfg.response_format.size());
+  suffix.AppendRaw(R"(}],"temperature":)");
+  suffix.Append(cfg.temperature);
+  suffix.AppendRaw(R"(,"max_tokens":)");
+  suffix.Append(cfg.max_tokens);
   if (!cfg.response_format.empty()) {
-    suffix.append_raw(R"(,"response_format":)");
-    suffix.append_raw(cfg.response_format);
+    suffix.AppendRaw(R"(,"response_format":)");
+    suffix.AppendRaw(cfg.response_format);
   }
-  suffix.append_raw("}");
+  suffix.AppendRaw("}");
   return {
-    .prefix = std::string{prefix.view().value()},
-    .suffix = std::string{suffix.view().value()},
+    .prefix = std::string{prefix.View()},
+    .suffix = std::string{suffix.View()},
   };
 }
 
 std::string BuildChatBody(const ChatTemplate& chat, std::string_view user) {
-  simdjson::builder::string_builder builder(
-    chat.prefix.size() + chat.suffix.size() + user.size() + 16);
-  builder.append_raw(chat.prefix);
-  builder.escape_and_append_with_quotes(user);
-  builder.append_raw(chat.suffix);
-  return std::string{builder.view().value()};
+  sdb::utils::JsonBuilder builder(chat.prefix.size() + chat.suffix.size() +
+                                  user.size() + 16);
+  builder.AppendRaw(chat.prefix);
+  builder.AppendQuoted(user);
+  builder.AppendRaw(chat.suffix);
+  return std::string{builder.View()};
 }
 
 std::string Chat(std::string_view fn, simdjson::ondemand::object& reply,

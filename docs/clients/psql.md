@@ -1,5 +1,6 @@
 ---
 title: psql
+description: "Connect to SereneDB with psql, the PostgreSQL terminal client. Run SQL, describe tables and load CSV files with COPY."
 sidebar_position: 8
 split: page
 ---
@@ -13,7 +14,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 ## Connect
 
 ```sh
-psql -h localhost -p 7890
+psql -h localhost -p 7890 -U postgres
 ```
 
 ## Useful commands

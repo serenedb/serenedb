@@ -20,32 +20,37 @@
 
 #pragma once
 
+#include <algorithm>
 #include <type_traits>
 
-#include "iresearch/store/data_input.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
 struct ABSL_CACHELINE_ALIGNED EncBuf {
-  uint32_t data[doc_limits::kBlockSize];
+  uint32_t data[std::max(doc_limits::kBlockSize, block_io::kEncWords)];
 };
 
 struct ABSL_CACHELINE_ALIGNED FreqBuf {
-  uint32_t data[doc_limits::kBlockSize];
+  SlackBuf<uint32_t, doc_limits::kBlockSize, block_codec::kOutSlack> data;
 };
 
 struct ABSL_CACHELINE_ALIGNED GatherBuf {
   uint32_t data[doc_limits::kBlockSize]{};
 };
 
+struct HoleBuf {
+  uint64_t data[block_io::kHoleWords];
+};
+
 template<typename InputType>
-using NeedEnc = utils::Need<!InputType::kVolatileAlways, EncBuf>;
+using NeedEnc = utils::Need<!InputType::CONTIGUOUS, EncBuf>;
 
 template<typename InputType, typename Enc>
 IRS_FORCE_INLINE uint32_t* EncOf(Enc& enc) noexcept {
-  if constexpr (InputType::kVolatileAlways) {
+  if constexpr (InputType::CONTIGUOUS) {
     return nullptr;
   } else {
     return enc.data;

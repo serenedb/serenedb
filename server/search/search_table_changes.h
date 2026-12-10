@@ -20,21 +20,28 @@
 
 #pragma once
 
-#include <absl/functional/any_invocable.h>
+#include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "connector/column_id.h"
-#include "search/search_db_wal.h"
+#include "connector/row_position.h"
+#include "search/store_commit.h"
+#include "search/store_version.h"
 
 namespace duckdb {
 
@@ -43,32 +50,80 @@ class Catalog;
 }  // namespace duckdb
 namespace sdb::search {
 
+inline void AddRowPositions(irs::DocRemovalBuilder& positions,
+                            const duckdb::Vector& rows) {
+  auto places = rows.Values<int64_t>();
+  for (duckdb::idx_t i = 0; i < places.size();) {
+    const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
+    auto end = first + 1;
+    while (++i < places.size() &&
+           static_cast<uint64_t>(places.GetValueUnsafe(i)) == end) {
+      ++end;
+    }
+    const auto doc = connector::RowPositionDoc(first);
+    positions.AddRange(connector::RowPositionIndex(first), doc,
+                       static_cast<irs::doc_id_t>(doc + (end - first)));
+  }
+}
+
+struct SegmentRows {
+  std::vector<std::pair<uint64_t, duckdb::sel_t>> order;
+  std::vector<uint64_t> rows;
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+};
+
+void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
+                      const auto& columns,
+                      std::span<const irs::SegmentView> reader,
+                      SegmentRows& scratch, duckdb::DataChunk& chunk) {
+  if (columns.empty()) {
+    return;
+  }
+  auto& order = scratch.order;
+  absl::c_sort(order);
+  if (!patches) {
+    std::vector<SegmentPatchBuilder::Column> fields;
+    fields.reserve(columns.size());
+    for (const auto& column : columns) {
+      fields.push_back({.field = column.field, .type = column.type});
+    }
+    patches.emplace(std::move(fields));
+  }
+  auto& rows = scratch.rows;
+  auto& sel = scratch.sel;
+  for (size_t i = 0; i < order.size();) {
+    const auto index = connector::RowPositionIndex(order[i].first);
+    rows.clear();
+    for (; i < order.size() &&
+           connector::RowPositionIndex(order[i].first) == index;
+         ++i) {
+      sel.set_index(rows.size(), order[i].second);
+      rows.push_back(connector::RowPositionDoc(order[i].first) -
+                     irs::doc_limits::min());
+    }
+    patches->Add(reader[index].Id(), rows, [&](size_t c) {
+      return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};
+    });
+  }
+}
+
+inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
+                       std::unique_ptr<duckdb::ColumnDataCollection> rows) {
+  if (!into) {
+    into = std::move(rows);
+  } else if (rows->Count() < STANDARD_VECTOR_SIZE) {
+    for (auto& chunk : rows->Chunks()) {
+      into->Append(chunk);
+    }
+  } else {
+    into->Combine(*rows);
+  }
+}
+
 // Per-search-table, per-transaction write buffer.
-//
-// One collection of rows and one vector of delete rowids, both filled in issue
-// order; nothing reaches iresearch until the buffer is flushed. `ops` records
-// only the things that are not rows -- deletes and truncates -- each carrying
-// the number of insert bands that precede it, so replay can interleave them
-// back into the row stream. Rows between two ops are implicit.
 struct LocalTableChangesEntry {
-  struct Op {
-    // Insert bands of `pk_segments` that precede this op. Rows the flush
-    // already promoted are gone from the buffer, so their ops sit at 0.
-    uint32_t band_watermark = 0;
-    // Rowids to remove. Empty for a TRUNCATE.
-    std::vector<int64_t> delete_rows;
-    bool truncate = false;
-    bool clears_shard = false;
-
-    bool IsDelete() const noexcept { return !delete_rows.empty(); }
-    bool IsTruncate() const noexcept { return truncate; }
-  };
-
-  using EmitFn = absl::AnyInvocable<void(duckdb::DataChunk&, uint64_t) const>;
-
-  // The buffer. `pk_segments` bands it one entry per Sink chunk.
   std::unique_ptr<duckdb::ColumnDataCollection> collection;
-  std::vector<SearchDbWal::InlinePk> pk_segments;
+  uint64_t bytes = 0;
   // The shard's stored columns, in chunk order, and the catalog its sink is
   // built against -- both captured with the first buffered chunk so the rows
   // can be replayed into iresearch later, from a commit that never saw the
@@ -76,63 +131,30 @@ struct LocalTableChangesEntry {
   std::vector<connector::ColumnId> column_ids;
   duckdb::Catalog* catalog = nullptr;
 
-  std::vector<Op> ops;
-  size_t applied_ops = 0;
-  // Segments a bulk statement flushed, for the record to reference by name.
-  std::vector<SearchDbWal::SegmentRef> segments;
+  std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
+  std::vector<SegmentPatch> patches;
+  bool truncate = false;
 
-  void AppendInsertChunk(duckdb::BufferManager& bm,
-                         const duckdb::vector<duckdb::LogicalType>& types,
-                         std::span<const connector::ColumnId> cols,
-                         duckdb::Catalog& cat, duckdb::DataChunk& chunk,
-                         uint64_t pk_base) {
+  void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,
+                        uint64_t row_bytes,
+                        std::span<const connector::ColumnId> cols,
+                        duckdb::Catalog& cat) {
+    bytes += row_bytes;
     if (collection == nullptr) {
-      collection = std::make_unique<duckdb::ColumnDataCollection>(bm, types);
-    }
-    if (column_ids.empty()) {
       column_ids.assign(cols.begin(), cols.end());
       catalog = &cat;
     }
-    collection->Append(chunk);
-    pk_segments.push_back({pk_base, chunk.size()});
+    AppendRows(collection, std::move(rows));
   }
 
-  void AppendDeletes(std::span<const int64_t> rows) {
-    if (rows.empty()) {
-      return;
+  void AppendTruncate(std::shared_ptr<const irs::DocRemoval> visible) {
+    ClearBufferedRows();
+    removals.clear();
+    patches.clear();
+    if (!visible->groups.empty()) {
+      removals.push_back(std::move(visible));
     }
-    auto& op = ops.emplace_back();
-    op.band_watermark = static_cast<uint32_t>(pk_segments.size());
-    op.delete_rows.assign(rows.begin(), rows.end());
-  }
-
-  // A truncate removes every row, including the ones this transaction has just
-  // written, so everything buffered before it is dead and is dropped here. That
-  // keeps the invariant a truncate is the FIRST op in the buffer -- which is
-  // what stops a segment ever preceding one, since replay adopts a segment
-  // whole and could not mask the part the truncate should have taken.
-  void AppendTruncate(bool clears_shard) {
-    collection.reset();
-    pk_segments.clear();
-    ops.clear();
-    applied_ops = 0;
-    segments.clear();
-    auto& op = ops.emplace_back();
-    op.band_watermark = 0;
-    op.truncate = true;
-    op.clears_shard = clears_shard;
-  }
-
-  void AppendSegments(std::vector<SearchDbWal::SegmentRef>&& refs) {
-    if (refs.empty()) {
-      return;
-    }
-    if (segments.empty()) {
-      segments = std::move(refs);
-      return;
-    }
-    segments.insert(segments.end(), std::make_move_iterator(refs.begin()),
-                    std::make_move_iterator(refs.end()));
+    truncate = true;
   }
 
   bool HasBufferedRows() const noexcept {
@@ -142,40 +164,19 @@ struct LocalTableChangesEntry {
   // Bytes a flush would reclaim. Deletes are deliberately not counted: a flush
   // frees none of them (the record carries them to commit either way), so
   // counting them would fire the threshold on memory it cannot release.
-  uint64_t BufferedBytes() const noexcept {
-    return collection == nullptr ? 0 : collection->AllocationSize();
-  }
+  uint64_t BufferedBytes() const noexcept { return bytes; }
 
-  // Replays the buffered rows in append order with the rowid each chunk was
-  // keyed from.
-  void VisitBufferedRows(const EmitFn& emit) const {
-    if (!HasBufferedRows()) {
-      return;
-    }
-    VisitInlineSegments(*collection, pk_segments, emit);
-  }
-
-  // Drops the buffered rows once a flush has taken ownership of them. The ops
-  // stay: the record has to carry them to commit. `applied_ops` keeps replay
-  // from feeding them a second time, so their stale watermarks are never read.
+  // Drops the buffered rows once a flush has taken ownership of them. The
+  // removals stay: the record has to carry them to commit.
   void ClearBufferedRows() {
     collection.reset();
-    pk_segments.clear();
+    bytes = 0;
   }
 
-  bool ClearsShard() const noexcept {
-    if (ops.empty() || !ops.front().clears_shard) {
-      return false;
-    }
-    SDB_ASSERT(ops.size() == 1,
-               "a clearing TRUNCATE must be the only op in its transaction");
-    return true;
+  bool Empty() const noexcept {
+    return collection == nullptr && removals.empty() && patches.empty() &&
+           !truncate;
   }
 };
-
-// Node-based: the entry is well past FlatHashMap's size cut-off, and the buffer
-// is held by reference across a statement, so the nodes must not move.
-using LocalTableChanges =
-  irs::containers::NodeHashMap<duckdb::idx_t, LocalTableChangesEntry>;
 
 }  // namespace sdb::search

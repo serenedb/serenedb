@@ -20,11 +20,13 @@
 
 #include "icu_text_tokenizer.hpp"
 
+#include <iresearch/icu/text/text_break_iterator.hpp>
 #include <string_view>
-#include <text_break_iterator.hpp>
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -35,10 +37,11 @@ using Accept = Options::Accept;
 
 template<Options::Separate S>
 class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
-                                  public IcuTextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit IcuTextAnalyzerImpl(const Options& opts)
-    : _accept{opts.accept},
+    : TypedTokenizer<IcuTextAnalyzerImpl>{IcuTextTokenizer::kTraits},
+      _accept{opts.accept},
       _break{S == Options::Separate::Word ? duckdb::text::BreakKind::WORD
                                           : duckdb::text::BreakKind::SENTENCE,
              opts.locale, duckdb::text::BreakUnits::UTF16},
@@ -56,25 +59,29 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
     return std::tuple{_accept, traits.ascii};
   }
 
-  TokenTraits Traits() const noexcept final {
-    return {.offsets = true, .stable = true};
-  }
-
   size_t MemoryUsage() const noexcept final { return 0; }
 
-  template<TokenLayout Layout, Accept A, bool KnownAscii>
-  bool DoFill(const duckdb::string_t& raw, TokenSink& sink) {
+  bool Scan(const duckdb::string_t& value, ScanSink& sink,
+            BlockTraits known) final {
+    return this->ScanWithProgress(value, sink, known);
+  }
+
+  template<TokenLayout Layout, Accept A, bool KnownAscii,
+           typename Progress = classify::NoProgress>
+  bool DoFill(const duckdb::string_t& raw, TokenSink& sink,
+              Progress progress = {}) {
     if constexpr (S == Options::Separate::Word && KnownAscii) {
-      segment::WordFillValue<Layout, Case::None, A, true>(sink, raw);
+      segment::WordFillValue<Layout, Case::None, A, true>(sink, raw, progress);
       return true;
     } else {
-      return FillValue<Layout, A, KnownAscii>(sink, raw);
+      return FillValue<Layout, A, KnownAscii>(sink, raw, progress);
     }
   }
 
  private:
-  template<TokenLayout Layout, Accept A, bool KnownAscii>
-  bool FillValue(TokenSink& sink, const duckdb::string_t& value) {
+  template<TokenLayout Layout, Accept A, bool KnownAscii, typename Progress>
+  bool FillValue(TokenSink& sink, const duckdb::string_t& value,
+                 Progress progress) {
     const char* data = value.GetData();
     const uint32_t n = value.GetSize();
     if (n == 0) {
@@ -82,6 +89,7 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
     }
     _break.SetText(data, n);
 
+    uint32_t reported = 0;
     uint32_t begin = 0;
     for (auto end = _break.Next(); end != duckdb::text::BreakIterator::DONE;
          end = _break.Next()) {
@@ -99,6 +107,9 @@ class IcuTextAnalyzerImpl final : public TypedTokenizer<IcuTextAnalyzerImpl<S>>,
                                                                  begin, stop);
       }
       begin = stop;
+      if (!classify::KeepScanning(progress, reported, stop)) {
+        return true;
+      }
     }
     return true;
   }
@@ -119,17 +130,15 @@ struct Type<analysis::IcuTextAnalyzerImpl<S>>
 }  // namespace irs
 namespace irs::analysis {
 
-Tokenizer::ptr IcuTextTokenizer::Make(Options options) {
+Tokenizer::ptr IcuTextTokenizer::Make(const Options& options,
+                                      const MakeContext& /*ctx*/) {
   if (options.locale.IsBogus()) {
-    THROW_SQL_ERROR(ERR_MSG("split_text_icu: locale is required"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("split_text_icu: locale is required"));
   }
-  using Separate = Options::Separate;
-  switch (options.separate) {
-    case Separate::Word:
-      return std::make_unique<IcuTextAnalyzerImpl<Separate::Word>>(options);
-    case Separate::Sentence:
-      return std::make_unique<IcuTextAnalyzerImpl<Separate::Sentence>>(options);
-  }
+  return Resolve(options.separate, [&]<Options::Separate S> -> Tokenizer::ptr {
+    return std::make_unique<IcuTextAnalyzerImpl<S>>(options);
+  });
 }
 
 }  // namespace irs::analysis

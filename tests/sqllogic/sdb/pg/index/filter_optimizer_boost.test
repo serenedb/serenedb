@@ -12,9 +12,6 @@ CREATE INDEX fo_bst_idx ON fo_bst USING inverted(id, w fo_bst_en);
 statement ok
 INSERT INTO fo_bst VALUES (1, 'alpha'), (2, 'beta'), (3, 'gamma');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_bst;
-
 query
 SELECT id, BM25(fo_bst_idx.tableoid) AS s FROM fo_bst_idx
 WHERE w @@ 'alpha' OR w @@ 'beta' ORDER BY id;
@@ -38,19 +35,20 @@ id	s
 1	2.2291574
 
 query
-EXPLAIN SELECT id FROM fo_bst_idx
+EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_idx
 WHERE (w @@ 'alpha')::boost(2.0) OR (w @@ 'alpha')::boost(3.0);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_bst_idx    │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: w(string) │ │
-│ │ Value: alpha     │ │
-│ │ Boost: 5         │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_bst_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: w(string); Value: alpha; Boost: 2}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, BM25(fo_bst_idx.tableoid) AS s FROM fo_bst_idx
+WHERE (w @@ 'alpha')::boost(2.0) OR (w @@ 'alpha')::boost(3.0);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: fo_bst_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+  Index Filter:
+    Term {Field: w(string); Value: alpha; Boost: 5}

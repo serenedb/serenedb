@@ -22,13 +22,16 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/column_definition.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <iresearch/types.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace sdb::connector {
 
@@ -39,8 +42,25 @@ using ColumnId = irs::field_id;
 inline constexpr ColumnId kInvalidColumnId = irs::field_limits::invalid();
 
 inline ColumnId TableColumnId(const duckdb::ColumnDefinition& column) {
-  return column.CatalogOid() != 0 ? ColumnId{column.CatalogOid()}
-                                  : ColumnId{column.Oid()};
+  SDB_ASSERT(column.CatalogOid() != 0);
+  return ColumnId{column.CatalogOid()};
+}
+
+struct BindingKey {
+  duckdb::idx_t table = 0;
+  duckdb::idx_t column = 0;
+
+  auto operator<=>(const BindingKey&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const BindingKey& key) {
+  return H::combine(std::move(h), key.table, key.column);
+}
+
+inline BindingKey MakeBindingKey(const duckdb::ColumnBinding& binding) {
+  return {.table = binding.table_index.index,
+          .column = binding.column_index.GetIndex()};
 }
 
 // Real column ids are duckdb catalog oids and view column positions, all far
@@ -63,12 +83,14 @@ inline constexpr ColumnId kInvertedIndexTermCountId =
   kFirstSyntheticColumnId + 6;
 inline constexpr ColumnId kInvertedIndexTermScoreId =
   kFirstSyntheticColumnId + 7;
+inline constexpr ColumnId kInvertedIndexExplainId = kFirstSyntheticColumnId + 8;
 inline constexpr ColumnId kFirstIndexFieldId = kFirstSyntheticColumnId + 0x100;
 
 // The SQL-visible names of those synthetic columns. The score is a whole
 // column name; the rest are prefixes a column name is appended to after a '$',
 // because one scan can expose the same kind for several indexed columns.
 inline constexpr std::string_view kScoreName = "sdb_inverted_index_score";
+inline constexpr std::string_view kExplainName = "sdb_inverted_index_explain";
 inline constexpr std::string_view kOffsetsPrefix =
   "sdb_inverted_index_offsets$";
 inline constexpr std::string_view kTermName = "sdb_inverted_index_term$";
@@ -90,7 +112,7 @@ inline constexpr duckdb::column_t kColumnIdentifierGeneratedPk =
   UINT64_C(9223372036854775812);
 inline constexpr duckdb::column_t kColumnIdentifierPkRowNumber =
   UINT64_C(9223372036854775813);
-inline constexpr duckdb::column_t kColumnIdentifierPrimaryKeyBase =
+inline constexpr duckdb::column_t kColumnIdentifierDocAddress =
   UINT64_C(9223372036854775814);
 
 // Offsets come back as one flat list of start/end pairs per row, which is the

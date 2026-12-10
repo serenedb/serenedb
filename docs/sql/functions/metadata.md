@@ -1,6 +1,7 @@
 ---
 title: Metadata Functions
 sidebar_label: Metadata Functions
+description: "Query database metadata with `sdb_` table functions such as sdb_tables(), sdb_columns() and sdb_settings(). Each function's output columns are listed."
 redirect_from:
     - /docs/sql/meta/duckdb_table_functions
     - /docs/sql/functions/duckdb_table_functions
@@ -43,6 +44,8 @@ The `sdb_views` _view_ returns views that are not marked as internal:
 
 <SqlLogicTest id="sql/functions/metadata/example_004" />
 
+The functions list every database the session can see, including [attached](../../sql/statements/attach/index.md) PostgreSQL, ClickHouse and Iceberg catalogs. A listing leaves out what it cannot read, at the smallest part it can: an attached catalog whose server is unreachable, a schema whose objects cannot be listed, or an object whose details cannot be read. Everything else is still listed, so a server that is down never fails a listing of the other databases. A filter on `database_name`, such as `WHERE database_name = current_database()`, makes a listing read only the databases it names.
+
 
 The following metadata functions are available:
 
@@ -52,10 +55,10 @@ The following metadata functions are available:
 | [`sdb_constraints()`](#sdb_constraints) | Constraints defined on tables |
 | [`sdb_coordinate_systems()`](#sdb_coordinate_systems) | Available coordinate reference systems (CRS) |
 | [`sdb_databases()`](#sdb_databases) | Databases accessible from the current process |
-| [`sdb_dependencies()`](#sdb_dependencies) | Dependencies between database objects |
-| [`sdb_extensions()`](#sdb_extensions) | Capability modules compiled into the instance |
 | [`sdb_functions()`](#sdb_functions) | Functions and macros |
 | [`sdb_indexes()`](#sdb_indexes) | Secondary indexes |
+| [`sdb_job_runs()`](#sdb_job_runs) | Most recent runs of scheduled jobs |
+| [`sdb_jobs()`](#sdb_jobs) | Scheduled jobs and their run state |
 | [`sdb_keywords()`](#sdb_keywords) | Keywords and reserved words |
 | [`sdb_log_contexts()`](#sdb_log_contexts) | Contexts of log entries |
 | [`sdb_logs()`](#sdb_logs) | Log entries |
@@ -68,6 +71,7 @@ The following metadata functions are available:
 | [`sdb_secrets()`](#sdb_secrets) | Defined secrets (sensitive fields redacted) |
 | [`sdb_sequences()`](#sdb_sequences) | Sequences |
 | [`sdb_settings()`](#sdb_settings) | Configuration settings |
+| [`sdb_stack_trace()`](#sdb_stack_trace) | Call stack of every server thread |
 | [`sdb_tables()`](#sdb_tables) | Base tables |
 | [`sdb_temporary_files()`](#sdb_temporary_files) | Temporary files written to disk |
 | [`sdb_types()`](#sdb_types) | Data types |
@@ -127,6 +131,7 @@ The `sdb_constraints()` function provides metadata about the constraints availab
 | `constraint_name`           | The name of the constraint.                                                                                                    | `VARCHAR`   |
 | `referenced_table`          | The table referenced by the constraint.                                                                                        | `VARCHAR`   |
 | `referenced_column_names`   | The column names referenced by the constraint.                                                                                 | `VARCHAR[]` |
+| `constraint_check_mode`     | When a `PRIMARY KEY` or `UNIQUE` constraint is checked: `DEFERRED` or `IMMEDIATE` if it was declared with that keyword (see [Deferred Checking](../../sql/constraints/index.md#deferred-checking)), otherwise `DEFAULT`, which is checked like `IMMEDIATE`. Always `DEFAULT` for the other constraint types. | `VARCHAR`   |
 
 The [`information_schema.referential_constraints`](../../sql/information_schema.md#referential_constraints-referential-constraints) and [`information_schema.table_constraints`](../../sql/information_schema.md#table_constraints-table-constraints) system views provide a more standardized way to obtain metadata about constraints, but the `sdb_constraints` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.referential_constraints` and `information_schema.table_constraints` are implemented as a query on top of `sdb_constraints()`)
 
@@ -167,40 +172,6 @@ Apart from the database associated at startup, the list also includes databases 
 | `type`          | The type indicates the type of RDBMS implemented by the attached database. For SereneDB databases, that value is `serenedb`. | `VARCHAR`               |
 | `readonly`      | Denotes whether the database is read-only.                                                                                 | `BOOLEAN`               |
 | `options`       | The options used in the `ATTACH` statement, as a map of option names to their string values.                               | `MAP(VARCHAR, VARCHAR)` |
-
-## `sdb_dependencies`
-
-The `sdb_dependencies()` function provides metadata about the dependencies available in the SereneDB instance.
-
-<SqlLogicTest id="sql/functions/metadata/example_009" />
-
-| Column        | Description                                                  | Type      |
-| :------------ | :----------------------------------------------------------- | :-------- |
-| `classid`     | Always 0                                                     | `BIGINT`  |
-| `objid`       | The internal id of the object.                               | `BIGINT`  |
-| `objsubid`    | Always 0                                                     | `INTEGER` |
-| `refclassid`  | Always 0                                                     | `BIGINT`  |
-| `refobjid`    | The internal id of the dependent object.                     | `BIGINT`  |
-| `refobjsubid` | Always 0                                                     | `INTEGER` |
-| `deptype`     | The type of dependency. Either regular (n) or automatic (a). | `VARCHAR` |
-
-## `sdb_extensions`
-
-The `sdb_extensions()` function provides metadata about the optional capability modules compiled into the SereneDB instance.
-
-<SqlLogicTest id="sql/functions/metadata/example_010" />
-
-| Column              | Description                                                                                                                                         | Type        |
-| :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
-| `extension_name`    | The name of the capability module.                                                                                                                  | `VARCHAR`   |
-| `loaded`            | `true` if the capability module is active, `false` otherwise.                                                                                       | `BOOLEAN`   |
-| `installed`         | `true` if the capability module is present, `false` otherwise.                                                                                      | `BOOLEAN`   |
-| `install_path`      | `(BUILT-IN)` for modules compiled into the server, otherwise the filesystem path where the binary that implements the module resides.               | `VARCHAR`   |
-| `description`       | Human readable text that describes the capability module's functionality.                                                                           | `VARCHAR`   |
-| `aliases`           | List of alternative names for this capability module.                                                                                               | `VARCHAR[]` |
-| `extension_version` | The version of the capability module (`vX.Y.Z` for stable versions and 6-character hash for unstable versions).                                     | `VARCHAR`   |
-| `install_mode`      | The mode that was used to provide the module: `UNKNOWN`, `REPOSITORY`, `CUSTOM_PATH`, `STATICALLY_LINKED`, `NOT_INSTALLED`, `NULL`.                  | `VARCHAR`   |
-| `installed_from`    | Name of the repository the module was provided from, e.g., `community` or `core_nightly`. The empty string denotes the `core` repository.           | `VARCHAR`   |
 
 ## `sdb_functions`
 
@@ -253,6 +224,54 @@ The `sdb_indexes()` function provides metadata about secondary indexes available
 | `sql`           | The definition of the index, expressed as a `CREATE INDEX` SQL statement.                    | `VARCHAR`               |
 
 Note that `sdb_indexes` only provides metadata about secondary indexes, i.e., those indexes created by explicit [`CREATE INDEX`](../../sql/indexes/index.md#create-index) statements. Primary keys, foreign keys, and `UNIQUE` constraints are maintained using indexes, but their details are included in the `sdb_constraints()` function.
+
+## `sdb_job_runs`
+
+The `sdb_job_runs()` function returns the most recent runs of [jobs](../statements/create_job/index.md#monitoring), in the order they finished: up to [`sdb_job_history_size`](../../configuration/overview.md#logging-metrics-and-profiling) runs for all jobs together, 1024 by default. The runs are kept in memory, so a restart empties the list.
+
+<SqlLogicTest id="sql/functions/metadata/example_030" />
+
+| Column          | Description                                                                                         | Type          |
+| :-------------- | :-------------------------------------------------------------------------------------------------- | :------------ |
+| `database_name` | The name of the database that contains the job.                                                     | `VARCHAR`     |
+| `schema_name`   | The SQL name of the schema that contains the job.                                                   | `VARCHAR`     |
+| `job_name`      | The SQL name of the job.                                                                            | `VARCHAR`     |
+| `trigger`       | `schedule` for a scheduled run, `manual` for `EXECUTE JOB`, also when another job's body runs it.   | `VARCHAR`     |
+| `start_time`    | When the run started.                                                                               | `TIMESTAMPTZ` |
+| `finish_time`   | When the run finished.                                                                              | `TIMESTAMPTZ` |
+| `success`       | `true` if the run succeeded.                                                                        | `BOOLEAN`     |
+| `error`         | The error of a failed run, `NULL` for a successful one.                                             | `VARCHAR`     |
+
+## `sdb_jobs`
+
+The `sdb_jobs()` function provides metadata about the [jobs](../statements/create_job/index.md) and their run state. The run state is kept in memory: a restart resets `running`, the `last_*` columns, `run_count` and `failure_count`.
+
+<SqlLogicTest id="sql/functions/metadata/example_031" />
+
+| Column               | Description                                                                                                                          | Type          |
+| :------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------------ |
+| `database_name`      | The name of the database that contains the job.                                                                                      | `VARCHAR`     |
+| `database_oid`       | Internal identifier of the database that contains the job.                                                                           | `BIGINT`      |
+| `schema_name`        | The SQL name of the schema that contains the job.                                                                                    | `VARCHAR`     |
+| `job_name`           | The SQL name of the job.                                                                                                             | `VARCHAR`     |
+| `job_oid`            | Internal identifier of the job.                                                                                                      | `BIGINT`      |
+| `schedule`           | The schedule as `CREATE JOB` takes it, such as `EVERY INTERVAL '01:00:00' OFFSET INTERVAL '00:15:00'` or `AFTER INTERVAL '00:00:30'`. | `VARCHAR`     |
+| `schedule_kind`      | `EVERY` or `AFTER`.                                                                                                                  | `VARCHAR`     |
+| `schedule_interval`  | The interval of the schedule.                                                                                                        | `INTERVAL`    |
+| `schedule_offset`    | The `OFFSET` of the schedule, `00:00:00` without one.                                                                                | `INTERVAL`    |
+| `schedule_randomize` | The `RANDOMIZE FOR` spread of the schedule, `00:00:00` without one.                                                                  | `INTERVAL`    |
+| `suspended`          | `true` if the job is suspended.                                                                                                      | `BOOLEAN`     |
+| `running`            | `true` while a run of the job is in progress.                                                                                        | `BOOLEAN`     |
+| `next_run`           | When the next scheduled run starts, `NULL` when none is scheduled, as for a suspended job.                                           | `TIMESTAMPTZ` |
+| `last_start`         | When the last run started, `NULL` before the first run.                                                                              | `TIMESTAMPTZ` |
+| `last_finish`        | When the last run finished, `NULL` before the first run.                                                                             | `TIMESTAMPTZ` |
+| `last_status`        | `success` or `failed` for the last run, `NULL` before the first run.                                                                 | `VARCHAR`     |
+| `last_error`         | The error of the last run when it failed, otherwise `NULL`.                                                                          | `VARCHAR`     |
+| `run_count`          | The number of runs, scheduled and manual, since the job was created or replaced or the server started.                               | `BIGINT`      |
+| `failure_count`      | The number of those runs that failed.                                                                                                | `BIGINT`      |
+| `comment`            | Always `NULL`.                                                                                                                       | `VARCHAR`     |
+| `body`               | The statement the job runs, as normalized SQL text.                                                                                  | `VARCHAR`     |
+| `sql`                | The definition of the job, expressed as a `CREATE JOB` SQL statement.                                                                | `VARCHAR`     |
 
 ## `sdb_keywords`
 
@@ -375,7 +394,7 @@ The `sdb_secret_types()` lists secret types that are supported in the current Se
 
 ## `sdb_secrets`
 
-The `sdb_secrets()` function provides metadata about the secrets available in the SereneDB instance.
+The `sdb_secrets()` function provides metadata about the secrets available in the SereneDB instance. Only a superuser can call it.
 
 <SqlLogicTest id="sql/functions/metadata/example_022" />
 
@@ -439,6 +458,21 @@ The `sdb_settings()` function provides metadata about the settings available in 
 | `scope`       | The scope of the setting (`LOCAL` or `GLOBAL`). | `VARCHAR` |
 
 The various settings are described in the [configuration page](../../configuration/overview.md).
+
+## `sdb_stack_trace`
+
+The `sdb_stack_trace()` function returns the call stack of every thread of the server process, one row per thread. Only a superuser may call it. On operating systems other than Linux it returns no rows.
+
+<SqlLogicTest id="sql/functions/metadata/example_032" hideResult />
+
+Each thread is briefly interrupted while its stack is read. A thread that does not report its stack within [`sdb_stack_trace_timeout`](../../configuration/overview.md#logging-metrics-and-profiling) milliseconds is returned with an empty `frames` list, and a thread that exits meanwhile is left out. A thread that is still reporting its stack when that time runs out leaves every thread with an empty `frames` list, in this call and later ones, until it finishes. The server log says at debug level why a thread has an empty `frames` list. When the limit on queued signals (`ulimit -i`) is reached, the call fails with an error. Only one `sdb_stack_trace()` call collects at a time; another call waits for it. Cancelling the query or reaching `statement_timeout` stops the call while it waits and between two threads.
+
+| Column        | Description                                                                                                                  | Type        |
+| :------------ | :--------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| `tid`         | The thread's ID in the operating system, as `top -H` and `ps -L` show it.                                                    | `INTEGER`   |
+| `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, or `sdb_blocking` while one runs background work or waits for disk, network or another thread, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
+| `frames`      | The call stack as code addresses, innermost first: the address where the thread was interrupted, then one return address per caller. | `BIGINT[]`  |
+| `symbols`     | Always `NULL`.                                                                                                               | `VARCHAR[]` |
 
 ## `sdb_tables`
 

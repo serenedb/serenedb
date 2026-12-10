@@ -30,11 +30,12 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/directory_reader_impl.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/term_iterator.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -42,14 +43,14 @@
 #include <iresearch/search/lead/make.hpp>
 #include <iresearch/search/queries/term_state.hpp>
 #include <iresearch/search/scorers/tfidf.hpp>
-#include <iresearch/store/data_output.hpp>
 #include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
+#include "postings_cursor.hpp"
 #include "tests_shared.hpp"
 
 namespace tests {
@@ -104,6 +105,10 @@ bool Term::operator<(const Term& rhs) const {
 
 Field::Field(irs::field_id id, irs::IndexFeatures index_features)
   : FieldMeta(id, index_features), stats{} {}
+
+Field::Field(irs::field_id id, irs::DictRef dict,
+             irs::IndexFeatures index_features)
+  : FieldMeta(id, index_features), stats{}, dict{dict} {}
 
 Term& Field::insert(irs::bytes_view t) {
   auto res = terms.emplace(t);
@@ -164,9 +169,9 @@ void IndexSegment::compute_features() {}
 
 void IndexSegment::insert_sorted(const Ifield* f) {
   if (f) {
-    _buf.clear();
-    irs::BytesOutput out{_buf};
+    duckdb::MemoryStream out;
     if (f->Write(out)) {
+      _buf = irs::bytes_view{out.GetData(), out.GetPosition()};
       _sort.emplace_back(std::move(_buf), doc(), _empty_count);
       _empty_count = 0;
     } else {
@@ -178,11 +183,11 @@ void IndexSegment::insert_sorted(const Ifield* f) {
 }
 
 void IndexSegment::insert_stored(const Ifield& f) {
-  _buf.clear();
-  irs::BytesOutput out{_buf};
+  duckdb::MemoryStream out;
   if (!f.Write(out)) {
     return;
   }
+  _buf = irs::bytes_view{out.GetData(), out.GetPosition()};
 
   const size_t id = _columns.size();
   EXPECT_LE(id, std::numeric_limits<irs::field_id>::max());
@@ -203,10 +208,14 @@ void IndexSegment::insert_indexed(const Ifield& f) {
   EXPECT_TRUE(irs::field_limits::valid(f.Id()))
     << "insert_indexed: field must have a catalog-allocated id, not "
        "field_limits::invalid()";
+  const auto block_terms = f.BlockTerms();
+  if (block_terms && block_terms->empty()) {
+    return;
+  }
   const auto requested_features = f.GetIndexFeatures();
   const auto features = requested_features & (~irs::IndexFeatures::Offs);
 
-  const auto res = _fields.emplace(f.Id(), Field{f.Id(), features});
+  const auto res = _fields.emplace(f.Id(), Field{f.Id(), f.Dict(), features});
 
   Field& field = res.first->second;
 
@@ -224,7 +233,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
 
   _doc_fields.insert(&field);
 
-  if (const auto block_terms = f.BlockTerms(); block_terms.has_value()) {
+  if (block_terms) {
     const auto doc_id = doc();
     uint32_t inc_value = 1;
     for (const auto& block_term : *block_terms) {
@@ -244,9 +253,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
                    pst.positions().size()));
       inc_value = 0;
     }
-    if (!block_terms->empty()) {
-      field.docs.emplace(doc_id);
-    }
+    field.docs.emplace(doc_id);
     return;
   }
 
@@ -275,7 +282,7 @@ void IndexSegment::insert_indexed(const Ifield& f) {
   uint32_t prev_pos = 0;
   uint32_t last_offs_end = 0;
   for (size_t i = 0; i < terms.size(); ++i) {
-    tests::Term& trm = field.insert(irs::AsBytesView(terms[i]));
+    tests::Term& trm = field.insert(terms[i].AsBytesView());
 
     if (trm.postings.empty() ||
         std::prev(std::end(trm.postings))->id() != doc_id) {
@@ -310,88 +317,56 @@ void IndexSegment::insert_indexed(const Ifield& f) {
 
 class PostingsImpl : public irs::TermPostings {
  public:
-  PostingsImpl(irs::IndexFeatures features, const tests::Term& data);
-
-  irs::doc_id_t Next() final {
-    if (_next == _data.postings.end()) {
-      return _doc = irs::doc_limits::eof();
+  PostingsImpl(irs::IndexFeatures features, const tests::Term& data)
+    : _data{data},
+      _has_freq{irs::IsSubsetOf(irs::IndexFeatures::Freq, features)},
+      _docs{data.postings.begin()},
+      _pos_doc{data.postings.begin()} {
+    if (_pos_doc != _data.postings.end()) {
+      _pos = _pos_doc->positions().begin();
     }
-
-    _prev = _next, ++_next;
-    _doc = _prev->id();
-    _freq = static_cast<uint32_t>(_prev->positions().size());
-    _pos.Clear();
-
-    return _doc;
   }
 
-  uint32_t GetFreq() const final { return _freq; }
+  uint32_t NextDocs(irs::doc_id_t* docs, uint32_t* freqs) final {
+    uint32_t n = 0;
+    for (; n != irs::doc_limits::kBlockSize && _docs != _data.postings.end();
+         ++n, ++_docs) {
+      docs[n] = _docs->id();
+      if (_has_freq) {
+        freqs[n] = static_cast<uint32_t>(_docs->positions().size());
+      }
+    }
+    return n;
+  }
 
-  irs::PosAttr* Positions() noexcept final { return _positions; }
+  void NextPositions(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
+                     uint32_t n) final {
+    for (uint32_t i = 0; i != n; ++i, ++_pos) {
+      while (_pos == _pos_doc->positions().end()) {
+        ++_pos_doc;
+        _pos = _pos_doc->positions().begin();
+        _last_pos = 0;
+        _last_start = 0;
+      }
+      pos[i] = _pos->pos - _last_pos;
+      _last_pos = _pos->pos;
+      if (offs_start != nullptr) {
+        offs_start[i] = _pos->start - _last_start;
+        offs_len[i] = _pos->end - _pos->start;
+        _last_start = _pos->start;
+      }
+    }
+  }
 
  private:
-  class PosIterator final : public irs::PosAttr {
-   public:
-    PosIterator(const PostingsImpl& owner, irs::IndexFeatures features)
-      : _owner(owner) {
-      if (irs::IndexFeatures::None != (features & irs::IndexFeatures::Offs)) {
-        _poffs = &_offs;
-      }
-    }
-
-    Attribute* GetMutable(irs::TypeInfo::type_id type) noexcept final {
-      if (irs::Type<irs::OffsAttr>::id() == type) {
-        return _poffs;
-      }
-
-      return nullptr;
-    }
-
-    void Clear() {
-      _next = _owner._prev->positions().begin();
-      _value = irs::pos_limits::invalid();
-      _offs.clear();
-    }
-
-    bool next() final {
-      if (_next == _owner._prev->positions().end()) {
-        _value = irs::pos_limits::eof();
-        return false;
-      }
-
-      _value = _next->pos;
-      _offs.start = _next->start;
-      _offs.end = _next->end;
-      ++_next;
-
-      return true;
-    }
-
-    void reset() final { ASSERT_TRUE(false); }
-
-   private:
-    std::set<Posting::Position>::const_iterator _next;
-    irs::OffsAttr _offs;
-    irs::OffsAttr* _poffs{};
-    const PostingsImpl& _owner;
-  };
-
   const tests::Term& _data;
-  uint32_t _freq = 0;
-  PosIterator _pos;
-  irs::PosAttr* _positions{};
-  std::set<Posting>::const_iterator _prev;
-  std::set<Posting>::const_iterator _next;
+  bool _has_freq;
+  std::set<Posting>::const_iterator _docs;
+  std::set<Posting>::const_iterator _pos_doc;
+  std::set<Posting::Position>::const_iterator _pos;
+  uint32_t _last_pos = 0;
+  uint32_t _last_start = 0;
 };
-
-PostingsImpl::PostingsImpl(irs::IndexFeatures features, const tests::Term& data)
-  : _data(data), _pos(*this, features) {
-  _next = _data.postings.begin();
-
-  if (irs::IndexFeatures::None != (features & irs::IndexFeatures::Pos)) {
-    _positions = &_pos;
-  }
-}
 
 class TermIterator : public irs::SeekTermIterator {
  public:
@@ -411,7 +386,8 @@ class TermIterator : public irs::SeekTermIterator {
       return false;
     }
 
-    _prev = _next, ++_next;
+    _prev = _next;
+    ++_next;
     Position();
     return true;
   }
@@ -477,12 +453,15 @@ irs::SeekTermIterator::ptr Field::iterator() const {
 
 template<typename PostingsFactory>
 void AssertDocs(irs::IndexFeatures features,
-                irs::TermPostings::ptr expected_docs,
+                irs::TermPostings::ptr expected_postings,
                 PostingsFactory&& factory) {
-  ASSERT_NE(nullptr, expected_docs);
+  ASSERT_NE(nullptr, expected_postings);
 
-  auto actual_docs = factory();
-  ASSERT_NE(nullptr, actual_docs);
+  auto actual_postings = factory();
+  ASSERT_NE(nullptr, actual_postings);
+
+  auto expected_docs = Docs(std::move(expected_postings), features);
+  auto actual_docs = Docs(std::move(actual_postings), features);
 
   ASSERT_TRUE(!irs::doc_limits::valid(expected_docs->Value()));
   ASSERT_TRUE(!irs::doc_limits::valid(actual_docs->Value()));
@@ -546,27 +525,25 @@ void AssertDocs(irs::IndexFeatures features,
   ASSERT_TRUE(irs::doc_limits::eof(actual_docs->Value()));
 }
 
-irs::lead::Node::ptr MakeLeadDocs(const irs::SubReader& segment,
+irs::lead::Node::ptr MakeLeadDocs(const irs::SegmentView& segment,
                                   const irs::TermReader& actual_terms,
                                   const irs::PostingMeta& actual_cookie) {
   const irs::detail::PostingClause posting{
     .state = irs::TermState{&actual_terms, actual_cookie}};
-  if (irs::detail::DocOf(actual_terms) == nullptr) {
-    return {};
-  }
   return irs::lead::MakePostingDocs(posting, segment);
 }
 
 // A `lead::Node` answers documents and nothing else, so the frequencies and
 // positions the postings above carry are not asked of it -- what a seeking
 // plan owes is that it lands on the same documents a full walk does.
-void AssertSeek(const irs::SubReader& segment,
+void AssertSeek(const irs::SegmentView& segment,
                 const irs::TermIterator& expected_term,
                 const irs::TermReader& actual_terms,
                 const irs::PostingMeta& actual_cookie,
                 irs::IndexFeatures requested_features) {
-  auto expected_docs = expected_term.postings(requested_features);
-  ASSERT_NE(nullptr, expected_docs);
+  auto expected_postings = expected_term.postings(requested_features);
+  ASSERT_NE(nullptr, expected_postings);
+  auto expected_docs = Docs(std::move(expected_postings));
 
   auto seq_docs = MakeLeadDocs(segment, actual_terms, actual_cookie);
   ASSERT_NE(nullptr, seq_docs);
@@ -618,7 +595,8 @@ irs::SeekTermIterator::ptr ActualTerms(const irs::TermReader& actual_field,
   return acceptor ? actual_field.iterator(*acceptor) : actual_field.iterator();
 }
 
-void AssertTermsNext(const irs::SubReader& segment, const Field& expected_field,
+void AssertTermsNext(const irs::SegmentView& segment,
+                     const Field& expected_field,
                      const irs::TermReader& actual_field,
                      irs::IndexFeatures features,
                      const irs::RegexpAcceptor* acceptor) {
@@ -762,13 +740,13 @@ void AssertTermsSeek(const Field& expected_field,
   }
 }
 
-void AssertIndex(irs::IndexReader::ptr actual_index,
+void AssertIndex(std::span<const irs::SegmentView> actual_index,
                  const index_t& expected_index, irs::IndexFeatures features,
                  size_t skip, const irs::RegexpAcceptor* acceptor) {
-  ASSERT_EQ(expected_index.size(), actual_index->size());
+  ASSERT_EQ(expected_index.size(), actual_index.size());
   size_t i = 0;
   size_t segment_index = 0;
-  for (auto& actual_segment : *actual_index) {
+  for (auto& actual_segment : actual_index) {
     SCOPED_TRACE(absl::StrCat("segment_index=", segment_index++));
     if (skip) {
       ++i;
@@ -778,13 +756,10 @@ void AssertIndex(irs::IndexReader::ptr actual_index,
 
     const tests::IndexSegment& expected_segment = expected_index[i];
 
-    ASSERT_EQ(1, actual_segment.size());
-    ASSERT_EQ(&actual_segment, &*actual_segment.begin());
-
     auto& expected_fields = expected_segment.fields();
     auto expected_field = expected_fields.begin();
 
-    auto actual_field_ids = actual_segment.field_ids();
+    auto actual_field_ids = actual_segment.FieldIds();
     size_t field_index = 0;
     auto actual_id_it = actual_field_ids.begin();
     for (; actual_id_it != actual_field_ids.end();
@@ -793,7 +768,8 @@ void AssertIndex(irs::IndexReader::ptr actual_index,
       ASSERT_NE(expected_fields.end(), expected_field);
       ASSERT_EQ(expected_field->second.id, *actual_id_it);
 
-      const auto* actual_terms = actual_segment.field(*actual_id_it);
+      const auto* actual_terms =
+        actual_segment.Field(*actual_id_it, expected_field->second.dict);
       ASSERT_NE(nullptr, actual_terms);
       ASSERT_EQ(expected_field->second.id, actual_terms->meta().id);
       ASSERT_EQ(expected_field->second.index_features,
@@ -818,11 +794,15 @@ void AssertIndex(irs::IndexReader::ptr actual_index,
         irs::field_limits::valid(actual_meta.norm));
 
       auto* actual_freq = irs::get<irs::FreqAttr>(*actual_terms);
-      ASSERT_NE(nullptr, actual_freq);
-      if (irs::IndexFeatures::None !=
-          (expected_field->second.index_features & irs::IndexFeatures::Freq)) {
+      if (expected_field->second.dict.member != irs::DictMember::Strings) {
+        ASSERT_EQ(nullptr, actual_freq);
+      } else if (irs::IndexFeatures::None !=
+                 (expected_field->second.index_features &
+                  irs::IndexFeatures::Freq)) {
+        ASSERT_NE(nullptr, actual_freq);
         ASSERT_EQ(expected_field->second.total_freq(), actual_freq->value);
       } else {
+        ASSERT_NE(nullptr, actual_freq);
         ASSERT_EQ(expected_field->second.total_doc_freq(), actual_freq->value);
       }
 
@@ -840,13 +820,10 @@ void AssertIndex(irs::IndexReader::ptr actual_index,
   }
 }
 
-void AssertIndex(const irs::Directory& dir, const index_t& expected_index,
+void AssertIndex(const IndexDir& dir, const index_t& expected_index,
                  irs::IndexFeatures features, size_t skip,
                  const irs::RegexpAcceptor* acceptor) {
-  auto reader = irs::DirectoryReader(dir, ::irs::tests::DefaultReaderOptions());
-  ASSERT_NE(nullptr, reader);
-
-  AssertIndex(reader.GetImpl(), expected_index, features, skip, acceptor);
+  AssertIndex(dir.Read(), expected_index, features, skip, acceptor);
 }
 
 }  // namespace tests

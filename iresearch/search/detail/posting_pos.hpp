@@ -23,86 +23,72 @@
 #include <algorithm>
 #include <vector>
 
-#include "iresearch/error/error.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/format_block_128.hpp"
+#include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting/iterator_pos.hpp"
-#include "iresearch/formats/posting/skip_levels.hpp"
-#include "iresearch/formats/posting/skip_list.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
-template<bool Offs>
-struct SkipCopyTraits {
-  static constexpr bool Position() noexcept { return true; }
-  static constexpr bool Offset() noexcept { return Offs; }
-};
-
 template<typename InputType, bool Bounds, bool Offs = false>
-class PostingPos {
+class PostingPos : public PostingLeaf<InputType, kPosShape> {
+  using Base = PostingLeaf<InputType, kPosShape>;
+  using Base::_doc;
+  using Base::_docs;
+  using Base::_freqs;
+  using Base::_last;
+  using Base::_left_in_leaf;
+  using Base::_left_in_list;
+  using Base::_walk;
+  using Base::Enc;
+  using Base::In;
+  using Base::ReadLeafDelta;
+
  public:
-  using PosTraits = IteratorTraitsImpl<FormatTraits128, true, true, Offs>;
-  using Position = PositionImpl<PosTraits>;
+  using Base::InMemory;
+  using PosTraits = IteratorTraitsImpl<true, true, Offs>;
+  using Position = PositionImpl<PosTraits, InputType>;
 
   static constexpr bool kOffsets = Offs;
+  static constexpr bool kBounds = Bounds;
 
-  PostingPos() : _skip{doc_limits::kBlockSize, doc_limits::kSkipSize} {}
+  PostingPos() = default;
 
-  PostingPos(const PostingPos&) = delete;
-  PostingPos& operator=(const PostingPos&) = delete;
-  PostingPos(PostingPos&&) = delete;
-  PostingPos& operator=(PostingPos&&) = delete;
+  explicit PostingPos(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                      IndexFeatures layout, const duckdb::InputFile& pos_in,
+                      const duckdb::InputFile* pay_in) {
+    Prepare(meta, doc_in, layout, pos_in, pay_in);
+  }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               IndexFeatures layout, const IndexInput& pos_in,
-               const IndexInput* pay_in) {
-    SDB_ASSERT(meta.docs_count != 0);
-    const auto skip = ToSkipLayout(layout);
-    SDB_ASSERT(skip.pos);
-    SDB_ASSERT(!Offs || skip.offs);
-    _skip.Reader().SetLayout(skip);
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const duckdb::InputFile& pos_in,
+               const duckdb::InputFile* pay_in) {
+    SDB_ASSERT(IsSubsetOf(IndexFeatures::Pos, layout));
+    SDB_ASSERT(!Offs || IsSubsetOf(IndexFeatures::Offs, layout));
     _docs_count = meta.docs_count;
-
-    if (meta.docs_count == 1) {
-      const auto doc = doc_limits::min() + meta.doc_delta;
-      *(std::end(_docs) - 1) = doc;
-      *(std::end(_freqs.data) - 1) = meta.freq;
-      _left_in_leaf = 1;
-      _max_in_leaf = doc;
-    } else {
-      _in = doc_in.Reopen();
-      if (!_in) [[unlikely]] {
-        throw IoError{"failed to reopen document input"};
-      }
-      auto& in = In();
-      in.Seek(meta.doc_start);
-      LimitDocReadahead(in, meta);
-      if (meta.docs_count < doc_limits::kBlockSize) {
-        SkipScoreBounds(Bounds, in);
-      }
-      _left_in_list = meta.docs_count;
-
-      if (meta.docs_count > doc_limits::kBlockSize) {
-        _skip.Reader().Enable(meta);
-        _skip_offs = meta.doc_start + meta.doc_delta;
-        _pending_skip = meta.docs_count;
-      }
+    if (!this->OpenList(meta, doc_in, layout, Bounds)) {
+      this->SetSingle(meta);
     }
+    PreparePositions(_pos, meta, pos_in, pay_in);
+  }
 
+  void PreparePositions(Position& pos, const PostingMeta& meta,
+                        const duckdb::InputFile& pos_in,
+                        const duckdb::InputFile* pay_in) {
     const DocState state{
       .pos_in = &pos_in,
       .pay_in = pay_in,
       .term_state = &meta,
       .enc_buf = Enc(),
     };
-    _pos.template Prepare<InputType>(state);
+    pos.Prepare(state);
   }
 
   doc_id_t Value() const noexcept { return _doc; }
@@ -111,14 +97,51 @@ class PostingPos {
 
   uint32_t Estimate() const noexcept { return _docs_count; }
 
+  bool Covers(doc_id_t target) const noexcept { return target <= _last; }
+
+  bool HintSpans(std::span<const DocSpan> spans) {
+    BlockRun runs[kMostSpans];
+    const auto count = this->RunsToHint(spans, runs);
+    if (count == 0) {
+      return false;
+    }
+    this->HintRuns({runs, count});
+    HintPositions({runs, count});
+    return true;
+  }
+
+  std::span<const doc_id_t> Upcoming() const noexcept {
+    return {std::cend(_docs) - _left_in_leaf, _left_in_leaf};
+  }
+
+  std::span<const doc_id_t> Onward() const noexcept {
+    const auto* const current = std::cend(_docs) - _left_in_leaf - 1;
+    SDB_ASSERT(*current == _doc);
+    return {current, _left_in_leaf + 1};
+  }
+
   Position& Positions() noexcept { return _pos; }
+
+  const BlockIndex* Blocks() {
+    if constexpr (Bounds) {
+      if (_walk.Armed()) {
+        return &_walk.Loaded(In());
+      }
+    }
+    return nullptr;
+  }
+
+  uint32_t LeafBlock() const noexcept {
+    SDB_ASSERT(_left_in_list < _docs_count);
+    return (_docs_count - _left_in_list - 1) / doc_limits::kBlockSize;
+  }
 
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
         return _doc = doc_limits::eof();
       }
-      ReadLeaf(_max_in_leaf);
+      ReadLeafDelta(_last);
     }
     const auto freq = *(std::end(_freqs.data) - _left_in_leaf);
     _doc = *(std::end(_docs) - _left_in_leaf);
@@ -133,7 +156,7 @@ class PostingPos {
       return _doc;
     }
 
-    if (_max_in_leaf < target && !SeekToLeaf(target)) [[unlikely]] {
+    if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
       return _doc = doc_limits::eof();
     }
@@ -182,7 +205,7 @@ class PostingPos {
       return _doc;
     }
 
-    if (_max_in_leaf < target && !SeekToLeaf(target)) [[unlikely]] {
+    if (_last < target && !SeekToLeaf(target)) [[unlikely]] {
       _left_in_leaf = 0;
       return _doc = doc_limits::eof();
     }
@@ -206,110 +229,41 @@ class PostingPos {
   }
 
  private:
-  IRS_FORCE_INLINE uint32_t* Enc() noexcept { return EncOf<InputType>(_enc); }
-
-  class ReadSkip : public SkipLevels<SkipCopyTraits<Offs>> {
-   public:
-    void SetLayout(SkipLayout layout) noexcept { _layout = layout; }
-
-    void Read(size_t level, InputType& in) {
-      auto& next = this->_levels[level];
-      CopyState<SkipCopyTraits<Offs>>(*this->_prev, next);
-      ReadPosState<Offs>(next, in, _layout.offs);
-      SkipScoreBounds(Bounds, in);
+  IRS_NO_INLINE void HintPositions(std::span<const BlockRun> runs) {
+    const auto n = _walk.Index().Size();
+    duckdb::FileRange ranges[kMostSpans];
+    for (size_t i = 0; i != runs.size(); ++i) {
+      const auto start = _walk.PosStart(runs[i].first);
+      const auto end =
+        runs[i].last + 1 < n ? _walk.PosStart(runs[i].last + 1) : start;
+      ranges[i] = {.offset = start,
+                   .size = end - start + duckdb::PageResidency::PAGE_SIZE};
     }
-
-    IRS_FORCE_INLINE void SkipBounds(InputType& in) {
-      SkipScoreBounds(Bounds, in);
-    }
-
-   private:
-    SkipLayout _layout;
-  };
-
-  IRS_FORCE_INLINE InputType& In() const noexcept {
-    return irs::utils::downCast<InputType>(*_in);
-  }
-
-  void ReadLeaf(doc_id_t prev) {
-    auto& in = In();
-    if (_left_in_list >= doc_limits::kBlockSize) [[likely]] {
-      FormatTraits128::ReadBlockDelta(in, Enc(), _docs, prev);
-      _left_in_leaf = doc_limits::kBlockSize;
-      _left_in_list -= doc_limits::kBlockSize;
-      FormatTraits128::ReadBlock(in, Enc(), _freqs.data);
-    } else {
-      const auto tail = _left_in_list;
-      FormatTraits128::ReadTailDelta(tail, in, Enc(), _docs, prev);
-      _left_in_leaf = tail;
-      _left_in_list = 0;
-      FormatTraits128::ReadTail(tail, in, Enc(), _freqs.data);
-    }
-    _max_in_leaf = *(std::end(_docs) - 1);
+    _pos.File().Hint(std::span{ranges, runs.size()});
   }
 
   IRS_NO_INLINE bool SeekToLeaf(doc_id_t target) {
-    if (target <= _skip.Reader().UpperBound()) [[unlikely]] {
+    if (target <= _walk.UpperBound()) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
         return false;
       }
-      ReadLeaf(_max_in_leaf);
+      ReadLeafDelta(_last);
       return true;
     }
 
-    SkipState last;
-    _skip.Reader().Reset(last);
-    if (_pending_skip != 0) [[unlikely]] {
-      return InitAndSeek(last, target);
-    }
-    return SeekAfterInit(last, target);
-  }
-
-  IRS_NO_INLINE bool InitAndSeek(SkipState& last, doc_id_t target) {
-    std::unique_ptr<InputType> skip_in{
-      irs::utils::downCast<InputType>(_in->Dup().release())};
-    if (!skip_in) [[unlikely]] {
-      throw IoError{"failed to duplicate document input"};
-    }
-    skip_in->Seek(_skip_offs);
-    _skip.Reader().SkipBounds(*skip_in);
-    const auto docs_count = _pending_skip;
-    _pending_skip = 0;
-    _skip.Prepare(std::move(skip_in), docs_count);
-
-    const auto num_levels = _skip.NumLevels();
-    SDB_ENSURE(1 <= num_levels && num_levels <= doc_limits::kMaxSkipLevels,
-               "Invalid number of skip levels ", num_levels,
-               ", must be in range of [1, ", doc_limits::kMaxSkipLevels, "].");
-    _skip.Reader().Init(num_levels);
-
-    return SeekAfterInit(last, target);
-  }
-
-  bool SeekAfterInit(SkipState& last, doc_id_t target) {
-    _left_in_list = _skip.Seek(target);
+    _left_in_list = _walk.Seek(target, In());
     if (_left_in_list == 0) [[unlikely]] {
       return false;
     }
+    const auto last = _walk.Landing();
     In().Seek(last.doc_ptr);
-    _pos.template Prepare<InputType>(last);
-    ReadLeaf(last.doc);
+    _pos.Prepare(last);
+    ReadLeafDelta(last.doc);
     return true;
   }
 
-  [[no_unique_address]] NeedEnc<InputType> _enc;
-  FreqBuf _freqs;
-  DocsBuf _docs;
-  IndexInput::ptr _in;
   Position _pos;
-  SkipReader<ReadSkip, InputType> _skip;
-  uint64_t _skip_offs = 0;
-  doc_id_t _doc = doc_limits::invalid();
-  doc_id_t _max_in_leaf = doc_limits::invalid();
   uint32_t _docs_count = 0;
-  uint32_t _left_in_leaf = 0;
-  uint32_t _left_in_list = 0;
-  uint32_t _pending_skip = 0;
 };
 
 }  // namespace irs::detail

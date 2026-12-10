@@ -205,12 +205,6 @@ CREATE TABLE __docs_noop_51513bdc_005 (i INTEGER);
 
 # DOCS_TEST: example_020
 
-# DOCS_TEST_RAW
-#| PRAGMA version;
-#| ----
-#| library_version	source_id	codename
-#| v1.6.0-dev7012	5212023fb8	Development Version
-
 # DOCS_TEST_BODY
 
 query
@@ -243,12 +237,6 @@ platform
 
 # DOCS_TEST: example_022
 
-# DOCS_TEST_RAW
-#| PRAGMA user_agent;
-#| ----
-#| user_agent
-#| duckdb/v1.6.0-dev7012(linux_amd64) cpp
-
 # DOCS_TEST_BODY
 
 query
@@ -257,46 +245,7 @@ PRAGMA user_agent;
 user_agent
 <slt:ignore>
 
-# DOCS_TEST: example_023
-
-statement ok
-DETACH IF EXISTS db171;
-
-statement ok
-ATTACH OR REPLACE '${__TEST_DIR__}/db171.db' AS db171;
-
-statement ok
-USE db171;
-
-statement ok
-CREATE OR REPLACE TABLE metadata_info_table AS
-SELECT i, repeat('x', 1000) AS payload
-FROM range(0, 10000) AS t(i);
-
-#statement ok
-#CHECKPOINT;
-
-# DOCS_TEST_RAW
-#| PRAGMA metadata_info;
-#| ----
-#| block_id	total_blocks	free_blocks	free_list
-#| 0	64	2	1
-
-# DOCS_TEST_BODY
-
-# CHECKPOINT above is intentionally commented out, so pragma_metadata_info() has
-# no persisted blocks to report and returns 0 rows. Run it (statement ok) to keep
-# exercising the pragma without asserting checkpoint-dependent block counts.
-statement ok
-PRAGMA metadata_info;
-
 # DOCS_TEST: example_024
-
-statement ok
-USE postgres;
-
-statement ok
-DETACH db171;
 
 # DOCS_TEST_BODY
 
@@ -468,7 +417,7 @@ SET disabled_optimizers = '';
 # DOCS_TEST: example_048
 
 # DOCS_TEST_RAW
-#| SET log_query_path = '${__TEST_DIR__}/serened_log/';
+#| SET log_query_path = '/var/log/serenedb/queries.log';
 
 # DOCS_TEST_BODY
 
@@ -481,24 +430,6 @@ SET log_query_path = '${__TEST_DIR__}/configuration_pragmas_example_048_duckdb_l
 
 statement ok
 SET log_query_path = '';
-
-# DOCS_TEST: example_054
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA enable_object_cache;
-----
-Success
-
-# DOCS_TEST: example_055
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA disable_object_cache;
-----
-Success
 
 # DOCS_TEST: example_056
 
@@ -515,33 +446,6 @@ PRAGMA force_compression = 'bitpacking';
 query
 PRAGMA disabled_compression_methods = 'fsst,rle';
 ----
-
-# DOCS_TEST: example_058
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA force_checkpoint;
-----
-Success
-
-# DOCS_TEST: example_059
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA enable_checkpoint_on_shutdown;
-----
-Success
-
-# DOCS_TEST: example_060
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA disable_checkpoint_on_shutdown;
-----
-Success
 
 # DOCS_TEST: example_061
 
@@ -568,30 +472,36 @@ db error: ERROR: Table with name nonexistent_tbl does not exist!
 Did you mean "<slt:ignore>"?
 
 
+# DOCS_TEST: example_071
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 1.0 / 0.0 AS a;
+----
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+
+
 # DOCS_TEST: example_064
 
 # DOCS_TEST_BODY
 
 statement ok
-SET ieee_floating_point_ops = false;
+SET ieee_floating_point_ops = true;
 
-# DOCS_TEST: example_065
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA enable_verification;
-----
-Success
-
-# DOCS_TEST: example_066
+# DOCS_TEST: example_072
 
 # DOCS_TEST_BODY
 
 query
-PRAGMA disable_verification;
+SELECT
+    1.0 / 0.0 AS a,
+    0.0 / 0.0 AS b,
+    -1.0 / 0.0 AS c;
 ----
-Success
+a	b	c
+Infinity	NaN	-Infinity
+
 
 # DOCS_TEST: example_067
 

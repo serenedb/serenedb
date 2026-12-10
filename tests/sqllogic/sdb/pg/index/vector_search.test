@@ -1,4 +1,7 @@
 statement ok
+SET disabled_optimizers = 'late_materialization';
+
+statement ok
 CREATE TABLE t (id INT, emb FLOAT[3]);
 
 
@@ -10,93 +13,46 @@ statement count 4
 INSERT INTO t VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) t;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY emb <-> [0.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY emb <-> [0.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY l2_norm(emb) LIMIT 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 5; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY l2_norm(emb) LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY l2_distance([0, 0, 0]::FLOAT[3], emb) LIMIT 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 5                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
-
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 10; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY l2_distance([0, 0, 0]::FLOAT[3], emb) LIMIT 10;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY emb <-> '[0, 0, 0]' LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 10                           │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY emb <-> '[0, 0, 0]' LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY emb <-> [0, 0, 0] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY emb <-> [0, 0, 0] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY array_distance(emb, [0, 0, 0]::FLOAT[3]) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
-
-
-query
-EXPLAIN SELECT id FROM l2_index ORDER BY array_distance(emb, [0, 0, 0]::FLOAT[3]) LIMIT 2;
-----
-QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
@@ -109,29 +65,12 @@ id	a	l
 
 # Shouldn't be optimized for ANN
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY emb <=> [0.0, 0.0, 0.0]::FLOAT[3] LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY emb <=> [0.0, 0.0, 0.0]::FLOAT[3] LIMIT 5;
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────╮
-│ Top: 5                          │
-│ Order By: #1 ASC                │
-│ ~4 rows                         │
-╰────────────────┬────────────────╯
-╭─ PROJECTION ───┴────────────────╮
-│ Projections: id,                │
-│              emb <=> [0, 0, 0]  │
-│ ~4 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: l2_index                 │
-│ Lookup: table                   │
-│ Projections: id (l), emb (i)    │
-│ ~4 rows                         │
-╰─────────────────────────────────╯
-
-
-statement ok
-VACUUM (REFRESH_TABLE) t;
+TOP_N (est=4) Top: 5; Order By: #1 ASC
+  PROJECTION (est=4) Projections: id, (emb <=> [0, 0, 0])
+    IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Projections: id, emb
 
 
 query error
@@ -166,58 +105,29 @@ id
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE [0, 0, 0]::FLOAT[3] <-> emb < 0.7;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE [0, 0, 0]::FLOAT[3] <-> emb < 0.7;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: l2_index    │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: l2     │ │
-│ │ Radius: < 0.7  │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
-
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 0.7}
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE [0, 0, 0]::FLOAT[3] <#> emb < 0.7;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE [0, 0, 0]::FLOAT[3] <#> emb < 0.7;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: l2_index                          │
-│ Lookup: table                            │
-│ Projections: id                          │
-│ Column Filter: ([0, 0, 0] <#> emb) < 0.7 │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
-
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Projections: id; Column Filter: (([0, 0, 0] <#> emb) < 0.7)
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE 1 > l2_distance(emb, [1, 1, 1]::FLOAT[3]) ORDER BY id;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE 1 > l2_distance(emb, [1, 1, 1]::FLOAT[3]) ORDER BY id;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────╮
-│ Order By: id ASC   │
-│ ~4 rows            │
-╰──────────┬─────────╯
-╭─ IRESEARCH_SCAN ───╮
-│ Index: l2_index    │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: l2     │ │
-│ │ Radius: < 1    │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
+ORDER_BY (est=4) Order By: id ASC
+  IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Projections: id
+    Index Filter:
+      Vector Range {Field: emb; Metric: l2; Radius: < 1}
 
 
 query
@@ -236,26 +146,12 @@ count
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id % 2 = 0;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE emb <-> [0, 0, 0]::FLOAT[3] < 100 AND id % 2 = 0;
 ----
 QUERY PLAN
-╭─ FILTER ─────────────────╮
-│ Expression: (id % 2) = 0 │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: l2_index          │
-│ Lookup: table            │
-│ Index Filter:            │
-│ ╭─ Vector Range ─╮       │
-│ │ Field: emb     │       │
-│ │ Metric: l2     │       │
-│ │ Radius: < 100  │       │
-│ ╰────────────────╯       │
-│ Projections: id          │
-│ ~4 rows                  │
-╰──────────────────────────╯
-
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Column Filter: ((id % 2) = 0); Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 100}
 
 
 query
@@ -293,73 +189,36 @@ id
 3
 
 
-
 query
-EXPLAIN SELECT id FROM l2_index WHERE emb <-> '[0, 0, 0]'::FLOAT[3] < (0.5 + 0.2);
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE emb <-> '[0, 0, 0]'::FLOAT[3] < (0.5 + 0.2);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: l2_index    │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: l2     │ │
-│ │ Radius: < 0.7  │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 0.7}
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY l2_distance(emb, [0, 0, 0]::FLOAT[3]) LIMIT 10;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY l2_distance(emb, [0, 0, 0]::FLOAT[3]) LIMIT 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l2_index                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 10                           │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 10; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l2_index ORDER BY l2_distance(emb, emb) LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index ORDER BY l2_distance(emb, emb) LIMIT 5;
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────────╮
-│ Top: 5                              │
-│ Order By: #1 ASC                    │
-│ ~4 rows                             │
-╰──────────────────┬──────────────────╯
-╭─ PROJECTION ─────┴──────────────────╮
-│ Projections: id,                    │
-│              l2_distance(emb, emb)  │
-│ ~4 rows                             │
-╰──────────────────┬──────────────────╯
-╭─ IRESEARCH_SCAN ─┴──────────────────╮
-│ Index: l2_index                     │
-│ Lookup: table                       │
-│ Projections: id (l), emb (i)        │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+TOP_N (est=4) Top: 5; Order By: #1 ASC
+  PROJECTION (est=4) Projections: id, l2_distance(emb, emb)
+    IRESEARCH_SCAN (est=4) Index: l2_index; Lookup: search; Projections: id, emb
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE l2_distance(emb, emb) < 0.7;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE l2_distance(emb, emb) < 0.7;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: l2_index                │
-│ Lookup: table                  │
-│ Projections: id                │
-│ Column Filter:                 │
-│ l2_distance(emb, emb) < 0.7    │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Projections: id; Column Filter: (l2_distance(emb, emb) < 0.7)
 
 
 query
@@ -377,9 +236,6 @@ CREATE INDEX l2_tuned ON t_l2 USING inverted(emb ivf (metric = 'l2'));
 
 statement count 4
 INSERT INTO t_l2 VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
-
-statement ok
-VACUUM (REFRESH_TABLE) t_l2;
 
 query
 SELECT id FROM l2_tuned ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
@@ -401,38 +257,18 @@ statement count 4
 INSERT INTO t_l1 VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) t_l1;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM l1_index ORDER BY l1_norm(emb) LIMIT 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4) Index: l1_index; Lookup: search; Score: l1_distance(emb, FLOAT[3]); Top: 5; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM l1_index ORDER BY l1_norm(emb) LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id FROM l1_index ORDER BY emb <+> [0, 1, 0]::FLOAT[3] LIMIT 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l1_index                   │
-│ Lookup: table                     │
-│ Score: l1_distance(emb, FLOAT[3]) │
-│ Top: 5                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
-
-
-
-query
-EXPLAIN SELECT id FROM l1_index ORDER BY emb <+> [0, 1, 0]::FLOAT[3] LIMIT 5;
-----
-QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: l1_index                   │
-│ Lookup: table                     │
-│ Score: l1_distance(emb, FLOAT[3]) │
-│ Top: 5                            │
-│ Projections: id                   │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
-
+IRESEARCH_SCAN (est=4) Index: l1_index; Lookup: search; Score: l1_distance(emb, FLOAT[3]); Top: 5; Projections: id
 
 
 query
@@ -464,21 +300,11 @@ CREATE INDEX cos_index ON t_cos USING inverted(emb ivf (metric = 'cosine'));
 statement count 4
 INSERT INTO t_cos VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
 
-statement ok
-VACUUM (REFRESH_TABLE) t_cos;
-
 query
-EXPLAIN SELECT id FROM cos_index ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM cos_index ORDER BY emb <=> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: cos_index                      │
-│ Lookup: table                         │
-│ Score: cosine_distance(emb, FLOAT[3]) │
-│ Top: 2                                │
-│ Projections: id                       │
-│ ~4 rows                               │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
@@ -490,64 +316,33 @@ id
 
 
 query
-EXPLAIN SELECT id FROM cos_index ORDER BY cosine_similarity(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM cos_index ORDER BY cosine_similarity(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: cos_index                      │
-│ Lookup: table                         │
-│ Score: cosine_distance(emb, FLOAT[3]) │
-│ Top: 2                                │
-│ Projections: id                       │
-│ ~4 rows                               │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM cos_index ORDER BY cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM cos_index ORDER BY cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: cos_index                      │
-│ Lookup: table                         │
-│ Score: cosine_distance(emb, FLOAT[3]) │
-│ Top: 2                                │
-│ Projections: id                       │
-│ ~4 rows                               │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM cos_index WHERE cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) < 0.5;
+EXPLAIN (FORMAT compact) SELECT id FROM cos_index WHERE cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) < 0.5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: cos_index   │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: cosine │ │
-│ │ Radius: < 0.5  │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=4) Index: cos_index; Lookup: search; Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: cosine; Radius: < 0.5}
 
 
 query
-EXPLAIN SELECT id FROM cos_index WHERE cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 0.5;
+EXPLAIN (FORMAT compact) SELECT id FROM cos_index WHERE cosine_distance(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 0.5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: cos_index                      │
-│ Lookup: table                         │
-│ Score: cosine_distance(emb, FLOAT[3]) │
-│ Projections: id                       │
-│ Column Filter:                        │
-│ sdb_inverted_index_score > 0.5        │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: cos_index; Lookup: search; Score: cosine_distance(emb, FLOAT[3]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score > 0.5)
 
 
 statement ok
@@ -559,21 +354,11 @@ CREATE INDEX ip_index ON t_ip USING inverted(emb ivf (metric = 'ip', quant = 'no
 statement count 4
 INSERT INTO t_ip VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
 
-statement ok
-VACUUM (REFRESH_TABLE) t_ip;
-
 query
-EXPLAIN SELECT id FROM ip_index ORDER BY emb <#> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index ORDER BY emb <#> [1.0, 0.0, 0.0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: ip_index                     │
-│ Lookup: table                       │
-│ Score: inner_product(emb, FLOAT[3]) │
-│ Top: 2                              │
-│ Projections: id                     │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: ip_index; Lookup: search; Score: inner_product(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
@@ -585,48 +370,26 @@ id
 
 
 query
-EXPLAIN SELECT id FROM ip_index ORDER BY negative_inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index ORDER BY negative_inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: ip_index                     │
-│ Lookup: table                       │
-│ Score: inner_product(emb, FLOAT[3]) │
-│ Top: 2                              │
-│ Projections: id                     │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: ip_index; Lookup: search; Score: inner_product(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 query
-EXPLAIN SELECT id FROM ip_index ORDER BY inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index ORDER BY inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: ip_index                     │
-│ Lookup: table                       │
-│ Score: inner_product(emb, FLOAT[3]) │
-│ Top: 2                              │
-│ Projections: id                     │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: ip_index; Lookup: search; Score: inner_product(emb, FLOAT[3]); Top: 2; Projections: id
 
 
 # Identity-emit (user score == raw score) top-k with a static score lower
 # bound: the collector enforces the floor (Min Score), like text min_score.
 query
-EXPLAIN SELECT id FROM ip_index WHERE inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 50 ORDER BY inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index WHERE inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 50 ORDER BY inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: ip_index                     │
-│ Lookup: table                       │
-│ Score: inner_product(emb, FLOAT[3]) │
-│ Top: 2                              │
-│ Min Score: 50                       │
-│ Projections: id                     │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ip_index; Lookup: search; Score: inner_product(emb, FLOAT[3]); Top: 2; Min Score: 50; Projections: id
 
 
 query
@@ -637,36 +400,19 @@ id
 
 
 query
-EXPLAIN SELECT id FROM ip_index WHERE negative_inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) < 0.0;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index WHERE negative_inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) < 0.0;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: ip_index    │
-│ Lookup: table      │
-│ Index Filter:      │
-│ ╭─ Vector Range ─╮ │
-│ │ Field: emb     │ │
-│ │ Metric: ip     │ │
-│ │ Radius: < 0    │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~4 rows            │
-╰────────────────────╯
+IRESEARCH_SCAN (est=4) Index: ip_index; Lookup: search; Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: ip; Radius: < 0}
 
 
 query
-EXPLAIN SELECT id FROM ip_index WHERE inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 50;
+EXPLAIN (FORMAT compact) SELECT id FROM ip_index WHERE inner_product(emb, [1.0, 0.0, 0.0]::FLOAT[3]) > 50;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: ip_index                     │
-│ Lookup: table                       │
-│ Score: inner_product(emb, FLOAT[3]) │
-│ Projections: id                     │
-│ Column Filter:                      │
-│ sdb_inverted_index_score > 50       │
-│ ~1 row                              │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ip_index; Lookup: search; Score: inner_product(emb, FLOAT[3]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score > 50)
 
 
 statement ok
@@ -674,9 +420,6 @@ CREATE INDEX l1_index ON t_l1 USING inverted(emb ivf (Metric = 'L1'));
 
 statement count 4
 INSERT INTO t_l1 VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3]), (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT[3]);
-
-statement ok
-VACUUM (REFRESH_TABLE) t_l1;
 
 query
 SELECT id FROM l1_index ORDER BY l1_distance(emb, [0, 0, 0]::FLOAT[3]) LIMIT 2;
@@ -692,7 +435,7 @@ CREATE TABLE t_err (id INT, emb FLOAT[3], emb_int INT[3]);
 statement error
 CREATE INDEX bad_opt ON t_err USING inverted(emb ivf (metric = 'l2', ef_search = 50));
 ----
-db error: ERROR: Column 'emb': unknown ivf option 'ef_search'. Accepted options: metric (string: l2|l1|cosine|ip, REQUIRED), quant (string: sq8|sq4|pq|rabitq|tq|none, default sq8 for l2|ip|cosine and none for l1; sq8|sq4|pq|tq need l2|ip|cosine, rabitq needs l2|ip), pq_m (int >= 1, divides dimension, quant='pq' only, default auto ~d/2), nb_bits (alias rabitq_bits; int 1-9 for quant='rabitq' with default 1; int 1-5 for quant='tq' with default 3), compression (bool, default true; false stores the index vectors uncompressed (increases the search performance and the disk consumption))
+db error: ERROR: Column 'emb': unknown ivf option 'ef_search'. Accepted options: metric (string: l2|l1|cosine|ip, REQUIRED), quant (string: sq8|sq4|usq8|usq4|fp16|bf16|pq|rabitq|tq|bq|osq|none, default sq8 for l2|ip|cosine and none for l1; sq8|sq4|usq8|usq4|fp16|bf16|pq|tq|bq|osq need l2|ip|cosine, rabitq needs l2|ip), pq_m (int >= 1, divides dimension, quant='pq' only, default auto ~d/2), nb_bits (alias rabitq_bits; int 1-9 for quant='rabitq' with default 1; int 1-5 or 1.5 for quant='tq' with default 3; 1, 1.5 or 2 for quant='bq' with default 1; 1, 2, 4, 7 or 8 for quant='osq' with default 1), query_bits (int 1|4|8 for quant='bq' with default 1; 4|8 for quant='osq' with nb_bits up to 4, default 4, otherwise equal to nb_bits), compression (bool, default true; false stores the index vectors uncompressed (increases the search performance and the disk consumption))
 
 
 statement error
@@ -704,13 +447,13 @@ db error: ERROR: Column 'emb': unknown ivf metric 'manhattan'. Expected one of: 
 statement error
 CREATE INDEX bad_train_zero ON t_err USING inverted(emb ivf (metric = 'l2', train_sample = 0));
 ----
-db error: ERROR: Column 'emb': unknown ivf option 'train_sample'. Accepted options: metric (string: l2|l1|cosine|ip, REQUIRED), quant (string: sq8|sq4|pq|rabitq|tq|none, default sq8 for l2|ip|cosine and none for l1; sq8|sq4|pq|tq need l2|ip|cosine, rabitq needs l2|ip), pq_m (int >= 1, divides dimension, quant='pq' only, default auto ~d/2), nb_bits (alias rabitq_bits; int 1-9 for quant='rabitq' with default 1; int 1-5 for quant='tq' with default 3), compression (bool, default true; false stores the index vectors uncompressed (increases the search performance and the disk consumption))
+db error: ERROR: Column 'emb': unknown ivf option 'train_sample'. Accepted options: metric (string: l2|l1|cosine|ip, REQUIRED), quant (string: sq8|sq4|usq8|usq4|fp16|bf16|pq|rabitq|tq|bq|osq|none, default sq8 for l2|ip|cosine and none for l1; sq8|sq4|usq8|usq4|fp16|bf16|pq|tq|bq|osq need l2|ip|cosine, rabitq needs l2|ip), pq_m (int >= 1, divides dimension, quant='pq' only, default auto ~d/2), nb_bits (alias rabitq_bits; int 1-9 for quant='rabitq' with default 1; int 1-5 or 1.5 for quant='tq' with default 3; 1, 1.5 or 2 for quant='bq' with default 1; 1, 2, 4, 7 or 8 for quant='osq' with default 1), query_bits (int 1|4|8 for quant='bq' with default 1; 4|8 for quant='osq' with nb_bits up to 4, default 4, otherwise equal to nb_bits), compression (bool, default true; false stores the index vectors uncompressed (increases the search performance and the disk consumption))
 
 
 statement error
 CREATE INDEX bad_quant ON t_err USING inverted(emb ivf (metric = 'l2', quant = 'foo'));
 ----
-db error: ERROR: Column 'emb': unknown ivf quant 'foo'. Expected one of: sq8 sq4 pq rabitq tq none
+db error: ERROR: Column 'emb': unknown ivf quant 'foo'. Expected one of: sq8 sq4 usq8 usq4 fp16 bf16 pq rabitq tq bq osq none
 
 
 statement error
@@ -722,13 +465,13 @@ db error: ERROR: Column 'emb': unknown ivf metric '7'. Expected one of: l2 l1 co
 statement error
 CREATE INDEX bad_scalar ON t_err USING inverted(id ivf (metric = 'l2'));
 ----
-db error: ERROR: Column 'id' must be ARRAY(FLOAT, N) to use the 'ivf' opclass, not INTEGER
+db error: ERROR: Column 'id' must be FLOAT[N] to use the 'ivf' opclass, not INTEGER
 
 
 statement error
 CREATE INDEX bad_int_arr ON t_err USING inverted(emb_int ivf (metric = 'l2'));
 ----
-db error: ERROR: Column 'emb_int' must be ARRAY(FLOAT, N) to use the 'ivf' opclass, not INTEGER[3]
+db error: ERROR: Column 'emb_int' must be FLOAT[N] to use the 'ivf' opclass, not INTEGER[3]
 
 
 statement error
@@ -775,29 +518,11 @@ CREATE INDEX m_fake_name ON t_err USING inverted(emb fake_dict);
 db error: ERROR: Unknown opclass 'fake_dict' on column 'emb': no text dictionary by that name in schema 'public'
 
 
-
 query
-EXPLAIN SELECT id FROM l2_index WHERE id % 2 = 0 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE id % 2 = 0 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────────────────────────────╮
-│ Top: 2                                                  │
-│ Order By: #1 ASC                                        │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ FILTER ───────────────────┴────────────────────────────╮
-│ Expression: (id % 2) = 0                                │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
-│ Index: l2_index                                         │
-│ Lookup: table                                           │
-│ Score: l2_distance(emb, FLOAT[3])                       │
-│ Projections: id, sdb_inverted_index_score               │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ ~4 rows                                                 │
-╰─────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id; Column Filter: ((id % 2) = 0)
 
 
 query
@@ -806,7 +531,6 @@ SELECT id FROM l2_index WHERE id = 2 OR id = 4 ORDER BY emb <-> [0, 0, 0]::FLOAT
 id
 2
 4
-
 
 
 query
@@ -835,10 +559,6 @@ statement count 4
 INSERT INTO t_proj VALUES (1, 1, 'a', [100, 0, 0]::FLOAT[3]), (2, 2, 'b', [50, 50, 50]::FLOAT[3]), (3, 1, 'c', [50, 25, 50]::FLOAT[3]), (4, 2, 'd', [50, 50, 100]::FLOAT[3]);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) t_proj;
-
-
 query
 SELECT id FROM proj_idx WHERE category = 1 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
 ----
@@ -863,77 +583,37 @@ id
 
 
 query
-EXPLAIN SELECT id FROM proj_idx WHERE category = 1 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM proj_idx WHERE category = 1 ORDER BY emb <-> [0, 0, 0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: proj_idx                   │
-│ Lookup: table                     │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ Column Filter: category = 1       │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: proj_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id; Column Filter: (category = 1)
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE emb <-> [0, 0, 0]::FLOAT[3] < 200 AND cosine_distance(emb, [0, 0, 0]::FLOAT[3]) < 0.5;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE emb <-> [0, 0, 0]::FLOAT[3] < 200 AND cosine_distance(emb, [0, 0, 0]::FLOAT[3]) < 0.5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: l2_index                       │
-│ Lookup: table                         │
-│ Index Filter:                         │
-│ ╭─ Vector Range ─╮                    │
-│ │ Field: emb     │                    │
-│ │ Metric: l2     │                    │
-│ │ Radius: < 200  │                    │
-│ ╰────────────────╯                    │
-│ Column Filter:                        │
-│ cosine_distance(emb, [0, 0, 0]) < 0.5 │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Column Filter: (cosine_distance(emb, [0, 0, 0]) < 0.5); Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 200}
 
 
 query
-EXPLAIN SELECT id FROM l2_index WHERE cosine_distance(emb, [0, 0, 0]::FLOAT[3]) < 0.5 AND emb <-> [0, 0, 0]::FLOAT[3] < 200;
+EXPLAIN (FORMAT compact) SELECT id FROM l2_index WHERE cosine_distance(emb, [0, 0, 0]::FLOAT[3]) < 0.5 AND emb <-> [0, 0, 0]::FLOAT[3] < 200;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: l2_index                       │
-│ Lookup: table                         │
-│ Index Filter:                         │
-│ ╭─ Vector Range ─╮                    │
-│ │ Field: emb     │                    │
-│ │ Metric: l2     │                    │
-│ │ Radius: < 200  │                    │
-│ ╰────────────────╯                    │
-│ Column Filter:                        │
-│ cosine_distance(emb, [0, 0, 0]) < 0.5 │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: l2_index; Lookup: search; Column Filter: (cosine_distance(emb, [0, 0, 0]) < 0.5); Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 200}
 
 
 query
-EXPLAIN SELECT id FROM proj_idx WHERE category = 1 AND emb <-> [0, 0, 0]::FLOAT[3] < 200;
+EXPLAIN (FORMAT compact) SELECT id FROM proj_idx WHERE category = 1 AND emb <-> [0, 0, 0]::FLOAT[3] < 200;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: proj_idx             │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ Vector Range ─╮          │
-│ │ Field: emb     │          │
-│ │ Metric: l2     │          │
-│ │ Radius: < 200  │          │
-│ ╰────────────────╯          │
-│ Column Filter: category = 1 │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: proj_idx; Lookup: search; Column Filter: (category = 1); Projections: id
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 200}
 
 
 statement ok
@@ -952,10 +632,6 @@ CREATE INDEX mixed_idx ON t_mixed USING inverted(body en, emb ivf (metric = 'l2'
 
 statement count 4
 INSERT INTO t_mixed VALUES (1, 'red fox', [100, 0, 0]::FLOAT[3]), (2, 'blue cat', [50, 50, 50]::FLOAT[3]), (3, 'red bird', [50, 25, 50]::FLOAT[3]), (4, 'blue dog', [50, 50, 100]::FLOAT[3]);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) t_mixed;
 
 
 query
@@ -982,22 +658,12 @@ id
 
 
 query
-EXPLAIN SELECT id FROM mixed_idx WHERE body @@ ts_phrase('red') ORDER BY emb <-> [50, 0, 0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM mixed_idx WHERE body @@ ts_phrase('red') ORDER BY emb <-> [50, 0, 0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: mixed_idx                  │
-│ Lookup: table                     │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: red          │           │
-│ ╰─────────────────────╯           │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mixed_idx; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: red}
 
 
 query
@@ -1006,7 +672,6 @@ SELECT id FROM mixed_idx WHERE body @@ ts_phrase('red') ORDER BY emb <-> [50, 0,
 id
 1
 3
-
 
 
 query
@@ -1114,25 +779,13 @@ id
 
 # Hybrid: rocksdb id filter + text index filter
 query
-EXPLAIN SELECT id FROM mixed_idx WHERE id > 2 AND body @@ ts_any(['red', 'blue']) ORDER BY emb <-> [50, 0, 0]::FLOAT[3] LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM mixed_idx WHERE id > 2 AND body @@ ts_any(['red', 'blue']) ORDER BY emb <-> [50, 0, 0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: mixed_idx                  │
-│ Lookup: table                     │
-│ Index Filter:                     │
-│ ╭─ Or ──────────────────╮         │
-│ ╰───────────┬───────────╯         │
-│ ╭─ Terms ───┴───────────╮         │
-│ │ Field: body(string)   │         │
-│ │ Values: 'blue', 'red' │         │
-│ ╰───────────────────────╯         │
-│ Column Filter: id > 2             │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: mixed_idx; Lookup: search; Column Filter: (id > 2); Score: l2_distance(emb, FLOAT[3]); Top: 2; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'blue', 'red'}
 
 
 query
@@ -1188,10 +841,6 @@ CREATE INDEX big_idx ON t_big USING inverted(emb ivf (metric = 'l2'));
 
 statement count 1100
 INSERT INTO t_big SELECT i, [CAST(i AS FLOAT), CAST(i AS FLOAT), CAST(i AS FLOAT)]::FLOAT[3] FROM generate_series(1, 1100) AS s(i);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) t_big;
 
 
 query
@@ -1257,6 +906,10 @@ statement ok
 SET sdb_ivf_search_nprobe = 256;
 
 
+statement ok
+SET sdb_ann_rescore_width = 100;
+
+
 query
 SELECT id FROM big_idx ORDER BY emb <-> [500.5, 500, 500]::FLOAT[3] LIMIT 3;
 ----
@@ -1264,6 +917,10 @@ id
 500
 501
 499
+
+
+statement ok
+RESET sdb_ann_rescore_width;
 
 
 statement ok
@@ -1283,7 +940,7 @@ INSERT INTO t_merge VALUES (1, [100, 0, 0]::FLOAT[3]), (2, [50, 50, 50]::FLOAT[3
 
 
 statement ok
-VACUUM (REFRESH_TABLE) t_merge;
+VACUUM (FLUSH_TABLE) t_merge;
 
 
 statement count 2
@@ -1291,7 +948,7 @@ INSERT INTO t_merge VALUES (3, [50, 25, 50]::FLOAT[3]), (4, [50, 50, 100]::FLOAT
 
 
 statement ok
-VACUUM (REFRESH_TABLE) t_merge;
+VACUUM (FLUSH_TABLE) t_merge;
 
 
 statement count 2
@@ -1299,15 +956,11 @@ INSERT INTO t_merge VALUES (5, [10, 10, 10]::FLOAT[3]), (6, [20, 20, 20]::FLOAT[
 
 
 statement ok
-VACUUM (REFRESH_TABLE) t_merge;
+VACUUM (FLUSH_TABLE) t_merge;
 
 
 statement count 2
 INSERT INTO t_merge VALUES (7, [5, 5, 5]::FLOAT[3]), (8, [30, 30, 30]::FLOAT[3]);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) t_merge;
 
 
 statement ok
@@ -1327,12 +980,11 @@ id
 # Four segments with distinct distances make the answer fully ordered.
 
 statement ok
-CREATE TABLE prep_bar (id INT, emb FLOAT[3]);
+CREATE TABLE prep_bar (id INT, emb FLOAT[3]) WITH (compaction_interval = 0);
 
 
 statement ok
-CREATE INDEX prep_bar_idx ON prep_bar USING inverted(id, emb)
-  WITH (refresh_interval = 0, compaction_interval = 0);
+CREATE INDEX prep_bar_idx ON prep_bar USING inverted(id, emb);
 
 
 statement count 3
@@ -1340,7 +992,7 @@ INSERT INTO prep_bar VALUES (1, [1,0,0]::FLOAT[3]), (2, [2,0,0]::FLOAT[3]), (3, 
 
 
 statement ok
-VACUUM (REFRESH_TABLE) prep_bar;
+VACUUM (FLUSH_TABLE) prep_bar;
 
 
 statement count 3
@@ -1348,7 +1000,7 @@ INSERT INTO prep_bar VALUES (4, [4,0,0]::FLOAT[3]), (5, [5,0,0]::FLOAT[3]), (6, 
 
 
 statement ok
-VACUUM (REFRESH_TABLE) prep_bar;
+VACUUM (FLUSH_TABLE) prep_bar;
 
 
 statement count 3
@@ -1356,15 +1008,11 @@ INSERT INTO prep_bar VALUES (7, [7,0,0]::FLOAT[3]), (8, [8,0,0]::FLOAT[3]), (9, 
 
 
 statement ok
-VACUUM (REFRESH_TABLE) prep_bar;
+VACUUM (FLUSH_TABLE) prep_bar;
 
 
 statement count 3
 INSERT INTO prep_bar VALUES (10, [10,0,0]::FLOAT[3]), (11, [11,0,0]::FLOAT[3]), (12, [12,0,0]::FLOAT[3]);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) prep_bar;
 
 
 query

@@ -48,7 +48,7 @@ class RawTF final : public irs::ScorerBase<RawTF, void> {
     return IndexFeatures::Freq;
   }
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter(size_t max_levels) const final;
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
 
   ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
 
@@ -57,6 +57,9 @@ class RawTF final : public irs::ScorerBase<RawTF, void> {
   bool Compatible(const ScorerOptions& persisted) const noexcept final;
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
+
+  void Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
+               explain::Node& out) const final;
 };
 
 }  // namespace irs

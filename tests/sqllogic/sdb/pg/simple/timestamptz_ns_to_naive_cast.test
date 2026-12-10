@@ -54,3 +54,12 @@ naive_kolkata
 
 statement ok
 RESET TimeZone;
+
+
+query
+SELECT TRY_CAST('garbage' AS TIMESTAMPTZ_NS) IS NULL AS garbage,
+       TRY_CAST('3000-01-01 00:00:00+00' AS TIMESTAMPTZ_NS) IS NULL AS past_range,
+       TRY_CAST('2024-01-02 03:04:05.123456789+00' AS TIMESTAMPTZ_NS) IS NULL AS valid;
+----
+garbage	past_range	valid
+t	t	f

@@ -1,0 +1,564 @@
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE ua_rep (k INT PRIMARY KEY, a INT, b TEXT DEFAULT 'd');
+
+
+statement ok
+INSERT INTO ua_rep VALUES (1, 10, 'x'), (2, 20, 'y');
+
+
+statement count 2
+INSERT OR REPLACE INTO ua_rep VALUES (1, 11, 'xx'), (3, 30, 'z');
+
+
+query
+SELECT k, a, b FROM ua_rep ORDER BY k;
+----
+k	a	b
+1	11	xx
+2	20	y
+3	30	z
+
+
+statement error
+INSERT OR REPLACE INTO ua_rep VALUES (4, 40, 'p'), (4, 41, 'q');
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+statement error
+INSERT OR REPLACE INTO ua_rep VALUES (2, 21, 'p'), (2, 22, 'q');
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+query ??? rowsort
+INSERT OR REPLACE INTO ua_rep VALUES (2, 22, 'w'), (5, 50, 'v') RETURNING k, a, b;
+----
+k	a	b
+2	22	w
+5	50	v
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_rep (a, k, b) VALUES (12, 1, 'xy');
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_rep (k, a) VALUES (3, 31);
+
+
+query
+SELECT k, a, b FROM ua_rep ORDER BY k;
+----
+k	a	b
+1	12	xy
+2	22	w
+3	31	z
+5	50	v
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE; Patched Columns: a, b
+  COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep (k, a) VALUES (1, 1);
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE; Patched Columns: a
+  PROJECTION (est=1) Projections: k, a, 'd'
+    COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT DO NOTHING;
+----
+QUERY PLAN
+INSERT On Conflict: DO NOTHING
+  COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT (k) DO UPDATE SET a = excluded.a;
+----
+QUERY PLAN
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=4) Table: ua_rep; Projections: k, rowid
+      COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_rep; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+    PROJECTION (est=1) Projections: #3, #4
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+statement ok
+SET debug_force_update_to_del_and_insert = true;
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_rep VALUES (1, 1, 'e');
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE
+  COLUMN_DATA_SCAN (est=1)
+
+
+statement count 2
+INSERT OR REPLACE INTO ua_rep VALUES (1, 13, 'xz'), (6, 60, 'u');
+
+
+statement ok
+RESET debug_force_update_to_del_and_insert;
+
+
+query
+SELECT k, a, b FROM ua_rep ORDER BY k;
+----
+k	a	b
+1	13	xz
+2	22	w
+3	31	z
+5	50	v
+6	60	u
+
+
+statement ok
+CREATE TABLE ua_gen (k INT PRIMARY KEY, a INT, s INT GENERATED ALWAYS AS (a * 2) STORED);
+
+
+statement ok
+INSERT INTO ua_gen (k, a) VALUES (1, 1), (2, 2);
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_gen (k, a, s) VALUES (1, 5, DEFAULT);
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_gen BY NAME SELECT 2 AS k, 9 AS a;
+
+
+query
+SELECT k, a, s FROM ua_gen ORDER BY k;
+----
+k	a	s
+1	5	10
+2	9	18
+
+
+statement ok
+CREATE TABLE ua_null (id INT, u INT UNIQUE);
+
+
+statement count 3
+INSERT OR REPLACE INTO ua_null VALUES (1, NULL), (2, NULL), (3, 3);
+
+
+statement count 2
+INSERT OR REPLACE INTO ua_null VALUES (4, NULL), (5, 3);
+
+
+query
+SELECT id, u FROM ua_null ORDER BY id;
+----
+id	u
+1	NULL
+2	NULL
+4	NULL
+5	3
+
+
+statement ok
+CREATE TABLE ua_txn (k INT PRIMARY KEY, v TEXT);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO ua_txn VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT OR REPLACE INTO ua_txn VALUES (1, 'aa'), (3, 'c');
+
+
+statement ok
+DELETE FROM ua_txn WHERE k = 2;
+
+
+statement ok
+INSERT OR REPLACE INTO ua_txn VALUES (2, 'bb'), (3, 'cc');
+
+
+query
+SELECT k, v FROM ua_txn ORDER BY k;
+----
+k	v
+1	aa
+2	bb
+3	cc
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT k, v FROM ua_txn ORDER BY k;
+----
+k	v
+1	aa
+2	bb
+3	cc
+
+
+statement ok
+CREATE TABLE ua_parent (id INT PRIMARY KEY, v INT);
+
+
+statement ok
+CREATE TABLE ua_child (id INT PRIMARY KEY, parent INT REFERENCES ua_parent (id));
+
+
+statement ok
+INSERT INTO ua_parent VALUES (1, 1);
+
+
+statement ok
+INSERT INTO ua_child VALUES (1, 1);
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_parent VALUES (1, 2);
+
+
+statement error
+INSERT OR REPLACE INTO ua_child VALUES (1, 7);
+----
+db error: ERROR: insert or update on table "ua_child" violates foreign key constraint "ua_child_parent_fkey"
+DETAIL: Key (parent)=(7) is not present in table "ua_parent".
+
+
+query
+SELECT p.id, p.v, c.id AS child FROM ua_parent p JOIN ua_child c ON c.parent = p.id;
+----
+id	v	child
+1	2	1
+
+
+statement ok
+CREATE TABLE ua_many (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO ua_many SELECT i, 0 FROM generate_series(1, 3000) t(i);
+
+
+statement count 1000
+INSERT INTO ua_many SELECT i % 4000 + 1, i FROM generate_series(2000, 7999) t(i) ON CONFLICT DO NOTHING;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE v = 0) AS kept FROM ua_many;
+----
+n	kept
+4000	3000
+
+
+statement count 4000
+INSERT OR REPLACE INTO ua_many SELECT i, -i FROM generate_series(1, 4000) t(i);
+
+
+query
+SELECT count(*) AS n, sum(v) AS s FROM ua_many;
+----
+n	s
+4000	-8002000
+
+
+statement error
+INSERT OR REPLACE INTO ua_many SELECT i % 3000 + 1, i FROM generate_series(1, 5000) t(i);
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
+
+query
+SELECT count(*) AS n, sum(v) AS s FROM ua_many;
+----
+n	s
+4000	-8002000
+
+
+statement ok
+CREATE TABLE ua_part (k INT PRIMARY KEY, a INT, b TEXT DEFAULT 'd');
+
+
+statement ok
+INSERT INTO ua_part VALUES (1, 10, 'x'), (2, 20, 'y'), (3, 30, 'z');
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k) VALUES (1);
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE
+  PROJECTION (est=1) Projections: k, NULL::INTEGER, 'd'
+    COLUMN_DATA_SCAN (est=1)
+
+
+statement count 2
+INSERT OR REPLACE INTO ua_part (k) VALUES (1), (4);
+
+
+query ?? rowsort
+INSERT OR REPLACE INTO ua_part (k, a) VALUES (2, 21), (5, 50) RETURNING k, a;
+----
+k	a
+2	21
+5	50
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31) RETURNING b;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: b
+  MERGE_INTO
+    PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+      HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+        IRESEARCH_SCAN (est=5) Table: ua_part; Projections: k, k, b, rowid
+        PROJECTION (est=1) Projections: k, a, 'd'
+          COLUMN_DATA_SCAN (est=1)
+    PROJECTION (est=1) Projections: #0, #1, #2, 'UPDATE'
+      UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+        PROJECTION (est=1) Projections: #3, #4, #5, #6
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+    PROJECTION (est=1) Projections: #0, #1, #2, 'INSERT'
+      INSERT
+        PROJECTION (est=1) Projections: #0, #1, #2
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+query ??? rowsort
+INSERT OR REPLACE INTO ua_part (k, a) VALUES (3, 31), (6, 60) RETURNING *;
+----
+k	a	b
+3	31	z
+6	60	d
+
+
+statement ok
+SET debug_force_update_to_del_and_insert = true;
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
+----
+QUERY PLAN
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=6) Table: ua_part; Projections: k, k, b, rowid
+      PROJECTION (est=1) Projections: k, a, 'd'
+        COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_part; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #3, #4, #5, #6
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_part (k, a) VALUES (1, 11);
+
+
+statement ok
+RESET debug_force_update_to_del_and_insert;
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 12 AS a, 'by' AS b;
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE; Patched Columns: a, b
+  PROJECTION (est=1) Projections: k, a, b
+    DUMMY_SCAN
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_part BY NAME SELECT 1 AS k, 13 AS a;
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE; Patched Columns: a
+  PROJECTION (est=1) Projections: #0, #1, 'd'
+    PROJECTION (est=1) Projections: k, a
+      DUMMY_SCAN
+
+
+statement count 2
+INSERT OR REPLACE INTO ua_part BY NAME SELECT 4 AS k, 40 AS a UNION ALL SELECT 7, 70;
+
+
+query
+SELECT k, a, b FROM ua_part ORDER BY k;
+----
+k	a	b
+1	11	x
+2	21	y
+3	31	z
+4	40	d
+5	50	d
+6	60	d
+7	70	d
+
+
+statement ok
+CREATE TABLE ua_check (k INT PRIMARY KEY, a INT CHECK (a > 0), b TEXT);
+
+
+statement ok
+INSERT INTO ua_check VALUES (1, 1, 'x');
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
+----
+QUERY PLAN
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, b, a, #0, #1, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=1) Table: ua_check; Projections: k, k, b, rowid
+      PROJECTION (est=1) Projections: k, a, NULL::VARCHAR
+        COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_check; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #3, #4, #5, #6
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1, #2
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_check (k, a) VALUES (1, 2);
+
+
+query
+SELECT k, a, b FROM ua_check;
+----
+k	a	b
+1	2	x
+
+
+statement ok
+CREATE TABLE ua_nocase (k TEXT COLLATE NOCASE PRIMARY KEY, a INT);
+
+
+statement ok
+INSERT INTO ua_nocase VALUES ('a', 1), ('b', 2);
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3);
+----
+QUERY PLAN
+INSERT On Conflict: REPLACE; Patched Columns: a
+  COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3) RETURNING k;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: k
+  MERGE_INTO
+    PROJECTION (est=1) Projections: k, a, a, #0, rowid
+      HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+        IRESEARCH_SCAN (est=2) Table: ua_nocase; Projections: k, k, rowid
+        COLUMN_DATA_SCAN (est=1)
+    PROJECTION (est=1) Projections: #0, #1, 'UPDATE'
+      UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+        PROJECTION (est=1) Projections: #2, #3, #4
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+    PROJECTION (est=1) Projections: #0, #1, 'INSERT'
+      INSERT
+        PROJECTION (est=1) Projections: #0, #1
+          MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+query ?? rowsort
+INSERT OR REPLACE INTO ua_nocase VALUES ('A', 3), ('C', 4) RETURNING k, a;
+----
+k	a
+C	4
+a	3
+
+
+statement ok
+SET debug_force_update_to_del_and_insert = true;
+
+
+query
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
+----
+QUERY PLAN
+MERGE_INTO
+  PROJECTION (est=1) Projections: k, a, a, #0, rowid
+    HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
+      IRESEARCH_SCAN (est=3) Table: ua_nocase; Projections: k, k, rowid
+      COLUMN_DATA_SCAN (est=1)
+  UPDATE Table: ua_nocase; Row Ids: ASSUME_UNIQUE
+    PROJECTION (est=1) Projections: #2, #3, #4
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
+  INSERT
+    PROJECTION (est=1) Projections: #0, #1
+      MERGE_ACTION_SOURCE (est=1) Action: WHEN NOT MATCHED THEN INSERT
+
+
+statement count 1
+INSERT OR REPLACE INTO ua_nocase VALUES ('B', 5);
+
+
+statement ok
+RESET debug_force_update_to_del_and_insert;
+
+
+query
+SELECT k, a FROM ua_nocase ORDER BY k;
+----
+k	a
+a	3
+b	5
+C	4
+
+
+statement ok
+CREATE TABLE ua_interval (k INTERVAL PRIMARY KEY, a INT);
+
+
+statement ok
+INSERT INTO ua_interval VALUES (INTERVAL '1 day', 1);
+
+
+query
+INSERT OR REPLACE INTO ua_interval VALUES (INTERVAL '24 hours', 2) RETURNING k, a;
+----
+k	a
+1 day	2

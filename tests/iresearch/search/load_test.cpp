@@ -19,7 +19,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -27,6 +29,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <fcntl.h>
+#include <openssl/evp.h>
 #include <simdjson.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -37,6 +40,9 @@
 #include <fstream>
 #include <functional>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/index/doc_removal.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/fill/node.hpp>
@@ -46,6 +52,7 @@
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/top/root.hpp>
+#include <iresearch/store/storage.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <memory>
@@ -60,7 +67,6 @@
 #include "insert_field.hpp"
 #include "search/filter_test_case_base.hpp"
 #include "search/search_fields.hpp"
-#include "server/utils/files.h"
 #include "server/utils/simdjson_sink.h"
 #include "tests_shared.hpp"
 
@@ -70,6 +76,7 @@ inline constexpr irs::field_id kIdId = 1;
 inline constexpr irs::field_id kBucketId = 3;
 inline constexpr size_t kBucketCount = 1000;
 
+size_t gBucketCount = kBucketCount;
 bool gBucketField = false;
 
 uint64_t Fnv1a(std::string_view value) noexcept {
@@ -84,7 +91,50 @@ uint64_t Fnv1a(std::string_view value) noexcept {
 std::string BucketToken(size_t bucket) { return absl::StrCat("bkt", bucket); }
 
 size_t BucketOf(std::string_view id) noexcept {
-  return static_cast<size_t>(Fnv1a(id) % kBucketCount);
+  return static_cast<size_t>(Fnv1a(id) % gBucketCount);
+}
+
+enum class DeletePattern {
+  Uniform,
+  Clustered,
+  Range,
+};
+
+inline constexpr uint64_t kClusterRun = 512;
+
+DeletePattern gDeletePattern = DeletePattern::Uniform;
+uint32_t gSegmentDocs = 0;
+std::vector<std::string> gTags;
+uint64_t gCorpusDocs = 0;
+uint64_t gDocPosition = 0;
+
+size_t BucketAt(std::string_view id, uint64_t position) noexcept {
+  switch (gDeletePattern) {
+    case DeletePattern::Uniform:
+      return BucketOf(id);
+    case DeletePattern::Clustered: {
+      const auto run = position / kClusterRun;
+      return static_cast<size_t>(
+        Fnv1a({reinterpret_cast<const char*>(&run), sizeof(run)}) %
+        gBucketCount);
+    }
+    case DeletePattern::Range:
+      return static_cast<size_t>(position * gBucketCount /
+                                 std::max<uint64_t>(gCorpusDocs, 1));
+  }
+  return 0;
+}
+
+uint64_t CountLines(const std::string& path) {
+  std::ifstream in{path, std::ios::binary};
+  std::vector<char> buf(size_t{1} << 20);
+  uint64_t lines = 0;
+  while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) ||
+         in.gcount() > 0) {
+    lines += static_cast<uint64_t>(
+      std::count(buf.data(), buf.data() + in.gcount(), '\n'));
+  }
+  return lines;
 }
 
 void DecodeMask(const uint64_t* mask, size_t mask_words, irs::doc_id_t base,
@@ -260,7 +310,7 @@ size_t CompareEmitDocs(tests::LeadCursor& reference_iter, irs::docs::Root& root,
 
 struct IteratorFactory {
   std::string name;
-  std::function<irs::QueryBuilder::ptr(const irs::SubReader&)> prepare;
+  std::function<irs::QueryBuilder::ptr(const irs::SegmentView&)> prepare;
 };
 
 IteratorFactory QueryIterator(bench::Executor& executor,
@@ -268,7 +318,7 @@ IteratorFactory QueryIterator(bench::Executor& executor,
   return {
     .name = std::string{query},
     .prepare =
-      [&executor, query = std::string{query}](const irs::SubReader& segment) {
+      [&executor, query = std::string{query}](const irs::SegmentView& segment) {
         auto filter = executor.ParseFilter(query, false);
         SDB_ASSERT(filter);
         return filter->PrepareSegment(segment, {});
@@ -277,7 +327,7 @@ IteratorFactory QueryIterator(bench::Executor& executor,
 }
 
 template<typename Body>
-void ForEachCombination(const irs::DirectoryReader& reader,
+void ForEachCombination(const tests::Reader& reader,
                         const std::vector<IteratorFactory>& factories,
                         std::span<const irs::doc_id_t> window_sizes,
                         Body&& body) {
@@ -285,7 +335,7 @@ void ForEachCombination(const irs::DirectoryReader& reader,
   for (const auto& segment : reader) {
     SCOPED_TRACE(testing::Message() << "segment=" << segment_idx);
     const auto max_doc =
-      static_cast<irs::doc_id_t>(segment.docs_count() + irs::doc_limits::min());
+      static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
     for (const auto& factory : factories) {
       SCOPED_TRACE(testing::Message() << "query=\"" << factory.name << "\"");
@@ -299,7 +349,7 @@ void ForEachCombination(const irs::DirectoryReader& reader,
   }
 }
 
-void TestAdvanceVsFillBlock(const irs::DirectoryReader& reader,
+void TestAdvanceVsFillBlock(const tests::Reader& reader,
                             const std::vector<IteratorFactory>& factories,
                             std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -329,7 +379,7 @@ void TestAdvanceVsFillBlock(const irs::DirectoryReader& reader,
     });
 }
 
-void TestAdvanceVsEmitDocs(const irs::DirectoryReader& reader,
+void TestAdvanceVsEmitDocs(const tests::Reader& reader,
                            const std::vector<IteratorFactory>& factories,
                            std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -348,9 +398,8 @@ void TestAdvanceVsEmitDocs(const irs::DirectoryReader& reader,
 
       const auto capacity = std::max<uint32_t>(
         static_cast<uint32_t>(window_size), irs::doc_limits::kMinCapacity);
-      auto total =
-        CompareEmitDocs(reference_iter, *emit, capacity,
-                        static_cast<irs::doc_id_t>(segment.docs_count()));
+      auto total = CompareEmitDocs(reference_iter, *emit, capacity,
+                                   static_cast<irs::doc_id_t>(segment.Docs()));
 
       EXPECT_GT(total, 0u) << "query should have matches";
       EXPECT_EQ(total,
@@ -359,7 +408,7 @@ void TestAdvanceVsEmitDocs(const irs::DirectoryReader& reader,
     });
 }
 
-void TestSeekVsFillBlock(const irs::DirectoryReader& reader,
+void TestSeekVsFillBlock(const tests::Reader& reader,
                          const std::vector<IteratorFactory>& factories,
                          std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(reader, factories, window_sizes,
@@ -380,7 +429,7 @@ void TestSeekVsFillBlock(const irs::DirectoryReader& reader,
                      });
 }
 
-void TestInterleavedSeekFillBlock(const irs::DirectoryReader& reader,
+void TestInterleavedSeekFillBlock(const tests::Reader& reader,
                                   const std::vector<IteratorFactory>& factories,
                                   std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -404,7 +453,7 @@ void TestInterleavedSeekFillBlock(const irs::DirectoryReader& reader,
     });
 }
 
-void TestAdvanceSkipFillBlock(const irs::DirectoryReader& reader,
+void TestAdvanceSkipFillBlock(const tests::Reader& reader,
                               const std::vector<IteratorFactory>& factories,
                               std::span<const irs::doc_id_t> window_sizes,
                               std::span<const size_t> skip_counts) {
@@ -432,7 +481,7 @@ void TestAdvanceSkipFillBlock(const irs::DirectoryReader& reader,
     });
 }
 
-void TestSeekSkipFillBlock(const irs::DirectoryReader& reader,
+void TestSeekSkipFillBlock(const tests::Reader& reader,
                            const std::vector<IteratorFactory>& factories,
                            std::span<const irs::doc_id_t> window_sizes,
                            std::span<const irs::doc_id_t> skip_deltas) {
@@ -481,13 +530,32 @@ struct ParsedQuery {
 
 constexpr std::string_view kSkipTopK = "skip:topk";
 
-std::string HashIds(const std::vector<std::string>& ids) {
-  sdb::Sha256Functor sha;
-  for (const auto& id : ids) {
-    sha(id.data(), id.size());
-    sha("\n", 1);
+bool SlurpGzipFile(const char* path, std::string& result) {
+  const gzFile file = gzopen(path, "rb");
+  if (!file) {
+    return false;
   }
-  return sha.Finalize();
+  absl::Cleanup guard = [file] { gzclose(file); };
+  char buffer[8192];
+  int n = 0;
+  while ((n = gzread(file, buffer, sizeof(buffer))) > 0) {
+    result.append(buffer, static_cast<size_t>(n));
+  }
+  return n == 0;
+}
+
+std::string HashIds(const std::vector<std::string>& ids) {
+  const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
+    EVP_MD_CTX_new(), &EVP_MD_CTX_free};
+  EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr);
+  for (const auto& id : ids) {
+    EVP_DigestUpdate(context.get(), id.data(), id.size());
+    EVP_DigestUpdate(context.get(), "\n", 1);
+  }
+  unsigned char hash[EVP_MAX_MD_SIZE];
+  unsigned int size = 0;
+  EVP_DigestFinal_ex(context.get(), hash, &size);
+  return absl::BytesToHexString({reinterpret_cast<const char*>(hash), size});
 }
 
 void HashIdsInPlace(std::vector<std::string>& ids) {
@@ -509,18 +577,14 @@ void HashResults(std::vector<QueryResult>& results) {
 
 std::string SerializeResults(const std::vector<QueryResult>& results) {
   // Drive the templated reflection-based writer through `sdb::utils::JsonSink`
-  // (simdjson::builder), emitting JSON text directly without an intermediate
-  // builder + slice round-trip.
-  simdjson::builder::string_builder sb(1024);
+  // (sdb::utils::JsonBuilder), emitting JSON text directly without an
+  // intermediate builder + slice round-trip.
+  sdb::utils::JsonBuilder sb(1024);
   {
     sdb::utils::JsonSink sink{sb};
     irs::utils::WriteObject(sink, results);
   }
-  std::string_view body;
-  if (sb.view().get(body) != simdjson::SUCCESS) {
-    return {};
-  }
-  return std::string{body};
+  return std::string{sb.View()};
 }
 
 std::vector<QueryResult> DeserializeResults(std::string_view json_str) {
@@ -570,17 +634,17 @@ struct StoredIdBatchHandler : bench::IBatchHandler {
   std::string token;
   irs::tests::StringField bucket{.field_name = "bucket", .id = kBucketId};
 
-  void operator()(std::vector<std::string>& buf,
-                  irs::IndexWriter::Transaction& ctx) override {
-    for (auto& line : buf) {
-      doc.Fill(line);
+  void operator()(const bench::Batch& batch,
+                  irs::SegmentSession& ctx) override {
+    for (const auto& item : batch.Docs()) {
+      doc.Fill(item);
       auto trx = ctx.Insert();
       ::tests::InsertField(trx, doc.fields[0]);
-      irs::tests::StoreFieldAt(*trx.GetColWriter(), kIdId, trx.DocId(),
+      irs::tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(),
                                doc.fields[0]);
       ::tests::InsertField(trx, doc.fields[1]);
       if (gBucketField) {
-        token = BucketToken(BucketOf(doc.fields[0].text));
+        token = BucketToken(BucketAt(doc.fields[0].text, gDocPosition++));
         bucket.value = token;
         ::tests::InsertField(trx, bucket);
       }
@@ -595,25 +659,25 @@ void BuildIndex(const std::string& corpus_path,
   bench::IndexBuilderOptions builder_options{
     .batch_size = 100000,
     .indexer_threads = 1,
-    .refresh_interval_ms = 0,
     .compaction_interval_ms = 5000,
     .compaction_threads = 0,
-    .compact_all = true,
+    .compact_all = gSegmentDocs == 0,
+    .segment_docs_max = gSegmentDocs,
   };
 
   out = std::make_unique<bench::IndexBuilder>(index_dir.string(),
                                               builder_options, config);
 
-  std::ifstream file{corpus_path};
-  ASSERT_TRUE(file.is_open()) << "Cannot open corpus: " << corpus_path;
+  bench::LineSource file{corpus_path};
+  ASSERT_TRUE(file.Ok()) << "Cannot open corpus: " << corpus_path;
 
-  out->IndexFromStream(file, [] -> std::unique_ptr<bench::IBatchHandler> {
+  out->IndexFrom(file, [] -> std::unique_ptr<bench::IBatchHandler> {
     return std::make_unique<StoredIdBatchHandler>();
   });
 }
 
-std::vector<std::string> BuildDocIdMap(const irs::DirectoryReader& reader) {
-  std::vector<std::string> id_map(reader.docs_count());
+std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
+  std::vector<std::string> id_map(reader.Docs());
   uint64_t base = 0;
   for (auto& segment : reader) {
     const auto* column = segment.Column(kIdId);
@@ -623,14 +687,14 @@ std::vector<std::string> BuildDocIdMap(const irs::DirectoryReader& reader) {
     }
 
     irs::tests::VisitBlobColumn(
-      *segment.GetColReader(), *column,
+      segment.Base().Reader(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc - irs::doc_limits::min();
         EXPECT_LT(idx, id_map.size()) << "doc_id out of range";
         id_map[idx] = irs::ToString<std::string>(payload.data());
         return true;
       });
-    base += segment.docs_count();
+    base += segment.Docs();
   }
   return id_map;
 }
@@ -698,7 +762,7 @@ double gWarmupSeconds = 60.0;
 
 template<typename Segment>
 uint64_t MaskBytes(const Segment& segment) {
-  const auto* mask = segment.docs_mask();
+  const auto* mask = segment.Deleted();
   if (mask == nullptr) {
     return 0;
   }
@@ -745,14 +809,11 @@ size_t RunOne(bench::Executor& executor, BenchMode mode,
   return 0;
 }
 
-double Quantile(std::vector<double> values, double q) {
+double Mean(std::span<const double> values) {
   if (values.empty()) {
     return 0.0;
   }
-  absl::c_sort(values);
-  const auto at =
-    static_cast<size_t>(q * static_cast<double>(values.size() - 1) + 0.5);
-  return values[std::min(at, values.size() - 1)];
+  return absl::c_accumulate(values, 0.0) / static_cast<double>(values.size());
 }
 
 std::vector<double> TimeQueries(bench::Executor& executor, BenchMode mode,
@@ -781,12 +842,12 @@ std::vector<double> TimeQueries(bench::Executor& executor, BenchMode mode,
   }
   hits = total;
 
-  std::vector<double> medians;
-  medians.reserve(selected.size());
-  for (auto& sample : samples) {
-    medians.push_back(Quantile(std::move(sample), 0.5));
+  std::vector<double> means;
+  means.reserve(selected.size());
+  for (const auto& sample : samples) {
+    means.push_back(Mean(sample));
   }
-  return medians;
+  return means;
 }
 
 void WarmUp(bench::Executor& executor, const std::vector<ParsedQuery>& queries,
@@ -804,25 +865,31 @@ void WarmUp(bench::Executor& executor, const std::vector<ParsedQuery>& queries,
   } while (std::chrono::steady_clock::now() < deadline);
 }
 
-bool DeleteBuckets(irs::IndexWriter& writer, size_t from, size_t to) {
-  auto ctx = writer.GetBatch();
-  for (auto bucket = from; bucket != to; ++bucket) {
-    auto filter = std::make_unique<irs::ByTerm>();
-    *filter->mutable_field_id() = kBucketId;
-    const auto token = BucketToken(bucket);
-    filter->mutable_options()->term =
-      irs::ViewCast<irs::byte_type>(std::string_view{token});
-    std::shared_ptr<const irs::Filter> owned{std::move(filter)};
-    ctx.Remove(std::move(owned));
+void DeleteBuckets(bench::IndexBuilder& builder, size_t from, size_t to) {
+  const auto reader = builder.GetReader();
+  irs::DocRemovalBuilder removal;
+  for (uint32_t index = 0; index != reader.size(); ++index) {
+    const auto* field = reader[index].Field(kBucketId);
+    if (!field) {
+      continue;
+    }
+    for (auto bucket = from; bucket != to; ++bucket) {
+      const auto token = BucketToken(bucket);
+      field->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{token}),
+                      [&](irs::doc_id_t doc) {
+                        removal.Add(index, doc);
+                        return true;
+                      });
+    }
   }
-  return ctx.Commit();
+  builder.Remove(*std::move(removal).Finish(reader));
 }
 
 std::vector<size_t> ParseRatios(std::string_view spec) {
   std::vector<size_t> out;
   for (const auto part : absl::StrSplit(spec, ',', absl::SkipEmpty())) {
     size_t value = 0;
-    if (absl::SimpleAtoi(part, &value) && value > 0 && value < kBucketCount) {
+    if (absl::SimpleAtoi(part, &value) && value > 0 && value < gBucketCount) {
       out.push_back(value);
     }
   }
@@ -860,7 +927,7 @@ struct ScoredPrepare {
   std::vector<irs::QueryBuilder::ptr> queries;
 
   ScoredPrepare(bench::Executor& executor, std::string_view query,
-                const irs::Scorer& scorer, const irs::DirectoryReader& reader)
+                const irs::Scorer& scorer, const tests::Reader& reader)
     : filter{executor.ParseFilter(query, true)},
       stats{duckdb::Allocator::DefaultAllocator()} {
     SDB_ASSERT(filter);
@@ -884,7 +951,7 @@ std::vector<irs::doc_id_t> WindowBounds(irs::doc_id_t max_doc,
   return bounds;
 }
 
-void TestCountRangeMatchesWhole(const irs::DirectoryReader& reader,
+void TestCountRangeMatchesWhole(const tests::Reader& reader,
                                 const std::vector<IteratorFactory>& factories,
                                 std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(reader, factories, window_sizes,
@@ -908,7 +975,7 @@ void TestCountRangeMatchesWhole(const irs::DirectoryReader& reader,
                      });
 }
 
-void TestDocsRangeMatchesWhole(const irs::DirectoryReader& reader,
+void TestDocsRangeMatchesWhole(const tests::Reader& reader,
                                const std::vector<IteratorFactory>& factories,
                                std::span<const irs::doc_id_t> window_sizes) {
   ForEachCombination(
@@ -945,7 +1012,7 @@ void TestDocsRangeMatchesWhole(const irs::DirectoryReader& reader,
     });
 }
 
-void TestHitsRangeMatchesWhole(const irs::DirectoryReader& reader,
+void TestHitsRangeMatchesWhole(const tests::Reader& reader,
                                const std::vector<IteratorFactory>& factories,
                                std::span<const irs::doc_id_t> window_sizes,
                                bench::Executor& executor,
@@ -961,8 +1028,8 @@ void TestHitsRangeMatchesWhole(const irs::DirectoryReader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc = static_cast<irs::doc_id_t>(segment.docs_count() +
-                                                      irs::doc_limits::min());
+      const auto max_doc =
+        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
       const auto span = static_cast<size_t>(max_doc - irs::doc_limits::min()) +
                         irs::doc_limits::kScoresSlack;
 
@@ -1014,7 +1081,7 @@ void TestHitsRangeMatchesWhole(const irs::DirectoryReader& reader,
   }
 }
 
-void TestTopRangeMatchesWhole(const irs::DirectoryReader& reader,
+void TestTopRangeMatchesWhole(const tests::Reader& reader,
                               const std::vector<IteratorFactory>& factories,
                               std::span<const irs::doc_id_t> window_sizes,
                               bench::Executor& executor,
@@ -1039,8 +1106,8 @@ void TestTopRangeMatchesWhole(const irs::DirectoryReader& reader,
       if (!query) {
         continue;
       }
-      const auto max_doc = static_cast<irs::doc_id_t>(segment.docs_count() +
-                                                      irs::doc_limits::min());
+      const auto max_doc =
+        static_cast<irs::doc_id_t>(segment.Docs() + irs::doc_limits::min());
 
       irs::ColumnArgsFetcher whole_fetcher;
       auto whole_plan = query->PlanTop({.scorer = scorer,
@@ -1116,6 +1183,11 @@ class LoadTest : public TestBase {
     if (const char* gzip = std::getenv("GENERATE_GZIP"); gzip != nullptr) {
       gGzip = std::string_view{gzip} != "0";
     }
+    if (const char* scale = std::getenv("DELETE_BENCH_SCALE");
+        scale != nullptr) {
+      gBucketCount = static_cast<size_t>(std::stoul(scale));
+      ASSERT_GT(gBucketCount, 0U) << "DELETE_BENCH_SCALE";
+    }
     if (const char* ratios = std::getenv("DELETE_BENCH_RATIOS");
         ratios != nullptr) {
       gDeleteRatios = ParseRatios(ratios);
@@ -1141,8 +1213,30 @@ class LoadTest : public TestBase {
         gModes = std::move(parsed);
       }
     }
+    if (const char* p = std::getenv("DELETE_BENCH_PATTERN"); p != nullptr) {
+      const std::string_view pattern{p};
+      if (pattern == "clustered") {
+        gDeletePattern = DeletePattern::Clustered;
+      } else if (pattern == "range") {
+        gDeletePattern = DeletePattern::Range;
+      } else {
+        ASSERT_EQ(pattern, "uniform") << "unknown DELETE_BENCH_PATTERN";
+      }
+    }
+    if (const char* d = std::getenv("DELETE_BENCH_SEGMENT_DOCS");
+        d != nullptr) {
+      gSegmentDocs = static_cast<uint32_t>(std::stoul(d));
+      ASSERT_LE(gSegmentDocs, 65535U) << "DELETE_BENCH_SEGMENT_DOCS";
+    }
+    if (const char* t = std::getenv("DELETE_BENCH_TAGS"); t != nullptr) {
+      gTags = absl::StrSplit(t, ',', absl::SkipEmpty());
+    }
     if (!std::filesystem::exists(gCorpusPath)) {
       GTEST_SKIP() << "Path does not exist: " << gCorpusPath;
+    }
+    if (gDeletePattern == DeletePattern::Range) {
+      gCorpusDocs = CountLines(gCorpusPath);
+      ASSERT_GT(gCorpusDocs, 0);
     }
 
     std::string index_dir;
@@ -1241,12 +1335,13 @@ class LoadTest : public TestBase {
     std::string ref_str;
     auto gz_path = res_dir / "reference.json.gz";
     if (std::filesystem::exists(gz_path)) {
-      ASSERT_TRUE(sdb::SlurpGzipFile(gz_path.c_str(), ref_str))
+      ASSERT_TRUE(SlurpGzipFile(gz_path.c_str(), ref_str))
         << "Cannot read: " << gz_path;
     } else {
       auto raw_path = res_dir / "reference.json";
-      ASSERT_TRUE(sdb::SlurpFile(raw_path.c_str(), ref_str))
-        << "Reference file not found: " << raw_path;
+      ref_str = irs::ReadWhole<std::string>(duckdb::QueryContext{},
+                                            *duckdb::FileSystem::CreateLocal(),
+                                            raw_path.string());
     }
     auto expected = DeserializeResults(ref_str);
 
@@ -1356,6 +1451,11 @@ TEST_F(LoadTest, DeleteRatioLatency) {
   all_idx.reserve(queries.size());
   topk_idx.reserve(queries.size());
   for (size_t i = 0; i != queries.size(); ++i) {
+    if (!gTags.empty() && !absl::c_any_of(gTags, [&](const auto& tag) {
+          return absl::c_linear_search(queries[i].tags, tag);
+        })) {
+      continue;
+    }
     all_idx.push_back(i);
     if (!absl::c_linear_search(queries[i].tags, kSkipTopK)) {
       topk_idx.push_back(i);
@@ -1365,7 +1465,7 @@ TEST_F(LoadTest, DeleteRatioLatency) {
 
   std::ofstream csv{gDeleteOut};
   ASSERT_TRUE(csv.is_open()) << "Cannot write: " << gDeleteOut;
-  csv << "per_mille,mode,tag,queries,median_ms,p95_ms,docs,live_docs,segments,"
+  csv << "per_mille,mode,tag,queries,mean_ms,docs,live_docs,segments,"
          "mask_bytes,hits\n";
 
   std::vector<size_t> steps{0};
@@ -1375,9 +1475,7 @@ TEST_F(LoadTest, DeleteRatioLatency) {
   for (const auto per_mille : steps) {
     if (per_mille != 0) {
       const auto start = std::chrono::steady_clock::now();
-      ASSERT_TRUE(
-        DeleteBuckets(gBuilder->GetWriter(), deleted_upto, per_mille));
-      gBuilder->GetWriter().RefreshCommit();
+      DeleteBuckets(*gBuilder, deleted_upto, per_mille);
       deleted_upto = per_mille;
       std::cout << absl::StrCat(
         "deleted up to ", per_mille, " per-mille in ",
@@ -1386,7 +1484,7 @@ TEST_F(LoadTest, DeleteRatioLatency) {
         " s\n");
     }
 
-    gExecutor = std::make_unique<bench::Executor>(gIndexDir.string());
+    gExecutor = std::make_unique<bench::Executor>(gBuilder->GetReader());
     gExecutor->SetPrintSink(_null_sink);
     const auto& reader = gExecutor->GetReader();
     ASSERT_GT(reader.size(), 0);
@@ -1395,14 +1493,14 @@ TEST_F(LoadTest, DeleteRatioLatency) {
     uint64_t live = 0;
     uint64_t mask_bytes = 0;
     for (const auto& segment : reader) {
-      docs += segment.docs_count();
-      live += segment.live_docs_count();
+      docs += segment.Docs();
+      live += segment.LiveDocs();
       mask_bytes += MaskBytes(segment);
     }
     ASSERT_GT(docs, 0);
-    const auto removed_pm = (docs - live) * 1000 / docs;
-    EXPECT_NEAR(static_cast<double>(removed_pm), static_cast<double>(per_mille),
-                5.0)
+    const auto removed = (docs - live) * gBucketCount / docs;
+    EXPECT_NEAR(static_cast<double>(removed), static_cast<double>(per_mille),
+                5.0 * static_cast<double>(gBucketCount) / 1000.0)
       << "deleted fraction does not match the requested ratio";
     std::cout << absl::StrCat("per_mille=", per_mille, " docs=", docs,
                               " live=", live, " segments=", reader.size(),
@@ -1413,31 +1511,29 @@ TEST_F(LoadTest, DeleteRatioLatency) {
     for (const auto mode : gModes) {
       const auto& selected = mode == BenchMode::Count ? all_idx : topk_idx;
       uint64_t hits = 0;
-      const auto medians =
+      const auto means =
         TimeQueries(*gExecutor, mode, queries, selected, gDeleteRuns, hits);
       const auto name = kModeNames[static_cast<size_t>(mode)];
 
       auto emit = [&](std::string_view tag, const std::vector<double>& v) {
         csv << per_mille << ',' << name << ',' << tag << ',' << v.size() << ','
-            << Quantile(v, 0.5) << ',' << Quantile(v, 0.95) << ',' << docs
-            << ',' << live << ',' << reader.size() << ',' << mask_bytes << ','
-            << hits << '\n';
+            << Mean(v) << ',' << docs << ',' << live << ',' << reader.size()
+            << ',' << mask_bytes << ',' << hits << '\n';
       };
-      emit("all", medians);
+      emit("all", means);
 
       absl::flat_hash_map<std::string_view, std::vector<double>> by_tag;
       for (size_t at = 0; at != selected.size(); ++at) {
         for (const auto& tag : queries[selected[at]].tags) {
           if (!absl::StrContains(tag, ':')) {
-            by_tag[tag].push_back(medians[at]);
+            by_tag[tag].push_back(means[at]);
           }
         }
       }
       for (const auto& [tag, v] : by_tag) {
         emit(tag, v);
       }
-      std::cout << absl::StrCat("  ", name, " median=", Quantile(medians, 0.5),
-                                " ms p95=", Quantile(medians, 0.95), " ms\n");
+      std::cout << absl::StrCat("  ", name, " mean=", Mean(means), " ms\n");
     }
     csv.flush();
   }
@@ -1451,9 +1547,9 @@ TEST_F(LoadTest, DeleteRatioLatency) {
 // scored. Documents must be requested in ascending order per segment.
 class TermScoreOracle {
  public:
-  TermScoreOracle(const irs::IndexReader& reader, const irs::Scorer& scorer,
-                  std::span<const std::string> terms, size_t segment_idx,
-                  const irs::SubReader& /*segment*/) {
+  TermScoreOracle(std::span<const irs::SegmentView> reader,
+                  const irs::Scorer& scorer, std::span<const std::string> terms,
+                  size_t segment_idx, const irs::SegmentView& /*segment*/) {
     _terms.reserve(terms.size());
     for (const auto& term : terms) {
       auto& t = _terms.emplace_back();

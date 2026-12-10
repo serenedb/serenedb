@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <span>
 
 #include "iresearch/index/field_meta.hpp"
@@ -31,17 +34,17 @@
 
 namespace irs {
 
-class IndexOutput;
-
 struct TermPayloadWriter {
   virtual ~TermPayloadWriter() = default;
 
-  virtual void WriteTermPayload(IndexOutput& out,
+  virtual void WriteTermPayload(duckdb::WriteStream& out,
                                 std::span<const doc_id_t> docs) = 0;
 
-  virtual void Finish(IndexOutput& out) = 0;
+  virtual void Finish(duckdb::WriteStream& out) = 0;
 
   virtual uint32_t PendingLanes() const noexcept { return 0; }
+
+  virtual uint32_t Alignment() const noexcept { return 1; }
 };
 
 struct BasicTermReader : public memory::Managed {
@@ -51,10 +54,12 @@ struct BasicTermReader : public memory::Managed {
 
   virtual FieldProperties properties() const = 0;
 
-  virtual bytes_view min() const = 0;
-  virtual bytes_view max() const = 0;
+  virtual void SampleTerms(
+    uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
 
   virtual TermPayloadWriter* PayloadWriter() const { return nullptr; }
+
+  uint32_t key_width = 0;
 };
 
 }  // namespace irs

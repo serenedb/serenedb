@@ -24,23 +24,28 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <re2/regexp.h>
 
-#include <duckdb/common/extension_type_info.hpp>
-#include <duckdb/planner/expression/bound_between_expression.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/extension_type_info.hpp>
+#include <iresearch/common/value_operations/value_operations.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
-#include <iresearch/index/typed_terms.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_between_expression.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -68,17 +73,23 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
+#include <vector>
 
 #include "comparison_op.hpp"
 #include "connector/common.h"
+#include "connector/constraint_keys.h"
+#include "connector/index_expression.hpp"
 #include "connector/term_dict.h"
 #include "functions/search.h"
 #include "functions/string.h"
 #include "functions/ts_common.hpp"
 #include "functions/ts_query_codec.h"
 #include "geo_filter_builder.hpp"
+#include "inet_filter_builder.hpp"
+#include "pg/types/logical.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
 
@@ -169,70 +180,26 @@ irs::bytes_view AsRawBytes(const duckdb::Value& value) {
     std::string_view{duckdb::StringValue::Get(value)});
 }
 
-bool TryEncodeTerm(duckdb::LogicalTypeId type_id, const duckdb::Value& value,
-                   irs::bstring& out) {
-  if (type_id == duckdb::LogicalTypeId::VARCHAR ||
-      type_id == duckdb::LogicalTypeId::BLOB) {
-    out.assign(AsRawBytes(value));
-    return true;
+duckdb::Value CastConstant(const duckdb::Value& value,
+                           const duckdb::LogicalType& type) {
+  std::string error;
+  auto cast = value.DefaultTryCastAs(type, &error);
+  if (!cast) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error));
   }
-  if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
-    out.assign(
-      irs::ViewCast<irs::byte_type>(irs::BooleanTerm(value.GetValue<bool>())));
-    return true;
-  }
-  if (IsNumericTypeId(type_id)) {
-    WithNumericValue(type_id, value, [&](auto v) {
-      irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
-      out.assign(irs::numeric_utils::EncodeNumericTerm(buf, v));
-    });
-    return true;
-  }
-  return false;
+  return std::move(*cast);
 }
 
-}  // namespace
-
-absl::Status SetupTermClause(irs::TermClause& clause,
-                             const SearchColumnInfo& column_info,
-                             const duckdb::Value& value) {
-  SDB_ASSERT(!value.IsNull(),
-             "UNKNOWN and Nulls should be handled as part of IS NULL operator. "
-             "For regular filter it should be just irs::Empty!");
-
-  auto type_id = column_info.logical_type.id();
-
-  if (!IsFilterableType(type_id)) {
-    return absl::UnimplementedError(absl::StrCat(
-      "Unsupported type id ", static_cast<int>(type_id), " for filter"));
+bool BoolConstant(const duckdb::Value& value) {
+  if (value.type().id() != duckdb::LogicalTypeId::BOOLEAN) {
+    return CastConstant(value, duckdb::LogicalType::BOOLEAN).GetValue<bool>();
   }
-
-  if (!TryEncodeTerm(type_id, value, clause.term)) {
-    return absl::UnimplementedError(absl::StrCat(
-      "Unsupported type for term filter: ", static_cast<int>(type_id)));
-  }
-
-  clause.field = PickPerKindFieldId(column_info, type_id);
-  return absl::OkStatus();
+  return value.GetValue<bool>();
 }
 
-namespace {
-
-ComparisonOp InvertComparisonOp(ComparisonOp op) {
-  switch (op) {
-    case ComparisonOp::Le:
-      return ComparisonOp::Gt;
-    case ComparisonOp::Ge:
-      return ComparisonOp::Lt;
-    case ComparisonOp::Gt:
-      return ComparisonOp::Le;
-    case ComparisonOp::Lt:
-      return ComparisonOp::Ge;
-    case ComparisonOp::None:
-      return ComparisonOp::None;
-  }
-  SDB_UNREACHABLE();
-}
+bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
+                   const duckdb::Value& value, irs::TermClause& out);
 
 ComparisonOp GetComparisonOp(duckdb::ExpressionType type) {
   switch (type) {
@@ -349,6 +316,25 @@ absl::Status RequireKeywordAnalyzed(const SearchColumnInfo& info,
   return absl::OkStatus();
 }
 
+absl::Status RequireLeafValues(const SearchColumnInfo& info) {
+  if (irs::IsJson(info.layout) && info.logical_type.IsJSONType()) {
+    return absl::InvalidArgumentError(
+      "A JSON value compares as its JSON text, which the index doesn't keep");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status RequireElementValue(const SearchColumnInfo& info,
+                                 const duckdb::Value& value) {
+  const auto id = value.type().id();
+  if (irs::IsList(info.layout) && (id == duckdb::LogicalTypeId::LIST ||
+                                   id == duckdb::LogicalTypeId::ARRAY)) {
+    return absl::InvalidArgumentError(
+      "A list compares as a whole, which the index doesn't keep");
+  }
+  return absl::OkStatus();
+}
+
 // Peels the TSQUERY_MODIFIER -> BOOLEAN coercion that the WhereBinder
 // inserts when a `(predicate)::boost(K)` cast appears at the WHERE
 // root. Returns the inner cast (whose return_type carries the boost
@@ -378,10 +364,6 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                       const duckdb::Expression& rhs);
 void RejectSlopOnNonPhrase(const FilterContext& ctx);
 
-irs::bytes_view NullMarkerTerm() noexcept {
-  return irs::ViewCast<irs::byte_type>(irs::kNullTerm);
-}
-
 }  // namespace
 
 bool HasGroupModifier(const duckdb::LogicalType& type) {
@@ -399,13 +381,66 @@ const duckdb::Expression& PeelGroupModifiers(const duckdb::Expression& expr) {
   return *cur;
 }
 
-void AddNullMarkerTerm(BoolTarget parent, irs::field_id null_field_id) {
-  AddTerm(parent, null_field_id, NullMarkerTerm(), irs::kNoBoost,
-          &irs::ForceConstScore());
+NullMarker NullMarkerOf(const SearchColumnInfo& info) {
+  return {
+    .field = info.field_id,
+    .layout = info.layout,
+    .json_null = irs::IsJson(info.layout) && !info.logical_type.IsJSONType(),
+  };
+}
+
+duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
+  const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
+  return duckdb::LogicalType{
+    pool ? pool->Config().input
+         : irs::analysis::ElementType(info.logical_type).id()};
+}
+
+bool TermsAreBytes(const SearchColumnInfo& info) {
+  const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
+  return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
+               : irs::analysis::ElementType(info.logical_type).id()) ==
+         duckdb::LogicalTypeId::BLOB;
+}
+
+void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {
+  const auto add = [&](irs::DictMember member) {
+    AddTerm(parent, marker.field, {.layout = marker.layout, .member = member},
+            irs::kSlotTerm, irs::kNoBoost, &irs::ForceConstScore());
+  };
+  add(irs::DictMember::Nulls);
+  if (irs::IsList(marker.layout)) {
+    add(irs::DictMember::NullElements);
+  }
+  if (marker.json_null) {
+    add(irs::DictMember::JsonNulls);
+  }
+}
+
+void AddBools(BoolTarget parent, const SearchColumnInfo& info,
+              bool accept_false, bool accept_true, irs::score_t boost) {
+  const auto* scorer = LeafScorer(info);
+  if (!accept_false && !accept_true) {
+    AddFilter<irs::Empty>(parent);
+    return;
+  }
+  if (accept_false != accept_true) {
+    AddTerm(parent, info.field_id, RefOf(info, irs::BoolMember(accept_true)),
+            irs::kSlotTerm, boost, scorer);
+    return;
+  }
+  auto& node = AddFilter<irs::BooleanFilter>(parent);
+  const BoolTarget either{&node, irs::Occur::Should};
+  AddTerm(either, info.field_id, RefOf(info, irs::DictMember::False),
+          irs::kSlotTerm, irs::kNoBoost, scorer);
+  AddTerm(either, info.field_id, RefOf(info, irs::DictMember::True),
+          irs::kSlotTerm, irs::kNoBoost, scorer);
+  SetMinMatch(node, 1);
+  node.SetBoost(boost);
 }
 
 irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
-                               std::span<irs::bstring> terms,
+                               irs::DictRef dict, std::span<irs::bstring> terms,
                                size_t min_match) {
   auto& node = AddFilter<irs::BooleanFilter>(parent);
   absl::c_sort(terms);
@@ -415,7 +450,9 @@ irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
   const bool all = min_match >= terms.size();
   const auto occur = all ? irs::Occur::Must : irs::Occur::Should;
   for (auto& term : terms) {
-    node.Add(irs::TermClause{.field = field, .term = std::move(term)}, occur);
+    node.Add(
+      irs::TermClause{.field = field, .dict = dict, .term = std::move(term)},
+      occur);
   }
   if (!all) {
     SetMinMatch(node, min_match);
@@ -430,13 +467,26 @@ void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
 
 namespace {
 
+duckdb::unique_ptr<duckdb::Expression> NegatedComparison(
+  const duckdb::Expression& cmp) {
+  auto negated = cmp.Copy();
+  duckdb::BoundComparisonExpression::SetType(
+    negated->Cast<duckdb::BoundFunctionExpression>(),
+    duckdb::NegateComparisonExpression(cmp.GetExpressionType()));
+  return negated;
+}
+
 void CollectNullableMarkers(const FilterContext& ctx,
                             const duckdb::Expression& expr,
-                            std::vector<irs::field_id>& markers) {
-  if (const auto* info = FindColumnInfoForExpr(ctx, expr)) {
-    if (irs::field_limits::valid(info->null_field_id) &&
-        !absl::c_linear_search(markers, info->null_field_id)) {
-      markers.push_back(info->null_field_id);
+                            std::vector<NullMarker>& markers) {
+  const auto* info = FindIndexedExpressionInfo(ctx, expr);
+  if (!info && ctx.expr_getter &&
+      duckdb::BoundComparisonExpression::IsComparison(expr)) {
+    info = FindIndexedExpressionInfo(ctx, *NegatedComparison(expr));
+  }
+  if (info) {
+    if (info->nullable) {
+      markers.push_back(NullMarkerOf(*info));
     }
     return;
   }
@@ -446,9 +496,17 @@ void CollectNullableMarkers(const FilterContext& ctx,
     });
 }
 
+void UniqueMarkers(std::vector<NullMarker>& markers) {
+  absl::c_sort(markers);
+  markers.erase(std::ranges::unique(markers).begin(), markers.end());
+}
+
 catalog::Tokenizer::TokenizerWrapper ResolveTokenizerOrThrow(
-  const FilterContext& ctx, std::string_view name) {
-  auto wrapper = AcquireTokenizer(ctx.client_context, name);
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info) {
+  auto wrapper =
+    AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path, name,
+                     FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -472,12 +530,13 @@ bool AnyExprNode(const duckdb::Expression& expr, const Pred& pred) {
   return found;
 }
 
+bool IsNullConstant(const duckdb::Expression& expr) {
+  return expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT &&
+         expr.Cast<duckdb::BoundConstantExpression>().GetValue().IsNull();
+}
+
 bool ContainsNullConstant(const duckdb::Expression& expr) {
-  return AnyExprNode(expr, [](const duckdb::Expression& node) {
-    return node.GetExpressionClass() ==
-             duckdb::ExpressionClass::BOUND_CONSTANT &&
-           node.Cast<duckdb::BoundConstantExpression>().GetValue().IsNull();
-  });
+  return AnyExprNode(expr, IsNullConstant);
 }
 
 }  // namespace
@@ -530,26 +589,89 @@ bool IsStrictComparisonShape(const duckdb::Expression& expr) {
 const SearchColumnInfo* FindColumnRefInfo(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref);
 
+const SearchColumnInfo* FindKeyColumnInfo(const FilterContext& ctx,
+                                          const duckdb::Expression& expr);
+
 namespace {
+
+bool ReachesNullableKey(const FilterContext& ctx,
+                        const duckdb::Expression& expr) {
+  if (const auto* info = FindKeyColumnInfo(ctx, expr)) {
+    return info->nullable;
+  }
+  bool reaches = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      reaches = reaches || ReachesNullableKey(ctx, child);
+    });
+  return reaches;
+}
+
+bool ComparesGeoDistance(const duckdb::Expression& expr) {
+  bool found = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      found = found || TryGetGeoDistanceCall(child);
+    });
+  return found;
+}
+
+bool ContainsGeoDistance(const duckdb::Expression& expr) {
+  return TryGetGeoDistanceCall(expr) ||
+         duckdb::ExpressionIterator::AnyChild(
+           expr, [](const duckdb::Expression& child) {
+             return ContainsGeoDistance(child);
+           });
+}
 
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
 // is not provably strict.
 bool IsStrictPredicate(const duckdb::Expression& expr) {
-  if (IsStrictComparisonShape(expr)) {
-    return true;
+  const auto& peeled = PeelGroupModifiers(expr);
+  if (IsStrictComparisonShape(peeled)) {
+    return !ComparesGeoDistance(peeled);
   }
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    return IsIndexOnlyPredicateName(expr.Cast<duckdb::BoundFunctionExpression>()
-                                      .Function()
-                                      .GetName()
-                                      .GetIdentifierName());
+  if (peeled.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return IsIndexOnlyPredicateName(
+      peeled.Cast<duckdb::BoundFunctionExpression>()
+        .Function()
+        .GetName()
+        .GetIdentifierName());
   }
   return false;
+}
+
+bool IsNullTest(const duckdb::Expression& expr) {
+  const auto type = expr.GetExpressionType();
+  return type == duckdb::ExpressionType::OPERATOR_IS_NULL ||
+         type == duckdb::ExpressionType::OPERATOR_IS_NOT_NULL;
+}
+
+bool IsStrictDisjunct(const duckdb::Expression& expr) {
+  const auto& peeled = PeelGroupModifiers(expr);
+  if (peeled.GetExpressionType() != duckdb::ExpressionType::CONJUNCTION_OR) {
+    return IsStrictPredicate(peeled);
+  }
+  return absl::c_all_of(
+    peeled.Cast<duckdb::BoundConjunctionExpression>().GetChildren(),
+    [](const auto& child) { return IsStrictDisjunct(*child); });
+}
+
+[[noreturn]] void ThrowMinMatchWithoutOr() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("::min_match(K) applies to an OR of predicates"),
+    ERR_HINT("Write it on an OR group, e.g. (a @@ 'x' OR b @@ 'y' OR c @@ "
+             "'z')::min_match(2). To count the words or alternatives of one "
+             "@@ match, put it on the query: col @@ 'x y z'::min_match(2)."));
 }
 
 void RejectRewrittenMinMatch(const duckdb::BoundFunctionExpression& cast,
                              size_t seen) {
   const auto written = WrittenMinMatchBranches(cast);
+  if (written == 1) {
+    ThrowMinMatchWithoutOr();
+  }
   if (written && written != seen) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -628,14 +750,61 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
     if (auto s = FromExpression(alternative, ctx, *branch); !s.ok()) {
       ThrowUnclaimedModifier("::min_match", s, kMinMatchUnclaimedHint);
     }
-    std::vector<irs::field_id> markers;
+    std::vector<NullMarker> markers;
     CollectNullableMarkers(ctx, *branch, markers);
-    for (const auto marker : markers) {
-      AddNullMarkerTerm(alternative, marker);
+    UniqueMarkers(markers);
+    for (const auto& marker : markers) {
+      AddNullMarkers(alternative, marker);
     }
     SetMinMatch(*alternative.node, 1);
   }
   SetMinMatch(*node.node, group.min_match);
+  return absl::OkStatus();
+}
+
+bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
+  if (ContainsGeoDistance(expr)) {
+    return true;
+  }
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return IsStrictDisjunct(
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  return IsStrictDisjunct(expr) || IsNullTest(expr);
+}
+
+absl::Status FromNotFalse(BoolTarget group, const FilterContext& ctx,
+                          const duckdb::Expression& expr) {
+  const auto target =
+    group.occur == irs::Occur::Must ? group : AddGroup(group, irs::Occur::Must);
+  auto false_rows = ctx;
+  false_rows.negated = true;
+  return FromExpression({target.node, irs::Occur::MustNot}, false_rows, expr);
+}
+
+absl::Status FromTrueOrUnknown(BoolTarget group, const FilterContext& ctx,
+                               const duckdb::Expression& expr) {
+  if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
+    return FromExpression(
+      {group.node, irs::Occur::MustNot}, ctx,
+      *expr.Cast<duckdb::BoundOperatorExpression>().GetChildren()[0]);
+  }
+  std::vector<NullMarker> markers;
+  if (!IsNullTest(expr)) {
+    CollectNullableMarkers(ctx, expr, markers);
+  }
+  if (markers.empty()) {
+    return FromExpression(group, ctx, expr);
+  }
+  UniqueMarkers(markers);
+  const auto either = AddGroup(group, irs::Occur::Should);
+  if (auto s = FromExpression(either, ctx, expr); !s.ok()) {
+    return s;
+  }
+  for (const auto& marker : markers) {
+    AddNullMarkers(either, marker);
+  }
+  SetMinMatch(*either.node, 1);
   return absl::OkStatus();
 }
 
@@ -644,7 +813,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
                        bool is_and) {
   auto sub_ctx = ctx;
   sub_ctx.boost = irs::kNoBoost;
-  std::vector<irs::field_id> markers;
+  std::vector<NullMarker> markers;
   // A conjunction fills `Must`, a disjunction `Should` -- and a disjunction
   // is closed with its threshold once it holds the clauses it counts.
   const auto open = [](BoolTarget into, bool is_union) {
@@ -653,15 +822,27 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
   BoolTarget group;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
+  bool true_or_unknown = false;
+  bool excludes = false;
+  const auto split = [&] {
+    group_is_union = is_and;
+    group = open(parent, group_is_union);
+    group.node->SetMergeType(irs::ScoreMergeType::Max);
+  };
   if (ctx.negated && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         SDB_ASSERT(child);
-        return IsComparisonExpr(*child);
+        return IsComparisonExpr(*child) || IsNullConstant(*child);
       })) {
     // De Morgan's law: if we negate a group of comparisons, comparisons
     // consume negation by inversion so we can reduce NOT filters.
-    group_is_union = is_and;
-    group = open(parent, group_is_union);
+    split();
   } else if (ctx.negated) {
+    if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
+          return ReachesNullableKey(ctx, *child);
+        })) {
+      return absl::UnimplementedError(
+        "a negated key lookup would admit the column's NULL rows");
+    }
     if (absl::c_any_of(conj.GetChildren(), [](const auto& child) {
           return ContainsNullConstant(*child);
         })) {
@@ -675,6 +856,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       }
       CollectNullableMarkers(ctx, *child, markers);
     }
+    UniqueMarkers(markers);
     const bool has_nullable_group =
       null_aware_groups &&
       absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
@@ -682,34 +864,40 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         if (!group) {
           return false;
         }
-        std::vector<irs::field_id> group_markers;
+        std::vector<NullMarker> group_markers;
         CollectNullableMarkers(ctx, *child, group_markers);
         return !group_markers.empty();
       });
-    if (!markers.empty() || has_nullable_group) {
-      const bool claimable =
-        !is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
-          return IsStrictPredicate(*child) || AsStrictMinMatchGroup(*child);
-        });
-      if (!claimable) {
-        if (absl::c_any_of(conj.GetChildren(), [](const auto& child) {
-              return ContainsIndexOnlyPredicate(*child);
-            })) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("negated group over nullable columns mixes index-only "
-                    "search predicates with a shape that must stay a row "
-                    "filter"),
-            ERR_HINT("Rewrite the negation as a strict disjunction, or add "
-                     "`IS NOT NULL` conjuncts on the nullable columns."));
-        }
-        return absl::InvalidArgumentError(
-          "negated group over nullable columns is only index-claimable as a "
-          "strict disjunction");
+    const bool whole =
+      (markers.empty() && !has_nullable_group) ||
+      (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+        return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
+               ContainsGeoDistance(*child);
+      }));
+    true_or_unknown = !whole && is_and &&
+                      absl::c_all_of(conj.GetChildren(), [](const auto& child) {
+                        return CanBuildTrueOrUnknown(*child);
+                      });
+    if (whole || true_or_unknown) {
+      group = open(Negate(parent), group_is_union);
+      excludes = true;
+      sub_ctx.negated = false;
+      if (true_or_unknown) {
+        markers.clear();
       }
+    } else if (!is_and && parent.occur == irs::Occur::Must &&
+               ctx.boost == irs::kNoBoost) {
+      for (const auto& child : conj.GetChildren()) {
+        if (auto s = FromExpression(parent, sub_ctx, *child); !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
+    } else {
+      markers.clear();
+      null_aware_groups = false;
+      split();
     }
-    group = open(Negate(parent), group_is_union);
-    sub_ctx.negated = false;
   } else {
     group = open(parent, group_is_union);
     sub_ctx.negated = false;
@@ -726,15 +914,15 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (group_is_union && !ctx.negated &&
-        child->GetExpressionClass() ==
-          duckdb::ExpressionClass::BOUND_CONSTANT) {
-      const auto& val =
-        child->Cast<duckdb::BoundConstantExpression>().GetValue();
-      if (!val.IsNull() && val.GetValue<bool>()) {
-        AddFilter<irs::All>(group);
-      } else {
-        AddFilter<irs::Empty>(group);
+    if (excludes && ContainsGeoDistance(*child)) {
+      if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
+        return s;
+      }
+      continue;
+    }
+    if (true_or_unknown) {
+      if (auto s = FromTrueOrUnknown(group, sub_ctx, *child); !s.ok()) {
+        return s;
       }
       continue;
     }
@@ -742,8 +930,8 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       return s;
     }
   }
-  for (const auto marker : markers) {
-    AddNullMarkerTerm(group, marker);
+  for (const auto& marker : markers) {
+    AddNullMarkers(group, marker);
   }
   if (group_is_union) {
     SetMinMatch(*group.node, 1);
@@ -760,13 +948,67 @@ absl::Status FromIsNull(BoolTarget filter, const FilterContext& ctx,
     return absl::InvalidArgumentError(
       "IS NULL input is not a reference to an indexed column");
   }
-  if (!irs::field_limits::valid(column_info->null_field_id)) {
+  if (!column_info->nullable) {
     return absl::InvalidArgumentError(
-      "IS NULL over a column without a null-marker field (NOT NULL or "
-      "legacy index)");
+      "IS NULL over a column that has no NULL rows in the index");
   }
-  AddTerm(ctx.negated ? Negate(filter) : filter, column_info->null_field_id,
-          NullMarkerTerm(), ctx.boost, &irs::ForceConstScore());
+  const auto field = column_info->field_id;
+  const auto marker = NullMarkerOf(*column_info);
+  const auto sql_null = RefOf(*column_info, irs::DictMember::Nulls);
+  if (!marker.json_null || irs::IsList(marker.layout)) {
+    AddTerm(ctx.negated ? Negate(filter) : filter, field, sql_null,
+            irs::kSlotTerm, ctx.boost, &irs::ForceConstScore());
+    return absl::OkStatus();
+  }
+  const auto json_null = RefOf(*column_info, irs::DictMember::JsonNulls);
+  if (ctx.negated) {
+    const auto target = Negate(filter);
+    AddTerm(target, field, sql_null, irs::kSlotTerm, irs::kNoBoost,
+            &irs::ForceConstScore());
+    AddTerm(target, field, json_null, irs::kSlotTerm, irs::kNoBoost,
+            &irs::ForceConstScore());
+    return absl::OkStatus();
+  }
+  const auto either = AddGroup(filter, irs::Occur::Should);
+  AddTerm(either, field, sql_null, irs::kSlotTerm, irs::kNoBoost,
+          &irs::ForceConstScore());
+  AddTerm(either, field, json_null, irs::kSlotTerm, irs::kNoBoost,
+          &irs::ForceConstScore());
+  SetMinMatch(*either.node, 1);
+  either.node->SetBoost(ctx.boost);
+  return absl::OkStatus();
+}
+
+bool LooksUpKey(const SearchColumnInfo& info) {
+  return info.key_field != irs::field_limits::invalid();
+}
+
+absl::Status FromKeyLookup(BoolTarget filter, const FilterContext& ctx,
+                           const SearchColumnInfo& info,
+                           std::span<const duckdb::Value* const> values,
+                           bool negated) {
+  if (negated && info.nullable) {
+    return absl::UnimplementedError(
+      "a negated key lookup would admit the column's NULL rows");
+  }
+  if (!duckdb::StringType::GetCollation(info.logical_type).empty()) {
+    return absl::UnimplementedError(
+      "a key lookup on a collated column compares the collation's form");
+  }
+  std::vector<irs::bstring> terms;
+  terms.reserve(values.size());
+  for (const auto* value : values) {
+    if (value->type() != info.logical_type) {
+      return absl::UnimplementedError("the value's type is not the key's");
+    }
+    const auto key = EncodeKeyValue(*value);
+    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{key}));
+  }
+  auto& node = AddTermSet(negated ? NegateScoped(filter, info) : filter,
+                          info.key_field, kConstraintKeyDict, terms,
+                          /*min_match=*/1);
+  node.SetBoost(ctx.boost);
+  node.SetScorer(LeafScorer(info));
   return absl::OkStatus();
 }
 
@@ -785,12 +1027,14 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
       return absl::OkStatus();
     }
   }
+  if (const auto inet = ResolveInetOperands(ctx, left_expr, right_expr)) {
+    return FromInetEquality(filter, ctx, *inet, not_equal);
+  }
 
-  // Use the JSON-path-aware resolver so `(content->>'val')::int = 42` is
-  // claimed by the index: the cast is peeled and routed to the numeric-
-  // mangled field, so rows whose leaf isn't numeric simply aren't in the
-  // posting list (no runtime cast on incompatible rows).
   const auto* column_info = FindColumnInfoForExpr(ctx, left_expr);
+  if (!column_info) {
+    column_info = FindKeyColumnInfo(ctx, left_expr);
+  }
   const auto* const_val = TryGetConstant(right_expr);
 
   if (!column_info || !const_val) {
@@ -798,11 +1042,21 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
       "Expected indexed column reference on the left and constant on "
       "the right");
   }
+  if (auto s = RequireLeafValues(*column_info); !s.ok()) {
+    return s;
+  }
 
   if (const_val->IsNull()) {
     // foo == NULL is always false and foo != NULL is false too.
     AddFilter<irs::Empty>(filter);
     return absl::OkStatus();
+  }
+  if (auto s = RequireElementValue(*column_info, *const_val); !s.ok()) {
+    return s;
+  }
+  if (LooksUpKey(*column_info)) {
+    return FromKeyLookup(filter, ctx, *column_info, {&const_val, 1},
+                         ctx.negated != not_equal);
   }
   if constexpr (GenericVersion) {
     if (auto s =
@@ -814,13 +1068,19 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
     }
   }
 
+  const bool negated = ctx.negated != not_equal;
+  const auto exact = ExactColumnValue(column_info->logical_type, *const_val);
+  if (!exact) {
+    AddFilter<irs::Empty>(negated ? NegateScoped(filter, *column_info)
+                                  : filter);
+    return absl::OkStatus();
+  }
   irs::TermClause clause{.scorer = LeafScorer(*column_info),
                          .boost = ctx.boost};
-  if (auto s = SetupTermClause(clause, *column_info, *const_val); !s.ok()) {
+  if (auto s = SetupTermClause(clause, *column_info, *exact); !s.ok()) {
     return s;
   }
-  const auto target =
-    (ctx.negated != not_equal) ? NegateScoped(filter, *column_info) : filter;
+  const auto target = negated ? NegateScoped(filter, *column_info) : filter;
   target.Add(std::move(clause));
   return absl::OkStatus();
 }
@@ -830,6 +1090,9 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
                             const duckdb::Expression& field_expr,
                             const duckdb::Expression& value_expr,
                             ComparisonOp op) {
+  if (const auto inet = ResolveInetOperands(ctx, field_expr, value_expr)) {
+    return FromInetComparison(filter, ctx, *inet, op);
+  }
   if (ctx.negated) {
     op = InvertComparisonOp(op);
   }
@@ -854,10 +1117,16 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
     return absl::InvalidArgumentError(
       "Expected indexed column reference and constant for comparison");
   }
+  if (auto s = RequireLeafValues(*column_info); !s.ok()) {
+    return s;
+  }
 
   if (const_val->IsNull()) {
     AddFilter<irs::Empty>(filter);
     return absl::OkStatus();
+  }
+  if (auto s = RequireElementValue(*column_info, *const_val); !s.ok()) {
+    return s;
   }
   if constexpr (GenericVersion) {
     if (auto s = RequireKeywordAnalyzed(
@@ -874,8 +1143,7 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
   auto type_id = column_info->logical_type.id();
 
   auto setup_base_filter = [&](auto& range_filter) -> decltype(auto) {
-    *range_filter.mutable_field_id() =
-      PickPerKindFieldId(*column_info, type_id);
+    SetField(range_filter, *column_info, ValuesOf(*column_info, type_id));
     range_filter.SetBoost(ctx.boost);
     SetLeafScorer(range_filter, *column_info);
     switch (op) {
@@ -901,7 +1169,7 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
     SDB_UNREACHABLE();
   };
 
-  if (!IsFilterableType(type_id)) {
+  if (!term_dict::IsIndexable(type_id)) {
     return absl::UnimplementedError(absl::StrCat(
       "Unsupported type id ", static_cast<int>(type_id), " for filter"));
   }
@@ -910,15 +1178,28 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
     auto& range_filter = AddFilter<irs::ByRange>(filter);
     setup_base_filter(range_filter).assign(AsRawBytes(*const_val));
   } else if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
-    auto& range_filter = AddFilter<irs::ByRange>(filter);
-    setup_base_filter(range_filter)
-      .assign(irs::ViewCast<irs::byte_type>(
-        irs::BooleanTerm(const_val->GetValue<bool>())));
-  } else if (IsNumericTypeId(type_id)) {
-    auto& range_filter = AddFilter<irs::ByGranularRange>(filter);
-    WithNumericValue(type_id, *const_val, [&](auto v) {
-      irs::SetGranularNumericTerm(setup_base_filter(range_filter), v);
-    });
+    const bool value = BoolConstant(*const_val);
+    switch (op) {
+      case ComparisonOp::Lt:
+        AddBools(filter, *column_info, value, false, ctx.boost);
+        break;
+      case ComparisonOp::Le:
+        AddBools(filter, *column_info, true, value, ctx.boost);
+        break;
+      case ComparisonOp::Gt:
+        AddBools(filter, *column_info, false, !value, ctx.boost);
+        break;
+      case ComparisonOp::Ge:
+        AddBools(filter, *column_info, !value, true, ctx.boost);
+        break;
+      default:
+        SDB_UNREACHABLE();
+    }
+  } else if (term_dict::IsNumeric(type_id)) {
+    const bool upper = op == ComparisonOp::Lt || op == ComparisonOp::Le;
+    const bool strict = op == ComparisonOp::Lt || op == ComparisonOp::Gt;
+    AddNumericRange(filter, ctx, *column_info, upper ? nullptr : const_val,
+                    strict, upper ? const_val : nullptr, strict);
   } else {
     return absl::UnimplementedError(absl::StrCat(
       "Unsupported type for range comparison: ", static_cast<int>(type_id)));
@@ -940,6 +1221,11 @@ absl::Status FromBetween(BoolTarget filter, const FilterContext& ctx,
     duckdb::BoundBetweenExpression::LowerInclusive(between);
   const bool upper_inclusive =
     duckdb::BoundBetweenExpression::UpperInclusive(between);
+  if (!ctx.negated) {
+    if (const auto* column = FindInetColumn(ctx, between_input)) {
+      return FromInetBetween(filter, ctx, *column, between);
+    }
+  }
   const auto* lower_val = TryGetConstant(between_lower);
   const auto* upper_val = TryGetConstant(between_upper);
   if (!lower_val || !upper_val) {
@@ -953,13 +1239,13 @@ absl::Status FromBetween(BoolTarget filter, const FilterContext& ctx,
     ctx.negated ? (upper_inclusive ? ComparisonOp::Gt : ComparisonOp::Ge)
                 : (upper_inclusive ? ComparisonOp::Le : ComparisonOp::Lt);
 
-  const auto group =
-    AddGroup(filter, ctx.negated ? irs::Occur::Should : irs::Occur::Must);
-  group.node->SetBoost(ctx.boost);
-
   FilterContext sub_ctx = ctx;
   sub_ctx.negated = false;
   sub_ctx.boost = irs::kNoBoost;
+
+  const auto group =
+    AddGroup(filter, ctx.negated ? irs::Occur::Should : irs::Occur::Must);
+  group.node->SetBoost(ctx.boost);
 
   if (auto s = FromComparison<true>(group, sub_ctx, between_input,
                                     between_lower, lower);
@@ -981,19 +1267,30 @@ template<bool GenericVersion>
 absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
                     const duckdb::BoundOperatorExpression& op_expr) {
   SDB_ASSERT(op_expr.GetChildren().size() >= 2);
+  if (const auto* column = FindInetColumn(ctx, *op_expr.GetChildren()[0])) {
+    return FromInetIn(filter, ctx, *column, op_expr);
+  }
 
   const auto* column_info =
     FindColumnInfoForExpr(ctx, *op_expr.GetChildren()[0]);
   if (!column_info) {
+    column_info = FindKeyColumnInfo(ctx, *op_expr.GetChildren()[0]);
+  }
+  if (!column_info) {
     return absl::InvalidArgumentError(
       "IN input is not a reference to an indexed column");
   }
+  if (auto s = RequireLeafValues(*column_info); !s.ok()) {
+    return s;
+  }
 
   if constexpr (GenericVersion) {
-    if (auto s = RequireKeywordAnalyzed(
-          *column_info,
-          "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col @@ "
-          "ts_any('a'::tokenize('keyword'), ...)` (raw).");
+    if (auto s = LooksUpKey(*column_info)
+                   ? absl::OkStatus()
+                   : RequireKeywordAnalyzed(
+                       *column_info,
+                       "Use `col @@ ts_any('a', 'b', ...)` (tokenised) or `col "
+                       "@@ ts_any('a'::tokenize('keyword'), ...)` (raw).");
         !s.ok()) {
       return s;
     }
@@ -1014,6 +1311,8 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     }
     if (val->IsNull()) {
       has_null = true;
+    } else if (auto s = RequireElementValue(*column_info, *val); !s.ok()) {
+      return s;
     } else {
       values.push_back(val);
     }
@@ -1024,22 +1323,57 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
     return absl::OkStatus();
   }
 
+  if (LooksUpKey(*column_info)) {
+    return FromKeyLookup(filter, ctx, *column_info, values, ctx.negated);
+  }
+
   auto type_id = column_info->logical_type.id();
-  if (!IsFilterableType(type_id)) {
+  if (!term_dict::IsIndexable(type_id)) {
     return absl::UnimplementedError(absl::StrCat(
       "Unsupported type id ", static_cast<int>(type_id), " for filter"));
   }
 
+  const auto target = MaybeNegated(filter, ctx, *column_info);
+  if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
+    std::array<bool, 2> seen{};
+    for (const auto* value : values) {
+      seen[BoolConstant(*value)] = true;
+    }
+    auto& node = AddFilter<irs::BooleanFilter>(target);
+    for (const bool value : {false, true}) {
+      if (seen[value]) {
+        node.Add(
+          irs::TermClause{.field = column_info->field_id,
+                          .dict = RefOf(*column_info, irs::BoolMember(value))},
+          irs::Occur::Should);
+      }
+    }
+    SetMinMatch(node, 1);
+    node.SetBoost(ctx.boost);
+    node.SetScorer(LeafScorer(*column_info));
+    return absl::OkStatus();
+  }
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
+  irs::TermClause clause;
   for (const auto* value : values) {
-    if (!TryEncodeTerm(type_id, *value, terms.emplace_back())) {
+    const auto exact = ExactColumnValue(column_info->logical_type, *value);
+    if (!exact) {
+      continue;
+    }
+    if (!TryEncodeTerm(column_info->layout, column_info->logical_type, *exact,
+                       clause)) {
       return absl::UnimplementedError(absl::StrCat(
         "Unsupported type for IN filter: ", static_cast<int>(type_id)));
     }
+    terms.push_back(std::move(clause.term));
   }
-  auto& node = AddTermSet(MaybeNegated(filter, ctx, *column_info),
-                          PickPerKindFieldId(*column_info, type_id), terms,
+  if (terms.empty()) {
+    AddFilter<irs::Empty>(target);
+    return absl::OkStatus();
+  }
+  auto& node = AddTermSet(target, column_info->field_id,
+                          ValuesOf(*column_info, type_id), terms,
                           /*min_match=*/1);
   node.SetBoost(ctx.boost);
   node.SetScorer(LeafScorer(*column_info));
@@ -1072,12 +1406,17 @@ duckdb::unique_ptr<duckdb::BoundFunctionExpression> MakeTSQueryTokenizeList(
 
 template<const std::string_view& Name>
 duckdb::unique_ptr<duckdb::Expression> BuildPassthrough(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args) {
-  return MakeTSQueryCall(Name, std::move(args));
+  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
+  const duckdb::vector<duckdb::Identifier>& names) {
+  auto call = MakeTSQueryCall(Name, std::move(args));
+  call->FunctionMutable().SetNamedArguments(
+    call->GetChildren().size() - names.size(), names);
+  return call;
 }
 
 duckdb::unique_ptr<duckdb::Expression> BuildAllTokens(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args) {
+  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
+  const duckdb::vector<duckdb::Identifier>&) {
   return MakeTSQueryCall(
     kTSQAllOf, MakeChildren(MakeTSQueryTokenizeList(std::move(args.at(0)))));
 }
@@ -1096,13 +1435,15 @@ duckdb::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
   duckdb::vector<duckdb::Value> elems;
   elems.emplace_back(*val);
   return duckdb::make_uniq<duckdb::BoundConstantExpression>(
-    duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(elems)));
+    duckdb::Value::LIST(val->type(), std::move(elems)));
 }
 
 duckdb::unique_ptr<duckdb::Expression> BuildAnyToken(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args) {
-  const bool is_text =
-    args.at(0)->GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR;
+  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
+  const duckdb::vector<duckdb::Identifier>&) {
+  const auto type = args.at(0)->GetReturnType().id();
+  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
+                       type == duckdb::LogicalTypeId::BLOB;
   const bool has_min_match = args.size() >= 2;
 
   if (!is_text) {
@@ -1122,7 +1463,8 @@ duckdb::unique_ptr<duckdb::Expression> BuildAnyToken(
 }
 
 using PredicateInnerBuilder = duckdb::unique_ptr<duckdb::Expression> (*)(
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args);
+  std::vector<duckdb::unique_ptr<duckdb::Expression>>&& args,
+  const duckdb::vector<duckdb::Identifier>& names);
 
 const irs::containers::FlatHashMap<std::string_view, PredicateInnerBuilder>
   kSugarBuilders = {
@@ -1141,7 +1483,8 @@ absl::Status FromPredicate(BoolTarget filter, const FilterContext& ctx,
   auto tail = func.GetChildren() | std::views::drop(1) |
               std::views::transform([](const auto& e) { return e->Copy(); }) |
               std::ranges::to<std::vector>();
-  auto inner = build_inner(std::move(tail));
+  auto inner =
+    build_inner(std::move(tail), func.Function().GetNamedArguments());
   FromTSQueryMatch(filter, ctx, *func.GetChildren()[0], *inner);
   return absl::OkStatus();
 }
@@ -1154,7 +1497,7 @@ duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWith(
   std::string_view literal) {
   return MakeTSQueryCall(
     kTSQPrefix, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
-                  duckdb::Value(std::string{literal}))));
+                  duckdb::Value(literal))));
 }
 
 void AppendEscapedLikePattern(std::string_view s, std::string& out) {
@@ -1189,42 +1532,110 @@ duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSEndsWithLike(
                 duckdb::Value(std::move(pattern)))));
 }
 
+duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSStartsWithLike(
+  std::string_view literal) {
+  std::string pattern;
+  pattern.reserve(literal.size() * 2 + 1);
+  AppendEscapedLikePattern(literal, pattern);
+  pattern.push_back('%');
+  return MakeTSQueryCall(
+    kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+                duckdb::Value(std::move(pattern)))));
+}
+
+duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSILike(
+  std::string_view literal) {
+  return MakeTSQueryCall(
+    kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+                  duckdb::Value(irs::LikeRegexp(literal, true)))));
+}
+
+bool AnchoredAtText(re2::Regexp* re, bool start) {
+  while (re->op() == re2::kRegexpCapture || re->op() == re2::kRegexpConcat) {
+    re =
+      re->sub()[start || re->op() == re2::kRegexpCapture ? 0 : re->nsub() - 1];
+  }
+  return re->op() == (start ? re2::kRegexpBeginText : re2::kRegexpEndText);
+}
+
+re2::Regexp* ParseRegexp(std::string_view pattern, re2::RegexpStatus& status) {
+  return re2::Regexp::Parse(pattern, re2::Regexp::LikePerl, &status);
+}
+
+std::string TSRegexpPattern(std::string_view literal) {
+  re2::RegexpStatus status;
+  auto* re = ParseRegexp(literal, status);
+  if (!re) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+                    ERR_MSG("invalid regular expression: ", status.Text()));
+  }
+  const bool at_start = AnchoredAtText(re, true);
+  const bool at_end = AnchoredAtText(re, false);
+  re->Decref();
+  if (at_start && at_end) {
+    return std::string{literal};
+  }
+  const std::string_view head = at_start ? "(?:" : "(?s:.*)(?:";
+  const std::string_view tail = at_end ? ")" : ")(?s:.*)";
+  auto pattern = absl::StrCat(head, literal, tail);
+  if (literal.contains("\\Q")) {
+    re = ParseRegexp(pattern, status);
+    if (!re) {
+      return absl::StrCat(head, literal, "\\E", tail);
+    }
+    re->Decref();
+  }
+  return pattern;
+}
+
 duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSRegexp(
   std::string_view literal) {
   return MakeTSQueryCall(
     kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
-                  duckdb::Value(std::string{literal}))));
+                  duckdb::Value(TSRegexpPattern(literal)))));
+}
+
+duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSFullRegexp(
+  std::string_view literal) {
+  return MakeTSQueryCall(
+    kTSQRegexp, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
+                  duckdb::Value(literal))));
 }
 
 duckdb::unique_ptr<duckdb::BoundFunctionExpression> BuildTSLike(
   std::string_view literal) {
   return MakeTSQueryCall(
     kTSQLike, MakeChildren(duckdb::make_uniq<duckdb::BoundConstantExpression>(
-                duckdb::Value(std::string{literal}))));
+                duckdb::Value(literal))));
 }
 
-using AnalyzerPredicate = bool (*)(irs::TypeInfo::type_id);
+struct StringBuiltin {
+  StringBuiltinBuilder keyword;
+  StringBuiltinBuilder wildcard;
+  bool like_pattern = false;
+};
 
-bool IsKeywordAnalyzer(irs::TypeInfo::type_id t) {
-  return t == irs::Type<irs::KeywordTokenizer>::id();
-}
-
-bool IsLikeCompatibleAnalyzer(irs::TypeInfo::type_id t) {
-  return t == irs::Type<irs::KeywordTokenizer>::id() ||
-         t == irs::Type<irs::analysis::WildcardTokenizer>::id();
-}
-
-const irs::containers::FlatHashMap<std::string_view, StringBuiltinBuilder>
+const irs::containers::FlatHashMap<std::string_view, StringBuiltin>
   kBuiltinBuilder = {
-    {"contains", &BuildTSContainsLike},
-    {"^@", &BuildTSStartsWith},
-    {"starts_with", &BuildTSStartsWith},
-    {"prefix", &BuildTSStartsWith},
-    {"suffix", &BuildTSEndsWithLike},
-    {"ends_with", &BuildTSEndsWithLike},
-    {"regexp_matches", &BuildTSRegexp},
-    {"regexp_like", &BuildTSRegexp},
-    {"~~", &BuildTSLike},
+    {"contains", {&BuildTSContainsLike, &BuildTSContainsLike}},
+    {"^@", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
+    {"starts_with", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
+    {"prefix", {&BuildTSStartsWith, &BuildTSStartsWithLike}},
+    {"suffix", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
+    {"ends_with", {&BuildTSEndsWithLike, &BuildTSEndsWithLike}},
+    {"regexp_matches", {&BuildTSRegexp, &BuildTSRegexp}},
+    {"regexp_like", {&BuildTSRegexp, &BuildTSRegexp}},
+    {"regexp_full_match", {&BuildTSFullRegexp, &BuildTSFullRegexp}},
+    {"~~", {&BuildTSLike, &BuildTSLike, true}},
+    {"~~*", {&BuildTSILike, &BuildTSILike, true}},
+};
+
+const irs::containers::FlatHashMap<std::string_view, std::string_view>
+  kNegatedPatternFunction = {
+    {"!~~", "~~"},
+    {"!~~*", "~~*"},
+    {"not_like_escape", "like_escape"},
+    {"not_ilike_escape", "ilike_escape"},
 };
 
 absl::Status FromFunctionExpression(
@@ -1239,15 +1650,25 @@ absl::Status FromFunctionExpression(
     // evaluated outside @@" error -- losing the specific cause. Throw
     // at this boundary so users see the actual reason + a hint.
     SDB_ASSERT(args.size() == 2);
-    FromTSQueryMatch(filter, ctx, *args[0], *args[1]);
+    FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
     return absl::OkStatus();
   }
   if (TryDispatchGeoFunction(filter, ctx, func)) {
     return absl::OkStatus();
   }
+  if (const auto inet = ResolveInetNetworkOp(ctx, func)) {
+    return FromInetNetworkOp(filter, ctx, *inet);
+  }
 
-  char escape_char = '\\';
-  if (name == "like_escape") {
+  FilterContext pattern_ctx = ctx;
+  if (const auto negated = kNegatedPatternFunction.find(name);
+      negated != kNegatedPatternFunction.end()) {
+    name = negated->second;
+    pattern_ctx.negated = !ctx.negated;
+  }
+
+  std::string_view escape = "\\";
+  if (name == "like_escape" || name == "ilike_escape") {
     SDB_ASSERT(args.size() == 3);
     const auto* escape_val = TryGetConstant(*args[2]);
     if (!escape_val || escape_val->IsNull() ||
@@ -1260,15 +1681,27 @@ absl::Status FromFunctionExpression(
       return absl::InvalidArgumentError(
         "LIKE ESCAPE must be a single character");
     }
-    escape_char = escape_str.front();
+    escape = escape_str;
     args = args.subspan(0, 2);
-    name = "~~";
+    name = name == "like_escape" ? "~~" : "~~*";
+  }
+
+  bool case_insensitive = false;
+  if (args.size() == 3 &&
+      (name == "regexp_matches" || name == "regexp_full_match")) {
+    const auto& options =
+      func.BindInfo()->Cast<duckdb::RegexpBaseBindData>().options;
+    if (options.literal() || options.dot_nl()) {
+      return absl::UnimplementedError(
+        absl::StrCat(name, ": only the case options are indexed"));
+    }
+    case_insensitive = !options.case_sensitive();
+    args = args.subspan(0, 2);
   }
 
   if (args.size() == 2) {
-    auto builtin = kBuiltinBuilder.find(name);
-    if (auto builder =
-          builtin != kBuiltinBuilder.end() ? builtin->second : nullptr) {
+    if (const auto builtin = kBuiltinBuilder.find(name);
+        builtin != kBuiltinBuilder.end()) {
       if (args[0]->GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR) {
         return absl::UnimplementedError(
           absl::StrCat(func.Function().GetName().GetIdentifierName(),
@@ -1282,11 +1715,15 @@ absl::Status FromFunctionExpression(
           absl::StrCat(name, " must be a non-null VARCHAR constant"));
       }
       std::string pattern{duckdb::StringValue::Get(*pattern_val)};
-      auto validator = &IsKeywordAnalyzer;
-
-      if (builder == &BuildTSLike) {
-        pattern = LikeEscapePattern(pattern, escape_char);
-        validator = &IsLikeCompatibleAnalyzer;
+      if (builtin->second.like_pattern) {
+        pattern = LikeEscapePattern(pattern, escape);
+        if (LikePatternEndsWithEscape(pattern)) {
+          return absl::InvalidArgumentError(
+            "LIKE pattern must not end with escape character");
+        }
+      }
+      if (case_insensitive) {
+        pattern.insert(0, "(?i)");
       }
 
       const auto* column_info = FindColumnInfoForExpr(ctx, *args[0]);
@@ -1294,12 +1731,26 @@ absl::Status FromFunctionExpression(
         return absl::InvalidArgumentError(absl::StrCat(
           name, ": first arg is not a reference to an indexed column"));
       }
-      if (!validator(column_info->tokenizer.analyzer->type())) {
+      if (auto s = RequireLeafValues(*column_info); !s.ok()) {
+        return s;
+      }
+      const auto& analyzer = *column_info->tokenizer.analyzer;
+      StringBuiltinBuilder builder = nullptr;
+      if (analyzer.type() == irs::Type<irs::KeywordTokenizer>::id()) {
+        builder = builtin->second.keyword;
+      } else if (analyzer.type() ==
+                   irs::Type<irs::analysis::WildcardTokenizer>::id() &&
+                 irs::utils::downCast<irs::analysis::WildcardTokenizer>(
+                   analyzer)
+                   .KeepsWholeValues()) {
+        builder = builtin->second.wildcard;
+      }
+      if (!builder) {
         return absl::InvalidArgumentError(
           absl::StrCat(name, ": column analyzer not supported"));
       }
       auto inner = builder(pattern);
-      FromTSQueryMatch(filter, ctx, *args[0], *inner);
+      FromTSQueryMatch(filter, pattern_ctx, *args[0], *inner);
       return absl::OkStatus();
     }
   }
@@ -1319,8 +1770,9 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
     return nullptr;
   }
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
-  if (ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName()) !=
-      TSQueryOp::Or) {
+  if (!IsTSQueryStructType(func.GetReturnType()) ||
+      ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName()) !=
+        TSQueryOp::Or) {
     return nullptr;
   }
   return &func;
@@ -1523,8 +1975,8 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
       ERR_HINT("Use ::score(...) inside a WHERE predicate on an inverted "
                "index."));
   }
-  auto owned = search::MakeScorer(search::ParseScorerExpression(
-    &ctx.client_context, std::string{expr}, "::score"));
+  auto owned = search::MakeScorer(
+    search::ParseScorerExpression(&ctx.client_context, expr, "::score"));
   if (!owned) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("::score(...) is not a known scorer"));
@@ -1538,6 +1990,32 @@ const irs::Scorer* ResolveScoreOverride(const FilterContext& ctx,
   const auto* scorer = owned.get();
   sink.emplace_back(std::move(owned));
   return scorer;
+}
+
+struct Claim {
+  irs::BooleanFilter* group = nullptr;
+  irs::Filter* leaf = nullptr;
+};
+
+Claim ClaimOf(irs::BooleanFilter& scope) {
+  Claim claim;
+  for (auto* node = &scope;;) {
+    const auto required = node->Size(irs::Occur::Must);
+    if (required + node->Size(irs::Occur::Should) != 1) {
+      return claim;
+    }
+    const auto clauses =
+      node->Filters(required == 1 ? irs::Occur::Must : irs::Occur::Should);
+    if (clauses.empty()) {
+      return claim;
+    }
+    if (clauses[0]->type() != irs::Type<irs::BooleanFilter>::id()) {
+      claim.leaf = clauses[0].get();
+      return claim;
+    }
+    claim.group = &irs::utils::downCast<irs::BooleanFilter>(*clauses[0]);
+    node = claim.group;
+  }
 }
 
 bool HasScorableLeaf(const irs::Filter& filter) {
@@ -1563,17 +2041,16 @@ bool HasScorableLeaf(const irs::Filter& filter) {
   return false;
 }
 
-void ApplyScoreOverride(irs::BooleanFilter& scope, const irs::Scorer* scorer) {
+void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
+                        const irs::Scorer* scorer) {
+  if (ctx.negated) {
+    return;
+  }
   const auto scored_clauses =
     scope.Size(irs::Occur::Must) + scope.Size(irs::Occur::Should);
-  if (scored_clauses == 1) {
-    for (const auto occur : {irs::Occur::Must, irs::Occur::Should}) {
-      for (const auto& child : scope.Filters(occur)) {
-        if (child->GetScorer() == &irs::DefaultConstScore()) {
-          child->SetScorer(scorer);
-        }
-      }
-    }
+  if (auto* leaf = ClaimOf(scope).leaf;
+      leaf && leaf->GetScorer() == &irs::DefaultConstScore()) {
+    leaf->SetScorer(scorer);
   }
   if (irs::NeedsTermStats(*scorer) && scored_clauses != 0 &&
       !HasScorableLeaf(scope)) {
@@ -1600,42 +2077,73 @@ BoolTarget ScopeTarget(const std::unique_ptr<irs::BooleanFilter>& scope) {
 }
 
 void CloseScope(BoolTarget parent, std::unique_ptr<irs::BooleanFilter> scope) {
-  if (absl::c_any_of(irs::kAllOccur, [&](irs::Occur occur) {
-        return scope->Size(occur) != 0;
-      })) {
+  if (!scope->Empty()) {
     parent.Add(std::move(scope));
   }
 }
 
-irs::BooleanFilter* InnermostGroup(irs::BooleanFilter& scope) {
-  irs::BooleanFilter* group = nullptr;
-  for (auto* node = &scope;;) {
-    const auto clauses = node->Filters(irs::Occur::Must);
-    if (clauses.size() != 1 || node->Size(irs::Occur::Must) != 1 ||
-        node->Size(irs::Occur::Should) != 0 ||
-        node->Size(irs::Occur::MustNot) != 0 ||
-        clauses[0]->type() != irs::Type<irs::BooleanFilter>::id()) {
-      break;
-    }
-    group = &irs::utils::downCast<irs::BooleanFilter>(*clauses[0]);
-    node = group;
+irs::ScoreMergeType* WordsMerge(irs::Filter& filter) {
+  const auto type = filter.type();
+  if (type == irs::Type<irs::ByPrefix>::id()) {
+    return &irs::utils::downCast<irs::ByPrefix>(filter)
+              .mutable_options()
+              ->merge;
   }
-  return group;
+  if (type == irs::Type<irs::ByWildcard>::id()) {
+    return &irs::utils::downCast<irs::ByWildcard>(filter)
+              .mutable_options()
+              ->merge;
+  }
+  if (type == irs::Type<irs::ByRegexp>::id()) {
+    return &irs::utils::downCast<irs::ByRegexp>(filter)
+              .mutable_options()
+              ->merge;
+  }
+  if (type == irs::Type<irs::ByRange>::id()) {
+    return &irs::utils::downCast<irs::ByRange>(filter).mutable_options()->merge;
+  }
+  if (type == irs::Type<irs::ByEditDistance>::id()) {
+    return &irs::utils::downCast<irs::ByEditDistance>(filter)
+              .mutable_options()
+              ->merge;
+  }
+  return nullptr;
 }
 
 void ApplyMerge(irs::BooleanFilter& scope, TSQueryMerge merge) {
   if (merge == TSQueryMerge::Default) {
     return;
   }
-  auto* group = InnermostGroup(scope);
-  if (!group) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("::merge(...) applies to a boolean group"),
-                    ERR_HINT("Write it on an AND / OR of predicates, e.g. "
-                             "(a @@ 'x' OR a @@ 'y')::merge('max')."));
+  const auto type = merge == TSQueryMerge::Max ? irs::ScoreMergeType::Max
+                                               : irs::ScoreMergeType::Sum;
+  const auto claim = ClaimOf(scope);
+  if (auto* leaf = claim.leaf) {
+    if (leaf->GetScorer() == &irs::ForceConstScore()) {
+      if (type == irs::ScoreMergeType::Sum) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("::merge('sum') cannot apply to a match that always scores "
+                  "a constant"),
+          ERR_HINT("Such a match scores its constant once per row, however "
+                   "many of its terms the row holds."));
+      }
+      return;
+    }
+    if (auto* words = WordsMerge(*leaf)) {
+      *words = type;
+      return;
+    }
   }
-  group->SetMergeType(merge == TSQueryMerge::Max ? irs::ScoreMergeType::Max
-                                                 : irs::ScoreMergeType::Sum);
+  if (!claim.group) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("::merge(...) applies to a boolean group or a "
+                            "pattern match"),
+                    ERR_HINT("Write it on an AND / OR of predicates, e.g. "
+                             "(a @@ 'x' OR a @@ 'y')::merge('max'), or on a "
+                             "prefix, wildcard, regular expression, range or "
+                             "fuzzy match."));
+  }
+  claim.group->SetMergeType(type);
 }
 
 bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
@@ -1653,7 +2161,7 @@ bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
   auto scope = OpenScope();
   BuildTSQuery(ScopeTarget(scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
-  ApplyScoreOverride(*scope, scorer);
+  ApplyScoreOverride(ctx, *scope, scorer);
   CloseScope(parent, std::move(scope));
   return true;
 }
@@ -1739,7 +2247,7 @@ bool TryDispatchSqlScoreCast(BoolTarget filter, const FilterContext& ctx,
     ctx, duckdb::BoundCastExpression::Child(cast_expr), "::score(...)",
     "score is only meaningful inside an inverted-index match. Move it into an "
     "`@@` match or remove it.");
-  ApplyScoreOverride(*scope, scorer);
+  ApplyScoreOverride(ctx, *scope, scorer);
   CloseScope(filter, std::move(scope));
   return true;
 }
@@ -1754,10 +2262,13 @@ bool TryDispatchSqlMergeCast(BoolTarget filter, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
+  const auto& child = duckdb::BoundCastExpression::Child(cast_expr);
   auto scope = BuildSqlModifierScope(
-    ctx, duckdb::BoundCastExpression::Child(cast_expr), "::merge",
+    ctx, child, "::merge",
     "merge is only meaningful on an inverted-index boolean group.");
-  ApplyMerge(*scope, *merge);
+  if (child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    ApplyMerge(*scope, *merge);
+  }
   CloseScope(filter, std::move(scope));
   return true;
 }
@@ -1781,12 +2292,7 @@ size_t CountMinMatchBranches(const duckdb::Expression& operand) {
       cur->Cast<duckdb::BoundFunctionExpression>()));
   }
   if (cur->GetExpressionType() != duckdb::ExpressionType::CONJUNCTION_OR) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("::min_match(K) applies to an OR of predicates"),
-      ERR_HINT("Write it on an OR group, e.g. (a @@ 'x' OR b @@ 'y' OR c @@ "
-               "'z')::min_match(2). To count the words or alternatives of one "
-               "@@ match, put it on the query: col @@ 'x y z'::min_match(2)."));
+    ThrowMinMatchWithoutOr();
   }
   return cur->Cast<duckdb::BoundConjunctionExpression>().GetChildren().size();
 }
@@ -1813,7 +2319,7 @@ bool TryDispatchSqlMinMatchCast(BoolTarget filter, const FilterContext& ctx,
   CheckMinMatchGroup(cast_expr, *min_match, branches);
   auto scope =
     BuildSqlModifierScope(ctx, operand, "::min_match", kMinMatchUnclaimedHint);
-  auto* group = InnermostGroup(*scope);
+  auto* group = ClaimOf(*scope).group;
   SDB_ASSERT(group && group->Size(irs::Occur::Should) == branches);
   SetMinMatch(*group, *min_match);
   CloseScope(filter, std::move(scope));
@@ -1876,7 +2382,7 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("::tokenize('keyword'): inner expression has unsupported "
               "shape"));
   }
-  auto wrapper = ResolveTokenizerOrThrow(ctx, tokenizer);
+  auto wrapper = ResolveTokenizerOrThrow(ctx, tokenizer, column_info);
   auto sub_ctx = ctx.WithTokenizer(*wrapper);
   if (val) {
     // Don't recurse on a folded constant: its type still carries the
@@ -1908,7 +2414,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       return FindColumnRefInfo(
         ctx, operand.Cast<duckdb::BoundColumnRefExpression>());
     }
-    return FindColumnInfoForExpr(ctx, operand);
+    return FindIndexedExpressionInfo(ctx, operand);
   };
   const auto* left_info = operand_info(lhs);
   const auto* right_info = operand_info(rhs);
@@ -1946,18 +2452,20 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
 absl::Status FromComparisonExpression(
   BoolTarget filter, const FilterContext& ctx,
   const duckdb::BoundFunctionExpression& cmp) {
-  const auto& left = duckdb::BoundComparisonExpression::Left(cmp);
-  const auto& right = duckdb::BoundComparisonExpression::Right(cmp);
-  const auto cmp_type = cmp.GetExpressionType();
-  if (ctx.expr_getter && !TryGetConstant(left) && !TryGetConstant(right)) {
+  const auto* left = &duckdb::BoundComparisonExpression::Left(cmp);
+  const auto* right = &duckdb::BoundComparisonExpression::Right(cmp);
+  auto cmp_type = cmp.GetExpressionType();
+  if (TryGetConstant(*left)) {
+    if (!TryGetConstant(*right)) {
+      std::swap(left, right);
+      cmp_type = duckdb::FlipComparisonExpression(cmp_type);
+    }
+  } else if (ctx.expr_getter && !TryGetConstant(*right)) {
     if (FindColumnInfoForExpr(ctx, cmp)) {
       const duckdb::BoundConstantExpression value{duckdb::Value::BOOLEAN(true)};
       return FromBinaryEq<true>(filter, ctx, cmp, value, false);
     }
-    auto negated = cmp.Copy();
-    duckdb::BoundComparisonExpression::SetType(
-      negated->Cast<duckdb::BoundFunctionExpression>(),
-      duckdb::NegateComparisonExpression(cmp_type));
+    const auto negated = NegatedComparison(cmp);
     if (FindColumnInfoForExpr(ctx, *negated)) {
       const duckdb::BoundConstantExpression value{
         duckdb::Value::BOOLEAN(false)};
@@ -1966,15 +2474,15 @@ absl::Status FromComparisonExpression(
   }
   switch (cmp_type) {
     case duckdb::ExpressionType::COMPARE_EQUAL:
-      return FromBinaryEq<true>(filter, ctx, left, right, false);
+      return FromBinaryEq<true>(filter, ctx, *left, *right, false);
     case duckdb::ExpressionType::COMPARE_NOTEQUAL:
-      return FromBinaryEq<true>(filter, ctx, left, right, true);
+      return FromBinaryEq<true>(filter, ctx, *left, *right, true);
     case duckdb::ExpressionType::COMPARE_LESSTHAN:
     case duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO:
     case duckdb::ExpressionType::COMPARE_GREATERTHAN:
     case duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO: {
       auto op = GetComparisonOp(cmp_type);
-      return FromComparison<true>(filter, ctx, left, right, op);
+      return FromComparison<true>(filter, ctx, *left, *right, op);
     }
     default:
       return absl::UnimplementedError(absl::StrCat(
@@ -2057,6 +2565,17 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
     case duckdb::ExpressionClass::BOUND_FUNCTION:
       return FromFunctionExpression(
         filter, ctx, expr.Cast<duckdb::BoundFunctionExpression>());
+    case duckdb::ExpressionClass::BOUND_CONSTANT: {
+      const auto value =
+        expr.Cast<duckdb::BoundConstantExpression>().GetValue().DefaultCastAs(
+          duckdb::LogicalType::BOOLEAN);
+      if (value.IsNull() || duckdb::BooleanValue::Get(value) == ctx.negated) {
+        AddFilter<irs::Empty>(filter);
+      } else {
+        AddFilter<irs::All>(filter);
+      }
+      return absl::OkStatus();
+    }
     default:
       return absl::UnimplementedError(
         absl::StrCat("Unsupported expression class: ",
@@ -2081,15 +2600,9 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
   return &cur->Cast<duckdb::BoundConstantExpression>().GetValue();
 }
 
-void UnwrapElementType(SearchColumnInfo& info) {
-  if (info.logical_type.id() == duckdb::LogicalTypeId::LIST) {
-    info.logical_type = duckdb::ListType::GetChildType(info.logical_type);
-  } else if (info.logical_type.id() == duckdb::LogicalTypeId::ARRAY) {
-    info.logical_type = duckdb::ArrayType::GetChildType(info.logical_type);
-  }
-}
+namespace {
 
-const SearchColumnInfo* FindColumnRefInfo(
+const SearchColumnInfo* LookupColumnRef(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
   auto cache_it = ctx.column_cache.find(ref.Binding());
   if (cache_it != ctx.column_cache.end()) {
@@ -2102,9 +2615,22 @@ const SearchColumnInfo* FindColumnRefInfo(
   if (!info) {
     return nullptr;
   }
-  UnwrapElementType(*info);
+  info->logical_type = irs::analysis::ElementType(info->logical_type);
   return &ctx.column_cache.emplace(ref.Binding(), std::move(info.value()))
             .first->second;
+}
+
+bool KeyOnly(const SearchColumnInfo& info) {
+  return !irs::field_limits::valid(info.field_id) &&
+         irs::field_limits::valid(info.key_field);
+}
+
+}  // namespace
+
+const SearchColumnInfo* FindColumnRefInfo(
+  const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
+  const auto* info = LookupColumnRef(ctx, ref);
+  return info && !KeyOnly(*info) ? info : nullptr;
 }
 
 const duckdb::BoundColumnRefExpression* TryGetColumnRef(
@@ -2115,8 +2641,14 @@ const duckdb::BoundColumnRefExpression* TryGetColumnRef(
   return &expr.Cast<duckdb::BoundColumnRefExpression>();
 }
 
-bool IsNumericTypeId(duckdb::LogicalTypeId id) {
-  return term_dict::IsNumeric(term_dict::Classify(id));
+const SearchColumnInfo* FindKeyColumnInfo(const FilterContext& ctx,
+                                          const duckdb::Expression& expr) {
+  const auto* ref = TryGetColumnRef(expr);
+  if (!ref) {
+    return nullptr;
+  }
+  const auto* info = LookupColumnRef(ctx, *ref);
+  return info && KeyOnly(*info) ? info : nullptr;
 }
 
 struct UnwrappedField {
@@ -2132,8 +2664,106 @@ UnwrappedField UnwrapFieldCast(const duckdb::Expression& expr) {
   return {&duckdb::BoundCastExpression::Child(c), c.GetReturnType()};
 }
 
+namespace {
+
+struct IntegerKind {
+  uint8_t bits;
+  bool is_signed;
+  uint8_t digits;
+};
+
+std::optional<IntegerKind> IntegerKindOf(duckdb::LogicalTypeId id) {
+  using enum duckdb::LogicalTypeId;
+  switch (id) {
+    case TINYINT:
+      return IntegerKind{.bits = 8, .is_signed = true, .digits = 3};
+    case SMALLINT:
+      return IntegerKind{.bits = 16, .is_signed = true, .digits = 5};
+    case INTEGER:
+      return IntegerKind{.bits = 32, .is_signed = true, .digits = 10};
+    case BIGINT:
+      return IntegerKind{.bits = 64, .is_signed = true, .digits = 19};
+    case HUGEINT:
+      return IntegerKind{.bits = 128, .is_signed = true, .digits = 39};
+    case UTINYINT:
+      return IntegerKind{.bits = 8, .is_signed = false, .digits = 3};
+    case USMALLINT:
+      return IntegerKind{.bits = 16, .is_signed = false, .digits = 5};
+    case UINTEGER:
+      return IntegerKind{.bits = 32, .is_signed = false, .digits = 10};
+    case UBIGINT:
+      return IntegerKind{.bits = 64, .is_signed = false, .digits = 20};
+    case UHUGEINT:
+      return IntegerKind{.bits = 128, .is_signed = false, .digits = 39};
+    default:
+      return std::nullopt;
+  }
+}
+
+bool IsLosslessWidening(const duckdb::LogicalType& from,
+                        const duckdb::LogicalType& to) {
+  using enum duckdb::LogicalTypeId;
+  if (from == to) {
+    return true;
+  }
+  if (from.id() == FLOAT) {
+    return to.id() == DOUBLE;
+  }
+  uint8_t to_width = 0;
+  uint8_t to_scale = 0;
+  if (to.id() == DECIMAL) {
+    to.GetDecimalProperties(to_width, to_scale);
+  }
+  if (from.id() == DECIMAL) {
+    uint8_t width = 0;
+    uint8_t scale = 0;
+    from.GetDecimalProperties(width, scale);
+    return to.id() == DECIMAL && to_scale >= scale &&
+           to_width - to_scale >= width - scale;
+  }
+  const auto source = IntegerKindOf(from.id());
+  if (!source) {
+    return false;
+  }
+  if (to.id() == DECIMAL) {
+    return to_width - to_scale >= source->digits;
+  }
+  if (to.id() == DOUBLE) {
+    return source->bits <= 32;
+  }
+  if (to.id() == FLOAT) {
+    return source->bits <= 16;
+  }
+  const auto target = IntegerKindOf(to.id());
+  if (!target) {
+    return false;
+  }
+  if (source->is_signed) {
+    return target->is_signed && target->bits >= source->bits;
+  }
+  return target->bits > source->bits ||
+         (!target->is_signed && target->bits == source->bits);
+}
+
+bool KeepsValue(const duckdb::Expression& cast) {
+  const auto& bound = duckdb::BoundCastExpression::GetBoundCast(
+    cast.Cast<duckdb::BoundFunctionExpression>());
+  return bound.UsesFunction(duckdb::DefaultCasts::NopCast) ||
+         bound.UsesFunction(duckdb::DefaultCasts::ReinterpretCast);
+}
+
+}  // namespace
+
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
                                               const duckdb::Expression& expr) {
+  if (!ComputedFromRowAlone(expr)) {
+    return nullptr;
+  }
+  return FindIndexedExpressionInfo(ctx, expr);
+}
+
+const SearchColumnInfo* FindIndexedExpressionInfo(
+  const FilterContext& ctx, const duckdb::Expression& expr) {
   if (const auto* col_ref = TryGetColumnRef(expr)) {
     const auto* info = FindColumnRefInfo(ctx, *col_ref);
     return info && !info->index_fields ? info : nullptr;
@@ -2143,65 +2773,312 @@ const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
   std::optional<SearchColumnInfo> info;
   bool matched_unwrapped = false;
   if (ctx.expr_getter) {
-    info = (*ctx.expr_getter)(*unwrapped.expr);
-    if (info) {
-      matched_unwrapped = true;
-    } else {
-      info = (*ctx.expr_getter)(expr);
+    info = (*ctx.expr_getter)(expr);
+    if (!info && unwrapped.expr != &expr) {
+      info = (*ctx.expr_getter)(*unwrapped.expr);
+      matched_unwrapped = static_cast<bool>(info);
     }
   }
   if (!info) {
     return nullptr;
   }
 
-  if (info->logical_type.id() == duckdb::LogicalTypeId::LIST) {
-    info->logical_type = duckdb::ListType::GetChildType(info->logical_type);
-  } else if (info->logical_type.id() == duckdb::LogicalTypeId::ARRAY) {
-    info->logical_type = duckdb::ArrayType::GetChildType(info->logical_type);
-  }
+  info->logical_type = irs::analysis::ElementType(info->logical_type);
 
-  if (matched_unwrapped && unwrapped.override_type &&
-      unwrapped.override_type->id() != info->logical_type.id()) {
-    if (IsNumericTypeId(unwrapped.override_type->id())) {
-      if (!irs::field_limits::valid(info->numeric_field_id)) {
+  if (matched_unwrapped && unwrapped.override_type) {
+    auto cast_type = *unwrapped.override_type;
+    if (info->layout == irs::DictLayout::JsonList) {
+      cast_type = irs::analysis::ElementType(cast_type);
+    }
+    if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
+      if (cast_type != info->logical_type) {
         return nullptr;
       }
-      // Numeric field id is set up -> it's json leaf
-      info->logical_type = duckdb::LogicalType::DOUBLE;
-    } else {
-      info->logical_type = *unwrapped.override_type;
+    } else if (!irs::IsJson(info->layout) &&
+               term_dict::IsNumeric(info->logical_type.id())) {
+      if (!IsLosslessWidening(info->logical_type, cast_type)) {
+        return nullptr;
+      }
+    } else if (cast_type.id() != info->logical_type.id()) {
+      if (!irs::IsJson(info->layout)) {
+        return nullptr;
+      }
+      if (cast_type.id() == duckdb::LogicalTypeId::DOUBLE ||
+          cast_type.id() == duckdb::LogicalTypeId::BOOLEAN) {
+        info->logical_type = cast_type;
+      } else if (cast_type.id() != duckdb::LogicalTypeId::BLOB) {
+        return nullptr;
+      }
+    } else if (!irs::IsJson(info->layout) && !KeepsValue(expr)) {
+      return nullptr;
     }
   }
 
-  if (!term_dict::IsSupported(term_dict::Classify(info->logical_type.id()))) {
+  if (!term_dict::IsIndexable(info->logical_type)) {
     return nullptr;
   }
-  info->field_id = PickPerKindFieldId(*info, info->logical_type.id());
-  auto it = ctx.expr_cache.find(info->field_id);
-  if (it != ctx.expr_cache.end()) {
-    return &it->second;
+  const ExprCacheKey key{.field = info->field_id,
+                         .type = info->logical_type.id()};
+  return &ctx.expr_cache.try_emplace(key, std::move(*info)).first->second;
+}
+
+namespace {
+
+bool IsTextConstant(const duckdb::Value& value) {
+  const auto id = value.type().id();
+  return id == duckdb::LogicalTypeId::VARCHAR ||
+         id == duckdb::LogicalTypeId::STRING_LITERAL ||
+         id == duckdb::LogicalTypeId::BLOB;
+}
+
+bool IsExactNumber(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::DECIMAL ||
+         IntegerKindOf(type.id());
+}
+
+struct DecimalText {
+  bool negative;
+  std::string_view whole;
+  std::string_view fraction;
+};
+
+DecimalText SplitDecimal(std::string_view text) {
+  const bool negative = text.starts_with('-');
+  if (negative) {
+    text.remove_prefix(1);
   }
-  const auto field_id = info->field_id;
-  return &ctx.expr_cache.emplace(field_id, std::move(info.value()))
-            .first->second;
-}
-
-bool IsFilterableType(duckdb::LogicalTypeId type_id) {
-  return term_dict::IsSupported(term_dict::Classify(type_id));
-}
-
-void ValidateFilterType(duckdb::LogicalTypeId type_id) {
-  if (!IsFilterableType(type_id)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Unsupported type id ", static_cast<int>(type_id), " for filter"),
-      ERR_HINT("The value's type must match the column's indexed type."));
+  const auto dot = text.find('.');
+  auto whole = text.substr(0, dot);
+  auto fraction =
+    dot == std::string_view::npos ? std::string_view{} : text.substr(dot + 1);
+  while (whole.starts_with('0')) {
+    whole.remove_prefix(1);
   }
+  while (fraction.ends_with('0')) {
+    fraction.remove_suffix(1);
+  }
+  return {.negative = negative && !(whole.empty() && fraction.empty()),
+          .whole = whole,
+          .fraction = fraction};
 }
 
-bool IsRangeNumericValueType(duckdb::LogicalTypeId id) {
-  return term_dict::IsNumeric(term_dict::Classify(id)) ||
-         id == duckdb::LogicalTypeId::DECIMAL;
+int CompareDecimalText(std::string_view lhs, std::string_view rhs) {
+  const auto a = SplitDecimal(lhs);
+  const auto b = SplitDecimal(rhs);
+  if (a.negative != b.negative) {
+    return a.negative ? -1 : 1;
+  }
+  int order = 0;
+  if (a.whole.size() != b.whole.size()) {
+    order = a.whole.size() < b.whole.size() ? -1 : 1;
+  } else if (const int whole = a.whole.compare(b.whole); whole != 0) {
+    order = whole < 0 ? -1 : 1;
+  } else if (const int fraction = a.fraction.compare(b.fraction);
+             fraction != 0) {
+    order = fraction < 0 ? -1 : 1;
+  }
+  return a.negative ? -order : order;
+}
+
+struct ColumnCast {
+  duckdb::Value value;
+  int outside = 0;
+};
+
+ColumnCast CastToColumn(const duckdb::Value& value,
+                        const duckdb::LogicalType& type) {
+  if (value.type() == type) {
+    return {.value = value};
+  }
+  std::string error;
+  if (auto cast = value.DefaultTryCastAs(type, &error)) {
+    return {.value = std::move(*cast)};
+  }
+  if (!IsTextConstant(value)) {
+    if (value.type().IsNumeric() && type.IsNumeric()) {
+      const bool above = duckdb::ValueOperations::GreaterThan(
+        value, duckdb::Value::Numeric(value.type(), 0));
+      if (type.id() == duckdb::LogicalTypeId::FLOAT) {
+        constexpr auto kInf = std::numeric_limits<float>::infinity();
+        return {.value = duckdb::Value::FLOAT(above ? kInf : -kInf)};
+      }
+      return {.value = duckdb::Value{}, .outside = above ? 1 : -1};
+    }
+    if (const auto max =
+          duckdb::Value::MaximumValue(type).DefaultTryCastAs(value.type());
+        max && duckdb::ValueOperations::GreaterThan(value, *max)) {
+      return {.value = duckdb::Value{}, .outside = 1};
+    }
+    if (const auto min =
+          duckdb::Value::MinimumValue(type).DefaultTryCastAs(value.type());
+        min && duckdb::ValueOperations::GreaterThan(*min, value)) {
+      return {.value = duckdb::Value{}, .outside = -1};
+    }
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG(error));
+}
+
+int CastOrder(const duckdb::Value& cast, const duckdb::Value& value) {
+  if (cast.type() == value.type() || IsTextConstant(value) ||
+      (IntegerKindOf(value.type().id()) && IsExactNumber(cast.type()))) {
+    return 0;
+  }
+  if (IsExactNumber(cast.type()) && IsExactNumber(value.type())) {
+    return CompareDecimalText(cast.ToString(), value.ToString());
+  }
+  if (duckdb::ValueOperations::GreaterThan(cast, value)) {
+    return 1;
+  }
+  return duckdb::ValueOperations::GreaterThan(value, cast) ? -1 : 0;
+}
+
+template<typename F>
+void WithNumericValue(const duckdb::LogicalType& type,
+                      const duckdb::Value& value, F&& f) {
+  SDB_ASSERT(value.type() == type);
+  const bool numeric = term_dict::DispatchNumericKind(
+    term_dict::IndexedKind(type), [&]<duckdb::LogicalTypeId Kind>() {
+      f(term_dict::PromoteNumericValue(term_dict::NumericValueOf<Kind>(
+        [&]<typename T>() { return value.GetValueUnsafe<T>(); })));
+    });
+  SDB_ASSERT(numeric);
+}
+
+struct NumericBound {
+  enum class Kind : uint8_t {
+    Unbounded,
+    Term,
+    Empty,
+  };
+
+  Kind kind = Kind::Unbounded;
+  irs::bstring term;
+  bool strict = false;
+};
+
+NumericBound ResolveNumericBound(const duckdb::LogicalType& type,
+                                 const duckdb::Value& value, bool upper,
+                                 bool strict) {
+  auto cast = CastToColumn(value, type);
+  if (cast.outside != 0) {
+    if ((cast.outside > 0) != upper) {
+      return {.kind = NumericBound::Kind::Empty};
+    }
+    cast = CastToColumn(upper ? duckdb::Value::MaximumValue(type)
+                              : duckdb::Value::MinimumValue(type),
+                        type);
+    strict = false;
+  } else if (const int order = CastOrder(cast.value, value); order != 0) {
+    strict = upper ? order > 0 : order < 0;
+  }
+  NumericBound bound{.kind = NumericBound::Kind::Term, .strict = strict};
+  WithNumericValue(type, cast.value,
+                   [&](auto v) { irs::SetGranularNumericTerm(bound.term, v); });
+  return bound;
+}
+
+void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
+                     NumericBound&& bound) {
+  SDB_ASSERT(bound.kind != NumericBound::Kind::Empty);
+  auto& term = upper ? range.max : range.min;
+  auto& type = upper ? range.max_type : range.min_type;
+  if (bound.kind == NumericBound::Kind::Unbounded) {
+    term.clear();
+    type = irs::BoundType::Unbounded;
+    return;
+  }
+  term = std::move(bound.term);
+  type = bound.strict ? irs::BoundType::Exclusive : irs::BoundType::Inclusive;
+}
+
+bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
+                   const duckdb::Value& value, irs::TermClause& out) {
+  const auto type_id = type.id();
+  if (type_id == duckdb::LogicalTypeId::VARCHAR ||
+      type_id == duckdb::LogicalTypeId::BLOB) {
+    out.dict = {.layout = layout, .member = irs::DictMember::Strings};
+    out.term.assign(AsRawBytes(value));
+    return true;
+  }
+  if (type_id == duckdb::LogicalTypeId::BOOLEAN) {
+    out.dict = {.layout = layout,
+                .member = irs::BoolMember(BoolConstant(value))};
+    out.term.clear();
+    return true;
+  }
+  if (term_dict::IsNumeric(type_id)) {
+    out.dict = {.layout = layout, .member = irs::DictMember::Numbers};
+    WithNumericValue(type, value,
+                     [&](auto v) { irs::SetGranularNumericTerm(out.term, v); });
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
+                                              const duckdb::Value& value) {
+  if (!term_dict::IsNumeric(type.id())) {
+    return value;
+  }
+  auto cast = CastToColumn(value, type);
+  if (cast.outside != 0 || CastOrder(cast.value, value) != 0) {
+    return std::nullopt;
+  }
+  return std::move(cast.value);
+}
+
+void AddNumericRange(BoolTarget target, const FilterContext& ctx,
+                     const SearchColumnInfo& info, const duckdb::Value* min,
+                     bool min_strict, const duckdb::Value* max,
+                     bool max_strict) {
+  const auto& type = info.logical_type;
+  NumericBound lower;
+  NumericBound upper;
+  if (min) {
+    lower = ResolveNumericBound(type, *min, false, min_strict);
+  }
+  if (max) {
+    upper = ResolveNumericBound(type, *max, true, max_strict);
+  }
+  if (lower.kind == NumericBound::Kind::Empty ||
+      upper.kind == NumericBound::Kind::Empty) {
+    AddFilter<irs::Empty>(target);
+    return;
+  }
+  auto& range = AddFilter<irs::ByGranularRange>(target);
+  SetField(range, info, RefOf(info, irs::DictMember::Numbers));
+  range.SetBoost(ctx.boost);
+  SetLeafScorer(range, info);
+  auto& bounds = range.mutable_options()->range;
+  SetNumericBound(bounds, false, std::move(lower));
+  SetNumericBound(bounds, true, std::move(upper));
+}
+
+absl::Status SetupTermClause(irs::TermClause& clause,
+                             const SearchColumnInfo& column_info,
+                             const duckdb::Value& value) {
+  SDB_ASSERT(!value.IsNull(),
+             "UNKNOWN and Nulls should be handled as part of IS NULL operator. "
+             "For regular filter it should be just irs::Empty!");
+
+  auto type_id = column_info.logical_type.id();
+
+  if (!term_dict::IsIndexable(type_id)) {
+    return absl::UnimplementedError(absl::StrCat(
+      "Unsupported type id ", static_cast<int>(type_id), " for filter"));
+  }
+
+  if (!TryEncodeTerm(column_info.layout, column_info.logical_type, value,
+                     clause)) {
+    return absl::UnimplementedError(absl::StrCat(
+      "Unsupported type for term filter: ", static_cast<int>(type_id)));
+  }
+
+  clause.field = column_info.field_id;
+  return absl::OkStatus();
 }
 
 // Sees through the transit casts
@@ -2456,7 +3333,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
     } else if (parts->tokenizer == irs::KeywordTokenizer::type_name()) {
       emit(sub_ctx.WithTokenizer(sub_ctx.identity));
     } else {
-      auto wrapper = ResolveTokenizerOrThrow(ctx, parts->tokenizer);
+      auto wrapper =
+        ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info);
       emit(sub_ctx.WithTokenizer(*wrapper));
     }
   };
@@ -2469,7 +3347,7 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
     return;
   }
   if (scorer) {
-    ApplyScoreOverride(*scope, scorer);
+    ApplyScoreOverride(ctx, *scope, scorer);
   }
   ApplyMerge(*scope, parts->merge);
   CloseScope(parent, std::move(scope));
@@ -2575,7 +3453,9 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
 
   const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
   const auto op =
-    ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName());
+    IsTSQueryStructType(func.GetReturnType())
+      ? ClassifyTSQueryFunction(func.Function().GetName().GetIdentifierName())
+      : TSQueryOp::Unknown;
 
   constexpr TSQueryOp kMinMatchOps[] = {TSQueryOp::Or, TSQueryOp::Any,
                                         TSQueryOp::Tokenize, TSQueryOp::Boost};
@@ -2669,6 +3549,24 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
   SDB_UNREACHABLE();
 }
 
+namespace {
+
+absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
+                          const duckdb::Expression& conjunct) {
+  if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
+    return FromExpression(filter, ctx, conjunct);
+  }
+  auto scope = OpenScope();
+  if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
+    return s;
+  }
+  ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());
+  CloseScope(filter, std::move(scope));
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
   std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
@@ -2676,10 +3574,10 @@ absl::Status MakeSearchFilter(
   const ExpressionGetter& expr_getter, FilterScorers* scorers) {
   irs::KeywordTokenizer identity;
   duckdb::column_binding_map_t<SearchColumnInfo> column_cache;
-  irs::containers::NodeHashMap<irs::field_id, SearchColumnInfo> expr_cache;
+  ExprCache expr_cache;
 
-  static constinit SettingRef gLevenshteinMaxTerms{"sdb_levenshtein_max_terms"};
-  const auto levenshtein_max_terms = gLevenshteinMaxTerms.Int(context);
+  const auto levenshtein_max_terms =
+    GetIntSetting(context, "sdb_levenshtein_max_terms");
 
   FilterContext ctx{
     .negated = false,
@@ -2690,6 +3588,7 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
+    .role = &duckdb::Role(context),
     .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };
@@ -2697,12 +3596,24 @@ absl::Status MakeSearchFilter(
   for (const auto& expr : conjuncts) {
     SDB_ASSERT(expr);
 
-    if (auto s = FromExpression({&root, irs::Occur::Must}, ctx, *expr);
-        !s.ok()) {
+    if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr); !s.ok()) {
       return s;
     }
   }
   return absl::OkStatus();
+}
+
+std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
+  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+  auto node = std::make_unique<irs::BooleanFilter>();
+  const auto status = MakeSearchFilter(*node, {&conjunct, 1}, column_getter,
+                                       context, expr_getter, scorers);
+  if (!status.ok() || node->Empty()) {
+    return nullptr;
+  }
+  return node;
 }
 
 }  // namespace sdb::connector

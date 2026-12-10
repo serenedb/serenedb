@@ -7,7 +7,7 @@ CREATE TEXT SEARCH DICTIONARY rk_en AS
 
 statement ok
 CREATE TABLE rk (id BIGINT PRIMARY KEY, body TEXT)
-  WITH (storage = 'search', compaction_interval = 0,
+  WITH (compaction_interval = 0,
         optimize_top_k = 'bm25(1.2, 0.75)');
 
 statement ok
@@ -20,10 +20,10 @@ statement ok
 INSERT INTO rk VALUES (1, 'fox'), (2, 'fox fox'), (3, 'dog');
 
 statement ok
-VACUUM (REFRESH_TABLE) rk;
+VACUUM (FLUSH_TABLE) rk;
 
 statement ok
-SET sdb_faults = 'crash_after_search_wal_commit';
+SET sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO rk
@@ -33,7 +33,7 @@ FROM generate_series(4, 20000) AS s(i);
 
 connection after_crash
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-VACUUM (REFRESH_TABLE) rk;
+SELECT 1;
 
 connection after_crash
 query
@@ -44,41 +44,21 @@ count
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM rk WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM rk WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: rk                   │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, optimized           │
-│ Projections: id             │
-│ ~4,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=4000) Table: rk; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM rk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM rk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: rk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, optimized           │
-│ Projections: id             │
-│ ~4,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=4000) Index: rk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 connection after_crash
 statement ok

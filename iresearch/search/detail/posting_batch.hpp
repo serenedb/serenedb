@@ -25,72 +25,66 @@
 #include <type_traits>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/error/error.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
+#include "iresearch/formats/posting/block_io.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/format_block_128.hpp"
+#include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/posting_leaf.hpp"
-#include "iresearch/search/detail/posting_skip.hpp"
-#include "iresearch/search/detail/skip_walk.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/store/data_input.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
+template<uint32_t N>
 inline IRS_FORCE_INLINE uint32_t
-CopyBelow16(const doc_id_t* IRS_RESTRICT first, doc_id_t max,
-            doc_id_t* IRS_RESTRICT out) noexcept {
-#ifdef __AVX2__
-  const auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-  const auto hi =
-    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first + 8));
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(out), lo);
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + 8), hi);
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  const auto mask =
-    static_cast<uint32_t>(
-      _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(edge, lo)))) |
-    (static_cast<uint32_t>(
-       _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(edge, hi))))
-     << 8);
-  return static_cast<uint32_t>(std::countr_zero(~mask));
-#else
-  uint32_t n = 0;
-  while (n != 16 && first[n] < max) {
-    out[n] = first[n];
-    ++n;
+CopyBelow(const doc_id_t* IRS_RESTRICT first, doc_id_t max,
+          doc_id_t* IRS_RESTRICT out) noexcept {
+  static_assert(N == 8 || N == 16);
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    const auto lo = simd::Load<simd::I32x8>(first);
+    simd::Store(out, lo);
+    uint32_t below = simd::MoveMask(lo < edge);
+    if constexpr (N == 16) {
+      const auto hi = simd::Load<simd::I32x8>(first + 8);
+      simd::Store(out + 8, hi);
+      below |= uint32_t{simd::MoveMask(hi < edge)} << 8;
+    }
+    return static_cast<uint32_t>(std::countr_one(below));
+  } else {
+    uint32_t n = 0;
+    while (n != N && first[n] < max) {
+      out[n] = first[n];
+      ++n;
+    }
+    return n;
   }
-  return n;
-#endif
 }
 
 inline IRS_FORCE_INLINE uint32_t
 CopyBelow(const doc_id_t* IRS_RESTRICT first, const doc_id_t* IRS_RESTRICT last,
           doc_id_t max, doc_id_t* IRS_RESTRICT out) noexcept {
   uint32_t n = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  for (; first + 8 <= last; first += 8) {
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + n), ids);
-    const auto keep = _mm256_cmpgt_epi32(edge, ids);
-    const auto mask =
-      static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(keep)));
-    n += static_cast<uint32_t>(std::popcount(mask));
-    if (mask != 0xFF) {
-      return n;
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    for (; first + 8 <= last; first += 8) {
+      const auto ids = simd::Load<simd::I32x8>(first);
+      simd::Store(out + n, ids);
+      const uint32_t mask = simd::MoveMask(ids < edge);
+      n += static_cast<uint32_t>(std::popcount(mask));
+      if (mask != 0xFF) {
+        return n;
+      }
     }
   }
-#endif
   while (first != last && *first < max) {
     out[n++] = *first++;
   }
@@ -104,22 +98,19 @@ inline IRS_FORCE_INLINE uint32_t CopyBelow(const doc_id_t* IRS_RESTRICT first,
                                            const score_t* IRS_RESTRICT src,
                                            score_t* IRS_RESTRICT dst) noexcept {
   uint32_t n = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_epi32(static_cast<int32_t>(max));
-  for (; first + 8 <= last; first += 8, src += 8) {
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + n), ids);
-    _mm256_storeu_ps(dst + n, _mm256_loadu_ps(src));
-    const auto keep = _mm256_cmpgt_epi32(edge, ids);
-    const auto mask =
-      static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(keep)));
-    n += static_cast<uint32_t>(std::popcount(mask));
-    if (mask != 0xFF) {
-      return n;
+  if constexpr (simd::kNativeMoveMask) {
+    const auto edge = static_cast<int32_t>(max);
+    for (; first + 8 <= last; first += 8, src += 8) {
+      const auto ids = simd::Load<simd::I32x8>(first);
+      simd::Store(out + n, ids);
+      simd::Store(dst + n, simd::Load<simd::F32x8>(src));
+      const uint32_t mask = simd::MoveMask(ids < edge);
+      n += static_cast<uint32_t>(std::popcount(mask));
+      if (mask != 0xFF) {
+        return n;
+      }
     }
   }
-#endif
   while (first != last && *first < max) {
     out[n] = *first++;
     dst[n] = *src++;
@@ -129,16 +120,27 @@ inline IRS_FORCE_INLINE uint32_t CopyBelow(const doc_id_t* IRS_RESTRICT first,
 }
 
 template<typename InputType, bool Scored>
-class PostingBatch {
+class PostingBatch
+  : public PostingLeaf<InputType, Scored ? kScoredBatchShape : kBatchShape> {
+  using Base = PostingLeaf<InputType, Scored ? kScoredBatchShape : kBatchShape>;
+
  public:
-  static constexpr uint32_t kBlock = doc_limits::kBlockSize;
+  using Base::kBlock;
 
   doc_id_t Last() const noexcept { return _last; }
 
-  uint32_t Left() const noexcept { return _left_in_list; }
-
   bool Step(doc_id_t live) {
-    return StepToLive(_walk, In(), live, _left_in_list, _last);
+    if (live - _last <= kBlock || !_walk.Armed()) {
+      return true;
+    }
+    _left_in_list = _walk.Seek(live, In());
+    if (_left_in_list == 0) {
+      return false;
+    }
+    const auto landing = _walk.Landing();
+    In().Seek(landing.doc_ptr);
+    _last = landing.doc;
+    return true;
   }
 
   bool Start(doc_id_t min) {
@@ -152,94 +154,43 @@ class PostingBatch {
   }
 
  protected:
-  IRS_FORCE_INLINE InputType& In() const noexcept {
-    return irs::utils::downCast<InputType>(*_in);
-  }
-
-  IRS_FORCE_INLINE uint32_t* Enc() noexcept { return EncOf<InputType>(_enc); }
-
-  void OpenInput(const PostingMeta& meta, const IndexInput& doc_in,
-                 bool bounds) {
-    _in = doc_in.Reopen();
-    if (!_in) [[unlikely]] {
-      throw IoError{"failed to reopen document input"};
-    }
-    auto& in = In();
-    in.Seek(meta.doc_start);
-    LimitDocReadahead(in, meta);
-    if (meta.docs_count < kBlock) {
-      SkipScoreBounds(bounds, in);
-    }
-    _left_in_list = meta.docs_count;
-  }
-
-  void ArmWalk(const PostingMeta& meta, IndexFeatures layout, bool bounds) {
-    if (meta.docs_count > kBlock) {
-      _walk.Arm(meta, SkipShapeOf(layout, bounds));
-    }
-  }
-
-  IRS_FORCE_INLINE void SetFreqLen(bool has_freq) noexcept {
-    static_assert(!Scored);
-    _freq_len.value = has_freq ? kBlock : 0;
-  }
-
-  void MakeScore(const SubReader& segment, const TermReader& field,
-                 const ScoreArgs& args) {
-    static_assert(Scored);
-    _provider.freq.value = _freqs.data;
-    _score.fetcher = args.fetcher;
-    SDB_ASSERT(args.scorer != nullptr);
-    _score.score = args.scorer->PrepareScorer({
-      .segment = segment,
-      .field = field.meta(),
-      .doc_attrs = _provider,
-      .fetcher = *args.fetcher,
-      .stats = args.stats,
-      .boost = args.boost,
-    });
-  }
-
-  IRS_FORCE_INLINE void SkipFreqs(uint32_t len) {
-    static_assert(!Scored);
-    SDB_ASSERT(len != 0);
-    if (len == _freq_len.value) {
-      FormatTraits128::SkipBlock(In());
-    }
-  }
+  using Base::_freqs;
+  using Base::_in;
+  using Base::_last;
+  using Base::_left_in_list;
+  using Base::_provider;
+  using Base::_score;
+  using Base::_walk;
+  using Base::ArmWalk;
+  using Base::Enc;
+  using Base::In;
+  using Base::MakeScore;
+  using Base::OpenInput;
+  using Base::OpenList;
+  using Base::SetFreqLen;
+  using Base::SkipFreqs;
 
   IRS_FORCE_INLINE void ReadDocs(doc_id_t* IRS_RESTRICT dest, uint32_t len) {
-    FormatTraits128::ReadTailDeltaAt(len, In(), Enc(), dest, _last);
+    In().Advance();
+    block_io::ReadTailDeltaAt(len, In(), Enc(), dest, _last);
     _last = dest[len - 1];
     _left_in_list -= len;
   }
 
-  void ScoreBlock(const doc_id_t* docs, score_t* scores) {
+  IRS_FORCE_INLINE void ScoreBlock(const doc_id_t* docs, score_t* scores) {
     static_assert(Scored);
-    FormatTraits128::ReadBlock(In(), Enc(), _freqs.data);
-    _score.fetcher->FetchPostingBlock(
-      std::span<const doc_id_t, kBlock>{docs, kBlock});
-    _score.score.ScorePostingBlock(scores);
+    block_io::ReadBlock<block_io::kFreqBias>(In(), Enc(), _freqs.data);
+    FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, scores,
+                              this->NextLast());
   }
 
   void ScoreTail(const doc_id_t* docs, score_t* scores, uint32_t len) {
     static_assert(Scored);
-    FormatTraits128::ReadTail(len, In(), Enc(), _freqs.data);
+    block_io::ReadTail<block_io::kFreqBias>(len, In(), Enc(), _freqs.data);
     _provider.freq.value = _freqs.data + (kBlock - len);
-    _score.fetcher->Fetch(std::span<const doc_id_t>{docs, len});
-    _score.score.Score(scores, static_cast<scores_size_t>(len));
+    FetchAndScore(*_score.fetcher, _score.score, docs, scores, len);
     _provider.freq.value = _freqs.data;
   }
-
-  [[no_unique_address]] NeedEnc<InputType> _enc;
-  [[no_unique_address]] utils::Need<Scored, FreqBuf> _freqs;
-  IndexInput::ptr _in;
-  doc_id_t _last = 0;
-  uint32_t _left_in_list = 0;
-  [[no_unique_address]] utils::Need<!Scored, FreqLen> _freq_len;
-  [[no_unique_address]] utils::Need<Scored, LeafScore> _score;
-  [[no_unique_address]] utils::Need<Scored, LeafProvider> _provider;
-  SkipWalk<InputType> _walk;
 };
 
 }  // namespace irs::detail

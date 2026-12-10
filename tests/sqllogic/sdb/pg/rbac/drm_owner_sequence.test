@@ -10,12 +10,7 @@
 # Lore: mop_seq / log_seq are the sequences. vedernikoff is the role that owns
 # them; clickclack is the role they get reassigned to.
 #
-# NOTE: the SERIAL-owned implicit sequence half of this slice is NOT covered --
-# SereneDB does not materialize an implicit `<table>_<col>_seq` for serial /
-# bigserial columns (no pg_class row of relkind 'S' appears), so there is no
-# sequence object for a role to own. On PostgreSQL that implicit sequence
-# follows ALTER TABLE ... OWNER TO and is reported as a separate "owner of
-# sequence" dependency; only standalone sequences are exercised here.
+# Serial columns' sequences are covered by any/pg/rbac/serial_sequence_owner.test.
 
 
 statement ok
@@ -65,11 +60,11 @@ statement ok
 ALTER SEQUENCE dseq_mop_seq OWNER TO dseq_vedernikoff;
 
 
-# PG: 2BP01, DETAIL "owner of sequence dseq_mop_seq" -> ignored.
 statement error
 DROP ROLE dseq_vedernikoff;
 ----
-db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it
+DETAIL: owner of sequence dseq_mop_seq
 
 
 # Drop the sequence -> dependency gone -> the role drops.
@@ -301,7 +296,7 @@ db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects 
 statement error
 DROP SEQUENCE dseq_mop_seq RESTRICT;
 ----
-db error: ERROR: Cannot drop entry "dseq_mop_seq" because there are entries that depend on it.<slt:ignore>
+db error: ERROR: cannot drop sequence dseq_mop_seq because other objects depend on it<slt:ignore>
 
 
 # CASCADE drops the sequence and its dependent default in one shot.

@@ -23,6 +23,7 @@
 
 #include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -47,11 +48,11 @@ inline constexpr irs::field_id kPhraseAnl = tests::FieldIdFor("phrase_anl");
 inline constexpr irs::field_id kPhrase = tests::FieldIdFor("phrase");
 
 auto StoreName() {
-  return [](irs::IndexWriter::Document& doc, const tests::Document& src) {
+  return [](irs::SegmentWriter::Batch& doc, const tests::Document& src) {
     const auto* name =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
     if (name) {
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kName, doc.DocId(), *name);
+      irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
     }
   };
 }
@@ -93,8 +94,9 @@ class CapturingScorer final : public irs::Scorer {
   void Target(BlockAttrs& attrs) noexcept { _attrs = &attrs; }
 
   void collect(irs::byte_type* stats, const irs::FieldCollector* field,
-               const irs::TermCollector* term) const final {
-    _impl.collect(stats, field, term);
+               const irs::TermCollector* term,
+               irs::StatsArena& arena) const final {
+    _impl.collect(stats, field, term, arena);
   }
 
   irs::IndexFeatures GetIndexFeatures() const final {
@@ -107,9 +109,8 @@ class CapturingScorer final : public irs::Scorer {
     return _impl.PrepareScorer(ctx);
   }
 
-  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter(
-    size_t max_levels) const final {
-    return _impl.PrepareScoreBoundWriter(max_levels);
+  irs::ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final {
+    return _impl.PrepareScoreBoundWriter();
   }
 
   irs::ScoreBoundSource::ptr PrepareScoreBoundSource() const final {
@@ -132,7 +133,7 @@ class CapturingScorer final : public irs::Scorer {
 class TermOrderScorer final : public irs::ScorerBase<TermOrderScorer, void> {
  public:
   void collect(irs::byte_type*, const irs::FieldCollector*,
-               const irs::TermCollector* term) const final {
+               const irs::TermCollector* term, irs::StatsArena&) const final {
     if (term != nullptr) {
       docs_with_term.push_back(term->docs_with_term);
     }
@@ -207,12 +208,11 @@ TEST_P(PhraseFilterTestCase, sequential_one_term) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   // read segment
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // empty field
   {
@@ -2153,12 +2153,11 @@ TEST_P(PhraseFilterTestCase, sequential_three_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   // read segment
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown fox"
   {
@@ -4090,12 +4089,11 @@ TEST_P(PhraseFilterTestCase, sequential_several_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   // read segment
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "fox ... quick"
   {
@@ -5914,12 +5912,11 @@ TEST_P(PhraseFilterTestCase, interval_several_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_interval.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
   // read segment
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "fox ... quick"
   {
@@ -6868,8 +6865,7 @@ TEST_P(PhraseFilterTestCase, fuzzy_slot_scale_varies_by_term) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
   auto rdr = open_reader();
 
@@ -6995,7 +6991,7 @@ TEST(by_phrase_test, boost) {
     irs::ByPhrase q;
     *q.mutable_field_id() = 1;
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
 
@@ -7006,7 +7002,7 @@ TEST(by_phrase_test, boost) {
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("quick"));
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
 
@@ -7019,7 +7015,7 @@ TEST(by_phrase_test, boost) {
     q.mutable_options()->push_back<irs::ByTermOptions>().term =
       irs::ViewCast<irs::byte_type>(std::string_view("brown"));
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
 
@@ -7034,7 +7030,7 @@ TEST(by_phrase_test, boost) {
       *q.mutable_field_id() = 1;
       q.SetBoost(boost);
 
-      tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
 
@@ -7049,7 +7045,7 @@ TEST(by_phrase_test, boost) {
 
       // a segment without the field matches nothing, and nothing carries no
       // boost -- so the boost is only observable where the field exists
-      tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                      counter};
       ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -7067,7 +7063,7 @@ TEST(by_phrase_test, boost) {
         irs::ViewCast<irs::byte_type>(std::string_view("brown"));
       q.SetBoost(boost);
 
-      tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
 
@@ -7093,7 +7089,7 @@ TEST(by_phrase_test, boost) {
       rt.range.min_type = irs::BoundType::Inclusive;
       rt.range.max_type = irs::BoundType::Inclusive;
 
-      tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
   }
@@ -7473,7 +7469,7 @@ TEST_P(PhraseFilterTestCase, sequential_negation_regression) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(phrase_filter_test, PhraseFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),
@@ -7483,11 +7479,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick fox" slop=1: A,G,I,T: d=1. N: d=0.
   {
@@ -7750,11 +7745,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_reversal) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "fox brown" slop=2: A,G,I,S d=2 (reversal). L,T d=0.
   {
@@ -7845,11 +7839,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_three_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown fox" slop=1: A,G,I d=0. S d=1.
   {
@@ -8041,11 +8034,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_four_terms) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown fox jumps" slop=0: exact. Only A.
   {
@@ -8114,11 +8106,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_prefix_and_wildcard) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "qui* fox" slop=1: qui* matches quick, quilt.
   // A,G,I,T,V: d=1. N: d=0. S: d=1 (via quilt).
@@ -8181,11 +8172,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // levenshtein("qoick",1) + "fox" slop=1: matches quick.
   // A,G,I,T: d=1. N: d=0.
@@ -8296,11 +8286,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_edge_cases) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // slop=0 falls through to exact path. "quick brown" -> A, G, I, U.
   {
@@ -8427,10 +8416,9 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_explicit_gap) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick __ moved" -- push_back(term, offs=1) sets offs_min == offs_max
   // == 2, so expected_step between slots is 2.
@@ -8496,11 +8484,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_scoring) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick fox" slop=3 with scorer.
   // S: freq=1.
@@ -8565,11 +8552,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_seek_interleave) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown" slop=1: A, G, I, S, U. Test seek + next interleaving.
   {
@@ -8626,11 +8612,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_count) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown" slop=1: A,G,I,S,U -> count=5.
   {
@@ -8656,17 +8641,15 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_two_segments) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick brown fox" slop=1: A,G,I,S per segment -> total=4.
   {
@@ -8706,11 +8689,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_scoring) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "qui* fox" slop=1 with scorer: qui* matches quick, quilt.
   // A,G,I,T,V: freq=1. N: freq>1 (multiple combos). S: freq=2 (quick+quilt).
@@ -8800,11 +8782,10 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
   {
     tests::JsonDocGenerator gen(resource("phrase_interval.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   auto sub = rdr.begin();
   const auto* column = sub->Column(kName);
   ASSERT_NE(nullptr, column);
@@ -8969,11 +8950,10 @@ TEST_P(PhraseFilterTestCase, interval_execute_with_offsets) {
   {
     tests::JsonDocGenerator gen(resource("phrase_interval.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   {
     irs::ByPhrase q;
@@ -9052,11 +9032,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_execute_with_offsets) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "quick fox" slop=1 with offsets.
   // A: expected offsets start=0 (quick), end=15 (fox).
@@ -9129,11 +9108,10 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_execute_with_offsets) {
   {
     tests::JsonDocGenerator gen(resource("phrase_sequential.json"),
                                 &tests::AnalyzedJsonFieldFactory);
-    add_segment(gen, irs::kOmCreate, irs::tests::DefaultWriterOptions(),
-                StoreName());
+    add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, StoreName());
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // "qui* fox" slop=1 with offsets via ExecuteWithOffsets.
   // Variadic phrase: qui* matches quick, quilt.
@@ -9224,7 +9202,7 @@ class OverlapField : public tests::FieldBase {
         irs::analysis::SolrSynonymsTokenizer::Options{
           .synonyms_text = "foo,bar",
         },
-        tests::Cache())) {
+        tests::MakeCtx())) {
     this->Name(std::string(name));
     this->id = field_id;
     index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
@@ -9234,7 +9212,7 @@ class OverlapField : public tests::FieldBase {
   std::string_view Value() const final { return _value; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   std::string _value{"foo"};
   irs::analysis::Tokenizer::ptr _stream;
@@ -9305,7 +9283,7 @@ class OverlapDocGeneratorWithOffsets : public tests::DocGeneratorBase {
 namespace {
 
 // Returns the number of docs matched by phrase {t0, t1} at the given slop.
-size_t MatchCount(const irs::IndexReader& rdr, irs::field_id field,
+size_t MatchCount(std::span<const irs::SegmentView> rdr, irs::field_id field,
                   std::string_view t0, std::string_view t1,
                   irs::PosAttr::value_t slop) {
   irs::ByPhrase q;
@@ -9334,7 +9312,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position) {
     tests::OverlapDocGenerator gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // Contract that predates the same-position fix (must keep passing).
 
@@ -9363,7 +9341,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_overlap_same_position_with_offsets) {
     tests::OverlapDocGeneratorWithOffsets gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   irs::ByPhrase q;
   *q.mutable_field_id() = kPhraseAnl;
@@ -9413,11 +9391,8 @@ class FixedTokensStream final
   }
 
   explicit FixedTokensStream(std::span<const Token> tokens) noexcept
-    : _tokens(tokens) {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true, .offsets = true};
-  }
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true, .offsets = true}},
+      _tokens(tokens) {}
 
   template<irs::TokenLayout L>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
@@ -9443,7 +9418,7 @@ class RepeatOverlapField : public tests::FieldBase {
   std::string_view Value() const final { return {}; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   static constexpr std::array<FixedTokensStream::Token, 3> kTokens{{
     {"foo", 1, 0, 3},
@@ -9518,7 +9493,7 @@ class RepeatOverlapDocGeneratorWithOffsets : public tests::DocGeneratorBase {
 namespace {
 
 // Returns the number of docs matched by phrase {t0, t1, t2} at the given slop.
-size_t MatchCount3(const irs::IndexReader& rdr, irs::field_id field,
+size_t MatchCount3(std::span<const irs::SegmentView> rdr, irs::field_id field,
                    std::string_view t0, std::string_view t1,
                    std::string_view t2, irs::PosAttr::value_t slop) {
   irs::ByPhrase q;
@@ -9554,7 +9529,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position) {
     tests::RepeatOverlapDocGenerator gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // Corpus-shape controls; if the one-way synonym mapping did not apply,
   // these fail first and point at the analyzer, not the matcher.
@@ -9573,7 +9548,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_repeat_same_position_with_offsets) {
     tests::RepeatOverlapDocGeneratorWithOffsets gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   const auto run = [&](irs::PosAttr::value_t slop, size_t want_matches) {
     irs::ByPhrase q;
@@ -9621,7 +9596,7 @@ class OverlapPrefixField : public tests::FieldBase {
         irs::analysis::SolrSynonymsTokenizer::Options{
           .synonyms_text = "foo,fooa",
         },
-        tests::Cache())) {
+        tests::MakeCtx())) {
     this->Name(std::string(name));
     this->id = field_id;
     index_features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
@@ -9631,7 +9606,7 @@ class OverlapPrefixField : public tests::FieldBase {
   std::string_view Value() const final { return _value; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   std::string _value{"foo"};
   irs::analysis::Tokenizer::ptr _stream;
@@ -9666,9 +9641,9 @@ class OverlapPrefixDocGenerator : public tests::DocGeneratorBase {
 namespace {
 
 // Count docs matched by a two-slot prefix phrase {p0*, p1*} at the given slop.
-size_t PrefixPhraseMatchCount(const irs::IndexReader& rdr, irs::field_id field,
-                              std::string_view p0, std::string_view p1,
-                              irs::PosAttr::value_t slop) {
+size_t PrefixPhraseMatchCount(std::span<const irs::SegmentView> rdr,
+                              irs::field_id field, std::string_view p0,
+                              std::string_view p1, irs::PosAttr::value_t slop) {
   irs::ByPhrase q;
   *q.mutable_field_id() = field;
   q.mutable_options()->push_back<irs::ByPrefixOptions>().term =
@@ -9695,7 +9670,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_overlap_same_position) {
     tests::OverlapPrefixDocGenerator gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // Positive control: a SINGLE "fo*" slot must find the doc (proves the prefix
   // expansion is wired to this field; foo/fooa are present).
@@ -9735,7 +9710,7 @@ class VariadicOverlapField : public tests::FieldBase {
   std::string_view Value() const final { return {}; }
 
  private:
-  bool Write(irs::DataOutput&) const final { return false; }
+  bool Write(duckdb::WriteStream&) const final { return false; }
 
   static constexpr std::array<FixedTokensStream::Token, 3> kTokens{{
     {"aa", 1, 0, 2},
@@ -9775,7 +9750,7 @@ namespace {
 
 // Count docs matched by a variadic phrase (one TermSetOptions set per slot).
 size_t TermsPhraseMatchCount(
-  const irs::IndexReader& rdr, irs::field_id field,
+  std::span<const irs::SegmentView> rdr, irs::field_id field,
   const std::vector<std::vector<std::string_view>>& slots,
   irs::PosAttr::value_t slop) {
   irs::ByPhrase q;
@@ -9811,7 +9786,7 @@ TEST_P(PhraseFilterTestCase, sloppy_phrase_variadic_disjoint_same_position) {
     tests::VariadicOverlapDocGenerator gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // Corpus-shape controls: aa@1 and cc@1 share a position, ee@2 follows.
   EXPECT_EQ(1u, TermsPhraseMatchCount(rdr, kPhraseAnl, {{"aa"}, {"ee"}}, 0));
@@ -9865,7 +9840,7 @@ TEST_P(PhraseFilterTestCase,
     tests::VariadicOverlapDocGenerator gen(kPhraseAnl);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   const auto run = [&](const std::vector<std::vector<std::string_view>>& slots,
                        irs::PosAttr::value_t slop, size_t want_matches,

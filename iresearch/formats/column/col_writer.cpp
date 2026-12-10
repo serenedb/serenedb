@@ -20,75 +20,33 @@
 
 #include "iresearch/formats/column/col_writer.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
 
+#include <cstddef>
 #include <cstring>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/main/database.hpp>
+#include <string>
+#include <string_view>
 #include <utility>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/future.hpp>
 
-#include "iresearch/error/error.hpp"
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/formats/hnsw/hnsw_writer.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
-#include "iresearch/formats/ivf/ivf_writer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
-namespace {
 
-void SerializeNormColumn(duckdb::BinarySerializer& s,
-                         const NormColumnWriter& nw) {
-  s.WriteProperty(0, "id", static_cast<uint64_t>(nw.Id()));
-  s.WriteProperty(1, "row_group_size", nw.RowGroupSize());
-  s.WriteProperty(2, "row_count", nw.RowCount());
-  const auto& ptrs = nw.Pointers();
-  s.WriteList(3, "row_groups", ptrs.size(),
-              [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-                const auto& p = ptrs[i];
-                list.WriteObject([&](duckdb::BinarySerializer& obj) {
-                  obj.WriteProperty(0, "byte_size", p.byte_size);
-                  obj.WriteProperty(1, "max", p.max);
-                  obj.WriteProperty(2, "sum", p.sum);
-                  obj.WriteProperty(3, "non_zero_count", p.non_zero_count);
-                  obj.WriteProperty(4, "file_offset", p.file_offset);
-                });
-              });
+ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
+                     WriteTier tier)
+  : _db{&db}, _tier{tier}, _write_ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(tracker);
 }
-
-}  // namespace
-
-ColWriter::ColWriter(Directory& dir, std::string_view segment_name,
-                     duckdb::DatabaseInstance& db)
-  : _dir{&dir},
-    _segment_name{segment_name},
-    _filename{FileName(segment_name)},
-    _db{&db} {}
 
 ColWriter::~ColWriter() {
-  if (_out && !_committed) {
+  if (_out.Opened()) {
     Rollback();
   }
-}
-
-void ColWriter::EnsureOut() {
-  if (_out) {
-    return;
-  }
-  _out = _dir->create(_filename);
-  if (!_out) {
-    throw IoError{
-      absl::StrCat("col writer: cannot create .col file: ", _filename)};
-  }
-  _write_ctx = std::make_unique<WriteContext>(*_db, *_out);
-}
-
-bool ColWriter::Empty() const noexcept {
-  return _columns.empty() && _norm_writers.empty() && _ann_writers.empty();
 }
 
 void ColWriter::SetFieldOptions(
@@ -99,116 +57,71 @@ void ColWriter::SetFieldOptions(
   _field_options = field_options;
 }
 
-ColumnWriter& ColWriter::OpenColumnInternal(
-  field_id id, duckdb::LogicalType type, bool skip_validity,
-  uint32_t row_group_size, duckdb::CompressionType forced, bool hyperloglog) {
-  SDB_ASSERT(row_group_size != 0);
-  if (auto it = _by_id.find(id); it != _by_id.end()) {
-    auto& existing = *it->second;
-    SDB_ASSERT(
-      existing._type == type && existing._row_group_size == row_group_size &&
-        existing._skip_validity == skip_validity &&
-        existing._forced == forced &&
-        (existing._meta.hyperloglog != nullptr) == hyperloglog,
-      "ColWriter::OpenColumn: re-opened id ", id, " with mismatched settings");
+ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
+                                    ColumnWriterOptions options) {
+  SDB_ASSERT(options.row_group_size != 0);
+  options.codec_params.tier = _tier;
+  if (const auto it = _by_id.find(id); it != _by_id.end()) {
+    SDB_ASSERT(_columns[it->second].writer);
+    auto& existing = *_columns[it->second].writer;
+    SDB_ASSERT(existing.Type() == type && existing.Options() == options);
     return existing;
   }
-  EnsureOut();
-  auto col =
-    std::make_unique<ColumnWriter>(*this, id, std::move(type), skip_validity,
-                                   row_group_size, forced, hyperloglog);
-  auto* ptr = col.get();
-  _by_id.emplace(id, ptr);
-  _columns.push_back(std::move(col));
-  return *ptr;
+  _by_id.emplace(id, _columns.size());
+  auto& writer = _columns.emplace_back().writer;
+  writer = std::make_unique<ColumnWriter>(*this, id, std::move(type), options,
+                                          _deferred);
+  return *writer;
 }
 
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
-  ColumnOptions opts{};
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  ColumnWriterOptions options;
   if (_field_options) {
-    opts = _field_options->GetColumnOptions(id);
-    row_group_size = _field_options->row_group_size;
+    const auto opts = _field_options->GetColumnOptions(id);
+    options = {
+      .skip_validity = opts.skip_validity,
+      .row_group_size = _field_options->row_group_size,
+      .compression = opts.compression,
+      .distinct = opts.distinct,
+      .codec_params = _field_options->CodecParams(opts),
+    };
   }
-  auto& cw =
-    OpenColumnInternal(id, std::move(type), opts.skip_validity, row_group_size,
-                       opts.compression, opts.hyperloglog);
-  if (opts.ann_info) {
-    AttachAnn(id, *opts.ann_info);
-  }
-  return cw;
+  return OpenColumn(id, std::move(type), options);
 }
 
-ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
-                                    bool skip_validity, uint32_t row_group_size,
-                                    duckdb::CompressionType compression,
-                                    bool hyperloglog) {
-  return OpenColumnInternal(id, std::move(type), skip_validity, row_group_size,
-                            compression, hyperloglog);
+void ColWriter::Close(ColumnEntry& entry) {
+  SDB_ASSERT(entry.writer);
+  entry.writer->Finish();
+  entry.meta = entry.writer->TakeMeta();
+  entry.writer.reset();
 }
 
-NormColumnWriter& ColWriter::OpenNormColumn(field_id id,
-                                            uint32_t row_group_size) {
-  if (auto it = _norm_by_id.find(id); it != _norm_by_id.end()) {
-    return *it->second;
-  }
-  EnsureOut();
-  auto nw = std::make_unique<NormColumnWriter>(id, row_group_size, *_out);
-  auto* ptr = nw.get();
-  _norm_by_id.emplace(id, ptr);
-  _norm_writers.push_back(std::move(nw));
-  return *ptr;
+void ColWriter::Rollback() noexcept {
+  _reader.reset();
+  _out.Reset();
 }
 
-AnnWriter& ColWriter::AttachAnn(field_id column_id, AnnInfo info) {
-  if (auto it = _ann_by_id.find(column_id); it != _ann_by_id.end()) {
-    auto& existing = *it->second;
-    SDB_ASSERT(existing.info == info,
-               "ColWriter::AttachAnn: re-attach with mismatched AnnInfo on "
-               "column ",
-               column_id);
-    return *existing.writer;
+std::vector<StagedColumn> ColWriter::Snapshot(uint64_t rows) const {
+  std::vector<StagedColumn> columns;
+  columns.reserve(_columns.size());
+  for (const auto& entry : _columns) {
+    SDB_ASSERT(entry.writer);
+    const auto& writer = *entry.writer;
+    columns.push_back(StagedColumn{.id = writer.Id(),
+                                   .type = writer.Type(),
+                                   .chunks = writer.Snapshot(rows),
+                                   .distinct = writer.Options().distinct});
   }
-  SDB_ASSERT(_by_id.contains(column_id), "ColWriter::AttachAnn: column ",
-             column_id, " must be opened first");
-  auto entry = std::make_unique<AnnEntry>();
-  entry->column_id = column_id;
-  switch (info.kind) {
-    case AnnKind::Ivf:
-      entry->writer = std::make_unique<IvfWriter>(info);
-      break;
-    case AnnKind::Hnsw:
-      entry->writer = std::make_unique<HnswWriter>(info);
-      break;
-    default:
-      SDB_UNREACHABLE();
-  }
-  entry->info = std::move(info);
-  auto& back = *_ann_writers.emplace_back(std::move(entry));
-  _ann_by_id.emplace(column_id, &back);
-  return *back.writer;
+  return columns;
 }
 
-void ColWriter::SetIdxWriter(IdxWriter& idx) noexcept {
-  for (auto& entry : _ann_writers) {
-    if (entry->writer) {
-      entry->writer->SetIdxWriter(idx);
-    }
+size_t ColWriter::StagedBytes() const noexcept {
+  size_t bytes = 0;
+  for (const auto& entry : _columns) {
+    bytes += entry.writer->StagedBytes();
   }
+  return bytes;
 }
-
-std::vector<std::unique_ptr<AnnWriter>> ColWriter::TakeAnnWriters() noexcept {
-  std::vector<std::unique_ptr<AnnWriter>> out;
-  out.reserve(_ann_writers.size());
-  for (auto& entry : _ann_writers) {
-    if (entry->writer) {
-      out.push_back(std::move(entry->writer));
-    }
-  }
-  return out;
-}
-
-void ColWriter::Rollback() noexcept { _out.reset(); }
 
 constexpr auto kNoCancel = [] { return true; };
 
@@ -216,8 +129,11 @@ bool ColWriter::Commit(uint64_t target_row) {
   return Commit(target_row, kNoCancel);
 }
 
-yaclib::Task<bool> ColWriter::ComputeAnn(const AnnBuildEnv* env) {
-  return ComputeAnn(env, kNoCancel);
+uint64_t ColWriter::RowGroupRows(uint64_t row,
+                                 uint64_t uniform) const noexcept {
+  const auto next = absl::c_upper_bound(_row_group_starts, row);
+  return next == _row_group_starts.end() ? uniform - row % uniform
+                                         : *next - row;
 }
 
 bool ColWriter::Commit(uint64_t target_row,
@@ -225,69 +141,32 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  if (Empty() && !_out) {
+  SegmentMeta meta;
+  if (_columns.empty()) {
+    _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
     _committed = true;
     return true;
   }
-  for (auto& cw : _columns) {
+  for (auto& entry : _columns) {
     if (!progress()) {
       return false;
     }
-    cw->SealRowGroup();
+    Close(entry);
   }
-  for (auto& nw : _norm_writers) {
-    nw->PadTo(target_row);
-    nw->Finalize();
+  auto row_groups =
+    _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
+  SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
+  meta.row_group_starts.assign(_row_group_starts.begin(),
+                               _row_group_starts.begin() + row_groups);
+  meta.columns.reserve(_columns.size());
+  for (auto& entry : _columns) {
+    meta.columns.push_back(std::move(entry.meta));
   }
-  std::vector<const NormColumnWriter*> norm_columns;
-  norm_columns.reserve(_norm_writers.size());
-  for (const auto& nw : _norm_writers) {
-    if (!nw->Pointers().empty()) {
-      norm_columns.push_back(nw.get());
-    }
-  }
-  format_utils::WriteFooter(*_out, [&](duckdb::BinarySerializer& footer) {
-    if (!_columns.empty()) {
-      footer.WriteList(
-        kColFieldColumns, "columns", _columns.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeColumnMeta(obj, _columns[i]->Meta());
-          });
-        });
-    }
-    if (!norm_columns.empty()) {
-      footer.WriteList(
-        kColFieldNormColumns, "norm_columns", norm_columns.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeNormColumn(obj, *norm_columns[i]);
-          });
-        });
-    }
-  });
-  _out.reset();
+  auto file = _out.Opened() ? _out.Close() : nullptr;
+  _reader =
+    std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
   _committed = true;
   return true;
-}
-
-yaclib::Task<bool> ColWriter::ComputeAnn(const AnnBuildEnv* env,
-                                         absl::FunctionRef<bool()> progress) {
-  if (!_committed || _ann_writers.empty()) {
-    co_return true;
-  }
-  ColReader reader{*_dir, _segment_name, *_db};
-  for (auto& entry : _ann_writers) {
-    if (!progress()) {
-      co_return false;
-    }
-    const auto* col = reader.Column(entry->column_id);
-    if (!col) {
-      continue;
-    }
-    co_await entry->writer->Compute(*col, reader.Ctx(), env);
-  }
-  co_return true;
 }
 
 }  // namespace irs

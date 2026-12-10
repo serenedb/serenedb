@@ -9,6 +9,12 @@ hash-threshold 100
 
 # Setup: a wide parquet, used by most cases below.
 
+statement ok
+SET late_materialization_lookup_max_rows = 0;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 statement count 5
 COPY (SELECT 1 AS id, 'pudge goes mid'     AS body, 'alpha' AS unused1, 100 AS unused2, 'X' AS unused3
       UNION ALL SELECT 2, 'anchin reads manga',     'bravo', 200, 'Y'
@@ -29,16 +35,11 @@ statement ok
 CREATE VIEW prune_v1 AS SELECT * FROM read_parquet('${__TEST_DIR__}/view_prune.parquet');
 
 query
-EXPLAIN CREATE INDEX prune_idx1 ON prune_v1 USING inverted(body prune_en);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx1 ON prune_v1 USING inverted(body prune_en);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────────╮
-╰────────────┬───────────╯
-╭─ READ_PARQUET ─────────╮
-│ Function: READ_PARQUET │
-│ Projections: body      │
-│ ~5 rows                │
-╰────────────────────────╯
+EXTENSION
+  READ_PARQUET (est=5) Function: READ_PARQUET; Projections: body
 
 statement ok
 CREATE INDEX prune_idx1 ON prune_v1 USING inverted(body prune_en);
@@ -62,16 +63,11 @@ statement ok
 CREATE VIEW prune_v2 AS SELECT id, body FROM read_parquet('${__TEST_DIR__}/view_prune.parquet');
 
 query
-EXPLAIN CREATE INDEX prune_idx2 ON prune_v2 USING inverted(id, body prune_en);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx2 ON prune_v2 USING inverted(id, body prune_en);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────────╮
-╰────────────┬───────────╯
-╭─ READ_PARQUET ─────────╮
-│ Function: READ_PARQUET │
-│ Projections: id, body  │
-│ ~5 rows                │
-╰────────────────────────╯
+EXTENSION
+  READ_PARQUET (est=5) Function: READ_PARQUET; Projections: id, body
 
 statement ok
 CREATE INDEX prune_idx2 ON prune_v2 USING inverted(id, body prune_en);
@@ -92,20 +88,12 @@ CREATE VIEW prune_v3 AS
   FROM read_parquet('${__TEST_DIR__}/view_prune.parquet');
 
 query
-EXPLAIN CREATE INDEX prune_idx3 ON prune_v3 USING inverted(body prune_en);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx3 ON prune_v3 USING inverted(body prune_en);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────────╮
-╰────────────┬───────────╯
-╭─ PROJECTION ───────────╮
-│ Projections: body      │
-│ ~5 rows                │
-╰────────────┬───────────╯
-╭─ READ_PARQUET ─────────╮
-│ Function: READ_PARQUET │
-│ Projections: body      │
-│ ~5 rows                │
-╰────────────────────────╯
+EXTENSION
+  PROJECTION (est=5) Projections: body
+    READ_PARQUET (est=5) Function: READ_PARQUET; Projections: body
 
 statement ok
 CREATE INDEX prune_idx3 ON prune_v3 USING inverted(body prune_en);
@@ -128,25 +116,13 @@ CREATE VIEW prune_v4 AS
   ORDER BY id;
 
 query
-EXPLAIN CREATE INDEX prune_idx4 ON prune_v4 USING inverted(body prune_en);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx4 ON prune_v4 USING inverted(body prune_en);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────────────────╮
-╰─────────────────┬─────────────────╯
-╭─ ORDER_BY ──────┴─────────────────╮
-│ Order By: id ASC                  │
-│ ~5 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ PROJECTION ────┴─────────────────╮
-│ Projections: CAST(#0 AS TINYINT), │
-│              #1, #2               │
-│ ~5 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ READ_PARQUET ──┴─────────────────╮
-│ Function: READ_PARQUET            │
-│ Projections: id, body             │
-│ ~5 rows                           │
-╰───────────────────────────────────╯
+EXTENSION
+  ORDER_BY (est=5) Order By: id ASC
+    PROJECTION (est=5) Projections: CAST(#0 AS TINYINT), #1, #2
+      READ_PARQUET (est=5) Function: READ_PARQUET; Projections: id, body
 
 statement ok
 CREATE INDEX prune_idx4 ON prune_v4 USING inverted(body prune_en);
@@ -170,40 +146,15 @@ CREATE VIEW prune_v5 AS
   LIMIT 4;
 
 query
-EXPLAIN CREATE INDEX prune_idx5 ON prune_v5 USING inverted(body prune_en);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx5 ON prune_v5 USING inverted(body prune_en);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────────────────────╮
-╰──────────────────┬─────────────────╯
-╭─ ORDER_BY ───────┴─────────────────╮
-│ Order By: unused1 ASC              │
-│ ~4 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ HASH_JOIN ──────┴─────────────────╮
-│ Join Type: SEMI                    │
-│ Conditions:                        │
-│ file_index = file_index,           │
-│ file_row_number = file_row_number  │
-│ ~4 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├─────────────────────────────────────────╮
-╭─ READ_PARQUET ───┴─────────────────╮  ╭─ TOP_N ────────────┴───────────────────╮
-│ Function: READ_PARQUET             │  │ Top: 4                                 │
-│ Projections: body, unused1         │  │ Order By: unused1 ASC                  │
-│ ~1 row                             │  │ ~4 rows                                │
-╰────────────────────────────────────╯  ╰────────────────────┬───────────────────╯
-                                        ╭─ PROJECTION ───────┴───────────────────╮
-                                        │ Projections: unused1, file_index,      │
-                                        │              file_row_number           │
-                                        │ ~5 rows                                │
-                                        ╰────────────────────┬───────────────────╯
-                                        ╭─ READ_PARQUET ─────┴───────────────────╮
-                                        │ Function: READ_PARQUET                 │
-                                        │ Projections: unused1                   │
-                                        │ Column Filter:                         │
-                                        │ optional: Dynamic Filter (unused1 < ?) │
-                                        │ ~5 rows                                │
-                                        ╰────────────────────────────────────────╯
+EXTENSION
+  ORDER_BY (est=4) Order By: unused1 ASC
+    HASH_JOIN (est=4) Join Type: SEMI; Conditions: file_index = file_index, file_row_number = file_row_number
+      READ_PARQUET (est=1) Function: READ_PARQUET; Projections: body, unused1
+      TOP_N (est=4) Top: 4; Order By: unused1 ASC
+        READ_PARQUET (est=5) Function: READ_PARQUET; Projections: unused1; Column Filter: optional: Dynamic Filter (unused1 < ?)
 
 statement ok
 CREATE INDEX prune_idx5 ON prune_v5 USING inverted(body prune_en);
@@ -224,7 +175,6 @@ count
 
 
 # Case 6: single-column inverted index on a view over a base table.
-# The view's surrogate PK is the base table's real PK.
 
 statement ok
 CREATE TABLE prune_base (
@@ -244,17 +194,11 @@ statement ok
 CREATE VIEW prune_v6 AS SELECT * FROM prune_base;
 
 query
-EXPLAIN CREATE INDEX prune_idx6 ON prune_v6 USING inverted(body);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx6 ON prune_v6 USING inverted(body);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────╮
-╰───────────┬───────────╯
-╭─ SEQ_SCAN ┴───────────╮
-│ Table: prune_base     │
-│ Type: Sequential Scan │
-│ Projections: body     │
-│ ~3 rows               │
-╰───────────────────────╯
+EXTENSION
+  IRESEARCH_SCAN (est=3) Table: prune_base; Projections: body
 
 statement ok
 CREATE INDEX prune_idx6 ON prune_v6 USING inverted(body);
@@ -271,19 +215,12 @@ count
 statement ok
 CREATE VIEW prune_v7 AS SELECT * FROM prune_base;
 
-# `id` appears twice in projections: once as an index key, once as PK plumbing.
 query
-EXPLAIN CREATE INDEX prune_idx7 ON prune_v7 USING inverted(id, body);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx7 ON prune_v7 USING inverted(id, body);
 ----
 QUERY PLAN
-╭─ EXTENSION ───────────╮
-╰───────────┬───────────╯
-╭─ SEQ_SCAN ┴───────────╮
-│ Table: prune_base     │
-│ Type: Sequential Scan │
-│ Projections: id, body │
-│ ~3 rows               │
-╰───────────────────────╯
+EXTENSION
+  IRESEARCH_SCAN (est=3) Table: prune_base; Projections: id, body
 
 statement ok
 CREATE INDEX prune_idx7 ON prune_v7 USING inverted(id, body);
@@ -302,16 +239,11 @@ statement ok
 CREATE VIEW prune_v8 AS SELECT * FROM read_parquet('${__TEST_DIR__}/view_prune.parquet');
 
 query
-EXPLAIN CREATE INDEX prune_idx8 ON prune_v8 USING inverted(body);
+EXPLAIN (FORMAT compact) CREATE INDEX prune_idx8 ON prune_v8 USING inverted(body);
 ----
 QUERY PLAN
-╭─ EXTENSION ────────────╮
-╰────────────┬───────────╯
-╭─ READ_PARQUET ─────────╮
-│ Function: READ_PARQUET │
-│ Projections: body      │
-│ ~5 rows                │
-╰────────────────────────╯
+EXTENSION
+  READ_PARQUET (est=5) Function: READ_PARQUET; Projections: body
 
 statement ok
 CREATE INDEX prune_idx8 ON prune_v8 USING inverted(body);

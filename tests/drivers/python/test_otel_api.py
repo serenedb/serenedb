@@ -97,8 +97,7 @@ def test_protobuf_export_accepts_conformance_fixture(conn, signal, fixture):
     if not wire.exists():
         pytest.skip(f"{wire.name} not generated; run scripts/otel/fixtures.py")
     status, payload = _post(
-        conn, f"/v1/{signal}", wire.read_bytes(), content_type="application/x-protobuf"
-    )
+        conn, f"/v1/{signal}", wire.read_bytes(), content_type="application/x-protobuf")
     assert status == 200, payload
     # A full-success Export<Signal>ServiceResponse is an empty message.
     assert payload == ""
@@ -193,11 +192,12 @@ def test_mistyped_schema_is_rejected(conn):
         pg.execute("DROP TABLE otel_logs")
         pg.execute(
             'CREATE TABLE otel_logs ("timestamp" VARCHAR NOT NULL) '
-            "WITH (storage = 'search')"
+
         )
         try:
             status, payload = _post(conn, "/v1/logs", body)
-            assert status == 500, payload
+            assert status == 503, payload
+            assert json.loads(payload)["code"] == 14, payload
             message = json.loads(payload)["message"]
             assert "invalid OpenTelemetry schema" in message, message
             assert '"timestamp"' in message, message
@@ -209,6 +209,29 @@ def test_mistyped_schema_is_rejected(conn):
     assert status == 200, payload
 
 
+def test_missing_privilege_is_forbidden(conn):
+    role = "drv_otel_unprivileged"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_otel_pw'")
+    try:
+        credentials = base64.b64encode(f"{role}:drv_otel_pw".encode()).decode()
+        headers = {"Authorization": f"Basic {credentials}"}
+        body = (FIXTURES / "logs/basic.json").read_bytes()
+        status, payload = _post(conn, "/v1/logs", body, headers=headers)
+        assert status == 503, payload
+        assert "schema is missing" in json.loads(payload)["message"], payload
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT SELECT ON otel_logs TO {role}")
+        status, payload = _post(conn, "/v1/logs", body, headers=headers)
+        assert status == 403, payload
+        assert json.loads(payload)["code"] == 7, payload
+    finally:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
 def test_dropped_table_is_reported_missing(conn):
     body = (FIXTURES / "logs/basic.json").read_bytes()
     status, payload = _post(conn, "/v1/logs", body)
@@ -217,7 +240,8 @@ def test_dropped_table_is_reported_missing(conn):
         pg.execute("DROP TABLE otel_logs")
         try:
             status, payload = _post(conn, "/v1/logs", body)
-            assert status == 500, payload
+            assert status == 503, payload
+            assert json.loads(payload)["code"] == 14, payload
             message = json.loads(payload)["message"]
             assert "schema is missing" in message, message
         finally:

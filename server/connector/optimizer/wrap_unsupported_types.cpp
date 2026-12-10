@@ -20,19 +20,16 @@
 
 #include "connector/optimizer/wrap_unsupported_types.h"
 
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/bound_statement.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/operator/logical_explain.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
-#include <duckdb/planner/planner_extension.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/bound_statement.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/operator/logical_explain.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/planner/planner_extension.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::optimizer {
-namespace {
 
 bool NeedsClientCast(const duckdb::LogicalType& type) {
   switch (type.id()) {
@@ -46,6 +43,7 @@ bool NeedsClientCast(const duckdb::LogicalType& type) {
       return NeedsClientCast(duckdb::ListType::GetChildType(type));
     case duckdb::LogicalTypeId::ARRAY:
       return NeedsClientCast(duckdb::ArrayType::GetChildType(type));
+    case duckdb::LogicalTypeId::TUPLE:
     case duckdb::LogicalTypeId::STRUCT:
       for (const auto& [_, field] : duckdb::StructType::GetChildTypes(type)) {
         if (NeedsClientCast(field)) {
@@ -62,6 +60,9 @@ bool NeedsClientCast(const duckdb::LogicalType& type) {
 }
 
 duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
+  if (!NeedsClientCast(type)) {
+    return type;
+  }
   switch (type.id()) {
     case duckdb::LogicalTypeId::VARIANT:
       return duckdb::LogicalType::JSON();
@@ -76,11 +77,15 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
       return duckdb::LogicalType::ARRAY(
         ClientCastTarget(duckdb::ArrayType::GetChildType(type)),
         duckdb::ArrayType::GetSize(type));
+    case duckdb::LogicalTypeId::TUPLE:
     case duckdb::LogicalTypeId::STRUCT: {
       duckdb::child_list_t<duckdb::LogicalType> children;
       for (const auto& [name, field] :
            duckdb::StructType::GetChildTypes(type)) {
         children.emplace_back(name, ClientCastTarget(field));
+      }
+      if (type.id() == duckdb::LogicalTypeId::TUPLE) {
+        return duckdb::LogicalType::TUPLE(std::move(children));
       }
       return duckdb::LogicalType::STRUCT(std::move(children));
     }
@@ -92,6 +97,8 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
       return type;
   }
 }
+
+namespace {
 
 bool AnyNeedsClientCast(const duckdb::vector<duckdb::LogicalType>& types) {
   for (const auto& t : types) {
@@ -132,6 +139,8 @@ duckdb::unique_ptr<duckdb::LogicalOperator> WrapPlan(
   return proj;
 }
 
+}  // namespace
+
 void WrapVariantOutputs(duckdb::PlannerExtensionInput& input,
                         duckdb::BoundStatement& statement) {
   if (!statement.plan) {
@@ -162,16 +171,6 @@ void WrapVariantOutputs(duckdb::PlannerExtensionInput& input,
   }
   statement.plan = std::move(wrapped);
   statement.types = std::move(new_types);
-}
-
-}  // namespace
-
-void RegisterWrapUnsupportedTypesExtension(duckdb::DatabaseInstance& db) {
-  duckdb::PlannerExtension::Register(
-    duckdb::DBConfig::GetConfig(db),
-    duckdb::PlannerExtension{
-      .post_bind_function = &WrapVariantOutputs,
-    });
 }
 
 }  // namespace sdb::optimizer

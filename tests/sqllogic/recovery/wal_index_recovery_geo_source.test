@@ -28,31 +28,20 @@ CREATE INDEX wal_geo_src_idx ON wal_geo_src_t
   USING inverted(geo wal_geo_src_dict);
 
 statement ok
-VACUUM (REFRESH_TABLE) wal_geo_src_t;
+VACUUM (FLUSH_TABLE) wal_geo_src_t;
 
 # Plan: filter served by inverted-index posting; the `geo` projection reads
 # the force-included cs column (`geo (i)` / `pk (l)`), no RocksDB fallback.
 query
-EXPLAIN SELECT pk, geo FROM wal_geo_src_idx
+EXPLAIN (FORMAT compact) SELECT pk, geo FROM wal_geo_src_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────╮
-│ Projections: pk, geo   │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: wal_geo_src_idx │
-│ Lookup: table          │
-│ Index Filter:          │
-│ ╭─ Geo Distance ─────╮ │
-│ │ Field: geo(string) │ │
-│ │ Range: *, <1000    │ │
-│ ╰────────────────────╯ │
-│ Projections: geo (i),  │
-│              pk (l)    │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: wal_geo_src_idx; Lookup: search; Projections: pk, geo
+  Index Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+  Table Filter:
+    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
 
 # Pre-crash row: geo distance query works against on-disk segment.
 query
@@ -72,10 +61,6 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 pk	geo
 1	{"type":"Point","coordinates":[37.615895,55.703900]}
 
-# Freeze iresearch commits BEFORE the second batch.
-statement ok
-SET sdb_faults = 'SearchRefreshTask::commitUnsafe';
-
 statement ok
 INSERT INTO wal_geo_src_t VALUES
   (2, '{"type":"Point","coordinates":[2.349014,48.864716]}'),
@@ -92,7 +77,7 @@ SELECT 1;
 
 connection wal_after
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-VACUUM (REFRESH_TABLE) wal_geo_src_t;
+SELECT 1;
 
 # Pre-crash row still queryable.
 connection wal_after

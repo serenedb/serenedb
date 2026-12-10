@@ -27,6 +27,7 @@
 
 #include "filter_test_case_base.hpp"
 #include "tests_shared.hpp"
+#include "typed_terms.hpp"
 
 namespace {
 
@@ -52,9 +53,11 @@ namespace {
 [[maybe_unused]] inline constexpr irs::field_id kEmptyFieldId =
   irs::field_limits::invalid();
 
-irs::ByTerm MakeFilter(irs::field_id field, const std::string_view term) {
+irs::ByTerm MakeFilter(irs::field_id field, const std::string_view term,
+                       irs::DictRef dict = irs::StringLayout::kStrings) {
   irs::ByTerm q;
   *q.mutable_field_id() = field;
+  *q.mutable_dict() = dict;
   q.mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return q;
 }
@@ -200,21 +203,21 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
             auto& field = (doc.indexed.end() - 1).as<tests::BinaryField>();
             field.Name(name);
             field.id = fid;
-            field.value(irs::ViewCast<irs::byte_type>(irs::kNullTerm));
+            field.value(irs::ViewCast<irs::byte_type>(tests::kNullTerm));
           } else if (data.is_bool() && data.b) {
             doc.insert(std::make_shared<tests::BinaryField>());
             auto& field = (doc.indexed.end() - 1).as<tests::BinaryField>();
             field.Name(name);
             field.id = fid;
-            field.value(irs::ViewCast<irs::byte_type>(irs::kTrueTerm));
+            field.value(irs::ViewCast<irs::byte_type>(tests::kTrueTerm));
           } else if (data.is_bool() && !data.b) {
             doc.insert(std::make_shared<tests::BinaryField>());
             auto& field = (doc.indexed.end() - 1).as<tests::BinaryField>();
             field.Name(name);
             field.id = fid;
-            field.value(irs::ViewCast<irs::byte_type>(irs::kTrueTerm));
+            field.value(irs::ViewCast<irs::byte_type>(tests::kTrueTerm));
           } else if (data.is_number()) {
-            const double d_value = data.as_number<double_t>();
+            const double d_value = data.as_number<double>();
             {
               // 'value' can be interpreted as a double
               doc.insert(std::make_shared<tests::DoubleField>());
@@ -224,13 +227,13 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
               field.value(d_value);
             }
 
-            const float f_value = data.as_number<float_t>();
+            const float f_value = data.as_number<float>();
             {
               // 'value' can be interpreted as a float
               doc.insert(std::make_shared<tests::FloatField>());
               auto& field = (doc.indexed.end() - 1).as<tests::FloatField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<float>(fid);
               field.value(f_value);
             }
 
@@ -239,7 +242,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
               doc.insert(std::make_shared<tests::LongField>());
               auto& field = (doc.indexed.end() - 1).as<tests::LongField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<int64_t>(fid);
               field.value(static_cast<int64_t>(value));
             }
 
@@ -247,7 +250,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
               doc.insert(std::make_shared<tests::IntField>());
               auto& field = (doc.indexed.end() - 1).as<tests::IntField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<int32_t>(fid);
               field.value(static_cast<int32_t>(value));
             }
           }
@@ -265,7 +268,9 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       const auto term =
         irs::numeric_utils::EncodeNumericTerm(stream_buf, INT64_C(20));
 
-      irs::ByTerm query = MakeFilter(kSeqId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<int64_t>(kSeqId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -290,7 +295,9 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       const auto term =
         irs::numeric_utils::EncodeNumericTerm(stream_buf, INT32_C(21));
 
-      irs::ByTerm query = MakeFilter(kSeqId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<int32_t>(kSeqId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -313,9 +320,10 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     {
       irs::byte_type stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto term =
-        irs::numeric_utils::EncodeNumericTerm(stream_buf, (double_t)90.564);
+        irs::numeric_utils::EncodeNumericTerm(stream_buf, (double)90.564);
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term),
+                                     irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -338,9 +346,11 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     {
       irs::byte_type stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto term =
-        irs::numeric_utils::EncodeNumericTerm(stream_buf, (float_t)90.564f);
+        irs::numeric_utils::EncodeNumericTerm(stream_buf, (float)90.564f);
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<float>(kValueId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -363,9 +373,10 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     {
       irs::byte_type stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto term =
-        irs::numeric_utils::EncodeNumericTerm(stream_buf, (double_t)100.);
+        irs::numeric_utils::EncodeNumericTerm(stream_buf, (double)100.);
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term),
+                                     irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -384,13 +395,15 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     EXPECT_GT(counter.max, 0);
     counter.Reset();
 
-    // float_t(100)
+    // float(100)
     {
       irs::byte_type stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto term =
-        irs::numeric_utils::EncodeNumericTerm(stream_buf, (float_t)100.f);
+        irs::numeric_utils::EncodeNumericTerm(stream_buf, (float)100.f);
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<float>(kValueId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -414,7 +427,9 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       irs::byte_type stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto term = irs::numeric_utils::EncodeNumericTerm(stream_buf, 100);
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<int32_t>(kValueId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -439,7 +454,9 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       const auto term =
         irs::numeric_utils::EncodeNumericTerm(stream_buf, INT64_C(100));
 
-      irs::ByTerm query = MakeFilter(kValueId, irs::ViewCast<char>(term));
+      irs::ByTerm query =
+        MakeFilter(tests::TypedFieldId<int64_t>(kValueId),
+                   irs::ViewCast<char>(term), irs::NumericLayout::kNumbers);
 
       tests::PreparedFilter prepared{query, rdr, nullptr, counter};
 
@@ -503,9 +520,8 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
       while (!irs::doc_limits::eof(docs->Next())) {
         docs->FetchScoreArgs(0);
         fetcher.Fetch(docs->Value());
-        irs::score_t score_value{};
+        [[maybe_unused]] irs::score_t score_value{};
         score.Score(&score_value, 1);
-        IRS_IGNORE(score_value);
         ASSERT_EQ(1, expected.erase(docs->Value()));
       }
 
@@ -560,7 +576,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
   void ByTermSchemas() {
     // write segments
     {
-      auto writer = open_writer(irs::kOmCreate);
+      auto writer = open_writer(tests::kOmCreate);
 
       std::vector<tests::DocGeneratorBase::ptr> gens;
       gens.emplace_back(new tests::JsonDocGenerator(
@@ -576,7 +592,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
         resource("Northwnd.json"), &tests::GenericJsonFieldFactory));
       gens.emplace_back(new tests::JsonDocGenerator(
         resource("NorthwndEdges.json"), &tests::GenericJsonFieldFactory));
-      add_segments(*writer, gens);
+      add_segments(writer, gens);
     }
 
     auto rdr = open_reader();
@@ -654,7 +670,7 @@ TEST_P(TermFilterTestCase, visit) {
   auto& segment = index[0];
 
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
   tests::VisitTerm(segment, *reader, term, visitor);
   ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -695,7 +711,7 @@ TEST(by_term_test, boost) {
     irs::ByTerm q = MakeFilter(kField, "term");
     ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -712,7 +728,7 @@ TEST(by_term_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty(), nullptr,
                                    counter};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
@@ -721,7 +737,7 @@ TEST(by_term_test, boost) {
   counter.Reset();
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(term_filter_test, TermFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

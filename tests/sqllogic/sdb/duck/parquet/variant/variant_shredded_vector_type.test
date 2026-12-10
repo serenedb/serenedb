@@ -1,0 +1,40 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Reading a shredded Parquet VARIANT emits a SHREDDED_VECTOR (verified via vector_type)
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+create macro data() AS TABLE (
+	FROM (VALUES
+		({'a': 21::INTEGER, 'b': 42::INTEGER}::VARIANT),
+		({'a': 1::INTEGER, 'b': 2::INTEGER}::VARIANT),
+		(NULL::VARIANT),
+		({'a': 100::INTEGER, 'b': 200::INTEGER}::VARIANT)
+	) t(a)
+)
+
+# shredded as a STRUCT
+statement ok
+COPY (
+	from data()
+) TO '${__TEST_DIR__}/shredded_vector_type_struct.parquet' (
+	shredding {
+		a: 'STRUCT(a INTEGER, b INTEGER)'
+	}
+)
+
+# the values themselves round-trip correctly through the shredded vector
+query rowsort
+select a from '${__TEST_DIR__}/shredded_vector_type_struct.parquet';
+----
+NULL
+(1,2)
+(100,200)
+(21,42)

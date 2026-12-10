@@ -1,0 +1,177 @@
+statement ok
+SET application_name TO 'before';
+
+
+statement ok
+EXPLAIN SELECT set_config('application_name', 'explained', false);
+
+
+query
+SHOW application_name;
+----
+application_name
+before
+
+
+statement ok
+PREPARE set_app AS SELECT set_config('application_name', 'prepared', false);
+
+
+statement ok
+SET application_name TO 'other';
+
+
+statement ok
+EXECUTE set_app;
+
+
+query
+SHOW application_name;
+----
+application_name
+prepared
+
+
+statement ok
+DEALLOCATE set_app;
+
+
+query
+SELECT max(set_config('application_name', i::text, false)) AS max_value FROM generate_series(1, 1000000) t(i);
+----
+max_value
+999999
+
+
+query
+SHOW application_name;
+----
+application_name
+1000000
+
+
+query
+SELECT count(*) AS matched FROM generate_series(1, 1000000) t(i)
+WHERE set_config('application_name', (1000001 - i)::text, false) <> '';
+----
+matched
+1000000
+
+
+query
+SHOW application_name;
+----
+application_name
+1
+
+
+statement ok
+SET application_name TO 'before_local';
+
+
+query
+SELECT set_config('application_name', 'local_value', true) AS value;
+----
+value
+local_value
+
+
+query
+SHOW application_name;
+----
+application_name
+before_local
+
+
+statement ok
+SET LOCAL application_name TO 'local_statement';
+
+
+query
+SHOW application_name;
+----
+application_name
+before_local
+
+
+statement ok
+CREATE TABLE set_config_zero (x int);
+
+
+statement ok
+INSERT INTO set_config_zero VALUES (0);
+
+
+onlyif postgres
+statement error
+SELECT set_config('application_name', 'failed', false), 1 / x FROM set_config_zero;
+----
+db error: ERROR: division by zero
+
+
+skipif postgres
+statement error
+SELECT set_config('application_name', 'failed', false), 1 / x FROM set_config_zero;
+----
+db error: ERROR: Division by zero in expression (1 // x). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+
+
+query
+SHOW application_name;
+----
+application_name
+before_local
+
+
+statement ok
+DROP TABLE set_config_zero;
+
+
+statement ok
+RESET application_name;
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+query
+SELECT set_config('TimeZone', NULL, false) IS NULL AS is_null;
+----
+is_null
+f
+
+
+query
+SELECT current_setting('TimeZone') AS tz;
+----
+tz
+Etc/UTC
+
+
+statement ok
+RESET TimeZone;
+
+
+query
+SELECT set_config('application_name', 'null_local', NULL) AS v;
+----
+v
+null_local
+
+
+query
+SHOW application_name;
+----
+application_name
+null_local
+
+
+statement error
+SELECT set_config(NULL, 'x', false);
+----
+db error: ERROR: SET requires parameter name
+
+
+statement ok
+RESET application_name;

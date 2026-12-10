@@ -24,7 +24,9 @@
 #include <span>
 
 #include "iresearch/formats/column/norm_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
@@ -42,13 +44,14 @@ class ColumnArgsFetcher {
   }
   ~ColumnArgsFetcher() { Free(); }
 
-  const uint32_t* AddNorms(field_id field, NormReader::ptr reader) {
-    if (!reader) {
-      return nullptr;
-    }
+  const uint32_t* AddNorms(const SegmentView& segment, field_id field) {
     auto [it, emplaced] = _index.try_emplace(field, nullptr);
     if (!emplaced) {
       return it->second;
+    }
+    auto reader = segment.Norms(field);
+    if (!reader) {
+      return nullptr;
     }
     auto& entry = _columns.emplace_back(std::move(reader), nullptr);
     auto* norms = std::allocator<uint32_t>{}.allocate(kPostingBlock);
@@ -63,23 +66,34 @@ class ColumnArgsFetcher {
     _index.clear();
   }
 
-  void FetchScoreBlock(std::span<const doc_id_t, kScoreBlock> docs) {
+  void Fetch(const doc_id_t* docs, scores_size_t n) {
+    SDB_ASSERT(n <= kPostingBlock);
+    for (auto& entry : _columns) {
+      entry.reader->Get(std::span<const doc_id_t>{docs, n},
+                        std::span<uint32_t>{entry.norms, kPostingBlock});
+    }
+  }
+
+  void FetchBlock(const doc_id_t* docs) {
     for (auto& entry : _columns) {
       entry.reader->GetScoreBlock(
-        docs, std::span<uint32_t, kScoreBlock>{entry.norms, kScoreBlock});
+        std::span<const doc_id_t, kScoreBlock>{docs, kScoreBlock},
+        std::span<uint32_t, kScoreBlock>{entry.norms, kScoreBlock});
     }
   }
 
-  void FetchPostingBlock(std::span<const doc_id_t, kPostingBlock> docs) {
+  void Hint(doc_id_t first, doc_id_t last) noexcept {
+    for (auto& entry : _columns) {
+      entry.reader->Hint(first, last);
+    }
+  }
+
+  void FetchPostingBlock(const doc_id_t* docs, doc_id_t next_last) {
     for (auto& entry : _columns) {
       entry.reader->GetPostingBlock(
-        docs, std::span<uint32_t, kPostingBlock>{entry.norms, kPostingBlock});
-    }
-  }
-
-  void Fetch(std::span<const doc_id_t> docs) {
-    for (auto& entry : _columns) {
-      entry.reader->Get(docs, std::span<uint32_t>{entry.norms, kPostingBlock});
+        std::span<const doc_id_t, kPostingBlock>{docs, kPostingBlock},
+        std::span<uint32_t, kPostingBlock>{entry.norms, kPostingBlock},
+        next_last);
     }
   }
 
@@ -104,5 +118,28 @@ class ColumnArgsFetcher {
   std::vector<Entry> _columns;
   irs::containers::FlatHashMap<field_id, uint32_t*> _index;
 };
+
+inline IRS_FORCE_INLINE void FetchAndScore(ColumnArgsFetcher& fetcher,
+                                           const ScoreFunction& score,
+                                           const doc_id_t* docs,
+                                           score_t* scores, auto n) {
+  fetcher.Fetch(docs, static_cast<scores_size_t>(n));
+  score.Score(scores, static_cast<scores_size_t>(n));
+}
+
+inline IRS_FORCE_INLINE void FetchAndScoreBlock(ColumnArgsFetcher& fetcher,
+                                                const ScoreFunction& score,
+                                                const doc_id_t* docs,
+                                                score_t* scores) {
+  fetcher.FetchBlock(docs);
+  score.ScoreBlock(scores);
+}
+
+inline IRS_FORCE_INLINE void FetchAndScorePostingBlock(
+  ColumnArgsFetcher& fetcher, const ScoreFunction& score, const doc_id_t* docs,
+  score_t* scores, doc_id_t next_last) {
+  fetcher.FetchPostingBlock(docs, next_last);
+  score.ScorePostingBlock(scores);
+}
 
 }  // namespace irs

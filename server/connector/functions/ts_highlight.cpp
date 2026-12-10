@@ -25,23 +25,23 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector_operations/binary_executor.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/icu/text/text_break_iterator.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
-#include <text_break_iterator.hpp>
 
 #include "connector/common.h"
 #include "connector/functions/search.h"
@@ -440,7 +440,7 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t doc_value, duckdb::list_entry_t hits) {
-      const auto doc = AsView(doc_value);
+      const auto doc = doc_value.AsView();
       const HitsView view{hits, child_format, child_data};
       ValidateHits(doc, view);
 
@@ -469,7 +469,6 @@ void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
   auto bind = duckdb::make_uniq<TsHighlightBindData>();
   auto& args = input.GetArguments();
 
@@ -479,7 +478,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TsHighlightBind(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: options must be a constant expression"));
     }
-    auto val = duckdb::ExpressionExecutor::EvaluateScalar(context, *args[2]);
+    auto val = input.GetConstant(2);
     if (!val.IsNull()) {
       bind->options =
         highlight::ParseHighlightOptions(duckdb::StringValue::Get(val));
@@ -497,6 +496,7 @@ duckdb::ScalarFunction MakeOffsetsFn(duckdb::vector<duckdb::LogicalType> args) {
   };
   f.SetInitStateCallback(InitTsHighlightLocalState);
   f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  f.SetFallible();
   return f;
 }
 

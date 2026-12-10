@@ -1,5 +1,6 @@
 ---
 title: Hybrid Search
+description: "Combine BM25 full-text ranking with vector similarity in one query. Filter with @@ and order by vector distance, or merge rankings with Reciprocal Rank Fusion."
 sidebar_position: 8
 split: headings
 ---
@@ -43,10 +44,10 @@ The query below runs a BM25 branch and a vector branch, ranks each independently
 
 <SqlLogicTest id="sql/indexes/inverted/hybrid-search/example_003" />
 
-Each branch caps its contribution with a per-branch `LIMIT` (the window size), assigns ranks with `ROW_NUMBER()` and the outer query sums `1 / (k + rank)` per id. See [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) for the full treatment of `k`, window size and tuning.
+Each branch caps its contribution with a per-branch `LIMIT` (the window size), assigns ranks with `RANK()`, so rows that tie on score share a rank, and the outer query sums `1 / (k + rank)` per id. See [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) for the full treatment of `k`, window size and tuning.
 
 ## See also
 
 - [Vector Search](./vector-search.md) · [Full-Text Search](./full-text-search.md)
 - [Reciprocal Rank Fusion](../../../cookbook/search/reciprocal-rank-fusion.md) — RRF theory and tuning
-- [BM25/TFIDF Ranking](../../../cookbook/search/ranking.md)
+- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md)

@@ -16,187 +16,93 @@ INSERT INTO fo_low VALUES
   (3, 'gamma',  'gamma delta alpha'),
   (4, 'alfa',   'delta alpha beta');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_low;
-
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ (ts_like('alpha'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ (ts_like('alpha'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: name(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: name(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ (ts_like('alp%'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ (ts_like('alp%'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Starts With ───────╮ │
-│ │ Field: name(string) │ │
-│ │ Prefix: alp         │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: name(string); Prefix: alp}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ (ts_like('a_pha'));
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ (ts_like('a_pha'));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Automaton ─────────╮ │
-│ │ Field: name(string) │ │
-│ │ Pattern: a_pha      │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: name(string); Pattern: a_pha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_regexp('alpha');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_regexp('alpha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: name(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: name(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_regexp('al.ha');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_regexp('al.ha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Automaton ─────────╮ │
-│ │ Field: name(string) │ │
-│ │ Pattern: al.ha      │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: name(string); Pattern: al.ha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('alpha', 0);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('alpha', 0);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: name(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: name(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('lpha', 0, false, 'a');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('lpha', 0, false, 'a');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: name(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: name(string); Value: alpha}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('alpha', 1);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_levenshtein('alpha', 1);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │ │
-│ │ Target: alpha       │ │
-│ │ Max Terms: 50       │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE t @@ (ts_like('alpha') ## 'beta');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE t @@ (ts_like('alpha') ## 'beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: fo_low_idx                       │
-│ Lookup: table                           │
-│ Index Filter:                           │
-│ ╭─ Phrase ────────────────────────────╮ │
-│ │ Field: t(string)                    │ │
-│ │ Parts:                              │ │
-│ │ Term:alpha(0, 0); Term:beta(1, 1);  │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: id                         │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: t(string); Parts: "Term:alpha(0, 0); Term:beta(1, 1);"}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE t @@ (ts_like('al%') ## 'beta');
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE t @@ (ts_like('al%') ## 'beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: fo_low_idx                      │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Phrase ───────────────────────────╮ │
-│ │ Field: t(string)                   │ │
-│ │ Parts:                             │ │
-│ │ Prefix:al(0, 0); Term:beta(1, 1);  │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: t(string); Parts: "Prefix:al(0, 0); Term:beta(1, 1);"}
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE t @@ ts_ngram('alpha', 0.5);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE t @@ ts_ngram('alpha', 0.5);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: fo_low_idx    │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: t(string) │ │
-│ │ Value: alpha     │ │
-│ ╰──────────────────╯ │
-│ Projections: id      │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: t(string); Value: alpha}
 
 # ----------------------------------------------------------------------
 # Prefix + Levenshtein fusion. A same-field ts_starts_with whose prefix is
@@ -205,21 +111,12 @@ QUERY PLAN
 # ----------------------------------------------------------------------
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │ │
-│ │ Target: alpha       │ │
-│ │ Max Terms: 50       │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -230,24 +127,14 @@ id
 # A prefix that is not a prefix of the target cannot fold; the STARTS_WITH
 # stays a separate AND clause.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('xyz'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('xyz'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: fo_low_idx                                │
-│ Lookup: table                                    │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Starts With ───────╮  ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │  │ Field: name(string) │ │
-│ │ Prefix: xyz         │  │ Target: alpha       │ │
-│ ╰─────────────────────╯  │ Max Terms: 50       │ │
-│                          ╰─────────────────────╯ │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Starts With {Field: name(string); Prefix: xyz}
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('xyz'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -257,21 +144,12 @@ id
 # A longer prefix extends an edit-distance that already pins a shorter prefix;
 # the STARTS_WITH folds in, leaving a single LEVENSHTEIN_AUTOMATON.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('lpha', 1, false, 'a')]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('lpha', 1, false, 'a')]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │ │
-│ │ Target: alpha       │ │
-│ │ Max Terms: 50       │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('lpha', 1, false, 'a')]) ORDER BY id;
@@ -282,45 +160,26 @@ id
 # Several edit-distance siblings share one prefix; it pins into each and the now
 # redundant STARTS_WITH is removed, leaving an AND of two LEVENSHTEIN_AUTOMATON.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1), ts_levenshtein('alpino', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1), ts_levenshtein('alpino', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: fo_low_idx                                │
-│ Lookup: table                                    │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Levenshtein ───────╮  ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │  │ Field: name(string) │ │
-│ │ Target: alpha       │  │ Target: alpino      │ │
-│ │ Max Terms: 50       │  │ Max Terms: 50       │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
+      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50}
 
 
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('be'), ts_levenshtein('alpha', 1), ts_levenshtein('alpino', 1), ts_starts_with('al'), ts_levenshtein('beta', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('be'), ts_levenshtein('alpha', 1), ts_levenshtein('alpino', 1), ts_starts_with('al'), ts_levenshtein('beta', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────╮
-│ Index: fo_low_idx                                                         │
-│ Lookup: table                                                             │
-│ Index Filter:                                                             │
-│ ╭─ And ───────────────╮                                                   │
-│ ╰──────────┬──────────╯                                                   │
-│            ├────────────────────────┬────────────────────────╮            │
-│ ╭─ Levenshtein ───────╮  ╭─ Levenshtein ───────╮  ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │  │ Field: name(string) │  │ Field: name(string) │ │
-│ │ Target: alpha       │  │ Target: alpino      │  │ Target: beta        │ │
-│ │ Max Terms: 50       │  │ Max Terms: 50       │  │ Max Terms: 50       │ │
-│ ╰─────────────────────╯  ╰─────────────────────╯  ╰─────────────────────╯ │
-│ Projections: id                                                           │
-│ ~1 row                                                                    │
-╰───────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
+      Levenshtein {Field: name(string); Target: alpino; Max Terms: 50}
+      Levenshtein {Field: name(string); Target: beta; Max Terms: 50}
 
 
 query
@@ -332,20 +191,12 @@ id
 # already holds something starting with `alp`, so the prefix is implied and
 # dropped.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 0)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 0)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: name(string) │ │
-│ │ Value: alpha        │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: name(string); Value: alpha}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alp'), ts_levenshtein('alpha', 0)]) ORDER BY id;
@@ -356,24 +207,14 @@ id
 # A prefix longer than the target is not a prefix of it; nothing folds and the
 # STARTS_WITH stays a separate AND clause.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alphab'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alphab'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────╮
-│ Index: fo_low_idx                                │
-│ Lookup: table                                    │
-│ Index Filter:                                    │
-│ ╭─ And ───────────────╮                          │
-│ ╰──────────┬──────────╯                          │
-│            ├────────────────────────╮            │
-│ ╭─ Starts With ───────╮  ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │  │ Field: name(string) │ │
-│ │ Prefix: alphab      │  │ Target: alpha       │ │
-│ ╰─────────────────────╯  │ Max Terms: 50       │ │
-│                          ╰─────────────────────╯ │
-│ Projections: id                                  │
-│ ~1 row                                           │
-╰──────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Starts With {Field: name(string); Prefix: alphab}
+      Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('alphab'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -383,21 +224,12 @@ id
 # Multiple prefixes of the same target: the longest pins into the edit-distance
 # and every redundant STARTS_WITH is removed.
 query
-EXPLAIN SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_starts_with('alp'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_starts_with('alp'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: fo_low_idx       │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Levenshtein ───────╮ │
-│ │ Field: name(string) │ │
-│ │ Target: alpha       │ │
-│ │ Max Terms: 50       │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_low_idx; Lookup: search; Projections: id
+  Index Filter:
+    Levenshtein {Field: name(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_low_idx WHERE name @@ ts_all([ts_starts_with('al'), ts_starts_with('alp'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -418,28 +250,15 @@ INSERT INTO fo_lev_mt VALUES
   (2, 'alpha'),
   (3, 'beta');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_lev_mt;
-
 query
-EXPLAIN SELECT id FROM fo_lev_mt_idx WHERE t @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_lev_mt_idx WHERE t @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: fo_lev_mt_idx                       │
-│ Lookup: table                              │
-│ Index Filter:                              │
-│ ╭─ And ────────────╮                       │
-│ ╰─────────┬────────╯                       │
-│           ├─────────────────────╮          │
-│ ╭─ Starts With ────╮  ╭─ Levenshtein ────╮ │
-│ │ Field: t(string) │  │ Field: t(string) │ │
-│ │ Prefix: al       │  │ Target: alpha    │ │
-│ ╰──────────────────╯  │ Max Terms: 50    │ │
-│                       ╰──────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_lev_mt_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Starts With {Field: t(string); Prefix: al}
+      Levenshtein {Field: t(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_lev_mt_idx WHERE t @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]) ORDER BY id;
@@ -461,28 +280,16 @@ INSERT INTO fo_lev_mix VALUES
   (2, 'beta',  'album slpha'),
   (3, 'alphb', 'alpha');
 
-statement ok
-VACUUM (REFRESH_TABLE) fo_lev_mix;
-
 query
-EXPLAIN SELECT id FROM fo_lev_mix_idx WHERE k @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]) AND a @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]);
+EXPLAIN (FORMAT compact) SELECT id FROM fo_lev_mix_idx WHERE k @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]) AND a @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────╮
-│ Index: fo_lev_mix_idx                                            │
-│ Lookup: table                                                    │
-│ Index Filter:                                                    │
-│ ╭─ And ────────────╮                                             │
-│ ╰─────────┬────────╯                                             │
-│           ├─────────────────────┬─────────────────────╮          │
-│ ╭─ Levenshtein ────╮  ╭─ Starts With ────╮  ╭─ Levenshtein ────╮ │
-│ │ Field: k(string) │  │ Field: a(string) │  │ Field: a(string) │ │
-│ │ Target: alpha    │  │ Prefix: al       │  │ Target: alpha    │ │
-│ │ Max Terms: 50    │  ╰──────────────────╯  │ Max Terms: 50    │ │
-│ ╰──────────────────╯                        ╰──────────────────╯ │
-│ Projections: id                                                  │
-│ ~1 row                                                           │
-╰──────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: fo_lev_mix_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Levenshtein {Field: k(string); Target: alpha; Max Terms: 50}
+      Starts With {Field: a(string); Prefix: al}
+      Levenshtein {Field: a(string); Target: alpha; Max Terms: 50}
 
 query
 SELECT id FROM fo_lev_mix_idx WHERE k @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]) AND a @@ ts_all([ts_starts_with('al'), ts_levenshtein('alpha', 1)]) ORDER BY id;

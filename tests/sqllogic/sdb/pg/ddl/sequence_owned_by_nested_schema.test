@@ -1,0 +1,85 @@
+control substitution on
+
+
+statement ok
+CREATE SCHEMA obns_outer;
+
+
+statement ok
+CREATE SCHEMA obns_outer.obns_inner;
+
+
+statement ok
+CREATE SCHEMA obns_inner;
+
+
+statement ok
+CREATE TABLE obns_outer.obns_inner.t (id INT, n INT);
+
+
+statement ok
+CREATE TABLE obns_inner.t (id INT);
+
+
+statement ok
+CREATE SEQUENCE obns_outer.obns_inner.qualified OWNED BY obns_outer.obns_inner.t.n;
+
+
+statement ok
+CREATE SEQUENCE obns_outer.obns_inner.short OWNED BY t.n;
+
+
+statement ok
+CREATE SEQUENCE obns_outer.obns_inner.altered;
+
+
+statement ok
+ALTER SEQUENCE obns_outer.obns_inner.altered OWNED BY t.id;
+
+
+statement ok
+CREATE SEQUENCE obns_inner.top OWNED BY t.id;
+
+
+statement error
+ALTER SEQUENCE obns_outer.obns_inner.altered OWNED BY obns_inner.t.id;
+----
+db error: ERROR: sequence must be in same schema as table it is linked to
+
+
+statement error
+CREATE SEQUENCE obns_outer.obns_inner.other OWNED BY obns_outer.t.id;
+----
+db error: ERROR: sequence must be in same schema as table it is linked to
+
+
+statement ok
+DROP TABLE obns_inner.t;
+
+
+query
+SELECT sequence_name FROM sdb_sequences() WHERE database_name = current_database() AND schema_name = 'obns_inner' ORDER BY 1;
+----
+sequence_name
+altered
+qualified
+short
+
+
+statement ok
+DROP TABLE obns_outer.obns_inner.t;
+
+
+query
+SELECT count(*) AS sequences FROM sdb_sequences() WHERE database_name = current_database() AND schema_name = 'obns_inner';
+----
+sequences
+0
+
+
+statement ok
+DROP SCHEMA obns_outer CASCADE;
+
+
+statement ok
+DROP SCHEMA obns_inner CASCADE;

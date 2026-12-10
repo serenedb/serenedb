@@ -21,14 +21,13 @@
 #include "solr_synonyms_tokenizer.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/common/crypto/md5.hpp>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -41,9 +40,11 @@ SolrSynonymsTokenizer::SynonymsList SplitLine(const std::string_view line,
   for (auto& s : outputs) {
     s = absl::StripAsciiWhitespace(s);
     if (s.empty()) {
-      THROW_SQL_ERROR(ERR_MSG(
-        "expand_solr_synonyms: failed to parse synonyms: Failed parse line ",
-        line_number));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "expand_solr_synonyms: failed to parse synonyms: Failed parse line ",
+          line_number));
     }
   }
 
@@ -74,10 +75,12 @@ SolrSynonymsTokenizer::SynonymsLines SolrSynonymsTokenizer::ParseSynonymsLines(
 
     if (sides.size() > 1) {
       if (sides.size() != 2) {
-        THROW_SQL_ERROR(ERR_MSG(
-          "expand_solr_synonyms: failed to parse synonyms: More than one "
-          "explicit mapping specified on the line ",
-          line_number));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "expand_solr_synonyms: failed to parse synonyms: More than one "
+            "explicit mapping specified on the line ",
+            line_number));
       }
 
       synonyms_line.in = SplitLine(sides[0], line_number);
@@ -114,7 +117,7 @@ SolrSynonymsTokenizer::SynonymsMap SolrSynonymsTokenizer::Parse(
 
 SolrSynonymsTokenizer::SolrSynonymsTokenizer(
   duckdb::shared_ptr<const State> state) noexcept
-  : _state(std::move(state)) {
+  : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
@@ -129,16 +132,9 @@ SolrSynonymsTokenizer::MakeState(std::string text) {
   return state;
 }
 
-Tokenizer::ptr SolrSynonymsTokenizer::Make(Options opts,
-                                           duckdb::SharedObjectCache& cache) {
-  duckdb::MD5Context digest;
-  digest.Add(opts.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  auto state = cache.GetOrBuild<State>(std::string_view{hex, sizeof(hex)}, [&] {
-    return MakeState(std::move(opts.synonyms_text));
-  });
-  return std::make_unique<SolrSynonymsTokenizer>(std::move(state));
+Tokenizer::ptr SolrSynonymsTokenizer::Make(const Options& opts,
+                                           const MakeContext& ctx) {
+  return MakeSynonyms<SolrSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

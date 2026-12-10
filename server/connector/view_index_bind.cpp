@@ -20,17 +20,21 @@
 
 #include "connector/view_index_bind.h"
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression_binder/index_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/operator/logical_create_index.hpp>
-#include <duckdb/planner/operator/logical_empty_result.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
+#include <absl/algorithm/container.h>
+
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_binder/index_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
+#include <iresearch/planner/operator/logical_create_index.hpp>
+#include <iresearch/planner/operator/logical_empty_result.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -40,16 +44,15 @@
 #include <vector>
 
 #include "catalog/entry/inverted_index.h"
-#include "connector/duckdb_client_state.h"
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/file_manifest.h"
-#include "connector/pg_logical_types.h"
+#include "connector/inverted_index_bind.h"
 #include "connector/view_fast_path.h"
 #include "pg/connection_context.h"
+#include "pg/types/logical.h"
 #include "query/config_variable_names.h"
-#include "search/search_table.h"
-#include "search/search_table_transaction.h"
+#include "search/store.h"
 
 namespace sdb::connector {
 namespace {
@@ -100,6 +103,17 @@ const duckdb::LogicalType& ColumnType(duckdb::LogicalGet& leaf,
   return leaf.GetColumnType(column);
 }
 
+bool Consistent(duckdb::LogicalOperator& op) {
+  bool consistent = true;
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](duckdb::unique_ptr<duckdb::Expression>* expression) {
+      consistent = consistent && (*expression)->IsConsistent();
+    });
+  return consistent && absl::c_all_of(op.children, [](const auto& child) {
+           return Consistent(*child);
+         });
+}
+
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& op,
                               duckdb::ColumnBinding binding,
                               const duckdb::LogicalType& type) {
@@ -120,21 +134,46 @@ duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& op,
 
 }  // namespace
 
+bool IndexNameTaken(duckdb::ClientContext& context,
+                    const duckdb::CreateIndexInfo& info,
+                    duckdb::CatalogEntry& relation) {
+  if (info.on_conflict != duckdb::OnCreateConflict::IGNORE_ON_CONFLICT) {
+    return false;
+  }
+  auto& schema = relation.ParentSchema(context);
+  return schema.GetNameHolder(schema.GetCatalogTransaction(context),
+                              duckdb::CatalogType::INDEX_ENTRY,
+                              info.GetIndexName()) != nullptr;
+}
+
 duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
   duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
+  const bool taken = IndexNameTaken(context, *info, view);
   if (info->index_type != catalog::kInvertedIndexTypeName) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("plain indexes on views are not supported; use an "
                             "inverted index instead"));
   }
+  bool checked = info->source_index.empty() || view.immutable_indexes;
+  SDB_IF_FAILURE("view_index_definition_unchecked") { checked = false; }
+  if (checked && !Consistent(*plan)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG("functions in the definition of an indexed view must be marked "
+              "IMMUTABLE"),
+      ERR_DETAIL("View \"", view.name.GetIdentifierName(),
+                 "\" calls a function whose result depends on the session or "
+                 "the query, so its index would hold one reader's rows."));
+  }
 
   auto view_info = view.GetInfo();
   auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
   const auto fp = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                      view.BindsAsOwner(),
                                       catalog::ParseKeyColumns(info->options));
   duckdb::optional_ptr<duckdb::LogicalGet> leaf;
   std::vector<duckdb::unique_ptr<duckdb::Expression>> pk_refs;
@@ -158,7 +197,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
         file_index.emplace(i, slot);
       }
     }
-    if (!info->manifest && IsFilePkSpec(fp->pk_spec)) {
+    if (!taken && !info->manifest && IsFilePkSpec(fp->pk_spec)) {
       info->manifest = std::make_shared<search::FileManifest>(CaptureManifest(
         context, leaf->bind_data->Cast<duckdb::MultiFileBindData>()));
     }
@@ -187,7 +226,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
   for (auto& expr : info->expressions) {
-    expressions.emplace_back(index_binder.Bind(expr));
+    expressions.emplace_back(index_binder.BindKey(expr));
   }
   duckdb::unique_ptr<duckdb::Expression> bound_where;
   if (info->where_clause) {
@@ -195,7 +234,8 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();
-    bound_where = where_binder.Bind(where_copy);
+    bound_where = checked ? where_binder.BindKey(where_copy)
+                          : where_binder.Bind(where_copy);
   }
 
   const auto top = plan->GetColumnBindings();
@@ -259,51 +299,73 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
 duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   catalog::SearchTableEntry& table,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan) {
+  duckdb::unique_ptr<duckdb::LogicalOperator> plan, bool plain) {
   auto& context = binder.context;
   auto info = TakeInfo(stmt);
   if (info->index_type != catalog::kInvertedIndexTypeName) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("only inverted indexes are supported on a search-backed table"));
+    if (!duckdb::DBConfig::GetConfig(context).GetIndexTypes().FindByName(
+          info->index_type)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("access method \"", info->index_type, "\" does not exist"));
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("only inverted indexes are supported on a table"));
   }
-  if (info->options.contains(kOptimizeTopKSetting)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(kOptimizeTopKSetting,
-              " is a table option on a search-backed table"),
-      ERR_HINT("Set it in CREATE TABLE ... WITH (storage = 'search', ",
-               kOptimizeTopKSetting,
-               " = '...'); the table's store keeps the score bounds every "
-               "index on it prunes with."));
+  auto& home = table.ParentSchema(context);
+  for (size_t i = 0; i < info->expressions.size(); ++i) {
+    binder.QualifyUserFunctions(home, *info->expressions[i]);
+    binder.QualifyUserFunctions(home, *info->parsed_expressions[i]);
   }
   if (info->where_clause) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("partial indexes are not supported on a search-backed table"));
+    binder.QualifyUserFunctions(home, *info->where_clause);
   }
-  if (GetSereneDBContext(context).SearchTxn().HasWritesFor(table.oid)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
-      ERR_MSG("CREATE INDEX on a search-backed table cannot run in a "
-              "transaction that has already written to \"",
-              table.name.GetIdentifierName(), "\""));
-  }
-
   auto& dependencies = info->dependencies;
   auto& catalog = table.ParentCatalog();
   duckdb::catalog_entry_callback_t lookup_callback =
     [&dependencies, &catalog](duckdb::CatalogEntry& entry) {
       if (&catalog == &entry.ParentCatalog()) {
         dependencies.AddDependency(entry);
+      } else if (!entry.internal &&
+                 (entry.type == duckdb::CatalogType::MACRO_ENTRY ||
+                  entry.type == duckdb::CatalogType::TABLE_MACRO_ENTRY)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("cross-database references are not implemented: \"",
+                  entry.ParentCatalog().GetName().GetIdentifierName(), ".",
+                  entry.ParentSchemaName().GetIdentifierName(), ".",
+                  entry.name.GetIdentifierName(), "\""));
       }
     };
-  duckdb::IndexBinder index_binder(binder, context, &table, info.get());
+  duckdb::IndexBinder index_binder(binder, context);
   index_binder.SetCatalogLookupCallback(lookup_callback);
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
   for (auto& expr : info->expressions) {
-    expressions.emplace_back(index_binder.Bind(expr));
+    expressions.emplace_back(index_binder.BindKey(expr));
+  }
+  if (plain) {
+    info->column_opclasses.resize(expressions.size());
+    info->column_opclass_options.resize(expressions.size());
+    for (size_t i = 0; i < expressions.size(); ++i) {
+      if (info->column_opclasses[i].empty() &&
+          !TermDictIndexable(expressions[i]->GetReturnType())) {
+        info->column_opclasses[i] = catalog::kPlainKind;
+        info->column_opclass_options[i].emplace();
+      }
+    }
+  }
+  if (info->where_clause) {
+    if (info->constraint_type == duckdb::IndexConstraintType::UNIQUE) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("partial unique indexes are not supported on a table"));
+    }
+    duckdb::IndexBinder where_binder(binder, context);
+    where_binder.target_type = duckdb::LogicalType::BOOLEAN;
+    where_binder.SetCatalogLookupCallback(lookup_callback);
+    auto where_copy = info->where_clause->Copy();
+    where_binder.BindKey(where_copy);
   }
 
   auto& get = plan->Cast<duckdb::LogicalGet>();

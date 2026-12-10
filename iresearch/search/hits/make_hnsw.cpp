@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/search/hits/family.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/queries/hnsw_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
@@ -38,21 +39,13 @@ namespace {
 
 class HnswHits : public Root {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(std::vector<ScoreDoc>&& hits, const SegmentView& segment,
            ColumnArgsFetcher& fetcher, const irs::detail::ScoreArgs& args)
     : _hits{hits.size(),
             [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }},
       _fetcher{fetcher} {
-    SDB_ASSERT(args.scorer != nullptr);
-    _provider.attr.value = _block;
-    _score = args.scorer->PrepareScorer({
-      .segment = segment,
-      .field = irs::detail::NoField(),
-      .doc_attrs = _provider,
-      .fetcher = fetcher,
-      .stats = args.stats,
-      .boost = args.boost,
-    });
+    _score = irs::detail::PrepareBlockScorer(
+      args, segment, irs::detail::NoField(), _provider, _block);
   }
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT docs,
@@ -75,8 +68,7 @@ class HnswHits : public Root {
       if (m == 0) {
         return n;
       }
-      _fetcher.Fetch(std::span<const doc_id_t>{docs + n, m});
-      _score.Score(scores + n, m);
+      FetchAndScore(_fetcher, _score, docs + n, scores + n, m);
       n += m;
     }
   }
@@ -92,7 +84,7 @@ class HnswHits : public Root {
 
 }  // namespace
 
-Root::ptr Make(const HnswQuery& query, const Context& ctx) {
+Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
   const auto record = query.Stats(ScoredOf(ctx));
   const irs::detail::ScoreArgs args{.scorer = record.scorer,
                                     .stats = record.stats,

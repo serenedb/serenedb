@@ -51,6 +51,14 @@ ALTER TYPE dot_clickclack OWNER TO dotype_vedernikoff;
 
 # PG: 2BP01, "cannot be dropped because some objects depend on it"; DETAIL is
 # "owner of type dot_clickclack" -> swallowed.
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----
@@ -79,6 +87,14 @@ statement ok
 ALTER TYPE dot_iceberg OWNER TO dotype_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----
@@ -103,6 +119,14 @@ statement ok
 ALTER TYPE dot_iceberg OWNER TO dotype_vedernikoff;
 
 
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----
@@ -160,6 +184,14 @@ ALTER TYPE dot_iceberg OWNER TO dotype_vedernikoff;
 
 
 # Both types depend on the role; DETAIL lists both -> swallowed.
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----
@@ -171,6 +203,14 @@ statement ok
 DROP TYPE dot_clickclack;
 
 
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----
@@ -204,6 +244,14 @@ statement ok
 GRANT USAGE ON TYPE dot_mop TO dotype_kostya;
 
 
+skipif serenedb
+statement error
+DROP ROLE dotype_kostya;
+----
+db error: ERROR: role "dotype_kostya" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_kostya;
 ----
@@ -224,6 +272,14 @@ statement ok
 CREATE TABLE dot_babsky (id int, payload dot_mop);
 
 
+skipif serenedb
+statement error
+DROP ROLE dotype_vedernikoff;
+----
+db error: ERROR: role "dotype_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dotype_vedernikoff;
 ----

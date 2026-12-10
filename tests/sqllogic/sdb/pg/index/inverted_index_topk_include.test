@@ -24,26 +24,14 @@ INSERT INTO docs VALUES
   (3, 'fox cat dog elephant',33, 'three'),
   (4, 'a clever fox',        44, 'four');
 
-statement ok
-VACUUM (REFRESH_TABLE) docs;
-
 # Plan check: optimizer pulls TOP_N(score) into the SearchScan.
 query
-EXPLAIN SELECT id, val, label FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, val, label FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_idx             │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3                      │
-│ Projections: id, val, label │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: id, val, label
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 # All-INCLUDE projections under the top-K path: must come back from
 # the columnstore. (Without the materializer wired in, label slots
@@ -76,19 +64,16 @@ statement ok
 INSERT INTO docs VALUES (5, 'fox alpha',          55, 'five');
 
 statement ok
-VACUUM (REFRESH_TABLE) docs;
+VACUUM (FLUSH_TABLE) docs;
 
 statement ok
 INSERT INTO docs VALUES (6, 'fox beta gamma',     66, 'six');
 
 statement ok
-VACUUM (REFRESH_TABLE) docs;
+VACUUM (FLUSH_TABLE) docs;
 
 statement ok
 INSERT INTO docs VALUES (7, 'fox delta epsilon zeta eta', 77, 'seven');
-
-statement ok
-VACUUM (REFRESH_TABLE) docs;
 
 # Sanity: INCLUDE columns coming from later segments must still
 # resolve to the right rows for each score-ordered hit.

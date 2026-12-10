@@ -27,28 +27,28 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/replacement_scan.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -274,9 +274,7 @@ struct State final : duckdb::GlobalTableFunctionState {
   size_t batch = STANDARD_VECTOR_SIZE;
 };
 
-duckdb::Value Text(std::string_view text) {
-  return duckdb::Value{std::string{text}};
-}
+duckdb::Value Text(std::string_view text) { return duckdb::Value{text}; }
 
 duckdb::Value Nullable(const std::string& text) {
   return text.empty() ? duckdb::Value{duckdb::LogicalType::VARCHAR}
@@ -548,8 +546,7 @@ duckdb::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
   auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
   ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(
     duckdb::QualifiedName{
-      duckdb::Identifier::SystemCatalog(),
-      duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}},
+      {duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}}},
       duckdb::Identifier{table->name}},
     duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});
   return std::move(ref);

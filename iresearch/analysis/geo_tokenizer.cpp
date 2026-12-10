@@ -30,6 +30,7 @@
 #include <string>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/search/filters/geo_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
@@ -69,8 +70,9 @@ bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
 
 }  // namespace
 
-GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options)
-  : _options{options} {
+GeoTokenizer::GeoTokenizer(const S2RegionTermIndexer::Options& options,
+                           bool wkb)
+  : _options{options}, _wkb_input{wkb} {
   *_coverer.mutable_options() = options;
 }
 
@@ -146,6 +148,7 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
       _json_cap = needed;
     }
     std::memcpy(_json_buf.get(), raw.GetData(), size);
+    std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
     simdjson::padded_string_view padded_view{_json_buf.get(), size, _json_cap};
     simdjson::ondemand::document doc;
     if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
@@ -167,18 +170,35 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
 template class TypedTokenizer<GeoPointTokenizer>;
 template class TypedTokenizer<GeoJsonTokenizer>;
 
-irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(Options opts) {
+irs::analysis::Tokenizer::ptr GeoPointTokenizer::Make(const Options& opts,
+                                                      const MakeContext& ctx) {
   opts.options.Validate("geo_point");
   if (opts.latitude.empty() != opts.longitude.empty()) {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("geo_point: latitude and longitude must both be set or both "
               "empty"));
   }
-  return std::make_unique<GeoPointTokenizer>(opts);
+  return std::make_unique<GeoPointTokenizer>(
+    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-GeoPointTokenizer::GeoPointTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, true)},
+duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
+  const Options& /*options*/, const duckdb::LogicalType& input) {
+  if (input.id() != duckdb::LogicalTypeId::VARCHAR) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(type_name(), ": takes JSON text, not ", input.ToString()),
+      ERR_HINT(input.id() == duckdb::LogicalTypeId::GEOMETRY
+                 ? "Use encode_geojson for GEOMETRY values."
+                 : ""));
+  }
+  return duckdb::LogicalTypeId::BLOB;
+}
+
+GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
+  : TypedTokenizer{kTraits},
+    GeoTokenizer{S2Options(options.options, true), wkb},
     _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
@@ -200,7 +220,7 @@ bool GeoPointTokenizer::resetWKB(duckdb::string_t wkb) {
     return true;
   }
   irs::geo::ShapeContainer shape;
-  if (!irs::geo::ParseShapeWKB({wkb.GetData(), wkb.GetSize()}, shape)) {
+  if (!irs::geo::ParseShapeWKB(wkb.AsView(), shape)) {
     return false;
   }
   if (shape.type() != irs::geo::ShapeContainer::Type::S2Point) {
@@ -288,13 +308,38 @@ bool GeoPointTokenizer::ParsePoint(simdjson::ondemand::value json,
   return true;
 }
 
-irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(Options opts) {
+irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,
+                                                     const MakeContext& ctx) {
   opts.options.Validate("geo_json");
-  return std::make_unique<GeoJsonTokenizer>(opts);
+  return std::make_unique<GeoJsonTokenizer>(
+    opts, ctx.input == duckdb::LogicalTypeId::GEOMETRY);
 }
 
-GeoJsonTokenizer::GeoJsonTokenizer(const Options& options)
-  : GeoTokenizer{S2Options(options.options, options.type != Type::Shape)},
+duckdb::LogicalTypeId GeoJsonTokenizer::ResolveTermType(
+  const Options& options, const duckdb::LogicalType& input) {
+  switch (input.id()) {
+    case duckdb::LogicalTypeId::VARCHAR:
+      break;
+    case duckdb::LogicalTypeId::GEOMETRY:
+      if (options.coding != Coding::Source &&
+          options.coding != Coding::S2Point) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(type_name(), ": a LatLng coding does not take GEOMETRY"),
+          ERR_HINT("Use the S2Point or the source coding."));
+      }
+      break;
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG(type_name(), ": takes GeoJSON text or GEOMETRY, ",
+                              "not ", input.ToString()));
+  }
+  return duckdb::LogicalTypeId::BLOB;
+}
+
+GeoJsonTokenizer::GeoJsonTokenizer(const Options& options, bool wkb)
+  : TypedTokenizer{ResolveTraits(options)},
+    GeoTokenizer{S2Options(options.options, options.type != Type::Shape), wkb},
     _type{options.type},
     _coding{options.coding} {
   if (_coding != Coding::Source) {
@@ -328,7 +373,7 @@ bool GeoJsonTokenizer::resetWKB(duckdb::string_t wkb) {
     RestagePoint(_centroid);
     return true;
   }
-  if (!irs::geo::ParseShapeWKB({wkb.GetData(), wkb.GetSize()}, _shape)) {
+  if (!irs::geo::ParseShapeWKB(wkb.AsView(), _shape)) {
     return false;
   }
   if (_type == Type::Point &&

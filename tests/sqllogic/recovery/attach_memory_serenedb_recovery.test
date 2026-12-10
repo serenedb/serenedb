@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+CREATE TABLE amsr_t (a INT);
+
+
+statement ok
+INSERT INTO amsr_t VALUES (1);
+
+
+statement error
+ATTACH ':memory:' AS amsr_mem (TYPE serenedb);
+
+
+statement error
+ATTACH '' AS amsr_nowal (TYPE serenedb);
+----
+db error: ERROR: cannot attach "" as a SereneDB database: a SereneDB database is created with CREATE DATABASE
+HINT: Attach the server directory of another server with READ_ONLY.
+
+
+query
+SELECT count(*) AS n FROM sdb_databases() WHERE database_name IN ('amsr_mem', 'amsr_nowal');
+----
+n
+0
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM amsr_t;
+----
+n
+1

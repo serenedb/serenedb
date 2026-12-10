@@ -1,0 +1,62 @@
+skipif pg-wire-extended
+query
+SELECT 999999::regclass AS r, 999999::regnamespace AS n, 999999::regtype AS t;
+----
+r	n	t
+999999	999999	999999
+
+query
+SELECT has_table_privilege(999999::oid, 'SELECT') AS t,
+       has_schema_privilege(999999::oid, 'USAGE') AS s,
+       pg_get_indexdef(999999::oid) AS i;
+----
+t	s	i
+NULL	t	NULL
+
+statement error
+SELECT pg_schema_size(999999::BIGINT);
+----
+db error: ERROR: schema with OID 999999 does not exist
+
+
+statement ok
+CREATE TABLE ddc_t (a INTEGER);
+
+statement ok
+CREATE TYPE ddc_e AS ENUM ('x');
+
+skipif pg-wire-extended
+query
+SELECT 'ddc_t'::regclass::oid::regclass AS r, 'public'::regnamespace::oid::regnamespace AS n, 'ddc_e'::regtype::oid::regtype AS t;
+----
+r	n	t
+ddc_t	public	ddc_e
+
+query
+SELECT has_table_privilege('ddc_t'::regclass::oid, 'SELECT') AS t,
+       has_schema_privilege('public'::regnamespace::oid, 'USAGE') AS s,
+       pg_schema_size('public'::regnamespace::oid::BIGINT) >= 0 AS size;
+----
+t	s	size
+t	t	t
+
+statement ok
+PRAGMA sdb_reindex_by_id(999999);
+
+statement ok
+CREATE TABLE ddc_keyed (id int, CONSTRAINT ddc_custom_pk PRIMARY KEY (id));
+
+query
+SELECT 'ddc_custom_pk'::regclass::text AS r;
+----
+r
+ddc_custom_pk
+
+query
+SELECT count(*) AS subscriptions FROM pg_stat_get_subscription(NULL);
+----
+subscriptions
+0
+
+statement ok
+DROP TABLE ddc_keyed;

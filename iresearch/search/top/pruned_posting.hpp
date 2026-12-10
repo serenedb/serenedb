@@ -25,27 +25,35 @@
 #include <utility>
 
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/top/admit.hpp"
-#include "iresearch/search/top/prune_leaf.hpp"
+#include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/empty.hpp"
 
 namespace irs::top {
 
 template<typename InputType, typename Excludes, typename Table>
-class PrunedPosting : public Root, public PruneLeafBase<InputType, true> {
-  using Base = PruneLeafBase<InputType, true>;
+class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
+  using Base = PrunedLeafBase<InputType, true>;
 
   using Base::_doc;
   using Base::_docs;
+  using Base::_freqs;
+  using Base::_last;
   using Base::_left_in_leaf;
   using Base::_left_in_list;
-  using Base::_max_in_leaf;
-  using Base::_skip;
+  using Base::_len;
+  using Base::_provider;
+  using Base::_score;
+  using Base::_threshold;
+  using Base::_walk;
+  using Base::BoundScore;
   using Base::Emit;
   using Base::In;
   using Base::ReadLeaf;
+  using Base::SeekCursor;
 
  public:
   static constexpr bool kExcludes = !std::is_same_v<Excludes, utils::Empty>;
@@ -61,12 +69,18 @@ class PrunedPosting : public Root, public PruneLeafBase<InputType, true> {
   PrunedPosting(PrunedPosting&&) = delete;
   PrunedPosting& operator=(PrunedPosting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
       _left_in_leaf = 0;
       _doc = doc_limits::min() + meta.doc_delta;
+    }
+    _least_score = irs::detail::DensePosting(meta.docs_count, segment.Docs())
+                     ? std::numeric_limits<score_t>::max()
+                     : BoundScore({.freq = 1, .norm = 1});
+    if (_walk.Armed()) {
+      _most_freq = _walk.Index().Root().freq;
     }
   }
 
@@ -74,12 +88,14 @@ class PrunedPosting : public Root, public PruneLeafBase<InputType, true> {
     const auto emit = [&](doc_id_t* IRS_RESTRICT docs, uint32_t len,
                           score_t* IRS_RESTRICT scores) IRS_FORCE_INLINE {
       if constexpr (kExcludes) {
-        len = irs::detail::ExcludeBlock(_excludes, docs, scores, len);
+        len = FilterBlock(docs, scores, len, collector.ScoreThreshold());
       }
       if (len != 0) {
         _admit.AddDocs(collector, docs, len, scores);
       }
-      _skip.Reader().Threshold() = collector.ScoreThreshold();
+      const auto threshold = collector.ScoreThreshold();
+      _threshold = threshold;
+      return _least_score <= threshold;
     };
 
     if (_left_in_list == 0 && _left_in_leaf == 0) {
@@ -90,61 +106,136 @@ class PrunedPosting : public Root, public PruneLeafBase<InputType, true> {
       _admit.Flush(collector);
       return;
     }
-    auto* const end = std::end(_docs);
-    if (_left_in_leaf == 0 && !doc_limits::valid(_max_in_leaf)) {
-      *(end - 1) = doc_limits::min() - 1;
-    }
-    for (;;) {
-      if (_left_in_leaf == 0) {
-        if (_left_in_list == 0) {
-          break;
-        }
-        auto last = *(end - 1);
-        const auto target = std::max<doc_id_t>(last + 1, min);
-        if (target >= max) {
-          break;
-        }
-        if (target > _skip.Reader().UpperBound()) {
-          _left_in_list = _skip.Seek(target);
-          auto& state = _skip.Reader().State();
-          if (state.doc_ptr != 0) [[likely]] {
-            In().Seek(state.doc_ptr);
-          }
-          last = state.doc;
-          if (_left_in_list == 0) {
-            break;
-          }
-        }
-        ReadLeaf(last);
-      }
-      auto* first = end - _left_in_leaf;
-      auto* stop = end;
-      if (*first < min) [[unlikely]] {
-        do {
-          ++first;
-        } while (first != stop && *first < min);
-      }
-      const bool straddles = _max_in_leaf >= max;
-      if (straddles) [[unlikely]] {
-        while (stop != first && stop[-1] >= max) {
-          --stop;
-        }
-      }
-      _left_in_leaf = static_cast<uint32_t>(end - stop);
-      if (stop != first) {
-        Emit(first, static_cast<uint32_t>(stop - first), emit);
-      }
-      if (straddles) {
-        break;
-      }
+    if (_least_freq != 1 || Blocks<false>(min, max, emit)) {
+      FilteredBlocks(min, max, emit);
     }
     _doc = doc_limits::eof();
     _admit.Flush(collector);
   }
 
  private:
+  static constexpr bool kHintsExcluded =
+    requires(Excludes& excludes, std::span<const detail::DocSpan> spans) {
+      excludes.HintSpans(spans);
+    };
+
+  IRS_FORCE_INLINE void Hint() {
+    uint32_t blocks[detail::kMostSpans];
+    const auto count = this->HintCompetitive(blocks);
+    if constexpr (kHintsExcluded) {
+      if (count != 0) {
+        HintExcluded({blocks, count});
+      }
+    }
+  }
+
+  IRS_NO_INLINE void HintExcluded(std::span<const uint32_t> blocks) {
+    const auto& index = _walk.Index();
+    detail::DocSpan spans[detail::kMostSpans];
+    for (size_t i = 0; i != blocks.size(); ++i) {
+      spans[i] = {.first = index.First(blocks[i]),
+                  .last = index.Last(blocks[i])};
+    }
+    _excludes.HintSpans({spans, blocks.size()});
+  }
+
+  IRS_NO_INLINE uint32_t FilterBlock(doc_id_t* IRS_RESTRICT docs,
+                                     score_t* IRS_RESTRICT scores, uint32_t len,
+                                     score_t threshold) {
+    len = irs::detail::FilterScores(docs, scores, len, threshold);
+    return irs::detail::ExcludeBlock(_excludes, docs, scores, len);
+  }
+
+  template<typename Visitor>
+  IRS_NO_INLINE void FilteredBlocks(doc_id_t min, doc_id_t max, Visitor& emit) {
+    Blocks<true>(min, max, emit);
+  }
+
+  template<bool Filter, typename Visitor>
+  IRS_FORCE_INLINE bool Blocks(doc_id_t min, doc_id_t max, Visitor& emit) {
+    auto* const end = std::end(_docs);
+    [[maybe_unused]] bool raised = !Filter && _least_score <= _threshold;
+    for (;;) {
+      if constexpr (!Filter) {
+        if (raised) {
+          return true;
+        }
+      }
+      if (_left_in_leaf == 0) {
+        if (_left_in_list == 0) {
+          break;
+        }
+        auto last = _last;
+        const auto target = std::max<doc_id_t>(last + 1, min);
+        if (target >= max) {
+          break;
+        }
+        if (target > _walk.UpperBound()) {
+          _left_in_list = SeekCursor(target);
+          if (_left_in_list == 0) {
+            break;
+          }
+          Hint();
+          const auto state = _walk.Landing();
+          In().Seek(state.doc_ptr);
+          last = state.doc;
+        }
+        ReadLeaf(last);
+      }
+      auto* first = end - _left_in_leaf;
+      auto* stop = end;
+      if (*first < min) [[unlikely]] {
+        first = ScanNotBelow(first, stop, min);
+      }
+      const bool straddles = _last >= max;
+      if (straddles) [[unlikely]] {
+        stop =
+          LeafLowerBound<doc_limits::kBlockSize>(end - _len, end, first, max);
+      }
+      _left_in_leaf = static_cast<uint32_t>(end - stop);
+      if (stop != first) {
+        if constexpr (Filter) {
+          EmitKept(first, static_cast<uint32_t>(stop - first), emit);
+        } else {
+          raised = Emit(first, static_cast<uint32_t>(stop - first), emit);
+        }
+      }
+      if (straddles) {
+        break;
+      }
+    }
+    return false;
+  }
+
+  template<typename Visitor>
+  IRS_FORCE_INLINE void EmitKept(doc_id_t* docs, uint32_t len, Visitor& visit) {
+    const auto least =
+      _least_score > _threshold ? _least_freq : RaiseLeastFreq();
+    ABSL_CACHELINE_ALIGNED doc_id_t kept_docs[doc_limits::kBlockSize];
+    ABSL_CACHELINE_ALIGNED score_t kept_scores[doc_limits::kBlockSize];
+    const auto kept = this->ScoreKept(docs, len, least, kept_docs, kept_scores);
+    if (kept == 0) {
+      return;
+    }
+    visit(kept_docs, kept, kept_scores);
+  }
+
+  IRS_NO_INLINE uint32_t RaiseLeastFreq() {
+    while (_least_freq <= _most_freq) {
+      ++_least_freq;
+      _least_score = BoundScore({.freq = _least_freq, .norm = _least_freq});
+      if (_least_score > _threshold) {
+        break;
+      }
+    }
+    return _least_freq;
+  }
+
   [[no_unique_address]] Excludes _excludes;
   [[no_unique_address]] Admit<Table> _admit;
+  score_t _least_score = std::numeric_limits<score_t>::lowest();
+  uint32_t _least_freq = 1;
+  uint32_t _most_freq = 0;
 };
 
 }  // namespace irs::top

@@ -23,6 +23,7 @@
 
 #include <gtest/gtest.h>
 #include <stringzilla/utf8_wordbreaks/serial.h>
+#include <util/utf.h>
 
 #include <algorithm>
 #include <fstream>
@@ -35,7 +36,7 @@
 #include <vector>
 
 #include "break_test_utils.hpp"
-#include "tests_config.hpp"
+#include "tests_shared.hpp"
 
 namespace {
 
@@ -68,8 +69,8 @@ std::vector<std::string> Terms(std::string_view text) {
 }
 
 TEST(words_unicode_test, word_break_test_conformance) {
-  const auto cases = tests::LoadBreakTestCases(IRS_TEST_RESOURCE_DIR
-                                               "/unicode/WordBreakTest.txt");
+  const auto cases = tests::LoadBreakTestCases(
+    TestEnv::resource("unicode/WordBreakTest.txt").c_str());
   ASSERT_EQ(1944u, cases.size());
   size_t failures = 0;
   for (const auto& c : cases) {
@@ -252,10 +253,9 @@ TEST(words_unicode_test, segments_tile_input) {
   }
 }
 
-std::string Cp(uint32_t cp) {
-  irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-  const auto len = irs::utf8_utils::FromChar32(cp, buf);
-  return {reinterpret_cast<const char*>(buf), len};
+std::string Cp(re2::Rune cp) {
+  char buf[re2::UTFmax];
+  return std::string(buf, re2::runetochar(buf, &cp));
 }
 
 void ExpectLengths(const std::string& text,

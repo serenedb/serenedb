@@ -22,105 +22,74 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/score_bound_writer.hpp"
+#include "iresearch/search/explain/factors.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/scorer_options.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
 namespace {
 
-template<typename T>
-constexpr const T* TryGetValue(const T* value) noexcept {
-  return value;
-}
-
-constexpr std::nullptr_t TryGetValue(utils::Empty) noexcept { return nullptr; }
-
-template<ScoreMergeType MergeType, bool HasScale>
-IRS_FORCE_INLINE void RawTfImpl(
-  score_t* IRS_RESTRICT res, scores_size_t n, const uint32_t* IRS_RESTRICT freq,
-  [[maybe_unused]] const score_t* IRS_RESTRICT scale, score_t num) noexcept {
-  for (scores_size_t i = 0; i != n; ++i) {
-    Merge<MergeType>(res[i], num * ScaledFreq<HasScale>(freq, scale, i));
+struct RawTfFormula {
+  IRS_FORCE_INLINE score_t operator()(score_t tf) const noexcept {
+    return boost * tf;
   }
-}
+
+  score_t boost;
+};
 
 template<bool HasScale>
-struct RawTfScore : public ScoreOperator {
+struct RawTfScore : public ScoreOperatorOf<RawTfScore<HasScale>> {
   RawTfScore(score_t boost, const FreqBlockAttr* freq,
              const score_t* scale) noexcept
-    : freq{freq}, scale{scale}, boost{boost} {
+    : freq{freq}, scale{scale}, formula{boost} {
     SDB_ASSERT(this->freq);
   }
 
   template<ScoreMergeType MergeType = ScoreMergeType::Noop>
   IRS_FORCE_INLINE void ScoreImpl(score_t* IRS_RESTRICT res,
                                   scores_size_t n) const noexcept {
-    RawTfImpl<MergeType, HasScale>(res, n, freq->value, TryGetValue(scale),
-                                   boost);
-  }
-
-  score_t Score() const noexcept final {
-    score_t res{};
-    ScoreImpl(&res, 1);
-    return res;
-  }
-
-  void Score(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl(res, n);
-  }
-  void ScoreSum(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, n);
-  }
-  void ScoreMax(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, n);
-  }
-
-  void ScoreBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kScoreBlock);
-  }
-  void ScoreSumBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, kScoreBlock);
-  }
-  void ScoreMaxBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, kScoreBlock);
-  }
-
-  void ScorePostingBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kPostingBlock);
+    ScoreFreqs<MergeType, HasScale>(res, n, freq->value, nullptr,
+                                    TryGetValue(scale), formula);
   }
 
   const FreqBlockAttr* freq;
   [[no_unique_address]] utils::Need<HasScale, const score_t*> scale;
-  score_t boost;
+  RawTfFormula formula;
 };
 
 }  // namespace
 
+void RawTF::Explain(const ScoreContext& ctx, const explain::SlotStats*,
+                    explain::Node& out) const {
+  if (!explain::FreqOf(ctx)) {
+    explain::ExplainNoFreq(ctx, false, out);
+    return;
+  }
+  explain::AddBoost(out, ctx.boost);
+  explain::AddFreq(out, ctx);
+  out.expression = "boost * freq";
+}
+
 ScoreFunction RawTF::PrepareScorer(const ScoreContext& ctx) const {
   auto* freq = irs::get<FreqBlockAttr>(ctx.doc_attrs);
   if (!freq) {
-    if (0.f == ctx.boost) {
-      return ScoreFunction::Default();
-    }
     return ScoreFunction::Default();
   }
 
-  auto* scale = [&] {
-    auto* attr = irs::get<ScaleBlockAttr>(ctx.doc_attrs);
-    return attr ? attr->value : nullptr;
-  }();
+  const auto* scale = ScaleOf(ctx);
 
-  return ResolveBool(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale>() {
     return ScoreFunction::Make<RawTfScore<HasScale>>(ctx.boost, freq, scale);
   });
 }
 
-ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter(size_t max_levels) const {
-  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>(max_levels);
+ScoreBoundWriter::ptr RawTF::PrepareScoreBoundWriter() const {
+  return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
 }
 
 ScoreBoundSource::ptr RawTF::PrepareScoreBoundSource() const {

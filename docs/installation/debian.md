@@ -1,5 +1,7 @@
 ---
-title: Debian / Ubuntu
+title: Install on Debian / Ubuntu
+sidebar_label: Debian / Ubuntu
+description: "Install SereneDB on Debian or Ubuntu from the .deb package and run it as a systemd service. Allow remote connections by changing the listen address."
 sidebar_position: 3
 split: page
 ---
@@ -18,7 +20,7 @@ Download the latest `.deb` for your architecture from [GitHub Releases](https://
 sudo apt install ./serenedb_*.deb
 ```
 
-Using `apt install` (rather than `dpkg -i`) pulls in the required `postgresql-client` and `tzdata` packages automatically.
+Using `apt install` (rather than `dpkg -i`) pulls in the required `postgresql-client` package automatically.
 
 ## Start the service
 

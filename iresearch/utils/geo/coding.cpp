@@ -27,8 +27,6 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
-#include <ranges>
-
 #include "iresearch/utils/application_exit.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
@@ -38,18 +36,23 @@
 
 namespace irs::geo {
 
-using namespace coding;
+using coding::IsOptionsS2;
+using coding::Options;
+using coding::ToPoint;
+using coding::ToSize;
+using coding::ToTag;
+using coding::Type;
 
 namespace {
 
 static_assert(std::endian::native == std::endian::little);
 
-constexpr auto kMaxVal = static_cast<double>(uint64_t{1} << 32);
-constexpr auto kMaxVal2 = static_cast<double>(uint64_t{1} << 31);
+constexpr auto kMaxVal =
+  static_cast<double>(std::numeric_limits<uint32_t>::max());
 constexpr auto kMaxValPi = kMaxVal / M_PI;
-constexpr auto kMaxVal2Pi = kMaxVal2 / M_PI;
+constexpr auto kMaxVal2Pi = kMaxVal / (2 * M_PI);
 constexpr auto kPiMaxVal = M_PI / kMaxVal;
-constexpr auto k2PiMaxVal = M_PI / kMaxVal2;
+constexpr auto k2PiMaxVal = 2 * M_PI / kMaxVal;
 
 template<bool WriteBack>
 void ConvertLatLngToU32(
@@ -134,7 +137,7 @@ template<Parsing P>
 bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
                 std::vector<S2LatLng>& cache, coding::Options options,
                 Encoder* encoder) {
-  SDB_ASSERT(encoder == nullptr || encoder->length() == 0);
+  SDB_ASSERT(!encoder || encoder->length() == 0);
 
   auto parse = [&] {
     if (json.type() == simdjson::ondemand::json_type::array) {
@@ -319,7 +322,7 @@ void EncodePolygon(Encoder& enc, const S2Polygon& polygon, Options opts) {
         (static_cast<size_t>(polygon.num_vertices()) * ToSize(opts));
       enc.Ensure(reserve);
       enc.put_varint64((loop_cnt << 1) + 1);
-      for (int i : std::views::iota(static_cast<int>(loop_cnt))) {
+      for (int i = 0; i != static_cast<int>(loop_cnt); ++i) {
         auto verts = polygon.loop(i)->vertices_span();
         enc.put_varint64(verts.size());
         EncodeVertices(enc, verts);

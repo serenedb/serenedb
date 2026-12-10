@@ -20,16 +20,18 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_format.h>
+#include <unistd.h>
 
 #include <cstdio>
-#include <iostream>  // std::cin
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <string>
+#include <thread>
 
 #include "executor.h"
+#include "line_source.h"
 
 namespace {
 
@@ -67,8 +69,9 @@ size_t ExecuteCommand(bench::Executor& executor, const bench::Command& cmd,
 
 }  // namespace
 
-static int Main(int argc, const char* argv[]) {
-  irs::RemapExecutable();
+int main(int argc, const char* argv[]) {
+  irs::RemapExecutable(SDB_REMAP_EXECUTABLE,
+                       std::thread::hardware_concurrency());
   // DuckDBEngine owns the process-wide DuckDB the cs codec / reader use.
   // Bracket the executor lifetime so the DuckDB instance is destroyed
   // BEFORE static dtors fire (see build_index.cpp main() for the
@@ -84,10 +87,10 @@ static int Main(int argc, const char* argv[]) {
 
     bench::Executor executor{argv[1]};
 
-    std::string data;
-    while (std::getline(std::cin, data)) {
+    bench::LineSource input{STDIN_FILENO};
+    std::string_view line;
+    while (input.Next(line)) {
       size_t count = 0;
-      const std::string_view line{data};
       const auto tab = line.find('\t');
       const auto cmd =
         tab == std::string_view::npos
@@ -118,6 +121,3 @@ static int Main(int argc, const char* argv[]) {
   irs::DuckDBEngine::Instance().Shutdown();
   return exit_code;
 }
-
-[[maybe_unused]] static const bool kMain =
-  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);

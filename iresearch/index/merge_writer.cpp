@@ -24,35 +24,41 @@
 #include "merge_writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/flat_hash_map.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/internal/resize_uninitialized.h>
 
+#include <bit>
 #include <optional>
 #include <span>
 #include <vector>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/future.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
+#include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/burst_trie.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
-#include "iresearch/formats/ivf/ivf_writer.hpp"
+#include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/norm_reader_impl.hpp"
+#include "iresearch/formats/piece_fields.hpp"
+#include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/index/index_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/directory_utils.hpp"
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -60,8 +66,28 @@
 namespace irs {
 namespace {
 
-using DocIdMapT = ManagedVector<doc_id_t>;
-using FieldMetaMapT = absl::flat_hash_map<field_id, IndexFeatures>;
+using DocIdMapT = std::vector<doc_id_t>;
+
+struct MergedMember {
+  IndexFeatures features = IndexFeatures::None;
+  bytes_view single;
+  bool present = false;
+  bool keyed = false;
+};
+
+struct MergedField {
+  std::optional<DictLayout> layout;
+  std::array<MergedMember, kDictMembers> members;
+};
+
+using FieldMetaMapT = containers::NodeHashMap<field_id, MergedField>;
+
+struct DictKey {
+  field_id id;
+  DictMember member;
+
+  auto operator<=>(const DictKey&) const = default;
+};
 
 class ProgressTracker {
  public:
@@ -71,8 +97,9 @@ class ProgressTracker {
     SDB_ASSERT(progress);
   }
 
-  bool operator()() {
-    if (_hits++ >= _count) {
+  bool operator()(size_t hits = 1) {
+    _hits += hits;
+    if (_hits > _count) {
       _hits = 0;
       _valid = (*_progress)();
     }
@@ -93,6 +120,7 @@ class CompoundPostings : public TermPostings {
   struct PostingsT {
     TermPostings::ptr it;
     const DocRemap* remap;
+    size_t source;
   };
   using IteratorsT = std::vector<PostingsT>;
 
@@ -102,72 +130,98 @@ class CompoundPostings : public TermPostings {
     : _progress(progress, kProgressStepDocs) {}
 
   template<typename Func>
-  void Reset(Func&& func) {
+  void Reset(Func&& func, IndexFeatures features) {
     func(_iterators);
-    _doc = doc_limits::invalid();
     _current_itr = 0;
-    _refresh.reset();
+    _at = 0;
+    _size = 0;
+    _has_freq = IndexFeatures::None != (features & IndexFeatures::Freq);
+    _has_pos = IndexFeatures::None != (features & IndexFeatures::Pos);
   }
+
+  void Clear() noexcept { _iterators.clear(); }
 
   size_t Size() const noexcept { return _iterators.size(); }
 
   bool Aborted() const noexcept { return !static_cast<bool>(_progress); }
 
-  // Each source answers with its own positions, so every switch owes the
-  // consumer a fresh read of them.
-  void Subscribe(AttrRefresh refresh) final { _refresh = refresh; }
+  uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) final;
 
-  doc_id_t Next() final;
-
-  uint32_t GetFreq() const final {
+  void NextPositions(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
+                     uint32_t n) final {
     SDB_ASSERT(_current_itr < _iterators.size());
-    SDB_ASSERT(_iterators[_current_itr].it);
-    return _iterators[_current_itr].it->GetFreq();
+    _iterators[_current_itr].it->NextPositions(pos, offs_start, offs_len, n);
   }
 
  private:
-  std::optional<AttrRefresh> _refresh;
+  uint32_t NextLive(TermPostings& it, const DocRemap& remap, doc_id_t* docs,
+                    uint32_t* freqs);
+
   std::vector<PostingsT> _iterators;
   size_t _current_itr{0};
   ProgressTracker _progress;
+  doc_id_t _docs[doc_limits::kBlockSize];
+  uint32_t _freqs[doc_limits::kBlockSize];
+  uint32_t _at{0};
+  uint32_t _size{0};
+  bool _has_freq{false};
+  bool _has_pos{false};
 };
 
-doc_id_t CompoundPostings::Next() {
-  _progress();
-
-  if (Aborted()) {
-    _iterators.clear();
-    return _doc = doc_limits::eof();
-  }
-
-  for (bool notify = !doc_limits::valid(_doc); _current_itr < _iterators.size();
-       notify = true, ++_current_itr) {
-    auto& it_entry = _iterators[_current_itr];
-    auto& it = it_entry.it;
-    const auto& remap = *it_entry.remap;
-
-    if (!it) {
-      continue;
-    }
-
-    if (notify && _refresh) {
-      (*_refresh)(*it);
-    }
-
-    while (true) {
-      auto it_value = it->Next();
-      if (doc_limits::eof(it_value)) {
-        break;
+uint32_t CompoundPostings::NextDocs(doc_id_t* docs, uint32_t* freqs) {
+  for (; _current_itr < _iterators.size(); ++_current_itr) {
+    auto& [it, remap, source] = _iterators[_current_itr];
+    uint32_t n = 0;
+    if (remap->id_map.empty()) {
+      n = it->NextDocs(docs, freqs);
+      const auto shift = remap->base_id - doc_limits::min();
+      for (uint32_t i = 0; i != n; ++i) {
+        docs[i] += shift;
       }
-      if (remap.IsMasked(it_value)) {
-        continue;
-      }
-      return _doc = remap.Remap(it_value);
+    } else {
+      n = NextLive(*it, *remap, docs, freqs);
     }
-    it.reset();
+    if (n != 0) {
+      if (!_progress(n)) {
+        _iterators.clear();
+        return 0;
+      }
+      return n;
+    }
   }
+  return 0;
+}
 
-  return _doc = doc_limits::eof();
+uint32_t CompoundPostings::NextLive(TermPostings& it, const DocRemap& remap,
+                                    doc_id_t* docs, uint32_t* freqs) {
+  while (true) {
+    if (_at == _size) {
+      _size = it.NextDocs(_docs, _freqs);
+      _at = 0;
+      if (_size == 0) {
+        return 0;
+      }
+    }
+    uint64_t skip = 0;
+    for (; _at != _size && remap.IsMasked(_docs[_at]); ++_at) {
+      if (_has_pos) {
+        skip += _freqs[_at];
+      }
+    }
+    if (skip != 0) {
+      it.SkipPositions(skip);
+    }
+    uint32_t n = 0;
+    for (; _at != _size && !remap.IsMasked(_docs[_at]); ++_at, ++n) {
+      docs[n] = remap.Remap(_docs[_at]);
+      if (_has_freq) {
+        freqs[n] = _freqs[_at];
+      }
+    }
+    if (n != 0) {
+      return n;
+    }
+  }
 }
 
 class CompoundTermIterator : public TermOnlyIterator {
@@ -187,11 +241,9 @@ class CompoundTermIterator : public TermOnlyIterator {
   void Reset(const FieldMeta& meta) noexcept {
     _current_term = {};
     _meta = &meta;
+    _doc_itr.Clear();
     _term_iterator_mask.clear();
     _term_iterators.clear();
-    _min_term.clear();
-    _max_term.clear();
-    _has_min_term = false;
   }
 
   const FieldMeta& Meta() const noexcept { return *_meta; }
@@ -207,33 +259,20 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   TermPostings::ptr postings(IndexFeatures features) const final;
 
-  bytes_view value() const noexcept final {
-    if (!_has_min_term) [[unlikely]] {
-      _has_min_term = true;
-      _min_term = _current_term;
-    }
-    SDB_ASSERT(_max_term <= _current_term);
-    _max_term = _current_term;
-    return _current_term;
-  }
-
-  bytes_view MinTerm() const noexcept { return _min_term; }
-  bytes_view MaxTerm() const noexcept { return _max_term; }
+  bytes_view value() const noexcept final { return _current_term; }
 
  private:
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
+    mutable TermPostings::ptr postings;
   };
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
-  mutable bstring _min_term;
-  mutable bstring _max_term;
   mutable CompoundPostings _doc_itr;
-  mutable bool _has_min_term{false};
   ProgressTracker _progress;
 };
 
@@ -294,20 +333,27 @@ bool CompoundTermIterator::next() {
 TermPostings::ptr CompoundTermIterator::postings(
   IndexFeatures /*features*/) const {
   auto add_iterators = [this](CompoundPostings::IteratorsT& itrs) {
+    const auto* const empty = TermPostings::empty().get();
+    for (auto& entry : itrs) {
+      if (entry.it.get() != empty) {
+        _term_iterators[entry.source].postings = std::move(entry.it);
+      }
+    }
     itrs.clear();
     itrs.reserve(_term_iterator_mask.size());
     for (auto& itr_id : _term_iterator_mask) {
       auto& term_itr = _term_iterators[itr_id];
       SDB_ASSERT(term_itr.it);
-      auto it = term_itr.it->postings(Meta().index_features);
+      auto it = term_itr.it->ReusePostings(Meta().index_features,
+                                           std::move(term_itr.postings));
       SDB_ASSERT(it);
       if (it) [[likely]] {
-        itrs.emplace_back(std::move(it), term_itr.remap);
+        itrs.emplace_back(std::move(it), term_itr.remap, itr_id);
       }
     }
   };
 
-  _doc_itr.Reset(add_iterators);
+  _doc_itr.Reset(add_iterators, Meta().index_features);
   return memory::to_managed<TermPostings>(_doc_itr);
 }
 
@@ -315,14 +361,16 @@ class CompoundFieldIterator final : public BasicTermReader {
  public:
   static constexpr const size_t kProgressStepFields = size_t{1};
 
-  explicit CompoundFieldIterator(size_t size,
-                                 const MergeWriter::FlushProgress& progress)
-    : _term_itr(progress), _progress(progress, kProgressStepFields) {
+  CompoundFieldIterator(size_t size, const MergeWriter::FlushProgress& progress,
+                        const IndexFieldOptions* field_options)
+    : _term_itr(progress),
+      _progress(progress, kProgressStepFields),
+      _field_options{field_options} {
     _field_iterators.reserve(size);
     _field_iterator_mask.reserve(size);
   }
 
-  void Add(const SubReader& reader, const DocRemap& remap);
+  void Add(const SegmentView& reader, const DocRemap& remap);
   bool Next();
   size_t Size() const noexcept { return _field_iterators.size(); }
 
@@ -331,10 +379,15 @@ class CompoundFieldIterator final : public BasicTermReader {
     return *_current_meta;
   }
 
+  DictRef Dict() const noexcept {
+    return {.layout = _layout, .member = _current.member};
+  }
+
   field_id id() const noexcept final { return Meta().id; }
   FieldProperties properties() const noexcept final { return _props; }
-  bytes_view min() const noexcept final { return _term_itr.MinTerm(); }
-  bytes_view max() const noexcept final { return _term_itr.MaxTerm(); }
+  void SampleTerms(
+    uint64_t bytes,
+    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
   TermOnlyIterator::ptr iterator() const final;
 
   bool Aborted() const {
@@ -347,7 +400,8 @@ class CompoundFieldIterator final : public BasicTermReader {
   struct FieldIteratorImpl {
     std::span<const field_id> ids;
     size_t pos;
-    const SubReader* reader;
+    size_t at;
+    const SegmentView* reader;
     const DocRemap* remap;
   };
 
@@ -356,71 +410,108 @@ class CompoundFieldIterator final : public BasicTermReader {
     const TermReader* reader;
   };
 
+  const TermReader* Current(FieldIteratorImpl& it) const;
+
   FieldProperties _props;
-  field_id _current_id{field_limits::invalid()};
+  DictKey _current{.id = field_limits::invalid(), .member = {}};
+  DictLayout _layout = DictLayout::String;
   FieldMeta _synthesized_meta;
   const FieldMeta* _current_meta{&FieldMeta::kEmpty};
   std::vector<TermIteratorImpl> _field_iterator_mask;
   std::vector<FieldIteratorImpl> _field_iterators;
   mutable CompoundTermIterator _term_itr;
   ProgressTracker _progress;
+  const IndexFieldOptions* _field_options;
 };
 
-void CompoundFieldIterator::Add(const SubReader& reader,
+void CompoundFieldIterator::Add(const SegmentView& reader,
                                 const DocRemap& remap) {
-  _field_iterators.emplace_back(reader.field_ids(), size_t{0}, &reader, &remap);
+  _field_iterators.emplace_back(reader.FieldIds(), size_t{0}, size_t{0},
+                                &reader, &remap);
+}
+
+const TermReader* CompoundFieldIterator::Current(FieldIteratorImpl& it) const {
+  for (; it.pos < it.ids.size(); ++it.pos, it.at = 0) {
+    const auto id = it.ids[it.pos];
+    if (_field_options &&
+        _field_options->GetFieldKind(id) != FieldKind::Index) {
+      continue;
+    }
+    if (const auto fields = it.reader->Fields(id); it.at < fields.size()) {
+      return fields[it.at];
+    }
+  }
+  return nullptr;
 }
 
 bool CompoundFieldIterator::Next() {
   _progress();
 
+  const DictKey none{.id = field_limits::invalid(), .member = {}};
   if (Aborted()) {
     _field_iterator_mask.clear();
     _field_iterators.clear();
-    _current_id = field_limits::invalid();
+    _current = none;
     return false;
   }
 
   for (auto& entry : _field_iterator_mask) {
-    ++_field_iterators[entry.itr_id].pos;
+    ++_field_iterators[entry.itr_id].at;
   }
 
   _field_iterator_mask.clear();
-  _current_id = field_limits::invalid();
+  _current = none;
 
   for (size_t i = 0, count = _field_iterators.size(); i != count; ++i) {
     auto& field_itr = _field_iterators[i];
-    if (field_itr.pos >= field_itr.ids.size()) {
-      continue;
-    }
-    const auto id = field_itr.ids[field_itr.pos];
-    if (field_limits::valid(_current_id) && id > _current_id) {
-      continue;
-    }
-    const auto* field_terms = field_itr.reader->field(id);
+    const auto* field_terms = Current(field_itr);
     if (!field_terms) {
-      ++field_itr.pos;
       continue;
     }
-    if (field_limits::valid(_current_id) && id < _current_id) {
-      _field_iterator_mask.clear();
+    const auto dict = field_terms->meta().dict;
+    const DictKey key{.id = field_itr.ids[field_itr.pos],
+                      .member = dict.member};
+    const bool first = !field_limits::valid(_current.id) || key < _current;
+    if (!first && key != _current) {
+      continue;
     }
+    if (first) {
+      _field_iterator_mask.clear();
+      _layout = dict.layout;
+    }
+    SDB_ASSERT(dict.layout == _layout);
     const auto features = field_terms->meta().index_features;
     _synthesized_meta.index_features =
       _field_iterator_mask.empty()
         ? features
         : _synthesized_meta.index_features & features;
-    _current_id = id;
+    key_width =
+      _field_iterator_mask.empty() || key_width == field_terms->key_width
+        ? field_terms->key_width
+        : 0;
+    _current = key;
     _field_iterator_mask.emplace_back(TermIteratorImpl{i, field_terms});
   }
 
-  if (!field_limits::valid(_current_id)) {
+  if (!field_limits::valid(_current.id)) {
     _current_meta = &FieldMeta::kEmpty;
     return false;
   }
-  _synthesized_meta.id = _current_id;
+  _synthesized_meta.id = _current.id;
   _current_meta = &_synthesized_meta;
   return true;
+}
+
+void CompoundFieldIterator::SampleTerms(
+  uint64_t bytes,
+  absl::FunctionRef<void(std::span<const bytes_view>)> visit) const {
+  if (_field_iterator_mask.empty()) {
+    return;
+  }
+  const uint64_t share = bytes / _field_iterator_mask.size();
+  for (const auto& segment : _field_iterator_mask) {
+    segment.reader->SampleTerms(share, visit);
+  }
 }
 
 TermOnlyIterator::ptr CompoundFieldIterator::iterator() const {
@@ -432,148 +523,197 @@ TermOnlyIterator::ptr CompoundFieldIterator::iterator() const {
 }
 
 bool ComputeFieldMeta(FieldMetaMapT& field_meta_map,
-                      IndexFeatures& index_features, const SubReader& reader) {
-  for (auto id : reader.field_ids()) {
-    const auto* term_reader = reader.field(id);
-    if (!term_reader) {
+                      IndexFeatures& index_features, const SegmentView& reader,
+                      const IndexFieldOptions* field_options) {
+  for (auto id : reader.FieldIds()) {
+    if (field_options && field_options->GetFieldKind(id) != FieldKind::Index) {
       continue;
     }
-    const auto& field_meta = term_reader->meta();
-    const auto [field_meta_it, is_new] =
-      field_meta_map.emplace(id, field_meta.index_features);
-    if (!is_new) {
-      field_meta_it->second &= field_meta.index_features;
+    const auto fields = reader.Fields(id);
+    if (fields.empty()) {
+      continue;
     }
-    index_features |= field_meta.index_features;
+    auto& field = field_meta_map[id];
+    const auto layout = fields.front()->meta().dict.layout;
+    if (!field.layout) {
+      field.layout = layout;
+    } else if (*field.layout != layout) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("merge: field ", id,
+                              " has different dictionary layouts in its "
+                              "segments"));
+    }
+    for (const auto* term_reader : fields) {
+      auto& merged =
+        field.members[static_cast<size_t>(term_reader->meta().dict.member)];
+      const auto features = term_reader->meta().index_features;
+      index_features |= features;
+      merged.features = merged.present ? merged.features & features : features;
+      merged.keyed = merged.keyed || term_reader->size() != 1 ||
+                     (merged.present && merged.single != term_reader->min());
+      if (!merged.present) {
+        merged.single = term_reader->min();
+        merged.present = true;
+      }
+    }
   }
   return true;
 }
 
-doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SubReader& reader,
-                       doc_id_t next_id) noexcept {
-  try {
-    doc_id_map.resize(reader.docs_count() + doc_limits::min(),
-                      doc_limits::eof());
-  } catch (...) {
-    SDB_ERROR(
-      IRESEARCH,
-      "Failed to resize merge_writer::doc_id_map to accommodate element: ",
-      reader.docs_count() + doc_limits::min());
-    return doc_limits::invalid();
+uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
+  uint64_t count = 0;
+  for (const auto& [id, field] : field_meta_map) {
+    for (const auto& member : field.members) {
+      count += member.keyed ? term_dict::KeyedDictsOf(member.features) : 0;
+    }
   }
-  auto docs_itr = reader.docs_iterator();
-  for (auto src_doc_id = docs_itr->Next(); !doc_limits::eof(src_doc_id);
-       src_doc_id = docs_itr->Next(), ++next_id) {
-    SDB_ASSERT(src_doc_id >= doc_limits::min());
-    SDB_ASSERT(src_doc_id < reader.docs_count() + doc_limits::min());
-    doc_id_map[src_doc_id] = next_id;
+  return count;
+}
+
+doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SegmentView& reader,
+                       doc_id_t next_id) {
+  doc_id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
+  auto mask = MakeGenericDocsMask(reader);
+  uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
+  const auto end = LiveEnd(reader);
+  for (auto window = doc_limits::min(); window < end;) {
+    const auto count = std::min(end - window, detail::kWindowDocs);
+    const auto alive = mask.FillLive(window, count, live);
+    auto* IRS_RESTRICT out = doc_id_map.data() + window;
+    for (uint32_t i = 0; i != alive; ++i) {
+      out[live[i]] = next_id + i;
+    }
+    next_id += alive;
+    window += count;
   }
   return next_id;
 }
 
 const MergeWriter::FlushProgress kProgressNoop = [] { return true; };
 
-field_id MergeNormColumnFromSources(ColWriter& col_writer, field_id id,
+struct NormPiece {
+  const MergeSource* source;
+  const NormColumnReader* reader;
+  size_t region;
+  NormStats planned;
+};
+
+constexpr size_t kNormMergeChunk = 64 * 1024;
+
+void MergeNormPiece(const NormPiece& piece, NormColumnWriter& writer,
+                    std::vector<uint32_t>& values) {
+  if (piece.reader == nullptr) {
+    for (auto left = piece.planned.rows; left != 0;) {
+      const auto n = std::min<uint64_t>(left, kNormMergeChunk);
+      values.assign(n, 0);
+      writer.Write(values);
+      left -= n;
+    }
+    return;
+  }
+  const auto& src = *piece.source;
+  const auto& region = piece.reader->Region(piece.region);
+  const bool has_mask = src.reader->HasDeletes();
+  auto mask = MakeGenericDocsMask(*src.reader);
+  uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
+  for (auto doc = region.first_doc; doc != region.end_doc;) {
+    const auto n = std::min<size_t>(region.end_doc - doc, kNormMergeChunk);
+    values.resize(n);
+    piece.reader->Decode(doc, n, values.data());
+    if (has_mask) {
+      size_t kept = 0;
+      for (size_t at = 0; at < n;) {
+        const auto count =
+          static_cast<doc_id_t>(std::min<size_t>(n - at, detail::kWindowDocs));
+        const auto alive =
+          mask.FillLive(static_cast<doc_id_t>(doc + at), count, live);
+        const auto* from = values.data() + at;
+        for (uint32_t i = 0; i != alive; ++i) {
+          values[kept++] = from[live[i]];
+        }
+        at += count;
+      }
+      values.resize(kept);
+    }
+    writer.Write(values);
+    doc += static_cast<doc_id_t>(n);
+  }
+}
+
+field_id MergeNormColumnFromSources(SegmentNormsWriter& norms, field_id id,
+                                    DictRef dict,
                                     std::span<const MergeSource> sources,
                                     const IndexFieldOptions* field_options) {
+  std::vector<NormPiece> pieces;
   bool any_source_has_norm = false;
   for (const auto& src : sources) {
-    if (!src.col_reader) {
-      continue;
+    const NormColumnReader* reader = nullptr;
+    if (const auto* source_terms = src.reader->Field(id, dict);
+        source_terms && field_limits::valid(source_terms->meta().norm)) {
+      reader =
+        src.reader->Base().Reader().Norms().Column(source_terms->meta().norm);
     }
-    const auto* source_terms = src.reader->field(id);
-    if (source_terms && field_limits::valid(source_terms->meta().norm) &&
-        src.col_reader->NormColumn(source_terms->meta().norm) != nullptr) {
-      any_source_has_norm = true;
-      break;
-    }
-  }
-  field_id norm_id = field_limits::invalid();
-  uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-  if (any_source_has_norm && field_options) {
-    norm_id = field_options->GetNormColumnId(id);
-    row_group_size = field_options->row_group_size;
-  }
-  field_id out_id = field_limits::invalid();
-  NormColumnWriter* norm_writer = nullptr;
-  uint64_t merged_row = 0;
-  for (const auto& src : sources) {
-    const NormColumnReader* norm_reader = nullptr;
-    if (src.col_reader) {
-      if (const auto* source_terms = src.reader->field(id);
-          source_terms && field_limits::valid(source_terms->meta().norm)) {
-        norm_reader = src.col_reader->NormColumn(source_terms->meta().norm);
-      }
-    }
-
-    if (!norm_reader) {
-      merged_row += src.alive_count;
-      if (norm_writer) {
-        norm_writer->PadTo(merged_row);
+    if (!reader) {
+      if (src.alive_count != 0) {
+        pieces.push_back(
+          {&src, nullptr, 0, NormStats{.rows = src.alive_count, .min = 0}});
       }
       continue;
     }
-
-    if (!norm_writer) {
-      SDB_ENSURE(field_limits::valid(norm_id),
-                 "MergeNormColumnFromSources: GetNormColumnId did not "
-                 "mint a valid id for field ",
-                 id);
-      out_id = norm_id;
-      norm_writer = &col_writer.OpenNormColumn(out_id, row_group_size);
-      norm_writer->PadTo(merged_row);
-    }
-
-    SDB_ASSERT(norm_reader->RowCount() == src.reader->docs_count());
-    const bool has_mask = HasRemovals(src.reader->Meta());
-    auto it_mask = src.reader->MaskedDocs();
-    for (size_t rg = 0, rg_count = norm_reader->RowGroupCount(); rg < rg_count;
-         ++rg) {
-      const auto bytes = norm_reader->RowGroupBytes(rg);
-      const auto byte_size = norm_reader->ByteSize(rg);
-      const auto rg_first_row = norm_reader->RowGroupFirstRow(rg);
-      const auto n = norm_reader->RowGroupRowCount(rg);
-      if (!has_mask) {
-        norm_writer->AppendBytes(merged_row, bytes.data(), n, byte_size);
-        merged_row += n;
-        continue;
-      }
-      size_t run_start = 0;
-      auto flush_run = [&](size_t run_end) {
-        if (run_end > run_start) {
-          const auto run = run_end - run_start;
-          norm_writer->AppendBytes(
-            merged_row, bytes.data() + run_start * byte_size, run, byte_size);
-          merged_row += run;
-        }
-      };
-      for (size_t i = 0; i < n; ++i) {
-        const auto src_doc =
-          static_cast<doc_id_t>(rg_first_row + i + doc_limits::min());
-        if (it_mask.Contains(src_doc)) {
-          flush_run(i);
-          run_start = i + 1;
-        }
-      }
-      flush_run(n);
+    SDB_ASSERT(reader->RowCount() == src.reader->Docs());
+    any_source_has_norm = true;
+    for (size_t r = 0; r != reader->RegionCount(); ++r) {
+      pieces.push_back({&src, reader, r, reader->Stats(r)});
     }
   }
+  if (!any_source_has_norm || !field_options) {
+    return field_limits::invalid();
+  }
+  const auto out_id = field_options->GetNormColumnId(id);
+  SDB_ENSURE(field_limits::valid(out_id),
+             "MergeNormColumnFromSources: GetNormColumnId did not "
+             "mint a valid id for field ",
+             id);
+  auto& writer = norms.Stream(out_id);
+  std::vector<uint32_t> values;
+  for (size_t i = 0; i != pieces.size();) {
+    auto planned = pieces[i].planned;
+    const auto layout = PickNormLayout(planned);
+    size_t j = i + 1;
+    for (; j != pieces.size(); ++j) {
+      const auto next = PickNormLayout(pieces[j].planned);
+      if (next.bits != layout.bits || next.value != layout.value) {
+        break;
+      }
+      planned.Merge(pieces[j].planned);
+    }
+    writer.OpenRegion(planned);
+    for (; i != j; ++i) {
+      MergeNormPiece(pieces[i], writer, values);
+    }
+    writer.CloseRegion();
+  }
+  writer.Finalize();
   return out_id;
 }
 
-using MergedNormIdMap = absl::flat_hash_map<field_id, field_id>;
+using MergedNormIdMap = containers::FlatHashMap<field_id, field_id>;
 
-MergedNormIdMap MergeNorms(ColWriter& col_writer,
+MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
                            std::span<const MergeSource> sources,
                            const FieldMetaMapT& field_meta_map,
                            const IndexFieldOptions* field_options) {
   MergedNormIdMap out;
-  for (const auto& [id, features] : field_meta_map) {
-    if (!IsSubsetOf(IndexFeatures::Norm, features)) {
+  for (const auto& [id, field] : field_meta_map) {
+    const auto& strings =
+      field.members[static_cast<size_t>(DictMember::Strings)];
+    if (!strings.present ||
+        !IsSubsetOf(IndexFeatures::Norm, strings.features)) {
       continue;
     }
+    const DictRef dict{.layout = *field.layout, .member = DictMember::Strings};
     const auto new_norm_id =
-      MergeNormColumnFromSources(col_writer, id, sources, field_options);
+      MergeNormColumnFromSources(norms, id, dict, sources, field_options);
     if (field_limits::valid(new_norm_id)) {
       out.emplace(id, new_norm_id);
     }
@@ -581,50 +721,20 @@ MergedNormIdMap MergeNorms(ColWriter& col_writer,
   return out;
 }
 
-struct MergedNormProvider final : public NormProvider {
-  const ColReader* reader = nullptr;
-
-  NormReader::ptr norms(field_id id) const final {
-    if (reader == nullptr) {
-      return {};
-    }
-    const auto* col = reader->NormColumn(id);
-    if (col == nullptr) {
-      return {};
-    }
-    return MakePersistedNormReader(*col);
-  }
-};
-
-bool WriteFields(const irs::FlushState& flush_state, const SegmentMeta& meta,
+bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
                  CompoundFieldIterator& field_itr,
-                 const MergedNormIdMap& merged_norm_ids,
-                 const MergeWriter::FlushProgress& progress,
-                 IResourceManager& rm, IdxWriter& idx,
-                 std::span<const BasicTermReader* const> extra) {
-  auto field_writer =
-    std::make_unique<burst_trie::FieldWriter>(/*compaction=*/true, rm);
-  field_writer->SetIdxWriter(idx);
-  field_writer->prepare(flush_state);
-
-  std::vector<const BasicTermReader*> sorted_extra(extra.begin(), extra.end());
-  absl::c_sort(sorted_extra,
-               [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
-                 return lhs->id() < rhs->id();
-               });
-  size_t ei = 0;
-  const size_t en = sorted_extra.size();
+                 const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts) {
+  field_writer.prepare(flush_state, keyed_dicts);
 
   while (field_itr.Next()) {
-    const auto fid = field_itr.Meta().id;
-    while (ei < en && sorted_extra[ei]->id() < fid) {
-      field_writer->write(*sorted_extra[ei]);
-      ++ei;
-    }
-
-    if (ei < en && sorted_extra[ei]->id() == fid) {
-      field_writer->write(*sorted_extra[ei]);
-      ++ei;
+    const auto dict = field_itr.Dict();
+    const DictKey key{.id = field_itr.Meta().id, .member = dict.member};
+    if (!IsTermMember(dict.member)) {
+      if (auto terms = field_itr.iterator(); terms->next()) {
+        SDB_ASSERT(terms->value() == kSlotTerm);
+        field_writer.WriteSlot(key.id, dict,
+                               *terms->postings(IndexFeatures::None));
+      }
       continue;
     }
 
@@ -632,194 +742,199 @@ bool WriteFields(const irs::FlushState& flush_state, const SegmentMeta& meta,
     props.index_features = field_itr.Meta().index_features;
 
     if (IsSubsetOf(IndexFeatures::Norm, props.index_features)) {
-      const auto it = merged_norm_ids.find(field_itr.Meta().id);
+      const auto it = merged_norm_ids.find(key.id);
       if (it != merged_norm_ids.end()) {
         props.norm = it->second;
       }
     }
 
     field_itr.SetProperties(props);
-    field_writer->write(field_itr);
+    field_writer.write(dict, field_itr);
   }
 
-  while (ei < en) {
-    field_writer->write(*sorted_extra[ei]);
-    ++ei;
-  }
-
-  field_writer->end();
-  field_writer.reset();
+  field_writer.end();
 
   return !field_itr.Aborted();
 }
 
 bool ComputeDocMappingsAndFieldMeta(
-  ManagedVector<MergeWriter::ReaderCtx>& readers, SegmentMeta& segment,
+  std::vector<MergeWriter::ReaderCtx>& readers, doc_id_t& docs,
   FieldMetaMapT& field_meta_map, CompoundFieldIterator& fields_itr,
-  IndexFeatures& index_features) {
+  IndexFeatures& index_features, const IndexFieldOptions* field_options) {
   doc_id_t base_id = doc_limits::min();
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);
     auto& reader = *reader_ctx.reader;
-    const auto docs_count = reader.docs_count();
-    if (reader.live_docs_count() == docs_count) {
-      SDB_ASSERT(static_cast<uint64_t>(base_id) + docs_count <
-                 std::numeric_limits<doc_id_t>::max());
-      reader_ctx.remap.base_id = base_id;
+    const auto docs_count = reader.Docs();
+    SDB_ENSURE(
+      base_id - doc_limits::min() + reader.LiveDocs() <= doc_limits::kMaxDocs,
+      "a merge into one segment of more than ", doc_limits::kMaxDocs,
+      " documents");
+    reader_ctx.remap.base_id = base_id;
+    if (reader.LiveDocs() == docs_count) {
       base_id += static_cast<doc_id_t>(docs_count);
     } else {
-      reader_ctx.remap.mask = reader.MaskedDocs();
       base_id = ComputeDocIds(reader_ctx.remap.id_map, reader, base_id);
     }
     if (!doc_limits::valid(base_id)) {
       return false;
     }
-    if (!ComputeFieldMeta(field_meta_map, index_features, reader)) {
+    if (!ComputeFieldMeta(field_meta_map, index_features, reader,
+                          field_options)) {
       return false;
     }
     fields_itr.Add(reader, reader_ctx.remap);
   }
-  segment.docs_count = base_id - doc_limits::min();
-  segment.live_docs_count = segment.docs_count;
+  docs = base_id - doc_limits::min();
   return true;
 }
 
-void OpenColWriter(duckdb::DatabaseInstance& db, TrackingDirectory& dir,
-                   std::string_view segment_name,
-                   ManagedVector<MergeWriter::ReaderCtx>& readers,
-                   std::vector<MergeSource>& sources,
-                   std::unique_ptr<ColWriter>& col_writer,
-                   const IndexFieldOptions* field_options) {
+std::vector<MergeSource> Sources(
+  std::span<const MergeWriter::ReaderCtx> readers) {
+  std::vector<MergeSource> sources;
   sources.reserve(readers.size());
-  for (auto& ctx : readers) {
+  for (const auto& ctx : readers) {
     sources.push_back(MergeSource{
       .reader = ctx.reader,
-      .col_reader = ctx.reader->GetColReader(),
-      .alive_count = static_cast<uint64_t>(ctx.reader->live_docs_count()),
+      .col_reader = &ctx.reader->Base().Reader(),
+      .alive_count = static_cast<uint64_t>(ctx.reader->LiveDocs()),
     });
   }
-  col_writer = std::make_unique<ColWriter>(dir, segment_name, db);
-  col_writer->SetFieldOptions(field_options);
+  return sources;
 }
 
 }  // namespace
 
-MergeWriter::ReaderCtx::ReaderCtx(const SubReader* reader,
-                                  IResourceManager& rm) noexcept
-  : reader{reader}, remap{rm} {
-  SDB_ASSERT(this->reader);
+MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
+                         const SegmentWriterOptions& options)
+  : _directory{std::move(directory)},
+    _scorer{options.scorer},
+    _field_options{options.field_options} {}
+
+void MergeWriter::Reset(std::span<const SegmentView> sources) {
+  _readers.reserve(_readers.size() + sources.size());
+  for (const auto& source : sources) {
+    _readers.emplace_back(source);
+  }
 }
 
-auto MergeWriter::Flush(SegmentMeta& segment,
-                        const FlushProgress& progress /*= {}*/,
-                        const AnnBuildEnv* env /*= nullptr*/)
-  -> yaclib::Future<bool> {
+WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
+                                  const Workers* workers) {
   bool result = false;
-  Finally segment_invalidator = [&result, &segment]() noexcept {
+  FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
+                      _directory->Released()};
+  Finally remove = [&]() noexcept {
     if (!result) [[unlikely]] {
-      segment.files.clear();
-      static_cast<SegmentInfo&>(segment) = SegmentInfo{};
+      tracker.Remove();
     }
   };
 
   const auto& progress_callback = progress ? progress : kProgressNoop;
-  TrackingDirectory track_dir{_dir};
 
   FieldMetaMapT field_meta_map;
-  CompoundFieldIterator fields_itr{_readers.size(), progress_callback};
+  CompoundFieldIterator fields_itr{_readers.size(), progress_callback,
+                                   _field_options};
   IndexFeatures index_features{IndexFeatures::None};
-  if (!ComputeDocMappingsAndFieldMeta(_readers, segment, field_meta_map,
-                                      fields_itr, index_features)) {
-    co_return false;
+  doc_id_t docs = 0;
+  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
+                                      fields_itr, index_features,
+                                      _field_options) ||
+      !progress_callback()) {
+    return {};
   }
 
-  if (!progress_callback()) {
-    co_return false;
-  }
-
-  std::vector<MergeSource> sources;
-  std::unique_ptr<ColWriter> col_writer;
-  OpenColWriter(_db, track_dir, segment.name, _readers, sources, col_writer,
-                _field_options);
-  SDB_ASSERT(col_writer);
-
+  const auto sources = Sources(_readers);
+  ColWriter col_writer{_directory->Db(), tracker, WriteTier::Merge};
+  col_writer.SetFieldOptions(_field_options);
+  SegmentNormsWriter norms_writer{tracker};
   const auto merged_norm_ids =
-    MergeNorms(*col_writer, sources, field_meta_map, _field_options);
+    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
+  if (!progress_callback() ||
+      (!sources.empty() &&
+       !MergeInto(sources, col_writer, _field_options, progress_callback)) ||
+      !col_writer.Commit(docs, progress_callback)) {
+    return {};
+  }
+  auto columns = col_writer.TakeReader();
 
+  const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
+  const auto& build = workers ? *workers : serial;
+  IndexWriter idx{tracker};
+  if (!idx.BuildVectors(*columns, _field_options, sources, _directory->Hnsw(),
+                        build, progress_callback)) {
+    return {};
+  }
+  auto norms = norms_writer.Commit(docs);
   if (!progress_callback()) {
-    co_return false;
+    return {};
   }
 
-  if (!sources.empty() &&
-      !MergeInto(sources, *col_writer, _field_options, progress_callback)) {
-    co_return false;
+  PostingsInputs postings;
+  if (docs != 0) {
+    const FlushState state{
+      .tracker = tracker,
+      .norms = &norms.norms,
+      .scorer = _scorer,
+      .doc_count = docs,
+      .index_features = index_features,
+      .index = &idx,
+      .clusters = idx.Clusters(),
+    };
+    auto field_writer =
+      std::make_unique<term_dict::FieldWriter>(/*compaction=*/true);
+    if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
+                     KeyedDicts(field_meta_map))) {
+      return {};
+    }
+    postings = field_writer->TakePostings();
+  }
+  auto inputs = idx.Commit(std::move(postings), std::move(norms));
+  if (!progress_callback() || docs == 0) {
+    return {};
+  }
+  WrittenSegment written{
+    .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
+                           std::move(inputs), {}),
+  };
+  result = true;
+  return written;
+}
+
+WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
+  FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id)};
+  const absl::Cleanup remove = [&] { tracker.Remove(); };
+  FieldMetaMapT field_meta_map;
+  CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
+                                   _field_options};
+  IndexFeatures index_features{IndexFeatures::None};
+  doc_id_t docs = 0;
+  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
+                                      fields_itr, index_features,
+                                      _field_options) ||
+      docs == 0) {
+    return {};
   }
 
-  if (!progress_callback()) {
-    co_return false;
-  }
-
-  std::unique_ptr<ColReader> col_reader;
-  MergedNormProvider norm_provider;
-  IdxWriter idx{track_dir, segment.name};
-
-  col_writer->SetIdxWriter(idx);
-  if (!col_writer->Commit(segment.docs_count, progress_callback)) {
-    co_return false;
-  }
-  if (!co_await col_writer->ComputeAnn(env, progress_callback)) {
-    co_return false;
-  }
-  auto ann_writers = col_writer->TakeAnnWriters();
-  if (segment.docs_count != 0) {
-    col_reader = std::make_unique<ColReader>(track_dir, segment.name, _db);
-    norm_provider.reader = col_reader.get();
-  }
-  std::optional<ReadContext> ivf_ctx;
-  const auto cluster_readers =
-    PrepareIvfClusterReaders(ann_writers, col_reader.get(), ivf_ctx);
-  for (const auto* reader : cluster_readers) {
-    index_features |= reader->properties().index_features;
-  }
-
-  if (!progress_callback()) {
-    co_return false;
-  }
-
+  const auto sources = Sources(_readers);
+  SegmentNormsWriter norms_writer{tracker};
+  const auto merged_norm_ids =
+    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
+  auto norms = norms_writer.Commit(docs);
+  auto reader = std::make_shared<SegmentReader>(
+    _directory->Db(),
+    ConcatInMemory(_directory->Db(), sources, _field_options));
+  PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
-    .dir = &track_dir,
-    .norms = norm_provider.reader != nullptr ? &norm_provider : nullptr,
-    .name = segment.name,
-    .scorer = _scorer,
-    .doc_count = segment.docs_count,
+    .tracker = tracker,
+    .doc_count = docs,
     .index_features = index_features,
   };
-  if (segment.docs_count != 0 &&
-      !WriteFields(state, segment, fields_itr, merged_norm_ids,
-                   progress_callback, _readers.get_allocator().Manager(), idx,
-                   cluster_readers)) {
-    co_return false;
+  if (!WriteFields(field_writer, state, fields_itr, merged_norm_ids,
+                   KeyedDicts(field_meta_map))) {
+    return {};
   }
-
-  for (const auto& w : ann_writers) {
-    if (w) {
-      w->Flush();
-    }
-  }
-
-  idx.Commit();
-
-  if (!progress_callback()) {
-    co_return false;
-  }
-
-  segment.files = track_dir.FlushTracked(segment.byte_size);
-  if (segment.live_docs_count == 0) {
-    co_return false;
-  }
-  SDB_ASSERT(!segment.files.empty());
-  result = true;
-  co_return true;
+  return MakePiece(tracker, id, docs, std::move(reader), std::move(norms.norms),
+                   field_writer.TakePostings(), nullptr);
 }
 
 }  // namespace irs

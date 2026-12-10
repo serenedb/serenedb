@@ -41,8 +41,18 @@ struct TermState {
 namespace detail {
 
 struct PostingClause {
+  ScoreArgs Args(ColumnArgsFetcher* fetcher) const noexcept {
+    return {
+      .scorer = stats.scorer,
+      .stats = stats.stats,
+      .fetcher = fetcher,
+      .boost = boost,
+    };
+  }
+
   TermState state;
   score_t boost = kNoBoost;
+  uint32_t group = 0;
   StatsRecord stats{};
 };
 

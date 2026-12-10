@@ -1,0 +1,622 @@
+import json
+import math
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness"),
+                str(ROOT / "tests" / "sqllogic"), str(ROOT / "tests" / "pg_regress")]
+
+import ci  # noqa: E402
+import generated  # noqa: E402
+import services  # noqa: E402
+from testlib import cli, proc, report, scheduler  # noqa: E402
+from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
+                               Unit)
+from testlib.suites import Skip, drivers, fuzz, gtest, sqllogic  # noqa: E402
+from testlib.timing import Timing  # noqa: E402
+
+
+def unit(uid, members=(), fixtures=(), cost=1.0, cpus=1):
+    return Unit(uid, uid.split(":")[0], None, members=members, fixtures=fixtures, cost=cost,
+                cpus=cpus)
+
+
+def changed(monkeypatch, tmp_path, files, units, compiled=True):
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    return cli.changed_units(units, cli.ChangedTests(sorted(files), compiled))
+
+
+def test_a_changed_test_picks_its_units_in_every_suite(monkeypatch, tmp_path):
+    units = [unit("sqllogic:pg-wire-simple:sdb/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
+             unit("recovery:recovery/c.test"), unit("sqllogic:pg-wire-simple:sdb/other.test"),
+             unit("network:hba"), unit("drivers:python"), unit("drivers:java")]
+    picked, tests = changed(monkeypatch, tmp_path, {
+        "tests/sqllogic/sdb/a.test": "", "tests/sqllogic/pg/b.test": "", "tests/sqllogic/recovery/c.test": "",
+        "tests/drivers/network/run.sh": "", "tests/drivers/spec/select.yaml": "",
+        "tests/drivers/harness/services.py": ""}, units)
+    assert tests == {"sqllogic:pg-wire-simple:sdb/a.test", "postgres:pg-wire-simple:pg/b.test",
+                     "recovery:recovery/c.test", "network:hba", "drivers:python", "drivers:java"}
+    assert len(picked) == 6
+
+
+def test_override_records_only_the_generators_whose_tests_ran(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for name in ("a", "b"):
+        (base / "generators" / "sdb").mkdir(parents=True, exist_ok=True)
+        (base / "generators" / "sdb" / f"{name}.py").write_text("")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    recorded = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: recorded.append(cmd[3]))
+    units = [unit("sqllogic:pg-wire-simple:sdb/a.2.gen.test"), unit("sqllogic:pg-wire-simple:sdb/c.test"),
+             unit("recovery:recovery/b.gen.test")]
+    sqllogic.generated_tests(SimpleNamespace(root=tmp_path), "record", only=cli.generated_sources(units))
+    assert recorded == [str(base / "generators" / "sdb" / "a.py")]
+
+
+def test_override_records_a_shared_generator_from_its_postgres_run(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "generators" / "any" / "pg").mkdir(parents=True)
+    (base / "generators" / "any" / "pg" / "m.py").write_text("")
+    (base / "any" / "pg").mkdir(parents=True)
+    (base / "pg").mkdir()
+    (base / "pg" / "any").symlink_to("../any/pg/")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    recorded = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: recorded.append(cmd[3]))
+    units = [unit("postgres:pg-wire-simple:pg/any/m.gen.test")]
+    sqllogic.generated_tests(SimpleNamespace(root=tmp_path), "record", only=cli.generated_sources(units))
+    assert recorded == [str(base / "generators" / "any" / "pg" / "m.py")]
+
+
+def test_a_generator_named_for_a_service_writes_slow_tests_that_start_it(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "generators" / "sdb").mkdir(parents=True)
+    (base / "generators" / "sdb" / "a_pgscan.py").write_text("")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    targets = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **_: targets.append(cmd[4]))
+    units = [unit("sqllogic:pg-wire-simple:sdb/a_pgscan.2.gen.test_slow")]
+    sqllogic.generated_tests(SimpleNamespace(root=tmp_path), "record", only=cli.generated_sources(units))
+    target = str(base / "sdb" / "a_pgscan.gen.test_slow")
+    assert targets == [target]
+    part = generated.part_path(target, 2)
+    assert part == str(base / "sdb" / "a_pgscan.2.gen.test_slow")
+    (base / "sdb").mkdir()
+    for name in ("a_pgscan.2.gen.test_slow", "a_pgscan.x.gen.test_slow", "a_pgscan.1.gen.test"):
+        (base / "sdb" / name).write_text("")
+    assert generated.written(target) == [part]
+    assert services.services_for_test(part) == ["postgres"]
+
+
+def test_a_shared_generator_records_each_side_of_a_difference_from_its_own_engine():
+    text = ("query\nSELECT 1\n----\na\n<recorded>\n\n"
+            "skipif serenedb\nquery\nSELECT 2\n----\na\n<recorded>\n\n"
+            "onlyif serenedb\nquery\nSELECT 2\n----\na\n<recorded>\n")
+    shared, pg_side, sdb_side = (key for key, _ in generated.recorded(text))
+    postgres = text.replace("SELECT 1\n----\na\n<recorded>", "SELECT 1\n----\na\n1").replace(
+        "skipif serenedb\nquery\nSELECT 2\n----\na\n<recorded>", "skipif serenedb\nquery\nSELECT 2\n----\na\n2")
+    first = generated.record(text, postgres, "t", {}, "postgres", True)
+    assert first == {shared: ("values", ["1"]), pg_side: ("values", ["2"])}
+    serenedb = text.replace("SELECT 1\n----\na\n<recorded>", "SELECT 1\n----\na\n9").replace(
+        "onlyif serenedb\nquery\nSELECT 2\n----\na\n<recorded>", "onlyif serenedb\nquery\nSELECT 2\n----\na\n3")
+    assert generated.record(text, serenedb, "t", first, "serenedb", True) == {
+        shared: ("values", ["1"]), pg_side: ("values", ["2"]), sdb_side: ("values", ["3"])}
+    assert generated.record(text, serenedb, "t", {}, "serenedb", False) == {
+        shared: ("values", ["9"]), sdb_side: ("values", ["3"])}
+
+
+def test_a_query_under_two_conditions_records_its_answer_and_its_error():
+    text = ("onlyif postgres\nskipif pg-wire-extended\nquery\nSELECT 1\n----\na\n<recorded>\n\n"
+            "onlyif serenedb\nskipif pg-wire-extended\nquery\nSELECT 1\n----\na\n<recorded>\n")
+    pg_side, sdb_side = (key for key, _ in generated.recorded(text))
+    assert pg_side != sdb_side
+    postgres = text.replace("pg-wire-extended\nquery\nSELECT 1\n----\na\n<recorded>",
+                            "pg-wire-extended\nquery\nSELECT 1\n----\na\n1", 1)
+    first = generated.record(text, postgres, "t", {}, "postgres", True)
+    assert first == {pg_side: ("values", ["1"])}
+    serenedb = ("onlyif postgres\nskipif pg-wire-extended\nquery\nSELECT 1\n----\na\n<recorded>\n\n"
+                "onlyif serenedb\nskipif pg-wire-extended\nquery error boom\nSELECT 1\n")
+    records = generated.record(text, serenedb, "t", first, "serenedb", True)
+    assert records == {pg_side: ("values", ["1"]), sdb_side: ("error", "boom")}
+    filled, missing = generated.fill(text, records)
+    assert missing == 0
+    assert filled.endswith("onlyif serenedb\nskipif pg-wire-extended\nquery error\nSELECT 1\n----\n"
+                           "boom\n\n")
+
+
+def test_a_query_records_its_whole_answer_one_row_per_line():
+    text = ("query\nSELECT 1\n----\n<recorded rows>\n\n"
+            "query\nSELECT 2\n----\na\tb\n<recorded rows>\n\n"
+            "query\nSELECT 3\n----\na\n<recorded rows>\n")
+    whole, rows, none = (key for key, _ in generated.recorded(text))
+    overridden = ("query\nSELECT 1\n----\nx\n1\n\n"
+                  "query\nSELECT 2\n----\na\tb\n1\tx\n2\ty\n\n"
+                  "query\nSELECT 3\n----\na\n")
+    records = generated.record(text, overridden, "t", {}, "serenedb", False)
+    assert records == {whole: ("rows", ["x", "1"]), rows: ("rows", ["1\tx", "2\ty"]),
+                       none: ("rows", [])}
+    assert generated.dump(records) == f"{whole}\n\tx\n\t1\n{rows}\n\t1\tx\n\t2\ty\n{none}\n"
+    assert generated.parse(generated.dump(records)) == records
+    assert generated.fill(text, records) == (overridden, 0)
+
+
+def test_a_changed_driver_test_picks_its_file_and_a_helper_every_file_of_its_language(
+        monkeypatch, tmp_path):
+    files = [unit(f"drivers:python:{name}") for name in ("test_copy", "test_progress", "cli_help")]
+    units = [*files, unit("drivers:java")]
+    picked, _ = changed(monkeypatch, tmp_path, {"tests/drivers/python/test_copy.py": ""}, units)
+    assert picked == files[:1]
+    picked, _ = changed(monkeypatch, tmp_path, {"tests/drivers/python/conftest.py": ""}, units)
+    assert picked == files
+
+
+def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, tmp_path):
+    units = [unit("gtest:serenedb-tests:batch:Plain.Works+3", members=(
+                 "gtest:serenedb-tests:Plain.Works", "gtest:serenedb-tests:Plain.Other",
+                 "gtest:serenedb-tests:Each/Param.Runs/0", "gtest:serenedb-tests:Typed/1.Holds")),
+             unit("gtest:serenedb-tests:batch:Else.Fails+0", members=("gtest:serenedb-tests:Else.Fails",)),
+             unit("gtest:re2-tests:batch:Search.Literal+1",
+                  members=("gtest:re2-tests:Search.Literal", "gtest:re2-tests:Set.Unanchored")),
+             unit("croaring:toplevel_unit"), unit("croaring:cpp_unit")]
+    files = {"tests/server/plain_test.cpp": "TEST(Plain, Works) {}\nTEST_P(Param, Runs) {}\n"
+                                            "TYPED_TEST(Typed, Holds) {}\n",
+             "third_party/re2/re2/testing/search_test.cc": "TEST(Search, Literal) {}\n",
+             "third_party/croaring/tests/toplevel_unit.c": ""}
+    _, tests = changed(monkeypatch, tmp_path, files, units)
+    assert tests == {"gtest:serenedb-tests:Plain.Works", "gtest:serenedb-tests:Each/Param.Runs/0",
+                     "gtest:serenedb-tests:Typed/1.Holds", "gtest:re2-tests:Search.Literal",
+                     "croaring:toplevel_unit"}
+    picked, _ = changed(monkeypatch, tmp_path, files, units, compiled=False)
+    assert picked == []
+
+
+@pytest.mark.parametrize("config,args,targets", [
+    ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
+    ("bench", [], "serenedb search-benchmark-game"),
+    ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
+                "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests"),
+    ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"],
+     "serenedb serenedb-tests"),
+    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "sqlsmith"], "serenedb re2-tests serenedb-tests"),
+])
+def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
+    script = 'source scripts/ci/config.sh && sdb_config "$@" && echo "${TARGETS[*]}"'
+    res = subprocess.run(["bash", "-c", script, "config.sh", config, *args], cwd=ROOT,
+                         capture_output=True, text=True, check=True)
+    assert res.stdout.strip() == targets
+
+
+def test_the_bugfix_check_fails_a_changed_test_that_did_not_run():
+    sched = scheduler.Scheduler.__new__(scheduler.Scheduler)
+    sched.results = [Result("a", "sqllogic", PASSED, 1, 0, 0), Result("b", "sqllogic", FAILED, 1, 0, 0),
+                     Result("c", "gtest", SKIPPED, 0, 0, 0, "no result: the batch timed out"),
+                     Result("d", "sqllogic", FAILED, 1, 0, 0)]
+    sched.invert({"a", "b", "c"})
+    assert [r.status for r in sched.results] == [FAILED, PASSED, FAILED, SKIPPED]
+
+
+def test_a_unit_joins_the_shard_that_starts_its_fixture_unless_that_shard_is_far_ahead():
+    def plan(plain_cost):
+        units = [unit("plain:0", cost=plain_cost), unit("plain:1", cost=650.0),
+                 *(unit(f"iceberg:{i}", fixtures=("svc:iceberg",), cost=50.0) for i in range(2))]
+        shards = [{u.id for u in cli.shard(units, i, 2, lambda f: 600.0)} for i in range(2)]
+        assert shards[0] | shards[1] == {u.id for u in units} and not shards[0] & shards[1]
+        return [sorted(s & {"iceberg:0", "iceberg:1"}) for s in shards]
+
+    assert plan(650.0) == [["iceberg:0", "iceberg:1"], []]
+    assert plan(2000.0) == [[], ["iceberg:0", "iceberg:1"]]
+
+
+def test_a_unit_fails_when_a_fixture_its_fixture_requires_fails_to_start():
+    class Broken(scheduler.Fixture):
+        def start(self, ctx):
+            raise RuntimeError("squid is not installed")
+
+    class Dependent(scheduler.Fixture):
+        requires = ("broken",)
+
+    ctx = SimpleNamespace(jobs=2, mem_gb=4.0, budget_end=math.inf, fixtures={}, verbose=False)
+    sched = scheduler.Scheduler(ctx, [], {"broken": lambda ctx: Broken(), "dependent": lambda ctx: Dependent()})
+    run = threading.Thread(target=sched.run_pass, args=([unit("x:y", fixtures=("dependent",))],), daemon=True)
+    run.start()
+    run.join(30)
+    sched.interrupt()
+    assert not run.is_alive()
+    assert [(r.unit, r.status) for r in sched.results] == [("x:y", FAILED)]
+    assert "squid is not installed" in sched.results[0].detail
+
+
+def test_shards_balance_cpu_seconds():
+    units = [unit("wide", cost=100.0, cpus=4), *(unit(f"narrow:{i}", cost=100.0) for i in range(4))]
+    shards = [{u.id for u in cli.shard(units, i, 2)} for i in range(2)]
+    assert {"wide"} in shards
+
+
+def test_a_run_makes_its_temporary_directory_only_once_a_unit_needs_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path / "tmp"))
+    ctx = scheduler.Context(root=ROOT, build=None, config=SimpleNamespace(slowdown=1.0), out_dir=tmp_path,
+                            timing=None, jobs=1, mem_gb=1.0, verbose=False, base_env={})
+    assert not (tmp_path / "tmp").exists()
+    first, second = ctx.unit_tmp(), ctx.unit_tmp()
+    assert first.parent == second.parent == ctx.tmp_root and first.is_dir() and second.is_dir()
+    assert ctx.tmp_root.parent == tmp_path / "tmp"
+
+
+def test_a_failure_after_the_run_was_interrupted_is_not_a_failure():
+    out = scheduler._interrupted_outcome(Outcome(FAILED, "exit None", members={
+        "m:a": (PASSED, 1.0, ""), "m:b": (FAILED, 0.0, "exit None")}))
+    assert out.status == INTERRUPTED
+    assert out.members == {"m:a": (PASSED, 1.0, ""), "m:b": (INTERRUPTED, 0.0, "the run was interrupted")}
+    assert scheduler._interrupted_outcome(Outcome(PASSED)).status == PASSED
+
+
+def test_test_durations_below_the_clock_resolution_are_not_zero():
+    results, _ = gtest.parse_log("[ RUN      ] A.b\n[       OK ] A.b (0 ms)\n")
+    assert results["A.b"][1] > 0
+
+
+def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
+    timing = Timing({"gtest:b:A.timed": 1.0, "gtest:b:B.timed": 1.0})
+    ctx = SimpleNamespace(timing=timing, skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0),
+                          build=SimpleNamespace(bin=lambda name: Path("/bin") / name), base_env={})
+    monkeypatch.setattr(gtest, "list_tests", lambda *args: ["A.timed", "B.timed", "C.new", "D.new"])
+    units = gtest.GtestBinary(ctx, "b").units([])
+    assert [u.members for u in units] == [("gtest:b:A.timed", "gtest:b:B.timed"), ("gtest:b:C.new",),
+                                          ("gtest:b:D.new",)]
+
+
+def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    (base / "a.test").write_text("")
+    (base / "b_ollama.test_slow").write_text("")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = {u.id: u for u in sqllogic.sqllogic_units(ctx, args, [])}
+    assert units["sqllogic:pg-wire-simple:sdb/a.test"].timeout == 180.0
+    assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
+
+
+def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "sdb").mkdir(parents=True)
+    (base / "recovery").mkdir()
+    (base / "sdb" / "a.test").write_text(
+        "statement ok retry 4 backoff 250ms\nSELECT 1\n\n"
+        "query ok retry 2 backoff 1s500ms\nSELECT 2\n----\n?column?\n2\n")
+    (base / "recovery" / "b.test").write_text(
+        "query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION\nSELECT 1\n----\n?column?\n1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=True)
+    assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [180.0 + 4 * 0.25 + 2 * 1.5]
+    assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [180.0 + 60 * 0.5]
+    args.override = False
+    assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [180.0, 180.0]
+    assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [180.0]
+
+
+def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    reads = "query I\nSELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/a.csv')\n----\n1\n"
+    for rel, text in (("sdb/a.test", reads), ("sdb/b.test", "query I\nSELECT 1\n----\n1\n"),
+                      ("recovery/c.test", reads), ("duck/d.test", reads), ("pg/e.test", reads)):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=True)
+    units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
+             *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
+    assert {u.id: "svc:resources" in u.fixtures for u in units} == {
+        "sqllogic:pg-wire-simple:sdb/a.test": True, "sqllogic:pg-wire-simple:sdb/b.test": False,
+        "recovery:recovery/c.test": True, "duck:duckdb:duck/d.test": True, "postgres:pg-wire-simple:pg/e.test": True}
+    calls = []
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
+    sqllogic.fixture_factories(ctx, args)["svc:resources"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
+    repo = sqllogic.services.REPO
+    assert calls == [["git", "-C", str(repo), "submodule", "update", "--init", "--checkout", "--depth=1",
+                      "tests/resources"],
+                     ["git", "-C", str(repo / "tests" / "resources"), "checkout-index", "--all", "--force",
+                      "--quiet"]]
+
+
+def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "drivers" / "python"
+    base.mkdir(parents=True)
+    (base / "test_reads.py").write_text("from shell_harness import TEST_RESOURCES\n")
+    (base / "test_plain.py").write_text("def test_x():\n    pass\n")
+    monkeypatch.setattr(drivers, "_python_files", lambda ctx: ["test_reads", "test_plain"])
+    monkeypatch.setattr(drivers, "LANGS", ("python",))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    units = drivers.driver_units(ctx, SimpleNamespace(), [])
+    assert {u.id: u.fixtures for u in units if u.id.startswith("drivers:")} == {
+        "drivers:python:test_reads": ("driver-servers", "svc:resources"),
+        "drivers:python:test_plain": ("driver-servers",)}
+
+
+def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
+    units = [unit("postgres:pg-wire-simple:pg/a.test"), unit("postgres:pg-wire-simple:pg/b.test"),
+             unit("sqllogic:pg-wire-simple:sdb/c.test"), unit("recovery:recovery/d.test"),
+             unit("duck:duckdb:duck/e.test")]
+    picked, _ = changed(monkeypatch, tmp_path, {"tests/sqllogic/pg/a.test": ""}, units)
+    assert cli.keep_changed(units, picked, {"postgres"}) == [units[0], *units[2:]]
+
+
+def test_only_the_changed_duck_tests_run_and_a_shared_file_picks_both_of_its_runs(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "any" / "duck").mkdir(parents=True)
+    (base / "sdb" / "duck").mkdir(parents=True)
+    (base / "duck").mkdir()
+    (base / "duck" / "any").symlink_to("../any/duck/")
+    (base / "sdb" / "duck" / "any").symlink_to("../../any/duck/")
+    units = [unit("duck:duckdb:duck/any/a.test"), unit("duck:duckdb:duck/any/b.test"),
+             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test")]
+    picked, tests = changed(monkeypatch, tmp_path, {"tests/sqllogic/any/duck/a.test": ""}, units)
+    assert tests == {"duck:duckdb:duck/any/a.test", "sqllogic:pg-wire-simple:sdb/duck/any/a.test"}
+    assert cli.keep_changed(units, picked, {"duck"}) == [units[0], units[2], units[3]]
+
+
+@pytest.mark.parametrize("argv,suites", [
+    (["--duck", "all"], [*cli.DEFAULT_SUITES, "duck"]),
+    (["--suite", "sqllogic", "--postgres", "changed", "--duck", "changed"], ["sqllogic", "postgres", "duck"]),
+    (["--suite", "duck"], ["duck"]),
+])
+def test_the_duck_suite_runs_only_when_asked(argv, suites):
+    args = cli.parse_args(argv)
+    assert cli.run_suites(args) == suites
+    assert cli.changed_only(args) == {s for s in ("postgres", "duck") if getattr(args, s) == "changed"}
+
+
+def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    (base / "any" / "duck").mkdir(parents=True)
+    (base / "any" / "duck" / "a.test").write_text("")
+    (base / "any" / "duck" / "b.test_slow").write_text("")
+    (base / "duck").mkdir()
+    (base / "duck" / "any").symlink_to("../any/duck/")
+    (base / "duck" / "c.test").write_text("")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(fast=False, override=False)
+    skips = [SimpleNamespace(pattern="duck:duckdb:duck/c.test", kind="issue", reason="r")]
+    units = sqllogic.duck_units(ctx, args, skips)
+    assert [(u.id, u.suite) for u in units] == [("duck:duckdb:duck/any/a.test", "duck"),
+                                               ("duck:duckdb:duck/any/b.test_slow", "duck")]
+    assert [uid for uid, _ in ctx.skips] == ["duck:duckdb:duck/c.test"]
+    calls = []
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "slt")
+    r = SimpleNamespace(exec=lambda argv, env, cwd: calls.append((argv, env, cwd)),
+                        outcome=lambda res: Outcome(PASSED, ""))
+    assert units[0].run(r).status == PASSED
+    assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
+                       "--shutdown-timeout", "60"], sqllogic.THREADS, base)]
+    monkeypatch.delenv("DUCKDB_LIB_DIR")
+    with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
+        sqllogic.duck_units(ctx, args, [])
+
+
+def test_a_runner_failure_names_its_kind_and_record_however_long_the_diff(tmp_path):
+    log = tmp_path / "log.txt"
+    diff = "".join(f"    +   pg_catalog\tpg_proc\t{i}\tNOT NULL\n" for i in range(5000))
+    log.write_text(f"[FAILED] a.test\n\nCaused by:\n    query result mismatch:\n{diff}    ... 564 more lines\n"
+                   "    at a.test:37\n\n\nError: some test cases failed:\n[\n    \"a.test\",\n]\n")
+    assert sqllogic._runner_failure(log) == "query result mismatch at a.test:37"
+    log.write_text("thread 'main' panicked\nconnection refused\n\n")
+    assert sqllogic._runner_failure(log) == "connection refused"
+    assert sqllogic._runner_failure(tmp_path / "missing.txt") == ""
+
+
+def test_a_file_that_starts_with_mode_skip_is_skipped_with_its_reason_and_never_run(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    issue = "https://github.com/serenedb/serenedb/issues/1"
+    body = "statement ok\nSELECT 1\n"
+    for rel, text in (("sdb/skipped.test", f"mode skip {issue}\n{body}\nmode skip\n{body}\nmode unskip\n"),
+                      ("sdb/commented.test", f"# a comment\n\nmode skip\n{body}"),
+                      ("sdb/region.test", f"mode skip {issue}\n{body}\nmode unskip\n\n{body}"),
+                      ("sdb/later.test", f"{body}\nmode skip {issue}\n{body}"),
+                      ("recovery/skipped.test", f"mode skip {issue}\n{body}"),
+                      ("duck/skipped.test", f"mode skip {issue}\n{body}"),
+                      ("pg/skipped.test", f"mode skip {issue}\n{body}")):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
+             *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
+    assert sorted(u.id for u in units) == [f"sqllogic:{e}:sdb/{f}.test" for e in sorted(sqllogic.ENGINES)
+                                           for f in ("later", "region")]
+    assert {uid: f"{s.kind}: {s.reason}" for uid, s in ctx.skips} == {
+        **{f"sqllogic:{e}:sdb/skipped.test": f"mode skip: {issue}" for e in sqllogic.ENGINES},
+        **{f"sqllogic:{e}:sdb/commented.test": "mode skip: no reason given" for e in sqllogic.ENGINES},
+        "recovery:recovery/skipped.test": f"mode skip: {issue}",
+        "duck:duckdb:duck/skipped.test": f"mode skip: {issue}",
+        **{f"postgres:{e}:pg/skipped.test": f"mode skip: {issue}" for e in sqllogic.ENGINES}}
+    meta = {"config": "dev", "arch": "x86_64", "shard": "1/1", "started": 0.0, "duration": 1.0,
+            "sha": "", "pr": "", "branch": "", "run": "", "check": ""}
+    report.write(tmp_path, meta, [], ctx.skips)
+    rows = [json.loads(line) for line in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert [(r["status"], r["detail"]) for r in rows] == [(SKIPPED, f"{s.kind}: {s.reason}") for _, s in ctx.skips]
+    assert (tmp_path / "summary.txt").read_text().startswith(
+        "dev/x86_64 shard 1/1: 0 passed, 0 failed, 0 flaky, 0 stuck, 0 crashed, 8 skipped")
+
+
+def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for rel in ("sdb/a.test", "sdb/b.test", "duck/c.test", "duck/d.test"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("mode skip https://github.com/serenedb/serenedb/issues/1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False,
+                           test=["sqllogic:*:sdb/a.test", "duck:*"], exclude=["duck:duckdb:duck/d.test"])
+    assert cli.build_units(ctx, args, ["sqllogic", "duck"], []) == []
+    assert sorted(uid for uid, _ in ctx.skips) == ["duck:duckdb:duck/c.test", "sqllogic:pg-wire-extended:sdb/a.test",
+                                                   "sqllogic:pg-wire-simple:sdb/a.test"]
+    skips = [(uid, None) for uid in ("duck:duckdb:duck/c.test", "duck:duckdb:duck/d.test",
+                                     "sqllogic:pg-wire-simple:sdb/b.test")]
+    diff = cli.ChangedTests(["tests/sqllogic/duck/c.test"], True)
+    assert [uid for uid, _ in cli.changed_skips(skips, diff, False, {"duck"})] == [
+        "duck:duckdb:duck/c.test", "sqllogic:pg-wire-simple:sdb/b.test"]
+    assert [uid for uid, _ in cli.changed_skips(skips, diff, True, set())] == ["duck:duckdb:duck/c.test"]
+
+
+@pytest.mark.parametrize("postgres,duck,expected", [
+    (None, None, ""), ("changed", None, "--postgres changed --changed origin/main"),
+    ("all", None, "--postgres all"), (None, "all", "--duck all"),
+    ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
+    ("all", "changed", "--postgres all --duck changed --changed origin/main")])
+def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+                                         re2=False, croaring=False, sqlsmith=False, postgres=postgres,
+                                         duck=duck))
+    assert capsys.readouterr().out.strip() == expected
+
+
+@pytest.mark.parametrize("croaring", [False, True])
+def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+                                         re2=False, croaring=croaring, sqlsmith=False, postgres=None,
+                                         duck=None))
+    assert ("--suite croaring" in capsys.readouterr().out) is croaring
+
+
+@pytest.mark.parametrize("sqlsmith", [False, True])
+def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+                                         re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
+    base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
+    assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
+
+
+def test_every_croaring_test_binary_is_a_unit_unless_skipped(tmp_path):
+    tests = tmp_path / "bin" / "croaring-tests"
+    tests.mkdir(parents=True)
+    for name in ("toplevel_unit", "cpp_unit", "threads_unit"):
+        (tests / name).write_text("")
+    ctx = SimpleNamespace(
+        build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "bin" / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
+    skips = [SimpleNamespace(pattern="croaring:threads_unit", kind="issue", reason="flaky")]
+    units = gtest.croaring_units(ctx, None, skips)
+    assert [u.id for u in units] == ["croaring:cpp_unit", "croaring:toplevel_unit"]
+    assert [uid for uid, _ in ctx.skips] == ["croaring:threads_unit"]
+    ctx.build.croaring_tests = False
+    assert gtest.croaring_units(ctx, None, skips) == []
+
+
+def test_croaring_tests_run_in_the_croaring_checkout_where_their_data_paths_lead(tmp_path):
+    tests = tmp_path / "build" / "bin" / "croaring-tests"
+    tests.mkdir(parents=True)
+    (tests / "format_portability_unit").write_text("")
+    ctx = SimpleNamespace(
+        root=tmp_path / "src",
+        build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "build" / "bin" / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
+    [unit] = gtest.croaring_units(ctx, None, [])
+    calls = []
+    r = SimpleNamespace(tmp=tmp_path / "tmp", outcome=lambda res: res,
+                        exec=lambda argv, cwd: calls.append((argv, cwd)) or "ran")
+    assert unit.run(r) == "ran"
+    assert calls == [([str(tests / "format_portability_unit")], tmp_path / "src" / "third_party" / "croaring")]
+
+
+def alive(pid):
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[-1].split()[0]
+    except OSError:
+        return False
+    return state != "Z"
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
+def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_session(tmp_path):
+    pid_file = tmp_path / "server.pid"
+    test = ("import subprocess, sys, time\n"
+            "server = subprocess.Popen(['sleep', '600'], start_new_session=True)\n"
+            "open(sys.argv[1], 'w').write(str(server.pid))\n"
+            "time.sleep(600)\n")
+    result = proc.run([sys.executable, "-c", test, pid_file], env=dict(os.environ), cwd=tmp_path,
+                      log_path=tmp_path / "log.txt", timeout=3.0, stack_dir=tmp_path / "stacks")
+    server = int(pid_file.read_text())
+    assert result.stuck
+    assert any(path.name.endswith(f"-{server}.txt") for path in result.stacks)
+    deadline = time.monotonic() + 10
+    while alive(server) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not alive(server)
+
+
+def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
+    def shards(count, check=""):
+        prefix = f"{check}-" if check else ""
+        return [{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": f"p{check}",
+                 "check": check} for i in range(1, count + 1)]
+
+    one = ci.plan_runs(shards(1), shards(1, "biglake"))
+    assert one["inline"] and one["names"] == ["1of1", "biglake-1of1"]
+    assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
+    three = ci.plan_runs(shards(3))
+    assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+
+
+def test_timing_learns_main_or_a_calibration_pr():
+    main = "40278761535-1-dev-x86_64-1of3.parquet"
+    pr = "40278761535-1-pr1880-dev-x86_64-1of3.parquet"
+    other = "40278761535-1-pr1932-dev-x86_64-1of3.parquet"
+
+    def learns(pr_number):
+        return [ci._learns_from(name, SimpleNamespace(pr=pr_number)) for name in (main, pr, other)]
+
+    assert learns("") == [True, False, False]
+    assert learns("1880") == [False, True, False]
+
+
+def test_only_the_dead_local_runs_of_this_host_lose_their_docker_objects():
+    owners = ["local-box-11", "local-box-11", "local-box-12", "local-box-2-13", "local-other-14",
+              "ci-runner", "local-box-x", "none"]
+    assert cli.dead_local_owners(owners, "box", alive=lambda pid: pid == 12) == ["local-box-11"]
+    assert cli.dead_local_owners(owners, "box-2", alive=lambda pid: False) == ["local-box-2-13"]
+
+
+def test_a_config_s_sqllogic_skip_keeps_its_file_out_of_the_cancellation_unit(tmp_path):
+    for rel in ("sdb/duck/a.test", "sdb/duck/b.test"):
+        path = tmp_path / "tests" / "sqllogic" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("query I\nSELECT 1\n----\n1\n")
+    skips = [Skip("sqllogic:*:sdb/duck/a.test", "slow", "takes long under msan"),
+             Skip("sqllogic:pg-wire-extended:sdb/duck/b.test", "issue", "fails on the extended protocol")]
+    files = fuzz._cancellable_files(SimpleNamespace(root=tmp_path))
+    assert files == ["sdb/duck/a.test", "sdb/duck/b.test"]
+    assert fuzz.cancellation_files(files, skips, "pg-wire-simple") == ["sdb/duck/b.test"]
+    assert fuzz.cancellation_files(files, skips, "pg-wire-extended") == []
+    ctx = SimpleNamespace(root=tmp_path, timeout_floor=180.0, config=SimpleNamespace(slowdown=1.0))
+    units = fuzz.cancellation_units(ctx, SimpleNamespace(fuzz_seconds=60), skips)
+    assert [u.id for u in units] == ["cancellation:pg-wire-simple"]

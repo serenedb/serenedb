@@ -25,13 +25,16 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <atomic>
+#include <compare>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -41,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/duckdb_client_state.h"
+#include "connector/common.h"
 #include "otel/mapper.h"
 #include "otel/protobuf.h"
 #include "otel/protojson.h"
@@ -57,24 +60,30 @@ struct TargetColumns {
   irs::containers::FlatHashMap<std::string, size_t> columns;
 };
 
-void BindTarget(duckdb::ClientContext& context, std::string_view schema_name,
-                std::string_view table_name, TargetColumns& data,
+void BindTarget(duckdb::ClientContext& context,
+                duckdb::optional_ptr<duckdb::Binder> binder,
+                std::string_view schema_name, std::string_view table_name,
+                TargetColumns& data,
                 duckdb::vector<duckdb::LogicalType>& return_types,
                 duckdb::vector<duckdb::Identifier>& names) {
-  auto table = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    context,
+  const duckdb::EntryLookupInfo lookup{
+    duckdb::CatalogType::TABLE_ENTRY,
     duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
                           duckdb::Identifier{schema_name},
-                          duckdb::Identifier{table_name}},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!table) {
+                          duckdb::Identifier{table_name}}};
+  duckdb::CatalogEntryRetriever own{context};
+  auto table = (binder ? binder->EntryRetriever() : own)
+                 .GetEntry(duckdb::AclMode::NoRights, lookup,
+                           duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", schema_name, ".", table_name,
                             "\" does not exist; create the OpenTelemetry "
                             "schema first"));
   }
   size_t index = 0;
-  for (const auto& column : table->GetColumns().Logical()) {
+  for (const auto& column :
+       table->Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
     return_types.push_back(column.Type());
     names.emplace_back(column.Name().GetIdentifierName());
     data.columns.emplace(column.Name().GetIdentifierName(), index);
@@ -244,7 +253,7 @@ class Out {
   }
 
   template<auto C>
-  void Bigints(const std::vector<uint64_t>& items) {
+  void Bigints(const duckdb::ArenaSpan<uint64_t>& items) {
     Expect<C, Type::List, Type::Bigint>();
     List<C>(items, [](duckdb::Vector& child, duckdb::idx_t i, uint64_t v) {
       duckdb::FlatVector::GetDataMutable<int64_t>(child)[i] =
@@ -357,16 +366,18 @@ duckdb::LogicalType Expected(const schema::Column& column) {
 
 template<typename Source>
 duckdb::unique_ptr<SourceBindData> BindSource(
-  duckdb::ClientContext& context, std::string_view schema_name,
+  duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
+  std::string_view schema_name,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
   constexpr const auto& table = schema::TableOf(typename Source::Column{});
   TargetColumns target;
-  BindTarget(context, schema_name, table.name, target, return_types, names);
+  BindTarget(context, binder, schema_name, table.name, target, return_types,
+             names);
   auto data = duckdb::make_uniq<SourceBindData>();
   data->slots.reserve(table.columns.size());
   for (const auto& column : table.columns) {
-    const auto it = target.columns.find(std::string{column.name});
+    const auto it = target.columns.find(column.name);
     if (it == target.columns.end()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
@@ -395,15 +406,50 @@ struct InheritedColumns {
   std::string scope_attributes;
 };
 
-// Walks resources -> scopes -> records.
+struct RecordPosition {
+  size_t resource = 0;
+  size_t scope = 0;
+  size_t record = 0;
+
+  auto operator<=>(const RecordPosition&) const = default;
+};
+
+template<typename Source>
+std::vector<RecordPosition> SplitIntoBatches(
+  const typename Source::Request& request) {
+  std::vector<RecordPosition> bounds{RecordPosition{}};
+  size_t rows = 0;
+  for (size_t r = 0; r < request.resources.size(); ++r) {
+    const auto& scopes = request.resources[r].scopes;
+    for (size_t s = 0; s < scopes.size(); ++s) {
+      const auto& records = scopes[s].records;
+      for (size_t i = 0; i < records.size(); ++i) {
+        if (rows >= STANDARD_VECTOR_SIZE) {
+          bounds.emplace_back(r, s, i);
+          rows = 0;
+        }
+        rows += Source::Rows(records[i]);
+      }
+    }
+  }
+  bounds.emplace_back(request.resources.size(), 0, 0);
+  return bounds;
+}
+
+// Walks resources -> scopes -> records from `begin` up to `end`.
 template<typename Record>
 class RecordCursor {
  public:
-  explicit RecordCursor(const otel::ExportRequest<Record>* request)
-    : _request{request} {}
+  RecordCursor(const otel::ExportRequest<Record>* request, RecordPosition begin,
+               RecordPosition end)
+    : _request{request},
+      _resource{begin.resource},
+      _scope{begin.scope},
+      _record{begin.record},
+      _end{end} {}
 
   const Record* Next() {
-    while (_request != nullptr && _resource < _request->resources.size()) {
+    while (_resource < _request->resources.size()) {
       const auto& scopes = _request->resources[_resource].scopes;
       if (_scope >= scopes.size()) {
         ++_resource;
@@ -415,6 +461,9 @@ class RecordCursor {
         _record = 0;
         _ready = false;
         continue;
+      }
+      if (RecordPosition{_resource, _scope, _record} >= _end) {
+        return nullptr;
       }
       if (!_ready) {
         const auto& resource = Resources().resource;
@@ -444,9 +493,10 @@ class RecordCursor {
 
  private:
   const otel::ExportRequest<Record>* _request;
-  size_t _resource = 0;
-  size_t _scope = 0;
-  size_t _record = 0;
+  size_t _resource;
+  size_t _scope;
+  size_t _record;
+  RecordPosition _end;
   bool _ready = false;
   InheritedColumns _shared;
 };
@@ -506,6 +556,8 @@ struct LogsSource {
   using Column = schema::LogsColumn;
   using Request = otel::ExportLogsRequest;
 
+  static size_t Rows(const Record&) { return 1; }
+
   template<Column C>
   static void Put(Out& out, const Cursor& cursor, const Record& record) {
     using enum Column;
@@ -563,6 +615,8 @@ struct TracesSource {
   using Cursor = RecordCursor<Record>;
   using Column = schema::TracesColumn;
   using Request = otel::ExportTracesRequest;
+
+  static size_t Rows(const Record&) { return 1; }
 
   template<Column C>
   static void Put(Out& out, const Cursor& cursor, const Record& span) {
@@ -633,8 +687,9 @@ class PointCursor {
   using Data = typename MetricShape::Data;
   using Point = std::remove_cvref_t<decltype(Data{}.data_points[0])>;
 
-  explicit PointCursor(const otel::ExportMetricsRequest* request)
-    : _metrics{request} {}
+  PointCursor(const otel::ExportMetricsRequest* request, RecordPosition begin,
+              RecordPosition end)
+    : _metrics{request, begin, end} {}
 
   // The next point; `metric` and `data` are its metric and shape data.
   const Point* Next() {
@@ -667,6 +722,11 @@ struct MetricsSource {
   using Cursor = PointCursor<MetricShape>;
   using Column = typename MetricShape::Column;
   using Request = otel::ExportMetricsRequest;
+
+  static size_t Rows(const otel::Metric& metric) {
+    const auto* data = std::get_if<typename MetricShape::Data>(&metric.data);
+    return data ? data->data_points.size() : 0;
+  }
 
   template<Column C>
   static void Put(Out& out, const Cursor& cursor,
@@ -825,7 +885,22 @@ struct SummarySource {
 
 template<typename Source>
 struct SourceState final : duckdb::GlobalTableFunctionState {
-  typename Source::Cursor cursor{nullptr};
+  const typename Source::Request* request = nullptr;
+  std::vector<RecordPosition> bounds;
+  std::atomic<size_t> next{0};
+
+  duckdb::idx_t MaxThreads() const final {
+    return std::clamp<size_t>(request->wire_bytes / kInsertBytesPerWorker, 1,
+                              bounds.size() - 1);
+  }
+
+  std::optional<typename Source::Cursor> Claim() {
+    const size_t batch = next.fetch_add(1, std::memory_order_relaxed);
+    if (batch + 1 >= bounds.size()) {
+      return std::nullopt;
+    }
+    return typename Source::Cursor{request, bounds[batch], bounds[batch + 1]};
+  }
 
   static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
@@ -835,15 +910,27 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     const auto* request =
       data.request != nullptr
         ? static_cast<Request*>(data.request)
-        : GetSereneDBContext(context).GetSideChannel<Request>();
+        : ConnectionContext::Get(context).GetSideChannel<Request>();
     if (request == nullptr) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("OpenTelemetry source functions can only be called by the "
                 "OTLP/HTTP endpoint"));
     }
-    state->cursor = typename Source::Cursor{request};
+    state->request = request;
+    state->bounds = SplitIntoBatches<Source>(*request);
     return state;
+  }
+};
+
+template<typename Source>
+struct SourceLocalState final : duckdb::LocalTableFunctionState {
+  std::optional<typename Source::Cursor> cursor;
+
+  static duckdb::unique_ptr<duckdb::LocalTableFunctionState> Init(
+    duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+    duckdb::GlobalTableFunctionState*) {
+    return duckdb::make_uniq<SourceLocalState>();
   }
 };
 
@@ -856,7 +943,8 @@ duckdb::unique_ptr<duckdb::FunctionData> SourceBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("schema name cannot be NULL"));
   }
-  return BindSource<Source>(context, input.inputs[0].GetValue<std::string>(),
+  return BindSource<Source>(context, input.binder,
+                            input.inputs[0].GetValue<std::string>(),
                             return_types, names);
 }
 
@@ -865,12 +953,18 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
   const auto& data = input.bind_data->Cast<SourceBindData>();
   auto& state = input.global_state->Cast<SourceState<Source>>();
+  auto& local = input.local_state->Cast<SourceLocalState<Source>>();
   PrepareChunk(output);
   Out out{output, data};
   duckdb::idx_t row = 0;
-  for (; row < STANDARD_VECTOR_SIZE; ++row) {
+  while (row < STANDARD_VECTOR_SIZE) {
     out.Row(row);
-    if (!Source::WriteNext(state.cursor, out)) {
+    if (local.cursor && Source::WriteNext(*local.cursor, out)) {
+      ++row;
+      continue;
+    }
+    local.cursor = state.Claim();
+    if (!local.cursor) {
       break;
     }
   }
@@ -918,7 +1012,8 @@ duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   duckdb::vector<duckdb::LogicalType>& return_types,
   duckdb::vector<duckdb::Identifier>& names) {
-  auto data = BindSource<Source>(context, kOtelSchema, return_types, names);
+  auto data =
+    BindSource<Source>(context, input.binder, kOtelSchema, return_types, names);
   const bool protobuf = ReadProtobufArgument(input.inputs);
   auto parsed = std::make_shared<ParsedPayload<typename Source::Request>>();
   parsed->wire = ReadBodyArgument(input.inputs[0]);
@@ -929,6 +1024,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
   parsed->wire.append(otel::kJsonPadding, '\0');
   Decode(std::string_view{parsed->wire.data(), size}, protobuf, parsed->parser,
          parsed->request);
+  parsed->request.wire_bytes = size;
   data->request = &parsed->request;
   data->parsed = std::move(parsed);
   return data;
@@ -944,17 +1040,18 @@ void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
          {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
           duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
                                               duckdb::LogicalType::VARCHAR}}) {
-      loader.RegisterFunction(
-        duckdb::TableFunction{name, std::move(arguments), SourceExecute<Source>,
-                              ParseBind<Source>, SourceState<Source>::Init});
+      loader.RegisterFunction(duckdb::TableFunction{
+        name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
+        SourceState<Source>::Init, SourceLocalState<Source>::Init});
     }
   };
 
   const auto source = [&]<typename Source>(std::string_view name) {
     loader.RegisterFunction(duckdb::TableFunction{
-      duckdb::Identifier{std::string{name}},
+      duckdb::Identifier{name},
       duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
-      SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init});
+      SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init,
+      SourceLocalState<Source>::Init});
   };
   source.operator()<LogsSource>(kOtelSourceLogsFunction);
   source.operator()<TracesSource>(kOtelSourceTracesFunction);

@@ -26,9 +26,12 @@
 #include <iresearch/analysis/numeric_terms.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <span>
 
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -59,62 +62,35 @@ TEST(string_token_stream_tests, next_end) {
 }
 
 template<typename T>
-std::vector<irs::bstring> NumericTerms(T value) {
-  std::vector<irs::bstring> terms;
-  irs::numeric_utils::ForEachNumericTerm(
-    value, [&](irs::bytes_view term) { terms.emplace_back(term); });
-  return terms;
-}
-
-template<typename T>
-void AssertNumericTerms(T value,
-                        const std::vector<std::string_view>& expected) {
+void AssertNumericTerm(T value, std::string_view expected) {
   SCOPED_TRACE(testing::Message() << "value=" << value);
-  const auto terms = NumericTerms(value);
-  ASSERT_EQ(irs::NumericTermCount<T>(), terms.size());
-  ASSERT_EQ(expected.size(), terms.size());
-  for (size_t i = 0; i < terms.size(); ++i) {
-    ASSERT_EQ(irs::ViewCast<irs::byte_type>(expected[i]), terms[i]);
-  }
   irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
-  ASSERT_EQ(terms.front(), irs::numeric_utils::EncodeNumericTerm(buf, value));
+  ASSERT_EQ(irs::ViewCast<irs::byte_type>(expected),
+            irs::numeric_utils::EncodeNumericTerm(buf, value));
 }
 
 TEST(numeric_terms_test, golden_terms) {
-  AssertNumericTerms(int64_t{0}, {"\x60\x80\x00\x00\x00\x00\x00\x00\x00"sv,
-                                  "\x70\x80\x00\x00\x00\x00\x00"sv,
-                                  "\x80\x80\x00\x00\x00"sv, "\x90\x80\x00"sv});
-  AssertNumericTerms(int64_t{42}, {"\x60\x80\x00\x00\x00\x00\x00\x00\x2A"sv,
-                                   "\x70\x80\x00\x00\x00\x00\x00"sv,
-                                   "\x80\x80\x00\x00\x00"sv, "\x90\x80\x00"sv});
-  AssertNumericTerms(int64_t{-1}, {"\x60\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF"sv,
-                                   "\x70\x7F\xFF\xFF\xFF\xFF\xFF"sv,
-                                   "\x80\x7F\xFF\xFF\xFF"sv, "\x90\x7F\xFF"sv});
-  AssertNumericTerms(int32_t{7}, {"\x00\x80\x00\x00\x07"sv, "\x10\x80\x00"sv});
-  AssertNumericTerms(
-    double_t{2.5},
-    {"\xA0\xC0\x04\x00\x00\x00\x00\x00\x00"sv, "\xB0\xC0\x04\x00\x00\x00\x00"sv,
-     "\xC0\xC0\x04\x00\x00"sv, "\xD0\xC0\x04"sv});
-#ifndef FLOAT_T_IS_DOUBLE_T
-  AssertNumericTerms(float_t{1.5f},
-                     {"\x20\xBF\xC0\x00\x00"sv, "\x30\xBF\xC0"sv});
-#endif
+  AssertNumericTerm(int64_t{0}, "\x80\x00\x00\x00\x00\x00\x00\x00"sv);
+  AssertNumericTerm(int64_t{42}, "\x80\x00\x00\x00\x00\x00\x00\x2A"sv);
+  AssertNumericTerm(int64_t{-1}, "\x7F\xFF\xFF\xFF\xFF\xFF\xFF\xFF"sv);
+  AssertNumericTerm(uint64_t{42}, "\x00\x00\x00\x00\x00\x00\x00\x2A"sv);
+  AssertNumericTerm(int32_t{7}, "\x80\x00\x00\x07"sv);
+  AssertNumericTerm(double{2.5}, "\xC0\x04\x00\x00\x00\x00\x00\x00"sv);
+  AssertNumericTerm(float{1.5f}, "\xBF\xC0\x00\x00"sv);
 }
 
 template<typename T>
 void AssertNumericBlockMatchesPerValue(std::span<const T> values) {
   auto batch = std::make_unique<irs::TokenBatch>();
   irs::AppendNumericTermsBlock(*batch, values);
-  ASSERT_EQ(values.size() * irs::NumericTermCount<T>(), batch->count);
-  uint32_t i = 0;
-  for (const auto v : values) {
-    for (const auto& expected : NumericTerms(v)) {
-      const auto& t = batch->terms[i++];
-      const irs::bytes_view term{
-        reinterpret_cast<const irs::byte_type*>(t.GetData()),
-        static_cast<size_t>(t.GetSize())};
-      ASSERT_EQ(expected, term);
-    }
+  ASSERT_EQ(values.size(), batch->count);
+  for (size_t i = 0; i != values.size(); ++i) {
+    irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
+    const auto& t = batch->terms[i];
+    const irs::bytes_view term{
+      reinterpret_cast<const irs::byte_type*>(t.GetData()),
+      static_cast<size_t>(t.GetSize())};
+    ASSERT_EQ(irs::numeric_utils::EncodeNumericTerm(buf, values[i]), term);
   }
 }
 
@@ -135,24 +111,22 @@ TEST(numeric_terms_test, block_matches_per_value) {
                               std::numeric_limits<int32_t>::min(),
                               std::numeric_limits<int32_t>::max()};
   AssertNumericBlockMatchesPerValue(std::span<const int32_t>{kI32});
-  constexpr double_t kF64[] = {0.,
-                               1.,
-                               -1.,
-                               3.141592653589793,
-                               std::numeric_limits<double_t>::max(),
-                               std::numeric_limits<double_t>::lowest(),
-                               std::numeric_limits<double_t>::infinity(),
-                               -std::numeric_limits<double_t>::infinity()};
-  AssertNumericBlockMatchesPerValue(std::span<const double_t>{kF64});
-#ifndef FLOAT_T_IS_DOUBLE_T
-  constexpr float_t kF32[] = {0.f,
-                              1.f,
-                              -1.f,
-                              3.14f,
-                              std::numeric_limits<float_t>::max(),
-                              std::numeric_limits<float_t>::lowest()};
-  AssertNumericBlockMatchesPerValue(std::span<const float_t>{kF32});
-#endif
+  constexpr double kF64[] = {0.,
+                             1.,
+                             -1.,
+                             3.141592653589793,
+                             std::numeric_limits<double>::max(),
+                             std::numeric_limits<double>::lowest(),
+                             std::numeric_limits<double>::infinity(),
+                             -std::numeric_limits<double>::infinity()};
+  AssertNumericBlockMatchesPerValue(std::span<const double>{kF64});
+  constexpr float kF32[] = {0.f,
+                            1.f,
+                            -1.f,
+                            3.14f,
+                            std::numeric_limits<float>::max(),
+                            std::numeric_limits<float>::lowest()};
+  AssertNumericBlockMatchesPerValue(std::span<const float>{kF32});
 }
 
 TEST(string_token_stream_tests, native_batch_fill) {
@@ -302,17 +276,12 @@ TEST(string_token_stream_tests, column_suspension) {
 namespace {
 
 class BulkMockTokenizer final
-  : public irs::analysis::TypedTokenizer<BulkMockTokenizer> {
+  : public tests::MockTokenizer<BulkMockTokenizer,
+                                irs::TokenTraits{.explicit_pos = true,
+                                                 .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "bulk_mock_tokenizer";
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<irs::TokenLayout Layout>
@@ -458,7 +427,7 @@ TEST(token_sink_tests, value_run_sink) {
 namespace {
 
 class SynthTermTokenizer final
-  : public irs::analysis::TypedTokenizer<SynthTermTokenizer> {
+  : public tests::MockTokenizer<SynthTermTokenizer> {
  public:
   static constexpr uint32_t kCount = 1500;
 
@@ -469,8 +438,6 @@ class SynthTermTokenizer final
   static constexpr std::string_view type_name() noexcept {
     return "synth_term_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t, irs::TokenSink& sink) {
@@ -529,13 +496,12 @@ TEST(token_sink_tests, value_tokens_keep_synthesized_terms) {
 namespace {
 
 class OneTokenMockTokenizer final
-  : public irs::analysis::TypedTokenizer<OneTokenMockTokenizer> {
+  : public tests::MockTokenizer<OneTokenMockTokenizer,
+                                irs::TokenTraits{.unique = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "one_token_mock_tokenizer";
   }
-
-  irs::TokenTraits Traits() const noexcept final { return {.unique = true}; }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {

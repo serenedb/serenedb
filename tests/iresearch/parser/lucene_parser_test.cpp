@@ -19,13 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
 #include <iresearch/analysis/solr_synonyms_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
@@ -34,6 +35,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iterator>
 #include <string>
@@ -113,6 +115,15 @@ void AssertFuzzy(const irs::Filter& f, irs::field_id field,
   }
 }
 
+void AssertFuzzyPrefix(const irs::Filter& f, irs::field_id field,
+                       std::string_view value, int distance,
+                       float boost = 0.0f) {
+  AssertFuzzy(f, field, value, distance, boost);
+  const auto& fuzzy = irs::utils::downCast<irs::ByEditDistance>(f);
+  EXPECT_TRUE(fuzzy.options().starts_with);
+  EXPECT_TRUE(fuzzy.options().with_transpositions);
+}
+
 void AssertRange(const irs::Filter& f, irs::field_id field,
                  std::string_view min, irs::BoundType min_type,
                  std::string_view max, irs::BoundType max_type,
@@ -152,10 +163,11 @@ class LuceneParserTest : public ::testing::Test {
  protected:
   irs::BooleanFilter root;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
   AnyField any_field{*tokenizer};
 
-  irs::ParserContext ctx{root, kFieldId, *tokenizer};
+  irs::ParserContext ctx{root, kFieldId, irs::StringLayout::kStrings,
+                         *tokenizer};
 
   LuceneParserTest() { ctx.fields = &any_field; }
 
@@ -379,6 +391,130 @@ TEST_F(LuceneParserTest, FuzzyTermLimitFromContext) {
   const auto& fuzzy =
     irs::utils::downCast<irs::ByEditDistance>(*Optional().filters[0]);
   EXPECT_EQ(7, fuzzy.options().max_terms);
+}
+
+TEST_F(LuceneParserTest, FuzzyTermMatchesWholeTerms) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hello~1"));
+  ASSERT_EQ(1, Optional().filters.size());
+  EXPECT_FALSE(irs::utils::downCast<irs::ByEditDistance>(*Optional().filters[0])
+                 .options()
+                 .starts_with);
+}
+
+TEST_F(LuceneParserTest, BoostThenFuzzyTerm) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hello^2~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "hello", 1, 2.0f);
+  EXPECT_FALSE(irs::utils::downCast<irs::ByEditDistance>(*Optional().filters[0])
+                 .options()
+                 .starts_with);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefix) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hel*~1"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzyPrefix(*Optional().filters[0], kFieldId, "hel", 1);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixBareTilde) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hel*~"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzyPrefix(*Optional().filters[0], kFieldId, "hel", 2);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixSimilarity) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hell*~0.5"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzyPrefix(*Optional().filters[0], kFieldId, "hell", 2);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixThenBoost) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hel*~1^2"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzyPrefix(*Optional().filters[0], kFieldId, "hel", 1, 2.0f);
+}
+
+TEST_F(LuceneParserTest, BoostThenFuzzyPrefix) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "hel*^2~1"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzyPrefix(*Optional().filters[0], kFieldId, "hel", 1, 2.0f);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixInPhrase) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"hello wor*~1\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto* part = std::get_if<irs::ByEditDistanceOptions>(
+    &std::next(phrase.options().begin())->part);
+  ASSERT_NE(nullptr, part);
+  EXPECT_EQ("wor", irs::ViewCast<char>(irs::bytes_view{part->term}));
+  EXPECT_EQ(1, part->max_distance);
+  EXPECT_TRUE(part->starts_with);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixInFnPhrase) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:phrase(hel*~1 world)"));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  ASSERT_EQ(2, phrase.options().size());
+  const auto* part =
+    std::get_if<irs::ByEditDistanceOptions>(&phrase.options().begin()->part);
+  ASSERT_NE(nullptr, part);
+  EXPECT_EQ("hel", irs::ViewCast<char>(irs::bytes_view{part->term}));
+  EXPECT_EQ(1, part->max_distance);
+  EXPECT_TRUE(part->starts_with);
+}
+
+TEST_F(LuceneParserTest, FuzzyPrefixInPhraseBareTilde) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"hello wor*~\""));
+  ASSERT_EQ(1, Optional().filters.size());
+  const auto& phrase =
+    irs::utils::downCast<irs::ByPhrase>(*Optional().filters[0]);
+  const auto* part = std::get_if<irs::ByEditDistanceOptions>(
+    &std::next(phrase.options().begin())->part);
+  ASSERT_NE(nullptr, part);
+  EXPECT_EQ(2, part->max_distance);
+  EXPECT_TRUE(part->starts_with);
+}
+
+TEST_F(LuceneParserTest, FuzzyInPhraseReadsDistanceAsTerm) {
+  struct Case {
+    std::string_view query;
+    std::string_view term;
+    uint8_t distance;
+    bool starts_with;
+  };
+  constexpr Case kCases[]{
+    {"\"hello wor*~4\"", "wor", 2, true},
+    {"\"hello wor*~3\"", "wor", 2, true},
+    {"\"hello wor*~0.5\"", "wor", 1, true},
+    {"\"hello worl~4\"", "worl", 2, false},
+    {"\"hello world~0.5\"", "world", 2, false},
+    {"\"hello worl~256\"", "worl", 2, false},
+    {"\"hello worl~0\"", "worl", 0, false},
+  };
+  for (const auto& [query, term, distance, starts_with] : kCases) {
+    SCOPED_TRACE(query);
+    irs::BooleanFilter parsed;
+    irs::ParserContext parser{parsed, kFieldId, irs::StringLayout::kStrings,
+                              *tokenizer};
+    ASSERT_TRUE(irs::ParseQuery(parser, query));
+    const auto& filters = parsed.Bucket(irs::Occur::Should).filters;
+    ASSERT_EQ(1, filters.size());
+    const auto& phrase = irs::utils::downCast<irs::ByPhrase>(*filters[0]);
+    ASSERT_EQ(2, phrase.options().size());
+    const auto* part = std::get_if<irs::ByEditDistanceOptions>(
+      &std::next(phrase.options().begin())->part);
+    ASSERT_NE(nullptr, part);
+    EXPECT_EQ(term, irs::ViewCast<char>(irs::bytes_view{part->term}));
+    EXPECT_EQ(distance, part->max_distance);
+    EXPECT_EQ(starts_with, part->starts_with);
+  }
 }
 
 TEST_F(LuceneParserTest, RangeInclusive) {
@@ -1446,6 +1582,30 @@ TEST_F(LuceneParserTest, FieldQuestionMarkWildcard) {
   AssertWildcard(*Optional().filters[0], kFieldId, "te_m");
 }
 
+TEST_F(LuceneParserTest, WildcardHeadIsLiteral) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "a_?"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "a\\__");
+}
+
+TEST_F(LuceneParserTest, WildcardHeadKeepsPercent) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "x%y?"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "x\\%y_");
+}
+
+TEST_F(LuceneParserTest, WildcardHeadKeepsBackslash) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "x\\\\y?"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "x\\\\y_");
+}
+
+TEST_F(LuceneParserTest, FnWildcardTermIsLiteral) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:wildcard(a_b)"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertWildcard(*Optional().filters[0], kFieldId, "a\\_b");
+}
+
 TEST_F(LuceneParserTest, SuffixQuery) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "*suffix"));
   ASSERT_EQ(1, Optional().size());
@@ -1605,6 +1765,13 @@ TEST_F(LuceneParserTest, StandaloneNumber) {
   ASSERT_EQ(1, Optional().size());
   ASSERT_EQ(1, Optional().terms.size());
   AssertTerm(Optional().terms[0], kFieldId, "123");
+}
+
+TEST_F(LuceneParserTest, StandaloneFloat) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "1.5"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "1.5");
 }
 
 TEST_F(LuceneParserTest, ParseError_EmptyQuery) {
@@ -2014,7 +2181,7 @@ std::vector<std::string> SetTerms(
 
 TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::Cache());
+    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"red car\""));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2033,7 +2200,7 @@ TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
 
 TEST_F(LuceneParserTest, FnOrderedStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
-    {.synonyms_text = "car, automobile, auto"}, tests::Cache());
+    {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
   ctx.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ordered(red car)"));
   ASSERT_EQ(1, Optional().filters.size());
@@ -2104,6 +2271,14 @@ TEST_F(LuceneParserTest, ComparisonGreaterOrEqual) {
               irs::BoundType::Inclusive, "", irs::BoundType::Unbounded);
 }
 
+TEST_F(LuceneParserTest, ComparisonWithAStarIsUnbounded) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "title<*"));
+  ASSERT_EQ(1, Optional().size());
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertRange(*Optional().filters[0], kFieldId, "", irs::BoundType::Unbounded,
+              "", irs::BoundType::Unbounded);
+}
+
 TEST_F(LuceneParserTest, FnOrIsADisjunction) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:or(Alpha beta)"));
   ASSERT_EQ(1, Optional().size());
@@ -2162,11 +2337,45 @@ TEST_F(LuceneParserTest, FnOverANonTermIsRefused) {
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:ordered(alpha \"beta gamma\")"));
 }
 
+TEST_F(LuceneParserTest, FnRefusalNamesTheSource) {
+  const auto refusal = [&](std::string_view query) -> std::string {
+    try {
+      irs::ParseQuery(ctx, query);
+    } catch (const irs::SqlException& e) {
+      return e.message();
+    }
+    return {};
+  };
+  constexpr std::string_view kWhy =
+    " is not supported: it would ask where the matches lie, and only terms "
+    "can be answered for here";
+  EXPECT_EQ(absl::StrCat("`fn:or` over a prefix", kWhy),
+            refusal("fn:or(alp* beta)"));
+  EXPECT_EQ(absl::StrCat("`fn:or` over a wildcard", kWhy),
+            refusal("fn:or(al?ha beta)"));
+  EXPECT_EQ(absl::StrCat("`fn:or` over a regular expression", kWhy),
+            refusal("fn:or(/al.ha/ beta)"));
+  EXPECT_EQ(absl::StrCat("`fn:or` over a function", kWhy),
+            refusal("fn:or(fn:fuzzyTerm(alpha) beta)"));
+}
+
 TEST_F(LuceneParserTest, MaxGapsOverMoreThanAPairIsRefused) {
   // over one pair a gap bound is a distance; over more it bounds a total,
   // which a phrase cannot say
   EXPECT_ANY_THROW(
     irs::ParseQuery(ctx, "fn:maxgaps(2 fn:ordered(alpha beta gamma))"));
+}
+
+TEST_F(LuceneParserTest, SlopOverAnIntervalGapIsRefused) {
+  EXPECT_ANY_THROW(irs::ParseQuery(ctx, "\"alpha 1-3 beta\"~2"));
+  EXPECT_ANY_THROW(irs::ParseQuery(ctx, "\"alpha 1-3 beta\"^2~2"));
+  EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:ordered(alpha beta)^2~2"));
+}
+
+TEST_F(LuceneParserTest, SlopOverAnExactGapIsAPhrase) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "\"alpha 2-2 beta\"~1"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertPhrase(*Optional().filters[0], kFieldId, 0.0f, 1);
 }
 
 TEST_F(LuceneParserTest, FieldExistenceIsRefused) {
@@ -2254,6 +2463,24 @@ TEST_F(LuceneParserTest, FnFuzzyTermWithDistance) {
   AssertFuzzy(*Optional().filters[0], kFieldId, "alpha", 1);
 }
 
+TEST_F(LuceneParserTest, FnFuzzyTermAtMostThreeEdits) {
+  ASSERT_TRUE(irs::ParseQuery(ctx, "fn:fuzzyTerm(alpha 3)"));
+  ASSERT_EQ(1, Optional().filters.size());
+  AssertFuzzy(*Optional().filters[0], kFieldId, "alpha", 3);
+  for (const auto query :
+       {"fn:fuzzyTerm(alpha 4)", "fn:fuzzyTerm(alpha 256)"}) {
+    SCOPED_TRACE(query);
+    try {
+      irs::ParseQuery(ctx, query);
+      ADD_FAILURE() << "parsed";
+    } catch (const irs::SqlException& e) {
+      EXPECT_TRUE(
+        e.message().starts_with("`fn:fuzzyTerm` allows at most 3 "
+                                "edits, got "));
+    }
+  }
+}
+
 TEST_F(LuceneParserTest, FnMaxGapsOverAPair) {
   // over one pair a gap bound is a distance, which a phrase can say
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:maxgaps(2 fn:ordered(alpha beta))"));
@@ -2287,9 +2514,10 @@ enum class ParseOutcome : uint8_t {
 
 ParseOutcome ParseOnce(std::string_view query) {
   irs::BooleanFilter root;
-  auto tokenizer =
-    irs::analysis::TextTokenizer::Make(irs::analysis::TextTokenizer::Options{});
-  irs::ParserContext ctx{root, kFieldId, *tokenizer};
+  auto tokenizer = irs::analysis::TextTokenizer::Make(
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx());
+  irs::ParserContext ctx{root, kFieldId, irs::StringLayout::kStrings,
+                         *tokenizer};
   try {
     return irs::ParseQuery(ctx, query) ? ParseOutcome::Accepted
                                        : ParseOutcome::Rejected;

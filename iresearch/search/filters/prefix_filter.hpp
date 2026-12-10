@@ -22,6 +22,9 @@
 
 #pragma once
 
+#include <span>
+#include <vector>
+
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
@@ -43,8 +46,10 @@ struct ByPrefixOptions : ByPrefixFilterOptions {
   using FilterType = ByPrefix;
   using filter_options = ByPrefixFilterOptions;
 
+  ScoreMergeType merge{ScoreMergeType::Max};
+
   bool operator==(const ByPrefixOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs);
+    return filter_options::operator==(rhs) && merge == rhs.merge;
   }
 };
 
@@ -60,15 +65,52 @@ class ByPrefix : public FilterWithField<ByPrefixOptions> {
  public:
   ByPrefix() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByPrefixOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
-                                          const irs::field_id field,
-                                          const bytes_view term);
+                                          const TermReader* reader,
+                                          const ByPrefixOptions& options);
+
+  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
+                                          StatsArena& stats,
+                                          uint32_t threads) const final;
+
+  TermPredicate::ptr CompileTermPredicate() const final;
+
+  TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+};
+
+class ByPrefixes;
+
+class ByPrefixesFilterOptions {
+ public:
+  void SetPrefixes(std::vector<bstring> prefixes);
+
+  std::span<const bstring> Prefixes() const noexcept { return _prefixes; }
+
+  bool operator==(const ByPrefixesFilterOptions&) const = default;
+
+ private:
+  std::vector<bstring> _prefixes;
+};
+
+struct ByPrefixesOptions : ByPrefixesFilterOptions {
+  using FilterType = ByPrefixes;
+  using filter_options = ByPrefixesFilterOptions;
+
+  bool operator==(const ByPrefixesOptions&) const = default;
+};
+
+class ByPrefixes : public FilterWithField<ByPrefixesOptions> {
+ public:
+  ByPrefixes() noexcept { SetScorer(&DefaultConstScore()); }
+
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                   const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

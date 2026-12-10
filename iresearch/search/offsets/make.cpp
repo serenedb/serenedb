@@ -21,33 +21,32 @@
 #include "iresearch/search/offsets/make.hpp"
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/search/detail/phrase_of.hpp"
+#include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/queries/ngram_similarity_query.hpp"
 #include "iresearch/search/queries/phrase_query.hpp"
 
 namespace irs::offsets {
 
-bool Resolve(const TermReader* field, Handles& out) {
+bool HandlesOf(const TermReader* field, Handles& out) {
   return detail::ResolvePhrase(field, out) && out.HasOffsets() &&
          out.pay != nullptr;
 }
 
 Root::ptr Make(const FixedPhraseQuery& query) {
-  return detail::ResolveMatch(
-    query, [&] { return MakeFixedPhraseSlop(query); },
-    [&] { return MakeFixedPhraseIntervals(query); },
-    [&] { return MakeFixedPhrase(query); });
+  return Resolve<detail::PhraseMatchAxis>(query, [&]<detail::PhraseMatch M> {
+    return PhraseMaker<M, FixedPhraseQuery>::Make(query);
+  });
 }
 
 Root::ptr Make(const VariadicPhraseQuery& query) {
-  return detail::ResolveMatch(
-    query, [&] { return MakeVariadicPhraseSlop(query); },
-    [&] { return MakeVariadicPhraseIntervals(query); },
-    [&] { return MakeVariadicPhrase(query); });
+  return Resolve<detail::PhraseMatchAxis>(query, [&]<detail::PhraseMatch M> {
+    return PhraseMaker<M, VariadicPhraseQuery>::Make(query);
+  });
 }
 
 Root::ptr Make(const NGramSimilarityQuery& query) {
-  return query.Every() ? MakeNGramAll(query) : MakeNGram(query);
+  return Resolve<detail::NGramMatchAxis>(
+    query, [&]<detail::NGramMatch M> { return NGramMaker<M>::Make(query); });
 }
 
 }  // namespace irs::offsets

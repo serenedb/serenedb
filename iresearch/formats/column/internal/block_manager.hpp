@@ -20,12 +20,11 @@
 
 #pragma once
 
-#include <duckdb/storage/block.hpp>
-#include <duckdb/storage/block_allocator.hpp>
-#include <duckdb/storage/block_manager.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/metadata/metadata_manager.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/storage/block.hpp>
+#include <iresearch/storage/block_allocator.hpp>
+#include <iresearch/storage/block_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/storage_info.hpp>
 
 namespace duckdb {
 
@@ -37,40 +36,23 @@ namespace irs {
 class BlockManager : public duckdb::BlockManager {
  public:
   BlockManager(duckdb::DatabaseInstance& db,
+               duckdb::optional_idx block_alloc_size,
                duckdb::idx_t block_header_size) noexcept
     : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
-                           DEFAULT_BLOCK_ALLOC_SIZE, block_header_size},
+                           block_alloc_size, block_header_size},
       _db{&db},
       _allocator{&duckdb::BlockAllocator::Get(db)} {}
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
-  bool InMemory() final { return false; }
-
-  duckdb::unique_ptr<duckdb::Block> ConvertBlock(
-    duckdb::block_id_t block_id, duckdb::FileBuffer& source_buffer) final {
-    return duckdb::make_uniq<duckdb::Block>(source_buffer, block_id,
-                                            GetBlockHeaderSize());
-  }
   duckdb::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
-      return ConvertBlock(block_id, *source_buffer);
+      return duckdb::make_uniq<duckdb::Block>(*source_buffer, block_id,
+                                              GetBlockHeaderSize());
     }
     return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *this);
   }
-
-  duckdb::block_id_t GetFreeBlockIdForCheckpoint() final {
-    return GetFreeBlockId();
-  }
-
-  void MarkBlockAsCheckpointed(duckdb::block_id_t /*block_id*/) final {}
-  void MarkBlockAsUsed(duckdb::block_id_t /*block_id*/) final {}
-  void MarkBlockAsModified(duckdb::block_id_t /*block_id*/) final {}
-  void IncreaseBlockReferenceCount(duckdb::block_id_t /*block_id*/) final {}
-
-  duckdb::idx_t FreeBlocks() final { return 0; }
-  void FileSync() final {}
 
  protected:
   duckdb::DatabaseInstance* _db;

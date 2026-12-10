@@ -21,15 +21,14 @@
 #include "wordnet_synonyms_tokenizer.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
 #include <cstring>
-#include <duckdb/common/crypto/md5.hpp>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -55,17 +54,21 @@ std::vector<std::string_view> ParseParams(const std::string_view line,
   std::string_view params;
 
   if (!RegexWordnet(line, &params)) {
-    THROW_SQL_ERROR(ERR_MSG(
-      "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
-      line_number));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
+        line_number));
   }
 
   std::vector<std::string_view> outputs = absl::StrSplit(params, ',');
   if (outputs.size() < kWordnetMinCountParams ||
       outputs.size() > kWordnetMaxCountParams) {
-    THROW_SQL_ERROR(ERR_MSG(
-      "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
-      line_number));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "expand_wordnet_synonyms: failed to parse synonyms: Failed parse line ",
+        line_number));
   }
   return outputs;
 }
@@ -94,10 +97,12 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
 
     if (raw_synonym.size() < 3 || raw_synonym.front() != '\'' ||
         raw_synonym.back() != '\'') {
-      THROW_SQL_ERROR(ERR_MSG(
-        "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
-        "line ",
-        line_number));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "expand_wordnet_synonyms: failed to parse synonyms: Failed parse "
+          "line ",
+          line_number));
     }
 
     std::string_view synonym = raw_synonym.substr(1, raw_synonym.size() - 2);
@@ -130,7 +135,7 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
   duckdb::shared_ptr<const State> state) noexcept
-  : _state(std::move(state)) {
+  : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
@@ -144,16 +149,9 @@ WordnetSynonymsTokenizer::MakeState(std::string text) {
   return state;
 }
 
-Tokenizer::ptr WordnetSynonymsTokenizer::Make(
-  Options opts, duckdb::SharedObjectCache& cache) {
-  duckdb::MD5Context digest;
-  digest.Add(opts.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  auto state = cache.GetOrBuild<State>(std::string_view{hex, sizeof(hex)}, [&] {
-    return MakeState(std::move(opts.synonyms_text));
-  });
-  return std::make_unique<WordnetSynonymsTokenizer>(std::move(state));
+Tokenizer::ptr WordnetSynonymsTokenizer::Make(const Options& opts,
+                                              const MakeContext& ctx) {
+  return MakeSynonyms<WordnetSynonymsTokenizer>(opts, ctx);
 }
 
 template<TokenLayout Layout, typename Sink>

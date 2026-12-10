@@ -16,9 +16,6 @@ INSERT INTO test_shingle VALUES
     (4, 'fox quick brown'),
     (5, 'quick brown cat brown fox')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle
-
 query
 SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown') ORDER BY id
 ----
@@ -105,47 +102,41 @@ id
 4
 5
 
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown fox')
+query
+SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
 ----
-db error: ERROR: ts_phrase on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
+id
+1
 
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ phraseto_tsquery('quick brown fox')
+query
+SELECT id FROM test_shingle_idx WHERE body @@ phraseto_tsquery('quick brown fox') ORDER BY id
 ----
-db error: ERROR: ts_phrase on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
+id
+1
 
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick', 1, 'fox')
+query
+SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick', 1, 'fox') ORDER BY id
 ----
-db error: ERROR: ts_phrase on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
+id
+1
 
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ (ts_phrase('quick') ## 1 ## ts_phrase('fox'))
+query
+SELECT id FROM test_shingle_idx WHERE body @@ (ts_phrase('quick') ## 1 ## ts_phrase('fox')) ORDER BY id
 ----
-db error: ERROR: ## on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
+id
+1
 
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
+query
+SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick fox', slop := 1) ORDER BY id
 ----
-db error: ERROR: ts_phrase on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
+id
+1
 
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ (ts_phrase('quick brown') ## ts_like('%ox'))
+query
+SELECT id FROM test_shingle_idx WHERE body @@ (ts_phrase('quick brown') ## ts_like('%ox')) ORDER BY id
 ----
-db error: ERROR: ## on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
-
+id
+1
 
 query
 SELECT id FROM test_shingle_idx WHERE body @@ to_tsquery('"quick brown"') ORDER BY id
@@ -157,43 +148,26 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_idx WHERE body @@ to_tsquery('"quick brown"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_idx WHERE body @@ to_tsquery('"quick brown"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: test_shingle_idx │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: quick brown  │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
-
-statement error
-SELECT id FROM test_shingle_idx WHERE body @@ to_tsquery('"quick brown fox"')
-----
-db error: ERROR: to_tsquery on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
-
+IRESEARCH_SCAN (est=1) Index: test_shingle_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: quick brown}
 
 query
-EXPLAIN SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
+SELECT id FROM test_shingle_idx WHERE body @@ to_tsquery('"quick brown fox"') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────╮
-│ Index: test_shingle_idx │
-│ Lookup: table           │
-│ Index Filter:           │
-│ ╭─ Term ──────────────╮ │
-│ │ Field: body(string) │ │
-│ │ Value: quick brown  │ │
-│ ╰─────────────────────╯ │
-│ Projections: id         │
-│ ~1 row                  │
-╰─────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: quick brown}
 
 query
 SELECT count(*) FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
@@ -202,23 +176,13 @@ count
 4
 
 query
-EXPLAIN SELECT count(*) FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
+EXPLAIN (FORMAT compact) SELECT count(*) FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────╮
-│ Aggregates: count_star() │
-│ ~1 row                   │
-╰─────────────┬────────────╯
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: test_shingle_idx  │
-│ Index Filter:            │
-│ ╭─ Term ──────────────╮  │
-│ │ Field: body(string) │  │
-│ │ Value: quick brown  │  │
-│ ╰─────────────────────╯  │
-│ Output: row-count only   │
-│ ~1 row                   │
-╰──────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: test_shingle_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Term {Field: body(string); Value: quick brown}
 
 query
 SELECT id FROM test_shingle_idx WHERE body @@ ts_phrase('quick brown')
@@ -253,9 +217,6 @@ INSERT INTO test_shingle_pos VALUES
     (4, 'fox quick brown'),
     (5, 'quick brown cat brown fox')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_pos
-
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
 ----
@@ -282,22 +243,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ phraseto_tsquery('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ phraseto_tsquery('quick brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown fox"') ORDER BY id
@@ -306,22 +257,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown fox"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown fox"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown" cat') ORDER BY id
@@ -330,22 +271,13 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown" cat')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('"quick brown" cat')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────╮
-│ Index: test_shingle_pos_idx      │
-│ Lookup: table                    │
-│ Index Filter:                    │
-│ ╭─ And ────────────────────────╮ │
-│ ╰───────────────┬──────────────╯ │
-│ ╭─ Terms ───────┴──────────────╮ │
-│ │ Field: body(string)          │ │
-│ │ Values: 'cat', 'quick brown' │ │
-│ ╰──────────────────────────────╯ │
-│ Projections: id                  │
-│ ~1 row                           │
-╰──────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'cat', 'quick brown'}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ websearch_to_tsquery('quick -"brown fox"') ORDER BY id
@@ -361,22 +293,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ tsquery_phrase(ts_phrase('quick brown'), ts_phrase('fox'))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ tsquery_phrase(ts_phrase('quick brown'), ts_phrase('fox'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ tsquery_phrase(ts_phrase('quick brown'), ts_phrase('fox'), 3) ORDER BY id
@@ -385,22 +307,12 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ tsquery_phrase(ts_phrase('quick brown'), ts_phrase('fox'), 3)
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ tsquery_phrase(ts_phrase('quick brown'), ts_phrase('fox'), 3)
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: test_shingle_pos_idx                  │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ Phrase ─────────────────────────────────╮ │
-│ │ Field: body(string)                      │ │
-│ │ Parts:                                   │ │
-│ │ Term:quick brown(0, 0); Term:fox(4, 4);  │ │
-│ │ Separator: ' '                           │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:fox(4, 4);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"') ORDER BY id
@@ -409,22 +321,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"~1') ORDER BY id
@@ -433,40 +335,20 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"~1')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fox"~1')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: test_shingle_pos_idx                              │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);  │ │
-│ │ Separator: ' '                                       │ │
-│ │ Slop: 1                                              │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Separator: ' '; Slop: 1}
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown"^2')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown"^2')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: test_shingle_pos_idx │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: quick brown  │     │
-│ │ Boost: 2            │     │
-│ ╰─────────────────────╯     │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: quick brown; Boost: 2}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('quick AND NOT "brown fox"') ORDER BY id
@@ -482,22 +364,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fo*"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown fo*"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Index: test_shingle_pos_idx                   │
-│ Lookup: table                                 │
-│ Index Filter:                                 │
-│ ╭─ Phrase ──────────────────────────────────╮ │
-│ │ Field: body(string)                       │ │
-│ │ Parts:                                    │ │
-│ │ Term:quick brown(0, 0); Prefix:fo(2, 2);  │ │
-│ │ Separator: ' '                            │ │
-│ ╰───────────────────────────────────────────╯ │
-│ Projections: id                               │
-│ ~1 row                                        │
-╰───────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Prefix:fo(2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown f?x"') ORDER BY id
@@ -506,22 +378,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown f?x"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown f?x"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: test_shingle_pos_idx                       │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Phrase ──────────────────────────────────────╮ │
-│ │ Field: body(string)                           │ │
-│ │ Parts:                                        │ │
-│ │ Term:quick brown(0, 0); Automaton:f_x(2, 2);  │ │
-│ │ Separator: ' '                                │ │
-│ ╰───────────────────────────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Automaton:f_x(2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown" OR "brown fox"') ORDER BY id
@@ -534,22 +396,13 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown" OR "brown fox"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('"quick brown" OR "brown fox"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: test_shingle_pos_idx            │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Or ───────────────────────────────╮ │
-│ ╰──────────────────┬─────────────────╯ │
-│ ╭─ Terms ──────────┴─────────────────╮ │
-│ │ Field: body(string)                │ │
-│ │ Values: 'brown fox', 'quick brown' │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'brown fox', 'quick brown'}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('fox AND ("quick brown fox" OR "brown cat")') ORDER BY id
@@ -559,28 +412,16 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('fox AND ("quick brown fox" OR "brown cat")')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ to_tsquery('fox AND ("quick brown fox" OR "brown cat")')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: test_shingle_pos_idx                                                                          │
-│ Lookup: table                                                                                        │
-│ Index Filter:                                                                                        │
-│ ╭─ And ───────────────╮                                                                              │
-│ ╰──────────┬──────────╯                                                                              │
-│            ├────────────────────────╮                                                                │
-│ ╭─ Terms ──┴──────────╮  ╭─ Or ─────┴──────────╮                                                     │
-│ │ Field: body(string) │  ╰──────────┬──────────╯                                                     │
-│ │ Values: 'fox'       │             ├──────────────────────────────────────╮                         │
-│ ╰─────────────────────╯  ╭─ Terms ──┴──────────╮  ╭─ Phrase ───────────────┴───────────────────────╮ │
-│                          │ Field: body(string) │  │ Field: body(string)                            │ │
-│                          │ Values: 'brown cat' │  │ Parts:                                         │ │
-│                          ╰─────────────────────╯  │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│                                                   │ Separator: ' '                                 │ │
-│                                                   ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                                                                      │
-│ ~1 row                                                                                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'fox'}
+      Or
+        Terms {Field: body(string); Values: 'brown cat'}
+        Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE tableoid @@ to_tsquery('body:"quick brown fox"') ORDER BY id
@@ -589,22 +430,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE tableoid @@ to_tsquery('body:"quick brown fox"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE tableoid @@ to_tsquery('body:"quick brown fox"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox') AND id > 0 ORDER BY id
@@ -664,22 +495,12 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## 1 ## ts_phrase('brown fox'))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## 1 ## ts_phrase('brown fox'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(3, 3);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(3, 3);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('the') ## ts_phrase('quick brown')) ORDER BY id
@@ -726,22 +547,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_regexp('f.x'))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_regexp('f.x'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: test_shingle_pos_idx                       │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Phrase ──────────────────────────────────────╮ │
-│ │ Field: body(string)                           │ │
-│ │ Parts:                                        │ │
-│ │ Term:quick brown(0, 0); Automaton:f.x(2, 2);  │ │
-│ │ Separator: ' '                                │ │
-│ ╰───────────────────────────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Automaton:f.x(2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_starts_with('quick b') ## 'brown') ORDER BY id
@@ -777,22 +588,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_any(['fox', 'dog']))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_any(['fox', 'dog']))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: test_shingle_pos_idx                              │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Phrase ─────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                  │ │
-│ │ Parts:                                               │ │
-│ │ Term:quick brown(0, 0); Terms:['dog','fox',](2, 2);  │ │
-│ │ Separator: ' '                                       │ │
-│ ╰──────────────────────────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Terms:['dog','fox',](2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown', [0, 2], 'fox') ORDER BY id
@@ -802,95 +603,44 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown', [0, 2], 'fox')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown', [0, 2], 'fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: test_shingle_pos_idx                  │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ Phrase ─────────────────────────────────╮ │
-│ │ Field: body(string)                      │ │
-│ │ Parts:                                   │ │
-│ │ Term:quick brown(0, 0); Term:fox(2, 4);  │ │
-│ │ Separator: ' '                           │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:fox(2, 4);"; Separator: ' '}
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_like('%ox'))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_like('%ox'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: test_shingle_pos_idx                       │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Phrase ──────────────────────────────────────╮ │
-│ │ Field: body(string)                           │ │
-│ │ Parts:                                        │ │
-│ │ Term:quick brown(0, 0); Automaton:%ox(2, 2);  │ │
-│ │ Separator: ' '                                │ │
-│ ╰───────────────────────────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Automaton:%ox(2, 2);"; Separator: ' '}
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_starts_with('qu') ## 'brown')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_starts_with('qu') ## 'brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────╮
-│ Index: test_shingle_pos_idx             │
-│ Lookup: table                           │
-│ Index Filter:                           │
-│ ╭─ Phrase ────────────────────────────╮ │
-│ │ Field: body(string)                 │ │
-│ │ Parts:                              │ │
-│ │ Prefix:qu(0, 0); Term:brown(1, 1);  │ │
-│ │ Separator: ' '                      │ │
-│ ╰─────────────────────────────────────╯ │
-│ Projections: id                         │
-│ ~1 row                                  │
-╰─────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Prefix:qu(0, 0); Term:brown(1, 1);"; Separator: ' '}
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: test_shingle_pos_idx            │
-│ Lookup: table                          │
-│ Index Filter:                          │
-│ ╭─ Phrase ───────────────────────────╮ │
-│ │ Field: body(string)                │ │
-│ │ Parts:                             │ │
-│ │ Term:quick(0, 0); Term:fox(1, 1);  │ │
-│ │ Separator: ' '                     │ │
-│ │ Slop: 1                            │ │
-│ ╰────────────────────────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:fox(1, 1);"; Separator: ' '; Slop: 1}
 
 query
 SELECT count(*) FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox')
@@ -905,25 +655,13 @@ count
 1
 
 query
-EXPLAIN SELECT count(*) FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT count(*) FROM test_shingle_pos_idx WHERE body @@ ts_phrase('quick brown fox')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────────────────────╮
-│ Aggregates: count_star()                           │
-│ ~1 row                                             │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Index: test_shingle_pos_idx                        │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Output: row-count only                             │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('brown fox')
@@ -934,23 +672,13 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ ts_phrase('brown fox')
 ORDER BY BM25(test_shingle_pos_idx.tableoid) DESC LIMIT 2
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: test_shingle_pos_idx │
-│ Lookup: table               │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: brown fox    │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2                      │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: brown fox}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('brown') ## ts_levenshtein('fax', 1)) ORDER BY id
@@ -976,22 +704,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_levenshtein('fax', 1))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_levenshtein('fax', 1))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────╮
-│ Index: test_shingle_pos_idx                                  │
-│ Lookup: table                                                │
-│ Index Filter:                                                │
-│ ╭─ Phrase ─────────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                      │ │
-│ │ Parts:                                                   │ │
-│ │ Term:quick brown(0, 0); LevenshteinAutomaton:fax(2, 2);  │ │
-│ │ Separator: ' '                                           │ │
-│ ╰──────────────────────────────────────────────────────────╯ │
-│ Projections: id                                              │
-│ ~1 row                                                       │
-╰──────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); LevenshteinAutomaton:fax(2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_between('d', 'g', true, true)) ORDER BY id
@@ -1001,22 +719,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_between('d', 'g', true, true))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_phrase('quick brown') ## ts_between('d', 'g', true, true))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Index: test_shingle_pos_idx                       │
-│ Lookup: table                                     │
-│ Index Filter:                                     │
-│ ╭─ Phrase ──────────────────────────────────────╮ │
-│ │ Field: body(string)                           │ │
-│ │ Parts:                                        │ │
-│ │ Term:quick brown(0, 0); Range: [d..g](2, 2);  │ │
-│ │ Separator: ' '                                │ │
-│ ╰───────────────────────────────────────────────╯ │
-│ Projections: id                                   │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Range: [d..g](2, 2);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_pos_idx WHERE body @@ (ts_between('fox a', 'fox z', true, true) ## 'quick') ORDER BY id
@@ -1042,9 +750,6 @@ CREATE INDEX test_shingle_joined_idx ON test_shingle_joined USING inverted(id, b
 
 statement ok
 INSERT INTO test_shingle_joined VALUES (1, 'quick brown fox'), (2, 'quick bread')
-
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_joined
 
 query
 SELECT id FROM test_shingle_joined_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
@@ -1088,9 +793,6 @@ INSERT INTO test_shingle_score VALUES
     (2, 'brown fox brown fox'),
     (3, 'the brown fox jumped over things')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_score
-
 query
 SELECT id FROM test_shingle_score_idx WHERE body @@ ts_phrase('brown fox')
 ORDER BY BM25(test_shingle_score_idx.tableoid) DESC, id
@@ -1122,9 +824,6 @@ INSERT INTO test_shingle_rank VALUES
     (2, 'quick brown z brown fox y quick brown fox'),
     (3, 'quick brown fox quick brown fox'),
     (4, 'quick brown only and brown fox only')
-
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_rank
 
 query
 SELECT id FROM test_shingle_rank_idx WHERE body @@ ts_phrase('quick brown fox')
@@ -1163,9 +862,6 @@ INSERT INTO test_shingle_terms VALUES
     (2, 'quick brown dog'),
     (3, 'brown fox quick')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_terms
-
 query
 SELECT id FROM test_shingle_terms_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
 ----
@@ -1179,12 +875,11 @@ id
 1
 2
 
-statement error
-SELECT id FROM test_shingle_terms_idx WHERE body @@ ts_phrase('quick brown fox jumps')
+query
+SELECT id FROM test_shingle_terms_idx WHERE body @@ ts_phrase('quick brown fox jumps') ORDER BY id
 ----
-db error: ERROR: ts_phrase on this shingle column needs positions: its shingles do not cover the phrase
-HINT: Add `position` to the dictionary, or raise `max_gram` to the phrase length.
-
+id
+1
 
 statement ok
 DROP TABLE test_shingle_terms
@@ -1207,9 +902,6 @@ statement ok
 INSERT INTO test_shingle_bare VALUES
     (1, 'the quick brown fox'),
     (2, 'quick brown cat brown fox')
-
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_bare
 
 query
 SELECT id FROM test_shingle_bare_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
@@ -1265,9 +957,6 @@ CREATE INDEX test_shingle_syn_idx ON test_shingle_syn USING inverted(id, body sh
 statement ok
 INSERT INTO test_shingle_syn VALUES (1, 'a red car here'), (2, 'red paint here')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_syn
-
 query
 SELECT id FROM test_shingle_syn_idx WHERE body @@ ts_phrase('red automobile') ORDER BY id
 ----
@@ -1281,21 +970,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_syn_idx WHERE body @@ ts_phrase('red auto')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_syn_idx WHERE body @@ ts_phrase('red auto')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: test_shingle_syn_idx                  │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ Phrase ─────────────────────────────────╮ │
-│ │ Field: body(string)                      │ │
-│ │ Parts: Term:red(0, 0); Term:auto(1, 1);  │ │
-│ │ Separator: ' '                           │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~1 row                                       │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_syn_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Term:auto(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_syn_idx WHERE body @@ ts_phrase('automobile here') ORDER BY id
@@ -1335,9 +1015,6 @@ statement ok
 INSERT INTO test_shingle_offs VALUES
     (1, 'the quick brown fox jumps'),
     (2, 'quick brown cat and quick brown fox')
-
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_offs
 
 query
 SELECT id, ts_offsets(body) AS offsets FROM test_shingle_offs_idx WHERE body @@ 'brown' ORDER BY id
@@ -1394,22 +1071,12 @@ id	offsets	snippet
 1	{4,25}	the <b>quick brown fox jumps</b>
 
 query
-EXPLAIN SELECT id FROM test_shingle_offs_idx WHERE body @@ (ts_regexp('q.*k') ## ts_phrase('brown fox jumps'))
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_offs_idx WHERE body @@ (ts_regexp('q.*k') ## ts_phrase('brown fox jumps'))
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────╮
-│ Index: test_shingle_offs_idx                           │
-│ Lookup: table                                          │
-│ Index Filter:                                          │
-│ ╭─ Phrase ───────────────────────────────────────────╮ │
-│ │ Field: body(string)                                │ │
-│ │ Parts:                                             │ │
-│ │ Automaton:q.*k(0, 0); Term:brown fox jumps(1, 1);  │ │
-│ │ Separator: ' '                                     │ │
-│ ╰────────────────────────────────────────────────────╯ │
-│ Projections: id                                        │
-│ ~1 row                                                 │
-╰────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_offs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Automaton:q.*k(0, 0); Term:brown fox jumps(1, 1);"; Separator: ' '}
 
 query
 SELECT id, ts_offsets(body) AS offsets FROM test_shingle_offs_idx WHERE body @@ (ts_phrase('the') ## ts_regexp('q.*k') ## ts_phrase('brown fox')) ORDER BY id
@@ -1456,9 +1123,6 @@ INSERT INTO test_shingle_stored VALUES
     (1, 'the quick brown fox jumps'),
     (2, 'quick brown cat and quick brown fox')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_stored
-
 query
 SELECT id, ts_offsets(body) AS offsets FROM test_shingle_stored_idx WHERE body @@ 'brown' ORDER BY id
 ----
@@ -1493,24 +1157,12 @@ id	snippet
 1	the <b>quick brown fox jumps</b>
 
 query
-EXPLAIN SELECT id, ts_offsets(body) AS offsets FROM test_shingle_stored_idx WHERE body @@ ts_phrase('quick brown fox jumps')
+EXPLAIN (FORMAT compact) SELECT id, ts_offsets(body) AS offsets FROM test_shingle_stored_idx WHERE body @@ ts_phrase('quick brown fox jumps')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────╮
-│ Index: test_shingle_stored_idx                               │
-│ Lookup: table                                                │
-│ Index Filter:                                                │
-│ ╭─ Phrase ─────────────────────────────────────────────────╮ │
-│ │ Field: body(string)                                      │ │
-│ │ Parts:                                                   │ │
-│ │ Term:quick brown fox(0, 0); Term:brown fox jumps(1, 1);  │ │
-│ │ Separator: ' '                                           │ │
-│ ╰──────────────────────────────────────────────────────────╯ │
-│ Offsets: body                                                │
-│ Projections:                                                 │
-│ id, sdb_inverted_index_offsets$body                          │
-│ ~1 row                                                       │
-╰──────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_stored_idx; Lookup: search; Offsets: body; Projections: id, sdb_inverted_index_offsets$body
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown fox(0, 0); Term:brown fox jumps(1, 1);"; Separator: ' '}
 
 statement ok
 DROP TABLE test_shingle_stored
@@ -1534,9 +1186,6 @@ INSERT INTO test_shingle_freq VALUES
     (2, 'quick brown fox jumps'),
     (3, 'fox and the quick brown dog')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_freq
-
 query
 SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('quick brown') ORDER BY id
 ----
@@ -1553,20 +1202,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('the quick brown')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('the quick brown')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────╮
-│ Index: test_shingle_freq_idx │
-│ Lookup: table                │
-│ Index Filter:                │
-│ ╭─ Term ─────────────────╮   │
-│ │ Field: body(string)    │   │
-│ │ Value: the quick brown │   │
-│ ╰────────────────────────╯   │
-│ Projections: id              │
-│ ~1 row                       │
-╰──────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_freq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: the quick brown}
 
 query
 SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('quick brown fox') ORDER BY id
@@ -1576,22 +1217,12 @@ id
 2
 
 query
-EXPLAIN SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('quick brown fox')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('quick brown fox')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_freq_idx                       │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_freq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 query
 SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('the quick brown dog') ORDER BY id
@@ -1600,22 +1231,12 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('the quick brown dog')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_freq_idx WHERE body @@ ts_phrase('the quick brown dog')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────╮
-│ Index: test_shingle_freq_idx                           │
-│ Lookup: table                                          │
-│ Index Filter:                                          │
-│ ╭─ Phrase ───────────────────────────────────────────╮ │
-│ │ Field: body(string)                                │ │
-│ │ Parts:                                             │ │
-│ │ Term:the quick brown(0, 0); Term:brown dog(2, 2);  │ │
-│ │ Separator: ' '                                     │ │
-│ ╰────────────────────────────────────────────────────╯ │
-│ Projections: id                                        │
-│ ~1 row                                                 │
-╰────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_freq_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:the quick brown(0, 0); Term:brown dog(2, 2);"; Separator: ' '}
 
 statement ok
 DROP TABLE test_shingle_freq
@@ -1636,9 +1257,6 @@ CREATE INDEX test_shingle_alpha_idx ON test_shingle_alpha USING inverted(id, bod
 statement ok
 INSERT INTO test_shingle_alpha VALUES (1, 'quick-brown fox'), (2, 'brown quick fox')
 
-statement ok
-VACUUM (REFRESH_TABLE) test_shingle_alpha
-
 query
 SELECT id FROM test_shingle_alpha_idx WHERE body @@ to_tsquery('"quick-brown fox"') ORDER BY id
 ----
@@ -1646,22 +1264,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM test_shingle_alpha_idx WHERE body @@ to_tsquery('"quick-brown fox"')
+EXPLAIN (FORMAT compact) SELECT id FROM test_shingle_alpha_idx WHERE body @@ to_tsquery('"quick-brown fox"')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Index: test_shingle_alpha_idx                      │
-│ Lookup: table                                      │
-│ Index Filter:                                      │
-│ ╭─ Phrase ───────────────────────────────────────╮ │
-│ │ Field: body(string)                            │ │
-│ │ Parts:                                         │ │
-│ │ Term:quick brown(0, 0); Term:brown fox(1, 1);  │ │
-│ │ Separator: ' '                                 │ │
-│ ╰────────────────────────────────────────────────╯ │
-│ Projections: id                                    │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: test_shingle_alpha_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick brown(0, 0); Term:brown fox(1, 1);"; Separator: ' '}
 
 statement ok
 DROP TABLE test_shingle_alpha

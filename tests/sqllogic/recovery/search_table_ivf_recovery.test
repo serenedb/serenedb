@@ -9,7 +9,7 @@ control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE v(id BIGINT PRIMARY KEY, vec FLOAT[3])
-  WITH (storage = 'search', compaction_interval = 0);
+  WITH (compaction_interval = 0);
 
 statement ok
 CREATE INDEX v_idx ON v USING inverted (vec ivf(metric='l2'));
@@ -24,12 +24,10 @@ INSERT INTO v VALUES
   (2, array_value(10::FLOAT, 10::FLOAT, 10::FLOAT));
 
 statement ok
-VACUUM (REFRESH_TABLE) v;
+VACUUM (FLUSH_TABLE) v;
 
-# Crash AFTER the WAL commit: (3,[0,0,0]) is fsynced into the WAL but never
-# refresh-published; recovery must rebuild it into the IVF.
 statement ok
-SET sdb_faults = 'crash_after_search_wal_commit';
+SET sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO v VALUES (3, array_value(0::FLOAT, 0::FLOAT, 0::FLOAT));
@@ -57,15 +55,8 @@ id
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM v_idx
+EXPLAIN (FORMAT compact) SELECT id FROM v_idx
 ORDER BY vec <-> array_value(1::FLOAT, 2::FLOAT, 3::FLOAT) LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: v_idx                      │
-│ Lookup: search                    │
-│ Score: l2_distance(vec, FLOAT[3]) │
-│ Top: 2                            │
-│ Projections: id                   │
-│ ~3 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: v_idx; Lookup: search; Score: l2_distance(vec, FLOAT[3]); Top: 2; Projections: id

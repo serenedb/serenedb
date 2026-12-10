@@ -20,12 +20,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
-#include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -147,11 +146,9 @@ void ParseWebsearchQuery(std::string_view text,
   }
 
   const auto type = column_info.logical_type.id();
-  const bool word_phrases =
-    (type == duckdb::LogicalTypeId::VARCHAR ||
-     type == duckdb::LogicalTypeId::BLOB) &&
-    (column_info.tokenizer.features & irs::PhraseQuery::kRequiredFeatures) ==
-      irs::PhraseQuery::kRequiredFeatures;
+  const bool word_phrases = (type == duckdb::LogicalTypeId::VARCHAR ||
+                             type == duckdb::LogicalTypeId::BLOB) &&
+                            MatchesPhrases(column_info);
 
   auto emit_atom = [&](const WsToken& tok, BoolTarget into,
                        const FilterContext& c) {
@@ -251,15 +248,17 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     }
     auto* shingle = ShingleOf(*info);
     out = {
-      .id = PickPerKindFieldId(*info, duckdb::LogicalTypeId::VARCHAR),
-      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
+      .id = info->field_id,
+      .dict = TextOf(*info),
+      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
+      .bytes = TermsAreBytes(*info)};
     _held.push_back(std::move(*info));
     return true;
   }
 
   const SearchColumnInfo* Find(irs::field_id field) const {
     const auto it = absl::c_find_if(_held, [&](const SearchColumnInfo& info) {
-      return PickPerKindFieldId(info, duckdb::LogicalTypeId::VARCHAR) == field;
+      return info.field_id == field;
     });
     return it == _held.end() ? nullptr : &*it;
   }
@@ -274,20 +273,22 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
                    const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
     "Example: to_tsquery('foo AND bar*'). Lucene syntax: "
-    "AND/OR/NOT, +/-, prefix/wildcard/regex, ranges, ^N, ~N. A field prefix "
+    "AND/OR/NOT, +/-, prefix/wildcard/regex, ranges, ^N, ~N, prefix*~N. A "
+    "field prefix "
     "(name:term) needs a whole-index operand: tableoid @@ to_tsquery(...).";
   SDB_ASSERT(func.GetChildren().size() == 1);
   std::string text;
   GetVarcharArg(*func.GetChildren()[0], text, {"to_tsquery text", kSyntaxHint});
   auto& root = AddMaybeNegated<irs::BooleanFilter>(parent, ctx, column_info);
   root.SetBoost(ctx.boost);
-  irs::ParserContext parser_ctx{
-    root, PickPerKindFieldId(column_info, duckdb::LogicalTypeId::VARCHAR),
-    PhraseAnalyzer(ctx, column_info)};
+  irs::ParserContext parser_ctx{root, column_info.field_id, TextOf(column_info),
+                                PhraseAnalyzer(ctx, column_info)};
   std::optional<IndexFields> provider;
   if (column_info.index_fields) {
     provider.emplace(*column_info.index_fields);
     parser_ctx.fields = &*provider;
+  } else {
+    parser_ctx.default_bytes = TermsAreBytes(column_info);
   }
   parser_ctx.fuzzy_max_terms =
     column_info.levenshtein_max_terms.value_or(ctx.levenshtein_max_terms);
@@ -297,11 +298,14 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("to_tsquery parse error: ", parser_ctx.error_message),
       ERR_HINT(kSyntaxHint));
   }
-  PlanShinglePhrases(root, [&](irs::field_id field) -> const SearchColumnInfo* {
+  PlanPhrases(root, ctx.client_context, [&](irs::field_id field) {
     if (field == parser_ctx.default_field_id) {
-      return QueryShingle(ctx, column_info) ? &column_info : nullptr;
+      return PhraseField{.info = &column_info,
+                         .shingle = QueryShingle(ctx, column_info)};
     }
-    return provider ? provider->Find(field) : nullptr;
+    const auto* info = provider ? provider->Find(field) : nullptr;
+    return PhraseField{.info = info,
+                       .shingle = info ? ShingleOf(*info) : nullptr};
   });
 }
 

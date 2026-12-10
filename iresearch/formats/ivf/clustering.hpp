@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <span>
 #include <vector>
 
@@ -37,6 +37,11 @@ class ReadContext;
 
 void NormalizeRows(float* data, size_t n, uint32_t d);
 
+std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
+                                     std::vector<float>& kept);
+
+void KeepTrainableRows(std::vector<float>& rows, size_t d);
+
 enum class ClusteringAlgo {
   Auto,
   Lloyd,
@@ -49,6 +54,9 @@ bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
 faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d);
+
+void RotateVector(const float* rotation, const float* in, float* out,
+                  uint32_t d);
 
 std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
                                   size_t n, uint32_t k, uint32_t d,

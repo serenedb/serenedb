@@ -33,17 +33,19 @@ class KeywordTokenizer : public analysis::TypedTokenizer<KeywordTokenizer>,
   struct Options {
     using Owner = KeywordTokenizer;
   };
-  static ptr Make(Options) { return std::make_unique<KeywordTokenizer>(); }
 
-  TokenTraits Traits() const noexcept final {
-    return {
-      .unique = true,
-      .keyword = true,
-      .offsets = true,
-      .stable = true,
-      .keeps_ascii = true,
-    };
+  static constexpr TokenTraits kTraits{
+    .unique = true,
+    .keyword = true,
+    .offsets = true,
+    .stable = true,
+    .keeps_ascii = true,
+  };
+  static ptr Make(const Options&, const analysis::MakeContext&) {
+    return std::make_unique<KeywordTokenizer>();
   }
+
+  KeywordTokenizer() noexcept;
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, TokenSink& sink) {

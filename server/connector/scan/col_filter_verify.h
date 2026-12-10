@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <memory>
 #include <span>
@@ -38,13 +38,15 @@ namespace sdb::connector {
 
 class ColFilterVerify : public irs::detail::TableFilter {
  public:
-  void Begin(const irs::SubReader& seg,
+  void Begin(const irs::SegmentView& seg,
              std::span<const irs::ColFilterSpec> active,
              duckdb::ClientContext& context, irs::ColFilterStateCache& states);
 
   bool Empty() const noexcept {
     return _chain.Empty() && _score_filter == nullptr;
   }
+
+  bool Foldable() const noexcept final { return !_score_filter; }
 
   irs::doc_id_t Live(irs::doc_id_t doc) final {
     if (_chain.Empty()) {
@@ -58,21 +60,38 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final;
 
-  uint32_t Narrow(irs::doc_id_t base, uint64_t* mask, irs::score_t* scores,
-                  uint32_t words) final;
+  uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
+                  irs::score_t* scores, uint32_t words) final;
 
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
 
-  void Rewind() {
+  void Rewind() final {
     if (_ctx) {
       _chain.Rewind(*_ctx);
     }
   }
 
+  irs::detail::PointRead PointReads() const noexcept final {
+    if (_score_filter || _chain.Empty()) {
+      return irs::detail::PointRead::None;
+    }
+    return _chain.PointReads();
+  }
+
+  bool Admits(irs::doc_id_t doc) final {
+    if (PointReads() == irs::detail::PointRead::None) {
+      return TableFilter::Admits(doc);
+    }
+    return _chain.AdmitRow(doc - irs::doc_limits::min());
+  }
+
+  double Share() const final;
+
  private:
   std::unique_ptr<irs::ReadContext> _ctx;
   irs::ColFilterChain _chain;
+  std::span<const irs::ColFilterSpec> _active;
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 };

@@ -26,13 +26,14 @@
 #include <snappy.h>
 #include <zlib.h>
 #include <zstd.h>
-#include <zxc.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -45,6 +46,7 @@
 
 #include "network/acceptor.h"
 #include "network/cancel_registry.h"
+#include "network/http/codecs/codec.h"
 #include "network/http/compression.h"
 #include "network/http/handler.h"
 #include "network/http/router.h"
@@ -55,10 +57,15 @@
 
 using namespace sdb;
 using network::http::Acceptance;
+using network::http::ContentCoding;
+using network::http::ContentCodingLevels;
+using network::http::ContentCodingToken;
+using network::http::ContentEncoder;
 using network::http::DecodeContent;
 using network::http::FindContentCoding;
 using network::http::HttpStatus;
 using network::http::kMinCompressBytes;
+using network::http::kNoLevel;
 using network::http::NegotiateContentCoding;
 using network::http::ParseContentEncoding;
 
@@ -141,7 +148,7 @@ class EchoHandler final : public network::HttpHandler {
                         network::http::HttpResponseWriter& writer) override {
     std::string body;
     for (const auto chunk : request.body) {
-      body.append(static_cast<const char*>(chunk.data()), chunk.size());
+      body.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
     }
     writer.Fixed(HttpStatus::Ok, "application/octet-stream", body);
     return yaclib::MakeTask();
@@ -280,9 +287,9 @@ Response Split(const std::string& raw) {
   return response;
 }
 
-std::string Gunzip(std::string_view in) {
+std::string Gunzip(std::string_view in, int window_bits = 15 + 16) {
   z_stream stream{};
-  EXPECT_EQ(inflateInit2(&stream, 15 + 16), Z_OK);
+  EXPECT_EQ(inflateInit2(&stream, window_bits), Z_OK);
   stream.next_in =
     const_cast<Bytef*>(reinterpret_cast<const Bytef*>(in.data()));
   stream.avail_in = static_cast<uInt>(in.size());
@@ -344,19 +351,10 @@ std::string Unlz4(std::string_view in) {
   return out;
 }
 
-std::string Unzxc(std::string_view in) {
-  std::string out(zxc_get_decompressed_size(in.data(), in.size()), '\0');
-  const int64_t rc =
-    zxc_decompress(in.data(), in.size(), out.data(), out.size(), nullptr);
-  EXPECT_GE(rc, 0) << zxc_error_name(static_cast<int>(rc));
-  out.resize(rc > 0 ? static_cast<size_t>(rc) : 0);
-  return out;
-}
-
-std::string Gzip(std::string_view in) {
+std::string Gzip(std::string_view in, int window_bits = 15 + 16) {
   z_stream stream{};
-  EXPECT_EQ(deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8,
-                         Z_DEFAULT_STRATEGY),
+  EXPECT_EQ(deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED,
+                         window_bits, 8, Z_DEFAULT_STRATEGY),
             Z_OK);
   std::string out(deflateBound(&stream, in.size()), '\0');
   stream.next_in =
@@ -385,15 +383,6 @@ std::string Lz4(std::string_view in) {
     LZ4F_compressFrame(out.data(), out.size(), in.data(), in.size(), nullptr);
   EXPECT_FALSE(LZ4F_isError(size));
   out.resize(size);
-  return out;
-}
-
-std::string Zxc(std::string_view in) {
-  std::string out(zxc_compress_bound(in.size()), '\0');
-  const int64_t size =
-    zxc_compress(in.data(), in.size(), out.data(), out.size(), nullptr);
-  EXPECT_GT(size, 0);
-  out.resize(size > 0 ? static_cast<size_t>(size) : 0);
   return out;
 }
 
@@ -450,13 +439,13 @@ std::string Encode(std::string_view coding, std::string_view in) {
   if (coding == "gzip") {
     return Gzip(in);
   }
+  if (coding == "deflate") {
+    return Gzip(in, 15);
+  }
   if (coding == "zstd") {
     return Zstd(in);
   }
-  if (coding == "lz4") {
-    return Lz4(in);
-  }
-  return Zxc(in);
+  return Lz4(in);
 }
 
 std::string Decode(std::string_view coding, std::string_view in) {
@@ -469,23 +458,26 @@ std::string Decode(std::string_view coding, std::string_view in) {
   if (coding == "gzip") {
     return Gunzip(in);
   }
+  if (coding == "deflate") {
+    return Gunzip(in, 15);
+  }
   if (coding == "zstd") {
     return Unzstd(in);
   }
-  if (coding == "lz4") {
-    return Unlz4(in);
-  }
-  return Unzxc(in);
+  return Unlz4(in);
 }
 
-constexpr std::array<std::string_view, 6> kCodings{"gzip", "zstd", "lz4",
-                                                   "zxc",  "br",   "snappy"};
+constexpr std::array<std::string_view, 6> kCodings{"gzip", "deflate", "zstd",
+                                                   "lz4",  "br",      "snappy"};
 
 std::string DecodeAll(std::string_view body, std::string_view field,
-                      size_t max_bytes = size_t{64} << 20) {
-  message::Buffer buffer{1024, 1 << 20};
+                      size_t max_bytes = size_t{64} << 20,
+                      size_t max_chunk = size_t{1} << 20) {
+  message::Buffer buffer{std::min<size_t>(1024, max_chunk), max_chunk};
   message::Writer writer{buffer};
-  writer.Write(body);
+  for (size_t pos = 0; pos < body.size(); pos += max_chunk) {
+    writer.Write(body.substr(pos, max_chunk));
+  }
   writer.Commit(false);
   const auto codings = ParseContentEncoding(field);
   EXPECT_TRUE(codings.has_value()) << field;
@@ -512,16 +504,14 @@ TEST(NetworkHttpCompression, NegotiatePrefersServerOrder) {
   const auto token = [](std::string_view header) -> std::string_view {
     const auto negotiated = NegotiateContentCoding(header);
     EXPECT_EQ(negotiated.acceptance, Acceptance::Ok) << header;
-    return negotiated.coding == nullptr ? "identity" : negotiated.coding->token;
+    return ContentCodingToken(negotiated.coding);
   };
   EXPECT_EQ(token("gzip"), "gzip");
   EXPECT_EQ(token("GZIP"), "gzip");
   EXPECT_EQ(token("lz4"), "lz4");
-  EXPECT_EQ(token("zxc"), "zxc");
   // Server preference decides when the client accepts several.
   EXPECT_EQ(token("gzip, zstd"), "zstd");
-  EXPECT_EQ(token("gzip, zxc, lz4"), "gzip");
-  EXPECT_EQ(token("zxc, lz4"), "zxc");
+  EXPECT_EQ(token("gzip, lz4, snappy"), "gzip");
   EXPECT_EQ(token("*"), "zstd");
   EXPECT_EQ(token("br"), "br");
   EXPECT_EQ(token("gzip, deflate, br"), "br");
@@ -542,7 +532,7 @@ TEST(NetworkHttpCompression, NegotiatePrefersServerOrder) {
   EXPECT_EQ(token(""), "identity");
   EXPECT_EQ(token("identity"), "identity");
   EXPECT_EQ(token("compress"), "identity");
-  EXPECT_EQ(token("gzip;q=0, zstd;q=0, lz4;q=0, zxc;q=0, br;q=0"), "identity");
+  EXPECT_EQ(token("gzip;q=0, zstd;q=0, lz4;q=0, br;q=0"), "identity");
 }
 
 // The client ruled out every coding we have AND the uncompressed form, so
@@ -602,10 +592,6 @@ TEST(NetworkHttpCompression, FixedBodyZstdAndLz4) {
   const auto lz4 = Split(harness.Get("/large", "lz4"));
   EXPECT_TRUE(lz4.Has("Content-Encoding: lz4"));
   EXPECT_EQ(Unlz4(lz4.body), kLarge);
-
-  const auto zxc = Split(harness.Get("/large", "zxc"));
-  EXPECT_TRUE(zxc.Has("Content-Encoding: zxc"));
-  EXPECT_EQ(Unzxc(zxc.body), kLarge);
 }
 
 TEST(NetworkHttpCompression, IdentityWhenNotAcceptedOrSmall) {
@@ -627,11 +613,35 @@ TEST(NetworkHttpCompression, IdentityWhenNotAcceptedOrSmall) {
 // encoded bytes are never fed back through the encoder.
 TEST(NetworkHttpCompression, IncompressibleBodyStaysIdentity) {
   Harness harness;
-  for (const auto* coding : {"gzip", "zstd", "lz4", "zxc", "br", "snappy"}) {
+  for (const auto* coding : {"gzip", "zstd", "lz4", "br", "snappy"}) {
     const auto response = Split(harness.Get("/noise", coding));
     EXPECT_TRUE(response.Has("HTTP/1.1 200")) << coding;
     EXPECT_FALSE(response.Has("Content-Encoding")) << coding;
     EXPECT_EQ(response.body, kNoise) << coding;
+  }
+}
+
+size_t ContentLength(const Response& response) {
+  constexpr std::string_view kField = "Content-Length:";
+  const size_t start = response.head.find(kField);
+  EXPECT_NE(start, std::string::npos) << response.head;
+  const size_t end = response.head.find("\r\n", start);
+  return std::stoul(
+    response.head.substr(start + kField.size(), end - start - kField.size()));
+}
+
+TEST(NetworkHttpCompression, FixedBodyLengthIsTheEncodedSize) {
+  Harness harness;
+  for (const auto coding : kCodings) {
+    const auto response = Split(harness.Get("/large", coding));
+    EXPECT_TRUE(response.Has("Content-Encoding: ")) << coding;
+    EXPECT_EQ(ContentLength(response), response.body.size()) << coding;
+    EXPECT_EQ(DecodeAll(response.body, coding), kLarge) << coding;
+
+    const auto noise = Split(harness.Get("/noise", coding));
+    EXPECT_FALSE(noise.Has("Content-Encoding")) << coding;
+    EXPECT_EQ(ContentLength(noise), kNoise.size()) << coding;
+    EXPECT_EQ(noise.body, kNoise) << coding;
   }
 }
 
@@ -649,10 +659,6 @@ TEST(NetworkHttpCompression, ChunkedStream) {
   EXPECT_TRUE(response.Has("Transfer-Encoding: chunked"));
   EXPECT_TRUE(response.Has("Content-Encoding: zstd"));
   EXPECT_EQ(Unzstd(response.body), kLarge);
-
-  const auto zxc = Split(harness.Get("/chunked", "zxc"));
-  EXPECT_TRUE(zxc.Has("Content-Encoding: zxc"));
-  EXPECT_EQ(Unzxc(zxc.body), kLarge);
 }
 
 TEST(NetworkHttpCompression, KnownLengthStreamBecomesChunked) {
@@ -671,8 +677,8 @@ TEST(NetworkHttpCompression, KnownLengthStreamBecomesChunked) {
 TEST(NetworkHttpCompression, ParseContentEncoding) {
   const auto tokens = [](std::string_view field) {
     std::vector<std::string_view> out;
-    for (const auto* coding : *ParseContentEncoding(field)) {
-      out.push_back(coding->token);
+    for (const auto coding : *ParseContentEncoding(field)) {
+      out.emplace_back(ContentCodingToken(coding));
     }
     return out;
   };
@@ -691,6 +697,20 @@ TEST(NetworkHttpCompression, DecodeContentEveryCoding) {
   }
 }
 
+TEST(NetworkHttpCompression, DecodeContentScatteredBody) {
+  for (const auto coding : kCodings) {
+    const auto encoded = Encode(coding, kLarge);
+    EXPECT_EQ(DecodeAll(encoded, coding, size_t{64} << 20, 7), kLarge)
+      << coding;
+  }
+  EXPECT_EQ(
+    DecodeAll(Gzip(Snappy(kLarge)), "snappy, gzip", size_t{64} << 20, 7),
+    kLarge);
+  EXPECT_EQ(
+    DecodeAll(Snappy(Gzip(kLarge)), "gzip, snappy", size_t{64} << 20, 7),
+    kLarge);
+}
+
 TEST(NetworkHttpCompression, DecodeContentStackedCodings) {
   const auto body = Zstd(Gzip(kLarge));
   EXPECT_EQ(DecodeAll(body, "gzip, zstd"), kLarge);
@@ -705,6 +725,26 @@ TEST(NetworkHttpCompression, DecodeContentCorruptOrTruncated) {
       << coding;
     EXPECT_EQ(DecodeErrcode(kNoise, coding), ERRCODE_DATA_EXCEPTION) << coding;
   }
+}
+
+std::string ZstdWithWindowLog(std::string_view in, int window_log) {
+  auto* cctx = ZSTD_createCCtx();
+  ZSTD_CCtx_setParameter(cctx, ZSTD_c_windowLog, window_log);
+  std::string out(ZSTD_compressBound(in.size()), '\0');
+  ZSTD_outBuffer output{out.data(), out.size(), 0};
+  ZSTD_inBuffer head{in.data(), in.size() / 2, 0};
+  ZSTD_compressStream2(cctx, &output, &head, ZSTD_e_continue);
+  ZSTD_inBuffer tail{in.data() + head.size, in.size() - head.size, 0};
+  EXPECT_EQ(ZSTD_compressStream2(cctx, &output, &tail, ZSTD_e_end), 0u);
+  ZSTD_freeCCtx(cctx);
+  out.resize(output.pos);
+  return out;
+}
+
+TEST(NetworkHttpCompression, ZstdWindowAboveEightMibIsRejected) {
+  EXPECT_EQ(DecodeAll(ZstdWithWindowLog(kLarge, 23), "zstd"), kLarge);
+  EXPECT_EQ(DecodeErrcode(ZstdWithWindowLog(kLarge, 24), "zstd"),
+            ERRCODE_DATA_EXCEPTION);
 }
 
 TEST(NetworkHttpCompression, DecodeContentSizeLimit) {
@@ -782,7 +822,7 @@ TEST(NetworkHttpCompression, NegotiateQValueGrammar) {
   const auto token = [](std::string_view header) -> std::string_view {
     const auto negotiated = NegotiateContentCoding(header);
     EXPECT_EQ(negotiated.acceptance, Acceptance::Ok) << header;
-    return negotiated.coding == nullptr ? "identity" : negotiated.coding->token;
+    return ContentCodingToken(negotiated.coding);
   };
   EXPECT_EQ(token("gzip;q=0.123, zstd;q=0.12"), "gzip");
   EXPECT_EQ(token("gzip;q=1.000"), "gzip");
@@ -802,7 +842,7 @@ TEST(NetworkHttpCompression, TooManyStackedCodings) {
 }
 
 TEST(NetworkHttpCompression, DecodedBodyOverBodyLimit) {
-  const std::string zeros((size_t{64} << 20) + 1, '\0');
+  const std::string zeros(network::H1Limits{}.max_body_bytes + 1, '\0');
   Harness harness;
   const auto response = Split(harness.Post(Zstd(zeros), "zstd"));
   EXPECT_TRUE(response.Has("HTTP/1.1 413")) << response.head;
@@ -837,4 +877,207 @@ TEST(NetworkHttpCompression, SnappyBothDirections) {
   const auto echo = Split(harness.Post(Snappy(kLarge), "snappy", "snappy"));
   EXPECT_TRUE(echo.Has("Content-Encoding: snappy"));
   EXPECT_EQ(Unsnappy(echo.body), kLarge);
+}
+
+TEST(NetworkHttpCompression, NegotiateLevels) {
+  auto negotiated = NegotiateContentCoding("zstd(1)");
+  ASSERT_NE(negotiated.coding, ContentCoding::Identity);
+  EXPECT_EQ(ContentCodingToken(negotiated.coding), "zstd");
+  EXPECT_EQ(negotiated.level, 1);
+
+  negotiated = NegotiateContentCoding("gzip(9);q=0.5, br(4)");
+  ASSERT_NE(negotiated.coding, ContentCoding::Identity);
+  EXPECT_EQ(ContentCodingToken(negotiated.coding), "br");
+  EXPECT_EQ(negotiated.level, 4);
+
+  negotiated = NegotiateContentCoding("zstd");
+  ASSERT_NE(negotiated.coding, ContentCoding::Identity);
+  EXPECT_EQ(negotiated.level, kNoLevel);
+
+  for (const auto header :
+       {"zstd(x)", "zstd(1", "zstd()", "zstd(1)x", "(1)", "gzip, (1)"}) {
+    EXPECT_EQ(NegotiateContentCoding(header).acceptance, Acceptance::Malformed)
+      << header;
+    EXPECT_FALSE(ParseContentEncoding(header).has_value()) << header;
+  }
+}
+
+TEST(NetworkHttpCompression, XGzipIsGzip) {
+  const auto negotiated = NegotiateContentCoding("x-gzip");
+  ASSERT_NE(negotiated.coding, ContentCoding::Identity);
+  EXPECT_EQ(ContentCodingToken(negotiated.coding), "gzip");
+  const auto codings = ParseContentEncoding("x-gzip, zstd(3)");
+  ASSERT_TRUE(codings.has_value());
+  ASSERT_EQ(codings->size(), 2u);
+  EXPECT_EQ(ContentCodingToken((*codings)[0]), "gzip");
+  EXPECT_EQ(ContentCodingToken((*codings)[1]), "zstd");
+  EXPECT_EQ(DecodeAll(Gzip(kLarge), "x-gzip"), kLarge);
+}
+
+class EncodedBody {
+ public:
+  explicit EncodedBody(size_t max_chunk = size_t{1} << 20)
+    : _buffer{1024, max_chunk}, _writer{_buffer} {}
+
+  message::Writer& Out() noexcept { return _writer; }
+
+  std::string Bytes() const {
+    std::string out;
+    for (const auto chunk : _buffer.Written()) {
+      out.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+    }
+    return out;
+  }
+
+  size_t LargestChunk() const {
+    size_t largest = 0;
+    for (const auto chunk : _buffer.Written()) {
+      largest = std::max(largest, chunk.size());
+    }
+    return largest;
+  }
+
+ private:
+  message::Buffer _buffer;
+  message::Writer _writer;
+};
+
+TEST(NetworkHttpCompression, EveryLevelRoundTrips) {
+  for (const auto token : kCodings) {
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    const auto levels = ContentCodingLevels(coding);
+    for (const int level : {kNoLevel, levels.min, levels.max}) {
+      EncodedBody encoded;
+      ContentEncoder{coding, level}.EncodeAll(kLarge, encoded.Out());
+      EXPECT_EQ(Decode(token, encoded.Bytes()), kLarge)
+        << token << " level " << level;
+      EncodedBody streamed;
+      ContentEncoder{coding, level}.Encode(kLarge, true, streamed.Out());
+      EXPECT_EQ(Decode(token, streamed.Bytes()), kLarge)
+        << token << " level " << level;
+    }
+  }
+}
+
+TEST(NetworkHttpCompression, StreamingWritesFitTheSendChunk) {
+  const auto body = Payload(1 << 20) + Incompressible(256 * 1024);
+  for (const auto token : kCodings) {
+    if (token == "snappy") {
+      continue;
+    }
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    ContentEncoder encoder{coding, kNoLevel};
+    EncodedBody out{1024};
+    std::string_view rest = body;
+    for (size_t piece = 1; !rest.empty(); piece = piece * 3 + 7) {
+      const auto part = rest.substr(0, piece);
+      rest.remove_prefix(part.size());
+      encoder.Encode(part, rest.empty(), out.Out());
+    }
+    EXPECT_LE(out.LargestChunk(), network::kSendFlushSize) << token;
+    EXPECT_EQ(Decode(token, out.Bytes()), body) << token;
+  }
+}
+
+TEST(NetworkHttpCompression, SmallWritesCompressLikeOneWrite) {
+  const auto body = Payload(256 * 1024);
+  for (const auto token : kCodings) {
+    if (token == "snappy") {
+      continue;
+    }
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    EncodedBody whole;
+    ContentEncoder{coding, kNoLevel}.Encode(body, true, whole.Out());
+    ContentEncoder encoder{coding, kNoLevel};
+    EncodedBody pieces;
+    std::string_view rest = body;
+    while (!rest.empty()) {
+      const auto part = rest.substr(0, 37);
+      rest.remove_prefix(part.size());
+      encoder.Encode(part, rest.empty(), pieces.Out());
+    }
+    const auto whole_size = whole.Bytes().size();
+    EXPECT_EQ(Decode(token, pieces.Bytes()), body) << token;
+    EXPECT_LE(pieces.Bytes().size(), whole_size + whole_size / 10 + 64)
+      << token;
+  }
+}
+
+TEST(NetworkHttpCompression, EncoderDoesNotReadWritesAfterTheyReturn) {
+  const auto body = Payload(1 << 20);
+  for (const auto token : kCodings) {
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    ContentEncoder kept_encoder{coding, kNoLevel};
+    ContentEncoder reused_encoder{coding, kNoLevel};
+    EncodedBody kept;
+    EncodedBody reused;
+    std::string scratch;
+    std::string_view rest = body;
+    while (!rest.empty()) {
+      const auto part = rest.substr(0, 100 * 1024);
+      rest.remove_prefix(part.size());
+      kept_encoder.Encode(part, rest.empty(), kept.Out());
+      scratch.assign(part);
+      reused_encoder.Encode(scratch, rest.empty(), reused.Out());
+      std::fill(scratch.begin(), scratch.end(), 'x');
+    }
+    EXPECT_TRUE(reused.Bytes() == kept.Bytes()) << token;
+    EXPECT_EQ(Decode(token, reused.Bytes()), body) << token;
+  }
+}
+
+std::string VariedJson() {
+  std::string body;
+  for (size_t i = 0; body.size() < 256 * 1024; ++i) {
+    absl::StrAppend(&body, R"({"id":)", i * 7919 % 100003, R"(,"size":)",
+                    i * 104729 % 65536, R"(,"path":"/img/)", i % 977, "\"}\n");
+  }
+  return body;
+}
+
+TEST(NetworkHttpCompression, LevelChangesTheOutput) {
+  const auto body = VariedJson();
+  for (const auto token : {"zstd", "gzip", "deflate", "br"}) {
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    EncodedBody fast;
+    EncodedBody dense;
+    ContentEncoder{coding, 1}.EncodeAll(body, fast.Out());
+    ContentEncoder{coding, ContentCodingLevels(coding).max}.EncodeAll(
+      body, dense.Out());
+    EXPECT_LT(dense.Bytes().size(), fast.Bytes().size()) << token;
+  }
+}
+
+TEST(NetworkHttpCompression, LevelsOutsideTheRangeAreRejected) {
+  for (const auto token : kCodings) {
+    const auto coding = FindContentCoding(token);
+    ASSERT_NE(coding, ContentCoding::Unknown) << token;
+    const auto levels = ContentCodingLevels(coding);
+    const auto accept = [&](int level) {
+      return NegotiateContentCoding(absl::StrCat(token, "(", level, ")"))
+        .acceptance;
+    };
+    EXPECT_EQ(accept(levels.max), Acceptance::Ok) << token;
+    EXPECT_EQ(accept(levels.max + 1), Acceptance::UnsupportedLevel) << token;
+    if (levels.min - 1 != kNoLevel) {
+      EXPECT_EQ(accept(levels.min - 1), Acceptance::UnsupportedLevel) << token;
+    }
+  }
+  EXPECT_EQ(NegotiateContentCoding("gzip, zstd(22);q=0.5").acceptance,
+            Acceptance::UnsupportedLevel);
+
+  Harness harness;
+  const auto response = Split(harness.Get("/large", "zstd(22)"));
+  EXPECT_TRUE(response.Has("HTTP/1.1 400")) << response.head;
+  EXPECT_EQ(response.body, R"({"error":"unsupported_compression_level"})");
+}
+
+TEST(NetworkHttpCompression, DeflateAcceptsRawDeflate) {
+  EXPECT_EQ(DecodeAll(Gzip(kLarge, -15), "deflate"), kLarge);
+  EXPECT_EQ(DecodeAll(Gzip(kLarge, 15), "deflate"), kLarge);
 }

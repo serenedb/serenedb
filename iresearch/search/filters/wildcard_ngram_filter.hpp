@@ -26,12 +26,13 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
@@ -54,23 +55,32 @@ class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const ColReader& col_reader) noexcept
+                        const SegmentReader& col_reader) noexcept
     : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
     SDB_ASSERT(_matcher);
   }
 
-  bool Check(doc_id_t doc) {
-    return MatchStoredTerms(*_matcher, _cursor.FetchDoc(doc));
+  bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
+
+  void Check(std::span<const doc_id_t> docs, auto& matched) {
+    _cursor.FetchDocs(docs);
+    for (size_t i = 0; i < docs.size(); ++i) {
+      matched[i] = Matches(_cursor.Fetched(i));
+    }
   }
 
  private:
+  bool Matches(bytes_view terms) const {
+    return MatchStoredTerms(*_matcher, terms);
+  }
+
   std::shared_ptr<const re2::RE2> _matcher;
   ColumnReader::BlobPointReader _cursor;
 };
 
 class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
  public:
-  WildcardNGramQuery(const SubReader& segment,
+  WildcardNGramQuery(const SegmentView& segment,
                      std::shared_ptr<const re2::RE2> matcher,
                      QueryBuilder::ptr&& approx, field_id store_field_id,
                      score_t boost)
@@ -79,6 +89,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
       _approx{std::move(approx)},
       _store_field_id{store_field_id},
       _boost{boost} {
+    SDB_ASSERT(_matcher);
     SDB_ASSERT(_approx);
     SDB_ASSERT(!QueryBuilder::IsEmpty(*_approx));
   }
@@ -86,32 +97,25 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   struct Recipe {
     std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
-    const ColReader* col_reader = nullptr;
+    const SegmentReader* col_reader = nullptr;
 
     WildcardNGramVerifier Make() const {
       return WildcardNGramVerifier{matcher, *column, *col_reader};
     }
   };
 
-  bool HasMatcher() const noexcept { return _matcher != nullptr; }
-
   const QueryBuilder& NGrams() const noexcept { return *_approx; }
 
   Recipe MakeRecipe() const {
-    SDB_ASSERT(_matcher);
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
-    const auto* col_reader = _segment.GetColReader();
-    SDB_ASSERT(col_reader != nullptr);
-    const auto* column = col_reader->Column(_store_field_id);
+    const auto* column = _segment.Column(_store_field_id);
     SDB_ASSERT(column != nullptr);
-    return Recipe{_matcher, column, col_reader};
+    return Recipe{_matcher, column, &_segment.Base().Reader()};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
 
   score_t Boost() const noexcept final { return _boost; }
-
-  void SetBoost(score_t value) noexcept final { _boost = value; }
 
  private:
   std::shared_ptr<const re2::RE2> _matcher;
@@ -119,6 +123,8 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   field_id _store_field_id;
   score_t _boost;
 };
+
+extern template class QueryBuilderImpl<WildcardNGramQuery>;
 
 class ByWildcardNGram;
 
@@ -132,14 +138,14 @@ struct ByWildcardNGramOptions {
   GramQuery query;
   std::vector<ByPhraseOptions> grams;
   bool has_pos{false};
+  bool bytes{false};
   std::shared_ptr<const re2::RE2> matcher;
   field_id store_field_id{irs::field_limits::invalid()};
-  bool deferred_verify{false};
 
   bool operator==(const ByWildcardNGramOptions& other) const noexcept {
     return pattern == other.pattern && syntax == other.syntax &&
-           has_pos == other.has_pos && store_field_id == other.store_field_id &&
-           deferred_verify == other.deferred_verify && query == other.query;
+           has_pos == other.has_pos && bytes == other.bytes &&
+           store_field_id == other.store_field_id && query == other.query;
   }
 
   ByWildcardNGramOptions() noexcept = default;
@@ -149,15 +155,15 @@ struct ByWildcardNGramOptions {
 
   ByWildcardNGramOptions(std::string_view like,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions);
+                         bool has_positions, bool bytes = false);
   ByWildcardNGramOptions(bytes_view regexp, RegexpSyntax regexp_syntax,
                          analysis::WildcardTokenizer& analyzer,
-                         bool has_positions);
+                         bool has_positions, bool bytes = false);
 };
 
 class ByWildcardNGram final : public FilterWithField<ByWildcardNGramOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

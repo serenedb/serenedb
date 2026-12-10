@@ -27,6 +27,9 @@
 #include <deque>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/formats/basic_term_reader.hpp>
+#include <iresearch/formats/posting/block_codec.hpp>
+#include <iresearch/formats/posting/reader.hpp>
+#include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -34,11 +37,37 @@
 #include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/search/lead/posting_docs.hpp>
+#include <memory>
 #include <unordered_set>
 
 #include "index/index_tests.hpp"
+#include "index_dir.hpp"
 
 namespace tests {
+
+struct Records {
+  std::unique_ptr<irs::byte_type[]> data;
+  const irs::byte_type* end;
+};
+
+inline Records ReadRecords(duckdb::InputFileReader& in) {
+  const uint64_t size = in.File()->GetSize() - in.Position();
+  auto data =
+    std::make_unique<irs::byte_type[]>(size + irs::block_codec::kInSlack);
+  in.ReadData(data.get(), size);
+  const auto* end = data.get() + size;
+  return {std::move(data), end};
+}
+
+inline void WriteRecord(irs::PostingsWriter& writer, duckdb::WriteStream& out,
+                        const irs::PostingMeta& meta) {
+  writer.Encode(out, meta);
+}
+
+inline size_t ReadRecord(const irs::byte_type* in, irs::IndexFeatures features,
+                         irs::PostingMeta& meta) {
+  return irs::PostingsReader::decode(in, features, meta);
+}
 
 class SeekPostings : public irs::lead::Node {
  public:
@@ -90,29 +119,44 @@ class SeekPostingsImpl : public SeekPostings {
   Leaf _leaf;
 };
 
+inline irs::PostingsInputs OpenPostings(const IndexDir& dir,
+                                        std::string_view segment) {
+  const auto files = dir.Written(segment);
+  const auto open = [&](uint8_t kind) {
+    return files.Size(kind) == 0 ? nullptr
+                                 : dir.Open(irs::FileName(segment, kind),
+                                            duckdb::MappedFileAccess::RANDOM);
+  };
+  return {
+    .doc = open(irs::kDocFile),
+    .pos = open(irs::kPosFile),
+    .pay = open(irs::kPayFile),
+  };
+}
+
 inline SeekPostings::ptr MakeSeekPostings(const irs::PostingMeta& meta,
                                           const irs::PostingsHandles& handles,
                                           irs::IndexFeatures layout,
                                           irs::IndexFeatures required,
                                           bool has_score_bounds) {
-  return irs::detail::ResolveInput(
-    *handles.doc, [&]<typename Input> -> SeekPostings::ptr {
+  return irs::Resolve<irs::InputAxis>(
+    handles.doc, [&]<typename Input> -> SeekPostings::ptr {
       if (irs::IndexFeatures::None == (required & irs::IndexFeatures::Pos)) {
         return irs::memory::make_managed<
           SeekPostingsImpl<irs::detail::PostingLead<Input>>>(
-          meta, *handles.doc, layout, has_score_bounds);
+          meta, handles.doc, layout, has_score_bounds);
       }
-      return irs::detail::ResolveBounds(
+      return irs::Resolve<irs::detail::BoundsAxis>(
         has_score_bounds, [&]<bool Bounds> -> SeekPostings::ptr {
           if (irs::IndexFeatures::None !=
               (required & irs::IndexFeatures::Offs)) {
             return irs::memory::make_managed<
               SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, true>>>(
-              meta, *handles.doc, layout, *handles.pos, handles.pay);
+              meta, handles.doc, layout, *handles.pos, handles.pay);
           }
           return irs::memory::make_managed<
             SeekPostingsImpl<irs::detail::PostingPos<Input, Bounds, false>>>(
-            meta, *handles.doc, layout, *handles.pos, handles.pay);
+            meta, handles.doc, layout, *handles.pos, handles.pay);
         });
     });
 }
@@ -186,13 +230,13 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
   size_t NextTermsWithPostings(std::span<irs::bytes_view> terms,
                                std::span<irs::PostingRows> postings,
                                irs::IndexFeatures features) final {
-    _terms.clear();
     _spans.Clear(features);
     const bool has_freq = irs::IsSubsetOf(irs::IndexFeatures::Freq, features);
+    const size_t base = _terms.size();
     size_t n = 0;
     while (n < std::min(terms.size(), postings.size()) && _it->next()) {
       _terms.emplace_back(_it->value());
-      auto docs = _it->postings(features);
+      auto docs = Docs(_it->postings(features), features);
       auto* pos = docs->Positions();
       const auto* offs =
         pos != nullptr ? irs::get<irs::OffsAttr>(*pos) : nullptr;
@@ -217,7 +261,7 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
     }
     for (size_t i = 0; i < n; ++i) {
       postings[i] = {.span = _spans.SpanOf(i)};
-      terms[i] = _terms[i];
+      terms[i] = _terms[base + i];
     }
     return n;
   }
@@ -230,12 +274,8 @@ class BatchingTermIterator final : public irs::TermOnlyIterator {
 
 class MockTermReader final : public irs::BasicTermReader {
  public:
-  explicit MockTermReader(irs::TermIterator& it, irs::FieldMeta meta,
-                          irs::bytes_view min_term, irs::bytes_view max_term)
-    : _it{it},
-      _meta{std::move(meta)},
-      _min_term{min_term},
-      _max_term(max_term) {}
+  MockTermReader(irs::TermIterator& it, irs::FieldMeta meta)
+    : _it{it}, _meta{std::move(meta)} {}
 
  private:
   irs::TermOnlyIterator::ptr iterator() const final {
@@ -244,13 +284,9 @@ class MockTermReader final : public irs::BasicTermReader {
   const irs::FieldMeta& meta() const { return _meta; }
   irs::field_id id() const final { return meta().id; }
   irs::FieldProperties properties() const final { return meta(); }
-  irs::bytes_view min() const final { return _min_term; }
-  irs::bytes_view max() const final { return _max_term; }
 
   mutable BatchingTermIterator _it;
   irs::FieldMeta _meta;
-  irs::bytes_view _min_term;
-  irs::bytes_view _max_term;
 };
 
 class FormatTestCase : public IndexTestBase {
@@ -283,7 +319,7 @@ class FormatTestCase : public IndexTestBase {
       ++_value;
       EXPECT_TRUE(irs::pos_limits::valid(_value));
 
-      const auto written = sprintf(_pay_data, "%d", _value);
+      const auto written = sprintf(_pay_data, "%u", _value);
 
       _offs.start = _value;
       _offs.end = _offs.start + written;
@@ -314,12 +350,38 @@ class FormatTestCase : public IndexTestBase {
                  irs::IndexFeatures features = irs::IndexFeatures::None)
       : _next(std::begin(docs)),
         _end(std::end(docs)),
+        _pos_doc(std::begin(docs)),
         _pos(features),
         _has_pos{
           irs::IndexFeatures::None != (features & irs::IndexFeatures::Freq) &&
           irs::IndexFeatures::None != (features & irs::IndexFeatures::Pos)} {}
 
-    irs::doc_id_t Next() final {
+    uint32_t NextDocs(irs::doc_id_t* docs, uint32_t* freqs) final {
+      uint32_t n = 0;
+      for (; n != irs::doc_limits::kBlockSize && _next != _end; ++n, ++_next) {
+        docs[n] = _next->first;
+        freqs[n] = _next->second;
+      }
+      return n;
+    }
+
+    void NextPositions(uint32_t* pos, uint32_t* offs_start, uint32_t* offs_len,
+                       uint32_t n) final {
+      for (uint32_t i = 0; i != n; ++i, ++_pos_k) {
+        while (_pos_k == _pos_doc->second) {
+          ++_pos_doc;
+          _pos_k = 0;
+        }
+        const uint32_t value = _pos_doc->first + 1 + _pos_k;
+        pos[i] = _pos_k == 0 ? value : 1;
+        if (offs_start != nullptr) {
+          offs_start[i] = pos[i];
+          offs_len[i] = static_cast<uint32_t>(std::to_string(value).size());
+        }
+      }
+    }
+
+    irs::doc_id_t Next() {
       if (_next == _end) {
         return _doc = irs::doc_limits::eof();
       }
@@ -343,15 +405,18 @@ class FormatTestCase : public IndexTestBase {
       return _doc;
     }
 
-    uint32_t GetFreq() const final { return _freq; }
+    irs::doc_id_t Value() const noexcept { return _doc; }
 
-    irs::PosAttr* Positions() noexcept final {
-      return _has_pos ? &_pos : nullptr;
-    }
+    uint32_t GetFreq() const { return _freq; }
+
+    irs::PosAttr* Positions() noexcept { return _has_pos ? &_pos : nullptr; }
 
    private:
     docs_t::iterator _next;
     docs_t::iterator _end;
+    docs_t::iterator _pos_doc;
+    uint32_t _pos_k = 0;
+    irs::doc_id_t _doc = irs::doc_limits::invalid();
     uint32_t _freq = 0;
     FormatTestCase::Position _pos;
     bool _has_pos;
@@ -453,10 +518,6 @@ class FormatTestCase : public IndexTestBase {
     }
     ASSERT_FALSE(actual_pos->next());
   }
-
-  void AssertNoDirectoryArtifacts(
-    const irs::Directory& dir,
-    const std::unordered_set<std::string>& expect_additional = {});
 };
 
 }  // namespace tests

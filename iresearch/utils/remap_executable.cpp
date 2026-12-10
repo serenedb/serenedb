@@ -20,11 +20,21 @@
 
 #include "iresearch/utils/remap_executable.hpp"
 
+#include <absl/base/config.h>
+#include <absl/debugging/internal/symbolize.h>
+#include <fast_float/fast_float.h>
+
+#include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(__linux__)
@@ -35,18 +45,9 @@
 #include <unistd.h>
 #endif
 
-#if defined(__has_feature)
-#define IRS_REMAP_HAS_FEATURE(x) __has_feature(x)
-#else
-#define IRS_REMAP_HAS_FEATURE(x) 0
-#endif
-
 #if defined(__linux__) && defined(__x86_64__) && defined(__SSE2__) && \
-  defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) &&                \
-  !defined(__SANITIZE_THREAD__) &&                                    \
-  !IRS_REMAP_HAS_FEATURE(address_sanitizer) &&                        \
-  !IRS_REMAP_HAS_FEATURE(thread_sanitizer) &&                         \
-  !IRS_REMAP_HAS_FEATURE(memory_sanitizer)
+  defined(NDEBUG) && !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&         \
+  !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
 #define IRS_REMAP_EXECUTABLE 1
 #include <emmintrin.h>
 #endif
@@ -55,10 +56,12 @@
 #define MADV_POPULATE_READ 22
 #endif
 
+#if defined(__linux__)
 extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
                                size_t new_size) __asm__("mallctl")
   __attribute__((weak));
+#endif
 
 namespace irs {
 namespace {
@@ -68,22 +71,18 @@ namespace {
 struct Mapping {
   uintptr_t begin = 0;
   uintptr_t end = 0;
+  uint64_t offset = 0;
   bool exec = false;
 };
 
 std::string ExecutablePath() {
-  std::string path(4096, '\0');
-  const auto n = readlink("/proc/self/exe", path.data(), path.size());
-  if (n <= 0 || static_cast<size_t>(n) >= path.size()) {
-    return {};
-  }
-  path.resize(static_cast<size_t>(n));
-  return path;
+  std::error_code ec;
+  auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? std::string{} : path.string();
 }
 
-std::vector<Mapping> ExecutableMappings() {
+std::vector<Mapping> ExecutableMappings(std::string_view exe) {
   std::vector<Mapping> mappings;
-  const auto exe = ExecutablePath();
   if (exe.empty()) {
     return mappings;
   }
@@ -95,17 +94,28 @@ std::vector<Mapping> ExecutableMappings() {
         line.compare(path_at, std::string::npos, exe) != 0) {
       continue;
     }
-    char* next = nullptr;
-    const auto begin = std::strtoull(line.c_str(), &next, 16);
-    if (next == nullptr || *next != '-') {
+    const auto* const line_end = line.data() + line.size();
+    uint64_t begin = 0;
+    const auto [dash, begin_ec] =
+      fast_float::from_chars(line.data(), line_end, begin, 16);
+    if (begin_ec != std::errc{} || *dash != '-') {
       continue;
     }
-    const auto end = std::strtoull(next + 1, &next, 16);
-    if (next == nullptr || *next != ' ' || next[1] != 'r') {
+    uint64_t end = 0;
+    const auto [next, end_ec] =
+      fast_float::from_chars(dash + 1, line_end, end, 16);
+    if (end_ec != std::errc{} || *next != ' ' || next[1] != 'r' ||
+        line_end - next < 7) {
+      continue;
+    }
+    uint64_t offset = 0;
+    if (fast_float::from_chars(next + 6, line_end, offset, 16).ec !=
+        std::errc{}) {
       continue;
     }
     mappings.push_back({.begin = static_cast<uintptr_t>(begin),
                         .end = static_cast<uintptr_t>(end),
+                        .offset = offset,
                         .exec = next[3] == 'x'});
   }
   return mappings;
@@ -120,24 +130,45 @@ size_t Populate(const Mapping& mapping) {
   return size;
 }
 
+size_t Lock(const Mapping& mapping) {
+  const auto size = mapping.end - mapping.begin;
+  if (mlock(reinterpret_cast<void*>(mapping.begin), size) != 0) {
+    return 0;
+  }
+  return size;
+}
+
+void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
+  constexpr uintptr_t kChunk = uintptr_t{2} << 20;
+  std::vector<Mapping> chunks;
+  for (const auto& mapping : mappings) {
+    for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
+      chunks.push_back(
+        {.begin = at, .end = std::min(at + kChunk, mapping.end)});
+    }
+  }
+  std::atomic_size_t next{0};
+  const auto count = std::min(threads, chunks.size());
+  std::vector<std::jthread> readers;
+  readers.reserve(count);
+  for (size_t i = 0; i != count; ++i) {
+    readers.emplace_back([&] {
+      for (auto chunk = next.fetch_add(1, std::memory_order_relaxed);
+           chunk < chunks.size();
+           chunk = next.fetch_add(1, std::memory_order_relaxed)) {
+        Populate(chunks[chunk]);
+      }
+    });
+  }
+}
+
 #endif
 
 #if defined(IRS_REMAP_EXECUTABLE)
 
-bool SetAllocatorBackgroundThreads(bool enabled) {
-  if (JemallocControl == nullptr) {
-    return false;
-  }
-  bool previous = false;
-  size_t previous_size = sizeof(previous);
-  return JemallocControl("background_thread", &previous, &previous_size,
-                         &enabled, sizeof(enabled)) == 0 &&
-         previous;
-}
-
 size_t ThreadCount() {
   size_t count = 0;
-  if (auto* dir = opendir("/proc/self/task"); dir != nullptr) {
+  if (auto* dir = opendir("/proc/self/task")) {
     while (const auto* entry = readdir(dir)) {
       count += entry->d_name[0] != '.';
     }
@@ -244,26 +275,48 @@ bool RemapText(const Mapping& text) {
 
 }  // namespace
 
-ExecutableRemap RemapExecutable() {
+bool SetAllocatorBackgroundThreads(bool enabled) {
+#if defined(__linux__)
+  if (!JemallocControl) {
+    return false;
+  }
+  bool previous = false;
+  size_t previous_size = sizeof(previous);
+  return JemallocControl("background_thread", &previous, &previous_size,
+                         &enabled, sizeof(enabled)) == 0 &&
+         previous;
+#else
+  return false;
+#endif
+}
+
+ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
   ExecutableRemap remap;
 #if defined(__linux__)
-  const auto mappings = ExecutableMappings();
+  const auto exe = ExecutablePath();
+  const auto mappings = ExecutableMappings(exe);
   if (mappings.empty()) {
     remap.skipped = "cannot read the executable's mappings";
     return remap;
   }
+  ReadInParallel(mappings, threads);
   for (const auto& mapping : mappings) {
     if (!mapping.exec) {
       remap.populated += Populate(mapping);
     }
   }
+  if (!remap_text) {
+    remap.skipped = "disabled";
+  }
 #if defined(IRS_REMAP_EXECUTABLE)
-  const bool background = SetAllocatorBackgroundThreads(false);
-  if (ThreadCount() != 1) {
+  const bool background = remap_text && SetAllocatorBackgroundThreads(false);
+  if (remap.skipped.empty() && ThreadCount() != 1) {
     remap.skipped = "other threads are already running";
   }
 #else
-  remap.skipped = "not supported by this build";
+  if (remap.skipped.empty()) {
+    remap.skipped = "not supported by this build";
+  }
 #endif
   for (const auto& mapping : mappings) {
     if (!mapping.exec) {
@@ -272,12 +325,20 @@ ExecutableRemap RemapExecutable() {
 #if defined(IRS_REMAP_EXECUTABLE)
     if (remap.skipped.empty()) {
       if (RemapText(mapping)) {
+        absl::debugging_internal::RegisterFileMappingHint(
+          reinterpret_cast<const void*>(mapping.begin),
+          reinterpret_cast<const void*>(mapping.end), mapping.offset,
+          exe.c_str());
         remap.remapped += mapping.end - mapping.begin;
         continue;
       }
       remap.skipped = std::strerror(errno);
     }
 #endif
+    if (const auto locked = Lock(mapping); locked != 0) {
+      remap.locked += locked;
+      continue;
+    }
     remap.populated += Populate(mapping);
   }
 #if defined(IRS_REMAP_EXECUTABLE)

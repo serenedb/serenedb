@@ -20,38 +20,26 @@
 
 #include "connector/duckdb_copy_filesystem.h"
 
-#include <absl/base/internal/endian.h>
-
+#include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <duckdb/common/file_opener.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/file_opener.hpp>
+#include <iresearch/formats/row_stream.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <optional>
-#include <span>
 
-#include "connector/duckdb_client_state.h"
+#include "network/send_gate.h"
 #include "pg/connection_context.h"
-#include "pg/copy_in_bridge.h"
-#include "pg/protocol.h"
+#include "pg/copy_in_batches.h"
+#include "pg/copy_in_stream.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 namespace {
 
-constexpr std::string_view kDevStdin = "/dev/stdin";
-constexpr std::string_view kDevStdout = "/dev/stdout";
-
-struct ConnectionPlumbing {
-  pg::CopyInBridge* bridge;
-  message::Buffer* send_buffer;
-  SereneDBClientState& state;
-};
-
-ConnectionPlumbing GetPlumbing(duckdb::FileOpener* opener,
-                               std::string_view path) {
+ConnectionContext& GetConnection(duckdb::FileOpener* opener,
+                                 std::string_view path) {
   auto client_context = duckdb::FileOpener::TryGetClientContext(opener);
   if (!client_context) {
     THROW_SQL_ERROR(
@@ -59,102 +47,72 @@ ConnectionPlumbing GetPlumbing(duckdb::FileOpener* opener,
       ERR_MSG("COPY ", path,
               " is only valid on a server-side PostgreSQL wire connection"));
   }
-  auto* state = client_context->registered_state
-                  ->Get<SereneDBClientState>(kSereneDBClientStateKey)
-                  .get();
-  if (!state) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("COPY ", path,
-              " requires SereneDB client state (not registered)"));
-  }
-  auto& conn = state->GetConnectionContext();
-  auto* send = conn.GetSendBuffer();
-  if (!send) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("COPY ", path,
-              " requires a PG wire connection (transport not attached)"));
-  }
-  return {conn.GetSideChannel<pg::CopyInBridge>(), send, *state};
+  return ConnectionContext::Get(*client_context);
 }
 
 }  // namespace
 
-// Reads the non-seekable COPY FROM STDIN wire stream SINGLE-PASS, off the
-// bridge. Every COPY format opens it exactly once (csv/json sniff+scan share
-// one buffer-manager pass), so the ctor rejects an unexpected re-open -- a
-// non-seekable stream has nothing to replay. The session has already sent
-// CopyInResponse by the time the handle exists.
 struct CopyInFileHandle final : public duckdb::FileHandle {
-  CopyInFileHandle(duckdb::FileSystem& fs, SereneDBClientState& state,
-                   pg::CopyInBridge& bridge)
+  CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
+                   pg::CopyInBatches& batches,
+                   duckdb::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
-      _state{state},
-      _bridge{bridge} {
-    const auto open_idx = _state.copy_stdin_open_count++;
-    if (open_idx != 0) {
-      // A re-open would need to replay from offset 0, but the wire stream is
-      // non-seekable and already drained past that point. No COPY format does
-      // this (csv/json sniff+scan share a single buffer-manager pass), so fail
-      // loudly rather than feed the reader bytes from the wrong offset.
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(
-          "COPY FROM STDIN: unexpected re-open of a non-seekable stream"));
-    }
-  }
+      _owned{!stream},
+      _reopened{state.copy_stdin_open_count++ != 0},
+      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
+                         batches, batches.Capacity())
+                     : std::move(stream)} {}
 
   ~CopyInFileHandle() final = default;
   void Close() final {}
 
   int64_t DoRead(void* buf, int64_t nr_bytes) {
-    // Short-circuit once CopyDone/EOF has been seen instead of re-blocking.
-    if (_state.copy_stdin_done) {
-      return 0;
+    if (_owned && _reopened) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "COPY FROM STDIN: unexpected re-open of a non-seekable stream"));
     }
-    const auto read = _bridge.Read(static_cast<char*>(buf), nr_bytes);
-    if (read == 0) {
-      _state.copy_stdin_done = true;
+    const auto read = _stream->Read(
+      static_cast<char*>(buf), static_cast<duckdb::idx_t>(nr_bytes), _position);
+    _position += read;
+    if (_owned) {
+      _stream->Release(_position);
     }
-    return read;
+    return static_cast<int64_t>(read);
   }
 
  private:
-  SereneDBClientState& _state;
-  pg::CopyInBridge& _bridge;
+  const bool _owned;
+  const bool _reopened;
+  duckdb::shared_ptr<duckdb::RowSource> _stream;
+  duckdb::idx_t _position = 0;
 };
 
-// A dumb byte sink: each Write becomes one CopyData frame, nothing more. The
-// pg-wire session owns the stream boundaries -- it emits CopyOutResponse (with
-// the real column count) before the COPY runs and CopyDone only after it
-// succeeds -- so a mid-COPY error can no longer leak a spurious CopyDone from a
-// destructor, and the response is no longer stuck with column count 0. This is
-// format-agnostic: csv/json/parquet/... all just stream bytes through here.
 struct CopyOutFileHandle final : public duckdb::FileHandle {
-  CopyOutFileHandle(duckdb::FileSystem& fs, message::Buffer& send_buffer)
+  CopyOutFileHandle(duckdb::FileSystem& fs, CopyOutput& output,
+                    network::SendGate& gate)
     : duckdb::FileHandle(
         fs, std::string{kDevStdout},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_WRITE)),
-      _send_buffer{send_buffer} {}
+      _output{output},
+      _gate{gate} {}
 
   void Close() final {}
 
   void DoWrite(const void* buf, int64_t nr_bytes) {
-    message::Writer writer{_send_buffer};
-    auto* prefix = writer.Alloc(5);
-    writer.Write(
-      {static_cast<const char*>(buf), static_cast<size_t>(nr_bytes)});
-    prefix[0] = PQ_MSG_COPY_DATA;
-    absl::big_endian::Store32(prefix + 1,
-                              static_cast<int32_t>(writer.Written() - 1));
-    writer.Commit(false);
+    const auto size = static_cast<size_t>(nr_bytes);
+    _largest_write = std::max(_largest_write, size);
+    _gate.Wrote(_output.Write({static_cast<const char*>(buf), size}),
+                _largest_write);
   }
 
  private:
-  message::Buffer& _send_buffer;
+  CopyOutput& _output;
+  network::SendGate& _gate;
+  size_t _largest_write = 0;
 };
 
 bool SereneDBCopyFileSystem::CanHandleFile(const std::string& fpath) {
@@ -171,19 +129,31 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
   const std::string& path, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (path == kDevStdin) {
-    auto plumbing = GetPlumbing(opener.get(), path);
-    if (!plumbing.bridge) {
+    auto& connection = GetConnection(opener.get(), path);
+    auto* batches = connection.GetSideChannel<pg::CopyInBatches>();
+    if (!batches) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("COPY ", path,
                 " requires a PG wire connection (transport not attached)"));
     }
-    return duckdb::make_uniq<CopyInFileHandle>(*this, plumbing.state,
-                                               *plumbing.bridge);
+    return duckdb::make_uniq<CopyInFileHandle>(
+      *this, connection, *batches,
+      duckdb::FindRowStream(
+        *duckdb::FileOpener::TryGetClientContext(opener.get()),
+        std::string{path}));
   }
   if (path == kDevStdout) {
-    auto plumbing = GetPlumbing(opener.get(), path);
-    return duckdb::make_uniq<CopyOutFileHandle>(*this, *plumbing.send_buffer);
+    auto& connection = GetConnection(opener.get(), path);
+    auto* output = connection.GetSideChannel<CopyOutput>();
+    auto* gate = connection.GetSendGate();
+    if (output && gate) {
+      return duckdb::make_uniq<CopyOutFileHandle>(*this, *output, *gate);
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("COPY ", path,
+              " requires a PG wire connection (transport not attached)"));
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -213,10 +183,12 @@ void SereneDBCopyFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
                   ERR_MSG("Positional write not supported for COPY TO STDOUT"));
 }
 
-bool SereneDBCopyFileSystem::FileExists(
-  const std::string& filename,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  return filename == kDevStdin || filename == kDevStdout;
+duckdb::FileExistence SereneDBCopyFileSystem::TryFileExists(
+  const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
+  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  return filename == kDevStdin || filename == kDevStdout
+           ? duckdb::FileExistence::EXISTS
+           : duckdb::FileExistence::MISSING;
 }
 
 duckdb::vector<duckdb::OpenFileInfo> SereneDBCopyFileSystem::Glob(

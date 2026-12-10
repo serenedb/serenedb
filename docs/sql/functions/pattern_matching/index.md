@@ -1,5 +1,7 @@
 ---
-title: Pattern Matching
+title: "Pattern Matching: LIKE, SIMILAR TO and GLOB"
+sidebar_label: Pattern Matching
+description: "Match strings with LIKE, ILIKE and SIMILAR TO, and escape the `%` and `_` wildcards. Use GLOB patterns to match file names or list files with glob()."
 split: headings
 ---
 
@@ -21,7 +23,7 @@ and POSIX-style [regular expressions](#regular-expressions).
 
 The `LIKE` expression returns `true` if the string matches the supplied pattern. (As expected, the `NOT LIKE` expression returns `false` if `LIKE` returns `true`, and vice versa. An equivalent expression is `NOT (string LIKE pattern)`.)
 
-If pattern does not contain percent signs or underscores, then the pattern only represents the string itself; in that case `LIKE` acts like the equals operator. An underscore (`_`) in pattern stands for (matches) any single character; a percent sign (`%`) matches any sequence of zero or more characters.
+If pattern does not contain percent signs, underscores or the escape character (a backslash, unless an `ESCAPE` clause names another one), then the pattern only represents the string itself; in that case `LIKE` acts like the equals operator. An underscore (`_`) in pattern stands for (matches) any single character; a percent sign (`%`) matches any sequence of zero or more characters.
 
 `LIKE` pattern matching always covers the entire string. Therefore, if it's desired to match a sequence anywhere within a string, the pattern must start and end with a percent sign.
 
@@ -35,11 +37,21 @@ The keyword `ILIKE` can be used instead of `LIKE` to make the match case-insensi
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_003" />
 
-To search within a string for a character that is a wildcard (`%` or `_`), the pattern must use an `ESCAPE` clause and an escape character to indicate the wildcard should be treated as a literal character instead of a wildcard. See an example below.
+To match a literal `%` or `_`, put the escape character before it. Without an `ESCAPE` clause, `LIKE`, `ILIKE` and their negations escape with a backslash (`\`), as in PostgreSQL, so `'a\%c'` matches `a%c` but not `azc`. The escape character before any other character matches that character, so `\\` matches one backslash. This holds in a `WHERE` clause on a table too:
+
+<SqlLogicTest id="sql/functions/pattern_matching/index/example_014" />
+
+An `ESCAPE` clause names a different escape character, which can be any single character, `§` as well as `#`, and `ESCAPE ''` turns escaping off, so a backslash matches itself:
+
+<SqlLogicTest id="sql/functions/pattern_matching/index/example_015" />
 
 Additionally, the function `like_escape` has the same functionality as a `LIKE` expression with an `ESCAPE` clause, but using function syntax. See the [Text Functions page](../../../sql/functions/text.md) for details.
 
-Search for strings with 'a' then a literal percent sign then 'c':
+On [`BYTEA`](../../data_types/blob.md) values, `LIKE` and `NOT LIKE` compare bytes, as in PostgreSQL: the pattern is read as a `BYTEA` literal, `_` matches exactly one byte and `%` any run of bytes, so a character that takes two bytes in UTF-8 needs two underscores:
+
+<SqlLogicTest id="sql/functions/pattern_matching/index/example_016" />
+
+Search for strings with 'a' then a literal percent sign then 'c', with `$` as the escape character:
 
 <SqlLogicTest id="sql/functions/pattern_matching/index/example_004" />
 
@@ -67,6 +79,8 @@ There are also alternative characters that can be used as keywords in place of `
 The `SIMILAR TO` operator returns true or false depending on whether its pattern matches the given string. It is similar to `LIKE`, except that it interprets the pattern using a [regular expression](../../../sql/functions/regular_expressions.md). Like `LIKE`, the `SIMILAR TO` operator succeeds only if its pattern matches the entire string; this is unlike common regular expression behavior where the pattern can match any part of the string.
 
 A regular expression is a character sequence that is an abbreviated definition of a set of strings (a regular set). A string is said to match a regular expression if it is a member of the regular set described by the regular expression. As with `LIKE`, pattern characters match string characters exactly unless they are special characters in the regular expression language — but regular expressions use different special characters than `LIKE` does.
+
+The escape character (a backslash, unless an `ESCAPE` clause names another one) before a special character matches that character. Before a letter or a digit it gives PostgreSQL's regular-expression escape of that letter: `\d` a digit, `\s` a space, `\w` a word character, `\y` a word boundary, `\b` a backspace, `\B` a backslash, `\xhh`, `\uhhhh` and `\0oo` the character with that code, `\cX` the control character of `X`. The back references `\1` to `\9` and the word boundaries `\m` and `\M` are not supported.
 
 Some examples:
 

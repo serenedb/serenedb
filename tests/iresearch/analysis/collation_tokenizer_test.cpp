@@ -20,15 +20,16 @@
 /// @author Andrey Abramov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <collation_collator.hpp>
 #include <iresearch/analysis/collation_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/icu/collation/collation_collator.hpp>
+#include <iresearch/icu/text/text_locale.hpp>
 #include <span>
 #include <string>
-#include <text_locale.hpp>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -39,7 +40,8 @@ inline irs::analysis::Tokenizer::ptr MakeCollation(
   return irs::analysis::CollationTokenizer::Make(
     irs::analysis::CollationTokenizer::Options{
       .locale = duckdb::text::Locale::FromName(locale_name),
-    });
+    },
+    tests::MakeCtx());
 }
 
 irs::bstring ReferenceKey(std::string_view locale_name, std::string_view data) {
@@ -134,7 +136,7 @@ TEST(collation_token_stream_test, construct_from_str) {
   }
 
   ASSERT_ANY_THROW(irs::analysis::CollationTokenizer::Make(
-    irs::analysis::CollationTokenizer::Options{}));
+    irs::analysis::CollationTokenizer::Options{}, tests::MakeCtx()));
 }
 
 TEST(collation_token_stream_test, check_collation) {
@@ -212,6 +214,15 @@ TEST(collation_token_stream_test, check_tokens) {
             BlockTerm(*stream, unicode_data));
 }
 
+TEST(collation_token_stream_test, long_value_keeps_its_key) {
+  auto stream = MakeCollation("en");
+  ASSERT_NE(nullptr, stream);
+  const std::string data(40000, 'a');
+  const auto expected = ReferenceKey("en", data);
+  ASSERT_GT(expected.size(), 32768U);
+  ASSERT_EQ(expected, BlockTerm(*stream, data));
+}
+
 TEST(collation_token_stream_test, native_fills_match_pull) {
   auto analyzer = MakeCollation("de");
   ASSERT_NE(nullptr, analyzer);
@@ -219,7 +230,6 @@ TEST(collation_token_stream_test, native_fills_match_pull) {
 
   ASSERT_TRUE(stream.Traits().unique);
   ASSERT_FALSE(stream.Traits().keyword);
-  ASSERT_EQ(duckdb::LogicalTypeId::BLOB, stream.Traits().output);
 
   const std::vector<std::string> values = {
     "\xc3\x84pfel", "Apfel", "Zebra",
@@ -264,7 +274,7 @@ TEST(collation_token_stream_test, native_fills_match_pull) {
     irs::ValueTokens tokens;
     ASSERT_TRUE(analyzer.Analyze(stream, values[0], tokens));
     ASSERT_EQ(1, tokens.terms().size());
-    ASSERT_EQ(expected[0], irs::AsBytesView(tokens.terms()[0]));
+    ASSERT_EQ(expected[0], tokens.terms()[0].AsBytesView());
   }
 
   {

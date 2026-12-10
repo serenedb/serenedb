@@ -12,17 +12,12 @@ statement ok
 CREATE INDEX logs_idx ON logs USING inverted(id, (content->>'host') verbatim_dict);
 
 
-
 statement ok
 INSERT INTO logs VALUES
     (1, '{"host":"server-01","status":"ok"}'::json),
     (2, '{"host":"server-02","status":"error"}'::json),
     (3, '{"host":"server-03","status":"ok"}'::json),
     (4, '{"host":"server-14","status":"warning"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) logs;
-
 
 
 # The wildcard 'server-0_' should match ids 1..3 only.
@@ -33,7 +28,6 @@ id
 1
 2
 3
-
 
 
 # Exact-match path also works via the indexed path.
@@ -59,9 +53,6 @@ INSERT INTO evts VALUES
     (1, '{"host":"a","status":"ok"}'::json),
     (2, '{"host":"b","status":"error"}'::json),
     (3, '{"host":"a","status":"error"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) evts;
 
 query
 SELECT id FROM evts_idx WHERE content->>'host' @@ ts_like('a') ORDER BY id;
@@ -101,9 +92,6 @@ INSERT INTO preds VALUES
     (1, '{"host":"server-01","msg":"quick brown fox"}'::json),
     (2, '{"host":"server-02","msg":"lazy dog runs"}'::json),
     (3, '{"host":"server-03","msg":"the quick fox jumps"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) preds;
 
 # TERM_EQ on a JSON path
 query
@@ -152,9 +140,6 @@ INSERT INTO lev VALUES
     (2, '{"tag":"urgnet"}'::json),
     (3, '{"tag":"unrelated"}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) lev;
-
 query
 SELECT id FROM lev_idx WHERE content->>'tag' @@ ts_levenshtein('urgent', 1) ORDER BY id;
 ----
@@ -176,9 +161,6 @@ INSERT INTO arr_logs VALUES
     (1, '{"tags":["alpha","beta"]}'::json),
     (2, '{"tags":["gamma","delta"]}'::json),
     (3, '{"tags":["alpha","epsilon"]}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) arr_logs;
 
 query
 SELECT id FROM arr_idx WHERE content->'tags'->>0 = 'alpha' ORDER BY id;
@@ -204,9 +186,6 @@ statement ok
 INSERT INTO jonly VALUES
     (1, '{"host":"server-01"}'::json),
     (2, '{"host":"server-02"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) jonly;
 
 # Sanity check: the ->> form claims the predicate and returns rows.
 query
@@ -286,14 +265,14 @@ INSERT INTO prim_types VALUES (7, '{"other":"x"}'::json);
 statement error
 INSERT INTO prim_types VALUES (8, '{"val":{"x":1}}'::json);
 ----
-db error: ERROR: Failed to commit: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
 # Array leaf -- rejected.
 statement error
 INSERT INTO prim_types VALUES (9, '{"val":["a","b"]}'::json);
 ----
-db error: ERROR: Failed to commit: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
 # Malformed JSON must fail loudly so we never end up with a row that's in
@@ -318,9 +297,6 @@ id
 6
 7
 
-statement ok
-VACUUM (REFRESH_TABLE) prim_types;
-
 # String leaf is searchable through TERM_EQ via the ->> form.
 query
 SELECT id FROM prim_types_idx WHERE content->>'val' = 'hello';
@@ -328,19 +304,23 @@ SELECT id FROM prim_types_idx WHERE content->>'val' = 'hello';
 id
 1
 
-# Each non-string leaf type is queryable via the predicate's natural type
-# applied to the (JSON-typed) indexed expression. The filter builder peels
-# the user's CAST around the path, picks the matching mangle byte, and looks
-# up the correct pre-emitted field on the index. Numeric casts are
-# normalised to DOUBLE because all JSON numbers are written through
-# NumericTokenizer.reset(double) in the sink.
+# A number leaf is queryable through ::double and a boolean leaf through
+# ::bool on the indexed path; a leaf of another kind matches neither.
 
-# Integer-valued leaf via ::int cast.
+# Integer-valued leaf via ::double cast.
 query
-SELECT id FROM prim_types_idx WHERE (content->'val')::int = 42;
+SELECT id FROM prim_types_idx WHERE (content->'val')::double = 42;
 ----
 id
 2
+
+# Any other cast is checked on the rows with the cast's own rules, so the
+# string leaf fails it as it does on the table.
+statement error
+SELECT id FROM prim_types_idx WHERE (content->'val')::int = 42;
+----
+db error: ERROR: Could not convert string '"hello"' to INTEGER
+
 
 # Float-valued leaf via ::double cast.
 query
@@ -378,6 +358,48 @@ id
 6
 7
 
+query
+SELECT id FROM prim_types WHERE (content->'val') IS NULL ORDER BY id;
+----
+id
+7
+
+query
+SELECT id FROM prim_types_idx WHERE (content->'val') IS NULL ORDER BY id;
+----
+id
+7
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prim_types_idx WHERE (content->'val') IS NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prim_types_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(null)"; Value: }
+
+query
+SELECT id FROM prim_types WHERE (content->'val') IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+
+query
+SELECT id FROM prim_types_idx WHERE (content->'val') IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+
 # String leaves whose content starts with `{` or `[` must still index --
 # the rejection only fires on actual object/array leaves.
 
@@ -393,9 +415,6 @@ INSERT INTO str_lookalike VALUES
     (1, '{"val":"{not json}"}'::json),
     (2, '{"val":"[lit]"}'::json),
     (3, '{"val":"  {leading ws"}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) str_lookalike;
 
 query
 SELECT id FROM str_lookalike_idx
@@ -427,31 +446,19 @@ INSERT INTO num_str_split VALUES
     (3, '{"val":"true"}'::json),
     (4, '{"val":true}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) num_str_split;
-
 query
-SELECT id FROM num_str_split_idx WHERE (content->'val')::int = 42;
+SELECT id FROM num_str_split_idx WHERE (content->'val')::double = 42;
 ----
 id
 2
 
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE (content->'val')::int = 42;
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')::double = 42;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: num_str_split_idx                 │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: ("content" -> 'val')(numeric) │ │
-│ │ Value: 42                            │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
-
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(numeric)"; Value: 42}
 
 
 query
@@ -461,20 +468,12 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE (content->'val')::bool = true;
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')::bool = true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: num_str_split_idx              │
-│ Lookup: table                         │
-│ Index Filter:                         │
-│ ╭─ Term ────────────────────────────╮ │
-│ │ Field: ("content" -> 'val')(bool) │ │
-│ │ Value: true                       │ │
-│ ╰───────────────────────────────────╯ │
-│ Projections: id                       │
-│ ~1 row                                │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: "(\\"content\\" -> 'val')(bool)"; Value: true}
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = '42' ORDER BY id;
@@ -485,23 +484,10 @@ id
 
 # Indexed expression is not used, need to read all fields
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE content->>'val' = '42';
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE content->>'val' = '42';
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────╮
-│ Projections: #1                        │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ FILTER ───────────┴───────────────────╮
-│ Expression: (content ->> 'val') = '42' │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: num_str_split_idx               │
-│ Lookup: table                          │
-│ Projections: content, id               │
-│ ~4 rows                                │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id; Column Filter: ((content ->> 'val') = '42')
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true' ORDER BY id;
@@ -512,23 +498,10 @@ id
 
 # Indexed expression is not used, need to read all fields
 query
-EXPLAIN SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true';
+EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE content->>'val' = 'true';
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: #1                          │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ FILTER ────────────┴────────────────────╮
-│ Expression: (content ->> 'val') = 'true' │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: num_str_split_idx                 │
-│ Lookup: table                            │
-│ Projections: content, id                 │
-│ ~4 rows                                  │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id; Column Filter: ((content ->> 'val') = 'true')
 
 # Same JSON path indexed once, but two tokenizers are in flight at the
 # same time: the user-configured keyword tokenizer for string
@@ -550,9 +523,6 @@ INSERT INTO mixed_tok VALUES
     (3, '{"val":"world"}'::json),
     (4, '{"val":7}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) mixed_tok;
-
 # Keyword tokenizer side: exact-match string lookup hits the string-mangled
 # field.
 query
@@ -561,10 +531,10 @@ SELECT id FROM mixed_tok_idx WHERE content->>'val' = 'hello';
 id
 1
 
-# Numeric tokenizer side: integer cast routes to the numeric-mangled field
-# without ever evaluating the cast on string-leaf rows.
+# Numeric side: ::double looks up the number leaves only, so the string
+# leaves never meet the cast.
 query
-SELECT id FROM mixed_tok_idx WHERE (content->'val')::int = 42;
+SELECT id FROM mixed_tok_idx WHERE (content->'val')::double = 42;
 ----
 id
 2
@@ -575,7 +545,6 @@ SELECT id FROM mixed_tok_idx WHERE (content->'val')::double > 10 ORDER BY id;
 ----
 id
 2
-
 
 
 # --- JSON path under a text dictionary (frequency+position features) ----
@@ -608,13 +577,10 @@ INSERT INTO json_text VALUES
     (4, '{"v":null}'::json),
     (5, '{"v":3.14}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) json_text;
-
 # Numeric / bool / null leaves are stored under their own field_ids with
 # IndexFeatures::None, and routed by the typed-cast filter at read time.
 query
-SELECT id FROM json_text_idx WHERE (content->'v')::int = 42;
+SELECT id FROM json_text_idx WHERE (content->'v')::double = 42;
 ----
 id
 1
@@ -660,6 +626,38 @@ SELECT id FROM json_text_idx WHERE (content->'v') @@ ts_phrase('quick brown fox'
 id
 2
 
+statement ok
+CREATE TEXT SEARCH DICTIONARY en_text_nopos AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency);
+
+statement ok
+CREATE INDEX json_text_stored_idx ON json_text USING inverted(
+    id, (content->'v') en_text_nopos, (content->'v') included());
+
+query
+SELECT id FROM json_text_stored_idx WHERE (content->'v') @@ websearch_to_tsquery('quick-brown');
+----
+id
+2
+
+query
+SELECT id FROM json_text_stored_idx WHERE (content->'v') @@ ts_phrase('quick brown fox');
+----
+id
+2
+
+query
+SELECT id FROM json_text_stored_idx WHERE (content->'v') @@ ts_phrase('brown quick');
+----
+id
+
+
+query
+SELECT id FROM json_text_stored_idx WHERE (content->'v')::BLOB @@ websearch_to_tsquery('quick-brown');
+----
+id
+2
 
 
 # --- Same expression listed twice with different tokenizers is rejected.
@@ -676,7 +674,6 @@ CREATE INDEX dup_expr_err_idx ON dup_expr_err
 USING inverted(id, (content->'v') verbatim_dict, (content->'v') en_text);
 ----
 db error: ERROR: Expression '("content" -> 'v')' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed expression. Stack `included(...)` on the same expression instead, or remove the duplicate.
-
 
 
 # --- #> and #>> operators ------------------------------------------------
@@ -697,9 +694,6 @@ INSERT INTO hashpath_single VALUES
     (2, '{"host":"server-02","status":"ok"}'::json),
     (3, '{"host":"server-03","status":"err"}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) hashpath_single;
-
 query
 SELECT id FROM hashpath_single_idx
 WHERE content #>> '{host}' @@ ts_like('server-0_') ORDER BY id;
@@ -715,7 +709,6 @@ WHERE content #>> '{host}' @@ ts_like('server-02');
 ----
 id
 2
-
 
 
 # Multi-segment text[] path with #>>.  Same key sequence as
@@ -734,9 +727,6 @@ INSERT INTO hashpath_multi VALUES
     (2, '{"user":{"name":"bob","age":25}}'::json),
     (3, '{"user":{"name":"alice","age":40}}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) hashpath_multi;
-
 query
 SELECT id FROM hashpath_multi_idx
 WHERE content #>> '{user, name}' @@ ts_like('alice') ORDER BY id;
@@ -744,7 +734,6 @@ WHERE content #>> '{user, name}' @@ ts_like('alice') ORDER BY id;
 id
 1
 3
-
 
 
 # #> returning JSON, chained with ->> to extract a text leaf.  Combination
@@ -762,9 +751,6 @@ INSERT INTO hashpath_chain VALUES
     (2, '{"user":{"name":"dave","role":"user"}}'::json),
     (3, '{"user":{"name":"carol","role":"user"}}'::json);
 
-statement ok
-VACUUM (REFRESH_TABLE) hashpath_chain;
-
 query
 SELECT id FROM hashpath_chain_idx
 WHERE (content #> '{user}')->>'name' @@ ts_like('carol') ORDER BY id;
@@ -772,7 +758,6 @@ WHERE (content #> '{user}')->>'name' @@ ts_like('carol') ORDER BY id;
 id
 1
 3
-
 
 
 # Inverted combination: outer `#>>` on the result of an inner `->`.
@@ -787,9 +772,6 @@ statement ok
 INSERT INTO chain_to_hash VALUES
     (1, '{"user":{"name":"eve"}}'::json),
     (2, '{"user":{"name":"frank"}}'::json);
-
-statement ok
-VACUUM (REFRESH_TABLE) chain_to_hash;
 
 query
 SELECT id FROM chain_to_hash_idx
@@ -812,13 +794,10 @@ INSERT INTO dml_t VALUES
     (2, '{"host":"beta"}'::json);
 
 statement ok
-VACUUM (REFRESH_TABLE) dml_t;
+VACUUM (FLUSH_TABLE) dml_t;
 
 statement ok
 UPDATE dml_t SET content = '{"host":"gamma"}'::json WHERE id = 1;
-
-statement ok
-VACUUM (REFRESH_TABLE) dml_t;
 
 query
 SELECT id FROM dml_idx WHERE content->>'host' = 'alpha';
@@ -835,9 +814,6 @@ id
 # DELETE removes the row's JSON leaf from the index.
 statement ok
 DELETE FROM dml_t WHERE id = 2;
-
-statement ok
-VACUUM (REFRESH_TABLE) dml_t;
 
 query
 SELECT id FROM dml_idx WHERE content->>'host' = 'beta';
@@ -869,9 +845,6 @@ statement ok
 CREATE INDEX jp_inc_idx ON jp_inc
   USING inverted(id, (doc->>'host') verbatim_dict)
   INCLUDE (label);
-
-statement ok
-VACUUM (REFRESH_TABLE) jp_inc;
 
 query
 SELECT id, label FROM jp_inc_idx WHERE doc->>'host' = 'a' ORDER BY id;
@@ -905,18 +878,15 @@ CREATE INDEX jp_inc2_idx ON jp_inc2
   USING inverted(id, (doc->'val') verbatim_dict)
   INCLUDE (label);
 
-statement ok
-VACUUM (REFRESH_TABLE) jp_inc2;
-
 query
-SELECT id, label FROM jp_inc2_idx WHERE (doc->'val')::int = 42 ORDER BY id;
+SELECT id, label FROM jp_inc2_idx WHERE (doc->'val')::double = 42 ORDER BY id;
 ----
 id	label
 1	a
 3	c
 
 query
-SELECT id, label FROM jp_inc2_idx WHERE (doc->'val')::int = 99 ORDER BY id;
+SELECT id, label FROM jp_inc2_idx WHERE (doc->'val')::double = 99 ORDER BY id;
 ----
 id	label
 2	b
@@ -941,9 +911,6 @@ statement ok
 CREATE INDEX jp_inc_mixed_idx ON jp_inc_mixed
   USING inverted(id, (doc->'val') verbatim_dict)
   INCLUDE (label);
-
-statement ok
-VACUUM (REFRESH_TABLE) jp_inc_mixed;
 
 query
 SELECT id, label FROM jp_inc_mixed_idx ORDER BY id;
@@ -972,9 +939,6 @@ CREATE INDEX jp_inc3_idx ON jp_inc3
   USING inverted(id, (doc->>'host') verbatim_dict)
   INCLUDE (big included (compression = 'uncompressed'));
 
-statement ok
-VACUUM (REFRESH_TABLE) jp_inc3;
-
 query
 SELECT id, big FROM jp_inc3_idx WHERE doc->>'host' = 'x' ORDER BY id;
 ----
@@ -987,3 +951,189 @@ SELECT id, big FROM jp_inc3_idx WHERE doc->>'host' = 'y' ORDER BY id;
 ----
 id	big
 2	2000
+
+statement ok
+CREATE TABLE jbare (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+INSERT INTO jbare VALUES (1, '{"a":"quick brown"}'), (2, '"plain text"');
+
+statement ok
+CREATE INDEX jbare_idx ON jbare USING inverted(id, doc);
+
+statement ok
+INSERT INTO jbare VALUES (3, '{"b":"late object"}'), (4, '"late plain"'), (5, '[1, 2]');
+
+query
+SELECT id FROM jbare_idx ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"a":"quick brown"}' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"b":"late object"}' ORDER BY id;
+----
+id
+3
+
+statement ok
+UPDATE jbare SET doc = '{"c":"updated"}' WHERE id = 2;
+
+statement ok
+UPDATE jbare SET doc = '{"b":"changed"}' WHERE id = 3;
+
+statement ok
+CREATE INDEX jbare_part_idx ON jbare USING inverted(id, doc) WHERE id % 2 = 0;
+
+statement ok
+INSERT INTO jbare VALUES (6, '{"d":"partial"}'), (7, '{"d":"odd"}'), (8, '"partial plain"');
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"c":"updated"}' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"b":"changed"}' ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"b":"late object"}' ORDER BY id;
+----
+id
+
+query
+SELECT id FROM jbare_idx WHERE doc @@ '{"d":"odd"}' ORDER BY id;
+----
+id
+7
+
+query
+SELECT id FROM jbare_part_idx ORDER BY id;
+----
+id
+2
+4
+6
+8
+
+query
+SELECT id FROM jbare_part_idx WHERE doc @@ '{"c":"updated"}' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jbare_part_idx WHERE doc @@ '{"d":"partial"}' ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jbare_part_idx WHERE doc @@ '{"d":"odd"}' ORDER BY id;
+----
+id
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jorder_words AS split_text(case := 'lower') WITH (frequency);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jorder_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE jorder (id INTEGER PRIMARY KEY, tag TEXT, doc JSON);
+
+statement ok
+CREATE INDEX jorder_idx ON jorder USING inverted (id, (doc->>'k') jorder_words, (doc->>'k') included(), doc, tag jorder_words, (doc->'a') jorder_kw);
+
+statement ok
+INSERT INTO jorder VALUES (1, 'red apple', '{"k":"alpha beta","a":"x"}'), (2, 'green pear', '{"k":"gamma","a":7}'), (3, 'red cherry', '{"k":"beta delta","a":true}');
+
+query
+SELECT id FROM jorder_idx WHERE (doc->>'k') @@ 'beta' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM jorder_idx WHERE tag @@ 'red' ORDER BY id;
+----
+id
+1
+3
+
+query
+SELECT id FROM jorder_idx WHERE doc @@ '{"k":"gamma","a":7}' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jorder_idx WHERE (doc->'a')::double = 7 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jorder_idx WHERE (doc->'a')::bool = true ORDER BY id;
+----
+id
+3
+
+query
+SELECT id, doc->>'k' AS k FROM jorder_idx ORDER BY id;
+----
+id	k
+1	alpha beta
+2	gamma
+3	beta delta
+
+statement ok
+DROP TABLE jorder;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY jorder_words;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY jorder_kw;
+
+statement ok
+CREATE TABLE jmix (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jmix_idx ON jmix USING inverted(id, doc, (doc->'a'));
+
+statement ok
+INSERT INTO jmix VALUES (1, '{"a":"x"}');
+
+statement error
+INSERT INTO jmix VALUES (2, '{"a":{"b":1}}');
+----
+db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+
+
+query
+SELECT id FROM jmix_idx ORDER BY id;
+----
+id
+1
+
+statement ok
+DROP TABLE jmix;
+
+statement ok
+DROP TABLE jbare;

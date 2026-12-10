@@ -1,6 +1,7 @@
 ---
-title: Highlighting
+title: Highlighting Functions
 sidebar_label: Highlighting
+description: "Highlight matched search terms and build result snippets with ts_highlight and ts_offsets. Options set the markup tags and fragment length."
 sidebar_position: 6
 split: headings
 ---
@@ -71,6 +72,8 @@ The sugar form takes the same `options` string. It requires an inverted-index sc
 #### `ts_offsets(column [, limit])` {#ts_offsets}
 
 Returns the byte offsets of the matched tokens as interleaved `start, end` pairs — the building block for [`ts_highlight`](#ts_highlight). The optional `limit` caps the number of pairs returned per row.
+
+Every term of the query that matches a token of the text contributes its offsets, whatever `AND`, `OR` or [`::min_match`](./full-text.md#min-match) surrounds it, and the predicates on other columns of the same `WHERE` don't change them; terms under `NOT` or `!!` contribute none.
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |

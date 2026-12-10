@@ -1,5 +1,7 @@
 ---
-title: Shell script
+title: Install with the shell script
+sidebar_label: Shell script
+description: "Install SereneDB on Linux with a one-line shell script, without root. Then start the server with serened and choose where it stores its data."
 sidebar_position: 1
 split: page
 ---
@@ -14,7 +16,7 @@ The quickest way to install SereneDB on Linux. No root needed.
 curl https://linux.serenedb.com | sh
 ```
 
-This installs the `serened` command for your user. On macOS, Windows or an unsupported CPU the script stops and points you to [Docker](./docker.md).
+This installs the `serenedb` and `serened` commands for your user. On macOS, Windows or an unsupported CPU architecture the script stops and points you to [Docker](./docker.md).
 
 <DocCallout type="tip">
 If `serened` is not found afterwards, the script prints the one line to add to your `~/.bashrc` or `~/.zshrc`.
@@ -26,6 +28,6 @@ If `serened` is not found afterwards, the script prints the one line to add to y
 serened
 ```
 
-The server listens on `127.0.0.1:7890` and stores its data in a `serenedb-data` folder in the current directory. To use a different location, pass it as an argument: `serened /var/lib/serenedb`.
+The server listens on `127.0.0.1:7890` and stores its data in a `serenedb-data` folder in the current directory. To use a different location, pass it as an argument: `serened ~/serenedb-data`.
 
 Your server is running. Continue with the [Quick Start](../quick-start.md) to connect and run your first query.

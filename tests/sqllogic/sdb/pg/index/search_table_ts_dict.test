@@ -2,8 +2,7 @@
 # read the index's term dictionary through a direct index scan. On a search
 # table a plain column's terms live under the index's own allocated field (not
 # the column id), so the ts_dict planner must read from that field -- otherwise
-# it reads the empty column id and returns nothing. Commit-time only, so rows
-# are observed after VACUUM (REFRESH_TABLE).
+# it reads the empty column id and returns nothing.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY d1 AS
@@ -12,7 +11,7 @@ CREATE TEXT SEARCH DICTIONARY d1 AS
 
 statement ok
 CREATE TABLE t (id BIGINT PRIMARY KEY, an TEXT, tag TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 # One index covering an analyzer column and a keyword column.
 statement ok
@@ -23,9 +22,6 @@ INSERT INTO t VALUES
   (1, 'quick brown fox', 'red'),
   (2, 'lazy fox', 'red'),
   (3, 'quick dog', 'blue');
-
-statement ok
-VACUUM (REFRESH_TABLE) t;
 
 # The analyzer column's tokenized terms.
 query
@@ -102,29 +98,12 @@ red	2
 # The dictionary scan runs on the table's own store and names the column, not
 # the allocated term field.
 query
-EXPLAIN SELECT unnest(ts_dict_agg(tag)), unnest(ts_dict_count(tag)) FROM t
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(tag)), unnest(ts_dict_count(tag)) FROM t
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────╮
-│ Projections:                                        │
-│ sdb_inverted_index_term$tag,                        │
-│ CAST(sdb_inverted_index_term_count$tag AS INTEGER)  │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ──────────┴──────────────────────────╮
-│ Groups: #0                                          │
-│ Aggregates: sum(#1)                                 │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮
-│ Index: t                                            │
-│ Lookup: search                                      │
-│ TsDict: tag                                         │
-│ Projections:                                        │
-│ sdb_inverted_index_term$tag,                        │
-│ sdb_inverted_index_term_count$tag                   │
-│ ~2 rows                                             │
-╰─────────────────────────────────────────────────────╯
+PROJECTION (est=1) Projections: UNNEST(ts_dict_agg(tag)), CAST(sdb_inverted_index_term_count$tag AS INTEGER)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
 
 # Faceted against the bare table: the doc predicate is claimed into the
 # dictionary scan exactly as through the index relation.
@@ -154,7 +133,7 @@ HINT: ts_dict_agg requires a text-tokenized or keyword VARCHAR column, or an arr
 # the facet.
 statement ok
 CREATE TABLE m (id BIGINT PRIMARY KEY, a TEXT, b TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX m_a ON m USING inverted (a);
@@ -164,9 +143,6 @@ CREATE INDEX m_b ON m USING inverted (b d1);
 
 statement ok
 INSERT INTO m VALUES (1, 'x', 'hello world'), (2, 'y', 'hello there');
-
-statement ok
-VACUUM (REFRESH_TABLE) m;
 
 query
 SELECT list_sort(ts_dict_agg(a)) AS terms FROM m;
@@ -218,33 +194,14 @@ n	lo	hi
 2	blue	red
 
 query
-EXPLAIN SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
+EXPLAIN (FORMAT compact) SELECT tag, count(*) AS n FROM t WHERE an @@ 'quick' GROUP BY tag
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────╮
-│ Projections: sdb_inverted_index_term$tag, │
-│              CAST(#1 AS BIGINT)           │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ HASH_GROUP_BY ─────┴─────────────────────╮
-│ Groups: #0                                │
-│ Aggregates: sum(#1)                       │
-│ ~1 row                                    │
-╰─────────────────────┬─────────────────────╯
-╭─ IRESEARCH_SCAN ────┴─────────────────────╮
-│ Index: t                                  │
-│ Lookup: search                            │
-│ Index Filter:                             │
-│ ╭─ Term ────────────╮                     │
-│ │ Field: an(string) │                     │
-│ │ Value: quick      │                     │
-│ ╰───────────────────╯                     │
-│ TsDict: tag                               │
-│ Projections:                              │
-│ sdb_inverted_index_term$tag,              │
-│ sdb_inverted_index_term_count$tag         │
-│ ~2 rows                                   │
-╰───────────────────────────────────────────╯
+PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Table: t; TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
+      Index Filter:
+        Term {Field: an(string); Value: quick}
 
 
 # GROUPING SETS facets on a search table: one dictionary pass over several
@@ -255,7 +212,7 @@ QUERY PLAN
 statement ok
 CREATE TABLE g (id BIGINT PRIMARY KEY, cat TEXT NOT NULL, brand TEXT NOT NULL,
                 note TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX g_idx ON g USING inverted (cat, brand);
@@ -263,9 +220,6 @@ CREATE INDEX g_idx ON g USING inverted (cat, brand);
 statement ok
 INSERT INTO g VALUES (1, 'shoe', 'acme', 'x'), (2, 'shoe', 'zed', 'y'),
   (3, 'hat', 'acme', 'z');
-
-statement ok
-VACUUM (REFRESH_TABLE) g;
 
 query TTI
 SELECT cat, brand, count(*) AS n FROM g
@@ -289,40 +243,19 @@ shoe	NULL	1
 NULL	acme	2
 
 query
-EXPLAIN SELECT cat, brand, count(*) AS n FROM g
+EXPLAIN (FORMAT compact) SELECT cat, brand, count(*) AS n FROM g
 GROUP BY GROUPING SETS ((cat), (brand))
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, CAST(#2 AS BIGINT)    │
-│ ~3 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ HASH_GROUP_BY ─────────────────────────┴─────────────────────────────────────────╮
-│ Groups: #0, #1                                                                    │
-│ Aggregates: sum(#2)                                                               │
-│ ~3 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ PROJECTION ────────────────────────────┴─────────────────────────────────────────╮
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term$brand,                       │
-│ COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)  │
-│ ~4 rows                                                                           │
-╰─────────────────────────────────────────┬─────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────────────────┴─────────────────────────────────────────╮
-│ Index: g                                                                          │
-│ Lookup: search                                                                    │
-│ TsDict: cat, brand                                                                │
-│ Projections:                                                                      │
-│ sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat,                   │
-│ sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand                │
-│ ~4 rows                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=3) Projections: cat, brand, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=3) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=4) Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term$brand, COALESCE(sdb_inverted_index_term_count$cat, sdb_inverted_index_term_count$brand)
+      IRESEARCH_SCAN (est=4) Table: g; TsDict: cat, brand; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat, sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
 
 # The keys served by two different indexes.
 statement ok
 CREATE TABLE g2 (id BIGINT PRIMARY KEY, cat TEXT NOT NULL, brand TEXT NOT NULL)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX g2_cat ON g2 USING inverted (cat);
@@ -332,9 +265,6 @@ CREATE INDEX g2_brand ON g2 USING inverted (brand);
 
 statement ok
 INSERT INTO g2 VALUES (1, 'shoe', 'acme'), (2, 'shoe', 'zed'), (3, 'hat', 'acme');
-
-statement ok
-VACUUM (REFRESH_TABLE) g2;
 
 query TTI
 SELECT cat, brand, count(*) AS n FROM g2
@@ -350,16 +280,13 @@ NULL	zed	1
 # One nullable key.
 statement ok
 CREATE TABLE g3 (id BIGINT PRIMARY KEY, cat TEXT NOT NULL, brand TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX g3_idx ON g3 USING inverted (cat, brand);
 
 statement ok
 INSERT INTO g3 VALUES (1, 'shoe', 'acme'), (2, 'shoe', NULL), (3, 'hat', 'acme');
-
-statement ok
-VACUUM (REFRESH_TABLE) g3;
 
 query TTI
 SELECT cat, brand, count(*) AS n FROM g3
@@ -375,16 +302,13 @@ NULL	NULL	1
 # Two nullable keys.
 statement ok
 CREATE TABLE g4 (id BIGINT PRIMARY KEY, cat TEXT, brand TEXT)
-  WITH (storage='search', compaction_interval=0);
+  WITH (compaction_interval=0);
 
 statement ok
 CREATE INDEX g4_idx ON g4 USING inverted (cat, brand);
 
 statement ok
 INSERT INTO g4 VALUES (1, 'shoe', 'acme'), (2, NULL, NULL), (3, 'hat', 'acme');
-
-statement ok
-VACUUM (REFRESH_TABLE) g4;
 
 query TTI
 SELECT cat, brand, count(*) AS n FROM g4

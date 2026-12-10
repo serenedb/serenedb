@@ -1,0 +1,69 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that pg_statement_timeout_millis and pg_idle_in_transaction_timeout_millis are applied to parallel scan connections
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+CREATE OR REPLACE TABLE s.large_connection_init AS FROM range(1000000) t(i)
+
+statement ok
+CALL postgres_execute('s', 'ANALYZE large_connection_init')
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY)
+
+statement ok
+SET threads=10
+
+statement ok
+SET pg_pages_per_task=1
+
+statement ok
+SET pg_connection_limit=4
+
+statement ok
+SET pg_statement_timeout_millis=0
+
+statement ok
+SET pg_idle_in_transaction_timeout_millis=0
+
+statement ok
+CALL enable_logging('PostgresQueryLog')
+
+query
+SELECT COUNT(*) FROM s.large_connection_init
+----
+1000000
+
+# Verify that timeout settings were executed on parallel connections (not just the main one)
+query
+SELECT COUNT(*) > 1
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SET statement_timeout=0'
+----
+1
+
+query
+SELECT COUNT(*) > 1
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SET idle_in_transaction_session_timeout=0'
+----
+1

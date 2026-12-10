@@ -1,5 +1,7 @@
 # DOCS_TEST: example_001
 
+# DOCS_TEST_BODY
+
 statement ok
 CREATE TABLE geo_data (id INTEGER PRIMARY KEY, geo JSON);
 
@@ -17,11 +19,6 @@ INSERT INTO geo_data VALUES
     (4, '{"type":"Point","coordinates":[37.559509,55.715895]}'),
     (5, '{"type":"Point","coordinates":[37.701645,55.832144]}'),
     (6, '{"type":"Polygon","coordinates":[[[37.614323,55.705898],[37.615825,55.705898],[37.615825,55.706520],[37.614323,55.706520],[37.614323,55.705898]]]}');
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_data;
-
-# DOCS_TEST_BODY
 
 query
 SELECT id FROM geo_idx
@@ -75,6 +72,8 @@ id
 
 # DOCS_TEST: example_005
 
+# DOCS_TEST_BODY
+
 statement ok
 CREATE TABLE geo_shapes (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'));
 
@@ -91,11 +90,6 @@ INSERT INTO geo_shapes VALUES
     (3, 'POINT(37.617053 55.704610)'::GEOMETRY('OGC:CRS84')),
     (4, 'POINT(37.559509 55.715895)'::GEOMETRY('OGC:CRS84')),
     (6, 'POLYGON((37.614323 55.705898, 37.615825 55.705898, 37.615825 55.706520, 37.614323 55.706520, 37.614323 55.705898))'::GEOMETRY('OGC:CRS84'));
-
-statement ok
-VACUUM (REFRESH_TABLE) geo_shapes;
-
-# DOCS_TEST_BODY
 
 query
 SELECT id FROM geo_shapes_idx
@@ -125,6 +119,8 @@ id
 
 # DOCS_TEST: example_007
 
+# DOCS_TEST_BODY
+
 statement ok
 CREATE TABLE places (id INTEGER PRIMARY KEY, loc JSON);
 
@@ -141,11 +137,6 @@ INSERT INTO places VALUES
     (2, '{"lat":55.704831,"lng":37.616297}'),
     (3, '{"lat":55.704610,"lng":37.617053}'),
     (4, '{"lat":55.715895,"lng":37.559509}');
-
-statement ok
-VACUUM (REFRESH_TABLE) places;
-
-# DOCS_TEST_BODY
 
 query
 SELECT id

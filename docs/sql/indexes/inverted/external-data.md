@@ -1,5 +1,7 @@
 ---
-title: Indexing External Data
+title: Inverted Index over External Data
+sidebar_label: Indexing External Data
+description: "Search Parquet, CSV or Iceberg data on local disk or S3 through an inverted index over a view. Attached PostgreSQL and ClickHouse tables work the same way."
 sidebar_position: 11
 split: headings
 ---
@@ -7,7 +9,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON, ORC and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
+**Search your data lake in place — no ETL.** An [inverted index](./index.md) can be built directly over **external files** — Parquet, CSV, JSON and Iceberg, on local disk or S3 — so you get full-text, [vector](./vector-search.md) and [geospatial](./geospatial-search.md) search over data that **never gets copied into the database**. You point a [view](./views.md) at a reader function and index the view; the rows stay in the files, and only the search postings are built.
 
 ```mermaid
 flowchart LR
@@ -33,11 +35,13 @@ The same applies to data that lives in another **database** rather than in files
 | Parquet | `read_parquet` / `parquet_scan` | Single file or glob; `file_row_number` PK |
 | CSV | `read_csv` / `read_csv_auto` | Byte-offset PK; full reader-option support |
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
+| Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
+| Avro | `read_avro` | Single file or glob; block-position PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../../statements/create_server/index.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
-| Attached DuckDB | `ATTACH … ; SELECT … FROM db.schema.t` | Read through the live attachment |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../../statements/create_server/index.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
-| Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry); `read_blob` is not a fast-path source, so its views are [generic](./views.md#generic-views) |
+| Text / blobs | `read_text` / `read_blob` | One document per file (or per glob entry) |
+| Markdown | `read_markdown` / `read_markdown_sections` / `read_markdown_blocks` | A document, section or block per row; `file_row_number` PK |
 
 Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.parquet'`) spanning thousands of files across a partitioned dataset. Pass a single path or glob: a list of files makes the view [generic](./views.md#keeping-a-view-on-the-fast-path).
 
@@ -85,7 +89,7 @@ Matched rows are re-read from the remote **by value**: the index yields the key 
 
 <DocCallout type="attention">
 
-A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./ranking.md) scores still come off it, but selecting a real non-indexed column raises the "not yet supported" [materialization error](./views.md#generic-views). The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
+A ClickHouse table with **no primary-key metadata** is not a fast-path source: there is no key to re-fetch by. The index still builds and `COUNT(*)`, `@@` filters and [BM25](./ranking.md) scores still come off it, but selecting a column the index doesn't store, an indexed text, numeric or temporal column too, raises the "not yet supported" [materialization error](./views.md#generic-views). The index stores only `INCLUDE`d columns, `included()` expressions, vector columns, and geo columns indexed with `encode_geopoint` or with the default `source` coding of `encode_geojson`. The same applies to a view over a connector *query function* (`clickhouse_query(…)`, `postgres_query(…)`) — a query result carries no table metadata. Use [`INCLUDE`](./views.md#include-columns) columns in that case.
 
 </DocCallout>
 
@@ -123,7 +127,7 @@ Reader options are preserved: the same parameters used to build the index are re
 
 <DocCallout type="attention">
 
-A few combinations are rejected at materialization time and fall back to the standard "fast-path not supported" error — most notably **gzip-compressed JSON** (positional re-reads aren't possible on a gzip stream). Unknown reader arguments fail when the view is created.
+Compressed files are re-read like plain ones, for every reader. Unknown reader arguments fail when the view is created.
 
 </DocCallout>
 

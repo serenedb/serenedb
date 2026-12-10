@@ -14,16 +14,38 @@ not on whether psycopg3 happened to materialise a `datetime.date`.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import struct
 import threading
 import time
+from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import psycopg
 import pytest
 from psycopg.adapt import Loader
 from psycopg.pq import Format, TransactionStatus
+from psycopg.types.json import Jsonb
+from psycopg.types.multirange import (
+    DateMultirange,
+    Int4Multirange,
+    Int8Multirange,
+    Multirange,
+    NumericMultirange,
+    TimestampMultirange,
+    TimestamptzMultirange,
+)
+from psycopg.types.range import (
+    DateRange,
+    Int4Range,
+    Int8Range,
+    NumericRange,
+    Range,
+    TimestampRange,
+    TimestamptzRange,
+)
 from spec_loader import (
     PROTOCOL_MODES,
     TypeSpec,
@@ -173,8 +195,7 @@ def test_roundtrip(conn: psycopg.Connection, case: tuple[TypeSpec, str, int, obj
     assert row is not None
     actual = row[0]
     assert actual == expected, (
-        f"{proto}: expected {expected!r}, got {actual!r} for sample {sample!r}"
-    )
+        f"{proto}: expected {expected!r}, got {actual!r} for sample {sample!r}")
 
 
 # ---- connection-property assertions ----------------------------------------
@@ -313,8 +334,7 @@ def test_returning_command_tags():
             cur.execute(
                 f'MERGE INTO "{table}" t USING "{table}_src" s ON t.id = s.id '
                 "WHEN MATCHED THEN UPDATE SET v = s.v "
-                "WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v) RETURNING t.id"
-            )
+                "WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v) RETURNING t.id")
             assert cur.statusmessage == "MERGE 2"
     finally:
         with c.cursor() as cur:
@@ -392,6 +412,116 @@ def test_unknown_guc_sqlstate():
         c.close()
 
 
+def test_reset_restores_the_session_start():
+    login, group = f"drv_reset_login_{os.getpid()}", f"drv_reset_group_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN")
+        admin.execute(f"CREATE ROLE {group}")
+        admin.execute(f"GRANT {group} TO {login}")
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             application_name="drv_reset_app",
+                             options="-c TimeZone=Asia/Tokyo -c search_path=public") as c:
+
+            def state():
+                return c.execute(
+                    "SELECT current_setting('application_name'), current_setting('TimeZone'), "
+                    "current_setting('search_path'), current_setting('session_authorization'), "
+                    "current_setting('role'), current_user::text").fetchone()
+
+            start = ("drv_reset_app", "Asia/Tokyo", "public", login, "none", login)
+            assert state() == start
+
+            def change():
+                c.execute("SET application_name = 'drv_reset_other'")
+                c.execute("SET TimeZone = 'Etc/UTC'")
+                c.execute("SET search_path = pg_catalog, public")
+                c.execute(f"SET ROLE {group}")
+
+            change()
+            c.execute("RESET ALL")
+            assert state() == start[:4] + (group, group)
+
+            change()
+            c.execute("RESET application_name")
+            c.execute("RESET TimeZone")
+            c.execute("RESET search_path")
+            c.execute("RESET role")
+            assert state() == start
+
+            change()
+            c.execute("DISCARD ALL")
+            assert state() == start
+
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             options=f"-c role={group}") as c:
+
+            def identity():
+                return c.execute(
+                    "SELECT current_user::text, current_setting('role'), "
+                    "current_setting('session_authorization')").fetchone()
+
+            assert identity() == (group, group, login)
+            c.execute("RESET role")
+            assert identity() == (group, group, login)
+            c.execute("SET SESSION AUTHORIZATION DEFAULT")
+            assert identity() == (login, "none", login)
+            c.execute(f"SET ROLE {group}")
+            c.execute("DISCARD ALL")
+            assert identity() == (login, "none", login)
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.execute(f"DROP ROLE IF EXISTS {group}")
+        admin.close()
+
+
+def test_custom_parameter_and_object_sqlstates():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for sql, sqlstate in (
+                ("SELECT set_config('app..tenant', 'x', false)", "42602"),
+                ("SELECT current_setting('app.never_set_by_psycopg')", "42704"),
+                ("GRANT USAGE ON FOREIGN DATA WRAPPER no_such_wrapper TO PUBLIC", "42704"),
+                ("DROP TEXT SEARCH DICTIONARY no_such_dictionary", "42704"),
+                ("DROP SERVER no_such_server", "42704"),
+                ("DROP SUBSCRIPTION no_such_subscription", "42704"),
+                ("ALTER TABLESPACE no_such_tablespace RENAME TO no_such_tablespace_2", "42704"),
+                ("DROP ROLE no_such_role", "42704"),
+                ("CREATE ROLE postgres", "42710"),
+            ):
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == sqlstate, f"{sql}: {ei.value.sqlstate}"
+    finally:
+        c.close()
+
+
+def test_role_settings_apply_at_login():
+    login = f"drv_role_settings_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN")
+        admin.execute(f"ALTER ROLE {login} SET search_path = 'pg_catalog'")
+        admin.execute(f"ALTER ROLE {login} SET statement_timeout = '123s'")
+        query = ("SELECT current_setting('search_path'), "
+                 "current_setting('statement_timeout')")
+        with psycopg.connect(**{**conn_kwargs(), "user": login},
+                             autocommit=True) as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+            c.execute("SET statement_timeout = '1s'")
+            c.execute("RESET statement_timeout")
+            assert c.execute(query).fetchone() == ("pg_catalog", "123s")
+        with psycopg.connect(**{**conn_kwargs(), "user": login}, autocommit=True,
+                             options="-c statement_timeout=5s") as c:
+            assert c.execute(query).fetchone() == ("pg_catalog", "5s")
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            assert c.execute(query).fetchone()[1] == "0"
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.close()
+
+
 def test_binder_error_sqlstates():
     """BINDER errors get distinct SQLSTATEs, not a blanket undefined_column:
     ambiguous column -> 42702, grouping -> 42803, genuinely-missing -> 42703.
@@ -414,6 +544,95 @@ def test_binder_error_sqlstates():
     finally:
         with c.cursor() as cur:
             cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
+def test_function_overload_error_sqlstates():
+    """A name with several overloads and no argument list is ambiguous_function
+    (42725), and an argument list no overload has is undefined_function
+    (42883), like PG.
+    """
+    function = f"rfq_fn_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE FUNCTION \"{function}\"(x int) RETURNS int LANGUAGE SQL AS 'SELECT x'")
+            cur.execute(f"CREATE FUNCTION \"{function}\"(x text) RETURNS text LANGUAGE SQL AS 'SELECT x'")
+            cases = [
+                (f'DROP FUNCTION "{function}"', "42725"),
+                (f'GRANT EXECUTE ON FUNCTION "{function}" TO PUBLIC', "42725"),
+                (f'ALTER FUNCTION "{function}" STABLE', "42725"),
+                (f'DROP FUNCTION "{function}"(boolean)', "42883"),
+                (f'GRANT EXECUTE ON FUNCTION "{function}"(boolean) TO PUBLIC', "42883"),
+                (f'ALTER FUNCTION "{function}"(boolean) STABLE', "42883"),
+            ]
+            for sql, code in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP FUNCTION IF EXISTS "{function}"(int)')
+            cur.execute(f'DROP FUNCTION IF EXISTS "{function}"(text)')
+        c.close()
+
+
+@pytest.mark.parametrize("storage", [""])
+def test_commit_time_index_error_keeps_its_sqlstate(storage):
+    table = f"rfq_commit_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+            cur.execute(f'CREATE TABLE "{table}" (id INT, content JSON){storage}')
+            cur.execute(
+                f'CREATE INDEX "{table}_idx" ON "{table}" '
+                "USING inverted (id, (content->'val'))")
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute(
+                    f'INSERT INTO "{table}" VALUES (1, \'{{"val": {{"x": 1}}}}\')')
+            assert ei.value.sqlstate == "42804", ei.value.sqlstate
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
+def test_job_error_sqlstates():
+    job = f"rfq_job_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cases = [
+                ("SELECT * FROM execute_job(NULL)", "22004"),
+                (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
+            ]
+            for sql, code in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+    finally:
+        c.close()
+
+
+def test_file_error_sqlstates():
+    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
+    (undefined_file for a missing directory), and an I/O error without one is
+    io_error (58030), never connection_exception (08000).
+    """
+    missing = f"/serenedb_missing_{os.getpid()}/x.csv"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cases = [
+                (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
+                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+            ]
+            for sql, code in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                assert ei.value.sqlstate == code, f"{sql}: {ei.value.sqlstate}"
+    finally:
         c.close()
 
 
@@ -492,6 +711,166 @@ def test_binary_array_header_matches_pg():
         c.close()
 
 
+def test_range_values_roundtrip():
+    """Range values travel in both wire formats -- bound parameters, results,
+    arrays of ranges and binary COPY -- and come back in PostgreSQL's
+    canonical form. Cross-checked against PostgreSQL 18. psycopg sends small
+    integer bounds as int2, which neither server reads inside an int4range or
+    int8range, so the integer bounds here need their full width.
+    """
+    cases = [
+        ("int4range", Int4Range(100000, 100005, "[]"), Range(100000, 100006)),
+        ("int4range", Int4Range(empty=True), Range(empty=True)),
+        ("int8range", Int8Range(None, 10_000_000_000, "(]"),
+         Range(None, 10_000_000_001, "()")),
+        ("numrange", NumericRange(Decimal("1.5"), Decimal("2.5"), "(]"),
+         Range(Decimal("1.5"), Decimal("2.5"), "(]")),
+        ("daterange", DateRange(date(2020, 1, 1), date(2020, 1, 31), "(]"),
+         Range(date(2020, 1, 2), date(2020, 2, 1))),
+        ("tsrange", TimestampRange(datetime(2020, 1, 1, 10), None),
+         Range(datetime(2020, 1, 1, 10), None)),
+        ("tstzrange",
+         TimestamptzRange(datetime(2020, 1, 1, 10, tzinfo=timezone.utc),
+                          datetime(2020, 1, 2, tzinfo=timezone.utc), "[]"),
+         Range(datetime(2020, 1, 1, 10, tzinfo=timezone.utc),
+               datetime(2020, 1, 2, tzinfo=timezone.utc), "[]")),
+    ]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    src = f"range_copy_src_{os.getpid()}"
+    dst = f"range_copy_dst_{os.getpid()}"
+    try:
+        for binary in (False, True):
+            with c.cursor(binary=binary) as cur:
+                for name, value, expected in cases:
+                    cur.execute(
+                        f"SELECT %s::{name}, ARRAY[%s::{name}, 'empty'::{name}]",
+                        (value, value))
+                    assert cur.fetchone() == (expected, [expected, Range(empty=True)]), (
+                        binary, name)
+        rows = [
+            (1, Int4Range(100000, 100005, "[]"), DateRange(date(2020, 1, 1), None),
+             NumericRange(Decimal("1.5"), Decimal("2.5")), TimestamptzRange(empty=True)),
+            (2, None, None, None, None),
+        ]
+        with c.cursor(binary=True) as cur:
+            for table in (src, dst):
+                cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+                cur.execute(f'CREATE TABLE "{table}" '
+                            "(id int, r int4range, d daterange, n numrange, t tstzrange)")
+            with cur.copy(f'COPY "{src}" FROM STDIN (FORMAT BINARY)') as cp:
+                cp.set_types(["int4", "int4range", "daterange", "numrange", "tstzrange"])
+                for row in rows:
+                    cp.write_row(row)
+            data = b""
+            with cur.copy(f'COPY "{src}" TO STDOUT (FORMAT BINARY)') as cp:
+                for chunk in cp:
+                    data += bytes(chunk)
+            with cur.copy(f'COPY "{dst}" FROM STDIN (FORMAT BINARY)') as cp:
+                cp.write(data)
+            cur.execute(f'SELECT * FROM "{dst}" ORDER BY id')
+            assert cur.fetchall() == [
+                (1, Range(100000, 100006), Range(date(2020, 1, 1), None),
+                 Range(Decimal("1.5"), Decimal("2.5")), Range(empty=True)),
+                (2, None, None, None, None),
+            ]
+    finally:
+        with c.cursor() as cur:
+            for table in (src, dst):
+                cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
+def test_binary_array_deeper_than_its_type():
+    """A binary array carries its own number of dimensions. One with more
+    dimensions than the parameter's array type holds is refused as malformed
+    binary data, and the session keeps working.
+    """
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with c.cursor(binary=True) as cur:
+            with pytest.raises(psycopg.errors.InvalidBinaryRepresentation):
+                cur.execute("SELECT %b::int4[]", ([[1, 2], [3, 4]],))
+        assert c.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_multirange_values_roundtrip():
+    """Multirange values travel in both wire formats -- bound parameters,
+    results, arrays of multiranges and binary COPY -- and come back sorted and
+    merged as in PostgreSQL. Cross-checked against PostgreSQL 18. Integer
+    bounds need their full width, as for ranges.
+    """
+    utc = timezone.utc
+    cases = [
+        ("int4multirange",
+         Int4Multirange([Int4Range(100010, 100020), Int4Range(100000, 100005, "[]")]),
+         Multirange([Range(100000, 100006), Range(100010, 100020)])),
+        ("int4multirange", Int4Multirange(), Multirange()),
+        ("int8multirange",
+         Int8Multirange([Int8Range(None, 10_000_000_000, "(]"),
+                         Int8Range(10_000_000_001, 10_000_000_005)]),
+         Multirange([Range(None, 10_000_000_005, "()")])),
+        ("nummultirange",
+         NumericMultirange([NumericRange(Decimal("1.5"), Decimal("2.5"), "(]")]),
+         Multirange([Range(Decimal("1.5"), Decimal("2.5"), "(]")])),
+        ("datemultirange",
+         DateMultirange([DateRange(date(2020, 1, 1), date(2020, 1, 31), "(]"),
+                         DateRange(date(2020, 3, 1), None)]),
+         Multirange([Range(date(2020, 1, 2), date(2020, 2, 1)), Range(date(2020, 3, 1), None)])),
+        ("tsmultirange",
+         TimestampMultirange([TimestampRange(datetime(2020, 1, 1, 10), None)]),
+         Multirange([Range(datetime(2020, 1, 1, 10), None)])),
+        ("tstzmultirange",
+         TimestamptzMultirange([TimestamptzRange(datetime(2020, 1, 1, 10, tzinfo=utc),
+                                                 datetime(2020, 1, 2, tzinfo=utc), "[]")]),
+         Multirange([Range(datetime(2020, 1, 1, 10, tzinfo=utc),
+                           datetime(2020, 1, 2, tzinfo=utc), "[]")])),
+    ]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    src = f"multirange_copy_src_{os.getpid()}"
+    dst = f"multirange_copy_dst_{os.getpid()}"
+    try:
+        for binary in (False, True):
+            with c.cursor(binary=binary) as cur:
+                for name, value, expected in cases:
+                    cur.execute(
+                        f"SELECT %s::{name}, ARRAY[%s::{name}, '{{}}'::{name}]",
+                        (value, value))
+                    assert cur.fetchone() == (expected, [expected, Multirange()]), (
+                        binary, name)
+        rows = [
+            (1, Int4Multirange([Int4Range(100000, 100005), Int4Range(100007, 100009)]),
+             DateMultirange([DateRange(date(2020, 1, 1), None)]), NumericMultirange()),
+            (2, None, None, None),
+        ]
+        with c.cursor(binary=True) as cur:
+            for table in (src, dst):
+                cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+                cur.execute(f'CREATE TABLE "{table}" '
+                            "(id int, m int4multirange, d datemultirange, n nummultirange)")
+            with cur.copy(f'COPY "{src}" FROM STDIN (FORMAT BINARY)') as cp:
+                cp.set_types(["int4", "int4multirange", "datemultirange", "nummultirange"])
+                for row in rows:
+                    cp.write_row(row)
+            for fmt in ("BINARY", "TEXT"):
+                cur.execute(f'DELETE FROM "{dst}"')
+                data = b""
+                with cur.copy(f'COPY "{src}" TO STDOUT (FORMAT {fmt})') as cp:
+                    for chunk in cp:
+                        data += bytes(chunk)
+                with cur.copy(f'COPY "{dst}" FROM STDIN (FORMAT {fmt})') as cp:
+                    cp.write(data)
+                cur.execute(f'SELECT * FROM "{dst}" ORDER BY id')
+                assert cur.fetchall() == [
+                    (1, Multirange([Range(100000, 100005), Range(100007, 100009)]),
+                     Multirange([Range(date(2020, 1, 1), None)]), Multirange()),
+                    (2, None, None, None),
+                ], fmt
+    finally:
+        with c.cursor() as cur:
+            for table in (src, dst):
+                cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
 # ---- pg_cancel_backend() / pg_terminate_backend() --------------------------
 
 
@@ -507,6 +886,19 @@ def test_pg_cancel_terminate_unknown_pid():
             assert cur.execute("select pg_terminate_backend(2147483647)").fetchone()[0] is False
         assert len(notices) == 2, notices
         assert all("is not a PostgreSQL backend process" in n for n in notices), notices
+    finally:
+        c.close()
+
+
+def test_pg_cancel_terminate_negative_pid():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        with c.cursor() as cur:
+            assert cur.execute("select pg_cancel_backend(-1)").fetchone()[0] is False
+            assert cur.execute("select pg_terminate_backend(-1)").fetchone()[0] is False
+        assert notices == ["PID -1 is not a PostgreSQL backend process"] * 2, notices
     finally:
         c.close()
 
@@ -601,6 +993,318 @@ def test_standalone_commit_rollback_no_txn_warns_25p01():
         c.close()
 
 
+def test_set_local_outside_a_transaction_block_warns_25p01():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.sqlstate, d.message_primary)))
+    try:
+        with c.cursor() as cur:
+            cur.execute("SHOW application_name")
+            before = cur.fetchone()
+            cur.execute("SET LOCAL application_name = 'set_local_warns'")
+            cur.execute("SELECT set_config('application_name', 'set_config_quiet', true)")
+            cur.execute("SHOW application_name")
+            assert cur.fetchone() == before
+        assert diags == [("WARNING", "25P01", "SET LOCAL can only be used in transaction blocks")], diags
+    finally:
+        c.close()
+
+
+def test_engine_warning_reaches_the_client_as_a_notice():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
+    try:
+        with c.cursor() as cur:
+            cur.execute("SET profiling_mode = 'standard'")
+        assert [s for s, _ in diags] == ["WARNING"], diags
+        assert "profiling_mode setting is deprecated" in diags[0][1], diags
+    finally:
+        c.close()
+
+
+def test_distinct_statistics_on_a_boolean_or_bit_column_warn():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
+    try:
+        with c.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS distinct_warn")
+            cur.execute(
+                "CREATE TABLE distinct_warn "
+                "(id INT PRIMARY KEY, flag BOOLEAN, bits BIT, v BIGINT)"
+            )
+            cur.execute(
+                "CREATE INDEX distinct_warn_idx ON distinct_warn USING inverted(id) "
+                "INCLUDE (flag included (distinct = 'exact'), "
+                "bits included (distinct = 'sampled'), "
+                "v included (distinct = 'exact'))"
+            )
+        assert diags == [
+            (
+                "WARNING",
+                "Column 'flag': distinct statistics of a BOOLEAN column "
+                "do not help query planning",
+            ),
+            (
+                "WARNING",
+                "Column 'bits': distinct statistics of a BIT column "
+                "do not help query planning",
+            ),
+        ], diags
+    finally:
+        with c.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS distinct_warn")
+        c.close()
+
+
+def test_client_side_password_hash_and_md5_rename_notice():
+    role = f"pw_client_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[tuple] = []
+    admin.add_notice_handler(lambda d: notices.append((d.severity, d.message_primary)))
+    try:
+        admin.execute(f"CREATE ROLE {role} LOGIN")
+        verifier = admin.pgconn.encrypt_password(b"pw_client_secret", role.encode()).decode()
+        assert verifier.startswith("SCRAM-SHA-256$"), verifier
+        admin.execute(f"ALTER ROLE {role} PASSWORD '{verifier}'")
+        with psycopg.connect(**{**conn_kwargs(), "user": role, "password": "pw_client_secret"}) as c:
+            assert c.execute("SELECT current_user").fetchone() == (role,)
+        admin.execute("SET password_encryption = 'md5'")
+        md5 = admin.pgconn.encrypt_password(b"pw_client_secret", role.encode()).decode()
+        assert md5 == "md5" + hashlib.md5(b"pw_client_secret" + role.encode()).hexdigest(), md5
+        admin.execute(f"ALTER ROLE {role} PASSWORD '{md5}'")
+        admin.execute(f"ALTER ROLE {role} RENAME TO {role}_r")
+        assert ("NOTICE", "MD5 password cleared because of role rename") in notices, notices
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.execute(f"DROP ROLE IF EXISTS {role}_r")
+        admin.close()
+
+
+def test_vacuum_walk_warns_only_about_tables_the_role_can_see():
+    suffix = os.getpid()
+    role = f"vac_walk_role_{suffix}"
+    hidden = f"vac_walk_hidden_{suffix}"
+    shown = f"vac_walk_shown_{suffix}"
+    index = f"vac_walk_ix_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'vac_walk_pw'")
+        admin.execute(f"CREATE TABLE {hidden} (a integer)")
+        admin.execute(f"CREATE INDEX {index} ON {hidden} USING inverted(a)")
+        admin.execute(f"CREATE TABLE {shown} (a integer)")
+        admin.execute(f"GRANT SELECT ON {shown} TO {role}")
+        c = psycopg.connect(
+            **{**conn_kwargs(), "user": role, "password": "vac_walk_pw"}, autocommit=True
+        )
+        notices: list[str] = []
+        c.add_notice_handler(lambda d: notices.append(d.message_primary))
+        try:
+            c.execute("VACUUM (COMPACT_ALL)")
+            c.execute("VACUUM (FLUSH_ALL)")
+            with pytest.raises(psycopg.errors.UndefinedObject) as ei:
+                c.execute(f"VACUUM (FLUSH_INDEX) {index}")
+            assert ei.value.diag.message_primary == f'relation "{index}" does not exist'
+        finally:
+            c.close()
+        assert f'permission denied to compact "{shown}", skipping it' in notices, notices
+        assert f'permission denied to flush "{shown}", skipping it' in notices, notices
+        assert not any(hidden in n or index in n for n in notices), notices
+    finally:
+        admin.execute(f"DROP TABLE IF EXISTS {hidden}")
+        admin.execute(f"DROP TABLE IF EXISTS {shown}")
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.close()
+
+
+def test_analyze_without_maintain_warns_and_skips():
+    suffix = os.getpid()
+    role = f"analyze_reader_{suffix}"
+    table = f"analyze_ledger_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'analyze_pw'")
+        admin.execute(f"CREATE TABLE {table} (a integer)")
+        admin.execute(f"GRANT SELECT ON {table} TO {role}")
+        c = psycopg.connect(
+            **{**conn_kwargs(), "user": role, "password": "analyze_pw"}, autocommit=True
+        )
+        notices: list[str] = []
+        c.add_notice_handler(lambda d: notices.append(d.message_primary))
+        try:
+            c.execute(f"ANALYZE {table}")
+            c.execute(f"VACUUM {table}")
+        finally:
+            c.close()
+        assert notices == [
+            f'permission denied to analyze "{table}", skipping it',
+            f'permission denied to vacuum "{table}", skipping it',
+        ], notices
+    finally:
+        admin.execute(f"DROP TABLE IF EXISTS {table}")
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.close()
+
+
+def test_partial_grant_and_revoke_warn_as_postgresql():
+    suffix = os.getpid()
+    grantor = f"pgw_grantor_{suffix}"
+    grantee = f"pgw_grantee_{suffix}"
+    other = f"pgw_other_{suffix}"
+    table = f"pgw_ledger_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {grantor} LOGIN PASSWORD 'pgw_pw'")
+        admin.execute(f"CREATE ROLE {grantee}")
+        admin.execute(f"CREATE ROLE {other}")
+        admin.execute(f"CREATE TABLE {table} (a integer, b integer)")
+        admin.execute(f"GRANT SELECT ON {table} TO {grantor}")
+        admin.execute(f"GRANT INSERT ON {table} TO {grantor} WITH GRANT OPTION")
+        admin.execute(f"GRANT UPDATE (a) ON {table} TO {grantor} WITH GRANT OPTION")
+        c = psycopg.connect(
+            **{**conn_kwargs(), "user": grantor, "password": "pgw_pw"}, autocommit=True
+        )
+        diags: list[tuple] = []
+        c.add_notice_handler(lambda d: diags.append((d.severity, d.sqlstate, d.message_primary)))
+        try:
+            c.execute(f"GRANT SELECT ON {table} TO {grantee}")
+            c.execute(f"GRANT SELECT, INSERT ON {table} TO {grantee}")
+            c.execute(f"GRANT ALL ON {table} TO {grantee}")
+            c.execute(f"GRANT UPDATE (a, b) ON {table} TO {grantee}")
+            c.execute(f"REVOKE SELECT ON {table} FROM {grantee}")
+            c.execute(f"REVOKE INSERT ON {table} FROM {grantee}")
+            c.execute(f"GRANT SELECT ON {table} TO {grantee}, {other}")
+        finally:
+            c.close()
+        assert diags == [
+            ("WARNING", "01007", f'no privileges were granted for "{table}"'),
+            ("WARNING", "01007", f'not all privileges were granted for "{table}"'),
+            ("WARNING", "01007", f'no privileges were granted for column "b" of relation "{table}"'),
+            ("WARNING", "01006", f'no privileges could be revoked for "{table}"'),
+            ("WARNING", "01006", f'no privileges could be revoked for column "a" of relation "{table}"'),
+            ("WARNING", "01006", f'no privileges could be revoked for column "b" of relation "{table}"'),
+            ("WARNING", "01007", f'no privileges were granted for "{table}"'),
+        ], diags
+        held = admin.execute(
+            f"SELECT has_table_privilege('{grantee}', '{table}', 'SELECT'),"
+            f" has_table_privilege('{grantee}', '{table}', 'INSERT'),"
+            f" has_column_privilege('{grantee}', '{table}', 'a', 'UPDATE'),"
+            f" has_column_privilege('{grantee}', '{table}', 'b', 'UPDATE')"
+        ).fetchone()
+        assert held == (False, False, True, False), held
+    finally:
+        admin.execute(f"DROP TABLE IF EXISTS {table}")
+        admin.execute(f"DROP ROLE IF EXISTS {other}")
+        admin.execute(f"DROP ROLE IF EXISTS {grantee}")
+        admin.execute(f"DROP ROLE IF EXISTS {grantor}")
+        admin.close()
+
+
+def test_repeated_membership_grant_and_revoke_notify_as_postgresql():
+    suffix = os.getpid()
+    group = f"mbn_group_{suffix}"
+    member = f"mbn_member_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    admin.add_notice_handler(lambda d: diags.append((d.severity, d.sqlstate, d.message_primary)))
+    try:
+        admin.execute(f"CREATE ROLE {group}")
+        admin.execute(f"CREATE ROLE {member}")
+        admin.execute(f"GRANT {group} TO {member}")
+        admin.execute(f"GRANT {group} TO {member}")
+        admin.execute(f"REVOKE {group} FROM {member}")
+        admin.execute(f"REVOKE {group} FROM {member}")
+        assert diags == [
+            (
+                "NOTICE",
+                "00000",
+                f'role "{member}" has already been granted membership in role "{group}" by role "postgres"',
+            ),
+            (
+                "WARNING",
+                "01000",
+                f'role "{member}" has not been granted membership in role "{group}" by role "postgres"',
+            ),
+        ], diags
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {member}")
+        admin.execute(f"DROP ROLE IF EXISTS {group}")
+        admin.close()
+
+
+def test_unenforced_setting_warns_when_its_value_changes():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        with c.cursor() as cur:
+            cur.execute("SET DateStyle = 'German'")
+            cur.execute("RESET DateStyle")
+            cur.execute("SET IntervalStyle = 'sql_standard'")
+            cur.execute("SET IntervalStyle = 'postgres'")
+            cur.execute("SET client_min_messages = warning")
+            cur.execute("RESET ALL")
+        assert notices == [
+            f'parameter "{name}" is accepted for compatibility but is not '
+            "enforced by serened"
+            for name in ("client_min_messages", "client_min_messages")
+        ], notices
+    finally:
+        c.close()
+
+
+def test_offset_without_guaranteed_order_warns():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
+    grouped = "SELECT k, count(*) FROM (VALUES ('a'), ('b'), ('a')) t(k) GROUP BY k"
+    try:
+        with c.cursor() as cur:
+            cur.execute(grouped + " ORDER BY k OFFSET 1")
+            assert cur.fetchall() == [("b", 1)]
+            assert diags == [], diags
+            cur.execute(grouped + " OFFSET 1")
+            assert len(cur.fetchall()) == 1
+        assert [s for s, _ in diags] == ["WARNING"], diags
+        assert "row order is not guaranteed" in diags[0][1], diags
+    finally:
+        c.close()
+
+
+def test_reindex_forwards_the_notices_of_its_scan(tmp_path):
+    name = f"rnf_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        with c.cursor() as cur:
+            cur.execute(
+                "COPY (SELECT i AS id, 'row ' || i AS body FROM range(3) t(i)) "
+                f"TO '{tmp_path}/{name}_1.parquet'")
+            cur.execute(
+                f'CREATE VIEW "{name}" AS SELECT id, any_value(body) AS body '
+                f"FROM read_parquet('{tmp_path}/{name}_*.parquet') "
+                "GROUP BY id OFFSET 0")
+            cur.execute(
+                f'CREATE INDEX "{name}_idx" ON "{name}" '
+                "USING inverted (id, body) "
+                "WITH (reindex_interval = 0, compaction_interval = 0)")
+            cur.execute(
+                "COPY (SELECT i AS id, 'row ' || i AS body "
+                f"FROM range(3, 5) t(i)) TO '{tmp_path}/{name}_2.parquet'")
+            notices.clear()
+            cur.execute(f"SELECT * FROM sdb_reindex('{name}_idx')")
+            assert cur.fetchall() == [("rebuild", 0, 0, 0, 0)]
+        assert len(notices) == 1, notices
+        assert "row order is not guaranteed" in notices[0], notices
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP INDEX IF EXISTS "{name}_idx"')
+            cur.execute(f'DROP VIEW IF EXISTS "{name}"')
+        c.close()
+
+
 def test_copy_text_header():
     # PG honors HEADER in FORMAT text (DuckDB treats it as csv-only): TO STDOUT
     # emits the column-name header line, FROM STDIN skips the first line.
@@ -642,8 +1346,7 @@ def test_pg_cancel_backend_cancels_running_query():
         def run_long():
             try:
                 victim.execute(
-                    "select count(*) from generate_series(1, 100000000000) g(i)"
-                )
+                    "select count(*) from generate_series(1, 200000000000) g(i)")
                 outcome["sqlstate"] = "completed"
             except psycopg.Error as e:
                 outcome["sqlstate"] = e.sqlstate
@@ -663,3 +1366,241 @@ def test_pg_cancel_backend_cancels_running_query():
     finally:
         admin.close()
         victim.close()
+
+
+REWRITE_FAULT = "slow_expression_rewrite"
+STATISTICS_FAULT = "slow_statistics_propagation"
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+@pytest.mark.parametrize(
+    ("fault", "query"),
+    [
+        (
+            REWRITE_FAULT,
+            "SELECT x IN ({}) FROM (VALUES (0)) t(x)".format(
+                ", ".join(str(i) for i in range(1, 10001))),
+        ),
+        (
+            STATISTICS_FAULT,
+            " UNION ALL ".join(
+                f"SELECT DISTINCT x + {i} FROM (VALUES (0)) t(x)" for i in range(500)),
+        ),
+    ],
+    ids=["rewrite", "statistics"],
+)
+def test_statement_timeout_interrupts_planning(fault, query):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("SET statement_timeout = '1s'")
+        c.execute(f"SET sdb_faults = '{fault}'")
+        start = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            c.execute(query)
+        elapsed = time.monotonic() - start
+        c.execute("RESET sdb_faults")
+    assert elapsed < 5, elapsed
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_statement_timeout_interrupts_a_vacuum_merge():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute("CREATE TABLE vacuum_merge_timeout (id BIGINT, body TEXT) "
+                  "WITH (compaction_interval = 0)")
+        for _ in range(4):
+            c.execute("INSERT INTO vacuum_merge_timeout "
+                      "SELECT i, 'x' || i FROM range(500000) t(i)")
+        c.execute("VACUUM (FLUSH_TABLE) vacuum_merge_timeout")
+        c.execute("SET statement_timeout = '1s'")
+        c.execute("SET sdb_faults = 'slow_vacuum_merge'")
+        start = time.monotonic()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            c.execute("VACUUM (COMPACT_TABLE) vacuum_merge_timeout")
+        elapsed = time.monotonic() - start
+        c.execute("RESET sdb_faults")
+        c.execute("RESET statement_timeout")
+        c.execute("DROP TABLE vacuum_merge_timeout")
+    assert elapsed < 5, elapsed
+
+
+def test_binary_parameters_after_an_untyped_null():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        assert c.execute("SELECT %s, %b::INTEGER", (None, 7)).fetchone() == (None, 7)
+        assert c.execute(
+            "SELECT * FROM (VALUES (%b::INTEGER, %s), (%b::INTEGER, %s)) t(a, b)",
+            (1, None, 2, None),
+        ).fetchall() == [(1, None), (2, None)]
+
+
+def test_binary_parameters_after_an_untyped_null_in_a_transaction():
+    with psycopg.connect(**conn_kwargs()) as c:
+        assert c.execute("SELECT %s, %b::INTEGER", (None, 7)).fetchone() == (None, 7)
+        c.rollback()
+
+
+def _protocol_statements(c: psycopg.Connection) -> list[str]:
+    rows = c.execute(
+        "SELECT name FROM pg_prepared_statements WHERE NOT from_sql ORDER BY name",
+        prepare=False,
+    ).fetchall()
+    return [name for (name,) in rows]
+
+
+def test_prepared_statement_cache_flush_releases_server_statements():
+    with psycopg.connect(**conn_kwargs(), prepare_threshold=0) as c:
+        assert c.execute("SELECT %s::INTEGER + 1", (41,)).fetchone() == (42,)
+        assert c.execute("SELECT %s::TEXT", ("x",)).fetchone() == ("x",)
+        assert len(_protocol_statements(c)) == 2
+        c.rollback()
+        assert _protocol_statements(c) == []
+        assert c.execute("SELECT %s::INTEGER + 1", (1,)).fetchone() == (2,)
+        assert len(_protocol_statements(c)) == 1
+        c.rollback()
+
+
+def test_discard_all_drops_driver_prepared_statements():
+    with psycopg.connect(**conn_kwargs(), autocommit=True, prepare_threshold=0) as c:
+        assert c.execute("SELECT %s::INTEGER", (5,)).fetchone() == (5,)
+        c.execute("DISCARD ALL", prepare=False)
+        assert _protocol_statements(c) == []
+        assert c.execute("SELECT %s::INTEGER + 1", (6,)).fetchone() == (7,)
+
+
+def test_prepared_multi_statement_command_runs_every_execute():
+    # A command the parser expands into several statements runs on every
+    # Execute of its prepared statement, not only on the first.
+    a, b = "prep_multi_a", "prep_multi_b"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f'DROP TABLE IF EXISTS "{a}"')
+        c.execute(f'DROP TABLE IF EXISTS "{b}"')
+        c.execute(f'CREATE TABLE "{a}" (x INT)')
+        c.execute(f'CREATE TABLE "{b}" (y INT)')
+        try:
+            for attempt in range(3):
+                for truncate in (f'TRUNCATE "{a}", "{b}"',
+                                 f'TRUNCATE "{a}", "{b}" RESTART IDENTITY'):
+                    c.execute(f'INSERT INTO "{a}" VALUES (1)')
+                    c.execute(f'INSERT INTO "{b}" VALUES (2)')
+                    c.execute(truncate, prepare=True)
+                    counts = c.execute(
+                        f'SELECT (SELECT count(*) FROM "{a}"), '
+                        f'(SELECT count(*) FROM "{b}")').fetchone()
+                    assert counts == (0, 0), (attempt, truncate)
+        finally:
+            c.execute(f'DROP TABLE IF EXISTS "{a}"')
+            c.execute(f'DROP TABLE IF EXISTS "{b}"')
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%b"])
+def test_decimal_parameter_keeps_its_digits(fmt):
+    values = [
+        Decimal("1.5"),
+        Decimal("-0.000123"),
+        Decimal("0"),
+        Decimal("1E+20"),
+        Decimal("12345678901234567890.123456789012345678"),
+    ]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        for value in values:
+            (got,) = c.execute(f"SELECT {fmt}", (value,)).fetchone()
+            assert got == value, value
+        assert c.execute(f"SELECT {fmt} * 2", (Decimal("1.25"),)).fetchone() == (
+            Decimal("2.50"),
+        )
+        assert c.execute(
+            f"SELECT {fmt}", ([Decimal("1.5"), None, Decimal("-2.25")],)
+        ).fetchone() == ([Decimal("1.5"), None, Decimal("-2.25")],)
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%b"])
+def test_decimal_parameter_rounds_once_into_a_column(fmt):
+    table = "decimal_param_column"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.execute(f'CREATE TABLE "{table}" (a NUMERIC(10, 2))')
+        try:
+            c.execute(
+                f'INSERT INTO "{table}" VALUES ({fmt}), ({fmt}), ({fmt})',
+                (Decimal("1.005"), Decimal("1.2345"), Decimal("7")),
+            )
+            assert c.execute(f'SELECT a FROM "{table}" ORDER BY a').fetchall() == [
+                (Decimal("1.01"),),
+                (Decimal("1.23"),),
+                (Decimal("7.00"),),
+            ]
+            for value, count in (
+                (Decimal("1.005"), 0),
+                (Decimal("1.010"), 1),
+            ):
+                assert c.execute(
+                    f'SELECT count(*) FROM "{table}" WHERE a = {fmt}', (value,)
+                ).fetchone() == (count,), value
+            assert c.execute(
+                f'SELECT count(*) FROM "{table}" WHERE a < {fmt}',
+                (Decimal("1.0100001"),),
+            ).fetchone() == (1,)
+            for value in (Decimal("1E+40"), Decimal("99999999.995")):
+                with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+                    c.execute(f'INSERT INTO "{table}" VALUES ({fmt})', (value,))
+        finally:
+            c.execute(f'DROP TABLE IF EXISTS "{table}"')
+
+
+@pytest.mark.parametrize(
+    "query, sqlstate",
+    [
+        ("SELECT '1e40'::NUMERIC(10, 2)", "22003"),
+        ("SELECT '-Infinity'::NUMERIC(10, 2)", "22003"),
+        ("SELECT 'abc'::NUMERIC(10, 2)", "22P02"),
+        ("SELECT 12345.678::NUMERIC(5, 2)", "22003"),
+        ("SELECT 123456::NUMERIC(5, 2)", "22003"),
+        ("SELECT 0.99999::NUMERIC(5, 5)::NUMERIC(4, 4)", "22003"),
+        ("SELECT 1e40::FLOAT8::NUMERIC(10, 2)", "22003"),
+        ("SELECT 'Infinity'::FLOAT8::NUMERIC(10, 2)", "22003"),
+    ],
+)
+def test_numeric_cast_errors_report_postgresql_sqlstates(query, sqlstate):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.Error) as err:
+            c.execute(query)
+        assert err.value.sqlstate == sqlstate, query
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["SELECT 'NaN'::NUMERIC(10, 2)", "SELECT 'NaN'::FLOAT8::NUMERIC(10, 2)"],
+)
+def test_numeric_nan_is_refused_as_not_supported(query):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.errors.FeatureNotSupported):
+            c.execute(query)
+
+
+def test_numeric_text_input_reports_postgresql_sqlstates():
+    table = "numeric_text_input"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.execute(f'CREATE TABLE "{table}" (a NUMERIC(10, 2))')
+        try:
+            for text, sqlstate in (("1e40", "22003"), ("abc", "22P02")):
+                with pytest.raises(psycopg.Error) as err:
+                    c.execute(f'INSERT INTO "{table}" VALUES (%t)', (text,))
+                assert err.value.sqlstate == sqlstate, text
+                with pytest.raises(psycopg.Error) as err:
+                    with c.cursor().copy(f'COPY "{table}" FROM STDIN') as copy:
+                        copy.write(f"{text}\n")
+                assert err.value.sqlstate == sqlstate, text
+        finally:
+            c.execute(f'DROP TABLE IF EXISTS "{table}"')
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%b"])
+def test_jsonb_parameter(fmt):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        assert c.execute(f"SELECT {fmt}", (Jsonb({"a": [1, "x"]}),)).fetchone() == (
+            {"a": [1, "x"]},
+        )
+        assert c.execute(
+            f"SELECT {fmt}", ([Jsonb({"a": 1}), Jsonb([2])],)
+        ).fetchone() == ([{"a": 1}, [2]],)

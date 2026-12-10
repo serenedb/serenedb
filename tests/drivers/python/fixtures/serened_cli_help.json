@@ -2,21 +2,26 @@
   "generatedFrom": "serened --help",
   "title": "serened -- SereneDB pg-wire server",
   "usage": [
-    "serened <data-dir> [--flag=value ...]",
-    "serened shell [duckdb-shell args ...]",
-    "serened psql  [psql args ...]"
+    "serened <server-dir> [--flag=value ...]",
+    "serenedb server <server-dir> [--flag=value ...]",
+    "serenedb shell [shell args ...]",
+    "serenedb psql  [psql args ...]"
   ],
   "commands": [
     {
-      "command": "serened <data-dir> [--flag=value ...]",
-      "description": "Start the SereneDB pg-wire server, using the optional data directory and flags."
+      "command": "serened <server-dir> [--flag=value ...]",
+      "description": "Start the SereneDB pg-wire server, using the optional server directory and flags."
     },
     {
-      "command": "serened shell [duckdb-shell args ...]",
-      "description": "Open the embedded DuckDB shell without starting the SereneDB server."
+      "command": "serenedb server <server-dir> [--flag=value ...]",
+      "description": "Start the SereneDB pg-wire server, using the optional server directory and flags."
     },
     {
-      "command": "serened psql  [psql args ...]",
+      "command": "serenedb shell [shell args ...]",
+      "description": "Open the embedded SQL shell without starting the SereneDB server."
+    },
+    {
+      "command": "serenedb psql  [psql args ...]",
       "description": "Open the psql-compatible shell subcommand without starting the SereneDB server."
     }
   ],
@@ -70,6 +75,16 @@
       "label": "Server",
       "flags": [
         {
+          "name": "abandon_wal",
+          "flag": "--abandon_wal",
+          "type": "",
+          "defaultValue": "",
+          "description": "The id of a lost WAL directory that owns a server directory on an object store: the server starts from its last snapshot, and the commits that only that WAL holds are lost.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
           "name": "auth_api_key",
           "flag": "--auth_api_key",
           "type": "",
@@ -100,16 +115,6 @@
           "categoryLabel": "Server"
         },
         {
-          "name": "background_threads",
-          "flag": "--background_threads",
-          "type": "",
-          "defaultValue": "0",
-          "description": "Number of background worker threads (drop / cleanup / maintenance tasks; later object-store prefetch). 0 = auto-detect.",
-          "source": "server",
-          "category": "server",
-          "categoryLabel": "Server"
-        },
-        {
           "name": "cpu_threads",
           "flag": "--cpu_threads",
           "type": "",
@@ -124,7 +129,7 @@
           "flag": "--hba_config",
           "type": "",
           "defaultValue": "",
-          "description": "Path to the host-based authentication config file. Empty (the default) uses <datadir>/pg_hba.conf; a relative path is resolved against the data directory.",
+          "description": "Path to the host-based authentication config file. Empty (the default) uses <server directory>/pg_hba.conf; a relative path is resolved against the server directory.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -144,7 +149,17 @@
           "flag": "--http_cors_origins",
           "type": "",
           "defaultValue": "",
-          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes an allowed Origin and answers preflight OPTIONS.",
+          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes a listed Origin with credentials allowed, answers '*' without them, and answers preflight OPTIONS.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
+          "name": "ident_config",
+          "flag": "--ident_config",
+          "type": "",
+          "defaultValue": "",
+          "description": "Path to the user name map file (pg_ident.conf syntax). Empty (the default) uses <server directory>/pg_ident.conf; a relative path is resolved against the server directory.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -164,7 +179,7 @@
           "flag": "--io_threads",
           "type": "",
           "defaultValue": "0",
-          "description": "IO threads for HTTP and pg-wire connections (0 = max(1, cpu_count / 4)).",
+          "description": "IO threads for HTTP and pg-wire connections and for timers (0 = one per physical core).",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -174,7 +189,7 @@
           "flag": "--listen",
           "type": "",
           "defaultValue": "postgres://127.0.0.1:7890",
-          "description": "Listener URL(s), comma-separated or repeated (last-wins). Each is one listener: postgres://host:port[?sslmode=...], http(s)://host:port?api=es, postgres:///path/to.sock (unix).",
+          "description": "Listener URL(s), comma-separated or repeated (last-wins). Each is one listener: postgres://host:port[?sslmode=...], http(s)://host:port?api=mcp&api=otel (es needs a listener of its own), postgres:///path/to.sock (unix). A postgres listener needs an explicit port, http(s) defaults to 80/443; a path after the port is ignored.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -190,6 +205,16 @@
           "categoryLabel": "Server"
         },
         {
+          "name": "max_temp_directory_size",
+          "flag": "--max_temp_directory_size",
+          "type": "",
+          "defaultValue": "",
+          "description": "The most disk space the temporary directory may take, such as 100GiB; queries that spill remove copies of evicted blocks to make room. Empty is 90% of the disk space available where it lies.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
           "name": "pg_max_message_bytes",
           "flag": "--pg_max_message_bytes",
           "type": "",
@@ -200,21 +225,21 @@
           "categoryLabel": "Server"
         },
         {
-          "name": "recovery_replay_depth",
-          "flag": "--recovery_replay_depth",
+          "name": "remap_executable",
+          "flag": "--remap_executable",
           "type": "",
-          "defaultValue": "0",
-          "description": "Maximum WAL chunks in flight per inverted index during recovery replay (the prefetch window; bounds replay memory). 0 = auto (4 x cpu threads).",
+          "defaultValue": "false",
+          "description": "Copy the server's machine code into anonymous huge-page memory at startup, so the first queries after a cold start pay no code page faults and the code runs from huge pages. Off, the machine code is locked in memory instead, or pre-read where locking is not permitted, and perf can symbolize it, which it cannot for anonymous code. Read-only data is pre-read either way. On by default in Release builds, and off in the others.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
         },
         {
-          "name": "remap_executable",
-          "flag": "--remap_executable",
+          "name": "require_existing",
+          "flag": "--require_existing",
           "type": "",
-          "defaultValue": "true",
-          "description": "Copy the server's machine code into anonymous huge-page memory at startup and pre-read its read-only data, so the first queries after a cold start pay no code page faults. Turn off when profiling with perf, which symbolizes only file-backed code.",
+          "defaultValue": "false",
+          "description": "Refuse to start when the server directory holds no server, instead of creating a new one.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -224,17 +249,17 @@
           "flag": "--server_directory",
           "type": "",
           "defaultValue": "serenedb-data",
-          "description": "Path to the database directory. A positional argument, if given, takes precedence.",
+          "description": "Path to the server directory. A positional argument, if given, takes precedence.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
         },
         {
-          "name": "skip_search_recovery",
-          "flag": "--skip_search_recovery",
+          "name": "temp_directory",
+          "flag": "--temp_directory",
           "type": "",
-          "defaultValue": "false",
-          "description": "Do not replay the search-table WAL at startup; search tables come up with what their last refresh made durable.",
+          "defaultValue": "",
+          "description": "Local directory for the temporary files of queries that spill to disk and the copies of evicted blocks of object store files, which the server reads again after a restart. Empty uses <server directory>/temp; a server directory on an object store needs it.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
@@ -298,6 +323,16 @@
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"
+        },
+        {
+          "name": "wal_directory",
+          "flag": "--wal_directory",
+          "type": "",
+          "defaultValue": "",
+          "description": "Local directory for the write-ahead log (WAL) of the commits since the last snapshot. Empty uses <server directory>/wal; a server directory on an object store needs it.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
         }
       ]
     },
@@ -330,52 +365,10 @@
           "flag": "--log_storage",
           "type": "",
           "defaultValue": "stdout",
-          "description": "Log destination at process start. Accepted values: 'stdout' (default; systemd/container log drivers capture it), 'memory' (queryable via SELECT * FROM duckdb_logs()), or 'file' (uses --log_path). Override at runtime with `CALL enable_logging(storage='<value>', storage_path='<path>')`.",
+          "description": "Log destination at process start. Accepted values: 'stdout' (default; systemd/container log drivers capture it), 'memory' (queryable via SELECT * FROM sdb_logs()), or 'file' (uses --log_path). Override at runtime with `CALL enable_logging(storage='<value>', storage_path='<path>')`.",
           "source": "log",
           "category": "log",
           "categoryLabel": "Logging"
-        }
-      ]
-    },
-    {
-      "id": "server/catalog/boot.cpp",
-      "label": "server/catalog/boot.cpp",
-      "flags": [
-        {
-          "name": "missing_database",
-          "flag": "--missing_database",
-          "type": "",
-          "defaultValue": "refuse",
-          "description": "What boot does with a database whose data file is missing: 'refuse' (default) stops the server, 'skip' leaves it unattached, 'drop' removes it from the catalog.",
-          "source": "server/catalog/boot.cpp",
-          "category": "server/catalog/boot.cpp",
-          "categoryLabel": "server/catalog/boot.cpp"
-        }
-      ]
-    },
-    {
-      "id": "server/docs/builder/docs_bootstrap.cpp",
-      "label": "server/docs/builder/docs_bootstrap.cpp",
-      "flags": [
-        {
-          "name": "build_docs_index",
-          "flag": "--build_docs_index",
-          "type": "",
-          "defaultValue": "",
-          "description": "Index the documentation corpus named by --docs_corpus into this directory and exit, without starting a listener. The build runs it on the freshly linked binary and writes the index into that binary; see CONTRIBUTING.md.",
-          "source": "server/docs/builder/docs_bootstrap.cpp",
-          "category": "server/docs/builder/docs_bootstrap.cpp",
-          "categoryLabel": "server/docs/builder/docs_bootstrap.cpp"
-        },
-        {
-          "name": "docs_corpus",
-          "flag": "--docs_corpus",
-          "type": "",
-          "defaultValue": "",
-          "description": "The documentation corpus --build_docs_index reads, as written by scripts/generate_docs.py --corpus.",
-          "source": "server/docs/builder/docs_bootstrap.cpp",
-          "category": "server/docs/builder/docs_bootstrap.cpp",
-          "categoryLabel": "server/docs/builder/docs_bootstrap.cpp"
         }
       ]
     }

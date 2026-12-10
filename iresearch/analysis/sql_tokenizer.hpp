@@ -20,39 +20,86 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+#include <absl/synchronization/mutex.h>
+
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 
+#include "iresearch/utils/serializer.hpp"
 #include "tokenizer.hpp"
 
-namespace duckdb {
-
-class Expression;
-class ParsedExpression;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 struct SqlCall;
+struct TokenizerOptions;
+
+inline constexpr std::string_view kInputColumn = "input";
+
+class BoundSqlExpression final : private util::Noncopyable {
+ public:
+  explicit BoundSqlExpression(
+    std::string bytes, duckdb::unique_ptr<duckdb::Expression> expr = nullptr);
+  ~BoundSqlExpression();
+
+  std::string_view Bytes() const noexcept { return _bytes; }
+
+  const duckdb::Expression& Get(duckdb::ClientContext& ctx,
+                                std::string_view owner);
+
+ private:
+  std::string _bytes;
+  absl::Mutex _mutex;
+  duckdb::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
+};
+
+template<typename Context>
+void SerdeWrite(Context ctx, const std::shared_ptr<BoundSqlExpression>& bound) {
+  utils::detail::WriteString(ctx.io(), bound->Bytes());
+}
+
+template<typename Context>
+void SerdeRead(Context ctx, std::shared_ptr<BoundSqlExpression>& bound) {
+  bound = std::make_shared<BoundSqlExpression>(ctx.io().ReadString());
+}
+
+struct BoundSql {
+  std::shared_ptr<BoundSqlExpression> expression;
+  duckdb::LogicalType type;
+};
+
+BoundSql BindSql(BindContext& ctx, std::string_view owner,
+                 std::string_view text, const duckdb::LogicalType& input,
+                 absl::FunctionRef<duckdb::unique_ptr<duckdb::Expression>(
+                   duckdb::unique_ptr<duckdb::Expression>)>
+                   shape);
 
 class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
   struct Options {
     using Owner = SqlTokenizer;
     std::string expression;
+    bool list = false;
+    std::shared_ptr<BoundSqlExpression> bound;
   };
 
   static constexpr std::string_view type_name() noexcept { return "sql"; }
-  static ptr Make(Options opts);
 
-  explicit SqlTokenizer(Options opts);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits ResolveTraits(const Options& options) noexcept {
+    return {.unique = !options.list};
+  }
+  static ptr Make(const Options& options, const MakeContext& ctx);
+
+  SqlTokenizer(const Options& options, const MakeContext& ctx);
   ~SqlTokenizer() override;
 
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<SqlTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final;
 
   void Bind(duckdb::ClientContext& ctx) final;
   void Unbind() noexcept final;
@@ -67,16 +114,16 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
             doc_id_t first_doc, TokenSink& sink, FillCtx ctx) final;
 
  private:
-  void BindExpression(duckdb::ClientContext& ctx);
-
-  std::unique_ptr<duckdb::ParsedExpression> _parsed;
-  std::unique_ptr<duckdb::Expression> _expr;
+  std::shared_ptr<BoundSqlExpression> _expression;
   std::unique_ptr<SqlCall> _call;
+  duckdb::LogicalType _input;
 };
 
 class SqlPredicate final : private util::Noncopyable {
  public:
-  SqlPredicate(std::string_view owner, std::string_view expression);
+  SqlPredicate(std::string_view owner,
+               std::shared_ptr<BoundSqlExpression> expression,
+               duckdb::LogicalTypeId input);
   ~SqlPredicate();
 
   void Bind(duckdb::ClientContext& ctx);
@@ -88,12 +135,10 @@ class SqlPredicate final : private util::Noncopyable {
   size_t MemoryUsage() const noexcept;
 
  private:
-  void BindExpression(duckdb::ClientContext& ctx);
-
   std::string_view _owner;
-  std::unique_ptr<duckdb::ParsedExpression> _parsed;
-  std::unique_ptr<duckdb::Expression> _expr;
+  std::shared_ptr<BoundSqlExpression> _expression;
   std::unique_ptr<SqlCall> _call;
+  duckdb::LogicalType _input;
 };
 
 }  // namespace irs::analysis

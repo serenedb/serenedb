@@ -1,5 +1,7 @@
 ---
-title: Utility Functions
+title: "Utility Functions: coalesce, UUIDs and sequences"
+sidebar_label: Utility Functions
+description: "Replace NULLs with coalesce or ifnull, generate UUIDs and advance sequences with nextval. Read settings with current_setting and list files with glob."
 split: headings
 ---
 
@@ -31,18 +33,19 @@ The functions below are difficult to categorize into specific function types and
 | [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | Returns the upper boundaries of a partition of the interval `[min, max]` into `bin_count` equal-sized subintervals (for use with, e.g., [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries)). If `nice = true`, then `min`, `max` and `bincount` may be adjusted to produce more aesthetically pleasing results.                                          |
 | [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Synchronize WAL with file for (optional) database interrupting transactions.                                                                                                                                                                                                                                                                                                        |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | Return a random UUID similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.                                                                                                                                                                                                                                                                                                       |
-| [`getenv(var)`](#getenvvar)                                                                          | Returns the value of the environment variable `var`. Only available in the command line client (`serened shell`).                                                                                                                                                                                                                                  |
+| [`getenv(var)`](#getenvvar)                                                                          | Returns the value of the environment variable `var`. Only available in the command line client (`serenedb shell`).                                                                                                                                                                                                                                  |
 | [`hash(value)`](#hashvalue)                                                                          | Returns a `UBIGINT` with a hash of `value`. The used hash function may change across SereneDB versions.                                                                                                                                                                                                                                                                             |
 | [`icu_sort_key(string, collator)`](#icu_sort_keystring-collator)                                     | Surrogate [sort key](https://unicode-org.github.io/icu/userguide/collation/architecture.html#sort-keys) used to sort special characters according to the specific locale. Collator parameter is optional.                                                                                                                                                                             |
 | [`if(a, b, c)`](#ifa-b-c)                                                                            | Ternary conditional operator.                                                                                                                                                                                                                                                                                                                                                       |
 | [`ifnull(expr, other)`](#ifnullexpr-other)                                                           | A two-argument version of coalesce.                                                                                                                                                                                                                                                                                                                                                 |
 | [`is_histogram_other_bin(arg)`](#is_histogram_other_binarg)                                          | Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../sql/functions/aggregates/index.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries) function.            |
+| [`lastval()`](#lastval)                                                                              | Return the value `nextval` most recently returned in the current session, for whichever sequence it advanced.                                                                                                                                                                                                                                                                      |
 | [`md5(string)`](#md5string)                                                                          | Returns the MD5 hash of the `string` as a `VARCHAR`.                                                                                                                                                                                                                                                                                                                                |
 | [`md5_number(string)`](#md5_numberstring)                                                            | Returns the MD5 hash of the `string` as a `UHUGEINT`.                                                                                                                                                                                                                                                                                                                               |
 | [`md5_number_lower(string)`](#md5_number_lowerstring)                                                | Returns the lower 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.                                                                                                                                                                                                                                                                                                    |
 | [`md5_number_upper(string)`](#md5_number_upperstring)                                                | Returns the upper 64-bit segment of the MD5 hash of the `string` as a `UBIGINT`.                                                                                                                                                                                                                                                                                                    |
 | [`nextval('sequence_name')`](#nextvalsequence_name)                                                  | Return the following value of the sequence.                                                                                                                                                                                                                                                                                                                                         |
-| [`nullif(a, b)`](#nullifa-b)                                                                         | Return `NULL` if `a = b`, else return `a`. Equivalent to `CASE WHEN a = b THEN NULL ELSE a END`.                                                                                                                                                                                                                                                                                    |
+| [`nullif(a, b)`](#nullifa-b)                                                                         | Return `NULL` if `a = b`, else return `a`, in the type `a` and `b` are compared in.                                                                                                                                                                                                                                                                                                 |
 | [`parse_formatted_bytes(string)`](#parse_formatted_bytesstring)                                      | Parse a human-readable byte size string (e.g., `'16 KiB'`) into a `UBIGINT` number of bytes. Throws an error on invalid input.                                                                                                                                                                                                                                                      |
 | [`pg_typeof(expression)`](#pg_typeofexpression)                                                      | Returns the lower case name of the data type of the result of the expression. For PostgreSQL compatibility.                                                                                                                                                                                                                                                                         |
 | [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that parses and executes the query defined in _`query_string`_. Only constant strings are allowed. Warning: this function allows invoking arbitrary queries, potentially altering the database state.                                                                                                                                                                |
@@ -50,6 +53,7 @@ The functions below are difficult to categorize into specific function types and
 | [`query_table(`_`tbl_names`_`, [`_`by_name`_`])`](#query_tabletbl_names-by_name)                     | Table function that returns the union of tables given in _`tbl_names`_. If the optional _`by_name`_ parameter is set to `true`, it uses [`UNION ALL BY NAME`](../../sql/query_syntax/setops/index.md#union-all-by-name) semantics.                                                                                                                                                  |
 | [`read_blob(source)`](#read_blobsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `BLOB`. See the [`read_blob` guide](../../cookbook/file_formats/read_file.md#read_blob) for more details.                                                                                                                                                                               |
 | [`read_text(source)`](#read_textsource)                                                              | Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details. |
+| [`set_config(setting_name, new_value, is_local)`](#set_configsetting_name-new_value-is_local)        | Set the configuration setting and return its new value; with `is_local` `true`, until the end of the transaction. |
 | [`sha1(string)`](#sha1string)                                                                        | Returns a `VARCHAR` with the SHA-1 hash of the `string`.                                                                                                                                                                                                                                                                                                                            |
 | [`sha256(string)`](#sha256string)                                                                    | Returns a `VARCHAR` with the SHA-256 hash of the `string`.                                                                                                                                                                                                                                                                                                                          |
 | [`sleep_ms(milliseconds)`](#sleep_msmilliseconds)                                                    | Pause execution for the specified number of milliseconds. Returns `NULL`.                                                                                                                                                                                                                                                                                                           |
@@ -145,6 +149,8 @@ Return the current value of the configuration setting.
 
 <SqlLogicTest id="sql/functions/utility/current_setting" />
 
+The setting can also be a [custom parameter](../statements/set/index.md#custom-parameters) such as `app.tenant`. `current_setting('setting_name', true)` returns `NULL` instead of failing when no such setting exists.
+
 #### `currval('sequence_name')`
 
 Return the current value of the sequence. Note that `nextval` must be called at least once prior to calling `currval`.
@@ -177,7 +183,7 @@ Return a random UUID (UUIDv4) similar to this: `eeccb8c5-9943-b2bb-bb5e-222f4e14
 
 #### `getenv(var)`
 
-Returns the value of the environment variable `var`. Only available in the command line client ([`serened shell`](../../clients/serened-shell.md)).
+Returns the value of the environment variable `var`. Only available in the command line client ([`serenedb shell`](../../clients/serened-shell.md)).
 
 <SqlLogicTest id="sql/functions/utility/getenv" />
 
@@ -186,6 +192,12 @@ Returns the value of the environment variable `var`. Only available in the comma
 Returns a `UBIGINT` with the hash of the `value`. The used hash function may change across SereneDB versions.
 
 <SqlLogicTest id="sql/functions/utility/hash" />
+
+#### `hash_city64(value, ...)`
+
+Returns a `UBIGINT` with the [CityHash64](https://github.com/google/cityhash) hash (CityHash v1.1) of the bytes of `value`: the UTF-8 bytes of a `VARCHAR`, the bytes of a `BLOB`, and for a `BOOLEAN` or a number its little-endian bytes at the width of its type, so `hash_city64(1)` (an `INTEGER`) and `hash_city64(1::BIGINT)` differ. Each further value is hashed with `CityHash64WithSeed`, seeded with the hash of the values before it. The result is the same in every SereneDB version and matches other CityHash v1.1 implementations. Other types must be cast to one of these first.
+
+<SqlLogicTest id="sql/functions/utility/hash_city64" />
 
 #### `icu_sort_key(string, collator)`
 
@@ -210,6 +222,12 @@ A two-argument version of coalesce.
 Returns `true` when `arg` is the "catch-all element" of its datatype for the purpose of the [`histogram_exact`](../../sql/functions/aggregates/index.md#histogram_exactarg-elements) function, which is equal to the "right-most boundary" of its datatype for the purpose of the [`histogram`](../../sql/functions/aggregates/index.md#histogramarg-boundaries) function.
 
 <SqlLogicTest id="sql/functions/utility/is_histogram_other_bin" />
+
+#### `lastval()`
+
+Return the value `nextval` most recently returned in the current session, for whichever sequence it advanced. It fails until `nextval` has run in the session, after that sequence is dropped, and without `USAGE` or `SELECT` on that sequence.
+
+<SqlLogicTest id="sql/functions/utility/lastval" />
 
 #### `md5(string)`
 
@@ -237,13 +255,13 @@ Returns the upper 8 bytes of the MD5 hash of `string` as a `UBIGINT`.
 
 #### `nextval('sequence_name')`
 
-Return the following value of the sequence.
+Return the following value of the sequence. `sequence_name` is read as the name is in SQL text, optionally schema-qualified: an unquoted part folds as an unquoted identifier does, a part in double quotes is kept as written. `currval` and `setval` read the name the same way.
 
 <SqlLogicTest id="sql/functions/utility/nextval" />
 
 #### `nullif(a, b)`
 
-Return `NULL` if a = b, else return a. Equivalent to `CASE WHEN a = b THEN NULL ELSE a END`.
+Return `NULL` if `a = b`, else return `a`. The result has the type `a` and `b` are compared in, so `nullif(5, 5.5)` is a `NUMERIC`. Each argument is evaluated once.
 
 <SqlLogicTest id="sql/functions/utility/nullif" />
 
@@ -288,6 +306,10 @@ Returns the content from `source` (a filename, a list of filenames, or a glob pa
 Returns the content from `source` (a filename, a list of filenames, or a glob pattern) as a `VARCHAR`. The file content is first validated to be valid UTF-8. If `read_text` attempts to read a file with invalid UTF-8 an error is thrown suggesting to use `read_blob` instead. See the [`read_text` guide](../../cookbook/file_formats/read_file.md#read_text) for more details.
 
 <SqlLogicTest id="sql/functions/utility/read_text" />
+
+#### `set_config(setting_name, new_value, is_local)`
+
+Sets the configuration setting `setting_name` to `new_value` and returns the new value, as `SET` does, or as `SET LOCAL` does when `is_local` is `true`. A query that calls `set_config` runs on one thread, because the rest of the query reads the settings it changes.
 
 #### `sha1(string)`
 

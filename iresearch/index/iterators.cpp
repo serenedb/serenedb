@@ -22,11 +22,14 @@
 
 #include "iresearch/index/iterators.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <functional>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/singleton.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -35,11 +38,9 @@ namespace {
 
 // A term whose posting list holds nothing
 struct EmptyTermPostings : TermPostings {
-  EmptyTermPostings() { _doc = doc_limits::eof(); }
-
-  doc_id_t Next() noexcept final { return doc_limits::eof(); }
-
-  uint32_t GetFreq() const noexcept final { return 0; }
+  uint32_t NextDocs(doc_id_t* /*docs*/, uint32_t* /*freqs*/) noexcept final {
+    return 0;
+  }
 };
 
 EmptyTermPostings gEmptyTermPostings;
@@ -70,6 +71,34 @@ struct EmptySeekTermIterator : SeekTermIterator {
 EmptySeekTermIterator gEmptySeekIterator;
 
 }  // namespace
+
+void LoserScoreCollector::SortHits() noexcept {
+  std::span keys{_tree.data(), _size};
+  if (_size == _k) {
+    keys[0] = _root;
+  } else {
+    for (uint32_t i = 0; i != _size; ++i) {
+      keys[i] = MakeNode(_hits[i].score, i);
+    }
+  }
+  absl::c_sort(keys, std::greater<>{});
+  for (size_t i = 0; i != _size; ++i) {
+    if (Leaf(keys[i]) == kNone) {
+      continue;
+    }
+    const auto first = _hits[i];
+    for (auto at = i;;) {
+      const auto from = Leaf(keys[at]);
+      keys[at] = kNone;
+      if (from == i) {
+        _hits[at] = first;
+        break;
+      }
+      _hits[at] = _hits[from];
+      at = from;
+    }
+  }
+}
 
 SeekTermIterator::ptr SeekTermIterator::empty() noexcept {
   return memory::to_managed<SeekTermIterator>(gEmptySeekIterator);

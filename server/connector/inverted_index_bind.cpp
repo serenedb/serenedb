@@ -22,31 +22,37 @@
 
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <array>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/function/compression_function.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/analysis/token_type.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_lambda_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <utility>
@@ -59,6 +65,8 @@
 #include "connector/index_expression.hpp"
 #include "connector/term_dict.h"
 #include "connector/view_fast_path.h"
+#include "pg/connection_context.h"
+#include "pg/types/logical.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 
@@ -69,18 +77,21 @@ using catalog::InvertedIndexConfig;
 using catalog::InvertedIndexFields;
 using catalog::InvertedIndexKey;
 using catalog::PkColumnKind;
-using catalog::PkPolicy;
 using catalog::TokenizerCatalogEntry;
 
 constexpr std::string_view kMetricField = "metric";
 constexpr std::string_view kQuantField = "quant";
 constexpr std::string_view kPqMField = "pq_m";
+constexpr int kIVFPqDsub = 2;
+constexpr int kHNSWPqDsub = 4;
 constexpr std::string_view kRaBitQBitsField = "rabitq_bits";
 constexpr std::string_view kNbBitsField = "nb_bits";
+constexpr std::string_view kQueryBitsField = "query_bits";
 constexpr std::string_view kMField = "m";
 constexpr std::string_view kEfConstructionField = "ef_construction";
 constexpr std::string_view kCompressionField = "compression";
-constexpr std::string_view kHyperLogLogField = "hyperloglog";
+constexpr std::string_view kCompressionLevelField = "compression_level";
+constexpr std::string_view kDistinctField = "distinct";
 
 constexpr std::string_view kL2Metric = "l2";
 constexpr std::string_view kL1Metric = "l1";
@@ -89,10 +100,60 @@ constexpr std::string_view kIPMetric = "ip";
 
 constexpr std::string_view kSQ8Quant = "sq8";
 constexpr std::string_view kSQ4Quant = "sq4";
+constexpr std::string_view kUSQ8Quant = "usq8";
+constexpr std::string_view kUSQ4Quant = "usq4";
+constexpr std::string_view kFP16Quant = "fp16";
+constexpr std::string_view kBF16Quant = "bf16";
 constexpr std::string_view kPQQuant = "pq";
 constexpr std::string_view kRaBitQQuant = "rabitq";
 constexpr std::string_view kTQQuant = "tq";
+constexpr std::string_view kBQQuant = "bq";
+constexpr std::string_view kOSQQuant = "osq";
 constexpr std::string_view kNoneQuant = "none";
+
+struct QuantName {
+  std::string_view name;
+  irs::VectorQuantization quant;
+};
+
+constexpr std::array kQuantNames{
+  QuantName{kSQ8Quant, irs::VectorQuantization::SQ8},
+  QuantName{kSQ4Quant, irs::VectorQuantization::SQ4},
+  QuantName{kUSQ8Quant, irs::VectorQuantization::USQ8},
+  QuantName{kUSQ4Quant, irs::VectorQuantization::USQ4},
+  QuantName{kFP16Quant, irs::VectorQuantization::FP16},
+  QuantName{kBF16Quant, irs::VectorQuantization::BF16},
+  QuantName{kPQQuant, irs::VectorQuantization::PQ},
+  QuantName{kRaBitQQuant, irs::VectorQuantization::RaBitQ},
+  QuantName{kTQQuant, irs::VectorQuantization::TQ},
+  QuantName{kBQQuant, irs::VectorQuantization::BQ},
+  QuantName{kOSQQuant, irs::VectorQuantization::OSQ},
+  QuantName{kNoneQuant, irs::VectorQuantization::None},
+};
+
+std::string JoinQuantNames(std::string_view separator,
+                           std::span<const irs::VectorQuantization> skip = {}) {
+  std::vector<std::string_view> names;
+  for (const auto& [name, quant] : kQuantNames) {
+    if (!absl::c_linear_search(skip, quant)) {
+      names.push_back(name);
+    }
+  }
+  return absl::StrJoin(names, separator);
+}
+
+std::string DescribeQuantBits() {
+  return absl::StrCat(
+    "int ", irs::kRaBitQMinBits, "-", irs::kRaBitQMaxBits, " for quant='",
+    kRaBitQQuant, "' with default ", irs::kRaBitQMinBits, "; int ",
+    irs::kTQMinBits, "-", irs::kTQMaxBits, " or 1.5 for quant='", kTQQuant,
+    "' with default ", irs::kTQDefaultBits, "; 1, 1.5 or 2 for quant='",
+    kBQQuant, "' with default ", irs::kBQDefaultBits,
+    "; 1, 2, 4, 7 or 8 for quant='", kOSQQuant, "' with default ",
+    irs::kOSQDefaultBits, "), ", "query_bits (int 1|4|8 for quant='", kBQQuant,
+    "' with default ", irs::kBQDefaultQueryBits, "; 4|8 for quant='", kOSQQuant,
+    "' with nb_bits up to 4, default 4, otherwise equal to nb_bits), ");
+}
 
 constexpr std::array<std::string_view, 3> kKnownOpclassTypes{
   catalog::kIncludedKind,
@@ -143,80 +204,60 @@ uint32_t ParsePositiveUintOption(std::string_view kind,
   auto n = GetIndexIntOption(kind, column_name, key, v);
   if (n == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column '", column_name, "': ivf option '", key,
-                            "' must be positive, got ", n));
+                    ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                            key, "' must be positive, got ", n));
   }
   return n;
 }
 
-// Parse a user-supplied compression name into a duckdb::CompressionType.
-// "auto" is the writer default (analyze tournament). Other names map
-// 1:1 to duckdb codecs; the writer throws at flush time if the named
-// codec doesn't accept the column's physical type.
-duckdb::CompressionType ParseCompressionName(duckdb::ClientContext& context,
-                                             std::string_view column_name,
-                                             std::string_view name) {
-  const auto type = duckdb::EnumUtil::FromString<duckdb::CompressionType>(
-    std::string{name}.c_str());
-  auto& storage =
-    duckdb::Catalog::GetCatalog(context, duckdb::Identifier::InvalidCatalog())
-      .GetAttached()
-      .GetStorageManager();
-  if (!duckdb::CompressionTypeIsAvailable(type, &storage).IsAvailable()) {
+void ParseBitsOption(std::string_view kind, std::string_view column_name,
+                     std::string_view key, const duckdb::Value& v,
+                     irs::AnnInfo::Quantizer& quant) {
+  const auto bits = GetIndexOption<double>(
+    kind, column_name, key, v, duckdb::LogicalTypeId::DOUBLE, "a number");
+  const double whole = std::floor(bits);
+  const double frac = bits - whole;
+  if (!(whole >= 1) ||
+      whole > static_cast<double>(std::numeric_limits<uint32_t>::max())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column '", column_name, "': compression '", name,
-                            "' is not available"));
+                    ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                            key, "' must be positive, got ", v.ToString()));
   }
-  return type;
+  if (frac != 0.0 && frac != 0.5) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column '", column_name, "': ", kind, " option '", key,
+              "' must be a whole or half number of bits, got ", v.ToString()));
+  }
+  quant.nb_bits = static_cast<uint32_t>(whole);
+  quant.half_bit = frac != 0.0;
 }
 
-// The "data" physical type that a forced codec must support. Composite
-// types (ARRAY/LIST) recurse to their child; the codec is only applied
-// to the leaf data column, while validity/length sub-columns inside
-// FlushNode keep COMPRESSION_AUTO regardless of `forced`.
-duckdb::PhysicalType LeafDataPhysicalType(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::ARRAY:
-      return LeafDataPhysicalType(duckdb::ArrayType::GetChildType(type));
-    case duckdb::LogicalTypeId::LIST:
-      return LeafDataPhysicalType(duckdb::ListType::GetChildType(type));
-    default:
-      return type.InternalType();
+irs::DistinctStats ParseDistinctOption(duckdb::ClientContext& context,
+                                       std::string_view owner_label,
+                                       std::string_view key,
+                                       const duckdb::Value& v,
+                                       const duckdb::LogicalType& value_type) {
+  const auto name =
+    GetIndexStringOption(catalog::kIncludedKind, owner_label, key, v);
+  const auto mode = magic_enum::enum_cast<irs::DistinctStats>(
+    name, magic_enum::case_insensitive);
+  if (!mode) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column '", owner_label, "': ", catalog::kIncludedKind,
+              " option '", key, "' must be 'none', 'sampled' or 'exact', got '",
+              name, "'"));
   }
-}
-
-// Reject the `compression` option if the named codec doesn't support
-// the column's leaf physical type. Without this check, the failure
-// surfaces only during the asynchronous segment commit (logged, not
-// returned), so CREATE INDEX would falsely report success.
-void ValidateColumnCompression(duckdb::ClientContext& context,
-                               std::string_view column_name,
-                               duckdb::CompressionType compression,
-                               const duckdb::LogicalType& column_type) {
-  if (compression == duckdb::CompressionType::COMPRESSION_AUTO) {
-    return;
+  if (*mode != irs::DistinctStats::None &&
+      (value_type.id() == duckdb::LogicalTypeId::BOOLEAN ||
+       value_type.id() == duckdb::LogicalTypeId::BIT)) {
+    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_WARNING),
+      ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
+              value_type.ToString(), " column do not help query planning")));
   }
-  const auto& db_config = duckdb::DBConfig::GetConfig(context);
-  const auto leaf = LeafDataPhysicalType(column_type);
-  auto fn = db_config.TryGetCompressionFunction(compression, leaf);
-  if (fn && fn->init_analyze) {
-    return;
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Column '", column_name, "': compression '",
-            duckdb::CompressionTypeToString(compression),
-            "' is not supported for type ", column_type.ToString()));
-}
-
-duckdb::CompressionType ParseCompressionOption(
-  duckdb::ClientContext& context, std::string_view kind,
-  std::string_view owner_label, std::string_view key, const duckdb::Value& v,
-  const duckdb::LogicalType& value_type) {
-  auto str = GetIndexStringOption(kind, owner_label, key, v);
-  auto parsed = ParseCompressionName(context, owner_label, str);
-  ValidateColumnCompression(context, owner_label, parsed, value_type);
-  return parsed;
+  return *mode;
 }
 
 std::string DescribeKnownOpclassTypes() {
@@ -226,12 +267,10 @@ std::string DescribeKnownOpclassTypes() {
 std::string DescribeIVFOptions() {
   const std::string metrics = absl::StrJoin(
     std::array{kL2Metric, kL1Metric, kCosineMetric, kIPMetric}, "|");
-  const std::string quants =
-    absl::StrJoin(std::array{kSQ8Quant, kSQ4Quant, kPQQuant, kRaBitQQuant,
-                             kTQQuant, kNoneQuant},
-                  "|");
-  const std::string quants_cosine =
-    absl::StrJoin(std::array{kSQ8Quant, kSQ4Quant, kPQQuant, kTQQuant}, "|");
+  const std::string quants = JoinQuantNames("|");
+  const std::string quants_cosine = JoinQuantNames(
+    "|",
+    std::array{irs::VectorQuantization::RaBitQ, irs::VectorQuantization::None});
   return absl::StrCat(
     "metric (string: ", metrics, ", REQUIRED), ", "quant (string: ", quants,
     ", default ", kSQ8Quant, " for ", kL2Metric, "|", kIPMetric, "|",
@@ -239,11 +278,8 @@ std::string DescribeIVFOptions() {
     " need ", kL2Metric, "|", kIPMetric, "|", kCosineMetric, ", ", kRaBitQQuant,
     " needs ", kL2Metric, "|", kIPMetric, "), ",
     "pq_m (int >= 1, divides dimension, quant='", kPQQuant,
-    "' only, default auto ~d/2), ", "nb_bits (alias ", kRaBitQBitsField,
-    "; int ", irs::kRaBitQMinBits, "-", irs::kRaBitQMaxBits, " for quant='",
-    kRaBitQQuant, "' with default ", irs::kRaBitQMinBits, "; int ",
-    irs::kTQMinBits, "-", irs::kTQMaxBits, " for quant='", kTQQuant,
-    "' with default ", irs::kTQDefaultBits, "), ",
+    "' only, default auto ~d/2), ", "nb_bits (alias ", kRaBitQBitsField, "; ",
+    DescribeQuantBits(),
     "compression (bool, default true; false stores the index vectors "
     "uncompressed (increases the search performance and the disk "
     "consumption))");
@@ -252,16 +288,17 @@ std::string DescribeIVFOptions() {
 std::string DescribeHNSWOptions() {
   return absl::StrCat(
     "metric (string: l2|l1|cosine|ip, REQUIRED), ",
-    "quant (string: none|sq8|sq4|tq, default sq8, none for l1), ",
-    "nb_bits (int ", irs::kTQMinBits, "-", irs::kTQMaxBits,
-    " for quant='tq' with default ", irs::kTQDefaultBits, "), ",
-    "m (int >= 2, default ", irs::kHnswDefaultM, "), ",
+    "quant (string: ", JoinQuantNames("|"), ", default ", kSQ8Quant, ", ",
+    kNoneQuant, " for l1), ", "pq_m (int >= 1, divides dimension, quant='",
+    kPQQuant, "' only, default auto ~d/", kHNSWPqDsub, "), ", "nb_bits (",
+    DescribeQuantBits(), "m (int >= 2, default ", irs::kHnswDefaultM, "), ",
     "ef_construction (int >= 1, default ", irs::kHnswDefaultEfConstruction,
     ", must be >= m), ", "compression (bool, default true)");
 }
 
-irs::VectorMetric ParseIVFMetric(std::string_view column_name,
-                                 std::string_view name) {
+irs::VectorMetric ParseMetric(std::string_view kind,
+                              std::string_view column_name,
+                              std::string_view name) {
   std::string n{name};
   absl::AsciiStrToLower(&n);
   static constexpr std::pair<std::string_view, irs::VectorMetric> kMap[] = {
@@ -276,49 +313,42 @@ irs::VectorMetric ParseIVFMetric(std::string_view column_name,
     }
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("Column '", column_name, "': unknown ivf metric '", n,
-                          "'. Expected one of: ", kL2Metric, " ", kL1Metric,
-                          " ", kCosineMetric, " ", kIPMetric));
+                  ERR_MSG("Column '", column_name, "': unknown ", kind,
+                          " metric '", n, "'. Expected one of: ", kL2Metric,
+                          " ", kL1Metric, " ", kCosineMetric, " ", kIPMetric));
 }
 
-irs::VectorQuantization ParseIVFQuant(std::string_view column_name,
-                                      std::string_view name) {
+irs::VectorQuantization ParseQuant(std::string_view kind,
+                                   std::string_view column_name,
+                                   std::string_view name) {
   std::string n{name};
   absl::AsciiStrToLower(&n);
-  static constexpr std::pair<std::string_view, irs::VectorQuantization> kMap[] =
-    {
-      {kSQ8Quant, irs::VectorQuantization::SQ8},
-      {kSQ4Quant, irs::VectorQuantization::SQ4},
-      {kPQQuant, irs::VectorQuantization::PQ},
-      {kRaBitQQuant, irs::VectorQuantization::RaBitQ},
-      {kTQQuant, irs::VectorQuantization::TQ},
-      {kNoneQuant, irs::VectorQuantization::None},
-    };
-  for (const auto& [k, v] : kMap) {
+  for (const auto& [k, v] : kQuantNames) {
     if (n == k) {
       return v;
     }
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("Column '", column_name, "': unknown ivf quant '", n,
-            "'. Expected one of: ", kSQ8Quant, " ", kSQ4Quant, " ", kPQQuant,
-            " ", kRaBitQQuant, " ", kTQQuant, " ", kNoneQuant));
+    ERR_MSG("Column '", column_name, "': unknown ", kind, " quant '", n,
+            "'. Expected one of: ", JoinQuantNames(" ")));
 }
 
 void ValidateQuantBits(std::string_view kind, std::string_view column_name,
                        std::string_view bits_key, irs::AnnInfo& cfg) {
   auto& bits = cfg.quant.nb_bits;
+  const bool half = cfg.quant.half_bit;
+  const auto shown = absl::StrCat(bits, half ? ".5" : "");
   switch (cfg.quant.kind) {
     case irs::VectorQuantization::RaBitQ:
       if (bits == 0) {
         bits = irs::kRaBitQMinBits;
       }
-      if (bits > irs::kRaBitQMaxBits) {
+      if (bits > irs::kRaBitQMaxBits || half) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
-                  "' (", bits, ") must be between ", irs::kRaBitQMinBits,
+                  "' (", shown, ") must be between ", irs::kRaBitQMinBits,
                   " and ", irs::kRaBitQMaxBits, " for quant '", kRaBitQQuant,
                   "'"));
       }
@@ -331,49 +361,178 @@ void ValidateQuantBits(std::string_view kind, std::string_view column_name,
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
-                  "' (", bits, ") must be between ", irs::kTQMinBits, " and ",
+                  "' (", shown, ") must be between ", irs::kTQMinBits, " and ",
                   irs::kTQMaxBits, " for quant '", kTQQuant, "'"));
+      }
+      if (half && !irs::TQHalfBitValid(bits)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
+                  "' (", shown, ") is not a bit rate quant '", kTQQuant,
+                  "' has; the only fractional one is 1.5"));
+      }
+      break;
+    case irs::VectorQuantization::BQ:
+      if (bits == 0) {
+        bits = irs::kBQDefaultBits;
+      }
+      if (!irs::BQBitsValid(bits, half)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
+                  "' (", shown, ") must be 1, 1.5 or 2 for quant '", kBQQuant,
+                  "'"));
+      }
+      break;
+    case irs::VectorQuantization::OSQ:
+      if (bits == 0) {
+        bits = irs::kOSQDefaultBits;
+      }
+      if (half || !irs::OSQBitsValid(bits)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
+                  "' (", shown, ") must be 1, 2, 4, 7 or 8 for quant '",
+                  kOSQQuant, "'"));
       }
       break;
     default:
-      if (bits != 0) {
+      if (bits != 0 || half) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG(
-            "Column '", column_name, "': ", kind, " option '", bits_key,
-            "' is only valid with quant ",
-            kind == catalog::kHNSWKind
-              ? absl::StrCat("'", kTQQuant, "'")
-              : absl::StrCat("'", kRaBitQQuant, "' or '", kTQQuant, "'")));
+          ERR_MSG("Column '", column_name, "': ", kind, " option '", bits_key,
+                  "' is only valid with quant '", kRaBitQQuant, "', '",
+                  kTQQuant, "', '", kBQQuant, "' or '", kOSQQuant, "'"));
       }
       break;
+  }
+  auto& query_bits = cfg.quant.query_bits;
+  if (cfg.quant.kind == irs::VectorQuantization::BQ) {
+    if (query_bits == 0) {
+      query_bits = irs::kBQDefaultQueryBits;
+    }
+    if (!irs::BQQueryBitsValid(query_bits)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                kQueryBitsField, "' (", query_bits,
+                ") must be 1, 4 or 8 for quant '", kBQQuant, "'"));
+    }
+    return;
+  }
+  if (cfg.quant.kind == irs::VectorQuantization::OSQ) {
+    if (query_bits == 0) {
+      query_bits = irs::OSQDefaultQueryBits(bits);
+    }
+    if (!irs::OSQQueryBitsValid(bits, query_bits)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                kQueryBitsField, "' (", query_bits, ") must be ",
+                bits <= 4 ? "4 or 8" : absl::StrCat(bits), " for quant '",
+                kOSQQuant, "' with ", bits_key, " ", bits));
+    }
+    return;
+  }
+  if (query_bits != 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                            kQueryBitsField, "' is only valid with quant '",
+                            kBQQuant, "' or '", kOSQQuant, "'"));
+  }
+}
+
+void ResolvePqM(std::string_view kind, std::string_view column_name,
+                int target_dsub, irs::AnnInfo& cfg) {
+  auto& pq_m = cfg.quant.pq_m;
+  if (cfg.quant.kind != irs::VectorQuantization::PQ) {
+    if (pq_m != 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Column '", column_name, "': ", kind, " option '",
+                              kPqMField, "' is only valid with quant 'pq'"));
+    }
+    return;
+  }
+  if (pq_m == 0) {
+    uint32_t best = 1;
+    int best_diff = cfg.d;
+    for (int m = 1; m <= cfg.d; ++m) {
+      if (cfg.d % m != 0) {
+        continue;
+      }
+      const int dsub = cfg.d / m;
+      const int diff =
+        dsub > target_dsub ? dsub - target_dsub : target_dsub - dsub;
+      if (diff < best_diff) {
+        best_diff = diff;
+        best = static_cast<uint32_t>(m);
+      }
+    }
+    pq_m = best;
+  }
+  if (cfg.d <= 0 || cfg.d % static_cast<int>(pq_m) != 0) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column '", column_name, "': ", kind, " option '", kPqMField,
+              "' (", pq_m, ") must divide the vector dimension ", cfg.d));
+  }
+}
+
+struct AnnOptionsSeen {
+  bool metric = false;
+  bool quant = false;
+};
+
+bool ApplyAnnOption(std::string_view kind, std::string_view column_name,
+                    std::string_view key, const duckdb::Value& raw_val,
+                    irs::AnnInfo& cfg, bool& compression,
+                    AnnOptionsSeen& seen) {
+  if (key == kMetricField) {
+    cfg.metric = ParseMetric(
+      kind, column_name, GetIndexStringOption(kind, column_name, key, raw_val));
+    seen.metric = true;
+  } else if (key == kQuantField) {
+    cfg.quant.kind = ParseQuant(
+      kind, column_name, GetIndexStringOption(kind, column_name, key, raw_val));
+    seen.quant = true;
+  } else if (key == kPqMField) {
+    cfg.quant.pq_m = ParsePositiveUintOption(kind, column_name, key, raw_val);
+  } else if (key == kQueryBitsField) {
+    cfg.quant.query_bits =
+      ParsePositiveUintOption(kind, column_name, key, raw_val);
+  } else if (key == kCompressionField) {
+    compression = GetIndexBoolOption(kind, column_name, key, raw_val);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+void FinishAnnOptions(std::string_view kind, std::string_view column_name,
+                      const AnnOptionsSeen& seen, irs::AnnInfo& cfg) {
+  if (!seen.metric) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column '", column_name, "': ", kind, " opclass requires the '",
+              kMetricField, "' option (one of: ", kL2Metric, ", ", kL1Metric,
+              ", ", kCosineMetric, ", ", kIPMetric, "). Example: ", kind,
+              " (metric = 'l2')"));
+  }
+  if (!seen.quant && (cfg.metric == irs::VectorMetric::L2Sqr ||
+                      cfg.metric == irs::VectorMetric::InnerProduct ||
+                      cfg.metric == irs::VectorMetric::Cosine)) {
+    cfg.quant.kind = irs::VectorQuantization::SQ8;
   }
 }
 
 void ApplyIVFOptions(std::string_view column_name,
                      const duckdb::case_insensitive_map_t<duckdb::Value>& opts,
                      irs::AnnInfo& cfg, bool& compression) {
-  auto& quant = cfg.quant.kind;
-  auto& pq_m = cfg.quant.pq_m;
-  auto& rabitq_bits = cfg.quant.nb_bits;
-  bool metric_set = false;
-  bool quant_set = false;
+  const auto& quant = cfg.quant.kind;
+  AnnOptionsSeen seen;
   std::string_view bits_key;
   for (const auto& [key, raw_val] : opts) {
-    if (key == kMetricField) {
-      auto str =
-        GetIndexStringOption(catalog::kIVFKind, column_name, key, raw_val);
-      cfg.metric = ParseIVFMetric(column_name, str);
-      metric_set = true;
-    } else if (key == kQuantField) {
-      auto str =
-        GetIndexStringOption(catalog::kIVFKind, column_name, key, raw_val);
-      quant = ParseIVFQuant(column_name, str);
-      quant_set = true;
-    } else if (key == kPqMField) {
-      pq_m =
-        ParsePositiveUintOption(catalog::kIVFKind, column_name, key, raw_val);
-    } else if (key == kRaBitQBitsField || key == kNbBitsField) {
+    if (key == kRaBitQBitsField || key == kNbBitsField) {
       if (!bits_key.empty()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Column '", column_name, "': ivf options '",
@@ -381,12 +540,9 @@ void ApplyIVFOptions(std::string_view column_name,
                                 "' are aliases, specify only one"));
       }
       bits_key = key == kNbBitsField ? kNbBitsField : kRaBitQBitsField;
-      rabitq_bits =
-        ParsePositiveUintOption(catalog::kIVFKind, column_name, key, raw_val);
-    } else if (key == kCompressionField) {
-      compression =
-        GetIndexBoolOption(catalog::kIVFKind, column_name, key, raw_val);
-    } else {
+      ParseBitsOption(catalog::kIVFKind, column_name, key, raw_val, cfg.quant);
+    } else if (!ApplyAnnOption(catalog::kIVFKind, column_name, key, raw_val,
+                               cfg, compression, seen)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Column '", column_name, "': unknown ivf option '", key,
@@ -396,19 +552,7 @@ void ApplyIVFOptions(std::string_view column_name,
   if (bits_key.empty()) {
     bits_key = kNbBitsField;
   }
-  if (!metric_set) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Column '", column_name, "': ivf opclass requires the '",
-              kMetricField, "' option (one of: ", kL2Metric, ", ", kL1Metric,
-              ", ", kCosineMetric, ", ", kIPMetric,
-              "). Example: ivf (metric = 'l2')"));
-  }
-  if (!quant_set && (cfg.metric == irs::VectorMetric::L2Sqr ||
-                     cfg.metric == irs::VectorMetric::InnerProduct ||
-                     cfg.metric == irs::VectorMetric::Cosine)) {
-    quant = irs::VectorQuantization::SQ8;
-  }
+  FinishAnnOptions(catalog::kIVFKind, column_name, seen, cfg);
   if (quant != irs::VectorQuantization::None &&
       cfg.metric != irs::VectorMetric::L2Sqr &&
       cfg.metric != irs::VectorMetric::InnerProduct &&
@@ -427,83 +571,32 @@ void ApplyIVFOptions(std::string_view column_name,
               "': ivf rabitq quantization does not support metric '",
               kCosineMetric, "'"));
   }
-  if (quant == irs::VectorQuantization::PQ) {
-    if (pq_m == 0) {
-      constexpr int kTargetDsub = 2;
-      uint32_t best = 1;
-      int best_diff = cfg.d;
-      for (int m = 1; m <= cfg.d; ++m) {
-        if (cfg.d % m != 0) {
-          continue;
-        }
-        const int dsub = cfg.d / m;
-        const int diff =
-          dsub > kTargetDsub ? dsub - kTargetDsub : kTargetDsub - dsub;
-        if (diff < best_diff) {
-          best_diff = diff;
-          best = static_cast<uint32_t>(m);
-        }
-      }
-      pq_m = best;
-    }
-    if (cfg.d <= 0 || cfg.d % static_cast<int>(pq_m) != 0) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Column '", column_name, "': ivf option '", kPqMField, "' (",
-                pq_m, ") must divide the vector dimension ", cfg.d));
-    }
-  } else if (pq_m != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column '", column_name, "': ivf option '",
-                            kPqMField, "' is only valid with quant 'pq'"));
-  }
+  ResolvePqM(catalog::kIVFKind, column_name, kIVFPqDsub, cfg);
   ValidateQuantBits(catalog::kIVFKind, column_name, bits_key, cfg);
 }
 
 void ApplyHNSWOptions(std::string_view column_name,
                       const duckdb::case_insensitive_map_t<duckdb::Value>& opts,
                       irs::AnnInfo& cfg, bool& compression) {
-  auto& quant = cfg.quant.kind;
-  bool metric_set = false;
-  bool quant_set = false;
+  AnnOptionsSeen seen;
   for (const auto& [key, raw_val] : opts) {
-    if (key == kMetricField) {
-      auto str =
-        GetIndexStringOption(catalog::kHNSWKind, column_name, key, raw_val);
-      cfg.metric = ParseIVFMetric(column_name, str);
-      metric_set = true;
-    } else if (key == kQuantField) {
-      auto str =
-        GetIndexStringOption(catalog::kHNSWKind, column_name, key, raw_val);
-      quant = ParseIVFQuant(column_name, str);
-      quant_set = true;
-    } else if (key == kNbBitsField) {
-      cfg.quant.nb_bits =
-        ParsePositiveUintOption(catalog::kHNSWKind, column_name, key, raw_val);
+    if (key == kNbBitsField) {
+      ParseBitsOption(catalog::kHNSWKind, column_name, key, raw_val, cfg.quant);
     } else if (key == kMField) {
       cfg.m =
         ParsePositiveUintOption(catalog::kHNSWKind, column_name, key, raw_val);
     } else if (key == kEfConstructionField) {
       cfg.ef_construction =
         ParsePositiveUintOption(catalog::kHNSWKind, column_name, key, raw_val);
-    } else if (key == kCompressionField) {
-      compression =
-        GetIndexBoolOption(catalog::kHNSWKind, column_name, key, raw_val);
-    } else {
+    } else if (!ApplyAnnOption(catalog::kHNSWKind, column_name, key, raw_val,
+                               cfg, compression, seen)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Column '", column_name, "': unknown hnsw option '", key,
                 "'. Accepted options: ", DescribeHNSWOptions()));
     }
   }
-  if (!metric_set) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Column '", column_name, "': hnsw opclass requires the '",
-              kMetricField, "' option (one of: ", kL2Metric, ", ", kL1Metric,
-              ", ", kCosineMetric, ", ", kIPMetric,
-              "). Example: hnsw (metric = 'l2')"));
-  }
+  FinishAnnOptions(catalog::kHNSWKind, column_name, seen, cfg);
   if (cfg.m == 0) {
     cfg.m = irs::kHnswDefaultM;
   }
@@ -522,25 +615,23 @@ void ApplyHNSWOptions(std::string_view column_name,
       ERR_MSG("Column '", column_name, "': hnsw option 'ef_construction' (",
               cfg.ef_construction, ") must be >= 'm' (", cfg.m, ")"));
   }
-  if (!quant_set && (cfg.metric == irs::VectorMetric::L2Sqr ||
-                     cfg.metric == irs::VectorMetric::InnerProduct ||
-                     cfg.metric == irs::VectorMetric::Cosine)) {
-    quant = irs::VectorQuantization::SQ8;
-  }
-  if (quant == irs::VectorQuantization::PQ ||
-      quant == irs::VectorQuantization::RaBitQ) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Column '", column_name,
-                            "': hnsw supports only quant = ", kNoneQuant, ", ",
-                            kSQ8Quant, ", ", kSQ4Quant, " or ", kTQQuant));
-  }
-  if (quant != irs::VectorQuantization::None &&
+  if (cfg.quant.kind != irs::VectorQuantization::None &&
       cfg.metric == irs::VectorMetric::L1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Column '", column_name, "': hnsw with metric = '",
                             kL1Metric, "' supports only quant = ", kNoneQuant));
   }
+  ResolvePqM(catalog::kHNSWKind, column_name, kHNSWPqDsub, cfg);
   ValidateQuantBits(catalog::kHNSWKind, column_name, kNbBitsField, cfg);
+}
+
+duckdb::CompressionType CodecNamed(std::string_view name) {
+  for (const auto type : irs::codecs::kCodecTypes) {
+    if (absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name)) {
+      return type;
+    }
+  }
+  return duckdb::CompressionType::ENUM_SIZE;
 }
 
 void ApplyIncludedOpclass(
@@ -551,33 +642,42 @@ void ApplyIncludedOpclass(
   if (!opts) {
     return;
   }
+  uint32_t level = 0;
+  auto declared =
+    duckdb::CompressionTypeToString(duckdb::CompressionType::COMPRESSION_AUTO);
   for (const auto& [key, raw_val] : *opts) {
     if (key == kCompressionField) {
-      entry.column_options.compression = ParseCompressionOption(
-        context, catalog::kIncludedKind, owner_label, key, raw_val, value_type);
-    } else if (key == kHyperLogLogField) {
-      entry.column_options.hyperloglog =
-        GetIndexBoolOption(catalog::kIncludedKind, owner_label, key, raw_val);
+      declared =
+        GetIndexStringOption(catalog::kIncludedKind, owner_label, key, raw_val);
+    } else if (key == kCompressionLevelField) {
+      level = ParsePositiveUintOption(catalog::kIncludedKind, owner_label, key,
+                                      raw_val);
+    } else if (key == kDistinctField) {
+      entry.column_options.distinct =
+        ParseDistinctOption(context, owner_label, key, raw_val, value_type);
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Column '", owner_label, "': unknown included option '", key,
                 "'. Accepted options: compression (string, default 'auto'), "
-                "hyperloglog (bool, default false)"));
+                "compression_level (integer, default the codec's), "
+                "distinct (string: 'none', 'sampled' or 'exact', default "
+                "'none')"));
     }
   }
+  entry.column_options.compression = catalog::CheckColumnCodec(
+    owner_label, CodecNamed(declared), declared, level, value_type);
+  entry.column_options.compression_level = static_cast<uint8_t>(level);
 }
 
 float ReadIVFSampleFactor(duckdb::ClientContext& context) {
-  static constinit SettingRef gSampleFactor{"sdb_ivf_sample_factor"};
-  const auto f = gSampleFactor.Double(context);
+  const auto f = GetDoubleSetting(context, "sdb_ivf_sample_factor");
   SDB_ASSERT(f > 0.0 && f <= 1.0);
   return static_cast<float>(f);
 }
 
 uint32_t ReadIVFPostingSize(duckdb::ClientContext& context) {
-  static constinit SettingRef gPostingSize{"sdb_ivf_posting_size"};
-  const auto n = gPostingSize.Int(context);
+  const auto n = GetIntSetting(context, "sdb_ivf_posting_size");
   SDB_ASSERT(n >= 1);
   return n;
 }
@@ -640,22 +740,15 @@ void ApplyHNSWOpclass(
             "'"));
 }
 
-bool IsGeoAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  return type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id() ||
-         type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
+bool IsGeoAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return std::holds_alternative<irs::analysis::GeoPointTokenizer::Options>(
+           bound.config) ||
+         std::holds_alternative<irs::analysis::GeoJsonTokenizer::Options>(
+           bound.config);
 }
 
-bool IsGeoSourceAnalyzer(const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  if (type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id()) {
-    return true;
-  }
-  if (type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id()) {
-    return irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer)
-             .coding() == irs::analysis::GeoJsonTokenizer::Coding::Source;
-  }
-  return false;
+bool IsGeoSourceAnalyzer(const irs::analysis::TokenizerOptions& bound) {
+  return IsGeoAnalyzer(bound) && !irs::analysis::TraitsOf(bound).store;
 }
 
 using FieldIdSource = absl::FunctionRef<irs::field_id()>;
@@ -667,58 +760,34 @@ void EnsureId(irs::field_id& id, FieldIdSource next_id) {
 }
 
 void FillEntryFromTokenizer(const catalog::TokenizerCatalogEntry& dict,
-                            const irs::analysis::Tokenizer& analyzer,
-                            const duckdb::LogicalType& value_type,
+                            const irs::analysis::BoundTokenizerOptions& bound,
                             FieldIdSource next_id,
                             catalog::InvertedIndexField& entry) {
+  const auto traits = irs::analysis::TraitsOf(bound);
   entry.features = dict.GetFeatures();
-  entry.is_keyword = analyzer.type() == irs::Type<irs::KeywordTokenizer>::id();
-  const bool wants_store =
-    analyzer.Traits().store && !IsGeoSourceAnalyzer(analyzer);
+  entry.is_keyword = traits.keyword;
+  const bool wants_store = traits.store;
   const bool wants_norm = entry.features.HasFeatures(irs::IndexFeatures::Norm);
   SDB_ASSERT(!(wants_store && wants_norm),
              "tokenizer-store and norm should be mutually exclusive");
   if (wants_store || wants_norm) {
     EnsureId(entry.synthetic_column, next_id);
   }
-  // A geo analyzer consumes the GeoJSON object itself, so it gets no leaf
-  // ids -- which is what keeps it out of the JSON leaf splitter.
-  entry.whole_value = IsGeoAnalyzer(analyzer);
-  if (value_type.IsJSONType() && !entry.whole_value) {
-    EnsureId(entry.bool_field_id, next_id);
-    EnsureId(entry.numeric_field_id, next_id);
-  }
+  // A geo analyzer consumes the GeoJSON object itself, which is what keeps it
+  // out of the JSON leaf splitter.
+  entry.whole_value = IsGeoAnalyzer(bound);
 }
 
 void ValidateTermDictKey(std::string_view label,
                          const duckdb::LogicalType& type,
                          std::string_view opclass) {
-  const auto kind = type.id();
-  const auto unsupported = [&]() -> void {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("Column '", label, "' has unsupported type ",
-                            type.ToString(), " and can not be indexed"));
-  };
-
-  if (kind == duckdb::LogicalTypeId::LIST ||
-      kind == duckdb::LogicalTypeId::ARRAY) {
-    const auto child = (kind == duckdb::LogicalTypeId::LIST
-                          ? duckdb::ListType::GetChildType(type)
-                          : duckdb::ArrayType::GetChildType(type))
-                         .id();
-    if (child == duckdb::LogicalTypeId::GEOMETRY ||
-        !term_dict::IsSupported(term_dict::Classify(child))) {
-      unsupported();
-    }
+  if (TermDictIndexable(type) ||
+      (type.id() == duckdb::LogicalTypeId::GEOMETRY && !opclass.empty())) {
     return;
   }
-
-  if (!term_dict::IsSupported(term_dict::Classify(kind))) {
-    unsupported();
-  }
-  if (kind == duckdb::LogicalTypeId::GEOMETRY && opclass.empty()) {
-    unsupported();
-  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                  ERR_MSG("Column '", label, "' has unsupported type ",
+                          type.ToString(), " and can not be indexed"));
 }
 
 void ValidateIncludedKey(std::string_view label,
@@ -761,6 +830,7 @@ void ValidateIncludedKey(std::string_view label,
     case ENUM:
     case LIST:
     case ARRAY:
+    case TUPLE:
     case STRUCT:
     case MAP:
     case VARIANT:
@@ -774,7 +844,7 @@ void ValidateIncludedKey(std::string_view label,
   }
 }
 
-uint32_t IVFDimension(const duckdb::LogicalType& type) noexcept {
+uint32_t VectorDimension(const duckdb::LogicalType& type) noexcept {
   if (type.id() != duckdb::LogicalTypeId::ARRAY) {
     return 0;
   }
@@ -785,50 +855,23 @@ uint32_t IVFDimension(const duckdb::LogicalType& type) noexcept {
   return static_cast<uint32_t>(duckdb::ArrayType::GetSize(type));
 }
 
-void ValidateIVFKey(std::string_view label, const duckdb::LogicalType& type) {
-  if (IVFDimension(type) == 0) {
+void ValidateVectorKey(std::string_view label, const duckdb::LogicalType& type,
+                       std::string_view kind) {
+  if (VectorDimension(type) == 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Column '", label,
-              "' must be ARRAY(FLOAT, N) to use the 'ivf' opclass, not ",
-              type.ToString()));
+      ERR_MSG("Column '", label, "' must be FLOAT[N] to use the '", kind,
+              "' opclass, not ", type.ToString()));
   }
 }
 
-void ValidateTokenizerVsColumn(std::string_view column_name,
-                               const duckdb::LogicalType& col_type,
-                               const irs::analysis::Tokenizer& analyzer) {
-  const auto type_id = analyzer.type();
-  const bool is_geojson =
-    type_id == irs::Type<irs::analysis::GeoJsonTokenizer>::id();
-  const bool is_geopoint =
-    type_id == irs::Type<irs::analysis::GeoPointTokenizer>::id();
-  const auto col_id = col_type.id();
-
-  if (is_geojson || is_geopoint) {
-    if (col_id == duckdb::LogicalTypeId::GEOMETRY) {
+void ValidateColumn(std::string_view column_name,
+                    const duckdb::LogicalType& col_type,
+                    const irs::analysis::TokenizerOptions& definition) {
+  if (IsGeoAnalyzer(definition)) {
+    if (col_type.id() == duckdb::LogicalTypeId::GEOMETRY) {
       ValidateGeometryCRS84(col_type,
                             absl::StrCat("Column '", column_name, "'"));
-      if (is_geopoint) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the analyzer is geopoint; geopoint's "
-                  "latitude/longitude paths are JSON-only -- use a geojson "
-                  "analyzer for GEOMETRY columns"));
-      }
-      const auto& geojson =
-        irs::utils::downCast<irs::analysis::GeoJsonTokenizer>(analyzer);
-      using Coding = irs::analysis::GeoJsonTokenizer::Coding;
-      const auto coding = geojson.coding();
-      if (coding != Coding::Source && coding != Coding::S2Point) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Column '", column_name,
-                  "' is GEOMETRY but the geo analyzer uses a LatLng coding; ",
-                  "not yet supported for GEOMETRY columns -- use S2Point or "
-                  "source coding"));
-      }
     } else if (!col_type.IsJSONType()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -837,29 +880,21 @@ void ValidateTokenizerVsColumn(std::string_view column_name,
     }
     return;
   }
+  const auto& element = irs::analysis::ElementType(col_type);
+  if (element.id() != duckdb::LogicalTypeId::VARCHAR &&
+      element.id() != duckdb::LogicalTypeId::BLOB) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Column '", column_name,
+              "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
+              "VARCHAR/BLOB (got ",
+              col_type.ToString(), ")"));
+  }
+}
 
-  const auto is_string_leaf = [](duckdb::LogicalTypeId id) {
-    return id == duckdb::LogicalTypeId::VARCHAR ||
-           id == duckdb::LogicalTypeId::BLOB;
-  };
-  if (is_string_leaf(col_id)) {
-    return;
-  }
-  if (col_id == duckdb::LogicalTypeId::LIST ||
-      col_id == duckdb::LogicalTypeId::ARRAY) {
-    const auto& child_type = col_id == duckdb::LogicalTypeId::LIST
-                               ? duckdb::ListType::GetChildType(col_type)
-                               : duckdb::ArrayType::GetChildType(col_type);
-    if (is_string_leaf(child_type.id()) && !child_type.IsJSONType()) {
-      return;
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Column '", column_name,
-            "' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of "
-            "VARCHAR/BLOB (got ",
-            col_type.ToString(), ")"));
+duckdb::LogicalType ColumnInput(const duckdb::LogicalType& type) {
+  const auto& element = irs::analysis::ElementType(type);
+  return element.IsJSONType() ? duckdb::LogicalType::VARCHAR : element;
 }
 
 // The opclass a CREATE INDEX key was written with. `options` is nullopt when
@@ -878,7 +913,8 @@ struct KeyOpclass {
     return IsBuiltin(catalog::kIVFKind) || IsBuiltin(catalog::kHNSWKind);
   }
   bool IsTokenizer() const noexcept {
-    return !IsAnn() && !IsBuiltin(catalog::kIncludedKind);
+    return !IsAnn() && !IsBuiltin(catalog::kIncludedKind) &&
+           !IsBuiltin(catalog::kPlainKind);
   }
 };
 
@@ -889,11 +925,14 @@ void ValidateInvertedIndexKey(std::string_view label,
                               const duckdb::LogicalType& type,
                               const KeyOpclass& opclass) {
   if (opclass.IsAnn()) {
-    ValidateIVFKey(label, type);
+    ValidateVectorKey(label, type, opclass.name);
     return;
   }
   if (opclass.IsBuiltin(catalog::kIncludedKind)) {
     ValidateIncludedKey(label, type);
+    return;
+  }
+  if (opclass.IsBuiltin(catalog::kPlainKind)) {
     return;
   }
   if (opclass.HasParentheses()) {
@@ -902,26 +941,72 @@ void ValidateInvertedIndexKey(std::string_view label,
       ERR_MSG("Unknown built-in opclass '", opclass.name, "' on '", label,
               "' (known: ", DescribeKnownOpclassTypes(), ")"));
   }
+  if (pg::IsInetOrCidr(type)) {
+    if (!opclass.name.empty()) {
+      const auto& type_name = type.GetAlias();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("Column '", label, "' has type ", type_name,
+                              " and can not use the "
+                              "text search dictionary '",
+                              opclass.name, "'"),
+                      ERR_HINT("Index an ", type_name,
+                               " column without an opclass: (", label, ")"));
+    }
+    return;
+  }
   ValidateTermDictKey(label, type, opclass.name);
 }
 
-// An opclass names a dictionary of the index's own schema first -- the index
-// and its dictionary are created together and that schema need not be on the
-// reader's search path -- and otherwise resolves like any other name.
-duckdb::optional_ptr<const TokenizerCatalogEntry> ResolveOpclassTokenizer(
+}  // namespace
+
+bool TermDictIndexable(const duckdb::LogicalType& type) {
+  using enum duckdb::LogicalTypeId;
+  if (type.id() == LIST || type.id() == ARRAY) {
+    const auto child = irs::analysis::ElementType(type).id();
+    return child != GEOMETRY && term_dict::IsIndexable(child);
+  }
+  return type.id() != GEOMETRY && term_dict::IsIndexable(type);
+}
+
+// An opclass's bare name names a dictionary of the index's own schema first,
+// whatever schemas the session may look up -- the index and its dictionary are
+// created together and that schema need not be on the reader's search path --
+// and otherwise resolves like any other name. A
+// temporary schema holds no dictionaries: its indexes use the session
+// database's.
+duckdb::optional_ptr<TokenizerCatalogEntry> ResolveOpclassTokenizer(
   duckdb::ClientContext& context, duckdb::SchemaCatalogEntry& schema,
   std::string_view name) {
-  duckdb::CatalogEntryRetriever retriever{context};
-  retriever.SetSearchPath({{schema.ParentCatalog().GetName(), schema.name}});
-  auto dict = retriever.GetEntry(
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
-                            duckdb::QualifiedName::Parse(std::string{name})},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!dict || &dict->ParentCatalog() != &schema.ParentCatalog()) {
+  auto qualified = duckdb::QualifiedName::Parse(name);
+  duckdb::optional_ptr<duckdb::CatalogEntry> dict;
+  if (qualified.Schema().empty()) {
+    dict =
+      schema.GetEntry(schema.ParentCatalog().GetCatalogTransaction(context),
+                      duckdb::CatalogType::TOKENIZER_ENTRY, qualified.Name());
+  }
+  if (!dict) {
+    duckdb::CatalogEntryRetriever retriever{context};
+    if (schema.GetParentSchemaPath().empty()) {
+      retriever.SetSearchPath(
+        {{schema.ParentCatalog().GetName(), schema.name}});
+    }
+    dict = retriever.GetEntry(
+      duckdb::AclMode::NoRights,
+      duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
+                              std::move(qualified)},
+      duckdb::OnEntryNotFound::RETURN_NULL);
+  }
+  if (!dict) {
     return nullptr;
+  }
+  if (&dict->ParentCatalog() !=
+      catalog::DictionaryCatalog(context, schema.ParentCatalog()).get()) {
+    catalog::ThrowCrossDatabaseReference(context, *dict);
   }
   return &dict->Cast<TokenizerCatalogEntry>();
 }
+
+namespace {
 
 // Folds one key's opclass into the field's config, drawing whatever sub-field
 // ids that opclass turns out to need from `next_id`. Merges: a column
@@ -930,7 +1015,7 @@ duckdb::optional_ptr<const TokenizerCatalogEntry> ResolveOpclassTokenizer(
 // `dict` is the resolved text search dictionary, or null when the opclass is
 // a built-in or empty. Throws when the opclass names neither.
 void ApplyOpclassToEntry(
-  duckdb::ClientContext& context, std::string_view schema_name,
+  duckdb::ClientContext& context, const duckdb::SchemaCatalogEntry& schema,
   std::string_view label, const duckdb::LogicalType& value_type,
   const KeyOpclass& opclass,
   duckdb::optional_ptr<const catalog::TokenizerCatalogEntry> dict,
@@ -946,7 +1031,8 @@ void ApplyOpclassToEntry(
     ApplyHNSWOpclass(label, value_type, opclass.options, entry);
     return;
   }
-  if (opclass.IsBuiltin(catalog::kIncludedKind)) {
+  if (opclass.IsBuiltin(catalog::kIncludedKind) ||
+      opclass.IsBuiltin(catalog::kPlainKind)) {
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);
     entry.store_values = true;
     return;
@@ -955,14 +1041,21 @@ void ApplyOpclassToEntry(
     if (opclass.name == catalog::kIVFKind ||
         opclass.name == catalog::kHNSWKind ||
         opclass.name == catalog::kIncludedKind) {
-      ThrowUnknownBuiltinOpclass(opclass.name, label, schema_name);
+      ThrowUnknownBuiltinOpclass(opclass.name, label, schema.GetSchemaName());
     }
-    ThrowUnknownOpclassError(opclass.name, label, schema_name);
+    ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
-  auto analyzer = dict->Acquire(context);
-  ValidateTokenizerVsColumn(label, value_type, *analyzer);
-  FillEntryFromTokenizer(*dict, *analyzer, value_type, next_id, entry);
-  if (IsGeoSourceAnalyzer(*analyzer)) {
+  ValidateColumn(label, value_type, dict->Config());
+  duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+  try {
+    tokenizer = dict->Bind(context, ColumnInput(value_type));
+  } catch (const std::exception& e) {
+    irs::pg::ThrowWithContext(absl::StrCat("Column '", label, "'"), e);
+  }
+  entry.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(
+    irs::analysis::Clone(tokenizer->Config()));
+  FillEntryFromTokenizer(*dict, tokenizer->Config(), next_id, entry);
+  if (IsGeoSourceAnalyzer(tokenizer->Config())) {
     // Nothing of the analyzer's own reaches the segment, so the query
     // re-parses the column -- which only works if it is in the columnstore.
     ApplyIncludedOpclass(context, label, value_type, opclass.options, entry);
@@ -973,8 +1066,8 @@ void ApplyOpclassToEntry(
 // Field ids of the keys that are not bare columns. A bare column indexes under
 // its own column id; an expression has none, so it takes a slot from the
 // synthetic range, which no relation column can ever collide with. Stride 8
-// covers the per-kind JSON leaves and the synthetic geo column allocated with
-// it -- allocated together, so either all valid or all invalid.
+// leaves room for the ids allocated with the key, such as its synthetic
+// column.
 constexpr irs::field_id kExpressionFieldStride = 8;
 
 constexpr irs::field_id ExpressionFieldId(size_t key) noexcept {
@@ -982,11 +1075,11 @@ constexpr irs::field_id ExpressionFieldId(size_t key) noexcept {
 }
 
 // `store_pk` is checked against the key shape the index will actually have.
-PkPolicy ResolvePkPolicy(
+PkColumnKind ResolvePkColumn(
   const duckdb::case_insensitive_map_t<duckdb::Value>& with, bool table_backed,
   bool has_pk, bool single_key, bool file_row) {
   std::string store_pk = "auto";
-  if (auto* v = catalog::FindOption(with, "store_pk")) {
+  if (auto* v = catalog::FindOption(with, catalog::kStorePkOption)) {
     store_pk = duckdb::StringUtil::Lower(
       v->DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>());
     if (store_pk == "true") {
@@ -995,14 +1088,13 @@ PkPolicy ResolvePkPolicy(
       store_pk = "none";
     }
   }
-  PkPolicy policy{.index_term = table_backed || file_row,
-                  .column = PkColumnKind::Has};
   if (store_pk == "none") {
-    policy.index_term = false;
-    policy.column = PkColumnKind::None;
-  } else if (store_pk == "auto") {
-    policy.column = has_pk ? PkColumnKind::Has : PkColumnKind::Unable;
-  } else if (store_pk == "i64") {
+    return PkColumnKind::None;
+  }
+  if (store_pk == "auto") {
+    return has_pk ? PkColumnKind::Has : PkColumnKind::Unable;
+  }
+  if (store_pk == "i64") {
     if (!has_pk || !single_key) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1012,7 +1104,9 @@ PkPolicy ResolvePkPolicy(
                 : file_row ? "(file_index, row)"
                            : "a user key_columns struct"));
     }
-  } else if (store_pk == "i64i64") {
+    return PkColumnKind::Has;
+  }
+  if (store_pk == "i64i64") {
     if (!file_row) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1020,13 +1114,12 @@ PkPolicy ResolvePkPolicy(
                 "key; this index's key is ",
                 table_backed ? "the table rowid" : "single-part"));
     }
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("store_pk must be one of none/auto/i64/i64i64 (or "
-                            "true/false), got '",
-                            store_pk, "'"));
+    return PkColumnKind::Has;
   }
-  return policy;
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("store_pk must be one of none/auto/i64/i64i64 (or "
+                          "true/false), got '",
+                          store_pk, "'"));
 }
 
 // A key that is a bare column indexes under that column's own id, which
@@ -1040,36 +1133,61 @@ duckdb::optional_ptr<const duckdb::BoundColumnRefExpression> AsColumnRef(
   return &expr.Cast<duckdb::BoundColumnRefExpression>();
 }
 
-void DeriveKeys(
+bool ContainsRegLike(const duckdb::Expression& expr) {
+  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), pg::IsRegLike)) {
+    return true;
+  }
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
+    return ContainsRegLike(
+      *expr.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+  }
+  bool found = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      found = found || ContainsRegLike(child);
+    });
+  return found;
+}
+
+void ValidateConstantParts(const duckdb::Expression& expr,
+                           duckdb::ClientContext& context) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
+    ValidateConstantParts(
+      *expr.Cast<duckdb::BoundLambdaExpression>().LambdaExpr(), context);
+    return;
+  }
+  if (expr.IsFoldable()) {
+    if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+      duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+    }
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      ValidateConstantParts(child, context);
+    });
+}
+
+std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   const duckdb::IndexCatalogEntry& entry, duckdb::ClientContext& context,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& exprs,
-  InvertedIndexConfig& config) {
+  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& exprs) {
   const auto* search_table =
     dynamic_cast<const catalog::SearchTableEntry*>(&relation);
-  const auto* table = relation.type == duckdb::CatalogType::TABLE_ENTRY
-                        ? &relation.Cast<duckdb::TableCatalogEntry>()
-                        : nullptr;
-  std::vector<connector::ColumnId> relation_column_ids;
-  relation_column_ids.reserve(entry.column_ids.size());
-  for (const auto column : entry.column_ids) {
-    relation_column_ids.push_back(
-      table ? connector::TableColumnId(
-                table->GetColumns().GetColumn(duckdb::LogicalIndex(column)))
-            : connector::ColumnId{column});
-  }
+  const auto relation_column_ids = KeyColumnIds(relation, entry.column_ids);
   const std::span<const connector::ColumnId> column_ids{relation_column_ids};
 
-  const size_t keys = entry.parsed_expressions.size();
-  config.keys.reserve(keys);
+  const size_t count = entry.parsed_expressions.size();
+  std::vector<InvertedIndexKey> keys;
+  keys.reserve(count);
   // Per field, not per key: a column listed twice -- `inverted(a, a
   // included(...))` -- is two keys contributing to one field's config.
   InvertedIndexFields entries;
-  irs::containers::FlatHashSet<std::string> tokenized_exprs;
+  irs::containers::FlatHashMap<std::string, irs::field_id> expression_fields;
   irs::containers::FlatHashMap<connector::ColumnId, irs::field_id> term_fields;
   auto& db_manager = duckdb::DatabaseManager::Get(context);
 
-  for (size_t i = 0; i < keys; ++i) {
+  for (size_t i = 0; i < count; ++i) {
     InvertedIndexKey record;
     duckdb::LogicalType value_type;
     std::string label;
@@ -1093,7 +1211,7 @@ void DeriveKeys(
 
     if (bare_column) {
       record.field_id = record.column_id;
-      if (search_table && !opclass.IsAnn()) {
+      if (search_table) {
         auto [it, fresh] = term_fields.try_emplace(record.column_id, 0);
         if (fresh) {
           it->second = next_id();
@@ -1101,16 +1219,28 @@ void DeriveKeys(
         record.field_id = it->second;
       }
     } else {
-      record.field_id = search_table ? next_id() : block;
+      if (ContainsRegLike(*exprs[i])) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+          ERR_MSG("Index keys cannot convert to or from reg* types: the "
+                  "conversion reads the catalog."),
+          ERR_HINT("Index the OID column and compare it with a reg* value, "
+                   "such as oid_column = 'name'::regclass."));
+      }
+      ValidateConstantParts(*exprs[i], context);
       record.type = value_type;
       label = entry.parsed_expressions[i]->ToString();
       record.expression_text = label;
       // Frozen here in the same normalized form a query will produce, so the
       // match later needs nothing but the entry.
-      auto normalized = connector::NormalizeBoundExpression(
+      record.normalized_expression = connector::NormalizedExpression(
         *exprs[i], relation.oid, column_ids, context);
-      record.normalized_expression =
-        connector::SerializeBoundExpression(*normalized);
+      auto [it, fresh] =
+        expression_fields.try_emplace(record.normalized_expression, 0);
+      if (fresh) {
+        it->second = search_table ? next_id() : block;
+      }
+      record.field_id = it->second;
     }
 
     ValidateInvertedIndexKey(label, value_type, opclass);
@@ -1120,58 +1250,67 @@ void DeriveKeys(
     duckdb::optional_ptr<const TokenizerCatalogEntry> dict;
     if (opclass.IsTokenizer()) {
       dict = ResolveOpclassTokenizer(context, entry.ParentSchema(context),
-                                     opclass.name);
-      // One tokenizer per key. A column keys on its id, checked on its field
-      // below; an expression has no id of its own -- each gets a fresh block
-      // -- so it keys on its text, which is what makes two spellings of the
-      // same expression collide.
-      if (!bare_column && !tokenized_exprs.insert(label).second) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("Expression '", label,
-                  "' is listed more than once with a tokenizer opclass; the "
-                  "catalog stores a single tokenizer per indexed expression. "
-                  "Stack `included(...)` on the same expression instead, or "
-                  "remove the duplicate."));
-      }
+                                     opclass.name)
+               .get();
     }
 
     const auto [slot, fresh] = entries.try_emplace(record.field_id);
     auto& field = slot->second;
-    if (fresh) {
-      // Every field carries a null leaf; only the typed leaves are
-      // conditional on what the analyzer reads.
-      field.null_field_id = next_id();
-    }
+    const std::string_view title = bare_column ? "Column" : "Expression";
+    const std::string_view kind = bare_column ? "column" : "expression";
     if (opclass.IsTokenizer()) {
-      if (!fresh && field.indexed_term_dict) {
+      if (!fresh && field.indexed_term_dict &&
+          (!opclass.name.empty() || field.HasTextDictionary())) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("Column '", label,
+          ERR_MSG(title, " '", label,
                   "' is listed more than once with a tokenizer opclass; the "
-                  "catalog stores a single tokenizer per indexed column. "
-                  "Stack `included(...)` on the same column instead, or "
-                  "remove the duplicate."));
+                  "catalog stores a single tokenizer per indexed ",
+                  kind, ". Stack `included(...)` on the same ", kind,
+                  " instead, or remove the duplicate."));
       }
       field.indexed_term_dict = true;
+    }
+    if (opclass.IsAnn() && field.column_options.ann_info) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(title, " '", label,
+                "' is listed more than once with a vector opclass; the "
+                "catalog stores a single vector index per indexed ",
+                kind, ". Remove the duplicate."));
     }
     if (dict) {
       field.text_dictionary = dict->oid;
     }
-    ApplyOpclassToEntry(context,
-                        entry.ParentSchema(context).name.GetIdentifierName(),
-                        label, value_type, opclass, dict, next_id, field);
-    if (auto& ivf = field.column_options.ann_info) {
-      ivf->centroids_id = record.field_id;
-      ivf->postings_id = record.field_id;
+    ApplyOpclassToEntry(context, entry.ParentSchema(context), label, value_type,
+                        opclass, dict, next_id, field);
+    if (auto& ann = field.column_options.ann_info) {
+      ann->index_id = record.field_id;
+      ann->column_id = bare_column ? record.column_id : record.field_id;
     }
 
-    config.keys.emplace_back(std::move(record));
+    keys.emplace_back(std::move(record));
   }
-  config.fields = std::move(entries);
+  return std::make_shared<InvertedIndexConfig>(std::move(keys),
+                                               std::move(entries));
 }
 
 }  // namespace
+
+std::vector<ColumnId> KeyColumnIds(const duckdb::CatalogEntry& relation,
+                                   std::span<const duckdb::column_t> columns) {
+  const auto* table = relation.type == duckdb::CatalogType::TABLE_ENTRY
+                        ? &relation.Cast<duckdb::TableCatalogEntry>()
+                        : nullptr;
+  std::vector<ColumnId> ids;
+  ids.reserve(columns.size());
+  for (const auto column : columns) {
+    ids.emplace_back(table ? TableColumnId(table->GetColumns().GetColumn(
+                               duckdb::LogicalIndex(column)))
+                           : ColumnId{column});
+  }
+  return ids;
+}
 
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
@@ -1180,16 +1319,19 @@ std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
     bound_expressions,
   const duckdb::LogicalType& generated_pk_type) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
-  auto config = std::make_shared<InvertedIndexConfig>();
-  config->row_group_size =
-    catalog::ResolveSettings(entry.options).row_group_size;
-  config->top_k_scorer = catalog::TopKScorer(context, entry.options);
-  config->pk = ResolvePkPolicy(
+  auto top_k_scorer = catalog::TopKScorer(context, entry.options);
+  const auto pk = ResolvePkColumn(
     entry.options, table_backed,
     table_backed || generated_pk_type.id() != duckdb::LogicalTypeId::INVALID,
     generated_pk_type.id() != duckdb::LogicalTypeId::STRUCT,
     generated_pk_type == FileIndexRowNumberStructType());
-  DeriveKeys(entry, context, relation, bound_expressions, *config);
+  auto config = DeriveKeys(entry, context, relation, bound_expressions);
+  if (const auto* row_group_size =
+        catalog::FindOption(entry.options, kRowGroupSizeSetting)) {
+    config->row_group_size = row_group_size->GetValue<uint32_t>();
+  }
+  config->top_k_scorer = std::move(top_k_scorer);
+  config->pk = pk;
   return config;
 }
 

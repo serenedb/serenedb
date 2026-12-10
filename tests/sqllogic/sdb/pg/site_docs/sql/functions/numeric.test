@@ -102,6 +102,14 @@ SELECT ceiling(17.4) AS ceiling;
 ceiling
 18
 
+# DOCS_TEST: clamp
+# DOCS_TEST_BODY
+query
+SELECT clamp(17.4, 0, 10) AS clamp;
+----
+clamp
+10.0
+
 # DOCS_TEST: cos
 # DOCS_TEST_BODY
 query
@@ -133,6 +141,28 @@ SELECT divide(5, 2) AS divide;
 ----
 divide
 2
+
+# DOCS_TEST: integer_overflow
+# DOCS_TEST_BODY
+statement error
+SELECT 9223372036854775807::BIGINT + 1 AS total;
+----
+db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
+
+
+statement ok
+SET integer_overflow = 'wrap';
+
+query
+SELECT 9223372036854775807::BIGINT + 1 AS total, 127::TINYINT * 2::TINYINT AS doubled;
+----
+total	doubled
+-9223372036854775808	-2
+
+# DOCS_TEST_END
+
+statement ok
+RESET integer_overflow;
 
 # DOCS_TEST: division_by_zero
 # DOCS_TEST_BODY
@@ -453,6 +483,22 @@ SELECT tan(pi() / 4) AS tan;
 tan
 0.9999999999999999
 
+# DOCS_TEST: to_char
+# DOCS_TEST_BODY
+query
+SELECT to_char(1234567.891, 'FM9,999,999.00') AS result;
+----
+result
+1,234,567.89
+
+# DOCS_TEST: to_char_patterns
+# DOCS_TEST_BODY
+query
+SELECT to_char(-12.5, 'FM999.9PR') AS brackets, to_char(485, 'FMRN') AS roman, to_char(21, 'FM99th') AS ordinal, to_char(1234.5, 'FM9G999D99') AS grouped;
+----
+brackets	roman	ordinal	grouped
+<12.5>	CDLXXXV	21st	1,234.5
+
 # DOCS_TEST: to_hex
 # DOCS_TEST_BODY
 query
@@ -460,6 +506,14 @@ SELECT to_hex(-1) AS to_hex;
 ----
 to_hex
 ffffffff
+
+# DOCS_TEST: to_number
+# DOCS_TEST_BODY
+query
+SELECT to_number('12,454.8-', '99G999D9S') AS result;
+----
+result
+-12454.8
 
 # DOCS_TEST: trunc
 # DOCS_TEST_BODY

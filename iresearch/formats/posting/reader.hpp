@@ -20,77 +20,40 @@
 
 #pragma once
 
+#include <iresearch/utils/assert.hpp>
+
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/formats/posting/format_block_128.hpp"
 #include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/store/directory.hpp"
-#include "iresearch/store/store_utils.hpp"
-#include "iresearch/utils/debugging.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
-
-inline void PrepareInput(std::string& str, IndexInput::ptr& in, IOAdvice advice,
-                         const ReaderState& state, std::string_view ext) {
-  SDB_ASSERT(!in);
-  irs::FileName(str, state.meta->name, ext);
-  in = state.dir->open(str, advice);
-
-  if (!in) {
-    throw IoError{absl::StrCat("Failed to open file, path: ", str)};
-  }
-
-  format_utils::ReadFooter(*in, str);
-}
 
 inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
 class PostingsReader final {
  public:
-  template<bool Freq, bool Pos, bool Offs>
-  using IteratorTraits = IteratorTraitsImpl<FormatTraits128, Freq, Pos, Offs>;
-
   PostingsHandles Handles() const noexcept {
-    return {.doc = _doc_in.get(), .pos = _pos_in.get(), .pay = _pay_in.get()};
+    return {
+      .doc = _doc_file.get(), .pos = _pos_file.get(), .pay = _pay_file.get()};
   }
 
-  uint64_t CountMappedMemory() const {
-    uint64_t bytes = 0;
-    if (_doc_in != nullptr) {
-      bytes += _doc_in->CountMappedMemory();
-    }
-    if (_pos_in != nullptr) {
-      bytes += _pos_in->CountMappedMemory();
-    }
-    if (_pay_in != nullptr) {
-      bytes += _pay_in->CountMappedMemory();
-    }
-    return bytes;
+  void Open(PostingsInputs inputs) noexcept {
+    _doc_file = std::move(inputs.doc);
+    _pos_file = std::move(inputs.pos);
+    _pay_file = std::move(inputs.pay);
   }
 
-  // features - the set of features available for segment
-  void prepare(const ReaderState& state, IndexFeatures features);
+  static size_t decode(const byte_type* in, IndexFeatures field_features,
+                       PostingMeta& state);
 
-  size_t decode(const byte_type* in, IndexFeatures field_features,
-                PostingMeta& state);
-
-  // One term's whole posting list as the write side reads it: front to back,
-  // with the frequency and the positions the field stores. Nothing here
-  // seeks, so no skip list is parsed. `required_features` narrows what is
-  // decoded; what the field carries beyond that is stepped over.
   TermPostings::ptr Postings(IndexFeatures field_features,
                              IndexFeatures required_features,
-                             const PostingMeta& meta,
-                             bool has_score_bounds) const;
-
-  std::unique_ptr<IndexInput> ReopenPayload() const {
-    return _pay_in ? _pay_in->Reopen() : nullptr;
-  }
+                             const PostingMeta& meta, bool has_score_bounds,
+                             TermPostings::ptr reuse = {}) const;
 
  private:
   template<typename FieldTraits, typename Factory>
@@ -100,35 +63,10 @@ class PostingsReader final {
   static auto IteratorImpl(IndexFeatures field_features,
                            IndexFeatures required_features, Factory&& factory);
 
-  IndexInput::ptr _doc_in;
-  IndexInput::ptr _pos_in;
-  IndexInput::ptr _pay_in;
+  duckdb::shared_ptr<duckdb::InputFile> _doc_file;
+  duckdb::shared_ptr<duckdb::InputFile> _pos_file;
+  duckdb::shared_ptr<duckdb::InputFile> _pay_file;
 };
-
-inline void PostingsReader::prepare(const ReaderState& state,
-                                    IndexFeatures features) {
-  std::string buf;
-
-  const bool needs_pay =
-    IndexFeatures::None !=
-    (features & (IndexFeatures::Offs | IndexFeatures::Vec));
-
-  // prepare document input
-  PrepareInput(buf, _doc_in, IOAdvice::RANDOM, state, PostingsWriter::kDocExt);
-  _doc_in->EnableReadahead();
-
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    PrepareInput(buf, _pos_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPosExt);
-    _pos_in->EnableReadahead();
-  }
-
-  if (needs_pay) {
-    PrepareInput(buf, _pay_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPayExt);
-    _pay_in->EnableReadahead();
-  }
-}
 
 inline size_t PostingsReader::decode(const byte_type* in,
                                      IndexFeatures features,
@@ -139,26 +77,51 @@ inline size_t PostingsReader::decode(const byte_type* in,
              IndexFeatures::None ==
                (features & (IndexFeatures::Pos | IndexFeatures::Offs)));
 
-  posting_meta.docs_count = vread<uint32_t>(p);
-  if (IndexFeatures::None != (features & IndexFeatures::Freq)) {
-    posting_meta.freq = posting_meta.docs_count + vread<uint32_t>(p);
+  const bool has_freq = IsSubsetOf(IndexFeatures::Freq, features);
+  const bool has_pos = IsSubsetOf(IndexFeatures::Pos, features);
+  const uint64_t next = uint64_t{posting_meta.pos_offset} + posting_meta.freq;
+  const auto layout = RecordLayoutOf(has_freq, has_pos);
+  const auto head = vread<uint64_t>(p);
+  const bool single = (head & 1) != 0;
+  const bool follows = has_pos && (head >> layout.follows & 1) != 0;
+  const auto payload = head >> layout.payload;
+  if (single) {
+    posting_meta.docs_count = 1;
+    posting_meta.doc_delta = static_cast<uint32_t>(payload);
+  } else {
+    posting_meta.docs_count = static_cast<uint32_t>(payload);
+  }
+  if (has_freq) {
+    posting_meta.freq =
+      posting_meta.docs_count + ((head & 2) != 0 ? 0 : 1 + vread<uint32_t>(p));
   }
 
-  posting_meta.doc_start += vread<uint64_t>(p);
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    posting_meta.pos_start += vread<uint64_t>(p);
-    if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-      posting_meta.pay_start += vread<uint64_t>(p);
+  if (!single) {
+    posting_meta.doc_start += vread<uint64_t>(p);
+  }
+  if (has_pos) {
+    if (!follows || next >= PosGroup::kPositions) {
+      posting_meta.pos_start += vread<uint64_t>(p);
+      if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
+        posting_meta.pay_start += vread<uint64_t>(p);
+      }
     }
-    posting_meta.pos_offset = *p++;
+    posting_meta.pos_offset = static_cast<uint16_t>(
+      follows ? next % PosGroup::kPositions : vread<uint32_t>(p));
   } else if (IndexFeatures::None != (features & IndexFeatures::Vec)) {
     posting_meta.pay_start += vread<uint64_t>(p);
-    posting_meta.pos_offset = *p++;
+    posting_meta.pos_offset = static_cast<uint16_t>(vread<uint32_t>(p));
   }
 
-  if (1 == posting_meta.docs_count ||
-      doc_limits::kBlockSize < posting_meta.docs_count) {
+  if (doc_limits::kBlockSize < posting_meta.docs_count) {
     posting_meta.doc_delta = vread<uint32_t>(p);
+  }
+
+  if (has_pos && pos_limits::kBlockSize < posting_meta.freq) {
+    posting_meta.pos_extent = vread<uint32_t>(p);
+    if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
+      posting_meta.pay_extent = vread<uint32_t>(p);
+    }
   }
 
   SDB_ASSERT(p >= in);
@@ -169,35 +132,35 @@ template<typename FieldTraits, typename Factory>
 auto PostingsReader::IteratorImpl(IndexFeatures enabled, Factory&& factory) {
   switch (ToIndex(enabled)) {
     case kPosOffs: {
-      using IteratorTraits = IteratorTraits<true, true, true>;
-      if constexpr ((FieldTraits::Features() & IteratorTraits::Features()) ==
-                    IteratorTraits::Features()) {
+      using Traits = IteratorTraitsImpl<true, true, true>;
+      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
+                    Traits::Features()) {
         return std::forward<Factory>(factory)
-          .template operator()<IteratorTraits, FieldTraits>();
+          .template operator()<Traits, FieldTraits>();
       }
     } break;
     case kPos: {
-      using IteratorTraits = IteratorTraits<true, true, false>;
-      if constexpr ((FieldTraits::Features() & IteratorTraits::Features()) ==
-                    IteratorTraits::Features()) {
+      using Traits = IteratorTraitsImpl<true, true, false>;
+      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
+                    Traits::Features()) {
         return std::forward<Factory>(factory)
-          .template operator()<IteratorTraits, FieldTraits>();
+          .template operator()<Traits, FieldTraits>();
       }
     } break;
     case IndexFeatures::Freq: {
-      using IteratorTraits = IteratorTraits<true, false, false>;
-      if constexpr ((FieldTraits::Features() & IteratorTraits::Features()) ==
-                    IteratorTraits::Features()) {
+      using Traits = IteratorTraitsImpl<true, false, false>;
+      if constexpr ((FieldTraits::Features() & Traits::Features()) ==
+                    Traits::Features()) {
         return std::forward<Factory>(factory)
-          .template operator()<IteratorTraits, FieldTraits>();
+          .template operator()<Traits, FieldTraits>();
       }
     } break;
     default:
       break;
   }
-  using IteratorTraits = IteratorTraits<false, false, false>;
+  using Traits = IteratorTraitsImpl<false, false, false>;
   return std::forward<Factory>(factory)
-    .template operator()<IteratorTraits, FieldTraits>();
+    .template operator()<Traits, FieldTraits>();
 }
 
 template<typename Factory>
@@ -210,35 +173,28 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
 
   switch (ToIndex(field_features)) {
     case kPosOffs: {
-      using FieldTraits = IteratorTraits<true, true, true>;
+      using FieldTraits = IteratorTraitsImpl<true, true, true>;
       return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
     }
     case kPos: {
-      using FieldTraits = IteratorTraits<true, true, false>;
+      using FieldTraits = IteratorTraitsImpl<true, true, false>;
       return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
     }
     case IndexFeatures::Freq: {
-      using FieldTraits = IteratorTraits<true, false, false>;
+      using FieldTraits = IteratorTraitsImpl<true, false, false>;
       return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
     }
     default: {
-      using FieldTraits = IteratorTraits<false, false, false>;
+      using FieldTraits = IteratorTraitsImpl<false, false, false>;
       return IteratorImpl<FieldTraits>(enabled, std::forward<Factory>(factory));
     }
-  }
-}
-
-auto ResolveInputType(DataInput::Type type, auto&& f) {
-  if (type == DataInput::Type::BytesViewInput) {
-    return f.template operator()<BytesViewInput>();
-  } else {
-    return f.template operator()<IndexInput>();
   }
 }
 
 inline TermPostings::ptr PostingsReader::Postings(
   IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, bool has_score_bounds) const {
+  const PostingMeta& meta, bool has_score_bounds,
+  TermPostings::ptr reuse) const {
   if (meta.docs_count == 0) {
     return TermPostings::empty();
   }
@@ -246,13 +202,16 @@ inline TermPostings::ptr PostingsReader::Postings(
   return IteratorImpl(
     field_features, required_features,
     [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return ResolveInputType(
-        _doc_in->GetType(), [&]<typename InputType> -> TermPostings::ptr {
-          auto it = memory::make_managed<
-            PostingsStream<IteratorTraits, FieldTraits, InputType>>();
-          it->Prepare(meta, *_doc_in, _pos_in.get(), _pay_in.get(),
-                      has_score_bounds);
-          return it;
+      return Resolve(
+        _doc_file.get(), [&]<typename InputType> -> TermPostings::ptr {
+          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
+          if (!reuse) {
+            reuse = memory::make_managed<Stream>();
+          }
+          utils::downCast<Stream>(*reuse).Prepare(
+            meta, _doc_file.get(), _pos_file.get(), _pay_file.get(),
+            has_score_bounds);
+          return std::move(reuse);
         });
     });
 }

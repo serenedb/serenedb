@@ -21,29 +21,13 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/enums/catalog_type.hpp>
-#include <duckdb/function/macro_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
 #include <string_view>
-#include <vector>
 
-namespace duckdb {
-
-class Constraint;
-class Identifier;
-class TableCatalogEntry;
-class UniqueConstraint;
-
-}  // namespace duckdb
 namespace sdb::pg {
 
 static constexpr size_t kSqlStateSize = 5;
@@ -55,39 +39,22 @@ void UnpackSqlState(T& buf, int sql_state) {
     SDB_ASSERT(std::size(buf) >= kSqlStateSize);
   }
 
-  for (size_t i = 0; i < 5; i++) {
-    buf[i] = (sql_state & 0x3F) + '0';
+  for (size_t i = 0; i < kSqlStateSize; i++) {
+    buf[i] = PGUNSIXBIT(sql_state);
     sql_state >>= 6;
   }
 }
 
-int16_t TableEntryAttnum(const duckdb::TableCatalogEntry& table,
-                         duckdb::idx_t column_id);
-
-std::vector<int16_t> KeyConstraintAttnums(
-  const duckdb::TableCatalogEntry& table,
-  const duckdb::UniqueConstraint& constraint);
-
-std::string ConstraintName(const duckdb::TableCatalogEntry& table,
-                           const duckdb::Constraint& constraint);
+bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);
+std::string QuoteLiteral(std::string_view value);
 
-struct KeyIndex {
-  const duckdb::TableCatalogEntry* table = nullptr;
-  const duckdb::UniqueConstraint* constraint = nullptr;
-};
-
-KeyIndex FindKeyIndex(duckdb::ClientContext& context, duckdb::Catalog& database,
-                      duckdb::idx_t oid);
-
-KeyIndex FindKeyIndex(duckdb::ClientContext& context,
-                      duckdb::SchemaCatalogEntry& schema,
-                      std::string_view name);
+int32_t ParseInt4(std::string_view text);
 
 std::string MacroBody(const duckdb::MacroFunction& macro);
 
-std::string MacroParameterName(const duckdb::MacroFunction& macro,
-                               duckdb::idx_t index);
+std::string_view MacroParameterName(const duckdb::MacroFunction& macro,
+                                    duckdb::idx_t index);
 
 }  // namespace sdb::pg

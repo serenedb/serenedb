@@ -47,6 +47,7 @@ enum class SocketKind : uint8_t {
   Ssl,
   Unix,
   MaybeTls,
+  Client,
 };
 
 template<SocketKind Kind>
@@ -67,6 +68,12 @@ struct StreamTraits<SocketKind::MaybeTls> {
   using Stream = asio_ns::ssl::stream<asio_ns::ip::tcp::socket>;
 };
 
+template<>
+struct StreamTraits<SocketKind::Client> {
+  using Stream =
+    asio_ns::ssl::stream<asio_ns::generic::stream_protocol::socket>;
+};
+
 #ifdef ASIO_HAS_LOCAL_SOCKETS
 template<>
 struct StreamTraits<SocketKind::Unix> {
@@ -81,8 +88,11 @@ class Socket final {
 
   // True for the ssl::stream-backed kinds (Ssl always-TLS, MaybeTls
   // upgradeable).
-  static constexpr bool kSslBacked =
-    Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls;
+  static constexpr bool kSslBacked = Kind == SocketKind::Ssl ||
+                                     Kind == SocketKind::MaybeTls ||
+                                     Kind == SocketKind::Client;
+  static constexpr bool kUpgradeable =
+    Kind == SocketKind::MaybeTls || Kind == SocketKind::Client;
 
   explicit Socket(asio_ns::io_context& io)
     requires(!kSslBacked)
@@ -110,7 +120,7 @@ class Socket final {
   [[nodiscard]] bool IsTls() const noexcept {
     if constexpr (Kind == SocketKind::Ssl) {
       return true;
-    } else if constexpr (Kind == SocketKind::MaybeTls) {
+    } else if constexpr (kUpgradeable) {
       return _tls;
     } else {
       return false;
@@ -120,7 +130,7 @@ class Socket final {
   [[nodiscard]] auto ReadSome(std::span<uint8_t> into) {
     return Async<std::size_t>([this, into](auto&& handler) {
       const auto buffer = asio_ns::buffer(into.data(), into.size());
-      if constexpr (Kind == SocketKind::MaybeTls) {
+      if constexpr (kUpgradeable) {
         if (!_tls) {
           _stream.next_layer().async_read_some(
             buffer, std::forward<decltype(handler)>(handler));
@@ -131,9 +141,21 @@ class Socket final {
     });
   }
 
-  [[nodiscard]] auto Write(message::SequenceView data) {
-    return Async<std::size_t>([this, data](auto&& handler) {
-      if constexpr (Kind == SocketKind::MaybeTls) {
+  [[nodiscard]] bool HasPendingInput() {
+    asio_ns::error_code ec;
+    if (Lowest().available(ec) != 0 && !ec) {
+      return true;
+    }
+    if constexpr (kSslBacked) {
+      return IsTls() && SSL_pending(_stream.native_handle()) > 0;
+    }
+    return false;
+  }
+
+  [[nodiscard]] auto Write(message::SequenceView view) {
+    return Async<std::size_t>([this, view](auto&& handler) {
+      const message::AsioBuffers data{view};
+      if constexpr (kUpgradeable) {
         if (!_tls) {
           asio_ns::async_write(_stream.next_layer(), data,
                                std::forward<decltype(handler)>(handler));
@@ -145,34 +167,29 @@ class Socket final {
     });
   }
 
-  [[nodiscard]] auto Handshake()
+  [[nodiscard]] auto Handshake(asio_ns::ssl::stream_base::handshake_type type =
+                                 asio_ns::ssl::stream_base::server)
     requires(kSslBacked)
   {
     // TCP_NODELAY is set once at accept time (Acceptor::Run) for all sessions.
-    return Async<void>([this](auto&& handler) {
-      _stream.async_handshake(asio_ns::ssl::stream_base::server,
-                              std::forward<decltype(handler)>(handler));
+    return Async<void>([this, type](auto&& handler) {
+      _stream.async_handshake(type, std::forward<decltype(handler)>(handler));
     });
+  }
+
+  [[nodiscard]] Stream& TlsStream() noexcept
+    requires(kSslBacked)
+  {
+    return _stream;
   }
 
   // Call after a successful in-band Handshake() so subsequent IO routes through
   // the TLS layer. Set only on success (a failed handshake must stay plaintext
   // and close).
   void MarkTls() noexcept
-    requires(Kind == SocketKind::MaybeTls)
+    requires(kUpgradeable)
   {
     _tls = true;
-  }
-
-  // The ALPN protocol negotiated during the TLS handshake (empty if none) --
-  // lets the HTTP session pick H1 vs a future H2 codec.
-  [[nodiscard]] std::string_view AlpnProtocol() const
-    requires(kSslBacked)
-  {
-    const unsigned char* data = nullptr;
-    unsigned int len = 0;
-    SSL_get0_alpn_selected(_stream.native_handle(), &data, &len);
-    return {reinterpret_cast<const char*>(data), len};
   }
 
   // RFC 5929 tls-server-end-point, for SCRAM-SHA-256-PLUS. The cert's signature

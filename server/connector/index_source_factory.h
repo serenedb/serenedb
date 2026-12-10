@@ -20,14 +20,16 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <memory>
 #include <span>
 
 #include "catalog/entry/search_table.h"
 #include "connector/column_id.h"
+#include "search/store.h"
+
 namespace duckdb {
 
 class ClientContext;
@@ -39,6 +41,7 @@ struct ScanBindData;
 
 std::unique_ptr<irs::IndexSource> MakeIndexSource(
   duckdb::ClientContext& context, const ScanBindData& bind_data,
+  const search::FileManifest* manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
   std::span<const ColumnId> bind_column_ids,

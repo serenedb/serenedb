@@ -20,9 +20,11 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -209,6 +211,7 @@ class ValueAnalyzer {
     _writer.Bind(out, store);
     out.Prepare(value);
     const FillCtx ctx{Consumer::kLayout, traits};
+    absl::Cleanup discard = [&] { Discard(out); };
     bool ok;
     if constexpr (Consumer::kLayout == TokenLayout::TermsPosOffs) {
       ok = tokenizer.Fill(value, doc_limits::min(), _writer, ctx);
@@ -216,6 +219,41 @@ class ValueAnalyzer {
       ok = tokenizer.Fill(value, _writer, ctx);
     }
     if (!ok) [[unlikely]] {
+      return false;
+    }
+    _writer.Finish();
+    std::move(discard).Cancel();
+    return true;
+  }
+
+  size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
+
+ private:
+  template<typename Consumer>
+  IRS_NO_INLINE void Discard(Consumer& out) noexcept {
+    _writer.Discard();
+    out.Discard();
+  }
+
+  TokenSink _writer;
+};
+
+class ScanAnalyzer {
+ public:
+  explicit ScanAnalyzer(
+    duckdb::Allocator& alloc = duckdb::Allocator::DefaultAllocator())
+    : _writer{alloc} {}
+
+  const TokenBatch& Batch() const noexcept { return _writer.Batch(); }
+
+  template<typename Consumer>
+  IRS_FORCE_INLINE bool Scan(analysis::Tokenizer& tokenizer,
+                             duckdb::string_t value, Consumer& out) {
+    static_assert(Consumer::kLayout == TokenLayout::TermsPos);
+    _writer.Bind(out, nullptr);
+    out.Prepare(value);
+    _writer.BeginScan();
+    if (!tokenizer.Scan(value, _writer, {})) [[unlikely]] {
       _writer.Discard();
       out.Discard();
       return false;
@@ -224,10 +262,8 @@ class ValueAnalyzer {
     return true;
   }
 
-  size_t MemoryUsage() const noexcept { return sizeof(TokenSink); }
-
  private:
-  TokenSink _writer;
+  ScanSink _writer;
 };
 
 }  // namespace irs

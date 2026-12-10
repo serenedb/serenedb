@@ -21,36 +21,30 @@
 #include "connector/duckdb_physical_search_truncate.h"
 
 #include <cstdint>
-#include <duckdb/common/types/data_chunk.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <memory>
 
-#include "connector/duckdb_client_state.h"
-#include "pg/connection_context.h"
-#include "query/transaction.h"
-#include "search/search_table.h"
+#include "catalog/transaction.h"
+#include "search/store.h"
 
 namespace sdb::connector {
 
 SereneDBSearchTruncate::SereneDBSearchTruncate(
-  duckdb::PhysicalPlan& plan, std::shared_ptr<search::SearchTable> data,
-  duckdb::Identifier table_name, duckdb::idx_t estimated_cardinality,
-  bool clears_shard)
+  duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
+  duckdb::idx_t estimated_cardinality)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              {duckdb::LogicalType::BIGINT},
                              estimated_cardinality),
-    _data(std::move(data)),
-    _table_name(std::move(table_name)),
-    _clears_shard(clears_shard) {}
+    _table(table) {}
 
 duckdb::SourceResultType SereneDBSearchTruncate::GetDataInternal(
   duckdb::ExecutionContext& context, duckdb::DataChunk& /*chunk*/,
   duckdb::OperatorSourceInput& /*input*/) const {
-  auto& search_txn = GetSereneDBContext(context.client).SearchTxn();
-  search_txn.RegisterWriter(_data, _table_name);
-  // Buffered like a removal: the wipe reaches iresearch when the write buffer
-  // is replayed, after the rows that precede it.
-  search_txn.AddSearchTruncate(_data, _table_name, _clears_shard);
+  auto& session = catalog::SessionOf(context.client, _table.catalog);
+  auto& search_txn = session.SearchTxn();
+  search_txn.RegisterWriter(_table.Storage(), _table);
+  search_txn.AddSearchTruncate(context.client, _table.Storage());
   return duckdb::SourceResultType::FINISHED;
 }
 

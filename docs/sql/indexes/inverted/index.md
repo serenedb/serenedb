@@ -1,5 +1,6 @@
 ---
 title: Inverted Index
+description: "The inverted index serves full-text, vector and geospatial search in SereneDB. Create one with CREATE INDEX, set a dictionary per column, and query it by name."
 sidebar_position: 1
 split: headings
 ---
@@ -7,7 +8,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast. SereneDB's inverted index is built on [IResearch](https://github.com/serenedb/serenedb/tree/main/iresearch) and, beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](./geospatial-search.md).
+An **inverted index** maps each token back to the rows that contain it. Instead of scanning every row, the engine looks up the query's tokens and jumps straight to the matching rows — which is what makes full-text search fast. Beyond text, the same index also powers [vector / approximate-nearest-neighbor search](./vector-search.md) and [geospatial search](./geospatial-search.md).
 
 ```mermaid
 flowchart LR
@@ -32,14 +33,14 @@ One inverted index can serve several kinds of search, each documented on its own
 | You want to… | Use | Page |
 |---|---|---|
 | Match natural-language text, rank by relevance | Full-text search (`@@`, BM25) | [Full-Text Search](./full-text-search.md) · [Ranking](./ranking.md) |
-| Find nearest vectors / semantic similarity | Vector / ANN search (IVF) | [Vector Search](./vector-search.md) |
+| Find nearest vectors / semantic similarity | Vector / ANN search (IVF, HNSW) | [Vector Search](./vector-search.md) |
 | Combine a lexical signal with a vector signal | Hybrid search | [Hybrid Search](./hybrid-search.md) |
 | Query points, shapes and distances | Geospatial search (`ST_*`) | [Geospatial Search](./geospatial-search.md) |
 | Match exact values, ids, tags, enums | Verbatim columns + range predicates | [Full-Text Search](./full-text-search.md#range-queries) |
 
 ## Creating an inverted index
 
-An inverted index is created by adding `USING inverted` to [`CREATE INDEX`](../../statements/create_index/inverted.md). The example below indexes two text columns with a dictionary, then queries the index by name:
+An inverted index is created with [`CREATE INDEX`](../../statements/create_index/inverted.md); `USING inverted` names it explicitly and is optional. The example below indexes two text columns with a dictionary, then queries the index by name:
 
 <SqlLogicTest id="sql/indexes/inverted/index/example_001" />
 
@@ -49,18 +50,19 @@ A trailing `WHERE <predicate>` builds a [partial index](../../statements/create_
 
 <DocCallout type="tip">
 
-After loading data, run `VACUUM (REFRESH_TABLE) table_name` to make newly inserted rows visible to the index immediately. A background thread otherwise refreshes the index on an interval — see [Maintenance](./maintenance.md).
+The index is part of its table: a search sees the rows its transaction's snapshot sees, like a scan of the table, so it finds the rows committed before the snapshot was taken, and the transaction finds its own rows through the index before it commits. See [Maintenance](./maintenance.md) for visibility and compaction.
 
 </DocCallout>
 
 ## Operator classes and fields
 
-Each indexed column carries its **own operator class** — the `column [dictionary] [WITH (...)]` form in the column list tells the index how to analyze and store *that* column. Different columns in the same index can use different operator classes:
+Each indexed column carries its **own operator class** — the `column [dictionary]` form in the column list tells the index how to analyze and store *that* column. Only the built-in operator classes `ivf (...)`, `hnsw (...)` and `included (...)` take options, in parentheses after the name; a column's [feature flags](./text-analysis.md#token-positions-and-feature-flags) come from its dictionary. Different columns in the same index can use different operator classes:
 
 - a column with a **dictionary** is analyzed into tokens (full-text);
 - a column with **no dictionary** is indexed verbatim — one token per value — giving exact, case-sensitive matching, ideal for ids, tags and enum-like categories;
-- a numeric or temporal column is indexed for [exact and range queries](./full-text-search.md#range-queries);
-- a `FLOAT[N]` column with `ivf (...)` is indexed for [vector search](./vector-search.md), and a `JSON`/`GEOMETRY` column with a geo dictionary for [geospatial search](./geospatial-search.md).
+- a numeric, `UUID` or temporal column is indexed for [exact and range queries](./full-text-search.md#range-queries);
+- an `INET` or `CIDR` column, indexed with no dictionary, serves equality, range and network-containment predicates (see [`INET` indexing](../../data_types/inet.md#indexing));
+- a `FLOAT[N]` column with `ivf (...)` or `hnsw (...)` is indexed for [vector search](./vector-search.md), and a `JSON`/`GEOMETRY` column with a geo dictionary for [geospatial search](./geospatial-search.md).
 
 The example below puts an analyzed column (`name`) and a verbatim column (`category`) in one index:
 
@@ -72,7 +74,7 @@ Because operator classes are per-column, a single index can mix full-text, verba
 
 <DocCallout type="tip">
 
-**Field order does not matter.** This is a key difference from a regular composite (ART) index, where column order is significant and only a query constraining a *leading prefix* of the columns can use the index. An inverted index indexes each field independently: the order of fields in `USING inverted (...)` carries no meaning, and a query may constrain **any subset of the indexed fields, in any combination**, and still be served entirely by the index.
+**Field order does not matter.** Unlike a composite B-tree index, where column order is significant and only a query constraining a *leading prefix* of the columns can use the index, an inverted index indexes each field independently: the order of fields in `USING inverted (...)` carries no meaning, and a query may constrain **any subset of the indexed fields, in any combination**, and still be served entirely by the index.
 
 </DocCallout>
 
@@ -99,7 +101,7 @@ FROM articles_idx          -- the index, by name
 WHERE body @@ 'search';    -- @@ match on an indexed column
 ```
 
-A `TSQUERY` predicate (`@@`, `ST_*`, range functions) only resolves **against an inverted-indexed column inside the index relation** — issuing it against the base table raises an error. [Vector kNN](./vector-search.md) reads the index the same way: `ORDER BY emb <-> $q LIMIT k` against the base table still answers, but from a full scan of the table.
+A `TSQUERY` predicate (`@@`, `ST_*`, range functions) needs **a column an inverted index covers**: it resolves against the table itself and against the index relation, and raises an error on any other column. [Vector kNN](./vector-search.md) reads the index the same way: `ORDER BY emb <-> $q LIMIT k` against the base table still answers, but from a full scan of the table.
 
 <DocCallout type="tip">
 
@@ -119,7 +121,7 @@ See [What to Index](./modeling.md) for choosing indexed vs. `INCLUDE`d columns, 
 
 An inverted index can be built over a base **table** or a **view**:
 
-- **Base tables** use the table's `PRIMARY KEY` as row identity, and the background refresh tracks inserts, updates and deletes.
+- **Tables** need no `PRIMARY KEY`: the index is part of the table and changes with it, transaction by transaction.
 - **Views** let you index data the database does not own a primary copy of — including [external Parquet/CSV/JSON files](./external-data.md) on disk or S3. A view-backed index holds a snapshot of its source that `REINDEX INDEX` or the `reindex_interval` option refreshes; see [Refreshing the index](./views.md#refreshing-the-index).
 
 <SqlLogicTest id="sql/indexes/inverted/index/example_005" />
@@ -128,14 +130,13 @@ See [Indexing Views](./views.md) and [Indexing External Data](./external-data.md
 
 ## Lifecycle
 
-An inverted index is **eventually consistent**: after a write, the new rows become searchable once the index is refreshed — immediately with `VACUUM (REFRESH_TABLE)`, or automatically by the background refresh thread. Compaction merges segments in the background. See [Maintenance & Introspection](./maintenance.md) for the full refresh / compaction / statistics model and how to inspect an index.
+An inverted index on a table is **transactional**: it changes in the same transactions as the table and at the same isolation level, so a search sees exactly the rows a scan of the table sees. Compaction merges segments in the background. See [Maintenance & Introspection](./maintenance.md) for compaction, statistics and how to inspect an index.
 
 ## Limitations
 
-- Indexed expressions cannot contain aggregates, subqueries or volatile functions (e.g. `random()`).
-- `HUGEINT`, `DECIMAL`, `UUID` and `INTERVAL` columns cannot be indexed.
-- Composite `ROW(...)` columns are not supported.
-- The same indexed expression cannot be listed twice with different dictionaries.
+- Indexed expressions cannot contain aggregates, window functions, subqueries, volatile functions (e.g. `random()`) or functions that read the clock, the session or the catalog (e.g. `now()`, `current_user`).
+- Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be searchable keys, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays. A `GEOMETRY` column is a key only with a [geo dictionary](./geospatial-search.md). `INCLUDE` stores values of every one of these types. With `USING inverted` such a column fails the statement; a `CREATE INDEX` on a table without `USING inverted` stores it in the index instead, and `CREATE UNIQUE INDEX` still enforces its uniqueness.
+- A column or expression takes at most one dictionary as a searchable key: listing it again without a dictionary or with `included()` is allowed, while listing it with a second dictionary, or with a dictionary next to its bare form, fails.
 
 ## See also
 

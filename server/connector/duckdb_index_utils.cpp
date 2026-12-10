@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/utils/assert.hpp>
 
 #include "catalog/entry/inverted_index.h"
@@ -31,20 +30,21 @@
 namespace sdb::connector {
 
 void FeedChunk(DuckDBSinkIndexWriter& writer, duckdb::idx_t count,
-               const PkChunk& pk, duckdb::DataChunk& chunk,
+               const duckdb::Vector* pk, duckdb::DataChunk& chunk,
                std::span<const FeedColumn> columns,
-               std::span<const ExpressionValue> expression_values,
-               irs::CommitOnFlush* commit_on_flush) {
-  writer.Init(count, pk, commit_on_flush);
+               std::span<const ExpressionSlot> expressions) {
+  writer.Init(count, pk);
   for (const auto& column : columns) {
     if (column.slot >= chunk.ColumnCount()) {
       continue;
     }
     writer.SwitchColumn(column.desc, chunk.data[column.slot], count);
   }
-  for (const auto& value : expression_values) {
-    writer.SwitchExpression({value.values->GetType(), value.field_id},
-                            *value.values, count);
+  for (const auto& expression : expressions) {
+    SDB_ASSERT(expression.slot < chunk.ColumnCount());
+    const auto& values = chunk.data[expression.slot];
+    writer.SwitchExpression({values.GetType(), expression.field_id}, values,
+                            count);
   }
   writer.Finish();
 }

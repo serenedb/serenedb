@@ -24,6 +24,11 @@
 #include <s2/s2cap.h>
 #include <s2/s2region_term_indexer.h>
 
+#include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
 #include "iresearch/search/detail/search_range.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -38,71 +43,6 @@ enum class StoredType : uint8_t {
   S2Region,
   S2Point,
   S2Centroid,
-};
-
-struct GeoFilterOptionsBase {
-  std::string prefix;
-  S2RegionTermIndexer::Options options;
-  StoredType stored{StoredType::Source};
-  irs::geo::coding::Options coding{irs::geo::coding::Options::Invalid};
-  field_id store_field_id{irs::field_limits::invalid()};
-  bool source_is_wkb{false};
-  bool source_is_point{false};
-  std::vector<std::string> point_latitude;
-  std::vector<std::string> point_longitude;
-};
-
-enum class GeoFilterType : uint8_t {
-  Intersects = 0,
-  Contains,
-  IsContained,
-};
-
-class GeoFilter;
-
-struct GeoFilterOptions : GeoFilterOptionsBase {
-  using FilterType = GeoFilter;
-
-  bool operator==(const GeoFilterOptions& rhs) const noexcept {
-    return type == rhs.type && shape.equals(rhs.shape);
-  }
-
-  GeoFilterType type{GeoFilterType::Intersects};
-  irs::geo::ShapeContainer shape;
-};
-
-class GeoFilter final : public FilterWithField<GeoFilterOptions> {
- public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
-                                   const PrepareContext& ctx) const final;
-
-  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
-                                          StatsArena& stats,
-                                          uint32_t threads) const final;
-};
-
-class GeoDistanceFilter;
-
-struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
-  using FilterType = GeoDistanceFilter;
-
-  bool operator==(const GeoDistanceFilterOptions& rhs) const noexcept {
-    return origin == rhs.origin && range == rhs.range;
-  }
-
-  S2Point origin;
-  SearchRange<double> range;
-};
-
-class GeoDistanceFilter final
-  : public FilterWithField<GeoDistanceFilterOptions> {
- public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
-                                   const PrepareContext& ctx) const final;
-
-  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
-                                          StatsArena& stats,
-                                          uint32_t threads) const final;
 };
 
 struct GeoIntersectsAcceptor {
@@ -152,5 +92,94 @@ struct GeoDistanceAcceptor {
     return Incl ? filter.Contains(point) : filter.InteriorContains(point);
   }
 };
+
+using GeoAcceptor = std::variant<
+  GeoIntersectsAcceptor, GeoContainsAcceptor, GeoIsContainedAcceptor,
+  GeoDistanceAcceptor<false>, GeoDistanceAcceptor<true>,
+  GeoDistanceRangeAcceptor<false, false>, GeoDistanceRangeAcceptor<false, true>,
+  GeoDistanceRangeAcceptor<true, false>, GeoDistanceRangeAcceptor<true, true>>;
+
+struct GeoPlan {
+  enum class Kind : uint8_t {
+    Empty,
+    All,
+    AllButCentre,
+    Cells,
+  };
+
+  Kind kind = Kind::Empty;
+  std::vector<std::string> terms;
+  GeoAcceptor acceptor;
+};
+
+struct GeoFilterOptionsBase {
+  std::string prefix;
+  S2RegionTermIndexer::Options options;
+  StoredType stored{StoredType::Source};
+  irs::geo::coding::Options coding{irs::geo::coding::Options::Invalid};
+  field_id store_field_id{irs::field_limits::invalid()};
+  bool source_is_wkb{false};
+  bool source_is_point{false};
+  std::vector<std::string> point_latitude;
+  std::vector<std::string> point_longitude;
+  std::shared_ptr<const GeoPlan> plan;
+};
+
+enum class GeoFilterType : uint8_t {
+  Intersects = 0,
+  Contains,
+  IsContained,
+};
+
+class GeoFilter;
+
+struct GeoFilterOptions : GeoFilterOptionsBase {
+  using FilterType = GeoFilter;
+
+  bool operator==(const GeoFilterOptions& rhs) const noexcept {
+    return type == rhs.type && shape.equals(rhs.shape);
+  }
+
+  GeoFilterType type{GeoFilterType::Intersects};
+  irs::geo::ShapeContainer shape;
+};
+
+class GeoFilter final : public FilterWithField<GeoFilterOptions> {
+ public:
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                   const PrepareContext& ctx) const final;
+
+  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
+                                          StatsArena& stats,
+                                          uint32_t threads) const final;
+};
+
+class GeoDistanceFilter;
+
+struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
+  using FilterType = GeoDistanceFilter;
+
+  bool operator==(const GeoDistanceFilterOptions& rhs) const noexcept {
+    return origin == rhs.origin && range == rhs.range;
+  }
+
+  S2Point origin;
+  SearchRange<double> range;
+};
+
+class GeoDistanceFilter final
+  : public FilterWithField<GeoDistanceFilterOptions> {
+ public:
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
+                                   const PrepareContext& ctx) const final;
+
+  PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
+                                          StatsArena& stats,
+                                          uint32_t threads) const final;
+};
+
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoFilterOptions& options);
+
+std::shared_ptr<const GeoPlan> PlanGeo(const GeoDistanceFilterOptions& options);
 
 }  // namespace irs

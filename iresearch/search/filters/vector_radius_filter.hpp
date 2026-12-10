@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/search/detail/vector_filter_util.hpp"
 #include "iresearch/search/filters/filter.hpp"
 
@@ -38,12 +39,15 @@ struct ByRadiusOptions : VectorFilterOptions {
 
 class ByRadius final : public FilterWithField<ByRadiusOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
                                           uint32_t threads) const final;
+
+ private:
+  mutable AnnQueryCache _cache;
 };
 
 }  // namespace irs

@@ -46,8 +46,10 @@ struct ByRangeOptions : ByRangeFilterOptions {
   using FilterType = ByRange;
   using filter_options = ByRangeFilterOptions;
 
+  ScoreMergeType merge{ScoreMergeType::Max};
+
   bool operator==(const ByRangeOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs);
+    return filter_options::operator==(rhs) && merge == rhs.merge;
   }
 };
 
@@ -96,16 +98,15 @@ class ByRange : public FilterWithField<ByRangeOptions> {
  public:
   ByRange() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static void visit(const SubReader& segment, const TermReader& reader,
+  static void visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
-                                          const irs::field_id field,
-                                          const options_type::range_type& rng,
-                                          score_t boost);
+                                          const TermReader* reader,
+                                          const options_type& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,

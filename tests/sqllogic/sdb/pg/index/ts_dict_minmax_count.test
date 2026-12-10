@@ -3,9 +3,6 @@ hash-threshold 100
 statement ok
 SET compaction_interval = 0
 
-statement ok
-SET refresh_interval = 0
-
 # count(DISTINCT col), min(col) and max(col) over a keyword-analyzed
 # inverted-index column reduce exactly the field's distinct terms, so the
 # optimizer serves them from the term dictionary like array_agg(DISTINCT).
@@ -18,11 +15,10 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY mmc_kw AS keyword() WITH (frequency)
 
 statement ok
-CREATE TABLE mc(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, opt VARCHAR)
+CREATE TABLE mc(id INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, opt VARCHAR) WITH (compaction_interval = 0)
 
 statement ok
 CREATE INDEX mc_idx ON mc USING inverted(cat mmc_kw, opt mmc_kw)
-    WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 INSERT INTO mc VALUES
@@ -31,9 +27,6 @@ INSERT INTO mc VALUES
   (3, 'red',   'y'),
   (4, 'blue',  'x'),
   (5, 'amber', NULL)
-
-statement ok
-VACUUM (REFRESH_TABLE) mc;
 
 query ITT
 SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx FROM mc_idx
@@ -71,86 +64,38 @@ cnt	mn	mx	lst
 4	amber	red	{amber,blue,green,red}
 
 query
-EXPLAIN SELECT count(DISTINCT opt) FROM mc_idx
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT opt) FROM mc_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: count(#0)                    │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mc_idx                            │
-│ TsDict: opt                              │
-│ Projections: sdb_inverted_index_term$opt │
-│ ~2 rows                                  │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=2) Index: mc_idx; Lookup: search; TsDict: opt; Projections: sdb_inverted_index_term$opt
 
 query
-EXPLAIN SELECT min(cat) FROM mc_idx
+EXPLAIN (FORMAT compact) SELECT min(cat) FROM mc_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0)                      │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mc_idx                            │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+  IRESEARCH_SCAN (est=1) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
-EXPLAIN SELECT max(cat) FROM mc_idx
+EXPLAIN (FORMAT compact) SELECT max(cat) FROM mc_idx
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: max(#0)                      │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mc_idx                            │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  IRESEARCH_SCAN (est=1) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 query
-EXPLAIN SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx,
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT cat) AS cnt, min(cat) AS mn, max(cat) AS mx,
                list_sort(array_agg(DISTINCT cat)) AS lst
 FROM mc_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: cnt, mn, mx, lst            │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates:                              │
-│ count(#0), min(#0), max(#0),             │
-│ list(#0) FILTER (WHERE #1) Filter: #1    │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ sdb_inverted_index_term$cat,             │
-│ sdb_inverted_index_term$cat IS NOT NULL  │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ ~2 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mc_idx                            │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~4 rows                                  │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: cnt, mn, mx, lst
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), min(#0), max(#0), list(#0) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=2) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
+      HASH_GROUP_BY (est=2) Groups: #0
+        IRESEARCH_SCAN (est=4) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 # count(*) needs document rows: the node is not converted and both aggregates
 # stay correct on the regular scan.
@@ -178,29 +123,15 @@ mn	cnt
 red	1
 
 query
-EXPLAIN SELECT min(cat) AS mn, count(DISTINCT cat) AS cnt FROM mc_idx
+EXPLAIN (FORMAT compact) SELECT min(cat) AS mn, count(DISTINCT cat) AS cnt FROM mc_idx
 WHERE cat LIKE 'r%'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates: min(#0), count(#0)           │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ ~0 rows                                  │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: mc_idx                            │
-│ Index Filter:                            │
-│ ╭─ Starts With ──────╮                   │
-│ │ Field: cat(string) │                   │
-│ │ Prefix: r          │                   │
-│ ╰────────────────────╯                   │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0), count(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: mc_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
+      Index Filter:
+        Starts With {Field: cat(string); Prefix: r}
 
 query T
 SELECT list_sort(array_agg(DISTINCT cat)) AS lst FROM mc_idx WHERE id > 2
@@ -209,20 +140,11 @@ lst
 {amber,blue,red}
 
 query
-EXPLAIN SELECT min(cat) FROM mc_idx WHERE id > 2
+EXPLAIN (FORMAT compact) SELECT min(cat) FROM mc_idx WHERE id > 2
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─╮
-│ Aggregates: min(#0)   │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: mc_idx         │
-│ Lookup: table         │
-│ Projections: cat      │
-│ Column Filter: id > 2 │
-│ ~1 row                │
-╰───────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+  IRESEARCH_SCAN (est=1) Index: mc_idx; Lookup: search; Projections: cat; Column Filter: (id > 2)
 
 # Explicit ts_dict_* aggregates split away from sibling document-row
 # aggregates: the dict side enumerates terms, the document side scans rows.

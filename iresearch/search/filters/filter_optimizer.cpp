@@ -26,11 +26,16 @@
 
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/boolean_rules.hpp"
+#include "iresearch/search/filters/deferral.hpp"
 #include "iresearch/search/filters/levenshtein_prefix_rules.hpp"
 #include "iresearch/search/filters/lowering_rules.hpp"
 #include "iresearch/search/filters/range_rules.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
+
+#ifndef IRESEARCH_NO_GEO
+#include "iresearch/search/filters/geo_filter.hpp"
+#endif
 
 namespace irs {
 namespace {
@@ -47,6 +52,8 @@ void AssertValid([[maybe_unused]] const Filter& filter) {
   SDB_ASSERT(filter.type() != Type<BooleanFilter>::id() ||
              irs::utils::downCast<BooleanFilter>(filter).Valid());
 }
+
+}  // namespace
 
 void RunRules(Filter::ptr& slot, const OptimizeContext& ctx) {
   AssertValid(*slot);
@@ -70,6 +77,8 @@ void RunRules(Filter::ptr& slot, const OptimizeContext& ctx) {
   AssertValid(*slot);
 }
 
+namespace {
+
 void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
   if (!ctx.scored) {
     TraverseFilter(root, [&](Filter::ptr& slot, bool) { RunRules(slot, ctx); });
@@ -81,6 +90,25 @@ void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
     RunRules(slot, negated ? negated_ctx : ctx);
   });
 }
+
+#ifndef IRESEARCH_NO_GEO
+template<typename GeoType>
+void PlanOnce(Filter& filter) {
+  auto& options = *utils::downCast<GeoType>(filter).mutable_options();
+  options.plan = PlanGeo(options);
+}
+
+void PlanGeoFilters(Filter::ptr& root) {
+  TraverseFilter(root, [](Filter::ptr& slot, bool) {
+    const auto type = slot->type();
+    if (type == Type<GeoFilter>::id()) {
+      PlanOnce<GeoFilter>(*slot);
+    } else if (type == Type<GeoDistanceFilter>::id()) {
+      PlanOnce<GeoDistanceFilter>(*slot);
+    }
+  });
+}
+#endif
 
 }  // namespace
 
@@ -120,6 +148,7 @@ void InitOptimizeRules() {
 }
 
 #ifdef SDB_DEV
+
 namespace {
 
 void AssertNoTermChild(Filter::ptr& root) {
@@ -136,6 +165,19 @@ void AssertNoTermChild(Filter::ptr& root) {
   });
 }
 
+void AssertDeferredAlive(Filter::ptr& root, const OptimizeContext& ctx) {
+  if (!ctx.deferral) {
+    return;
+  }
+  for (const auto& deferred : ctx.deferral->filters) {
+    bool found = deferred.owned.get() == deferred.filter;
+    TraverseFilter(root, [&](Filter::ptr& slot, bool) {
+      found |= slot.get() == deferred.filter;
+    });
+    SDB_ASSERT(found);
+  }
+}
+
 }  // namespace
 #endif
 
@@ -144,10 +186,15 @@ void Optimize(Filter::ptr& root, const OptimizeContext& ctx) {
     return;
   }
   RunPass(root, ctx);
+  optimizer::ApplyDeferral(root, ctx);
   optimizer::LowerAutomatons(root, ctx);
   optimizer::FuseConjunctions(root, ctx);
+#ifndef IRESEARCH_NO_GEO
+  PlanGeoFilters(root);
+#endif
 #ifdef SDB_DEV
   AssertNoTermChild(root);
+  AssertDeferredAlive(root, ctx);
 #endif
 }
 

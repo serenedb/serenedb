@@ -30,11 +30,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/main/query_result_stream.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/main/query_result_stream.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <memory>
 #include <string>
 
 namespace {
@@ -52,27 +54,21 @@ int64_t Rows() {
   return rows;
 }
 
-// One shared in-memory DB with the test table built once. Per-query settings
-// (threads, preserve_insertion_order) are applied on the per-benchmark
-// connection, so the table stays put across cases.
-duckdb::DuckDB& Db() {
-  static duckdb::DuckDB db = [] {
-    duckdb::DuckDB d(nullptr);
-    duckdb::Connection con(d);
-    // A bare in-memory DuckDB under the SereneDB build has no schema selected
-    // for CREATE; create one and pin the search path before building the table.
-    con.Query("CREATE SCHEMA IF NOT EXISTS main");
-    con.Query("SET search_path = 'main'");
+duckdb::DatabaseInstance& Db() {
+  auto& db = irs::DuckDBEngine::Instance().instance();
+  static const bool kBuilt = [&] {
+    duckdb::Connection con(db);
     auto r = con.Query(
-      "CREATE TABLE main.t AS SELECT i::BIGINT k, (i*2)::BIGINT a, "
+      "CREATE TABLE t AS SELECT i::BIGINT k, (i*2)::BIGINT a, "
       "'row_' || i::VARCHAR s FROM range(" +
       std::to_string(Rows()) + ") tbl(i)");
     if (r->HasError()) {
       std::fprintf(stderr, "table build failed: %s\n", r->GetError().c_str());
       std::abort();
     }
-    return d;
+    return true;
   }();
+  benchmark::DoNotOptimize(kBuilt);
   return db;
 }
 
@@ -118,9 +114,9 @@ enum class Mode {
 const char* SqlFor(Order order) {
   switch (order) {
     case Order::Plain:
-      return "SELECT k, a, s FROM main.t";
+      return "SELECT k, a, s FROM t";
     case Order::OrderBy:
-      return "SELECT k, a, s FROM main.t ORDER BY k";
+      return "SELECT k, a, s FROM t ORDER BY k";
   }
   return "";
 }
@@ -220,3 +216,13 @@ COLLECTOR_CASE(parallel_unordered_orderby, Mode::ParallelUnordered,
                Order::OrderBy);
 COLLECTOR_CASE(ordered_plain, Mode::Ordered, Order::Plain);
 COLLECTOR_CASE(ordered_orderby, Mode::Ordered, Order::OrderBy);
+
+static int Main(int argc, char** argv) {
+  sdb::bench::InitEngine();
+  const int rc = sdb::bench::RunBenchmarks(argc, argv);
+  sdb::bench::StopEngine();
+  return rc;
+}
+
+[[maybe_unused]] static const bool kMain =
+  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);

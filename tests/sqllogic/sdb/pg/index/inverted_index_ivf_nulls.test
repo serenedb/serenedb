@@ -46,10 +46,6 @@ statement ok
 INSERT INTO vec_n VALUES (5, [0, 0, 1]::FLOAT[3], 'unit-z')
 
 
-statement ok
-VACUUM (REFRESH_TABLE) vec_n
-
-
 # ---- Full scan returns every row, NULL emb materialises as NULL ----
 query
 SELECT pk, label FROM vec_n_idx ORDER BY pk;
@@ -121,10 +117,6 @@ statement ok
 DELETE FROM vec_n WHERE pk = 3
 
 
-statement ok
-VACUUM (REFRESH_TABLE) vec_n
-
-
 # pk=3 was the closest match to [0, 0.9, 0.1]; with the docs_mask
 # filter the search now returns pk=5, then pk=1. Pre-fix this query
 # raised "Missing row for PK in RocksDB".
@@ -171,3 +163,29 @@ SELECT pk, label FROM vec_n_idx WHERE emb IS NULL ORDER BY pk;
 pk	label
 2	missing-a
 4	missing-b
+
+
+statement ok
+INSERT INTO vec_n VALUES (6, NULL, 'missing-c')
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vec_n;
+
+
+query
+SELECT pk, label FROM vec_n_idx
+  ORDER BY emb <-> [0, 0.9, 0.1]::FLOAT[3] LIMIT 3;
+----
+pk	label
+5	unit-z
+1	unit-x
+
+
+query
+SELECT pk, label FROM vec_n_idx WHERE emb IS NULL ORDER BY pk;
+----
+pk	label
+2	missing-a
+4	missing-b
+6	missing-c

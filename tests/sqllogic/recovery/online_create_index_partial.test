@@ -1,5 +1,5 @@
 # Online CREATE INDEX ... WHERE <predicate> vs concurrent DML. The partial
-# build runs async (commit-on-flush cuts + delete-log watermark) while DML
+# build runs async (segment cuts + delete log) while DML
 # crosses the predicate boundary. The published partial index must contain
 # exactly the rows matching the predicate, with mid-build inserts/updates/
 # deletes reflected -- including rows that migrate in and out of the predicate.
@@ -35,7 +35,7 @@ CREATE INDEX ocp_race_idx ON ocp_race USING inverted(label) WHERE live;
 connection default
 query ok retry 40 backoff 250ms
 SELECT count(*) FROM pg_stat_progress_create_index
-WHERE relid = 'ocp_race'::regclass;
+WHERE relid = 'ocp_race'::regclass AND phase = 'building index';
 ----
 count
 1
@@ -63,7 +63,7 @@ INSERT INTO ocp_race VALUES (200001, 'fresh_live', true), (200002, 'fresh_dead',
 
 
 statement ok
-VACUUM (REFRESH_TABLE) ocp_race;
+VACUUM (FLUSH_TABLE) ocp_race;
 
 
 statement ok
@@ -74,7 +74,7 @@ wait
 
 
 statement ok
-VACUUM (REFRESH_TABLE) ocp_race;
+VACUUM (FLUSH_TABLE) ocp_race;
 
 
 # Live rows: 100000 initial even

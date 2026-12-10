@@ -20,16 +20,18 @@
 
 #include "server/utils/number_of_cores.h"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/string_view.h>
 #include <fast_float/fast_float.h>
+#include <sched.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
-#include <iresearch/utils/operating_system.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,12 +54,6 @@ std::optional<T> ParseNumber(std::string_view sv) {
 }
 
 int64_t OnlineCores() {
-#ifdef SERENEDB_SC_NPROCESSORS_ONLN
-  const int64_t n = sysconf(_SC_NPROCESSORS_ONLN);
-  if (n > 0) {
-    return n;
-  }
-#endif
   const unsigned hc = std::thread::hardware_concurrency();
   return hc > 0 ? static_cast<int64_t>(hc) : int64_t{1};
 }
@@ -86,8 +82,8 @@ int64_t CfsQuotaCores() {
   for (const char* dir : {"/sys/fs/cgroup/cpu", "/sys/fs/cgroup/cpu,cpuacct"}) {
     int64_t quota = -1;
     int64_t period = 0;
-    std::ifstream qf(std::string{dir} + "/cpu.cfs_quota_us");
-    std::ifstream pf(std::string{dir} + "/cpu.cfs_period_us");
+    std::ifstream qf(absl::StrCat(dir, "/cpu.cfs_quota_us"));
+    std::ifstream pf(absl::StrCat(dir, "/cpu.cfs_period_us"));
     if (qf >> quota && pf >> period && quota > 0 && period > 0) {
       return static_cast<int64_t>(
         std::ceil(static_cast<double>(quota) / static_cast<double>(period)));
@@ -118,42 +114,49 @@ irs::containers::FlatHashSet<int64_t> ParseCpuList(std::string_view list) {
   return cpus;
 }
 
-// Count CPUs in a kernel "0-3,7" cpu list; 0 if empty/malformed.
-int64_t CountCpuList(std::string_view list) {
-  return static_cast<int64_t>(ParseCpuList(list).size());
-}
-
-// Count CPUs in a "0-3,7" cpuset list; 0 = no cpuset. cgroup v2 then v1.
-int64_t CpusetCores() {
-  const auto parse = [](const char* path) -> int64_t {
-    std::ifstream f(path);
-    std::string list;
-    if (!std::getline(f, list) || list.empty()) {
-      return 0;
+irs::containers::FlatHashSet<int64_t> AffinityCpuSet() {
+  irs::containers::FlatHashSet<int64_t> cpus;
+#ifdef __linux__
+  cpu_set_t mask;
+  CPU_ZERO(&mask);
+  if (sched_getaffinity(getpid(), sizeof(mask), &mask) == 0) {
+    for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu) {
+      if (CPU_ISSET(cpu, &mask)) {
+        cpus.insert(cpu);
+      }
     }
-    return CountCpuList(list);
-  };
-  if (const int64_t v2 = parse("/sys/fs/cgroup/cpuset.cpus.effective");
-      v2 > 0) {
-    return v2;
   }
-  return parse("/sys/fs/cgroup/cpuset/cpuset.cpus");
+#endif
+  return cpus;
 }
 
-// The cgroup-allowed logical cpu set (cpuset.cpus.effective), cgroup v2 then
-// v1; empty = no cpuset restriction (any cpu allowed).
 irs::containers::FlatHashSet<int64_t> AllowedCpuSet() {
+  irs::containers::FlatHashSet<int64_t> cgroup;
   for (const char* path : {"/sys/fs/cgroup/cpuset.cpus.effective",
                            "/sys/fs/cgroup/cpuset/cpuset.cpus"}) {
     std::ifstream f(path);
     std::string list;
     if (std::getline(f, list) && !list.empty()) {
-      if (auto cpus = ParseCpuList(list); !cpus.empty()) {
-        return cpus;
+      cgroup = ParseCpuList(list);
+      if (!cgroup.empty()) {
+        break;
       }
     }
   }
-  return {};
+  auto affinity = AffinityCpuSet();
+  if (cgroup.empty()) {
+    return affinity;
+  }
+  if (affinity.empty()) {
+    return cgroup;
+  }
+  irs::containers::FlatHashSet<int64_t> allowed;
+  for (const int64_t cpu : affinity) {
+    if (cgroup.contains(cpu)) {
+      allowed.insert(cpu);
+    }
+  }
+  return allowed;
 }
 
 // Map each logical cpu to its physical core (physical_id, core_id) from
@@ -191,7 +194,8 @@ CpuCoreMap() {
 }
 
 int64_t NumberOfCoresImpl() {
-  return sdb::CountLogicalCores(OnlineCores(), CfsQuotaCores(), CpusetCores());
+  return sdb::CountLogicalCores(OnlineCores(), CfsQuotaCores(),
+                                static_cast<int64_t>(AllowedCpuSet().size()));
 }
 
 }  // namespace

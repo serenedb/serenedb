@@ -24,74 +24,50 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <atomic>
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstring>
 #include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
-#include "iresearch/error/error.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/iterator.hpp"
 #include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-class PosAttr;
-
-// One term's documents as a merge hands them to the postings writer: in
-// ascending order, one at a time, with what the field stores beside each of
-// them. A document stream and nothing else -- no score, no probe, no
-// two-phase check -- so it is a `lead::Node`. Flush hands the writer
-// `PostingRows` instead.
-struct TermPostings : lead::Node {
+struct TermPostings : memory::Managed {
   using ptr = memory::managed_ptr<TermPostings>;
-
-  // What a consumer is handed back when the attributes below change identity.
-  using AttrRefresh = absl::FunctionRef<void(TermPostings&)>;
 
   [[nodiscard]] static ptr empty() noexcept;
 
-  doc_id_t Value() const noexcept { return _doc; }
+  virtual uint32_t NextDocs(doc_id_t* docs, uint32_t* freqs) = 0;
 
-  // The write path reads a list front to back, so no stream here seeks.
-  doc_id_t Seek(doc_id_t /*target*/) final {
-    SDB_ASSERT(false);
-    return _doc = doc_limits::eof();
+  virtual void NextPositions(uint32_t* /*pos*/, uint32_t* /*offs_start*/,
+                             uint32_t* /*offs_len*/, uint32_t /*n*/) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("term postings hold no positions"));
   }
 
-  // The frequency of the document this stands on; unread for a field that
-  // stores none.
-  virtual uint32_t GetFreq() const = 0;
-
-  // The positions of that document, null for a field that stores none. Where
-  // the field has offsets they are an attribute of what this returns.
-  virtual PosAttr* Positions() noexcept { return nullptr; }
-
-  // A stream concatenating several sources answers with a different provider
-  // once per source, and says so through this. The call is what arms the
-  // consumer, so a stream that answers with its own provider throughout still
-  // owes exactly one -- which is the default. Staying silent leaves the
-  // consumer holding nothing.
-  virtual void Subscribe(AttrRefresh refresh) { refresh(*this); }
-
- protected:
-  doc_id_t _doc = doc_limits::invalid();
+  virtual void SkipPositions(uint64_t /*n*/) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("term postings hold no positions"));
+  }
 };
 
 struct ScoreDoc {
@@ -119,11 +95,23 @@ class LoserScoreCollector {
 
   void SetSegment(uint32_t idx) noexcept { _current_segment = idx; }
 
+  void Restart(score_t seed) noexcept {
+    _size = 0;
+    _root = 0;
+    *_score_threshold = seed;
+  }
+
+  void SortHits() noexcept;
+
   IRS_FORCE_INLINE score_t ScoreThreshold() const noexcept {
     return _score_threshold->load(std::memory_order_relaxed);
   }
 
   IRS_FORCE_INLINE uint64_t TotalMatches() const noexcept { return _count; }
+
+  IRS_FORCE_INLINE bool Admits(score_t score) const noexcept {
+    return score > ScoreThreshold();
+  }
 
   IRS_FORCE_INLINE void Add(score_t score, doc_id_t doc) noexcept {
     ++_count;
@@ -134,17 +122,24 @@ class LoserScoreCollector {
     }
   }
 
-  IRS_FORCE_INLINE void ConsumeWindow(score_t* scores, uint64_t* mask,
-                                      doc_id_t min,
-                                      size_t num_blocks) noexcept {
+  template<bool Keep = false>
+  IRS_FORCE_INLINE void ConsumeWindow(
+    score_t* scores, uint64_t* mask, doc_id_t min, size_t num_blocks,
+    utils::Need<Keep, const uint64_t*> keep) noexcept {
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
     for (size_t i = 0; i < num_blocks; ++i) {
       auto word = mask[i];
       if (word == 0) [[likely]] {
+        SDB_ASSERT(std::all_of(scores + i * BitsRequired<uint64_t>(),
+                               scores + (i + 1) * BitsRequired<uint64_t>(),
+                               [](score_t score) { return score == 0; }));
         continue;
       }
       mask[i] = 0;
+      if constexpr (Keep) {
+        word = keep[i];
+      }
 
       _count += std::popcount(word);
       auto* IRS_RESTRICT const score_base =
@@ -152,14 +147,45 @@ class LoserScoreCollector {
       word &= GetScoreMask(score_base, new_threshold);
       const doc_id_t doc_base = min + i * BitsRequired<uint64_t>();
 
-      while (word != 0) {
-        const doc_id_t bit = std::countr_zero(word);
-        word = PopBit(word);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
         TryPush(new_threshold, score_base[bit], doc_base + bit);
-      }
+      });
 
       std::memset(score_base, 0, BitsRequired<uint64_t>() * sizeof(score_t));
     }
+    if (old_threshold < new_threshold) {
+      RaiseScoreThreshold(old_threshold, new_threshold);
+    }
+  }
+
+  template<bool Keep = false>
+  IRS_FORCE_INLINE void ConsumeConstant(
+    score_t score, uint64_t* mask, doc_id_t min, size_t num_blocks,
+    utils::Need<Keep, const uint64_t*> keep) noexcept {
+    const auto take = [&](size_t i) IRS_FORCE_INLINE {
+      const auto word = std::exchange(mask[i], 0);
+      if constexpr (Keep) {
+        return word != 0 ? keep[i] : 0;
+      } else {
+        return word;
+      }
+    };
+    const auto old_threshold = ScoreThreshold();
+    auto new_threshold = old_threshold;
+    size_t i = 0;
+    for (; i != num_blocks && score > new_threshold; ++i) {
+      auto word = take(i);
+      _count += std::popcount(word);
+      const doc_id_t doc_base = min + i * BitsRequired<uint64_t>();
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+        TryPush(new_threshold, score, doc_base + bit);
+      });
+    }
+    uint64_t count = 0;
+    for (; i != num_blocks; ++i) {
+      count += std::popcount(take(i));
+    }
+    _count += count;
     if (old_threshold < new_threshold) {
       RaiseScoreThreshold(old_threshold, new_threshold);
     }
@@ -171,17 +197,13 @@ class LoserScoreCollector {
     const auto old_threshold = ScoreThreshold();
     auto new_threshold = old_threshold;
     size_t i = 0;
-#ifdef __AVX2__
     for (; i + 8 <= count; i += 8) {
-      auto pass = static_cast<unsigned>(_mm256_movemask_ps(_mm256_cmp_ps(
-        _mm256_loadu_ps(scores + i), _mm256_set1_ps(new_threshold), kCmpPred)));
-      while (pass != 0) {
-        const int bit = std::countr_zero(pass);
-        pass = PopBit(pass);
+      const uint32_t pass =
+        simd::MoveMask(simd::Load<simd::F32x8>(scores + i) > new_threshold);
+      ForEachSetBit(pass, [&](uint32_t bit) IRS_FORCE_INLINE {
         TryPush(new_threshold, scores[i + bit], docs[i + bit]);
-      }
+      });
     }
-#endif
     for (; i < count; ++i) {
       TryPush(new_threshold, scores[i], docs[i]);
     }
@@ -202,76 +224,87 @@ class LoserScoreCollector {
     }
   }
 
-#ifdef __AVX2__
-  static constexpr int kCmpPred = _CMP_GT_OQ;
-
   IRS_FORCE_INLINE static uint64_t GetScoreMask(
     const score_t* IRS_RESTRICT scores, score_t threshold) noexcept {
-    const auto v = _mm256_set1_ps(threshold);
+    const auto at = [&](size_t i) IRS_FORCE_INLINE {
+      return simd::Load<simd::F32x8>(scores + 8 * i);
+    };
+    const auto max = [](simd::F32x8 a, simd::F32x8 b)
+                       IRS_FORCE_INLINE { return a > b ? a : b; };
+    const auto top = max(max(max(at(0), at(1)), max(at(2), at(3))),
+                         max(max(at(4), at(5)), max(at(6), at(7))));
+    if (simd::MoveMask(top > threshold) == 0) {
+      return 0;
+    }
     uint64_t mask = 0;
-    for (int i = 0; i < 64; i += 8) {
-      const uint64_t bits = _mm256_movemask_ps(
-        _mm256_cmp_ps(_mm256_loadu_ps(scores + i), v, kCmpPred));
-      mask |= bits << i;
+    for (size_t i = 0; i != 8; ++i) {
+      mask |= uint64_t{simd::MoveMask(at(i) > threshold)} << (8 * i);
     }
     return mask;
   }
-#else
-  IRS_FORCE_INLINE static uint64_t GetScoreMask(
-    const score_t* IRS_RESTRICT scores, score_t threshold) noexcept {
-    uint64_t mask = 0;
-    for (int i = 0; i < 64; ++i) {
-      mask |= uint64_t{scores[i] > threshold} << i;
-    }
-    return mask;
-  }
-#endif
-
-  struct Node {
-    score_t score;
-    uint32_t leaf;
-  };
 
   static constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
+  static constexpr uint64_t kKeyMask = 0xFFFFFFFF00000000;
+
+  IRS_FORCE_INLINE static uint32_t Key(score_t score) noexcept {
+    const auto bits = std::bit_cast<uint32_t>(score);
+    const auto sign = static_cast<uint32_t>(static_cast<int32_t>(bits) >> 31);
+    return bits ^ (sign | 0x80000000U);
+  }
+
+  IRS_FORCE_INLINE static uint64_t MakeNode(score_t score,
+                                            uint32_t leaf) noexcept {
+    return uint64_t{Key(score)} << 32 | leaf;
+  }
+
+  IRS_FORCE_INLINE static uint32_t Leaf(uint64_t node) noexcept {
+    return static_cast<uint32_t>(node);
+  }
+
+  IRS_FORCE_INLINE static bool KeyLess(uint64_t lhs, uint64_t rhs) noexcept {
+    return lhs < (rhs & kKeyMask);
+  }
 
   IRS_FORCE_INLINE size_t Match(uint32_t leaf) const noexcept {
     return (_k + leaf) >> 1;
   }
 
   void Build() noexcept {
-    Node* IRS_RESTRICT const tree = _tree.data();
+    uint64_t* IRS_RESTRICT const tree = _tree.data();
     for (size_t i = 1; i < _k; ++i) {
-      tree[i].leaf = kNone;
+      tree[i] = kNone;
     }
     for (uint32_t leaf = 0; leaf != _k; ++leaf) {
-      Node cur{_hits[leaf].score, leaf};
+      auto cur = MakeNode(_hits[leaf].score, leaf);
       for (size_t node = Match(leaf); node != 0; node >>= 1) {
-        Node& slot = tree[node];
-        if (slot.leaf == kNone) {
-          slot = cur;
-          cur.leaf = kNone;
+        const auto slot = tree[node];
+        if (Leaf(slot) == kNone) {
+          tree[node] = cur;
+          cur = kNone;
           break;
         }
-        if (slot.score < cur.score) {
-          std::swap(slot, cur);
-        }
+        const bool win = KeyLess(slot, cur);
+        tree[node] = win ? cur : slot;
+        cur = win ? slot : cur;
       }
-      if (cur.leaf != kNone) {
+      if (Leaf(cur) != kNone) {
         _root = cur;
       }
     }
   }
 
   IRS_FORCE_INLINE void Replace(ScoreDoc hit) noexcept {
-    Node* IRS_RESTRICT const tree = _tree.data();
-    const uint32_t leaf = _root.leaf;
+    uint64_t* IRS_RESTRICT const tree = _tree.data();
+    const auto leaf = Leaf(_root);
     _hits[leaf] = hit;
-    Node cur{hit.score, leaf};
+    auto cur = MakeNode(hit.score, leaf);
+    auto cur_key = cur & kKeyMask;
     for (size_t node = Match(leaf); node != 0; node >>= 1) {
-      const Node loser = tree[node];
-      const bool win = loser.score < cur.score;
+      const auto loser = tree[node];
+      const bool win = loser < cur_key;
       tree[node] = win ? cur : loser;
       cur = win ? loser : cur;
+      cur_key = win ? loser & kKeyMask : cur_key;
     }
     _root = cur;
   }
@@ -290,10 +323,11 @@ class LoserScoreCollector {
     } else {
       Replace({score, doc, _current_segment});
     }
-    if (_root.score <= threshold) {
+    const auto root = _hits[Leaf(_root)].score;
+    if (root <= threshold) {
       return false;
     }
-    threshold = _root.score;
+    threshold = root;
     return true;
   }
 
@@ -302,9 +336,9 @@ class LoserScoreCollector {
   std::atomic<score_t>* IRS_RESTRICT _score_threshold;
   ScoreDoc* IRS_RESTRICT _hits;
   size_t _k;
-  std::vector<Node> _tree;
+  std::vector<uint64_t> _tree;
   size_t _size = 0;
-  Node _root{};
+  uint64_t _root = 0;
 };
 
 // One term's postings as block-contiguous columns: one row per (doc,
@@ -413,6 +447,11 @@ struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
   [[nodiscard]] virtual TermPostings::ptr postings(
     IndexFeatures features) const = 0;
 
+  [[nodiscard]] virtual TermPostings::ptr ReusePostings(
+    IndexFeatures features, TermPostings::ptr /*reuse*/) const {
+    return postings(features);
+  }
+
   // Columnar in-memory readers expose the current term's postings as
   // in-place row views so a postings writer can consume them without
   // per-doc iterator dispatch; file-backed and merge iterators keep
@@ -426,7 +465,8 @@ struct TermOnlyIterator : Iterator<bytes_view, AttributeProvider> {
   virtual size_t NextTermsWithPostings(std::span<bytes_view> /*terms*/,
                                        std::span<PostingRows> /*postings*/,
                                        IndexFeatures /*features*/) {
-    throw IndexError{"term reader has no batched postings pull"};
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("term reader has no batched postings pull"));
   }
 };
 

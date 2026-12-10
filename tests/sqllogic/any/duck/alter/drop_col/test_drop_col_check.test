@@ -1,0 +1,44 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+
+# description: Test ALTER TABLE DROP COLUMN: DROP COLUMN with check constraint
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER CHECK(j < 10))
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+query rowsort
+SELECT * FROM test
+----
+1	1
+2	2
+
+statement ok
+ALTER TABLE test DROP COLUMN j
+
+statement ok
+INSERT INTO test VALUES (3)
+
+query rowsort
+SELECT * FROM test
+----
+1
+2
+3
+
+statement ok
+CREATE TABLE test2(i INTEGER, j INTEGER CHECK(i+j < 10))
+
+statement ok
+INSERT INTO test2 VALUES (1, 1), (2, 2)
+
+query rowsort
+SELECT * FROM test2
+----
+1	1
+2	2
+
+statement error Cannot drop column "j"
+ALTER TABLE test2 DROP COLUMN j

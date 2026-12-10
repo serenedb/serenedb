@@ -48,24 +48,18 @@ inline bytes_view Unescape(bytes_view in, bstring& out) {
 }
 
 template<typename Term, typename Prefix, typename WildCard>
-auto ExecuteWildcard(bstring& buf, bytes_view term, Term&& t, Prefix&& p,
-                     WildCard&& w) {
-  switch (ComputeWildcardType(term)) {
+auto ExecuteWildcard(bstring& buf, bytes_view term, bool bytes, Term&& t,
+                     Prefix&& p, WildCard&& w) {
+  switch (ComputeWildcardType(term, bytes)) {
     case WildcardType::TermEscaped:
       term = Unescape(term, buf);
       [[fallthrough]];
     case WildcardType::Term:
       return t(term);
     case WildcardType::PrefixEscaped:
-      term = Unescape(term, buf);
-      [[fallthrough]];
-    case WildcardType::Prefix: {
-      SDB_ASSERT(!term.empty());
-      const auto idx = term.find_first_of(WildcardMatch::kAnyStr);
-      SDB_ASSERT(idx != bytes_view::npos);
-      term = bytes_view{term.data(), idx};
-      return p(term);
-    }
+      return p(Unescape(ExtractWildcardPrefix(term), buf));
+    case WildcardType::Prefix:
+      return p(ExtractWildcardPrefix(term));
     case WildcardType::Wildcard:
       return w(term);
   }
@@ -73,12 +67,14 @@ auto ExecuteWildcard(bstring& buf, bytes_view term, Term&& t, Prefix&& p,
 
 struct ByWildcardFilterOptions {
   bstring term;
+  bool bytes{false};
 
   ByWildcardFilterOptions() = default;
-  explicit ByWildcardFilterOptions(bytes_view pattern) : term{pattern} {}
+  explicit ByWildcardFilterOptions(bytes_view pattern, bool bytes = false)
+    : term{pattern}, bytes{bytes} {}
 
   bool operator==(const ByWildcardFilterOptions& rhs) const noexcept {
-    return term == rhs.term;
+    return term == rhs.term && bytes == rhs.bytes;
   }
 };
 
@@ -87,19 +83,22 @@ struct ByWildcardOptions : ByWildcardFilterOptions {
   using filter_options = ByWildcardFilterOptions;
   using ByWildcardFilterOptions::ByWildcardFilterOptions;
 
+  ScoreMergeType merge{ScoreMergeType::Max};
+
   bool operator==(const ByWildcardOptions& rhs) const noexcept = default;
 };
 
-Filter::ptr CreateByWildcard(irs::field_id id, bytes_view term,
-                             score_t boost = kNoBoost);
+Filter::ptr CreateByWildcard(irs::field_id id, DictRef dict, bytes_view term,
+                             score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerWildcard(irs::field_id id, bytes_view term, score_t boost);
+Filter::ptr LowerWildcard(irs::field_id id, DictRef dict,
+                          const ByWildcardOptions& options, score_t boost);
 
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:
   ByWildcard() noexcept { SetScorer(&DefaultConstScore()); }
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;

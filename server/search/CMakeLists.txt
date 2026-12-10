@@ -1,15 +1,20 @@
 target_sources(
     sereneserver
     PRIVATE
-        inverted_index_storage.cpp
+        engine.cpp
+        hot_keys.cpp
+        compaction_claims.cpp
+        log_entry.cpp
+        store.cpp
         store_stats.cpp
+        store_version.cpp
         search_analyzer_impl.cpp
-        search_db_wal.cpp
         scorer_options.cpp
-        search_table.cpp
-        search_table_recovery.cpp
-        search_table_transaction.cpp
+        store_commit.cpp
+        store_layout.cpp
+        table_keys.cpp
+        store_replay.cpp
         task.cpp
         wal_recovery.cpp
-        writer_generations.cpp
+        writes.cpp
 )

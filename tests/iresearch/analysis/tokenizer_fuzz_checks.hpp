@@ -104,11 +104,13 @@ class Probe {
                                          Result& out);
 
   const Spec* _spec;
+  duckdb::Connection _conn;
   irs::analysis::Tokenizer::ptr _primary;
   irs::analysis::Tokenizer::ptr _shadow;
   irs::analysis::Tokenizer::ptr _blocked;
   std::vector<irs::analysis::Tokenizer::ptr> _children;
   irs::TokenTraits _traits;
+  duckdb::LogicalTypeId _terms = duckdb::LogicalTypeId::INVALID;
   std::vector<irs::TokenLayout> _layouts;
   uint64_t _behaviour = 0;
 };
@@ -138,6 +140,8 @@ size_t Drain(irs::analysis::Tokenizer& tokenizer,
 uint64_t Seed();
 
 std::vector<const Spec*> SelectedSpecs();
+
+std::string_view Family(const Spec& spec);
 
 std::vector<const Spec*> SelectedFamilies();
 

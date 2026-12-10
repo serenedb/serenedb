@@ -35,20 +35,23 @@
 #include <absl/strings/str_cat.h>
 #include <signal.h>  // for signal(...)/raise(...)
 
+#include <atomic>
+#include <cerrno>
 #include <ctime>
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
+#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/file_utils_ext.hpp>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/mmap_utils.hpp>
-#include <iresearch/utils/network_utils.hpp>
 #include <vector>
 
+#include "app/embedded.h"
 #include "index/doc_generator.hpp"
+#include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"
 
@@ -83,7 +86,19 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
 
+constinit duckdb::Connection* gEngineConnection = nullptr;
+
 }  // namespace
+
+duckdb::ClientContext& tests::EngineContext() {
+  return *gEngineConnection->context;
+}
+
+duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
+  return sdb::app::NewInstance(config);
+}
+
+duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 const std::string TestEnv::kTestResults("test_detail.xml");
 
@@ -105,8 +120,16 @@ std::filesystem::path TestEnv::resource(const std::string& name) {
   return gResourceDir / name;
 }
 
+std::string TestEnv::MemoryRoot() {
+  static constinit std::atomic<uint64_t> count{0};
+  return absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "test/",
+                      count.fetch_add(1, std::memory_order_relaxed));
+}
+
 bool TestEnv::prepare() {
-  make_directories();
+  if (!make_directories()) {
+    return false;
+  }
 
   // NOTE: --ires_log_level is parsed but currently has no effect: SDB_*
   // levels are now driven by the duckdb LogManager config installed at
@@ -126,22 +149,13 @@ bool TestEnv::prepare() {
   return true;
 }
 
-void TestEnv::make_directories() {
+bool TestEnv::make_directories() {
   std::filesystem::path exec_path(gArgv[0]);
-  auto path_parts = irs::file_utils::PathParts(exec_path.c_str());
 
   gExecPath = exec_path;
-  gExecFile = std::filesystem::path{
-    irs::basic_string_view<std::filesystem::path::value_type>(
-      path_parts.basename)};
-  gExecDir = std::filesystem::path{
-    irs::basic_string_view<std::filesystem::path::value_type>(
-      path_parts.dirname)};
-  gTestName =
-    std::filesystem::path{
-      irs::basic_string_view<std::filesystem::path::value_type>(
-        path_parts.stem)}
-      .string();
+  gExecFile = exec_path.filename();
+  gExecDir = exec_path.parent_path();
+  gTestName = exec_path.stem().string();
 
   if (gOutDir.native().empty()) {
     gOutDir = gExecDir;
@@ -153,7 +167,7 @@ void TestEnv::make_directories() {
   std::cout << "\t" << kIresResourceDir << ": " << gResourceDir.string()
             << std::endl;
 
-  irs::file_utils::EnsureAbsolute(gOutDir);
+  gOutDir = std::filesystem::absolute(gOutDir);
   (gResDir = gOutDir) /= gTestName;
 
   // add timestamp to res_dir_
@@ -179,8 +193,15 @@ void TestEnv::make_directories() {
 
   auto res_dir_templ = gResDir.string();
 
-  gResDir = mkdtemp(res_dir_templ.data());
+  std::filesystem::create_directories(gOutDir);
+  if (!mkdtemp(res_dir_templ.data())) {
+    std::cerr << "cannot create " << res_dir_templ << ": "
+              << std::strerror(errno) << std::endl;
+    return false;
+  }
+  gResDir = res_dir_templ;
   (gResPath = gResDir) /= kTestResults;
+  return true;
 }
 
 void TestEnv::parse_command_line() {
@@ -218,13 +239,13 @@ void TestBase::SetUp() {
     throw std::runtime_error("not a test suite");
   }
 
-  _test_case_dir = test_results_dir();
+  _test_dir = test_results_dir();
   if (GTEST_FLAG_GET(repeat) < 0 || 1 < GTEST_FLAG_GET(repeat)) {
-    _test_case_dir /= absl::StrCat("iteration ", iteration());
+    _test_dir /= absl::StrCat("iteration ", iteration());
   }
 
-  _test_case_dir /= ti->test_case_name();
-  (_test_dir = _test_case_dir) /= ti->name();
+  _test_dir /= ti->test_case_name();
+  _test_dir /= ti->name();
   std::filesystem::create_directories(_test_dir);
 }
 
@@ -240,15 +261,24 @@ void TestBase::TearDown() {
 }
 
 int main(int argc, char* argv[]) {
+  irs::CheckCpuFeatures(argv[0]);
   // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
   // duckdb::LogManager into the shim during Initialize(). Tear it down
   // before main returns -- duckdb's BlockAllocator dtor reads a
   // thread_local cache that libc destroys *before* static dtors, so any
   // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
   // heap-use-after-free.
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::app::StartEmbedded(true);
 
+  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  gEngineConnection = connection.get();
   const int code = TestEnv::initialize(argc, argv);
+  gEngineConnection = nullptr;
+  connection.reset();
+  if (code < 0) {
+    sdb::app::StopEmbedded();
+    return EXIT_FAILURE;
+  }
 
   SDB_INFO(IRESEARCH, "Path to test result directory: ",
            TestEnv::test_results_dir().string());
@@ -266,14 +296,15 @@ int main(int argc, char* argv[]) {
   if (all_paths == 0) {
     std::filesystem::remove(TestEnv::test_results_dir());
   } else {
+    const auto outside = TestEnv::test_results_dir().parent_path();
     for (auto& path : empty_paths) {
       do {
         std::filesystem::remove(path);
         path = path.parent_path();
-      } while (std::filesystem::is_empty(path));
+      } while (path != outside && std::filesystem::is_empty(path));
     }
   }
 
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::app::StopEmbedded();
   return code;
 }

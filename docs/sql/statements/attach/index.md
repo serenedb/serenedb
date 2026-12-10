@@ -1,5 +1,6 @@
 ---
 title: ATTACH AND DETACH
+description: "Attach a PostgreSQL database or a DuckDB database file with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
 split: headings
 ---
 
@@ -13,9 +14,8 @@ SereneDB can attach and detach whole databases at runtime. Attaching adds a data
 Each kind of database has its own dedicated page:
 
 - [PostgreSQL](./postgres.md) — attach an external PostgreSQL database over a connection string.
-- [DuckDB](./duckdb.md) — attach a DuckDB database file, including remote files over HTTP and S3.
 
-Attachment definitions are not persisted between sessions: when a new session is launched, you have to re-attach to all databases. For a **persistent** connection to a PostgreSQL or ClickHouse instance — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
+An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment of a PostgreSQL or ClickHouse instance or a SereneDB database directory — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](../create_server/index.md) instead.
 
 ## `ATTACH`
 
@@ -27,36 +27,32 @@ The `ATTACH` statement adds a database to the catalog that can be read from and 
 
 The type of an attached database is either given explicitly with the `TYPE` option or deduced from the path:
 
-- A **file path** attaches a [DuckDB database file](./duckdb.md).
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](./postgres.md) with `TYPE postgres`.
+- A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
 
 By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
 
 Use `IF NOT EXISTS` to attach only when the alias is not already in use, or `OR REPLACE` to detach and replace an existing alias. An explicit alias can be given with `AS`; otherwise it is inferred from the database name.
 
+Inside a transaction, the new database is attached at once; rolling the transaction back detaches it again and, for `OR REPLACE`, attaches the database it replaced, which is closed only once the transaction commits.
+
 ## `DETACH`
 
-The `DETACH` statement closes a previously attached database and releases any locks held on it.
+The `DETACH` statement closes a previously attached database and releases any locks held on it. A database created with [`CREATE DATABASE`](../create_database/index.md) is not detached this way: `DETACH` refuses it, and `DROP DATABASE` removes it.
 
 ### `DETACH` Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 
-It is not possible to detach the default database. To do so, first issue the [`USE` statement](../use/index.md) to change the default database to another one. For example, if you are connected to a persistent database, you may switch to an in-memory database:
+It is not possible to detach the default database. To do so, first issue the [`USE` statement](../use/index.md) to change the default database to another one:
 
 <SqlLogicTest id="sql/statements/attach/index/example_021" />
 
-A database file stays open after `DETACH` while another transaction still uses it, including a transaction that only listed the catalogs, and closes when the last one ends. Attaching the same file again right away still works:
-
-- Under the same alias, `ATTACH` takes over the open database at once, in either access mode if the file was opened for reading and writing, and read-only if it was opened `READ_ONLY`.
-- Under a different alias, or for reading and writing when the file was opened `READ_ONLY`, `ATTACH` waits until those transactions end and then opens the file anew.
-- If the waiting transaction itself still holds the detached database, for example because it attached the file earlier in the same transaction, `ATTACH` fails with `Unique file handle conflict` instead of waiting on itself.
-
 ## Name Qualification
 
-The fully qualified name of catalog objects contains the _catalog_, the _schema_ and the _name_ of the object. This applies to any attached database, regardless of its type. For example:
+The fully qualified name of catalog objects contains the _catalog_, the _schema_ and the _name_ of the object. This applies to any database, created or attached, regardless of its type. For example:
 
-Attach the database `new_db`:
+Create the database `new_db`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_022" />
 
@@ -72,13 +68,13 @@ Refer to the column `col` inside the table `my_table`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_025" />
 
-Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the initially attached database together with the `main` schema.
+Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the current database together with its `public` schema.
 
 Also note the rules on [identifiers and database names in particular](../../../compatibility/keywords_and_identifiers.md#database-names).
 
 ### Default Database and Schema
 
-When a table is created without any qualifications, the table is created in the default schema of the default database. The default database is the database that is launched when the system is created – and the default schema is `main`.
+When a table is created without any qualifications, the table is created in the default schema of the default database. The default database is the database the session connected to, and the default schema is `public`.
 
 Create the table `my_table` in the default database:
 
@@ -88,7 +84,7 @@ Create the table `my_table` in the default database:
 
 The default database and schema can be changed using the `USE` command.
 
-Set the default database schema to `new_db.main`:
+Set the default database schema to `new_db.public`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_027" />
 
@@ -102,7 +98,7 @@ When providing only a single qualification, the system can interpret this as _ei
 
 <SqlLogicTest id="sql/statements/attach/index/example_029" />
 
-Creates the table `new_db.main.tbl`:
+Creates the table `new_db.public.tbl`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_030" />
 
@@ -110,7 +106,7 @@ Creates the table `default_db.my_schema.tbl`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_031" />
 
-If we create a conflict (i.e., we have both a schema and a catalog with the same name) the system requests that a fully qualified path is used instead:
+If both a schema of the current database and a database have the name, the name is the schema, and the database is reached with a fully qualified path. Creates the table `default_db.db22.tbl2`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_032" />
 

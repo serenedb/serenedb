@@ -154,6 +154,36 @@ statement ok
 ALTER TABLE integers
 RENAME TO integers_old;
 
+# DOCS_TEST: example_038
+
+statement ok
+DROP TABLE IF EXISTS integers;
+
+statement ok
+DROP SCHEMA IF EXISTS archive CASCADE;
+
+statement ok
+CREATE SCHEMA archive;
+
+statement ok
+CREATE TABLE integers (i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1, 10), (2, 20);
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE integers
+SET SCHEMA archive;
+
+query
+SELECT i, j FROM archive.integers ORDER BY i;
+----
+i	j
+1	10
+2	20
+
 # DOCS_TEST: example_017
 
 statement ok
@@ -384,7 +414,7 @@ statement error
 ALTER TABLE my_table
 SET ('option_name' = 'value');
 ----
-db error: ERROR: SET (<options>) is not supported
+db error: ERROR: unrecognized parameter "option_name"
 
 
 # DOCS_TEST: example_030
@@ -395,7 +425,7 @@ statement error
 ALTER TABLE my_table
 RESET ('option_name');
 ----
-db error: ERROR: RESET (<options>) is not supported
+db error: ERROR: unrecognized parameter "option_name"
 
 
 # DOCS_TEST: example_031
@@ -406,14 +436,14 @@ statement error
 ALTER TABLE my_table
 SET ('option1' = 'value1', 'option2' = 'value2');
 ----
-db error: ERROR: SET (<options>) is not supported
+db error: ERROR: unrecognized parameter "option1"
 
 
 statement error
 ALTER TABLE my_table
 RESET ('option1', 'option2');
 ----
-db error: ERROR: RESET (<options>) is not supported
+db error: ERROR: unrecognized parameter "option1"
 
 
 # DOCS_TEST: example_034
@@ -450,7 +480,7 @@ statement ok
 DROP TABLE IF EXISTS events;
 
 statement ok
-CREATE TABLE events (id INTEGER PRIMARY KEY, msg VARCHAR) WITH (storage = 'search');
+CREATE TABLE events (id INTEGER PRIMARY KEY, msg VARCHAR);
 
 # DOCS_TEST_BODY
 
@@ -459,3 +489,88 @@ ALTER TABLE events SET (compaction_interval = 0);
 
 statement ok
 ALTER TABLE events RESET (compaction_interval);
+
+# DOCS_TEST: example_037
+
+statement ok
+DROP TABLE IF EXISTS orders_audit;
+
+statement ok
+DROP TABLE IF EXISTS orders;
+
+statement ok
+CREATE TABLE orders (id INTEGER);
+
+statement ok
+CREATE TABLE orders_audit (id INTEGER);
+
+statement ok
+CREATE TRIGGER orders_audited AFTER INSERT ON orders REFERENCING NEW TABLE AS added FOR EACH STATEMENT INSERT INTO orders_audit SELECT id FROM added;
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE orders DISABLE TRIGGER orders_audited;
+
+statement ok
+ALTER TABLE orders ENABLE ALWAYS TRIGGER orders_audited;
+
+query
+SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'orders'::regclass;
+----
+tgname	tgenabled
+orders_audited	A
+
+# DOCS_TEST: example_039
+
+statement ok
+DROP TABLE IF EXISTS events;
+
+statement ok
+CREATE TABLE events (id INTEGER PRIMARY KEY, msg VARCHAR, level INTEGER);
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE events ALTER COLUMN msg SET COMPRESSION dict_zstd(compression_level = 9);
+
+statement ok
+ALTER TABLE events ALTER COLUMN level SET COMPRESSION rle;
+
+statement ok
+ALTER TABLE events ALTER COLUMN msg SET COMPRESSION DEFAULT;
+
+# DOCS_TEST: add_column_serial
+
+statement ok
+DROP TABLE IF EXISTS tickets;
+
+statement ok
+CREATE TABLE tickets (title VARCHAR);
+
+statement ok
+INSERT INTO tickets VALUES ('first'), ('second');
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE tickets ADD COLUMN id SERIAL;
+
+statement ok
+INSERT INTO tickets (title) VALUES ('third');
+
+query
+SELECT id, title
+FROM tickets
+ORDER BY id;
+----
+id	title
+1	first
+2	second
+3	third
+
+query
+SELECT pg_get_serial_sequence('tickets', 'id') AS sequence;
+----
+sequence
+public.tickets_id_seq

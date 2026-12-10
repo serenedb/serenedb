@@ -3,7 +3,6 @@ import os
 import pathlib
 import random
 import shlex
-import tempfile
 import sys
 import threading
 import time
@@ -15,8 +14,6 @@ for _p in (HERE, os.path.join(os.path.dirname(HERE), "harness")):
         sys.path.insert(0, _p)
 
 import psycopg
-
-import shutil
 
 import capture
 import chaos as chaos_mod
@@ -30,7 +27,7 @@ import oracle
 import quarantine as quarantine_mod
 import quiesce
 import snapshot as snapshot_mod
-from iceberg_rest import IcebergRestFixture
+from services import IcebergRestFixture
 from serened import Serened
 from procutil import raise_open_files, reap_orphans
 from watchdog import ALIVE, WEDGED, Watchdog
@@ -71,11 +68,7 @@ def preflight(dsn):
         with c.cursor() as cur:
             cur.execute("SELECT version()")
             info["server_version"] = cur.fetchone()[0][:120]
-            try:
-                cur.execute("RESET sdb_faults")
-                info["fault_injection"] = True
-            except Exception:
-                info["fault_injection"] = False
+            info["fault_injection"] = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
             try:
                 cur.execute("SELECT count(*) FROM sdb_catalog_sets()")
                 info["catalog_sets_rows"] = cur.fetchone()[0]
@@ -186,8 +179,6 @@ def main(argv=None):
         except Exception as exc:
             print(f"[stress] warning: could not reset fault points: {exc}")
 
-    attach_root = tempfile.mkdtemp(prefix="sdbstress-att-",
-                                   dir=profile.datadir_root)
     rest_fixture = None
     workload = None
     if profile.scenario in config.SCENARIOS_NEEDING_ICEBERG_REST:
@@ -208,7 +199,7 @@ def main(argv=None):
         print(f"[stress] workload backend={backend} table={workload.table} "
               f"index={workload.index} dim={profile.dim} seed_docs={profile.seed_docs}")
     env = {"iceberg_fixtures": fixtures, "host": "127.0.0.1",
-           "port": server.port, "attach_root": attach_root, "workload": workload}
+           "port": server.port, "workload": workload}
     workers = [
         Worker(i, dsn, profile, run_tag, seed, jrnl, broker, stop_event,
                pause_event, findings, findings_lock, planned_downtime, env)
@@ -240,17 +231,19 @@ def main(argv=None):
             quiesce.resume(pause_event)
 
     def after_recovery(fault_name):
+        def resync():
+            resynced = [w.state.resync_from(w.model) for w in workers]
+            print(f"[stress] resynced worker state after {fault_name}: "
+                  f"{resynced} live keys per worker")
+
         # Oracle first: it is what collapses each ambiguous key onto the state
         # reality settled on. Resyncing before that would throw away every key
         # the crash left ambiguous, even the ones that survived.
         found = run_oracle(workers, pause_event, dsn, run_tag, server.datadir,
                            oid_registry, f"after-crash:{fault_name}",
                            abort_if=lambda: dog.verdict != ALIVE,
-                           scan_artifacts=True)
+                           scan_artifacts=True, while_drained=resync)
         found.extend(workload_check(f"after-crash:{fault_name}"))
-        resynced = [w.state.resync_from(w.model) for w in workers]
-        print(f"[stress] resynced worker state after {fault_name}: "
-              f"{resynced} live keys per worker")
         for f in found:
             f["after_injected_crash"] = fault_name
         post_crash.extend(found)
@@ -519,7 +512,6 @@ def main(argv=None):
                   f"(containers {rest_fixture.minio}, {rest_fixture.rest})")
         else:
             rest_fixture.stop()
-    shutil.rmtree(attach_root, ignore_errors=True)
 
     if final_findings or verdict != ALIVE:
         print(f"[stress] FAIL verdict={verdict} findings={len(final_findings)}")
@@ -542,7 +534,7 @@ def unrelated_ddl_probe(dsn, timeout=20.0):
 
 
 def run_oracle(workers, pause_event, dsn, run_tag, datadir, oid_registry, label,
-               abort_if=None, scan_artifacts=False):
+               abort_if=None, scan_artifacts=False, while_drained=None):
     drained, stuck = quiesce.drain(workers, pause_event, timeout=120.0,
                                    abort_if=abort_if)
     try:
@@ -558,16 +550,15 @@ def run_oracle(workers, pause_event, dsn, run_tag, datadir, oid_registry, label,
                 "detail": f"{label}: workers still in flight after 120s: {stuck}",
                 "candidates": None, "observed": None}]
         models = [w.model for w in workers]
-        row_keys = set()
-        for m in models:
-            row_keys |= set(m.row_bearing_keys())
         try:
             with psycopg.connect(dsn) as conn:
                 conn.autocommit = True
                 snap = snapshot_mod.take(conn, run_tag, datadir=datadir,
-                                         row_keys=row_keys,
                                          scan_artifacts=scan_artifacts)
-                return oracle.run_all(models, snap, conn, oid_registry)
+                found = oracle.run_all(models, snap, conn, oid_registry)
+            if while_drained is not None:
+                while_drained()
+            return found
         except psycopg.OperationalError as exc:
             # The server can die between the drain and this snapshot -- an injected
             # crash or a real one -- and a refused or dropped connection here must

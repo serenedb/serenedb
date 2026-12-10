@@ -19,10 +19,6 @@ statement ok
 CREATE INDEX sp_cars_idx ON sp_cars USING inverted (id, body sp_synonyms);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) sp_cars;
-
-
 query
 SELECT id FROM sp_cars_idx WHERE body @@ ts_phrase('red car') ORDER BY id;
 ----
@@ -110,10 +106,6 @@ statement ok
 CREATE INDEX sp_cars_nopos_idx ON sp_cars_nopos USING inverted (id, body sp_synonyms_nopos);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) sp_cars_nopos;
-
-
 query
 SELECT id, BM25(sp_cars_nopos_idx.tableoid) > 0 AS scored FROM sp_cars_nopos_idx
 WHERE body @@ ts_phrase('automobile') ORDER BY id;
@@ -124,12 +116,12 @@ id	scored
 3	t
 
 
-statement error
-SELECT id FROM sp_cars_nopos_idx WHERE body @@ ts_phrase('red car');
+query
+SELECT id FROM sp_cars_nopos_idx WHERE body @@ ts_phrase('red car') ORDER BY id;
 ----
-db error: ERROR: ts_phrase field should have Positions and Frequency features enabled for multi-term phrases
-HINT: Recreate the inverted index with both `Positions` and `Frequency` features attached to the column, or query with a single-term ts_phrase / ts_like.
-
+id
+1
+3
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY sp_oneway AS
@@ -147,10 +139,6 @@ INSERT INTO sp_oneway_cars VALUES (1, 'red car'), (2, 'the red automobile'), (3,
 
 statement ok
 CREATE INDEX sp_oneway_cars_idx ON sp_oneway_cars USING inverted (id, body sp_oneway);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) sp_oneway_cars;
 
 
 query
@@ -178,10 +166,6 @@ INSERT INTO sp_any_cars VALUES (1, 'red car'), (2, 'blue car'), (3, 'just a car'
 
 statement ok
 CREATE INDEX sp_any_cars_idx ON sp_any_cars USING inverted (id, body sp_oneway);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) sp_any_cars;
 
 
 query
@@ -232,10 +216,6 @@ statement ok
 CREATE INDEX sp_words_idx ON sp_words USING inverted (id, body sp_grams);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) sp_words;
-
-
 query
 SELECT id FROM sp_words_idx WHERE body @@ ts_phrase('search') ORDER BY id;
 ----
@@ -270,10 +250,6 @@ statement ok
 CREATE INDEX sp_vitamins_idx ON sp_vitamins USING inverted (id, body sp_stop);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) sp_vitamins;
-
-
 query
 SELECT id FROM sp_vitamins_idx WHERE body @@ ts_phrase('vitamin alpha supplement') ORDER BY id;
 ----
@@ -299,10 +275,6 @@ statement ok
 CREATE INDEX sp_norm_cars_idx ON sp_norm_cars USING inverted (id, body sp_norm);
 
 
-statement ok
-VACUUM (REFRESH_TABLE) sp_norm_cars;
-
-
 query
 SELECT id, raw_dl(sp_norm_cars_idx.tableoid) AS dl FROM sp_norm_cars_idx
 WHERE body @@ ts_phrase('red') ORDER BY id;
@@ -311,6 +283,55 @@ id	dl
 1	4
 2	2
 3	2
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sp_word_stem AS
+    [split_text(case := 'lower'), split_text(case := 'lower') | stem_words('en_US.UTF-8')]
+    WITH (frequency, position)
+
+
+query
+SELECT ts_lexize('sp_word_stem', 'red cars') AS tokens;
+----
+tokens
+{red,red,cars,car}
+
+
+statement ok
+CREATE TABLE sp_stem_cars (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO sp_stem_cars VALUES (1, 'red cars parked'), (2, 'a red car here'), (3, 'red paint on cars'), (4, 'cars red');
+
+
+statement ok
+CREATE INDEX sp_stem_cars_idx ON sp_stem_cars USING inverted (id, body sp_word_stem);
+
+
+query
+SELECT id FROM sp_stem_cars_idx WHERE body @@ ts_phrase('red cars') ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM sp_stem_cars_idx WHERE body @@ to_tsquery('"red cars"') ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+DROP TABLE sp_stem_cars CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sp_word_stem;
 
 
 statement ok

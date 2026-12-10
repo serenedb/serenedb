@@ -127,6 +127,30 @@ TEST_F(WildcardUtilsTest, wildcard_type) {
               irs::ViewCast<irs::byte_type>(std::string_view("%c%%"))));
 }
 
+TEST_F(WildcardUtilsTest, wildcard_type_bytes) {
+  const auto type = [](std::string_view pattern) {
+    return irs::ComputeWildcardType(irs::ViewCast<irs::byte_type>(pattern),
+                                    true);
+  };
+  ASSERT_EQ(irs::WildcardType::Term, type("\xD0"));
+  ASSERT_EQ(irs::WildcardType::Prefix, type("\xD0\x25"));
+  ASSERT_EQ(irs::WildcardType::Prefix, type("\xD0\x25\x25"));
+  ASSERT_EQ(irs::WildcardType::Prefix, type("\xD0\xE2\x25"));
+  ASSERT_EQ(irs::WildcardType::Wildcard, type("\xD0\x5F"));
+  ASSERT_EQ(irs::WildcardType::Wildcard, type("\x25\xD0\x25"));
+  ASSERT_EQ(irs::WildcardType::TermEscaped, type("\xD0\\\x25"));
+}
+
+TEST_F(WildcardUtilsTest, wildcard_prefix) {
+  ASSERT_EQ(B("foo"), irs::ExtractWildcardPrefix(B("foo%")));
+  ASSERT_EQ(B("foo"), irs::ExtractWildcardPrefix(B("foo%%")));
+  ASSERT_EQ(B(""), irs::ExtractWildcardPrefix(B("%")));
+  ASSERT_EQ(B("50\\%"), irs::ExtractWildcardPrefix(B("50\\%%")));
+  ASSERT_EQ(B("\\%"), irs::ExtractWildcardPrefix(B("\\%%")));
+  ASSERT_EQ(B("a\\\\"), irs::ExtractWildcardPrefix(B("a\\\\%")));
+  ASSERT_EQ(B("\xD0\xBF\\%"), irs::ExtractWildcardPrefix(B("\xD0\xBF\\%%")));
+}
+
 TEST_F(WildcardUtilsTest, accepting_state_reads_nothing) {
   const auto a = FromWildcard("f_o");
   ASSERT_TRUE(a.ok());

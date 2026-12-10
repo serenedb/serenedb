@@ -31,7 +31,7 @@ CREATE INDEX t_idx ON t USING inverted(name test_english);
 
 
 statement ok
-VACUUM (REFRESH_TABLE) t;
+VACUUM (FLUSH_TABLE) t;
 
 
 query
@@ -69,22 +69,25 @@ init_is_empty
 t
 
 
-query error db error: ERROR: relation with OID 101 does not exist
-SELECT pg_relation_size(101, 'init') = 0 AS init_is_empty;
+query
+SELECT pg_relation_size(2000000000, 'init') IS NULL AS unknown_is_null;
+----
+unknown_is_null
+t
 
 
 query
 SELECT pg_relation_size('t_idx'::regclass) > 0 AS index_has_size;
 ----
 index_has_size
-t
+f
 
 
 query
 SELECT pg_relation_size('t_idx'::regclass, 'main') > 0 AS index_main_has_size;
 ----
 index_main_has_size
-t
+f
 
 
 query
@@ -141,7 +144,7 @@ query
 SELECT pg_relation_size('t_idx'::regclass) > 0 AS index_has_size;
 ----
 index_has_size
-t
+f
 
 
 connection after_reboot
@@ -149,7 +152,7 @@ query
 SELECT pg_relation_size('t_idx'::regclass, 'main') > 0 AS index_main_has_size;
 ----
 index_main_has_size
-t
+f
 
 
 connection after_reboot

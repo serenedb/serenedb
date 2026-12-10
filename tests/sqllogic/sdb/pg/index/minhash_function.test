@@ -1,8 +1,6 @@
-# A MinHash similarity index is an expression index over minhash(). Indexed
-# expressions run on workers without a client context, so the tokenization
-# inside them must be context-free (no ts_lexize); the query side hashes its
-# text the same way and matches signatures as raw keyword terms through
-# ts_tokenize(..., 'keyword').
+# A MinHash similarity index is an expression index over minhash(). The query
+# side hashes its text the same way and matches signatures as raw keyword
+# terms through ts_tokenize(..., 'keyword').
 
 statement ok
 CREATE TABLE mh_docs(id INTEGER, body TEXT);
@@ -16,9 +14,6 @@ INSERT INTO mh_docs VALUES
 
 statement ok
 CREATE INDEX mh_idx ON mh_docs USING inverted(id, (minhash(regexp_split_to_array(lower(body), '\W+'), 16)));
-
-statement ok
-VACUUM (REFRESH_TABLE) mh_docs;
 
 
 # --- At least two of the query's signatures must match ---
@@ -134,25 +129,85 @@ db error: ERROR: ts_any min_match must be >= 1, got 0
 HINT: Example: ts_any(ts_tokenize(['quick', 'brown'])). Tokenises each list element through the column analyzer.
 
 
-# --- A dictionary needing a client context cannot be part of an indexed expression ---
+# --- An indexed expression may tokenize with a dictionary, and depends on it ---
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY mh_words AS
     split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false);
 
-statement error
+statement ok
 CREATE INDEX mh_lexize_idx ON mh_docs USING inverted(id, (minhash(ts_lexize('mh_words', body), 16)));
+
+query
+SELECT id FROM mh_lexize_idx
+WHERE minhash(ts_lexize('mh_words', body), 16)
+      @@ ts_any(ts_tokenize(minhash(ts_lexize('mh_words', 'Quick Brown'), 16), 'keyword'), 2)
+ORDER BY id;
 ----
-db error: ERROR: Cannot use "ts_lexize" in this context
+id
+1
+2
+
+statement error
+DROP TEXT SEARCH DICTIONARY mh_words;
+----
+db error: ERROR: cannot drop text search dictionary mh_words because other objects depend on it
+DETAIL: index mh_lexize_idx depends on text search dictionary mh_words
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP INDEX mh_lexize_idx;
+
+statement ok
+CREATE VIEW mh_lexized AS SELECT id, ts_lexize('mh_words', body) AS words FROM mh_docs;
+
+statement error
+DROP TEXT SEARCH DICTIONARY mh_words;
+----
+db error: ERROR: cannot drop text search dictionary mh_words because other objects depend on it
+DETAIL: view mh_lexized depends on text search dictionary mh_words
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP VIEW mh_lexized;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY mh_words;
+
+
+# --- An indexed expression may tokenize with a tokenizer value, also for rows
+# written after the index ---
+
+statement ok
+CREATE INDEX mh_value_idx ON mh_docs USING inverted(id, (minhash(ts_lexize(split_text(case := 'lower'), body), 16)));
+
+statement ok
+INSERT INTO mh_docs VALUES (6, 'Quick Brown owl');
+
+query
+SELECT id FROM mh_value_idx
+WHERE minhash(ts_lexize(split_text(case := 'lower'), body), 16)
+      @@ ts_any(ts_tokenize(minhash(ts_lexize(split_text(case := 'lower'), 'Quick Brown'), 16), 'keyword'), 2)
+ORDER BY id;
+----
+id
+1
+2
+6
+
+statement ok
+DELETE FROM mh_docs WHERE id = 6;
+
+statement ok
+DROP INDEX mh_value_idx;
 
 
 # --- The index follows inserts and deletes ---
 
 statement ok
 INSERT INTO mh_docs VALUES (5, 'a quick brown cat');
-
-statement ok
-VACUUM (REFRESH_TABLE) mh_docs;
 
 query
 SELECT id FROM mh_idx
@@ -167,9 +222,6 @@ id
 
 statement ok
 DELETE FROM mh_docs WHERE id = 2;
-
-statement ok
-VACUUM (REFRESH_TABLE) mh_docs;
 
 query
 SELECT id FROM mh_idx
@@ -193,9 +245,6 @@ CREATE TEXT SEARCH DICTIONARY mh_sql AS
 
 statement ok
 CREATE INDEX mh_sql_idx ON mh_docs USING inverted(id, body mh_sql);
-
-statement ok
-VACUUM (REFRESH_TABLE) mh_docs;
 
 query
 SELECT id FROM mh_sql_idx WHERE body @@ ts_any(ts_tokenize(['quick brown']), 2) ORDER BY id;

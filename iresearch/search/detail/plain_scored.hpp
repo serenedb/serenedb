@@ -41,14 +41,16 @@ namespace irs::detail {
 template<typename InputType>
 class PlainFillScored {
  public:
+  static constexpr bool kDefaultInit = true;
+
   PlainFillScored() = default;
 
-  PlainFillScored(const PostingMeta& meta, const IndexInput& doc_in,
+  PlainFillScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                   IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     _leaf.Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
@@ -69,16 +71,18 @@ class ConstFillScored {
     "a clause of a disjunction is merged into what the others said");
 
  public:
+  static constexpr bool kDefaultInit = true;
+
   ConstFillScored() = default;
 
-  ConstFillScored(const PostingMeta& meta, const IndexInput& doc_in,
-                  bool has_score_bounds, const SubReader& segment,
+  ConstFillScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                  bool has_score_bounds, const SegmentView& segment,
                   const TermReader& field, const ScoreArgs& args) {
     Prepare(meta, doc_in, has_score_bounds, segment, field, args);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
@@ -87,11 +91,10 @@ class ConstFillScored {
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                 score_t* IRS_RESTRICT window) {
-    if constexpr (MergeType == ScoreMergeType::Max) {
-      return _leaf.FillMax(min, max, mask, window, _value);
-    } else {
-      return _leaf.FillSum(min, max, mask, window, _value);
-    }
+    constexpr auto kMerge = MergeType == ScoreMergeType::Max
+                              ? ScoreMergeType::Max
+                              : ScoreMergeType::Sum;
+    return _leaf.template FillMerge<kMerge>(min, max, mask, window, _value);
   }
 
  private:
@@ -102,9 +105,11 @@ class ConstFillScored {
 template<typename InputType>
 class PlainCountScored {
  public:
+  static constexpr bool kDefaultInit = true;
+
   PlainCountScored() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool has_score_bounds, bool has_freq) {
     _leaf.Prepare(meta, doc_in, layout, has_score_bounds, has_freq);
   }
@@ -112,25 +117,22 @@ class PlainCountScored {
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT) {
     const auto words = WindowWords(min, max);
-    Clear(_own.data(), words);
-    const auto next = _leaf.FillOr(min, max, _own.data());
+    Scratch own;
+    Clear(own.data(), words);
+    const auto next = _leaf.FillOr(min, max, own.data());
     for (size_t w = 0; w != words; ++w) {
-      auto word = _own[w];
+      const auto word = own[w];
       if (word == 0) {
         continue;
       }
       mask[w] |= word;
       auto* const base = counts + w * kWindowBits;
-      do {
-        ++base[static_cast<uint32_t>(std::countr_zero(word))];
-        word = PopBit(word);
-      } while (word != 0);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE { ++base[bit]; });
     }
     return next;
   }
 
  private:
-  Scratch _own{};
   PostingFill<InputType> _leaf;
 };
 
@@ -141,10 +143,12 @@ class ConstCountScored {
     "a clause of a disjunction is merged into what the others said");
 
  public:
+  static constexpr bool kDefaultInit = true;
+
   ConstCountScored() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               bool has_score_bounds, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               bool has_score_bounds, const SegmentView& segment,
                const TermReader& field, const ScoreArgs& args) {
     _value = ConstantTermOf(segment, field, args);
     _leaf.Prepare(meta, doc_in, field.meta().index_features, has_score_bounds,
@@ -154,28 +158,26 @@ class ConstCountScored {
   doc_id_t Count(doc_id_t min, doc_id_t max, uint32_t* IRS_RESTRICT counts,
                  uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window) {
     const auto words = WindowWords(min, max);
-    Clear(_own.data(), words);
-    const auto next = _leaf.FillOr(min, max, _own.data());
+    Scratch own;
+    Clear(own.data(), words);
+    const auto next = _leaf.FillOr(min, max, own.data());
     for (size_t w = 0; w != words; ++w) {
-      auto word = _own[w];
+      const auto word = own[w];
       if (word == 0) {
         continue;
       }
       mask[w] |= word;
       auto* const tally = counts + w * kWindowBits;
       auto* const scores = window + w * kWindowBits;
-      do {
-        const auto slot = static_cast<uint32_t>(std::countr_zero(word));
+      ForEachSetBit(word, [&](uint32_t slot) IRS_FORCE_INLINE {
         ++tally[slot];
         irs::Merge<MergeType>(scores[slot], _value);
-        word = PopBit(word);
-      } while (word != 0);
+      });
     }
     return next;
   }
 
  private:
-  Scratch _own{};
   PostingFill<InputType> _leaf;
   score_t _value = 0;
 };
@@ -183,14 +185,16 @@ class ConstCountScored {
 template<typename InputType>
 class PlainProbeScored {
  public:
+  static constexpr bool kDefaultInit = true;
+
   PlainProbeScored() = default;
 
-  PlainProbeScored(const PostingMeta& meta, const IndexInput& doc_in,
+  PlainProbeScored(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                    IndexFeatures layout, bool bounds) {
     Prepare(meta, doc_in, layout, bounds);
   }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                IndexFeatures layout, bool bounds) {
     _docs_count = meta.docs_count;
     _leaf.Prepare(meta, doc_in, layout, bounds);

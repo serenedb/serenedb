@@ -10,17 +10,15 @@ CREATE TEXT SEARCH DICTIONARY tv_pos_dict AS
     WITH (frequency, position)
 
 statement ok
-CREATE TABLE tv_t (id BIGINT PRIMARY KEY, x INTEGER, k VARCHAR, msg VARCHAR)
+CREATE TABLE tv_t (id BIGINT PRIMARY KEY, x INTEGER, k VARCHAR, msg VARCHAR) WITH (compaction_interval = 0, segment_memory_max = 1)
 
 statement ok
 CREATE INDEX tv_idx ON tv_t USING inverted(id, msg tv_dict, k) INCLUDE (x)
-  WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 CREATE INDEX tv_pos_idx ON tv_t USING inverted(id, msg tv_pos_dict) INCLUDE (x)
-  WITH (refresh_interval = 0, compaction_interval = 0)
 
-# Each refresh seals a segment and nothing merges them: the scan meets several
+# Each flush seals a segment and nothing merges them: the scan meets several
 # segments, one of them without a stored term at all (every msg is NULL).
 statement ok
 INSERT INTO tv_t SELECT i, i % 100, 'k' || (i % 5),
@@ -42,7 +40,7 @@ INSERT INTO tv_t SELECT i, i % 100, 'k' || (i % 5),
 FROM range(1, 12001) t(i)
 
 statement ok
-VACUUM (REFRESH_TABLE) tv_t
+VACUUM (FLUSH_TABLE) tv_t
 
 statement ok
 INSERT INTO tv_t SELECT i, i % 100, 'k' || (i % 5),
@@ -64,14 +62,14 @@ INSERT INTO tv_t SELECT i, i % 100, 'k' || (i % 5),
 FROM range(12001, 20001) t(i)
 
 statement ok
-VACUUM (REFRESH_TABLE) tv_t
+VACUUM (FLUSH_TABLE) tv_t
 
 statement ok
 INSERT INTO tv_t SELECT i, i % 100, 'k' || (i % 5), NULL
 FROM range(20001, 20101) t(i)
 
 statement ok
-VACUUM (REFRESH_TABLE) tv_t
+VACUUM (FLUSH_TABLE) tv_t
 
 statement ok
 INSERT INTO tv_t VALUES
@@ -87,23 +85,16 @@ INSERT INTO tv_t VALUES
     (30010, 7, 'k4', NULL)
 
 statement ok
-VACUUM (REFRESH_TABLE) tv_t
+VACUUM (FLUSH_TABLE) tv_t
 
 statement ok
 DELETE FROM tv_t WHERE id % 10 IN (2, 3) AND id <= 6000
 
-statement ok
-VACUUM (REFRESH_TABLE) tv_t
-
 query
-SELECT c.relname, m.value >= 4 AS several
-FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id
-WHERE c.relname IN ('tv_idx', 'tv_pos_idx') AND m.metric = 'num_segments'
-ORDER BY c.relname
+SELECT count(DISTINCT rowid >> 32) >= 4 AS several FROM tv_t
 ----
-relname	several
-tv_idx	t
-tv_pos_idx	t
+several
+t
 
 # One predicate: count, stream and top-k.
 
@@ -1920,184 +1911,86 @@ d
 # The plan shows where the check runs.
 
 query
-EXPLAIN SELECT count(*) FROM tv_idx WHERE msg @@ ts_like('%timed out%')
+EXPLAIN (FORMAT compact) SELECT count(*) FROM tv_idx WHERE msg @@ ts_like('%timed out%')
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────╮
-│ Aggregates: count_star()           │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Index: tv_idx                      │
-│ Index Filter:                      │
-│ ╭─ Wildcard NGram ───────────────╮ │
-│ │ Field: msg(string)             │ │
-│ │ Pattern: (?s)\\A.*timed out.*\\z │ │
-│ │ Syntax: perl                   │ │
-│ │ Has Pos: false                 │ │
-│ │ Query: "timed out"             │ │
-│ │ Verify: table filter           │ │
-│ ╰────────────────────────────────╯ │
-│ Output: row-count only             │
-│ ~3,782 rows                        │
-╰────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=3782) Index: tv_idx; Lookup: search; Output: row-count only
+    Index Filter:
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: false}
+    Table Filter:
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM tv_idx WHERE msg @@ ts_regexp('.*db-1[0-2].*') AND x > 49
+EXPLAIN (FORMAT compact) SELECT id FROM tv_idx WHERE msg @@ ts_regexp('.*db-1[0-2].*') AND x > 49
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: tv_idx                            │
-│ Lookup: table                            │
-│ Index Filter:                            │
-│ ╭─ Wildcard NGram ─────────────────────╮ │
-│ │ Field: msg(string)                   │ │
-│ │ Pattern: .*db-1[0-2].*               │ │
-│ │ Syntax: perl                         │ │
-│ │ Has Pos: false                       │ │
-│ │ Query: Or("db-10", "db-11", "db-12") │ │
-│ │ Verify: table filter                 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Column Filter: x > 49                    │
-│ Projections: id                          │
-│ ~756 rows                                │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=756) Index: tv_idx; Lookup: search; Column Filter: (x > 49); Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: .*db-1[0-2].*; Syntax: perl; Has Pos: false; Query: "Or(\\"db-10\\", \\"db-11\\", \\"db-12\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: .*db-1[0-2].*; Syntax: perl; Has Pos: false; Query: "Or(\\"db-10\\", \\"db-11\\", \\"db-12\\")"; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM tv_idx WHERE msg @@ ts_like('%timed out%') AND msg @@ ts_like('connection%')
+EXPLAIN (FORMAT compact) SELECT id FROM tv_idx WHERE msg @@ ts_like('%timed out%') AND msg @@ ts_like('connection%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────╮
-│ Index: tv_idx                                                         │
-│ Lookup: table                                                         │
-│ Index Filter:                                                         │
-│ ╭─ And ──────────────────────────╮                                    │
-│ ╰────────────────┬───────────────╯                                    │
-│                  ├──────────────────────────────────╮                 │
-│ ╭─ Wildcard NGram ───────────────╮  ╭─ Wildcard NGram ──────────────╮ │
-│ │ Field: msg(string)             │  │ Field: msg(string)            │ │
-│ │ Pattern: (?s)\\A.*timed out.*\\z │  │ Pattern: (?s)\\Aconnection.*\\z │ │
-│ │ Syntax: perl                   │  │ Syntax: perl                  │ │
-│ │ Has Pos: false                 │  │ Has Pos: false                │ │
-│ │ Query: "timed out"             │  │ Query: "\\x1fconnection"       │ │
-│ │ Verify: table filter           │  │ Verify: table filter          │ │
-│ ╰────────────────────────────────╯  ╰───────────────────────────────╯ │
-│ Projections: id                                                       │
-│ ~3,782 rows                                                           │
-╰───────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3782) Index: tv_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: false}
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\Aconnection.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffconnection\\""; Verify: false}
+  Table Filter:
+    And
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: table filter}
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\Aconnection.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffconnection\\""; Verify: table filter}
 
 query
-EXPLAIN SELECT id FROM tv_idx WHERE msg @@ ts_like('%timed out%') OR id < 100
+EXPLAIN (FORMAT compact) SELECT id FROM tv_idx WHERE msg @@ ts_like('%timed out%') OR id < 100
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────╮
-│ Index: tv_idx                                              │
-│ Lookup: table                                              │
-│ Index Filter:                                              │
-│ ╭─ Or ───────────────────────────╮                         │
-│ ╰────────────────┬───────────────╯                         │
-│                  ├─────────────────────────────╮           │
-│ ╭─ Wildcard NGram ───────────────╮  ╭─ Granular Range ───╮ │
-│ │ Field: msg(string)             │  │ Field: id(numeric) │ │
-│ │ Pattern: (?s)\\A.*timed out.*\\z │  │ Range: <100        │ │
-│ │ Syntax: perl                   │  ╰────────────────────╯ │
-│ │ Has Pos: false                 │                         │
-│ │ Query: "timed out"             │                         │
-│ │ Verify: inline                 │                         │
-│ ╰────────────────────────────────╯                         │
-│ Projections: id                                            │
-│ ~3,782 rows                                                │
-╰────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3782) Index: tv_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: inline}
+      Granular Range {Field: id(numeric); Range: <100}
 
 query
-EXPLAIN SELECT id FROM tv_idx WHERE NOT msg @@ ts_like('%timed out%')
+EXPLAIN (FORMAT compact) SELECT id FROM tv_idx WHERE NOT msg @@ ts_like('%timed out%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────╮
-│ Index: tv_idx                                            │
-│ Lookup: table                                            │
-│ Index Filter:                                            │
-│ ╭─ Not ────────────╮                                     │
-│ ╰─────────┬────────╯                                     │
-│           ├────────────────────────────╮                 │
-│ ╭─ Terms ─┴────────╮  ╭─ Wildcard NGram ───────────────╮ │
-│ │ Field: msg(null) │  │ Field: msg(string)             │ │
-│ ╰──────────────────╯  │ Pattern: (?s)\\A.*timed out.*\\z │ │
-│                       │ Syntax: perl                   │ │
-│                       │ Has Pos: false                 │ │
-│                       │ Query: "timed out"             │ │
-│                       │ Verify: inline                 │ │
-│                       ╰────────────────────────────────╯ │
-│ Projections: id                                          │
-│ ~3,782 rows                                              │
-╰──────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3782) Index: tv_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: inline}
 
 query
-EXPLAIN SELECT id, ts_offsets(msg) FROM tv_idx WHERE msg @@ ts_like('%timed out%')
+EXPLAIN (FORMAT compact) SELECT id, ts_offsets(msg) FROM tv_idx WHERE msg @@ ts_like('%timed out%')
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: id,                   │
-│              ts_offsets('', msg)   │
-│ ~3,782 rows                        │
-╰──────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Index: tv_idx                      │
-│ Lookup: table                      │
-│ Index Filter:                      │
-│ ╭─ Wildcard NGram ───────────────╮ │
-│ │ Field: msg(string)             │ │
-│ │ Pattern: (?s)\\A.*timed out.*\\z │ │
-│ │ Syntax: perl                   │ │
-│ │ Has Pos: false                 │ │
-│ │ Query: "timed out"             │ │
-│ │ Verify: inline                 │ │
-│ ╰────────────────────────────────╯ │
-│ Offsets: msg                       │
-│ Projections: msg, id               │
-│ ~3,782 rows                        │
-╰────────────────────────────────────╯
+PROJECTION (est=3782) Projections: id, ts_offsets('', msg)
+  IRESEARCH_SCAN (est=3782) Index: tv_idx; Lookup: search; Offsets: msg; Projections: msg, id
+    Index Filter:
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*timed out.*\\z; Syntax: perl; Has Pos: false; Query: "\\"timed out\\""; Verify: inline}
 
 query
-EXPLAIN SELECT id FROM tv_pos_idx WHERE msg @@ ts_like('GET /api/%')
+EXPLAIN (FORMAT compact) SELECT id FROM tv_pos_idx WHERE msg @@ ts_like('GET /api/%')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────╮
-│ Index: tv_pos_idx                │
-│ Lookup: table                    │
-│ Index Filter:                    │
-│ ╭─ Wildcard NGram ─────────────╮ │
-│ │ Field: msg(string)           │ │
-│ │ Pattern: (?s)\\AGET /api/.*\\z │ │
-│ │ Syntax: perl                 │ │
-│ │ Has Pos: true                │ │
-│ │ Query: "\\x1fGET /api/"       │ │
-│ │ Verify: false                │ │
-│ ╰──────────────────────────────╯ │
-│ Projections: id                  │
-│ ~3,782 rows                      │
-╰──────────────────────────────────╯
+IRESEARCH_SCAN (est=3782) Index: tv_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\AGET /api/.*\\z; Syntax: perl; Has Pos: true; Query: "\\"\\\\xffGET /api/\\""; Verify: false}
 
 query
-EXPLAIN SELECT id FROM tv_pos_idx WHERE msg @@ ts_like('disk usage 9_ pct on %')
+EXPLAIN (FORMAT compact) SELECT id FROM tv_pos_idx WHERE msg @@ ts_like('disk usage 9_ pct on %')
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────╮
-│ Index: tv_pos_idx                            │
-│ Lookup: table                                │
-│ Index Filter:                                │
-│ ╭─ Wildcard NGram ─────────────────────────╮ │
-│ │ Field: msg(string)                       │ │
-│ │ Pattern: (?s)\\Adisk usage 9. pct on .*\\z │ │
-│ │ Syntax: perl                             │ │
-│ │ Has Pos: true                            │ │
-│ │ Query:                                   │ │
-│ │ And("\\x1fdisk usage 9", " pct on ")      │ │
-│ │ Verify: table filter                     │ │
-│ ╰──────────────────────────────────────────╯ │
-│ Projections: id                              │
-│ ~3,782 rows                                  │
-╰──────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=3782) Index: tv_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Adisk usage 9. pct on .*\\z; Syntax: perl; Has Pos: true; Query: "And(\\"\\\\xffdisk usage 9\\", \\" pct on \\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Adisk usage 9. pct on .*\\z; Syntax: perl; Has Pos: true; Query: "And(\\"\\\\xffdisk usage 9\\", \\" pct on \\")"; Verify: table filter}
 
 statement ok
 DROP TABLE tv_t
@@ -2107,11 +2000,10 @@ DROP TABLE tv_t
 # s is not a number.
 
 statement ok
-CREATE TABLE tv_thr (id BIGINT PRIMARY KEY, x INTEGER, msg VARCHAR, s VARCHAR)
+CREATE TABLE tv_thr (id BIGINT PRIMARY KEY, x INTEGER, msg VARCHAR, s VARCHAR) WITH (compaction_interval = 0)
 
 statement ok
 CREATE INDEX tv_thr_idx ON tv_thr USING inverted(id, msg tv_dict) INCLUDE (x, s)
-  WITH (refresh_interval = 0, compaction_interval = 0)
 
 statement ok
 INSERT INTO tv_thr VALUES
@@ -2122,9 +2014,6 @@ INSERT INTO tv_thr VALUES
     (5, 5, 'nothing here', 'zzz'),
     (6, 7, 'foobar', '30'),
     (7, 5, NULL, 'qqq')
-
-statement ok
-VACUUM (REFRESH_TABLE) tv_thr
 
 query
 SELECT count(*) AS c FROM tv_thr_idx WHERE msg @@ ts_like('%foo%bar%')

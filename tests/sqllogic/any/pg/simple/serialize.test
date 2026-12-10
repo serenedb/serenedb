@@ -114,6 +114,13 @@ kostya
 {"(\\"has\\\\\\\\backslash\\")"}
 
 
+query
+SELECT ARRAY['"' || repeat('a', 40) || chr(92) || repeat('b', 40) || '"cd'] AS kostya;
+----
+kostya
+{"\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\"cd"}
+
+
 # Array of structs: single-field non-trigger struct stays bare.
 query
 SELECT ARRAY[ROW(42)] AS kostya;
@@ -1056,3 +1063,17 @@ SELECT ROW(ROW('\x68'::bytea)) AS kostya;
 ----
 kostya
 ("(""\\\\\\\\x68"")")
+
+
+# Record fields print as their types do outside a record.
+query
+SELECT ROW(1::oid, 'a'::"char", '1/2'::pg_lsn, B'101'::bit(3), '10:00:00+02'::timetz, '{"a b",NULL}'::text[]) AS kostya;
+----
+kostya
+(1,a,1/2,101,10:00:00+02,"{""a b"",NULL}")
+
+query
+SELECT TIMETZ '24:00:00+02' AS end_of_day, TIMETZ '10:11:12.5-03:30' AS half_second, ROW(TIMETZ '24:00:00+02', TIMETZ '10:11:12.25+00') AS fields;
+----
+end_of_day	half_second	fields
+24:00:00+02	10:11:12.5-03:30	(24:00:00+02,10:11:12.25+00)

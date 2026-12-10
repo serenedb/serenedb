@@ -20,93 +20,85 @@
 
 #include "pg/serialize.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <absl/strings/ascii.h>
+#include <absl/numeric/int128.h>
 #include <absl/strings/escaping.h>
-#include <absl/strings/match.h>
-#include <absl/strings/numbers.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include <algorithm>
-#include <bit>
-#include <cctype>
-#include <cfloat>
+#include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/operator/add.hpp>
-#include <duckdb/common/operator/string_cast.hpp>
-#include <duckdb/common/types/bit.hpp>
-#include <duckdb/common/types/cast_helpers.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/string_heap.hpp>
-#include <duckdb/common/types/time.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/types/uhugeint.hpp>
-#include <duckdb/common/types/uuid.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
-#include <icu-helpers.hpp>
-#include <icu-zone-lut.hpp>
-#include <limits>
-#include <string_view>
-#include <type_traits>
-
-#define SDB_PG_LOGICAL_TYPES_NO_FACTORY
-
+#include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/time.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 
 #include "connector/functions/ts_query_codec.h"
-#include "connector/pg_logical_types.h"
-#include "pg/pg_types.h"
-#include "pg/sql_utils.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/utils/session.h"
+#include "pg/connection_context.h"
+#include "pg/types/char.h"
+#include "pg/types/geometric.h"
+#include "pg/types/inet.h"
+#include "pg/types/logical.h"
+#include "pg/types/mac.h"
+#include "pg/types/mapping.h"
+#include "pg/types/money.h"
+#include "pg/types/pg_lsn.h"
+#include "pg/types/range.h"
+#include "pg/types/tid.h"
+#include "pg/types/xml.h"
 #include "query/config.h"
-#include "server/utils/dtoa.h"
 
 namespace sdb::pg {
+
+class TextNode {
+ public:
+  virtual ~TextNode() = default;
+  virtual duckdb::TextColumn Bind(
+    const duckdb::RecursiveUnifiedVectorFormat& data,
+    const SerializationContext& context) = 0;
+};
+
 namespace {
+
+using RUVF = duckdb::RecursiveUnifiedVectorFormat;
+
+[[noreturn]] void ThrowUnsupportedType(const duckdb::LogicalType& type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Type '", type.ToString(), "' is not supported"));
+}
 
 enum class ArrayKind {
   // A 1-D array/list (LIST or ARRAY are identical on the wire: ndim=1; a
   // top-level MAP is a 1-D list of key/value structs).
   SingleDimension,
   // >=2-D nesting, emitted as a PG multi-dimensional flatten. The value must be
-  // rectangular: a ragged or NULL inner LIST/MAP throws in binary (text renders
-  // it via nested braces).
+  // rectangular: a ragged or NULL inner LIST/MAP throws.
   MultiDimensions,
 };
 
-inline constexpr int32_t kDynamicOid = -2;
-
-enum class WrapContext : uint8_t {
-  None,
-  Array,
-  Record,
-};
-
-bool RecordItemNeedsQuoting(std::string_view s);
-template<WrapContext InContainer>
-bool NeedsQuotingIn(const duckdb::LogicalType& type,
-                    const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                    duckdb::idx_t row);
+inline constexpr uint64_t kDynamicOid = std::numeric_limits<uint64_t>::max();
 
 struct ArraySlice {
   duckdb::idx_t size;
   duckdb::idx_t offset;
 };
 
-ArraySlice GetSliceResolved(const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                            duckdb::idx_t source_row) {
+ArraySlice GetSliceResolved(const RUVF& vdata, duckdb::idx_t source_row) {
   if (vdata.logical_type.id() == duckdb::LogicalTypeId::ARRAY) {
     auto size = duckdb::ArrayType::GetSize(vdata.logical_type);
     return {size, source_row * size};
@@ -119,299 +111,59 @@ ArraySlice GetSliceResolved(const duckdb::RecursiveUnifiedVectorFormat& vdata,
   return {list_data.length, list_data.offset};
 }
 
-ArraySlice GetArraySlice(const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                         duckdb::idx_t row) {
-  return GetSliceResolved(vdata, vdata.unified.sel->get_index(row));
-}
-
-IRS_FORCE_INLINE size_t NextEscape(const char* p, size_t from, size_t n,
-                                   bool escape_quote, bool escape_backslash,
-                                   bool copy_text, char copy_delim) {
-  size_t i = from;
-#ifdef __AVX2__
-  if (i + 32 <= n) {
-    const __m256i vq = _mm256_set1_epi8('"');
-    const __m256i vb = _mm256_set1_epi8('\\');
-    const __m256i v8 = _mm256_set1_epi8(8);
-    const __m256i v5 = _mm256_set1_epi8(5);
-    const __m256i vd = _mm256_set1_epi8(copy_delim);
-    do {
-      const __m256i v =
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i));
-      __m256i m = _mm256_setzero_si256();
-      if (escape_quote) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vq));
-      }
-      if (escape_backslash) {
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vb));
-      }
-      if (copy_text) {
-        const __m256i lo = _mm256_sub_epi8(v, v8);
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(_mm256_max_epu8(lo, v5), v5));
-        m = _mm256_or_si256(m, _mm256_cmpeq_epi8(v, vd));
-      }
-      const auto bits = static_cast<uint32_t>(_mm256_movemask_epi8(m));
-      if (bits != 0) {
-        return i + static_cast<size_t>(std::countr_zero(bits));
-      }
-      i += 32;
-    } while (i + 32 <= n);
-  }
-#endif
-  for (; i < n; ++i) {
-    const auto c = static_cast<unsigned char>(p[i]);
-    if ((escape_quote && c == '"') || (escape_backslash && c == '\\') ||
-        (copy_text && (static_cast<unsigned char>(c - 8) <= 5 ||
-                       c == static_cast<unsigned char>(copy_delim)))) {
-      return i;
-    }
-  }
-  return n;
-}
-
-void EmitEscaped(SerializationContext& ctx, std::string_view s) {
-  const auto quote_seq_size = ctx.quote_seq.size();
-  const auto backslash_count = ctx.backslash_count;
-  auto& writer = *ctx.writer;
-  if (!ctx.copy_text && quote_seq_size == 1 && backslash_count == 1) {
-    writer.Write(s);
-    return;
-  }
-  const bool copy_text = ctx.copy_text;
-  const char copy_delim = ctx.copy_delim;
-  const char* p = s.data();
-  const size_t n = s.size();
-  size_t start = 0;
-  size_t i = NextEscape(p, 0, n, quote_seq_size != 1, backslash_count != 1,
-                        copy_text, copy_delim);
-  while (i < n) {
-    const char c = p[i];
-    const size_t run = i - start;
-    if (c == '"') {
-      char* buf = reinterpret_cast<char*>(writer.Alloc(run + quote_seq_size));
-      std::memcpy(buf, p + start, run);
-      std::memcpy(buf + run, ctx.quote_seq.data(), quote_seq_size);
-    } else if (c == '\\') {
-      char* buf = reinterpret_cast<char*>(writer.Alloc(run + backslash_count));
-      std::memcpy(buf, p + start, run);
-      std::memset(buf + run, '\\', backslash_count);
-    } else {
-      char* buf = reinterpret_cast<char*>(writer.Alloc(run + 2));
-      std::memcpy(buf, p + start, run);
-      buf[run] = '\\';
-      char& letter = buf[run + 1];
-      switch (c) {
-        case '\b':
-          letter = 'b';
-          break;
-        case '\t':
-          letter = 't';
-          break;
-        case '\n':
-          letter = 'n';
-          break;
-        case '\v':
-          letter = 'v';
-          break;
-        case '\f':
-          letter = 'f';
-          break;
-        case '\r':
-          letter = 'r';
-          break;
-        default:
-          letter = c;
-          break;
-      }
-    }
-    start = i + 1;
-    i = NextEscape(p, start, n, quote_seq_size != 1, backslash_count != 1,
-                   copy_text, copy_delim);
-  }
-  writer.Write(s.substr(start));
-}
-
-// Array escape rule:
-//   source '"'  -> previous '\\' encoding + previous '"' encoding
-//   source '\\' -> two previous '\\' encodings (count doubles)
-void EnterArrayWrap(SerializationContext& ctx, std::string& q_buf) {
-  q_buf.clear();
-  q_buf.append(ctx.backslash_count, '\\');
-  q_buf.append(ctx.quote_seq);
-  ctx.quote_seq = q_buf;
-  ctx.backslash_count *= 2;
-}
-
-// Record escape rule:
-//   source '"'  -> two previous '"' encodings
-//   source '\\' -> two previous '\\' encodings (count doubles)
-void EnterRecordWrap(SerializationContext& ctx, std::string& q_buf) {
-  q_buf.clear();
-  absl::StrAppend(&q_buf, ctx.quote_seq, ctx.quote_seq);
-  ctx.quote_seq = q_buf;
-  ctx.backslash_count *= 2;
-}
-
-template<WrapContext Wrap, typename Body>
-void WriteWrapped(SerializationContext& ctx, Body&& body) {
-  static_assert(Wrap != WrapContext::None);
-  ctx.writer->Write(ctx.quote_seq);
-  const auto saved_q = ctx.quote_seq;
-  const auto saved_b = ctx.backslash_count;
-  std::string q_buf;
-  if constexpr (Wrap == WrapContext::Array) {
-    EnterArrayWrap(ctx, q_buf);
-  } else {
-    EnterRecordWrap(ctx, q_buf);
-  }
-  body();
-  ctx.quote_seq = saved_q;
-  ctx.backslash_count = saved_b;
-  ctx.writer->Write(ctx.quote_seq);
-}
-
-// See https://www.postgresql.org/docs/current/arrays.html#ARRAYS-IO
-// The array output routine will put double quotes around element value if it
-// * is empty string
-// * equals to NULL (case insensitive)
-// Or contains
-// * curly braces
-// * delimiter characters(comma)
-// * double quotes
-// * backslashes
-// * space
-bool ArrayItemNeedQuotesAndEscape(std::string_view data) {
-  return data.empty() || absl::EqualsIgnoreCase(data, "null") ||
-         absl::c_any_of(data, [](char c) {
-           return c == '{' || c == '}' || c == ',' || c == '"' || c == '\\' ||
-                  absl::ascii_isspace(c);
-         });
-}
-
-// Emit `value` in text form, wrapping/escaping per the container context. Used
-// by every streamed text core that renders an escapable string (varchar, enum
-// labels, json, interval).
-template<WrapContext InContainer>
-IRS_FORCE_INLINE void EmitTextItem(SerializationContext& ctx,
-                                   std::string_view value) {
-  if constexpr (InContainer == WrapContext::Array) {
-    if (ArrayItemNeedQuotesAndEscape(value)) {
-      WriteWrapped<WrapContext::Array>(ctx, [&] { EmitEscaped(ctx, value); });
-      return;
-    }
-  } else if constexpr (InContainer == WrapContext::Record) {
-    if (RecordItemNeedsQuoting(value)) {
-      WriteWrapped<WrapContext::Record>(ctx, [&] { EmitEscaped(ctx, value); });
-      return;
-    }
-  }
-  EmitEscaped(ctx, value);
-}
-
-template<WrapContext InContainer>
-struct VarcharTextCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    EmitTextItem<InContainer>(ctx,
-                              std::string_view{raw.GetData(), raw.GetSize()});
-  }
-};
-
 struct VarcharBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    ctx.writer->Write(raw.AsView());
   }
 };
 
-template<WrapContext InContainer>
-struct GeometryTextCore {
-  using Value = duckdb::string_t;
-  static constexpr const char* kArrayDelim = ":";
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    static constexpr char kHexUpper[] = "0123456789ABCDEF";
-    const std::string_view value{raw.GetData(), raw.GetSize()};
-    auto* data = ctx.writer->Alloc(2 * value.size());
-    char* out = reinterpret_cast<char*>(data);
-    for (const char c : value) {
-      const auto byte = static_cast<unsigned char>(c);
-      *out++ = kHexUpper[byte >> 4U];
-      *out++ = kHexUpper[byte & 0x0FU];
-    }
-  }
-};
-
-struct GeometryBinCore {
+struct XmlBinCore {
   using Value = duckdb::string_t;
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+    const auto xml = XmlOut(raw.AsView());
+    ctx.writer->Write(xml.declaration);
+    ctx.writer->Write(xml.body);
   }
 };
 
-template<WrapContext InContainer, typename T>
-IRS_FORCE_INLINE void EnumTextLabel(
-  SerializationContext& ctx, const duckdb::RecursiveUnifiedVectorFormat& vdata,
-  duckdb::idx_t idx) {
-  const auto ordinal =
-    duckdb::UnifiedVectorFormat::GetData<T>(vdata.unified)[idx];
-  const auto label = duckdb::EnumType::GetString(vdata.logical_type, ordinal);
-  EmitTextItem<InContainer>(ctx,
-                            std::string_view{label.GetData(), label.GetSize()});
-}
-
-template<WrapContext InContainer>
-struct EnumTextCore {
-  IRS_FORCE_INLINE static void Render(
-    SerializationContext& ctx,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    switch (duckdb::EnumType::GetPhysicalType(vdata.logical_type)) {
-      using enum duckdb::PhysicalType;
-      case UINT8:
-        return EnumTextLabel<InContainer, uint8_t>(ctx, vdata, idx);
-      case UINT16:
-        return EnumTextLabel<InContainer, uint16_t>(ctx, vdata, idx);
-      case UINT32:
-        return EnumTextLabel<InContainer, uint32_t>(ctx, vdata, idx);
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("Unsupported ENUM physical type"));
-    }
+struct CharBinCore {
+  using Value = duckdb::string_t;
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
+    const auto value = static_cast<char>(CharIn(raw.AsView()));
+    ctx.writer->Write(std::string_view{&value, 1});
   }
 };
 
-template<typename T>
-IRS_FORCE_INLINE void EnumBinLabel(
-  SerializationContext& ctx, const duckdb::RecursiveUnifiedVectorFormat& vdata,
-  duckdb::idx_t idx) {
-  const auto ordinal =
-    duckdb::UnifiedVectorFormat::GetData<T>(vdata.unified)[idx];
-  const auto label = duckdb::EnumType::GetString(vdata.logical_type, ordinal);
-  ctx.writer->Write(std::string_view{label.GetData(), label.GetSize()});
-}
+using GeometryBinCore = VarcharBinCore;
+using JsonBinCore = VarcharBinCore;
+using ByteaBinCore = VarcharBinCore;
 
+template<typename Index>
 struct EnumBinCore {
-  IRS_FORCE_INLINE static void Render(
-    SerializationContext& ctx,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    switch (duckdb::EnumType::GetPhysicalType(vdata.logical_type)) {
-      using enum duckdb::PhysicalType;
-      case UINT8:
-        return EnumBinLabel<uint8_t>(ctx, vdata, idx);
-      case UINT16:
-        return EnumBinLabel<uint16_t>(ctx, vdata, idx);
-      case UINT32:
-        return EnumBinLabel<uint32_t>(ctx, vdata, idx);
-      default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("Unsupported ENUM physical type"));
-    }
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
+                                      const RUVF& vdata, duckdb::idx_t idx) {
+    const auto value =
+      duckdb::UnifiedVectorFormat::GetData<Index>(vdata.unified)[idx];
+    ctx.writer->Write(
+      duckdb::EnumType::GetString(vdata.logical_type, value).AsView());
   }
 };
 
-// Encode a value into PG numeric binary format.
-// value is the unscaled integer (e.g. 12345 for 123.45 with scale=2).
-// Use scale=0 for integer types. Caller must convert duckdb::hugeint_t /
-// uhugeint_t to absl::int128 / absl::uint128 before calling.
+template<typename Visit>
+auto VisitEnumIndex(const duckdb::LogicalType& type, Visit&& visit) {
+  switch (duckdb::EnumType::GetPhysicalType(type)) {
+    case duckdb::PhysicalType::UINT8:
+      return visit.template operator()<uint8_t>();
+    case duckdb::PhysicalType::UINT16:
+      return visit.template operator()<uint16_t>();
+    case duckdb::PhysicalType::UINT32:
+      return visit.template operator()<uint32_t>();
+    default:
+      SDB_UNREACHABLE();
+  }
+}
+
 // The unsigned counterpart of a numeric backing type (absl::int128 is not a
 // standard integral, so std::make_unsigned does not cover it).
 template<typename T>
@@ -428,8 +180,16 @@ struct NumericUnsigned<absl::uint128> {
 };
 
 template<typename T>
-void WriteAsNumericBinary(SerializationContext& context, T value,
-                          int32_t scale) {
+inline constexpr uint32_t kNumericBinaryMaxBytes =
+  8 +
+  2 * ((std::numeric_limits<typename NumericUnsigned<T>::Type>::digits10 + 4) /
+         4 +
+       1);
+
+// Encode the unscaled integer `value` (e.g. 12345 for 123.45 with scale=2) in
+// PG numeric binary format.
+template<typename T>
+size_t RenderNumericBinary(uint8_t* data, T value, int32_t scale) {
   static constexpr int32_t kBase = 10'000;
   static constexpr int16_t kPositive = 0x0000;
   static constexpr int16_t kNegative = 0x4000;
@@ -439,17 +199,14 @@ void WriteAsNumericBinary(SerializationContext& context, T value,
   auto extra_base = kPowersOfTen[extra_digits];
 
   // The magnitude lives in the unsigned counterpart of T: negating a signed T
-  // overflows at its minimum (e.g. INT128_MIN, a valid HUGEINT), but the
-  // unsigned negate -static_cast<U>(value) is well-defined and yields |value|.
-  // U matches T's width (uint32/uint64/uint128), so the decimal paths keep
-  // their native-width division.
+  // overflows at its minimum (e.g. INT128_MIN, a valid HUGEINT).
   using U = typename NumericUnsigned<T>::Type;
   int16_t sign = kPositive;
   U mag;
   if constexpr (std::numeric_limits<T>::is_signed) {
     if (value < T{0}) {
       sign = kNegative;
-      mag = -static_cast<U>(value);
+      mag = static_cast<U>(-static_cast<U>(value));
     } else {
       mag = static_cast<U>(value);
     }
@@ -473,7 +230,7 @@ void WriteAsNumericBinary(SerializationContext& context, T value,
   }(mag);
 
   auto weight = static_cast<int16_t>(ndigits - ((scale + 3) / 4) - 1);
-  auto* data = context.writer->Alloc(8 + ndigits * 2);
+  const auto size = static_cast<size_t>(8 + ndigits * 2);
   absl::big_endian::Store16(data, ndigits);
   absl::big_endian::Store16(data + 2, weight);
   absl::big_endian::Store16(data + 4, sign);
@@ -496,204 +253,80 @@ void WriteAsNumericBinary(SerializationContext& context, T value,
     mag /= static_cast<U>(kBase);
   }
   SDB_ASSERT(ndigits == 0);
+  return size;
 }
 
 template<typename PhysicalType>
-struct DecimalTextCore {
-  // Worst case is the all-fractional negative ("-0." + scale digits): the digit
-  // budget is the physical type's max width, plus sign + leading "0" + ".".
-  static constexpr uint32_t kMaxBytes =
-    uint32_t{duckdb::DecimalWidth<PhysicalType>::max} + 3;
-  IRS_FORCE_INLINE static size_t Render(
-    uint8_t* dst, SerializationContext&,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    const auto& type = vdata.logical_type;
-    const auto precision = duckdb::DecimalType::GetWidth(type);
-    const auto scale = duckdb::DecimalType::GetScale(type);
-    const auto value = duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(
-      vdata.unified)[idx];
-    // In-place, PG-compatible (leading zero, always an integer part): no
-    // intermediate duckdb::Value or std::string per row.
-    const auto len = static_cast<duckdb::idx_t>(
-      duckdb::DecimalToString::DecimalLength<PhysicalType>(value, precision,
-                                                           scale));
-    duckdb::DecimalToString::FormatDecimal<PhysicalType>(
-      value, precision, scale, reinterpret_cast<char*>(dst), len);
-    return len;
+using NumericOf =
+  std::conditional_t<std::is_same_v<PhysicalType, duckdb::hugeint_t>,
+                     absl::int128, PhysicalType>;
+
+template<typename Numeric>
+IRS_FORCE_INLINE Numeric ToNumeric(const duckdb::hugeint_t& value) {
+  if constexpr (std::is_same_v<Numeric, absl::uint128>) {
+    return absl::MakeUint128(value.upper, value.lower);
+  } else {
+    return absl::MakeInt128(value.upper, value.lower);
   }
-};
+}
 
 template<typename PhysicalType>
 struct DecimalBinCore {
-  IRS_FORCE_INLINE static void Render(
-    SerializationContext& ctx,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    const auto scale = duckdb::DecimalType::GetScale(vdata.logical_type);
-    const auto value = duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(
-      vdata.unified)[idx];
-    if constexpr (std::is_same_v<PhysicalType, duckdb::hugeint_t>) {
-      WriteAsNumericBinary(ctx, absl::MakeInt128(value.upper, value.lower),
-                           scale);
-    } else {
-      WriteAsNumericBinary(ctx, value, scale);
-    }
-  }
-};
-
-struct UbigintBinCore {
-  using Value = uint64_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value v) {
-    WriteAsNumericBinary(ctx, v, 0);
-  }
-};
-
-struct HugeintTextCore {
-  using Value = duckdb::hugeint_t;
   static constexpr uint32_t kMaxBytes =
-    absl::numbers_internal::kFastToBuffer128Size;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    char* buf = reinterpret_cast<char*>(dst);
-    char* ptr = absl::numbers_internal::FastIntToBuffer(
-      absl::MakeInt128(v.upper, v.lower), buf);
-    return static_cast<size_t>(ptr - buf);
-  }
-};
+    kNumericBinaryMaxBytes<NumericOf<PhysicalType>>;
 
-struct HugeintBinCore {
-  using Value = duckdb::hugeint_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value v) {
-    WriteAsNumericBinary(ctx, absl::MakeInt128(v.upper, v.lower), 0);
-  }
-};
+  struct Bound {
+    const PhysicalType* values;
+    int32_t scale;
 
-struct UhugeintTextCore {
-  using Value = duckdb::uhugeint_t;
-  static constexpr uint32_t kMaxBytes =
-    absl::numbers_internal::kFastToBuffer128Size;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    char* buf = reinterpret_cast<char*>(dst);
-    char* ptr = absl::numbers_internal::FastIntToBuffer(
-      absl::MakeUint128(v.upper, v.lower), buf);
-    return static_cast<size_t>(ptr - buf);
-  }
-};
-
-struct UhugeintBinCore {
-  using Value = duckdb::hugeint_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value v) {
-    WriteAsNumericBinary(ctx, absl::MakeUint128(v.upper, v.lower), 0);
-  }
-};
-
-// The leading '\\' goes through ctx.backslash_count so nested wraps emit
-// the depth-correct escape sequence; the rest is hex-only and never triggers.
-void ByteaOutHex(SerializationContext& ctx, std::string_view value) {
-  EmitEscaped(ctx, "\\");
-  const auto body_size = 1 + 2 * value.size();
-  auto* data = ctx.writer->Alloc(body_size);
-  char* p = reinterpret_cast<char*>(data);
-  *p++ = 'x';
-  absl::BytesToHexStringInternal(
-    reinterpret_cast<const unsigned char*>(value.data()), p, value.size());
-}
-
-template<WrapContext InContainer>
-struct ByteaHexTextCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
-    // '\\xnnnn' always starts with '\\' which triggers wrap in both array and
-    // record contexts.
-    if constexpr (InContainer == WrapContext::None) {
-      ByteaOutHex(ctx, value);
-    } else {
-      WriteWrapped<InContainer>(ctx, [&] { ByteaOutHex(ctx, value); });
-    }
-  }
-};
-
-void ByteaOutEscape(SerializationContext& ctx, std::string_view value) {
-  size_t backslash_cnt = 0;
-  size_t non_printable_cnt = 0;
-  for (char c : value) {
-    if (c == '\\') {
-      ++backslash_cnt;
-    } else if (!absl::ascii_isprint(c)) {
-      ++non_printable_cnt;
-    }
-  }
-  const auto bs_n = ctx.backslash_count;
-  const size_t body_size = (value.size() - backslash_cnt - non_printable_cnt) +
-                           backslash_cnt * 2 * bs_n +
-                           non_printable_cnt * (bs_n + 3);
-  auto* data = ctx.writer->Alloc(body_size);
-  char* p = reinterpret_cast<char*>(data);
-  for (unsigned char c : value) {
-    if (c == '\\') {
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-    } else if (!absl::ascii_isprint(c)) {
-      std::memset(p, '\\', bs_n);
-      p += bs_n;
-      unsigned char ch = c;
-      p[2] = '0' + (ch & 07);
-      ch >>= 3;
-      p[1] = '0' + (ch & 07);
-      ch >>= 3;
-      p[0] = '0' + (ch & 03);
-      p += 3;
-    } else {
-      *p++ = static_cast<char>(c);
-    }
-  }
-}
-
-template<WrapContext InContainer>
-struct ByteaEscapeTextCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const std::string_view value{raw.GetData(), raw.GetSize()};
-
-    if constexpr (InContainer == WrapContext::None) {
-      ByteaOutEscape(ctx, value);
-    } else {
-      // Wrap iff the rendered escape form has a wrap-trigger char: empty,
-      // any source '\\' (becomes '\\' in the body), or any non-printable byte
-      // (becomes '\\nnn').
-      const bool has_special =
-        value.empty() || absl::c_any_of(value, [](char c) {
-          return c == '\\' || !absl::ascii_isprint(c);
-        });
-      if (has_special) {
-        WriteWrapped<InContainer>(ctx, [&] { ByteaOutEscape(ctx, value); });
+    IRS_FORCE_INLINE size_t Render(uint8_t* dst, duckdb::idx_t idx) const {
+      if constexpr (std::is_same_v<PhysicalType, duckdb::hugeint_t>) {
+        return RenderNumericBinary(dst, ToNumeric<absl::int128>(values[idx]),
+                                   scale);
       } else {
-        ByteaOutEscape(ctx, value);
+        return RenderNumericBinary(dst, values[idx], scale);
       }
     }
+  };
+
+  static Bound Bind(SerializationContext&, const RUVF& vdata) {
+    return {
+      duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(vdata.unified),
+      vdata.logical_type.GetTypeInfo().Cast<duckdb::DecimalTypeInfo>().scale};
   }
 };
 
-struct ByteaBinCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
-  }
-};
-
-struct BoolTextCore {
-  using Value = bool;
-  static constexpr uint32_t kMaxBytes = 1;
+template<typename Read, typename Numeric>
+struct IntegerNumericBinCore {
+  using Value = Read;
+  static constexpr uint32_t kMaxBytes = kNumericBinaryMaxBytes<Numeric>;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    *dst = v ? 't' : 'f';
-    return 1;
+    if constexpr (std::is_same_v<Read, duckdb::hugeint_t>) {
+      return RenderNumericBinary(dst, ToNumeric<Numeric>(v), 0);
+    } else {
+      return RenderNumericBinary(dst, v, 0);
+    }
   }
 };
+
+using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
+using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
+using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
+
+duckdb::ByteSet ByteaSpecials() {
+  duckdb::ByteSet set;
+  set.AddRange('\0', '\x1f');
+  set.AddRange('\x7f', '\xff');
+  set.Add('\\');
+  return set;
+}
+
+const duckdb::ByteSet kByteaSpecials = ByteaSpecials();
 
 struct BoolBinCore {
   using Value = bool;
   static constexpr uint32_t kMaxBytes = 1;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     *reinterpret_cast<bool*>(dst) = v;
     return 1;
@@ -704,32 +337,42 @@ template<typename Read, typename Wire = Read>
 struct IntBinCore {
   using Value = Read;
   static constexpr uint32_t kMaxBytes = sizeof(Wire);
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
     absl::big_endian::Store(dst, static_cast<Wire>(v));
     return sizeof(Wire);
   }
 };
 
-template<typename Read>
-struct IntTextCore {
-  using Value = Read;
-  static constexpr uint32_t kMaxBytes = utils::kIntStrMaxLen;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    char* buf = reinterpret_cast<char*>(dst);
-    char* end = absl::numbers_internal::FastIntToBuffer(v, buf);
-    return static_cast<size_t>(end - buf);
+struct TidBinCore {
+  using Value = int64_t;
+  static constexpr uint32_t kMaxBytes = kTidBytes;
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value tid) {
+    TidSend(tid, dst);
+    return kTidBytes;
+  }
+};
+
+template<bool kMac8>
+struct MacBinCore {
+  using Value = uint64_t;
+  static constexpr uint32_t kMaxBytes = kMac8 ? kMacaddr8Bytes : kMacaddrBytes;
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value mac) {
+    MacSend(mac, kMaxBytes, dst);
+    return kMaxBytes;
   }
 };
 
 struct OidBinCore {
   using Value = int64_t;
   static constexpr uint32_t kMaxBytes = 4;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value oid) {
-    if (oid != static_cast<int32_t>(oid)) {
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value value) {
+    const auto oid = static_cast<uint64_t>(value);
+    if (oid != WireOid(oid)) {
       SDB_WARN(HTTP, "reg* OID ", oid,
                " truncated to 32-bit for binary wire protocol");
     }
-    absl::big_endian::Store32(dst, static_cast<int32_t>(oid));
+    absl::big_endian::Store32(dst, WireOid(oid));
     return 4;
   }
 };
@@ -738,314 +381,77 @@ template<typename T>
 struct FloatBinCore {
   using Value = T;
   static constexpr uint32_t kMaxBytes = sizeof(T);
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    if (v == 0) {  // postgres renders -0.0 as 0.0
-      v = 0;
-    }
     absl::big_endian::Store(dst, v);
     return sizeof(T);
   }
 };
 
-template<typename T, bool Precise>
-struct FloatTextCore {
-  using Value = T;
-  static constexpr uint32_t kMaxBytes = utils::kNumberStrMaxLen;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, SerializationContext& ctx,
-                                        Value v) {
-    static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>);
-    if (v == 0) {  // Postgres converts -0.0 as 0.0
-      v = 0;
-    }
-    char* buf = reinterpret_cast<char*>(dst);
-    if (char* ptr = utils::dtoa_literals<utils::kPgDtoaLiterals>(v, buf)) {
-      return static_cast<size_t>(ptr - buf);
-    }
-    if constexpr (Precise) {
-      char* ptr = utils::dtoa_fast(v, buf);
-      return static_cast<size_t>(ptr - buf);
-    } else {
-      int num_of_digits =
-        std::numeric_limits<T>::digits10 + ctx.extra_float_digits;
-      if constexpr (std::is_same_v<float, T>) {
-        num_of_digits = std::max(0, num_of_digits);
-      } else {
-        SDB_ASSERT(num_of_digits >= 0);
-      }
-      const auto r = std::to_chars(buf, buf + utils::kNumberStrMaxLen, v,
-                                   std::chars_format::general, num_of_digits);
-      SDB_ASSERT(r);
-      return static_cast<size_t>(r.ptr - buf);
-    }
+struct MoneyBinCore {
+  using Value = duckdb::hugeint_t;
+  static constexpr uint32_t kMaxBytes = sizeof(int64_t);
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value money) {
+    absl::big_endian::Store(dst, MoneyCents(money));
+    return sizeof(int64_t);
   }
 };
 
-// Wrap text output in current-depth quote_seq when emitting inside an
-// array or record. Safe only for types whose textual form never contains
-// '"' or '\\' (timestamps, intervals) -- no internal escaping needed.
-template<WrapContext InContainer, typename Body>
-void WithWrapIfNested(SerializationContext& context, Body&& body) {
-  if constexpr (InContainer == WrapContext::None) {
-    body();
-  } else {
-    WriteWrapped<InContainer>(context, [&] { body(); });
-  }
-}
-
-template<WrapContext InContainer>
-struct TimestampSecTextCore {
-  using Value = duckdb::timestamp_sec_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value timestamp) {
-    auto str = duckdb::Timestamp::ToString(
-      timestamp.IsFinite()
-        ? duckdb::Timestamp::FromEpochSeconds(timestamp.value)
-        : duckdb::timestamp_t(timestamp.value));
-    WithWrapIfNested<InContainer>(ctx, [&] { ctx.writer->Write(str); });
-  }
-};
-
-int64_t TimestampSecondsToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
+template<typename T, typename Finite>
+T InfinityToWire(T value, Finite finite) {
+  if (value == std::numeric_limits<T>::max()) {
     return value;
   }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
+  if (value == -std::numeric_limits<T>::max()) {
+    return std::numeric_limits<T>::min();
   }
-  return (value - kGapSec) * 1'000'000;
+  return finite(value);
+}
+
+int64_t TimestampSecondsToWire(int64_t value) {
+  return InfinityToWire(value,
+                        [](int64_t v) { return (v - kGapSec) * 1'000'000; });
 }
 
 int64_t TimestampMillisToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return (value - kGapMs) * 1000;
+  return InfinityToWire(value, [](int64_t v) { return (v - kGapMs) * 1000; });
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return value / 1000 - kGapUs;
+  return InfinityToWire(value, [](int64_t v) { return v / 1000 - kGapUs; });
 }
 
-struct TimestampSecBinCore {
-  using Value = duckdb::timestamp_sec_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value timestamp) {
-    absl::big_endian::Store64(dst, TimestampSecondsToWire(timestamp.value));
-    return 8;
-  }
-};
-
-template<WrapContext InContainer>
-struct TimestampMsTextCore {
-  using Value = duckdb::timestamp_ms_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value timestamp) {
-    auto str = duckdb::Timestamp::ToString(
-      timestamp.IsFinite() ? duckdb::Timestamp::FromEpochMs(timestamp.value)
-                           : duckdb::timestamp_t(timestamp.value));
-    WithWrapIfNested<InContainer>(ctx, [&] { ctx.writer->Write(str); });
-  }
-};
-
-struct TimestampMsBinCore {
-  using Value = duckdb::timestamp_ms_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value timestamp) {
-    absl::big_endian::Store64(dst, TimestampMillisToWire(timestamp.value));
-    return 8;
-  }
-};
-
 int64_t TimestampMicrosToWire(int64_t value) {
-  if (value == std::numeric_limits<int64_t>::max()) {
-    return value;
-  }
-  if (value == -std::numeric_limits<int64_t>::max()) {
-    return std::numeric_limits<int64_t>::min();
-  }
-  return value - kGapUs;
+  return InfinityToWire(value, [](int64_t v) { return v - kGapUs; });
 }
 
 int32_t DateDaysToWire(int32_t days) {
-  if (days == std::numeric_limits<int32_t>::max()) {
-    return days;
-  }
-  if (days == -std::numeric_limits<int32_t>::max()) {
-    return std::numeric_limits<int32_t>::min();
-  }
-  return static_cast<int32_t>(days - kGapDays);
+  return InfinityToWire(
+    days, [](int32_t v) { return static_cast<int32_t>(v - kGapDays); });
 }
 
-template<WrapContext InContainer>
-struct TimestampTextCore {
-  using Value = duckdb::timestamp_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value timestamp) {
-    auto str = duckdb::Timestamp::ToString(timestamp);
-    WithWrapIfNested<InContainer>(ctx, [&] { ctx.writer->Write(str); });
-  }
-};
-
-struct TimestampBinCore {
-  using Value = duckdb::timestamp_t;
+template<typename T, int64_t (*kToWire)(int64_t)>
+struct Int64WireCore {
+  using Value = T;
   static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value timestamp) {
-    absl::big_endian::Store64(dst, TimestampMicrosToWire(timestamp.value));
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value value) {
+    absl::big_endian::Store64(dst, kToWire(value.value));
     return 8;
   }
 };
 
-template<WrapContext InContainer>
-struct TimestampNsTextCore {
-  using Value = duckdb::timestamp_ns_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value timestamp) {
-    duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
-    const auto str = duckdb::StringCast::Operation(timestamp, heap);
-    WithWrapIfNested<InContainer>(ctx, [&] {
-      ctx.writer->Write(std::string_view{str.GetData(), str.GetSize()});
-    });
-  }
-};
-
-struct TimestampNsBinCore {
-  using Value = duckdb::timestamp_ns_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value timestamp) {
-    absl::big_endian::Store64(dst, TimestampNanosToWire(timestamp.value));
-    return 8;
-  }
-};
-
-// PG EncodeTimezone shape: ±HH[:MM[:SS]], parts only when nonzero.
-void WriteTzOffsetSuffix(SerializationContext& ctx, int32_t offset_secs) {
-  const bool negative = offset_secs < 0;
-  const auto abs_offset = negative ? -offset_secs : offset_secs;
-  const auto offset_h = abs_offset / 3600;
-  const auto offset_m = (abs_offset % 3600) / 60;
-  const auto offset_s = abs_offset % 60;
-  const size_t len = offset_s != 0 ? 9 : (offset_m != 0 ? 6 : 3);
-  ctx.writer->Write(len, [&](uint8_t* dst) {
-    char* buf = reinterpret_cast<char*>(dst);
-    *buf++ = negative ? '-' : '+';
-    *buf++ = '0' + offset_h / 10;
-    *buf++ = '0' + offset_h % 10;
-    if (len > 3) {
-      *buf++ = ':';
-      *buf++ = '0' + offset_m / 10;
-      *buf++ = '0' + offset_m % 10;
-      if (len > 6) {
-        *buf++ = ':';
-        *buf++ = '0' + offset_s / 10;
-        *buf++ = '0' + offset_s % 10;
-      }
-    }
-    return len;
-  });
-}
-
-int32_t SessionTzOffsetSeconds(const duckdb::TimeZone& tz, int64_t utc_ms) {
-  int32_t raw_ms = 0;
-  int32_t dst_ms = 0;
-  tz.GetOffset(utc_ms, raw_ms, dst_ms);
-  return (raw_ms + dst_ms) / 1000;
-}
-
-int32_t SessionOffsetSeconds(const SerializationContext& ctx, int64_t utc_us) {
-  int64_t offset_us = 0;
-  if (ctx.zone_lut && ctx.zone_lut->TryOffset(utc_us, offset_us)) {
-    return static_cast<int32_t>(offset_us / 1'000'000);
-  }
-  return SessionTzOffsetSeconds(*ctx.time_zone, utc_us / 1000);
-}
-
-template<WrapContext InContainer>
-struct TimestampTzTextCore {
-  using Value = duckdb::timestamp_tz_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    const auto ts = duckdb::timestamp_t{tz};
-    if (ctx.time_zone && ts.IsFinite()) {
-      const auto offset_secs = SessionOffsetSeconds(ctx, ts.value);
-      int64_t local_us = 0;
-      if (duckdb::TryAddOperator::Operation(
-            ts.value, int64_t{offset_secs} * 1'000'000, local_us)) {
-        auto str = duckdb::Timestamp::ToString(duckdb::timestamp_t{local_us});
-        WithWrapIfNested<InContainer>(ctx, [&] {
-          ctx.writer->Write(str);
-          WriteTzOffsetSuffix(ctx, offset_secs);
-        });
-        return;
-      }
-    }
-    auto str = duckdb::Timestamp::ToString(ts);
-    WithWrapIfNested<InContainer>(ctx, [&] {
-      ctx.writer->Write(str);
-      if (ts.IsFinite()) {
-        ctx.writer->Write("+00");
-      }
-    });
-  }
-};
-
-struct TimestampTzBinCore {
-  using Value = duckdb::timestamp_tz_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value tz) {
-    absl::big_endian::Store64(dst, TimestampMicrosToWire(tz.value));
-    return 8;
-  }
-};
-
-template<WrapContext InContainer>
-struct TimestampTzNsTextCore {
-  using Value = duckdb::timestamp_tz_ns_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
-    if (ctx.time_zone && tz.IsFinite()) {
-      const auto offset_secs = SessionOffsetSeconds(ctx, tz.value / 1'000);
-      int64_t local_ns = 0;
-      if (duckdb::TryAddOperator::Operation(
-            tz.value, int64_t{offset_secs} * 1'000'000'000, local_ns)) {
-        const auto str =
-          duckdb::StringCast::Operation(duckdb::timestamp_ns_t{local_ns}, heap);
-        WithWrapIfNested<InContainer>(ctx, [&] {
-          ctx.writer->Write(std::string_view{str.GetData(), str.GetSize()});
-          WriteTzOffsetSuffix(ctx, offset_secs);
-        });
-        return;
-      }
-    }
-    const auto str = duckdb::StringCast::Operation(tz, heap);
-    WithWrapIfNested<InContainer>(ctx, [&] {
-      ctx.writer->Write(std::string_view{str.GetData(), str.GetSize()});
-    });
-  }
-};
-
-struct TimestampTzNsBinCore {
-  using Value = duckdb::timestamp_tz_ns_t;
-  static constexpr uint32_t kMaxBytes = 8;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value tz) {
-    absl::big_endian::Store64(dst, TimestampNanosToWire(tz.value));
-    return 8;
-  }
-};
-
-struct TimeTextCore {
-  using Value = duckdb::dtime_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value time) {
-    ctx.writer->Write(duckdb::Time::ToString(time));
-  }
-};
+using TimestampSecBinCore =
+  Int64WireCore<duckdb::timestamp_sec_t, TimestampSecondsToWire>;
+using TimestampMsBinCore =
+  Int64WireCore<duckdb::timestamp_ms_t, TimestampMillisToWire>;
+using TimestampBinCore =
+  Int64WireCore<duckdb::timestamp_t, TimestampMicrosToWire>;
+using TimestampNsBinCore =
+  Int64WireCore<duckdb::timestamp_ns_t, TimestampNanosToWire>;
+using TimestampTzBinCore =
+  Int64WireCore<duckdb::timestamp_tz_t, TimestampMicrosToWire>;
+using TimestampTzNsBinCore =
+  Int64WireCore<duckdb::timestamp_tz_ns_t, TimestampNanosToWire>;
 
 struct TimeBinCore {
   using Value = duckdb::dtime_t;
@@ -1053,15 +459,6 @@ struct TimeBinCore {
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
     absl::big_endian::Store64(dst, time.value);
     return 8;
-  }
-};
-
-struct TimeNsTextCore {
-  using Value = duckdb::dtime_ns_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value time) {
-    duckdb::StringHeap heap{duckdb::Allocator::DefaultAllocator()};
-    const auto str = duckdb::StringCast::Operation(time, heap);
-    ctx.writer->Write(std::string_view{str.GetData(), str.GetSize()});
   }
 };
 
@@ -1075,14 +472,6 @@ struct TimeNsBinCore {
   }
 };
 
-struct TimeTzTextCore {
-  using Value = duckdb::dtime_tz_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value tz) {
-    ctx.writer->Write(duckdb::Time::ToString(tz.time()));
-    WriteTzOffsetSuffix(ctx, tz.offset());
-  }
-};
-
 struct TimeTzBinCore {
   using Value = duckdb::dtime_tz_t;
   static constexpr uint32_t kMaxBytes = 12;
@@ -1092,14 +481,6 @@ struct TimeTzBinCore {
     absl::big_endian::Store64(dst, tz.time().value);
     absl::big_endian::Store32(dst + 8, -tz.offset());
     return 12;
-  }
-};
-
-struct BitTextCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    // DuckDB Bit::ToString gives "01001..." string
-    ctx.writer->Write(duckdb::Bit::ToString(raw));
   }
 };
 
@@ -1123,90 +504,12 @@ struct BitBinCore {
   }
 };
 
-struct DateTextCore {
-  using Value = duckdb::date_t;
-  static constexpr uint32_t kMaxBytes = 13;
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value date) {
-    // days from 1970-01-01
-    char* buf = reinterpret_cast<char*>(dst);
-    if (date.days == std::numeric_limits<int32_t>::max()) {
-      std::memcpy(buf, "infinity", 8);
-      return 8;
-    }
-    if (date.days == -std::numeric_limits<int32_t>::max()) {
-      std::memcpy(buf, "-infinity", 9);
-      return 9;
-    }
-    // TODO(mkornaukhov) support BC date and add some validation for dates
-    // Format is "%04d-%02d-%02d", max year is 5874897
-    absl::CivilDay days{1970, 1, 1};
-    days += date.days;
-
-    char year_buf[absl::numbers_internal::kFastToBufferSize];
-    auto* const year_end =
-      absl::numbers_internal::FastIntToBuffer(days.year(), year_buf);
-
-    const auto year_digits = year_end - year_buf;
-    const auto extra_pad = 4 - year_digits;
-    if (extra_pad > 0) {
-      std::memset(buf, '0', extra_pad);
-      buf += extra_pad;
-    }
-
-    std::memcpy(buf, year_buf, year_digits);
-    buf += year_digits;
-    *buf++ = '-';
-
-    const auto month_div = std::div(days.month(), 10);
-    *buf++ = '0' + month_div.quot;
-    *buf++ = '0' + month_div.rem;
-    *buf++ = '-';
-
-    const auto day_div = std::div(days.day(), 10);
-    *buf++ = '0' + day_div.quot;
-    *buf++ = '0' + day_div.rem;
-
-    return static_cast<size_t>(buf - reinterpret_cast<char*>(dst));
-  }
-};
-
 struct DateBinCore {
   using Value = duckdb::date_t;
   static constexpr uint32_t kMaxBytes = 4;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value date) {
     absl::big_endian::Store32(dst, DateDaysToWire(date.days));
     return 4;
-  }
-};
-
-struct RegtypeTextCore {
-  using Value = int64_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value oid) {
-    EmitEscaped(ctx, RegtypeOut(oid));
-  }
-};
-
-struct RegclassTextCore {
-  using Value = int64_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value oid) {
-    EmitEscaped(ctx, RegclassOut(ctx.client, oid));
-  }
-};
-
-struct RegnamespaceTextCore {
-  using Value = int64_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value oid) {
-    EmitEscaped(ctx, RegnamespaceOut(ctx.client, oid));
-  }
-};
-
-template<WrapContext InContainer>
-struct IntervalTextCore {
-  using Value = duckdb::interval_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
-                                      Value interval) {
-    auto str = duckdb::Interval::ToString(interval);
-    EmitTextItem<InContainer>(ctx, std::string_view{str});
   }
 };
 
@@ -1222,18 +525,10 @@ struct IntervalBinCore {
   }
 };
 
-struct UuidTextCore {
-  using Value = duckdb::hugeint_t;
-  static constexpr uint32_t kMaxBytes = 36;  // 8-4-4-4-12
-  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
-    duckdb::BaseUUID::ToString(uuid, reinterpret_cast<char*>(dst));
-    return 36;
-  }
-};
-
 struct UuidBinCore {
   using Value = duckdb::hugeint_t;
   static constexpr uint32_t kMaxBytes = 16;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value uuid) {
     // Binary format: flip top bit back to get original UUID bytes
     const uint64_t high =
@@ -1244,256 +539,99 @@ struct UuidBinCore {
   }
 };
 
-template<WrapContext InContainer>
-using JsonTextCore = VarcharTextCore<InContainer>;
-
-struct JsonBinCore {
-  using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    ctx.writer->Write(std::string_view{raw.GetData(), raw.GetSize()});
+IRS_FORCE_INLINE SerializationCaches& Caches(SerializationContext& context) {
+  if (!context.caches) {
+    context.caches = std::make_unique<SerializationCaches>();
   }
-};
-
-bool RecordItemNeedsQuoting(std::string_view s) {
-  if (s.empty()) {
-    return true;
-  }
-  for (char c : s) {
-    if (c == ',' || c == '(' || c == ')' || c == '"' || c == '\\' ||
-        absl::ascii_isspace(static_cast<unsigned char>(c))) {
-      return true;
-    }
-  }
-  return false;
+  return *context.caches;
 }
 
-bool RecordHasArrayTrigger(const duckdb::LogicalType& type,
-                           const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                           duckdb::idx_t row);
-
-template<WrapContext InContainer>
-bool NeedsQuotingIn(const duckdb::LogicalType& type,
-                    const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                    duckdb::idx_t row) {
-  static_assert(InContainer == WrapContext::Array ||
-                InContainer == WrapContext::Record);
-  using enum duckdb::LogicalTypeId;
-  switch (type.id()) {
-    case BOOLEAN:
-    case TINYINT:
-    case SMALLINT:
-    case INTEGER:
-    case BIGINT:
-    case UTINYINT:
-    case USMALLINT:
-    case UINTEGER:
-    case UBIGINT:
-    case HUGEINT:
-    case UHUGEINT:
-    case FLOAT:
-    case DOUBLE:
-    case DECIMAL:
-    case DATE:
-    case TIME:
-    case TIME_NS:
-    case TIME_TZ:
-    case UUID:
-    case BIT:
-      return false;
-    case TIMESTAMP_SEC:
-    case TIMESTAMP_MS:
-    case TIMESTAMP:
-    case TIMESTAMP_NS:
-    case TIMESTAMP_TZ:
-    case TIMESTAMP_TZ_NS:
-    case BLOB:
-    case TUPLE:
-    case STRUCT:
-      return true;
-    case INTERVAL: {
-      const auto interval =
-        duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::interval_t>(
-          vdata.unified)[vdata.unified.sel->get_index(row)];
-      auto str = duckdb::Interval::ToString(interval);
-      std::string_view v{str};
-      return RecordItemNeedsQuoting(v) || ArrayItemNeedQuotesAndEscape(v);
-    }
-    case CHAR:
-    case VARCHAR: {
-      const auto& raw =
-        duckdb::UnifiedVectorFormat::GetDataUnsafe<duckdb::string_t>(
-          vdata.unified)[vdata.unified.sel->get_index(row)];
-      std::string_view v{raw.GetData(), raw.GetSize()};
-      return RecordItemNeedsQuoting(v) || ArrayItemNeedQuotesAndEscape(v);
-    }
-    case ENUM: {
-      auto idx = vdata.unified.sel->get_index(row);
-      auto check = [&](auto ord) {
-        const auto& label = duckdb::EnumType::GetString(type, ord);
-        std::string_view v{label.GetData(), label.GetSize()};
-        return RecordItemNeedsQuoting(v) || ArrayItemNeedQuotesAndEscape(v);
-      };
-      switch (duckdb::EnumType::GetPhysicalType(type)) {
-        using enum duckdb::PhysicalType;
-        case UINT8:
-          return check(
-            duckdb::UnifiedVectorFormat::GetData<uint8_t>(vdata.unified)[idx]);
-        case UINT16:
-          return check(
-            duckdb::UnifiedVectorFormat::GetData<uint16_t>(vdata.unified)[idx]);
-        case UINT32:
-          return check(
-            duckdb::UnifiedVectorFormat::GetData<uint32_t>(vdata.unified)[idx]);
-        default:
-          return true;
-      }
-    }
-    case ARRAY:
-    case LIST:
-    case MAP:
-      // Rendered `{...}`. `{`/`}` are array triggers (always wraps inside an
-      // array). For records: walk the singleton path -- any size>1 contributes
-      // `,` (record trigger), size 0 collapses to `{}` (no trigger), else
-      // recurse to the leaf and ask the same question there.
-      if constexpr (InContainer == WrapContext::Array) {
-        return true;
-      } else {
-        static_assert(InContainer == WrapContext::Record);
-        const auto* cur = &vdata;
-        duckdb::idx_t cur_row = row;
-        while (true) {
-          const auto lid = cur->logical_type.id();
-          if (lid != duckdb::LogicalTypeId::ARRAY &&
-              lid != duckdb::LogicalTypeId::LIST &&
-              lid != duckdb::LogicalTypeId::MAP) {
-            return NeedsQuotingIn<WrapContext::Record>(cur->logical_type, *cur,
-                                                       cur_row);
-          }
-          auto [array_size, array_offset] = GetArraySlice(*cur, cur_row);
-          if (array_size > 1) {
-            return true;
-          }
-          if (array_size == 0) {
-            return false;
-          }
-          cur = &cur->children[0];
-          cur_row = array_offset;
-        }
-      }
-    default:
-      return true;
-  }
-}
-
-bool RecordHasArrayTrigger(const duckdb::LogicalType& type,
-                           const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                           duckdb::idx_t row) {
-  const auto& children = duckdb::StructType::GetChildTypes(type);
-  if (children.size() != 1) {
-    // 0 fields -> '()' (no trigger). N>1 -> ',' is always present.
-    return children.size() > 1;
-  }
-  const auto& child = vdata.children[0];
-  if (!child.unified.validity.RowIsValid(child.unified.sel->get_index(row))) {
-    return false;  // '()' for the lone NULL field
-  }
-  return NeedsQuotingIn<WrapContext::Array>(children[0].second, child, row);
-}
-
-template<VarFormat Format>
 const RecordSerializers& GetSerializersCache(
   SerializationContext& context, const duckdb::LogicalType& struct_type) {
-  // Lazy: only record-typed results pay for the cache; flat-typed queries
-  // (the overwhelming majority) skip a per-query map allocation.
-  if (!context.types_cache) {
-    context.types_cache = std::make_unique<TypesSerializationCache>();
-  }
-  auto [it, inserted] = context.types_cache->try_emplace(&struct_type);
-  auto& cached = it->second;
+  auto [it, inserted] =
+    Caches(context).types.try_emplace(&struct_type.GetTypeInfo());
   if (inserted) {
+    auto& cached = it->second;
+    cached.type = struct_type;
     const auto& children = duckdb::StructType::GetChildTypes(struct_type);
     cached.functions.reserve(children.size());
-    if constexpr (Format == VarFormat::Text) {
-      const bool saved = std::exchange(context.in_record, true);
-      for (const auto& [_, child_type] : children) {
-        cached.functions.push_back(
-          GetSerialization(child_type, VarFormat::Text, context));
-      }
-      context.in_record = saved;
-    } else {
-      cached.oids.reserve(children.size());
-      for (const auto& [_, child_type] : children) {
-        cached.functions.push_back(
-          GetSerialization(child_type, VarFormat::Binary, context));
-        cached.oids.emplace_back(Type2Oid(child_type));
-      }
+    cached.oids.reserve(children.size());
+    for (const auto& [_, child_type] : children) {
+      cached.functions.push_back(GetSerialization(child_type, context));
+      cached.oids.emplace_back(Type2Oid(child_type));
     }
   }
-  return cached;
+  SDB_ASSERT(it->second.type == struct_type);
+  return it->second;
 }
 
-template<WrapContext InContainer>
-struct RecordTextCore {
-  static void Render(SerializationContext& context,
-                     const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                     duckdb::idx_t row) {
-    const auto& cache =
-      GetSerializersCache<VarFormat::Text>(context, vdata.logical_type);
-    auto emit_inside = [&] {
-      context.writer->Write("(");
-      for (size_t i = 0; i < cache.functions.size(); ++i) {
-        if (i > 0) {
-          context.writer->Write(",");
-        }
-        const auto& child = vdata.children[i];
-        // empty between commas means NULL in record text; the cached in-record
-        // text serializer renders nothing on a NULL field.
-        cache.functions[i](context, child, row);
-      }
-      context.writer->Write(")");
-    };
-
-    if constexpr (InContainer == WrapContext::Array) {
-      if (RecordHasArrayTrigger(vdata.logical_type, vdata, row)) {
-        WriteWrapped<WrapContext::Array>(context, emit_inside);
-      } else {
-        emit_inside();
-      }
-    } else if constexpr (InContainer == WrapContext::Record) {
-      // '(' is a record trigger, so a record-in-record always wraps.
-      WriteWrapped<WrapContext::Record>(context, emit_inside);
-    } else {
-      emit_inside();
-    }
-  }
-};
-
 struct RecordBinCore {
-  static void Render(SerializationContext& context,
-                     const duckdb::RecursiveUnifiedVectorFormat& vdata,
+  static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
-    const auto& cache =
-      GetSerializersCache<VarFormat::Binary>(context, vdata.logical_type);
+    const auto& cache = GetSerializersCache(context, vdata.logical_type);
     // PG record binary format: int32 nfields; for each field { int32 OID,
     // int32 length (-1 for NULL) followed by length bytes }.
     auto* nfields_data = context.writer->Alloc(4);
     absl::big_endian::Store32(nfields_data,
                               static_cast<int32_t>(cache.functions.size()));
     for (size_t i = 0; i < cache.functions.size(); ++i) {
-      absl::big_endian::Store32(context.writer->Alloc(4), cache.oids[i]);
+      absl::big_endian::Store32(context.writer->Alloc(4),
+                                WireOid(cache.oids[i]));
       cache.functions[i](context, vdata.children[i], row);
     }
   }
 };
 
+struct RangeBinCore {
+  static void Render(SerializationContext& context, const RUVF& vdata,
+                     duckdb::idx_t row) {
+    const auto flags = ReadRangeFlags(vdata, row);
+    *context.writer->Alloc(1) = flags;
+    const auto& cache = GetSerializersCache(context, vdata.logical_type);
+    const auto bound = [&](duckdb::idx_t child, uint8_t infinite) {
+      if (!(flags & (kRangeEmpty | infinite))) {
+        cache.functions[child](context, vdata.children[child], row);
+      }
+    };
+    bound(kRangeLowerChild, kRangeLowerInfinite);
+    bound(kRangeUpperChild, kRangeUpperInfinite);
+  }
+};
+
+struct MultirangeBinCore {
+  static void Render(SerializationContext& context, const RUVF& vdata,
+                     duckdb::idx_t row) {
+    const auto [size, offset] = GetSliceResolved(vdata, row);
+    absl::big_endian::Store32(context.writer->Alloc(4),
+                              static_cast<int32_t>(size));
+    const auto& ranges = vdata.children[0];
+    for (duckdb::idx_t i = 0; i < size; ++i) {
+      auto* length = context.writer->Alloc(4);
+      const auto before = context.writer->Written();
+      RangeBinCore::Render(context, ranges,
+                           ranges.unified.sel->get_index(offset + i));
+      absl::big_endian::Store32(
+        length, static_cast<int32_t>(context.writer->Written() - before));
+    }
+  }
+};
+
+template<Geometric kKind>
+struct GeometricBinCore {
+  static void Render(SerializationContext& context, const RUVF& vdata,
+                     duckdb::idx_t row) {
+    SendGeometric(kKind, vdata, row,
+                  [&](size_t size) { return context.writer->Alloc(size); });
+  }
+};
+
 // PG `inet` (OID 869). STRUCT entries: [0]=ip_type (1=IPv4, 2=IPv6),
 // [1]=address (signed hugeint, IPv6 top bit flipped for sort order), [2]=mask.
-IRS_FORCE_INLINE void ReadInet(
-  const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t row,
-  INET_IPAddress& inet) {
-  const auto& c0 = vdata.children[0].unified;
-  const auto& c1 = vdata.children[1].unified;
-  const auto& c2 = vdata.children[2].unified;
+IRS_FORCE_INLINE void ReadInet(const RUVF& vdata, duckdb::idx_t row,
+                               INET_IPAddress& inet) {
+  const auto& c0 = vdata.children[kInetIpTypeChild].unified;
+  const auto& c1 = vdata.children[kInetAddressChild].unified;
+  const auto& c2 = vdata.children[kInetMaskChild].unified;
   const auto ip_type =
     duckdb::UnifiedVectorFormat::GetData<uint8_t>(c0)[c0.sel->get_index(row)];
   const auto stored = duckdb::UnifiedVectorFormat::GetData<duckdb::hugeint_t>(
@@ -1504,35 +642,21 @@ IRS_FORCE_INLINE void ReadInet(
   inet.address.lower = stored.lower;
   inet.address.upper = static_cast<uint64_t>(stored.upper);
   if (inet.type == INET_IP_ADDRESS_V6) {
-    inet.address.upper ^= (uint64_t{1} << 63);  // undo IPv6 sort-order flip
+    inet.address.upper ^= kInetV6SortBit;
   }
   inet.mask = mask;
 }
 
-struct InetTextCore {
-  static constexpr uint32_t kMaxBytes = 64;
-  IRS_FORCE_INLINE static size_t Render(
-    uint8_t* dst, SerializationContext&,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t row) {
-    INET_IPAddress inet;
-    ReadInet(vdata, row, inet);
-    // Reuse the extension's formatter (IPv6 canonicalization + "/mask" rules)
-    // so output matches host()/::varchar.
-    return ipaddress_to_string(&inet, reinterpret_cast<char*>(dst), kMaxBytes);
-  }
-};
-
-std::string RenderTsqueryRow(const duckdb::RecursiveUnifiedVectorFormat& vdata,
-                             duckdb::idx_t row) {
-  const auto read_string = [&](duckdb::idx_t child) -> std::string {
+connector::TSQueryRowView TsqueryRowParts(const RUVF& vdata,
+                                          duckdb::idx_t row) {
+  const auto read_string = [&](duckdb::idx_t child) -> std::string_view {
     const auto& unified = vdata.children[child].unified;
     const auto idx = unified.sel->get_index(row);
     if (!unified.validity.RowIsValid(idx)) {
       return {};
     }
-    const auto& raw =
-      duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx];
-    return std::string{raw.GetData(), raw.GetSize()};
+    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx]
+      .AsView();
   };
   const auto read_flat = [&]<typename T>(duckdb::idx_t child, T fallback) {
     const auto& unified = vdata.children[child].unified;
@@ -1542,7 +666,7 @@ std::string RenderTsqueryRow(const duckdb::RecursiveUnifiedVectorFormat& vdata,
     }
     return duckdb::UnifiedVectorFormat::GetData<T>(unified)[idx];
   };
-  connector::TSQueryParts parts;
+  connector::TSQueryRowView parts;
   parts.text = read_string(connector::kTSQueryTextChild);
   parts.tokenizer = read_string(connector::kTSQueryTokenizerChild);
   parts.scorer = read_string(connector::kTSQueryScorerChild);
@@ -1552,61 +676,63 @@ std::string RenderTsqueryRow(const duckdb::RecursiveUnifiedVectorFormat& vdata,
     connector::kTSQueryMergeChild, static_cast<uint8_t>(parts.merge)));
   parts.min_match =
     read_flat(connector::kTSQueryMinMatchChild, parts.min_match);
-  return connector::RenderTSQueryValueText(parts);
+  return parts;
 }
 
-template<WrapContext InContainer>
-struct TsqueryTextCore {
-  IRS_FORCE_INLINE static void Render(
-    SerializationContext& ctx,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    EmitTextItem<InContainer>(ctx, RenderTsqueryRow(vdata, idx));
-  }
-};
-
 struct TsqueryBinCore {
-  IRS_FORCE_INLINE static void Render(
-    SerializationContext& ctx,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t idx) {
-    ctx.writer->Write(RenderTsqueryRow(vdata, idx));
+  IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
+                                      const RUVF& vdata, duckdb::idx_t idx) {
+    connector::WriteTSQueryValueText(
+      TsqueryRowParts(vdata, idx),
+      [&](std::string_view text) { ctx.writer->Write(text); });
   }
 };
 
+template<bool Cidr>
 struct InetBinCore {
-  static constexpr uint32_t kMaxBytes = 4 + 16;
-  IRS_FORCE_INLINE static size_t Render(
-    uint8_t* dst, SerializationContext&,
-    const duckdb::RecursiveUnifiedVectorFormat& vdata, duckdb::idx_t row) {
+  static constexpr uint32_t kMaxBytes =
+    sizeof(InetWireHeader) + kInetWireV6Size;
+
+  struct Bound {
+    const RUVF* vdata;
+
+    IRS_FORCE_INLINE size_t Render(uint8_t* dst, duckdb::idx_t row) const {
+      return InetBinCore::Render(dst, *vdata, row);
+    }
+  };
+
+  static Bound Bind(SerializationContext&, const RUVF& vdata) {
+    return {&vdata};
+  }
+
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, const RUVF& vdata,
+                                        duckdb::idx_t row) {
     INET_IPAddress inet;
     ReadInet(vdata, row, inet);
-    // PG binary inet bytes: [0]=family, [1]=bits, [2]=is_cidr, [3]=nb (4 or
-    // 16), then nb big-endian addr bytes.
     const bool is_v6 = inet.type == INET_IP_ADDRESS_V6;
-    const uint8_t nb = is_v6 ? 16 : 4;
-    dst[0] = is_v6 ? 3 : 2;
-    dst[1] = static_cast<uint8_t>(inet.mask);
-    dst[2] = 0;
-    dst[3] = nb;
+    const InetWireHeader header{
+      .family = is_v6 ? kPgsqlAfInet6 : kPgsqlAfInet,
+      .bits = static_cast<uint8_t>(inet.mask),
+      .is_cidr = Cidr,
+      .size = is_v6 ? kInetWireV6Size : kInetWireV4Size,
+    };
+    std::memcpy(dst, &header, sizeof(header));
+    auto* address = dst + sizeof(header);
     if (is_v6) {
-      absl::big_endian::Store64(dst + 4, inet.address.upper);
-      absl::big_endian::Store64(dst + 12, inet.address.lower);
+      absl::big_endian::Store64(address, inet.address.upper);
+      absl::big_endian::Store64(address + sizeof(uint64_t), inet.address.lower);
     } else {
-      absl::big_endian::Store32(dst + 4,
+      absl::big_endian::Store32(address,
                                 static_cast<uint32_t>(inet.address.lower));
     }
-    return size_t{4} + nb;
+    return sizeof(header) + header.size;
   }
 };
-
-using RUVF = duckdb::RecursiveUnifiedVectorFormat;
 
 template<typename C>
 concept SizedCore = requires { C::kMaxBytes; };
 
-// A core that consumes only the resolved physical value (no type/context). It
-// declares `Value` (the unified-format element type) and renders straight from
-// it, so the GetDataUnsafe boilerplate lives here once instead of in every
-// core.
+// A core that consumes only the resolved physical value (no type/context).
 template<typename C>
 concept ValueCore = requires { typename C::Value; };
 
@@ -1615,26 +741,22 @@ IRS_FORCE_INLINE const T& ReadValue(const RUVF& v, duckdb::idx_t idx) {
   return duckdb::UnifiedVectorFormat::GetDataUnsafe<T>(v.unified)[idx];
 }
 
-// Invoke a sized core into `dst`, returning the byte count. A value core
-// renders straight from the extracted value -- `Render(dst, v)`, or
-// `Render(dst, ctx, v)` if it also reads context; everything else reads
-// type/children from (ctx, v, idx).
 template<typename Core>
-IRS_FORCE_INLINE size_t RenderSized(uint8_t* dst, SerializationContext& ctx,
-                                    const RUVF& v, duckdb::idx_t idx) {
+IRS_FORCE_INLINE auto SizedRenderer(SerializationContext& ctx, const RUVF& v) {
   if constexpr (ValueCore<Core>) {
-    const auto& value = ReadValue<typename Core::Value>(v, idx);
-    if constexpr (requires { Core::Render(dst, value); }) {
-      return Core::Render(dst, value);
-    } else {
-      return Core::Render(dst, ctx, value);
-    }
+    const auto* values =
+      duckdb::UnifiedVectorFormat::GetDataUnsafe<typename Core::Value>(
+        v.unified);
+    return [values](uint8_t* dst, duckdb::idx_t idx) {
+      return Core::Render(dst, values[idx]);
+    };
   } else {
-    return Core::Render(dst, ctx, v, idx);
+    return [bound = Core::Bind(ctx, v)](uint8_t* dst, duckdb::idx_t idx) {
+      return bound.Render(dst, idx);
+    };
   }
 }
 
-// Invoke a streamed core (writes directly into ctx.buffer, variable length).
 template<typename Core>
 IRS_FORCE_INLINE void RenderStreamed(SerializationContext& ctx, const RUVF& v,
                                      duckdb::idx_t idx) {
@@ -1645,51 +767,25 @@ IRS_FORCE_INLINE void RenderStreamed(SerializationContext& ctx, const RUVF& v,
   }
 }
 
-// Render a single value (no null marker, no length prefix) into ctx.buffer.
-// `idx` is already resolved through the vector's selection.
 template<typename Core>
-IRS_FORCE_INLINE void RenderValue(SerializationContext& ctx, const RUVF& v,
-                                  duckdb::idx_t idx) {
-  if constexpr (SizedCore<Core>) {
-    ctx.writer->Write(Core::kMaxBytes, [&](uint8_t* d) {
-      return RenderSized<Core>(d, ctx, v, idx);
-    });
-  } else {
-    RenderStreamed<Core>(ctx, v, idx);
-  }
-}
-
-enum class Framing {
-  BinaryField,
-  CopyTextField,
-};
-
-template<Framing F, typename Core>
 bool SerializeField(SerializationContext& ctx, const RUVF& v,
                     duckdb::idx_t row) {
   const auto idx = v.unified.sel->get_index(row);
   const bool valid = v.unified.validity.RowIsValid(idx);
-  if constexpr (F == Framing::CopyTextField) {
-    if (!valid) {
-      ctx.writer->Write(ctx.copy_null);
-      return true;
-    }
-    RenderValue<Core>(ctx, v, idx);
-    return false;
-  } else if constexpr (SizedCore<Core>) {
-    // BinaryField + sized: one reservation holds the fused [int32 len][body].
+  if constexpr (SizedCore<Core>) {
+    // One reservation holds the fused [int32 len][body].
     if (!valid) {
       absl::big_endian::Store32(ctx.writer->Alloc(4), -1);
       return true;
     }
     ctx.writer->Write(4 + Core::kMaxBytes, [&](uint8_t* d) {
-      const auto n = RenderSized<Core>(d + 4, ctx, v, idx);
+      const auto n = SizedRenderer<Core>(ctx, v)(d + 4, idx);
       absl::big_endian::Store32(d, static_cast<int32_t>(n));
       return 4 + n;
     });
     return false;
   } else {
-    // BinaryField + streamed: measure the body then backpatch its length.
+    // Streamed: measure the body then backpatch its length.
     auto* len = ctx.writer->Alloc(4);
     if (!valid) {
       absl::big_endian::Store32(len, -1);
@@ -1709,167 +805,114 @@ bool SerializeNullColumn(SerializationContext& ctx, const RUVF&,
   return true;
 }
 
-// In-record TEXT field: no length prefix, NULL renders nothing (the empty
-// stretch between record commas means NULL). Returns true on a NULL field.
+// Emit the element run of a one-dimensional array (no binary header -- the
+// array core writes it). Returns whether any element was NULL.
 template<typename Core>
-bool RecordTextField(SerializationContext& ctx, const RUVF& v,
-                     duckdb::idx_t row) {
-  const auto idx = v.unified.sel->get_index(row);
-  if (!v.unified.validity.RowIsValid(idx)) {
-    return true;
-  }
-  RenderValue<Core>(ctx, v, idx);
-  return false;
-}
-
-// Emit the element run of a one-dimensional array (no surrounding braces /
-// binary header -- the array core writes those). `off`/`count` come from the
-// resolved array slice. Returns whether any element was NULL.
-template<typename Core, typename = void>
-struct ArrayDelim {
-  static constexpr const char* kValue = ",";
-};
-template<typename Core>
-struct ArrayDelim<Core, std::void_t<decltype(Core::kArrayDelim)>> {
-  static constexpr const char* kValue = Core::kArrayDelim;
-};
-
-template<typename Core, VarFormat Format>
 IRS_FORCE_INLINE bool EmitArrayElems(SerializationContext& ctx, const RUVF& cv,
                                      duckdb::idx_t off, duckdb::idx_t count) {
   bool has_null = false;
-  if constexpr (Format == VarFormat::Binary) {
-    if constexpr (SizedCore<Core>) {
-      ctx.writer->Write(
-        count * (4 + size_t{Core::kMaxBytes}), [&](uint8_t* out) {
-          uint8_t* p = out;
-          for (duckdb::idx_t i = 0; i < count; ++i) {
-            const auto idx = cv.unified.sel->get_index(off + i);
-            if (!cv.unified.validity.RowIsValid(idx)) {
-              absl::big_endian::Store32(p, -1);
-              p += 4;
-              has_null = true;
-            } else {
-              const auto n = RenderSized<Core>(p + 4, ctx, cv, idx);
-              absl::big_endian::Store32(p, static_cast<int32_t>(n));
-              p += 4 + n;
-            }
-          }
-          return static_cast<size_t>(p - out);
-        });
-    } else {
-      for (duckdb::idx_t i = 0; i < count; ++i) {
-        has_null |=
-          SerializeField<Framing::BinaryField, Core>(ctx, cv, off + i);
-      }
-    }
-  } else if constexpr (SizedCore<Core>) {
-    // Bounded text leaves (numerics/dates/uuid/bool) never need quoting, so the
-    // whole comma-joined run fits one reservation; NULL is the 4-byte literal.
-    constexpr size_t kElem = (Core::kMaxBytes > 4 ? Core::kMaxBytes : 4) + 1;
-    ctx.writer->Write(count * kElem, [&](uint8_t* out) {
+  if constexpr (SizedCore<Core>) {
+    const auto render = SizedRenderer<Core>(ctx, cv);
+    ctx.writer->Write(count * (4 + size_t{Core::kMaxBytes}), [&](uint8_t* out) {
       uint8_t* p = out;
       for (duckdb::idx_t i = 0; i < count; ++i) {
-        if (i > 0) {
-          *p++ = ',';
-        }
         const auto idx = cv.unified.sel->get_index(off + i);
         if (!cv.unified.validity.RowIsValid(idx)) {
-          std::memcpy(p, "NULL", 4);
+          absl::big_endian::Store32(p, -1);
           p += 4;
           has_null = true;
         } else {
-          p += RenderSized<Core>(p, ctx, cv, idx);
+          const auto n = render(p + 4, idx);
+          absl::big_endian::Store32(p, static_cast<int32_t>(n));
+          p += 4 + n;
         }
       }
       return static_cast<size_t>(p - out);
     });
   } else {
     for (duckdb::idx_t i = 0; i < count; ++i) {
-      if (i > 0) {
-        ctx.writer->Write(ArrayDelim<Core>::kValue);
-      }
-      const auto idx = cv.unified.sel->get_index(off + i);
-      if (!cv.unified.validity.RowIsValid(idx)) {
-        ctx.writer->Write("NULL");
-        has_null = true;
-      } else {
-        RenderValue<Core>(ctx, cv, idx);
-      }
+      has_null |= SerializeField<Core>(ctx, cv, off + i);
     }
   }
   return has_null;
 }
 
-template<typename Core, int32_t ElementOID, VarFormat Format,
-         WrapContext InContainer>
+template<typename Core, uint64_t ElementOID>
 struct OneDimArrayCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& context,
                                       const RUVF& vdata, duckdb::idx_t row) {
-    // `row` is the source row already resolved by SerializeField; resolving
-    // again would double-apply the selection (wrong for CONSTANT/DICTIONARY
-    // arrays).
+    // `row` is the source row already resolved by SerializeField.
     auto [array_size, array_offset] = GetSliceResolved(vdata, row);
     auto& child_vdata = vdata.children[0];
-    if constexpr (Format == VarFormat::Text) {
-      auto emit_inside = [&] {
-        context.writer->Write("{");
-        EmitArrayElems<Core, VarFormat::Text>(context, child_vdata,
-                                              array_offset, array_size);
-        context.writer->Write("}");
-      };
-
-      if constexpr (InContainer == WrapContext::Record) {
-        // Wrap the rendered '{...}' as a record field iff its content has any
-        // record trigger char ('(', ')', ',', '"', '\\', whitespace) or is
-        // empty. '{' / '}' are NOT record triggers.
-        const bool needs_wrap = [&] {
-          if (array_size == 0) {
-            return false;  // bare '{}'
-          }
-          if (array_size > 1) {
-            return true;  // ',' between elements
-          }
-          return NeedsQuotingIn<WrapContext::Record>(child_vdata.logical_type,
-                                                     child_vdata, array_offset);
-        }();
-        if (needs_wrap) {
-          WriteWrapped<WrapContext::Record>(context, emit_inside);
-        } else {
-          emit_inside();
-        }
-      } else {
-        emit_inside();
-      }
+    uint64_t element_oid;
+    if constexpr (ElementOID == kDynamicOid) {
+      element_oid = Type2Oid(child_vdata.logical_type);
     } else {
-      int32_t element_oid;
-      if constexpr (ElementOID == kDynamicOid) {
-        element_oid = Type2Oid(child_vdata.logical_type);
-      } else {
-        element_oid = ElementOID;
-      }
-      if (array_size == 0) {
-        auto* prefix_data = context.writer->Alloc(12);
-        absl::big_endian::Store32(prefix_data, /*dims*/ 0);
-        absl::big_endian::Store32(prefix_data + 4, /*array_size*/ 0);
-        absl::big_endian::Store32(prefix_data + 8, element_oid);
-        return;
-      }
-      auto* prefix_data = context.writer->Alloc(20);
-      absl::big_endian::Store32(prefix_data, /*dims*/ 1);
-      absl::big_endian::Store32(prefix_data + 8, element_oid);
-      absl::big_endian::Store32(prefix_data + 12, array_size);
-      absl::big_endian::Store32(prefix_data + 16, 1);
-      const bool has_null = EmitArrayElems<Core, VarFormat::Binary>(
-        context, child_vdata, array_offset, array_size);
-      absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
+      element_oid = ElementOID;
     }
+    if (array_size == 0) {
+      auto* prefix_data = context.writer->Alloc(12);
+      absl::big_endian::Store32(prefix_data, /*dims*/ 0);
+      absl::big_endian::Store32(prefix_data + 4, /*array_size*/ 0);
+      absl::big_endian::Store32(prefix_data + 8, WireOid(element_oid));
+      return;
+    }
+    auto* prefix_data = context.writer->Alloc(20);
+    absl::big_endian::Store32(prefix_data, /*dims*/ 1);
+    absl::big_endian::Store32(prefix_data + 8, WireOid(element_oid));
+    absl::big_endian::Store32(prefix_data + 12, array_size);
+    absl::big_endian::Store32(prefix_data + 16, 1);
+    const bool has_null =
+      EmitArrayElems<Core>(context, child_vdata, array_offset, array_size);
+    absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
+  }
+};
+
+template<typename Core, uint64_t ElementOID>
+struct VectorArrayCore {
+  IRS_FORCE_INLINE static void Render(SerializationContext& context,
+                                      const RUVF& vdata, duckdb::idx_t row) {
+    auto [array_size, array_offset] = GetSliceResolved(vdata, row);
+    auto* prefix_data = context.writer->Alloc(20);
+    absl::big_endian::Store32(prefix_data, 1);
+    absl::big_endian::Store32(prefix_data + 4, 0);
+    absl::big_endian::Store32(prefix_data + 8, WireOid(ElementOID));
+    absl::big_endian::Store32(prefix_data + 12, array_size);
+    absl::big_endian::Store32(prefix_data + 16, 0);
+    EmitArrayElems<Core>(context, vdata.children[0], array_offset, array_size);
   }
 };
 
 template<typename Core>
+constexpr bool kListValued = false;
+
+template<typename Core, uint64_t ElementOID>
+constexpr bool kListValued<VectorArrayCore<Core, ElementOID>> = true;
+
+template<>
+constexpr bool kListValued<MultirangeBinCore> = true;
+
+template<typename Core>
+IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
+  if constexpr (kListValued<Core>) {
+    return IsArrayDimension(type);
+  } else {
+    const auto id = type.id();
+    return id == duckdb::LogicalTypeId::ARRAY ||
+           id == duckdb::LogicalTypeId::LIST ||
+           id == duckdb::LogicalTypeId::MAP;
+  }
+}
+
+const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::ARRAY
+           ? duckdb::ArrayType::GetChildType(type)
+           : duckdb::ListType::GetChildType(type);
+}
+
+template<typename Core>
 void FlattenArray(SerializationContext& context, const RUVF& vdata,
-                  duckdb::idx_t source_row, int32_t& leaf_oid, bool& has_null,
+                  duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,
                   uint8_t* dim_sizes_data, int32_t depth) {
   auto [array_size, array_offset] = GetSliceResolved(vdata, source_row);
   absl::big_endian::Store32(dim_sizes_data + depth * 8,
@@ -1879,32 +922,22 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
   if (array_size == 0) {
     const auto* leaf = &child_vdata.logical_type;
     int32_t deeper = depth + 1;
-    while (leaf->id() == duckdb::LogicalTypeId::ARRAY ||
-           leaf->id() == duckdb::LogicalTypeId::LIST ||
-           leaf->id() == duckdb::LogicalTypeId::MAP) {
+    while (IsDimensionOf<Core>(*leaf)) {
       absl::big_endian::Store32(dim_sizes_data + deeper * 8, 0);
       absl::big_endian::Store32(dim_sizes_data + deeper * 8 + 4, 1);
       ++deeper;
-      leaf = leaf->id() == duckdb::LogicalTypeId::ARRAY
-               ? &duckdb::ArrayType::GetChildType(*leaf)
-               : &duckdb::ListType::GetChildType(*leaf);
+      leaf = &ChildOf(*leaf);
     }
     leaf_oid = Type2Oid(*leaf);
     return;
   }
-  const auto child_lid = child_vdata.logical_type.id();
-  if (child_lid != duckdb::LogicalTypeId::ARRAY &&
-      child_lid != duckdb::LogicalTypeId::LIST &&
-      child_lid != duckdb::LogicalTypeId::MAP) {
+  if (!IsDimensionOf<Core>(child_vdata.logical_type)) {
     leaf_oid = Type2Oid(child_vdata.logical_type);
-    has_null |= EmitArrayElems<Core, VarFormat::Binary>(
-      context, child_vdata, array_offset, array_size);
+    has_null |=
+      EmitArrayElems<Core>(context, child_vdata, array_offset, array_size);
     return;
   }
-  // A PG multi-dimensional array is rectangular and has no NULL sub-arrays:
-  // every sibling sub-collection at this depth must be present and the same
-  // length. A ragged or NULL-holding inner LIST/MAP is only representable in
-  // the text format.
+  // A PG multi-dimensional array is rectangular and has no NULL sub-arrays.
   duckdb::idx_t sub_size = 0;
   for (duckdb::idx_t i = 0; i < array_size; ++i) {
     const auto child_row = child_vdata.unified.sel->get_index(array_offset + i);
@@ -1927,399 +960,1267 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
   }
 }
 
-template<typename Core, int32_t ElementOID, VarFormat Format,
-         WrapContext InContainer>
+template<typename Core, uint64_t ElementOID>
 struct MultiDimArrayCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& context,
                                       const RUVF& vdata, duckdb::idx_t row) {
-    if constexpr (Format == VarFormat::Text) {
-      const auto lid = vdata.logical_type.id();
-      if (lid != duckdb::LogicalTypeId::ARRAY &&
-          lid != duckdb::LogicalTypeId::LIST &&
-          lid != duckdb::LogicalTypeId::MAP) {
-        // `row` is already the resolved source row.
-        if (!vdata.unified.validity.RowIsValid(row)) {
-          context.writer->Write("NULL");
-        } else {
-          RenderValue<Core>(context, vdata, row);
-        }
-        return;
-      }
-
-      auto [array_size, array_offset] = GetSliceResolved(vdata, row);
-      auto& child_vdata = vdata.children[0];
-
-      auto emit_inside = [&] {
-        context.writer->Write("{");
-        for (duckdb::idx_t i = 0; i < array_size; ++i) {
-          if (i > 0) {
-            context.writer->Write(ArrayDelim<Core>::kValue);
-          }
-          // A NULL sub-list/element must not be resolved further (its
-          // list_entry is undefined); render it as the literal NULL like the
-          // leaf branch.
-          const auto child_row =
-            child_vdata.unified.sel->get_index(array_offset + i);
-          if (!child_vdata.unified.validity.RowIsValid(child_row)) {
-            context.writer->Write("NULL");
-            continue;
-          }
-          MultiDimArrayCore<Core, ElementOID, Format,
-                            WrapContext::None>::Render(context, child_vdata,
-                                                       child_row);
-        }
-        context.writer->Write("}");
-      };
-
-      if constexpr (InContainer == WrapContext::Record) {
-        const bool needs_wrap = [&] {
-          if (array_size == 0) {
-            return false;  // bare '{}' (or '{...}' with no triggers).
-          }
-          if (array_size > 1) {
-            return true;  // ',' between elements
-          }
-          return NeedsQuotingIn<WrapContext::Record>(child_vdata.logical_type,
-                                                     child_vdata, array_offset);
-        }();
-        if (needs_wrap) {
-          WriteWrapped<WrapContext::Record>(context, emit_inside);
-        } else {
-          emit_inside();
-        }
-      } else {
-        emit_inside();
-      }
-    } else {
-      // Walk the type to find the leaf OID and count ndim.
-      const auto* t = &vdata.logical_type;
-      int32_t ndim = 0;
-      while (t->id() == duckdb::LogicalTypeId::ARRAY ||
-             t->id() == duckdb::LogicalTypeId::LIST ||
-             t->id() == duckdb::LogicalTypeId::MAP) {
-        ++ndim;
-        t = t->id() == duckdb::LogicalTypeId::ARRAY
-              ? &duckdb::ArrayType::GetChildType(*t)
-              : &duckdb::ListType::GetChildType(*t);
-      }
-      // `row` is already the resolved source row.
-      if (GetSliceResolved(vdata, row).size == 0) {
-        // PG sends an empty array as ndim=0 with no dimension descriptors.
-        int32_t leaf_oid;
-        if constexpr (ElementOID == kDynamicOid) {
-          leaf_oid = Type2Oid(*t);
-        } else {
-          leaf_oid = ElementOID;
-        }
-        auto* prefix_data = context.writer->Alloc(12);
-        absl::big_endian::Store32(prefix_data, 0);
-        absl::big_endian::Store32(prefix_data + 4, 0);
-        absl::big_endian::Store32(prefix_data + 8, leaf_oid);
-        return;
-      }
-      // PG binary array: 12-byte top header (ndim, flags, elemtype) followed
-      // by ndim*8 bytes of {dim_size, lbound} pairs, then element bytes.
-      // FlattenArray fills each dim's size into its slot as it descends.
-      auto* prefix_data = context.writer->Alloc(12 + ndim * 8);
-      int32_t leaf_oid = ElementOID;
-      bool has_null = false;
-      FlattenArray<Core>(context, vdata, row, leaf_oid, has_null,
-                         prefix_data + 12, 0);
-      absl::big_endian::Store32(prefix_data, ndim);
-      absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
-      absl::big_endian::Store32(prefix_data + 8, leaf_oid);
+    const auto* t = &vdata.logical_type;
+    int32_t ndim = 0;
+    while (IsDimensionOf<Core>(*t)) {
+      ++ndim;
+      t = &ChildOf(*t);
     }
+    if (GetSliceResolved(vdata, row).size == 0) {
+      // PG sends an empty array as ndim=0 with no dimension descriptors.
+      uint64_t leaf_oid;
+      if constexpr (ElementOID == kDynamicOid) {
+        leaf_oid = Type2Oid(*t);
+      } else {
+        leaf_oid = ElementOID;
+      }
+      auto* prefix_data = context.writer->Alloc(12);
+      absl::big_endian::Store32(prefix_data, 0);
+      absl::big_endian::Store32(prefix_data + 4, 0);
+      absl::big_endian::Store32(prefix_data + 8, WireOid(leaf_oid));
+      return;
+    }
+    // 12-byte top header (ndim, flags, elemtype) followed by ndim*8 bytes of
+    // {dim_size, lbound} pairs, then element bytes.
+    auto* prefix_data = context.writer->Alloc(12 + ndim * 8);
+    uint64_t leaf_oid = ElementOID;
+    bool has_null = false;
+    FlattenArray<Core>(context, vdata, row, leaf_oid, has_null,
+                       prefix_data + 12, 0);
+    absl::big_endian::Store32(prefix_data, ndim);
+    absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
+    absl::big_endian::Store32(prefix_data + 8, WireOid(leaf_oid));
   }
 };
 
-// Select the column-level (framed) serializer for the wire format: binary and
-// top-level text are both int32-length-framed (BinaryField; top-level text just
-// wraps the text core), COPY text uses \N framing, an in-record field uses the
-// bare record-text framing.
-template<typename TextCore, typename TextRecCore, typename BinaryCore>
-SerializationFunction SelectFieldSerializer(VarFormat format,
-                                            SerializationContext& context) {
-  if (format == VarFormat::Binary) {
-    return SerializeField<Framing::BinaryField, BinaryCore>;
+template<typename Core>
+void WriteSizedColumn(SerializationContext& ctx, const RUVF& v,
+                      duckdb::idx_t begin, duckdb::idx_t end,
+                      uint8_t** cursors) {
+  const auto& unified = v.unified;
+  const auto render = SizedRenderer<Core>(ctx, v);
+  for (auto row = begin; row < end; ++row, ++cursors) {
+    const auto idx = unified.sel->get_index(row);
+    if (unified.validity.RowIsValid(idx)) {
+      *cursors += render(*cursors, idx);
+    }
   }
-  if (format == VarFormat::CopyText) {
-    return SerializeField<Framing::CopyTextField, TextCore>;
-  }
-  if (context.in_record) {
-    return RecordTextField<TextRecCore>;
-  }
-  return SerializeField<Framing::BinaryField, TextCore>;
 }
 
-template<typename TextCore, typename BinaryCore, int32_t Oid>
-SerializationFunction MakeArraySerializer(VarFormat format,
-                                          SerializationContext& context,
-                                          ArrayKind kind) {
+template<typename Core>
+void ExactSizedColumn(const SerializationContext&, const RUVF& v,
+                      duckdb::idx_t begin, duckdb::idx_t end, uint32_t* sizes) {
+  const auto& unified = v.unified;
+  for (auto row = begin; row < end; ++row, ++sizes) {
+    *sizes = unified.validity.RowIsValid(unified.sel->get_index(row))
+               ? Core::kMaxBytes
+               : 0;
+  }
+}
+
+template<typename Core>
+ColumnSerializer SizedColumn() {
+  if constexpr (requires { Core::kFixed; }) {
+    return {.write = WriteSizedColumn<Core>, .size = ExactSizedColumn<Core>};
+  } else {
+    return {.write = WriteSizedColumn<Core>, .fixed = Core::kMaxBytes};
+  }
+}
+
+constexpr size_t kMinRowGroupBytes = 4 << 10;
+constexpr size_t kMaxRowGroupBytes = 128 << 10;
+
+void SkipScratch(message::Chunk*& chunk, size_t& offset, size_t size) {
+  while (size != 0) {
+    const auto available = chunk->GetEnd() - offset;
+    if (available == 0) {
+      chunk = chunk->Next();
+      offset = chunk->GetBegin();
+      continue;
+    }
+    const auto n = std::min(available, size);
+    offset += n;
+    size -= n;
+  }
+}
+
+uint8_t* CopyScratch(message::Chunk* chunk, size_t offset, size_t size,
+                     uint8_t* d) {
+  while (size != 0) {
+    const auto available = chunk->GetEnd() - offset;
+    if (available == 0) {
+      chunk = chunk->Next();
+      offset = chunk->GetBegin();
+      continue;
+    }
+    const auto n = std::min(available, size);
+    std::memcpy(d, chunk->WritableData() + offset, n);
+    d += n;
+    offset += n;
+    size -= n;
+  }
+  return d;
+}
+
+template<typename Core>
+SerializationFunction Field() {
+  return SerializeField<Core>;
+}
+
+template<typename Core, uint64_t Oid>
+SerializationFunction MakeArraySerializer(ArrayKind kind) {
+  if (kind == ArrayKind::SingleDimension) {
+    return Field<OneDimArrayCore<Core, Oid>>();
+  }
+  return Field<MultiDimArrayCore<Core, Oid>>();
+}
+
+struct NoCore {};
+
+template<typename Visit>
+auto VisitRegCore(RegKind kind, Visit&& visit) {
+  using enum PgTypeOID;
   switch (kind) {
-    case ArrayKind::SingleDimension: {
-      using Text =
-        OneDimArrayCore<TextCore, Oid, VarFormat::Text, WrapContext::None>;
-      using TextRec =
-        OneDimArrayCore<TextCore, Oid, VarFormat::Text, WrapContext::Record>;
-      using Binary =
-        OneDimArrayCore<BinaryCore, Oid, VarFormat::Binary, WrapContext::None>;
-      return SelectFieldSerializer<Text, TextRec, Binary>(format, context);
-    }
-    case ArrayKind::MultiDimensions: {
-      using Text =
-        MultiDimArrayCore<TextCore, Oid, VarFormat::Text, WrapContext::None>;
-      using TextRec =
-        MultiDimArrayCore<TextCore, Oid, VarFormat::Text, WrapContext::Record>;
-      using Binary = MultiDimArrayCore<BinaryCore, Oid, VarFormat::Binary,
-                                       WrapContext::None>;
-      return SelectFieldSerializer<Text, TextRec, Binary>(format, context);
-    }
+    case RegKind::Type:
+      return visit.template operator()<OidBinCore, kRegtype>();
+    case RegKind::Class:
+      return visit.template operator()<OidBinCore, kRegclass>();
+    case RegKind::Namespace:
+      return visit.template operator()<OidBinCore, kRegnamespace>();
+    case RegKind::Proc:
+      return visit.template operator()<OidBinCore, kRegproc>();
+    case RegKind::Procedure:
+      return visit.template operator()<OidBinCore, kRegprocedure>();
+    case RegKind::Oper:
+      return visit.template operator()<OidBinCore, kRegoper>();
+    case RegKind::Operator:
+      return visit.template operator()<OidBinCore, kRegoperator>();
+    case RegKind::Role:
+      return visit.template operator()<OidBinCore, kRegrole>();
+    case RegKind::Config:
+      return visit.template operator()<OidBinCore, kRegconfig>();
+    case RegKind::Dictionary:
+      return visit.template operator()<OidBinCore, kRegdictionary>();
+    case RegKind::Collation:
+      return visit.template operator()<OidBinCore, kRegcollation>();
   }
   SDB_UNREACHABLE();
 }
 
-SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
-                                            VarFormat format,
-                                            SerializationContext& context,
-                                            ArrayKind kind) {
-  SDB_ASSERT(!context.in_record || format == VarFormat::Text);
+template<typename Visit>
+auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
+  using enum duckdb::LogicalTypeId;
+  using enum PgTypeOID;
   switch (type.id()) {
-    using enum duckdb::LogicalTypeId;
-    using enum PgTypeOID;
     case BOOLEAN:
-      return MakeArraySerializer<BoolTextCore, BoolBinCore, kBool>(
-        format, context, kind);
+      return visit.template operator()<BoolBinCore, kBool>();
     case TINYINT:
-      return MakeArraySerializer<IntTextCore<int8_t>,
-                                 IntBinCore<int8_t, int16_t>, kInt2>(
-        format, context, kind);
+      return visit.template operator()<IntBinCore<int8_t, int16_t>, kInt2>();
     case UTINYINT:
-      return MakeArraySerializer<IntTextCore<uint8_t>,
-                                 IntBinCore<uint8_t, int16_t>, kInt2>(
-        format, context, kind);
+      return visit.template operator()<IntBinCore<uint8_t, int16_t>, kInt2>();
     case SMALLINT:
-      return MakeArraySerializer<IntTextCore<int16_t>, IntBinCore<int16_t>,
-                                 kInt2>(format, context, kind);
+      return visit.template operator()<IntBinCore<int16_t>, kInt2>();
     case USMALLINT:
-      return MakeArraySerializer<IntTextCore<uint16_t>,
-                                 IntBinCore<uint16_t, int32_t>, kInt4>(
-        format, context, kind);
+      return visit.template operator()<IntBinCore<uint16_t, int32_t>, kInt4>();
     case INTEGER:
-      return MakeArraySerializer<IntTextCore<int32_t>, IntBinCore<int32_t>,
-                                 kInt4>(format, context, kind);
+      return visit.template operator()<IntBinCore<int32_t>, kInt4>();
     case UINTEGER:
-      return MakeArraySerializer<IntTextCore<uint32_t>,
-                                 IntBinCore<uint32_t, int64_t>, kInt8>(
-        format, context, kind);
-    case BIGINT: {
-      if (IsRegtype(type)) {
-        return MakeArraySerializer<RegtypeTextCore, OidBinCore, kRegtype>(
-          format, context, kind);
-      }
-      if (IsRegclass(type)) {
-        return MakeArraySerializer<RegclassTextCore, OidBinCore, kRegclass>(
-          format, context, kind);
-      }
-      if (IsRegnamespace(type)) {
-        return MakeArraySerializer<RegnamespaceTextCore, OidBinCore,
-                                   kRegnamespace>(format, context, kind);
+      return visit.template operator()<IntBinCore<uint32_t, int64_t>, kInt8>();
+    case BIGINT:
+      if (const auto reg = RegKindOf(type)) {
+        return VisitRegCore(*reg, visit);
       }
       if (IsOid(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kOid>(
-          format, context, kind);
-      }
-      if (IsRegproc(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kRegproc>(
-          format, context, kind);
-      }
-      if (IsRegprocedure(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore,
-                                   kRegprocedure>(format, context, kind);
-      }
-      if (IsRegoper(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kRegoper>(
-          format, context, kind);
-      }
-      if (IsRegoperator(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore,
-                                   kRegoperator>(format, context, kind);
-      }
-      if (IsRegrole(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kRegrole>(
-          format, context, kind);
-      }
-      if (IsRegconfig(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore,
-                                   kRegconfig>(format, context, kind);
-      }
-      if (IsRegdictionary(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore,
-                                   kRegdictionary>(format, context, kind);
-      }
-      if (IsRegcollation(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore,
-                                   kRegcollation>(format, context, kind);
+        return visit.template operator()<OidBinCore, kOid>();
       }
       if (IsXid(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kXid>(
-          format, context, kind);
+        return visit.template operator()<OidBinCore, kXid>();
       }
       if (IsCid(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kCid>(
-          format, context, kind);
+        return visit.template operator()<OidBinCore, kCid>();
       }
       if (IsTid(type)) {
-        return MakeArraySerializer<IntTextCore<int64_t>, OidBinCore, kTid>(
-          format, context, kind);
+        return visit.template operator()<TidBinCore, kTid>();
       }
-      // XID8 or BIGINT
-      return MakeArraySerializer<IntTextCore<int64_t>, IntBinCore<int64_t>,
-                                 kInt8>(format, context, kind);
-    }
+      return visit.template operator()<IntBinCore<int64_t>, kInt8>();
     case UBIGINT:
-      return MakeArraySerializer<IntTextCore<uint64_t>, UbigintBinCore,
-                                 kNumeric>(format, context, kind);
+      if (IsXid8(type)) {
+        return visit.template operator()<IntBinCore<uint64_t>, kXid8>();
+      }
+      if (IsPgLsn(type)) {
+        return visit.template operator()<IntBinCore<uint64_t>, kPgLsn>();
+      }
+      if (IsMacaddr(type)) {
+        return visit.template operator()<MacBinCore<false>, kMacaddr>();
+      }
+      if (IsMacaddr8(type)) {
+        return visit.template operator()<MacBinCore<true>, kMacaddr8>();
+      }
+      return visit.template operator()<UbigintBinCore, kNumeric>();
     case HUGEINT:
-      return MakeArraySerializer<HugeintTextCore, HugeintBinCore, kNumeric>(
-        format, context, kind);
+      return visit.template operator()<HugeintBinCore, kNumeric>();
     case UHUGEINT:
-      return MakeArraySerializer<UhugeintTextCore, UhugeintBinCore, kNumeric>(
-        format, context, kind);
+      return visit.template operator()<UhugeintBinCore, kNumeric>();
     case FLOAT:
-      return irs::ResolveBool(
-        context.extra_float_digits > 0, [&]<bool Precise> {
-          return MakeArraySerializer<FloatTextCore<float, Precise>,
-                                     FloatBinCore<float>, kFloat4>(
-            format, context, kind);
-        });
+      return visit.template operator()<FloatBinCore<float>, kFloat4>();
     case DOUBLE:
-      return irs::ResolveBool(
-        context.extra_float_digits > 0, [&]<bool Precise> {
-          return MakeArraySerializer<FloatTextCore<double, Precise>,
-                                     FloatBinCore<double>, kFloat8>(
-            format, context, kind);
-        });
+      return visit.template operator()<FloatBinCore<double>, kFloat8>();
     case DECIMAL:
+      if (IsMoney(type)) {
+        return visit.template operator()<MoneyBinCore, kMoney>();
+      }
       switch (type.InternalType()) {
         using enum duckdb::PhysicalType;
         case INT16:
-          return MakeArraySerializer<DecimalTextCore<int16_t>,
-                                     DecimalBinCore<int16_t>, kNumeric>(
-            format, context, kind);
+          return visit.template operator()<DecimalBinCore<int16_t>, kNumeric>();
         case INT32:
-          return MakeArraySerializer<DecimalTextCore<int32_t>,
-                                     DecimalBinCore<int32_t>, kNumeric>(
-            format, context, kind);
+          return visit.template operator()<DecimalBinCore<int32_t>, kNumeric>();
         case INT64:
-          return MakeArraySerializer<DecimalTextCore<int64_t>,
-                                     DecimalBinCore<int64_t>, kNumeric>(
-            format, context, kind);
+          return visit.template operator()<DecimalBinCore<int64_t>, kNumeric>();
         case INT128:
-          return MakeArraySerializer<DecimalTextCore<duckdb::hugeint_t>,
-                                     DecimalBinCore<duckdb::hugeint_t>,
-                                     kNumeric>(format, context, kind);
+          return visit
+            .template operator()<DecimalBinCore<duckdb::hugeint_t>, kNumeric>();
         default:
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("Unsupported decimal internal type in array"));
+          return visit.template operator()<NoCore, kDynamicOid>();
       }
     case CHAR:
     case VARCHAR:
       if (type.IsJSONType()) {
-        return MakeArraySerializer<JsonTextCore<WrapContext::Array>,
-                                   JsonBinCore, kJson>(format, context, kind);
+        return visit.template operator()<JsonBinCore, kJson>();
       }
       if (IsName(type)) {
-        return MakeArraySerializer<VarcharTextCore<WrapContext::Array>,
-                                   VarcharBinCore, kName>(format, context,
-                                                          kind);
+        return visit.template operator()<VarcharBinCore, kName>();
       }
-      return MakeArraySerializer<VarcharTextCore<WrapContext::Array>,
-                                 VarcharBinCore, kText>(format, context, kind);
+      if (IsChar(type)) {
+        return visit.template operator()<CharBinCore, kChar>();
+      }
+      if (IsXml(type)) {
+        return visit.template operator()<XmlBinCore, kXml>();
+      }
+      return visit.template operator()<VarcharBinCore, kText>();
     case BLOB:
-      if (context.bytea_output == ByteaOutput::Hex) {
-        return MakeArraySerializer<ByteaHexTextCore<WrapContext::Array>,
-                                   ByteaBinCore, kBytea>(format, context, kind);
-      }
-      SDB_ASSERT(context.bytea_output == ByteaOutput::Escape);
-      return MakeArraySerializer<ByteaEscapeTextCore<WrapContext::Array>,
-                                 ByteaBinCore, kBytea>(format, context, kind);
+      return visit.template operator()<ByteaBinCore, kBytea>();
     case GEOMETRY:
-      return MakeArraySerializer<GeometryTextCore<WrapContext::Array>,
-                                 GeometryBinCore, kGeometry>(format, context,
-                                                             kind);
+      return visit.template operator()<GeometryBinCore, kGeometry>();
     case DATE:
-      return MakeArraySerializer<DateTextCore, DateBinCore, kDate>(
-        format, context, kind);
+      return visit.template operator()<DateBinCore, kDate>();
     case TIME:
-      return MakeArraySerializer<TimeTextCore, TimeBinCore, kTime>(
-        format, context, kind);
+      return visit.template operator()<TimeBinCore, kTime>();
     case TIME_NS:
-      return MakeArraySerializer<TimeNsTextCore, TimeNsBinCore, kTime>(
-        format, context, kind);
+      return visit.template operator()<TimeNsBinCore, kTime>();
     case TIME_TZ:
-      return MakeArraySerializer<TimeTzTextCore, TimeTzBinCore, kTimeTz>(
-        format, context, kind);
+      return visit.template operator()<TimeTzBinCore, kTimetz>();
     case TIMESTAMP_SEC:
-      return MakeArraySerializer<TimestampSecTextCore<WrapContext::Array>,
-                                 TimestampSecBinCore, kTimestamp>(
-        format, context, kind);
+      return visit.template operator()<TimestampSecBinCore, kTimestamp>();
     case TIMESTAMP_MS:
-      return MakeArraySerializer<TimestampMsTextCore<WrapContext::Array>,
-                                 TimestampMsBinCore, kTimestamp>(format,
-                                                                 context, kind);
+      return visit.template operator()<TimestampMsBinCore, kTimestamp>();
     case TIMESTAMP:
-      return MakeArraySerializer<TimestampTextCore<WrapContext::Array>,
-                                 TimestampBinCore, kTimestamp>(format, context,
-                                                               kind);
+      return visit.template operator()<TimestampBinCore, kTimestamp>();
     case TIMESTAMP_NS:
-      return MakeArraySerializer<TimestampNsTextCore<WrapContext::Array>,
-                                 TimestampNsBinCore, kTimestamp>(format,
-                                                                 context, kind);
+      return visit.template operator()<TimestampNsBinCore, kTimestamp>();
     case TIMESTAMP_TZ:
-      return MakeArraySerializer<TimestampTzTextCore<WrapContext::Array>,
-                                 TimestampTzBinCore, kTimestampTz>(
-        format, context, kind);
+      return visit.template operator()<TimestampTzBinCore, kTimestamptz>();
     case TIMESTAMP_TZ_NS:
-      return MakeArraySerializer<TimestampTzNsTextCore<WrapContext::Array>,
-                                 TimestampTzNsBinCore, kTimestampTz>(
-        format, context, kind);
+      return visit.template operator()<TimestampTzNsBinCore, kTimestamptz>();
     case INTERVAL:
-      return MakeArraySerializer<IntervalTextCore<WrapContext::Array>,
-                                 IntervalBinCore, kInterval>(format, context,
-                                                             kind);
+      return visit.template operator()<IntervalBinCore, kInterval>();
     case UUID:
-      return MakeArraySerializer<UuidTextCore, UuidBinCore, kUuid>(
-        format, context, kind);
+      return visit.template operator()<UuidBinCore, kUuid>();
     case BIT:
-      return MakeArraySerializer<BitTextCore, BitBinCore, kVarbit>(
-        format, context, kind);
+      return visit.template operator()<BitBinCore, kVarbit>();
     case TUPLE:
     case STRUCT:
       if (IsInet(type)) {
-        return MakeArraySerializer<InetTextCore, InetBinCore, kInet>(
-          format, context, kind);
+        return visit.template operator()<InetBinCore<false>, kInet>();
+      }
+      if (IsCidr(type)) {
+        return visit.template operator()<InetBinCore<true>, kCidr>();
       }
       if (connector::IsTSQueryStructType(type)) {
-        return MakeArraySerializer<TsqueryTextCore<WrapContext::Array>,
-                                   TsqueryBinCore, kText>(format, context,
-                                                          kind);
+        return visit.template operator()<TsqueryBinCore, kText>();
       }
-      // Element OID is resolved per-row by Type2Oid: anonymous ROW(...) yields
-      // kRecord, named record types yield their pg_type OID.
-      return MakeArraySerializer<RecordTextCore<WrapContext::Array>,
-                                 RecordBinCore, kDynamicOid>(format, context,
-                                                             kind);
+      if (IsRange(type)) {
+        return visit.template operator()<RangeBinCore, kDynamicOid>();
+      }
+      if (const auto geometric = GeometricOf(type)) {
+        return irs::Resolve(*geometric, [&]<Geometric Kind>() {
+          return visit
+            .template operator()<GeometricBinCore<Kind>, kDynamicOid>();
+        });
+      }
+      return visit.template operator()<RecordBinCore, kDynamicOid>();
     case ENUM:
-      return MakeArraySerializer<EnumTextCore<WrapContext::Array>, EnumBinCore,
-                                 kDynamicOid>(format, context, kind);
+      return VisitEnumIndex(type, [&]<typename Index>() {
+        return visit.template operator()<EnumBinCore<Index>, kDynamicOid>();
+      });
+    case LIST:
+      if (IsInt2vector(type)) {
+        return visit.template
+        operator()<VectorArrayCore<IntBinCore<int16_t>, kInt2>, kInt2Vector>();
+      }
+      if (IsOidvector(type)) {
+        return visit
+          .template operator()<VectorArrayCore<OidBinCore, kOid>, kOidvector>();
+      }
+      if (IsMultirange(type)) {
+        return visit.template operator()<MultirangeBinCore, kDynamicOid>();
+      }
+      return visit.template operator()<NoCore, kDynamicOid>();
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Array element type not supported"));
+      return visit.template operator()<NoCore, kDynamicOid>();
   }
 }
 
+SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
+                                            ArrayKind kind) {
+  return VisitBinCore(
+    type, [&]<typename Core, uint64_t Oid>() -> SerializationFunction {
+      if constexpr (std::is_same_v<Core, NoCore>) {
+        ThrowUnsupportedType(type);
+      } else {
+        return MakeArraySerializer<Core, Oid>(kind);
+      }
+    });
+}
+
+bool IsBinaryString(const duckdb::LogicalType& type) {
+  return type.IsJSONType() ||
+         (!type.HasAlias() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
+                               type.id() == duckdb::LogicalTypeId::CHAR ||
+                               type.id() == duckdb::LogicalTypeId::BLOB));
+}
+
+ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
+                                        SerializationContext& context) {
+  if (!IsArrayDimension(type)) {
+    const auto sized =
+      VisitBinCore(type, [&]<typename Core, uint64_t>() -> ColumnSerializer {
+        if constexpr (SizedCore<Core>) {
+          return SizedColumn<Core>();
+        } else {
+          return {};
+        }
+      });
+    if (sized.write) {
+      return sized;
+    }
+  }
+  return {.field = GetSerialization(type, context)};
+}
+
+using duckdb::TextColumn;
+using duckdb::TextEscaping;
+using duckdb::TextQuoting;
+
+using TextNodePtr = std::unique_ptr<TextNode>;
+
+duckdb::CsvQuoting CsvQuotingOf(const SerializationContext& ctx, bool force) {
+  return {.quote = ctx.csv_quote,
+          .escape = ctx.csv_escape,
+          .null_str = ctx.copy_null,
+          .specials = &ctx.csv_specials,
+          .end_marker = ctx.csv_single_column,
+          .force = force};
+}
+
+char* Put(char* out, std::string_view text) {
+  std::memcpy(out, text.data(), text.size());
+  return out + text.size();
+}
+
+struct NestedQuote {
+  duckdb::ByteSet specials;
+  std::string wrap;
+};
+
+class ValueNode final : public TextNode {
+ public:
+  ValueNode(duckdb::LogicalType type, std::string null_text, char delimiter,
+            std::optional<bool> csv_force,
+            std::optional<NestedQuote> nested = std::nullopt)
+    : _type{std::move(type)},
+      _null_text{std::move(null_text)},
+      _delimiter{delimiter},
+      _csv_force{csv_force},
+      _nested{std::move(nested)} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    if (_csv_force) {
+      _csv = CsvQuotingOf(context, *_csv_force);
+    }
+    return _column.Bind<duckdb::TextForm::Postgres>(
+      _type, data.unified,
+      {.null_text = _null_text,
+       .zone = context.tz_zone.get(),
+       .escaped_delimiter = _delimiter,
+       .csv = _csv_force ? &_csv : nullptr,
+       .quote_specials = _nested ? &_nested->specials : nullptr,
+       .wrap = _nested ? std::string_view{_nested->wrap} : std::string_view{},
+       .extra_float_digits = context.extra_float_digits});
+  }
+
+ private:
+  duckdb::LogicalType _type;
+  std::string _null_text;
+  char _delimiter;
+  std::optional<bool> _csv_force;
+  std::optional<NestedQuote> _nested;
+  duckdb::CsvQuoting _csv{};
+  duckdb::ValueTextColumn _column;
+};
+
+class QuotedNode final : public TextNode {
+ public:
+  QuotedNode(TextNodePtr raw, TextQuoting quoting, TextEscaping escaping,
+             std::string wrap, char separator, std::string null_text,
+             bool csv_force = false)
+    : _raw{std::move(raw)},
+      _quoting{quoting},
+      _escaping{std::move(escaping)},
+      _wrap{std::move(wrap)},
+      _separator{separator},
+      _null_text{std::move(null_text)},
+      _csv_force{csv_force} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    if (_quoting == TextQuoting::Csv) {
+      _csv = CsvQuotingOf(context, _csv_force);
+    }
+    const duckdb::TextQuotedFraming framing{
+      .quoting = _quoting,
+      .escaping = &_escaping,
+      .wrap = _wrap,
+      .separator = _separator,
+      .null_text = _null_text,
+      .csv = &_csv,
+    };
+    if (!_raw) {
+      return _column.BindStrings(data.unified, framing);
+    }
+    return _column.BindRendered(_raw->Bind(data, context), data.unified,
+                                framing);
+  }
+
+ private:
+  TextNodePtr _raw;
+  TextQuoting _quoting;
+  TextEscaping _escaping;
+  std::string _wrap;
+  char _separator;
+  std::string _null_text;
+  bool _csv_force;
+  duckdb::CsvQuoting _csv{};
+  duckdb::TextQuotedColumn _column;
+};
+
+class ListNode final : public TextNode {
+ public:
+  ListNode(TextNodePtr child, const TextEscaping& level, std::string_view open,
+           std::string_view close, std::string_view separator,
+           std::string null_text, duckdb::idx_t array_size)
+    : _child{std::move(child)},
+      _open{level.Escape(open)},
+      _close{level.Escape(close)},
+      _separator{level.Escape(separator)},
+      _null_text{std::move(null_text)},
+      _array_size{array_size} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    return _column.Bind(data.unified, _child->Bind(data.children[0], context),
+                        {_open, _close, _separator, _null_text}, _array_size);
+  }
+
+ private:
+  TextNodePtr _child;
+  std::string _open;
+  std::string _close;
+  std::string _separator;
+  std::string _null_text;
+  duckdb::idx_t _array_size;
+  duckdb::TextListColumn _column;
+};
+
+class RecordNode final : public TextNode {
+ public:
+  RecordNode(std::vector<TextNodePtr> fields, const TextEscaping& level,
+             std::string null_text)
+    : _fields{std::move(fields)},
+      _open{level.Escape("(")},
+      _separator{level.Escape(",")},
+      _close{level.Escape(")")},
+      _null_text{std::move(null_text)} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    _columns.resize(_fields.size());
+    for (size_t i = 0; i < _fields.size(); ++i) {
+      _columns[i] = _fields[i]->Bind(data.children[i], context);
+    }
+    return _column.Bind(_columns, {.delimiter = _separator,
+                                   .before = _open,
+                                   .after = _close,
+                                   .row_validity = &data.unified,
+                                   .null_row = _null_text});
+  }
+
+ private:
+  std::vector<TextNodePtr> _fields;
+  std::string _open;
+  std::string _separator;
+  std::string _close;
+  std::string _null_text;
+  duckdb::vector<TextColumn> _columns;
+  duckdb::TextNestedColumn _column;
+};
+
+class RangeNode final : public TextNode {
+ public:
+  RangeNode(TextNodePtr lower, TextNodePtr upper, const TextEscaping& level,
+            std::string null_text)
+    : _lower{std::move(lower)},
+      _upper{std::move(upper)},
+      _lower_inclusive{level.Escape("[")},
+      _lower_exclusive{level.Escape("(")},
+      _upper_inclusive{level.Escape("]")},
+      _upper_exclusive{level.Escape(")")},
+      _separator{level.Escape(",")},
+      _empty{level.Escape("empty")},
+      _null_text{std::move(null_text)} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    _data = &data;
+    _lower_column = _lower->Bind(data.children[kRangeLowerChild], context);
+    _upper_column = _upper->Bind(data.children[kRangeUpperChild], context);
+    return {.size = Size, .write = Write, .state = this};
+  }
+
+ private:
+  static constexpr uint8_t kNullRange = 0xFF;
+
+  static bool Writes(uint8_t flags, uint8_t infinite) {
+    return flags != kNullRange && !(flags & (kRangeEmpty | infinite));
+  }
+
+  static void Size(const TextColumn& column, duckdb::idx_t begin,
+                   duckdb::idx_t count, uint32_t* sizes) {
+    auto& self = *static_cast<RangeNode*>(const_cast<void*>(column.state));
+    self._first = begin;
+    self._flags.resize(count);
+    self._lower_sizes.resize(count);
+    self._upper_sizes.resize(count);
+    if (count != 0) {
+      self._lower_column.size(self._lower_column, begin, count,
+                              self._lower_sizes.data());
+      self._upper_column.size(self._upper_column, begin, count,
+                              self._upper_sizes.data());
+    }
+    const duckdb::VectorRows rows{self._data->unified};
+    size_t trash = 1;
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto idx = rows.Index(begin + i);
+      const auto flags =
+        rows.Valid(idx) ? ReadRangeFlags(*self._data, idx) : kNullRange;
+      self._flags[i] = flags;
+      const bool lower = Writes(flags, kRangeLowerInfinite);
+      const bool upper = Writes(flags, kRangeUpperInfinite);
+      trash =
+        std::max<size_t>(trash, std::max(lower ? 0 : self._lower_sizes[i],
+                                         upper ? 0 : self._upper_sizes[i]));
+      if (flags == kNullRange) {
+        sizes[i] = static_cast<uint32_t>(self._null_text.size());
+        continue;
+      }
+      if (flags & kRangeEmpty) {
+        sizes[i] = static_cast<uint32_t>(self._empty.size());
+        continue;
+      }
+      sizes[i] = static_cast<uint32_t>(
+        self.LowerBracket(flags).size() + self._separator.size() +
+        self.UpperBracket(flags).size() + (lower ? self._lower_sizes[i] : 0) +
+        (upper ? self._upper_sizes[i] : 0));
+    }
+    self._trash.resize(trash);
+  }
+
+  static void Write(const TextColumn& column, duckdb::idx_t begin,
+                    duckdb::idx_t count, char** cursors) {
+    auto& self = *static_cast<RangeNode*>(const_cast<void*>(column.state));
+    self._lower_cursors.resize(count);
+    self._upper_cursors.resize(count);
+    char* trash = self._trash.data();
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto slot = begin + i - self._first;
+      const auto flags = self._flags[slot];
+      char*& out = cursors[i];
+      self._lower_cursors[i] = trash;
+      self._upper_cursors[i] = trash;
+      if (flags == kNullRange) {
+        out = Put(out, self._null_text);
+        continue;
+      }
+      if (flags & kRangeEmpty) {
+        out = Put(out, self._empty);
+        continue;
+      }
+      out = Put(out, self.LowerBracket(flags));
+      if (Writes(flags, kRangeLowerInfinite)) {
+        self._lower_cursors[i] = out;
+        out += self._lower_sizes[slot];
+      }
+      out = Put(out, self._separator);
+      if (Writes(flags, kRangeUpperInfinite)) {
+        self._upper_cursors[i] = out;
+        out += self._upper_sizes[slot];
+      }
+      out = Put(out, self.UpperBracket(flags));
+    }
+    if (count != 0) {
+      self._lower_column.write(self._lower_column, begin, count,
+                               self._lower_cursors.data());
+      self._upper_column.write(self._upper_column, begin, count,
+                               self._upper_cursors.data());
+    }
+  }
+
+  const std::string& LowerBracket(uint8_t flags) const {
+    return flags & kRangeLowerInclusive ? _lower_inclusive : _lower_exclusive;
+  }
+
+  const std::string& UpperBracket(uint8_t flags) const {
+    return flags & kRangeUpperInclusive ? _upper_inclusive : _upper_exclusive;
+  }
+
+  TextNodePtr _lower;
+  TextNodePtr _upper;
+  std::string _lower_inclusive;
+  std::string _lower_exclusive;
+  std::string _upper_inclusive;
+  std::string _upper_exclusive;
+  std::string _separator;
+  std::string _empty;
+  std::string _null_text;
+  const RUVF* _data = nullptr;
+  TextColumn _lower_column;
+  TextColumn _upper_column;
+  duckdb::idx_t _first = 0;
+  std::vector<uint8_t> _flags;
+  std::vector<uint32_t> _lower_sizes;
+  std::vector<uint32_t> _upper_sizes;
+  std::vector<char*> _lower_cursors;
+  std::vector<char*> _upper_cursors;
+  std::vector<char> _trash;
+};
+
+class NullNode final : public TextNode {
+ public:
+  explicit NullNode(std::string null_text) : _null_text{std::move(null_text)} {}
+
+  TextColumn Bind(const RUVF&, const SerializationContext&) final {
+    return {.size = Size, .write = Write, .state = this};
+  }
+
+ private:
+  static void Size(const TextColumn& column, duckdb::idx_t, duckdb::idx_t count,
+                   uint32_t* sizes) {
+    const auto& self = *static_cast<const NullNode*>(column.state);
+    std::fill_n(sizes, count, static_cast<uint32_t>(self._null_text.size()));
+  }
+
+  static void Write(const TextColumn& column, duckdb::idx_t,
+                    duckdb::idx_t count, char** cursors) {
+    const auto& self = *static_cast<const NullNode*>(column.state);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      cursors[i] = Put(cursors[i], self._null_text);
+    }
+  }
+
+  std::string _null_text;
+};
+
+std::string_view StringAt(const RUVF& data, duckdb::idx_t idx) {
+  return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
+           data.unified)[idx]
+    .AsView();
+}
+
+template<typename T>
+const T& ValueAt(const RUVF& data, duckdb::idx_t idx) {
+  return duckdb::UnifiedVectorFormat::GetData<T>(data.unified)[idx];
+}
+
+struct StringRender {
+  explicit StringRender(const RUVF& data)
+    : strings{
+        duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(data.unified)} {}
+
+  std::string_view At(duckdb::idx_t idx) const { return strings[idx].AsView(); }
+
+  const duckdb::string_t* strings;
+};
+
+struct ByteaHexRender : StringRender {
+  using StringRender::StringRender;
+  size_t Size(duckdb::idx_t idx) const { return 2 + 2 * At(idx).size(); }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    const auto value = At(idx);
+    ByteaOutHex(out, value);
+    return out + 2 + 2 * value.size();
+  }
+};
+
+struct ByteaEscapeRender : StringRender {
+  using StringRender::StringRender;
+  size_t Size(duckdb::idx_t idx) const { return ByteaOutEscapeLength(At(idx)); }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    return ByteaOutEscape(out, At(idx));
+  }
+};
+
+struct GeometryRender : StringRender {
+  using StringRender::StringRender;
+  size_t Size(duckdb::idx_t idx) const { return 2 * At(idx).size(); }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    static constexpr char kHexUpper[] = "0123456789ABCDEF";
+    for (const char c : At(idx)) {
+      const auto byte = static_cast<unsigned char>(c);
+      *out++ = kHexUpper[byte >> 4U];
+      *out++ = kHexUpper[byte & 0x0FU];
+    }
+    return out;
+  }
+};
+
+template<typename Index>
+struct EnumRender {
+  explicit EnumRender(const RUVF& data)
+    : labels{duckdb::FlatVector::GetData<duckdb::string_t>(
+        duckdb::EnumType::GetValuesInsertOrder(data.logical_type))},
+      values{duckdb::UnifiedVectorFormat::GetData<Index>(data.unified)} {}
+
+  size_t Size(duckdb::idx_t idx) const { return labels[values[idx]].GetSize(); }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    return Put(out, labels[values[idx]].AsView());
+  }
+
+  const duckdb::string_t* labels;
+  const Index* values;
+};
+
+struct BitRender : StringRender {
+  using StringRender::StringRender;
+  size_t Size(duckdb::idx_t idx) const {
+    return duckdb::Bit::BitLength(strings[idx]);
+  }
+  char* Write(duckdb::idx_t idx, char* out) const {
+    duckdb::Bit::ToString(strings[idx], out);
+    return out + duckdb::Bit::BitLength(strings[idx]);
+  }
+};
+
+struct TidRender {
+  static constexpr size_t kMaxBytes = kTidBufferSize;
+  static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
+    return out + WriteTid(ValueAt<int64_t>(data, idx), out);
+  }
+};
+
+struct MoneyRender {
+  static constexpr size_t kMaxBytes = kMoneyText;
+  static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
+    return out + WriteMoney(ValueAt<duckdb::hugeint_t>(data, idx), out);
+  }
+};
+
+struct LsnRender {
+  static constexpr size_t kMaxBytes = kLsnBufferSize;
+  static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
+    return out + WriteLsn(ValueAt<uint64_t>(data, idx), out);
+  }
+};
+
+template<bool kMac8>
+struct MacRender {
+  static constexpr size_t kMaxBytes = kMacaddr8Text;
+  static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
+    const auto mac = ValueAt<uint64_t>(data, idx);
+    return out + (kMac8 ? WriteMacaddr8(mac, out) : WriteMacaddr(mac, out));
+  }
+};
+
+template<bool Cidr>
+struct InetRender {
+  static constexpr size_t kMaxBytes = 64;
+  static char* Write(const RUVF& data, duckdb::idx_t idx, char* out) {
+    INET_IPAddress inet;
+    ReadInet(data, idx, inet);
+    return out + (Cidr ? cidr_to_string(&inet, out, kMaxBytes)
+                       : ipaddress_to_string(&inet, out, kMaxBytes));
+  }
+};
+
+struct AppendArgs {
+  const RUVF* data = nullptr;
+  const SerializationContext* context = nullptr;
+  RegKind reg{};
+  GeometricText geometric{};
+};
+
+struct XmlRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    const auto xml = XmlOut(StringAt(*args.data, idx));
+    out.append(xml.declaration);
+    out.append(xml.body);
+  }
+};
+
+struct RegRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    out.append(
+      RegOut(*args.context->caches->session, args.reg,
+             static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
+  }
+};
+
+struct TsqueryRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    connector::WriteTSQueryValueText(
+      TsqueryRowParts(*args.data, idx),
+      [&](std::string_view text) { out.append(text); });
+  }
+};
+
+struct GeometricRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    args.geometric.Write(*args.data, idx,
+                         [&](std::string_view text) { out.append(text); });
+  }
+};
+
+template<typename Render>
+class ExactNode final : public TextNode {
+ public:
+  explicit ExactNode(std::string null_text)
+    : _null_text{std::move(null_text)} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext&) final {
+    _data = &data;
+    _render.emplace(data);
+    return {.size = Size, .write = Write, .state = this};
+  }
+
+ private:
+  static void Size(const TextColumn& column, duckdb::idx_t begin,
+                   duckdb::idx_t count, uint32_t* sizes) {
+    const auto& self = *static_cast<const ExactNode*>(column.state);
+    const auto& render = *self._render;
+    const duckdb::VectorRows rows{self._data->unified};
+    const auto null_size = static_cast<uint32_t>(self._null_text.size());
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto idx = rows.Index(begin + i);
+      sizes[i] =
+        rows.Valid(idx) ? static_cast<uint32_t>(render.Size(idx)) : null_size;
+    }
+  }
+
+  static void Write(const TextColumn& column, duckdb::idx_t begin,
+                    duckdb::idx_t count, char** cursors) {
+    const auto& self = *static_cast<const ExactNode*>(column.state);
+    const auto& render = *self._render;
+    const duckdb::VectorRows rows{self._data->unified};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto idx = rows.Index(begin + i);
+      cursors[i] = rows.Valid(idx) ? render.Write(idx, cursors[i])
+                                   : Put(cursors[i], self._null_text);
+    }
+  }
+
+  std::string _null_text;
+  const RUVF* _data = nullptr;
+  std::optional<Render> _render;
+};
+
+template<typename Render>
+class BoundedNode final : public TextNode {
+ public:
+  explicit BoundedNode(std::string null_text)
+    : _null_text{std::move(null_text)} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext&) final {
+    _data = &data;
+    return _column.Bind(Rows, std::max(Render::kMaxBytes, _null_text.size()),
+                        this);
+  }
+
+ private:
+  static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
+                   char** cursors) {
+    const auto& self = *static_cast<const BoundedNode*>(state);
+    const auto& data = *self._data;
+    const duckdb::VectorRows rows{data.unified};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto idx = rows.Index(begin + i);
+      cursors[i] = rows.Valid(idx) ? Render::Write(data, idx, cursors[i])
+                                   : Put(cursors[i], self._null_text);
+    }
+  }
+
+  std::string _null_text;
+  const RUVF* _data = nullptr;
+  duckdb::TextRenderedColumn _column;
+};
+
+template<typename Render>
+class AppendedNode final : public TextNode {
+ public:
+  AppendedNode(std::string null_text, AppendArgs args)
+    : _null_text{std::move(null_text)}, _args{args} {}
+
+  TextColumn Bind(const RUVF& data, const SerializationContext& context) final {
+    _args.data = &data;
+    _args.context = &context;
+    return _column.BindAppend(Rows, this);
+  }
+
+ private:
+  static void Rows(const void* state, duckdb::idx_t begin, duckdb::idx_t count,
+                   std::string& scratch, duckdb::idx_t* offsets) {
+    const auto& self = *static_cast<const AppendedNode*>(state);
+    const duckdb::VectorRows rows{self._args.data->unified};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto idx = rows.Index(begin + i);
+      offsets[i] = scratch.size();
+      if (rows.Valid(idx)) {
+        Render::Append(self._args, idx, scratch);
+      } else {
+        scratch.append(self._null_text);
+      }
+    }
+    offsets[count] = scratch.size();
+  }
+
+  std::string _null_text;
+  AppendArgs _args;
+  duckdb::TextRenderedColumn _column;
+};
+
+bool IsPlainString(const duckdb::LogicalType& type) {
+  return (type.id() == duckdb::LogicalTypeId::VARCHAR ||
+          type.id() == duckdb::LogicalTypeId::CHAR) &&
+         !IsXml(type);
+}
+
+duckdb::LogicalType Unaliased(const duckdb::LogicalType& type) {
+  if (type.id() == duckdb::LogicalTypeId::DECIMAL) {
+    return duckdb::LogicalType::DECIMAL(duckdb::DecimalType::GetWidth(type),
+                                        duckdb::DecimalType::GetScale(type));
+  }
+  return duckdb::LogicalType{type.id()};
+}
+
+bool HasOwnText(const duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::BIGINT:
+      return RegKindOf(type) || IsTid(type);
+    case duckdb::LogicalTypeId::UBIGINT:
+      return IsPgLsn(type) || IsMacaddr(type) || IsMacaddr8(type);
+    case duckdb::LogicalTypeId::DECIMAL:
+      return IsMoney(type);
+    default:
+      return false;
+  }
+}
+
+std::optional<duckdb::LogicalType> ValueTypeOf(
+  const duckdb::LogicalType& type) {
+  if (!duckdb::ValueTextColumn::HasText(type.id())) {
+    return std::nullopt;
+  }
+  if (!type.HasAlias()) {
+    return type;
+  }
+  if (HasOwnText(type)) {
+    return std::nullopt;
+  }
+  return Unaliased(type);
+}
+
+class TextBuilder {
+ public:
+  explicit TextBuilder(SerializationContext& context) : _context{context} {}
+
+  TextNodePtr Top(const duckdb::LogicalType& type, VarFormat format) {
+    const auto value_type = ValueTypeOf(type);
+    switch (format) {
+      case VarFormat::Text:
+        if (value_type) {
+          return std::make_unique<ValueNode>(*value_type, "", '\0',
+                                             std::nullopt);
+        }
+        return Inline(type, {}, "");
+      case VarFormat::CopyText:
+        return Inline(type, _context.copy_escaping, _context.copy_null);
+      case VarFormat::CopyCsv:
+      case VarFormat::CopyCsvQuoted: {
+        if (_context.csv_quote == '\0') {
+          return Inline(type, {}, _context.copy_null);
+        }
+        const bool force = format == VarFormat::CopyCsvQuoted;
+        if (value_type) {
+          return std::make_unique<ValueNode>(*value_type, _context.copy_null,
+                                             '\0', force);
+        }
+        return std::make_unique<QuotedNode>(
+          IsPlainString(type) ? nullptr : Inline(type, {}, ""),
+          TextQuoting::Csv, TextEscaping{}, "", ',', _context.copy_null, force);
+      }
+      case VarFormat::Binary:
+        break;
+    }
+    SDB_UNREACHABLE();
+  }
+
+  static TextNodePtr Strings() {
+    return std::make_unique<QuotedNode>(nullptr, TextQuoting::None,
+                                        TextEscaping{}, "", ',', "");
+  }
+
+ private:
+  TextNodePtr Inline(const duckdb::LogicalType& type, const TextEscaping& level,
+                     std::string null_text) {
+    if (IsPlainString(type)) {
+      return std::make_unique<QuotedNode>(nullptr, TextQuoting::None, level, "",
+                                          ',', std::move(null_text));
+    }
+    if (const auto value_type = ValueTypeOf(type)) {
+      return std::make_unique<ValueNode>(*value_type, std::move(null_text),
+                                         level.Delimiter(), std::nullopt);
+    }
+    switch (type.id()) {
+      using enum duckdb::LogicalTypeId;
+      case SQLNULL:
+        return std::make_unique<NullNode>(std::move(null_text));
+      case ARRAY:
+      case LIST:
+      case MAP:
+        return List(type, level, std::move(null_text));
+      case TUPLE:
+      case STRUCT:
+        if (IsRange(type)) {
+          return Range(type, level, std::move(null_text));
+        }
+        if (!IsInetOrCidr(type) && !connector::IsTSQueryStructType(type) &&
+            !GeometricOf(type)) {
+          return Record(type, level, std::move(null_text));
+        }
+        break;
+      default:
+        break;
+    }
+    if (level.Identity()) {
+      return Leaf(type, std::move(null_text));
+    }
+    return std::make_unique<QuotedNode>(Leaf(type, ""), TextQuoting::None,
+                                        level, "", ',', std::move(null_text));
+  }
+
+  TextNodePtr Element(const duckdb::LogicalType& type,
+                      const TextEscaping& level, TextQuoting quoting,
+                      char separator, std::string null_text) {
+    auto content =
+      quoting == TextQuoting::Array ? level.InArray() : level.InRecord();
+    if (IsPlainString(type)) {
+      return std::make_unique<QuotedNode>(nullptr, quoting, std::move(content),
+                                          level.Quote(), separator,
+                                          std::move(null_text));
+    }
+    if (const auto value_type = ValueTypeOf(type)) {
+      return std::make_unique<ValueNode>(
+        *value_type, std::move(null_text), level.Delimiter(), std::nullopt,
+        NestedQuote{duckdb::TextQuotingSpecials(quoting, separator),
+                    level.Quote()});
+    }
+    return std::make_unique<QuotedNode>(Inline(type, {}, ""), quoting,
+                                        std::move(content), level.Quote(),
+                                        separator, std::move(null_text));
+  }
+
+  TextNodePtr List(const duckdb::LogicalType& type, const TextEscaping& level,
+                   std::string null_text) {
+    const duckdb::idx_t array_size = type.id() == duckdb::LogicalTypeId::ARRAY
+                                       ? duckdb::ArrayType::GetSize(type)
+                                       : 0;
+    const auto null_element = level.Escape("NULL");
+    if (IsInt2vector(type) || IsOidvector(type)) {
+      auto child = Inline(IsInt2vector(type) ? duckdb::LogicalType::SMALLINT
+                                             : duckdb::LogicalType::BIGINT,
+                          level, null_element);
+      return std::make_unique<ListNode>(std::move(child), level, "", "", " ",
+                                        std::move(null_text), array_size);
+    }
+    if (IsMultirange(type)) {
+      auto child = Range(ChildOf(type), level, null_element);
+      return std::make_unique<ListNode>(std::move(child), level, "{", "}", ",",
+                                        std::move(null_text), array_size);
+    }
+    const auto* leaf = &ChildOf(type);
+    while (IsArrayDimension(*leaf)) {
+      leaf = &ChildOf(*leaf);
+    }
+    const char separator = ArrayDelimiter(*leaf);
+    const auto& child_type = ChildOf(type);
+    auto child = IsArrayDimension(child_type)
+                   ? Inline(child_type, level, null_element)
+                   : Element(child_type, level, TextQuoting::Array, separator,
+                             null_element);
+    return std::make_unique<ListNode>(std::move(child), level, "{", "}",
+                                      std::string_view{&separator, 1},
+                                      std::move(null_text), array_size);
+  }
+
+  TextNodePtr Record(const duckdb::LogicalType& type, const TextEscaping& level,
+                     std::string null_text) {
+    std::vector<TextNodePtr> fields;
+    for (const auto& [_, child] : duckdb::StructType::GetChildTypes(type)) {
+      fields.push_back(Element(child, level, TextQuoting::Record, ',', ""));
+    }
+    return std::make_unique<RecordNode>(std::move(fields), level,
+                                        std::move(null_text));
+  }
+
+  TextNodePtr Range(const duckdb::LogicalType& type, const TextEscaping& level,
+                    std::string null_text) {
+    const auto& children = duckdb::StructType::GetChildTypes(type);
+    const auto& bound = children[kRangeLowerChild].second;
+    SDB_ASSERT(bound == children[kRangeUpperChild].second);
+    return std::make_unique<RangeNode>(
+      Element(bound, level, TextQuoting::Record, ',', ""),
+      Element(bound, level, TextQuoting::Record, ',', ""), level,
+      std::move(null_text));
+  }
+
+  template<typename Render>
+  static TextNodePtr Exact(std::string null_text) {
+    return std::make_unique<ExactNode<Render>>(std::move(null_text));
+  }
+
+  template<typename Render>
+  static TextNodePtr Bounded(std::string null_text) {
+    return std::make_unique<BoundedNode<Render>>(std::move(null_text));
+  }
+
+  template<typename Render>
+  static TextNodePtr Appended(std::string null_text, AppendArgs args = {}) {
+    return std::make_unique<AppendedNode<Render>>(std::move(null_text), args);
+  }
+
+  TextNodePtr Leaf(const duckdb::LogicalType& type, std::string null_text) {
+    switch (type.id()) {
+      using enum duckdb::LogicalTypeId;
+      case CHAR:
+      case VARCHAR:
+        SDB_ASSERT(IsXml(type));
+        return Appended<XmlRender>(std::move(null_text));
+      case BLOB:
+        if (_context.bytea_output == ByteaOutput::Hex) {
+          return Exact<ByteaHexRender>(std::move(null_text));
+        }
+        return Exact<ByteaEscapeRender>(std::move(null_text));
+      case GEOMETRY:
+        return Exact<GeometryRender>(std::move(null_text));
+      case ENUM:
+        return VisitEnumIndex(type, [&]<typename Index>() {
+          return Exact<EnumRender<Index>>(std::move(null_text));
+        });
+      case BIT:
+        return Exact<BitRender>(std::move(null_text));
+      case BIGINT:
+        if (const auto kind = RegKindOf(type)) {
+          AttachSession();
+          return Appended<RegRender>(std::move(null_text), {.reg = *kind});
+        }
+        if (IsTid(type)) {
+          return Bounded<TidRender>(std::move(null_text));
+        }
+        break;
+      case DECIMAL:
+        if (IsMoney(type)) {
+          return Bounded<MoneyRender>(std::move(null_text));
+        }
+        break;
+      case UBIGINT:
+        if (IsPgLsn(type)) {
+          return Bounded<LsnRender>(std::move(null_text));
+        }
+        if (IsMacaddr(type)) {
+          return Bounded<MacRender<false>>(std::move(null_text));
+        }
+        if (IsMacaddr8(type)) {
+          return Bounded<MacRender<true>>(std::move(null_text));
+        }
+        break;
+      case TUPLE:
+      case STRUCT:
+        if (IsInet(type)) {
+          return Bounded<InetRender<false>>(std::move(null_text));
+        }
+        if (IsCidr(type)) {
+          return Bounded<InetRender<true>>(std::move(null_text));
+        }
+        if (connector::IsTSQueryStructType(type)) {
+          return Appended<TsqueryRender>(std::move(null_text));
+        }
+        if (const auto geometric = GeometricOf(type)) {
+          return Appended<GeometricRender>(
+            std::move(null_text), {.geometric = GeometricTextOf(
+                                     *geometric, _context.extra_float_digits)});
+        }
+        break;
+      default:
+        break;
+    }
+    ThrowUnsupportedType(type);
+  }
+
+  void AttachSession() {
+    auto& caches = Caches(_context);
+    if (!caches.session) {
+      caches.session =
+        std::make_unique<const Session>(MakeSession(_context.client));
+    }
+  }
+
+  SerializationContext& _context;
+};
+
 }  // namespace
+
+void ThrowMessageTooLarge() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("row exceeds maximum allowed message length (",
+                          kMaxMessageSize, " bytes)"));
+}
+
+void ThrowTooManyColumns(size_t columns, size_t limit) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("row exceeds maximum allowed number of columns (", limit, ")"),
+    ERR_DETAIL("The row has ", columns, " columns."));
+}
+
+void ThrowTooManyParameters(size_t parameters) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                  ERR_MSG("statement exceeds maximum allowed number of "
+                          "parameters (",
+                          kMaxParameters, ")"),
+                  ERR_DETAIL("The statement has ", parameters, " parameters."));
+}
 
 void ByteaOutHex(char* buf, std::string_view value) {
   *buf++ = '\\';
@@ -2330,273 +2231,273 @@ void ByteaOutHex(char* buf, std::string_view value) {
 }
 
 size_t ByteaOutEscapeLength(std::string_view value) {
-  size_t backslash_cnt = 0;
-  size_t non_printable_cnt = 0;
-  for (size_t i = 0; i < value.size(); ++i) {
-    if (value[i] == '\\') {
-      ++backslash_cnt;
-    } else if (!absl::ascii_isprint(value[i])) {
-      ++non_printable_cnt;
-    }
-  }
-  return value.size() + backslash_cnt + non_printable_cnt * 3;
+  return duckdb::EscapedSize(value, kByteaSpecials, [](char c) {
+    return c == '\\' ? size_t{1} : size_t{3};
+  });
 }
 
-void ByteaOutEscape(char* buf, std::string_view value) {
-  for (const char* in = value.data(), *in_end = value.data() + value.size();
-       in != in_end; ++in) {
-    if (*in == '\\') {
-      *buf++ = '\\';
-      *buf++ = '\\';
-    } else if (!absl::ascii_isprint(*in)) {
-      // As octal
-      unsigned char c = *in;
-      buf[0] = '\\';
-      buf[3] = '0' + (c & 07);
-      c >>= 3;
-      buf[2] = '0' + (c & 07);
-      c >>= 3;
-      buf[1] = '0' + (c & 03);
-      buf += 4;
-    } else {
-      *buf++ = *in;
+char* ByteaOutEscape(char* out, std::string_view value) {
+  return duckdb::WriteEscaped(out, value, kByteaSpecials, [](char* to, char c) {
+    to[0] = '\\';
+    if (c == '\\') {
+      to[1] = '\\';
+      return to + 2;
     }
-  }
+    const auto byte = static_cast<unsigned char>(c);
+    to[1] = static_cast<char>('0' + (byte >> 6));
+    to[2] = static_cast<char>('0' + ((byte >> 3) & 07));
+    to[3] = static_cast<char>('0' + (byte & 07));
+    return to + 4;
+  });
 }
 
-void FillContext(const Config& config, SerializationContext& context) {
+void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
+  auto& config = ConnectionContext::Get(client);
   context.extra_float_digits = config.GetExtraFloatDigits();
   context.bytea_output = config.GetByteaOutput();
-  std::string tz_name{config.GetTimeZone()};
-  context.time_zone = IsUtcTimeZoneName(tz_name)
-                        ? nullptr
-                        : duckdb::ICUHelpers::TryGetTimeZone(tz_name);
-  if (context.time_zone) {
-    context.zone_lut = duckdb::ZoneLUT::Get(*context.time_zone);
-  } else {
-    context.zone_lut.reset();
+  context.tz_zone = duckdb::TimestampTzZone::ForContext(client);
+  context.client = &client;
+  context.caches.reset();
+}
+
+void SetCopyText(SerializationContext& context, char delim,
+                 std::string null_str) {
+  context.copy_escaping =
+    duckdb::TextEscaping{delim == '"' ? "\\\"" : "\"", 2, delim, true};
+  context.copy_delim = delim;
+  context.copy_null = std::move(null_str);
+}
+
+void SerializeCopyTextHeader(SerializationContext& context,
+                             std::span<const duckdb::Identifier> names) {
+  auto& writer = *context.writer;
+  const auto& escaping = context.copy_escaping;
+  bool first = true;
+  for (const auto& name : names) {
+    if (!std::exchange(first, false)) {
+      writer.Write({&context.copy_delim, 1});
+    }
+    const std::string_view text = name.GetIdentifierName();
+    const auto size = escaping.Size(text);
+    CheckMessageSize(writer.Written() + size);
+    writer.Write(size, [&](uint8_t* out) {
+      auto* begin = reinterpret_cast<char*>(out);
+      return static_cast<size_t>(escaping.Write(begin, text) - begin);
+    });
   }
-  context.client = &config.GetClientContext();
-  // types_cache stays lazy (GetSerializersCache); record results only.
-  context.types_cache.reset();
+  writer.Write("\n");
+}
+
+void SetCopyCsv(SerializationContext& context, char delim, char quote,
+                char escape, std::string null_str, std::string new_line,
+                bool single_column) {
+  context.copy_escaping = {};
+  context.copy_delim = delim;
+  context.copy_null = std::move(null_str);
+  context.copy_newline = std::move(new_line);
+  context.csv_quote = quote;
+  context.csv_escape = escape;
+  context.csv_single_column = single_column;
+  context.csv_specials = duckdb::CsvWriteSpecials(delim, quote);
+}
+
+void SerializeCopyCsvHeader(SerializationContext& context,
+                            std::span<const duckdb::Identifier> names) {
+  auto& writer = *context.writer;
+  duckdb::CsvWriteHeader(CsvQuotingOf(context, false), context.copy_delim, {},
+                         names, writer);
+  writer.Write(context.copy_newline);
 }
 
 SerializationFunction GetSerialization(const duckdb::LogicalType& type,
-                                       VarFormat format,
-                                       SerializationContext& context) {
-  SDB_ASSERT(!context.in_record || format == VarFormat::Text);
-  switch (type.id()) {
-    using enum duckdb::LogicalTypeId;
-    case SQLNULL:
-      return SerializeNullColumn;
-    case BOOLEAN:
-      return SelectFieldSerializer<BoolTextCore, BoolTextCore, BoolBinCore>(
-        format, context);
-    case TINYINT:
-      return SelectFieldSerializer<IntTextCore<int8_t>, IntTextCore<int8_t>,
-                                   IntBinCore<int8_t, int16_t>>(format,
-                                                                context);
-    case SMALLINT:
-      return SelectFieldSerializer<IntTextCore<int16_t>, IntTextCore<int16_t>,
-                                   IntBinCore<int16_t>>(format, context);
-    case INTEGER:
-      return SelectFieldSerializer<IntTextCore<int32_t>, IntTextCore<int32_t>,
-                                   IntBinCore<int32_t>>(format, context);
-    case BIGINT: {
-      if (IsRegtype(type)) {
-        return SelectFieldSerializer<RegtypeTextCore, RegtypeTextCore,
-                                     OidBinCore>(format, context);
-      }
-      if (IsRegclass(type)) {
-        return SelectFieldSerializer<RegclassTextCore, RegclassTextCore,
-                                     OidBinCore>(format, context);
-      }
-      if (IsRegnamespace(type)) {
-        return SelectFieldSerializer<RegnamespaceTextCore, RegnamespaceTextCore,
-                                     OidBinCore>(format, context);
-      }
-      if (IsOidLike(type)) {
-        return SelectFieldSerializer<IntTextCore<int64_t>, IntTextCore<int64_t>,
-                                     OidBinCore>(format, context);
-      }
-      return SelectFieldSerializer<IntTextCore<int64_t>, IntTextCore<int64_t>,
-                                   IntBinCore<int64_t>>(format, context);
+                                       SerializationContext&) {
+  if (type.id() == duckdb::LogicalTypeId::SQLNULL) {
+    return SerializeNullColumn;
+  }
+  if (IsArrayDimension(type)) {
+    const auto* element_type = &type;
+    size_t dims = 0;
+    while (IsArrayDimension(*element_type)) {
+      element_type = &ChildOf(*element_type);
+      ++dims;
     }
-    case UTINYINT:
-      return SelectFieldSerializer<IntTextCore<uint8_t>, IntTextCore<uint8_t>,
-                                   IntBinCore<uint8_t, int16_t>>(format,
-                                                                 context);
-    case USMALLINT:
-      return SelectFieldSerializer<IntTextCore<uint16_t>, IntTextCore<uint16_t>,
-                                   IntBinCore<uint16_t, int32_t>>(format,
-                                                                  context);
-    case UINTEGER:
-      return SelectFieldSerializer<IntTextCore<uint32_t>, IntTextCore<uint32_t>,
-                                   IntBinCore<uint32_t, int64_t>>(format,
-                                                                  context);
-    case UBIGINT:
-      return SelectFieldSerializer<IntTextCore<uint64_t>, IntTextCore<uint64_t>,
-                                   UbigintBinCore>(format, context);
-    case HUGEINT:
-      return SelectFieldSerializer<HugeintTextCore, HugeintTextCore,
-                                   HugeintBinCore>(format, context);
-    case UHUGEINT:
-      return SelectFieldSerializer<UhugeintTextCore, UhugeintTextCore,
-                                   UhugeintBinCore>(format, context);
-    case FLOAT:
-      return irs::ResolveBool(
-        context.extra_float_digits > 0, [&]<bool Precise> {
-          return SelectFieldSerializer<FloatTextCore<float, Precise>,
-                                       FloatTextCore<float, Precise>,
-                                       FloatBinCore<float>>(format, context);
-        });
-    case DOUBLE:
-      return irs::ResolveBool(
-        context.extra_float_digits > 0, [&]<bool Precise> {
-          return SelectFieldSerializer<FloatTextCore<double, Precise>,
-                                       FloatTextCore<double, Precise>,
-                                       FloatBinCore<double>>(format, context);
-        });
-    case DECIMAL:
-      switch (type.InternalType()) {
-        using enum duckdb::PhysicalType;
-        case INT16:
-          return SelectFieldSerializer<DecimalTextCore<int16_t>,
-                                       DecimalTextCore<int16_t>,
-                                       DecimalBinCore<int16_t>>(format,
-                                                                context);
-        case INT32:
-          return SelectFieldSerializer<DecimalTextCore<int32_t>,
-                                       DecimalTextCore<int32_t>,
-                                       DecimalBinCore<int32_t>>(format,
-                                                                context);
-        case INT64:
-          return SelectFieldSerializer<DecimalTextCore<int64_t>,
-                                       DecimalTextCore<int64_t>,
-                                       DecimalBinCore<int64_t>>(format,
-                                                                context);
-        case INT128:
-          return SelectFieldSerializer<DecimalTextCore<duckdb::hugeint_t>,
-                                       DecimalTextCore<duckdb::hugeint_t>,
-                                       DecimalBinCore<duckdb::hugeint_t>>(
-            format, context);
-        default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                          ERR_MSG("Unsupported decimal internal type"));
-      }
-    case CHAR:
-    case VARCHAR:
-      if (type.IsJSONType()) {
-        return SelectFieldSerializer<JsonTextCore<WrapContext::None>,
-                                     JsonTextCore<WrapContext::Record>,
-                                     JsonBinCore>(format, context);
-      }
-      return SelectFieldSerializer<VarcharTextCore<WrapContext::None>,
-                                   VarcharTextCore<WrapContext::Record>,
-                                   VarcharBinCore>(format, context);
-    case BLOB:
-      if (context.bytea_output == ByteaOutput::Hex) {
-        return SelectFieldSerializer<ByteaHexTextCore<WrapContext::None>,
-                                     ByteaHexTextCore<WrapContext::Record>,
-                                     ByteaBinCore>(format, context);
-      }
-      SDB_ASSERT(context.bytea_output == ByteaOutput::Escape);
-      return SelectFieldSerializer<ByteaEscapeTextCore<WrapContext::None>,
-                                   ByteaEscapeTextCore<WrapContext::Record>,
-                                   ByteaBinCore>(format, context);
-    case GEOMETRY:
-      return SelectFieldSerializer<GeometryTextCore<WrapContext::None>,
-                                   GeometryTextCore<WrapContext::Record>,
-                                   GeometryBinCore>(format, context);
-    case DATE:
-      return SelectFieldSerializer<DateTextCore, DateTextCore, DateBinCore>(
-        format, context);
-    case TIME:
-      return SelectFieldSerializer<TimeTextCore, TimeTextCore, TimeBinCore>(
-        format, context);
-    case TIME_NS:
-      return SelectFieldSerializer<TimeNsTextCore, TimeNsTextCore,
-                                   TimeNsBinCore>(format, context);
-    case TIME_TZ:
-      return SelectFieldSerializer<TimeTzTextCore, TimeTzTextCore,
-                                   TimeTzBinCore>(format, context);
-    case TIMESTAMP_SEC:
-      return SelectFieldSerializer<TimestampSecTextCore<WrapContext::None>,
-                                   TimestampSecTextCore<WrapContext::Record>,
-                                   TimestampSecBinCore>(format, context);
-    case TIMESTAMP_MS:
-      return SelectFieldSerializer<TimestampMsTextCore<WrapContext::None>,
-                                   TimestampMsTextCore<WrapContext::Record>,
-                                   TimestampMsBinCore>(format, context);
-    case TIMESTAMP:
-      return SelectFieldSerializer<TimestampTextCore<WrapContext::None>,
-                                   TimestampTextCore<WrapContext::Record>,
-                                   TimestampBinCore>(format, context);
-    case TIMESTAMP_NS:
-      return SelectFieldSerializer<TimestampNsTextCore<WrapContext::None>,
-                                   TimestampNsTextCore<WrapContext::Record>,
-                                   TimestampNsBinCore>(format, context);
-    case TIMESTAMP_TZ:
-      return SelectFieldSerializer<TimestampTzTextCore<WrapContext::None>,
-                                   TimestampTzTextCore<WrapContext::Record>,
-                                   TimestampTzBinCore>(format, context);
-    case TIMESTAMP_TZ_NS:
-      return SelectFieldSerializer<TimestampTzNsTextCore<WrapContext::None>,
-                                   TimestampTzNsTextCore<WrapContext::Record>,
-                                   TimestampTzNsBinCore>(format, context);
-    case INTERVAL:
-      return SelectFieldSerializer<IntervalTextCore<WrapContext::None>,
-                                   IntervalTextCore<WrapContext::Record>,
-                                   IntervalBinCore>(format, context);
-    case UUID:
-      return SelectFieldSerializer<UuidTextCore, UuidTextCore, UuidBinCore>(
-        format, context);
-    case BIT:
-      return SelectFieldSerializer<BitTextCore, BitTextCore, BitBinCore>(
-        format, context);
-    case ENUM:
-      return SelectFieldSerializer<EnumTextCore<WrapContext::None>,
-                                   EnumTextCore<WrapContext::Record>,
-                                   EnumBinCore>(format, context);
-    case TUPLE:
-    case STRUCT:
-      if (IsInet(type)) {
-        return SelectFieldSerializer<InetTextCore, InetTextCore, InetBinCore>(
-          format, context);
-      }
-      if (connector::IsTSQueryStructType(type)) {
-        return SelectFieldSerializer<TsqueryTextCore<WrapContext::None>,
-                                     TsqueryTextCore<WrapContext::Record>,
-                                     TsqueryBinCore>(format, context);
-      }
-      return SelectFieldSerializer<RecordTextCore<WrapContext::None>,
-                                   RecordTextCore<WrapContext::Record>,
-                                   RecordBinCore>(format, context);
-    case ARRAY:
-    case LIST:
-    case MAP: {
-      const auto* element_type = &type;
-      size_t dims = 0;
-      while (true) {
-        if (element_type->id() == ARRAY) {
-          element_type = &duckdb::ArrayType::GetChildType(*element_type);
-        } else if (element_type->id() == LIST || element_type->id() == MAP) {
-          element_type = &duckdb::ListType::GetChildType(*element_type);
-        } else {
-          break;
-        }
-        ++dims;
-      }
-      // >=2-D nesting -> PG multi-dim flatten (rectangular; a ragged inner
-      // LIST/MAP throws in binary). 1-D LIST/ARRAY and a top-level MAP (a 1-D
-      // list of key/value structs) all serialize the same single-dimension way.
-      const auto kind =
-        dims > 1 ? ArrayKind::MultiDimensions : ArrayKind::SingleDimension;
-      return GetArraySerialization(*element_type, format, context, kind);
+    return GetArraySerialization(*element_type, dims > 1
+                                                  ? ArrayKind::MultiDimensions
+                                                  : ArrayKind::SingleDimension);
+  }
+  return VisitBinCore(type,
+                      [&]<typename Core, uint64_t>() -> SerializationFunction {
+                        if constexpr (std::is_same_v<Core, NoCore>) {
+                          ThrowUnsupportedType(type);
+                        } else {
+                          return Field<Core>();
+                        }
+                      });
+}
+
+ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
+                                 std::span<const VarFormat> formats,
+                                 SerializationContext& context) {
+  SDB_ASSERT(types.size() == formats.size());
+  _columns.reserve(types.size());
+  _nodes.reserve(types.size());
+  _framed.reserve(types.size());
+  TextBuilder builder{context};
+  for (size_t column = 0; column < types.size(); ++column) {
+    const auto& type = types[column];
+    const auto format = formats[column];
+    if (format != VarFormat::Binary) {
+      _columns.emplace_back();
+      _nodes.emplace_back(builder.Top(type, format));
+      _framed.push_back(format == VarFormat::Text);
+    } else if (IsBinaryString(type)) {
+      _columns.emplace_back();
+      _nodes.emplace_back(TextBuilder::Strings());
+      _framed.push_back(true);
+    } else {
+      _columns.emplace_back(GetColumnSerialization(type, context));
+      _nodes.emplace_back();
+      _framed.push_back(false);
     }
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Type '", type.ToString(), "' is not supported"));
+  }
+  _bindings.resize(types.size());
+  _rendered.resize(types.size());
+  _text.resize(types.size());
+  _fields.resize(types.size());
+}
+
+ChunkSerializer::~ChunkSerializer() = default;
+
+void ChunkSerializer::ExactSize(const duckdb::TextColumn& column,
+                                duckdb::idx_t begin, duckdb::idx_t count,
+                                uint32_t* sizes) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  auto& context = *binding.context;
+  binding.self->_columns[binding.column].size(
+    context, context.decoded[binding.column], begin, begin + count, sizes);
+}
+
+void ChunkSerializer::ExactWrite(const duckdb::TextColumn& column,
+                                 duckdb::idx_t begin, duckdb::idx_t count,
+                                 char** cursors) {
+  BoundedRender(column.state, begin, count, cursors);
+}
+
+void ChunkSerializer::BoundedRender(const void* state, duckdb::idx_t begin,
+                                    duckdb::idx_t count, char** cursors) {
+  const auto& binding = *static_cast<const Binding*>(state);
+  auto& context = *binding.context;
+  binding.self->_columns[binding.column].write(
+    context, context.decoded[binding.column], begin, begin + count,
+    reinterpret_cast<uint8_t**>(cursors));
+}
+
+void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
+                                duckdb::idx_t begin, duckdb::idx_t count,
+                                uint32_t* sizes) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  auto& self = *binding.self;
+  auto& context = *binding.context;
+  auto& fields = self._fields[binding.column];
+  fields.resize(count);
+  const auto& serializer = self._columns[binding.column];
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    message::Writer writer{self._scratch};
+    context.writer = &writer;
+    const auto mark = writer.Position();
+    serializer.field(context, context.decoded[binding.column], begin + row);
+    SDB_ASSERT(writer.Written() >= sizeof(int32_t));
+    auto& field = fields[row];
+    field = {mark.chunk, mark.end, writer.Written() - sizeof(int32_t)};
+    SkipScratch(field.chunk, field.offset, sizeof(int32_t));
+    sizes[row] = static_cast<uint32_t>(field.size);
+    writer.Commit(false);
+  }
+  context.writer = nullptr;
+}
+
+void ChunkSerializer::FieldWrite(const duckdb::TextColumn& column,
+                                 duckdb::idx_t begin, duckdb::idx_t count,
+                                 char** cursors) {
+  const auto& binding = *static_cast<const Binding*>(column.state);
+  const auto& fields = binding.self->_fields[binding.column];
+  const auto first = begin - binding.context->decoded_begin;
+  for (duckdb::idx_t row = 0; row < count; ++row) {
+    const auto& field = fields[first + row];
+    cursors[row] = reinterpret_cast<char*>(
+      CopyScratch(field.chunk, field.offset, field.size,
+                  reinterpret_cast<uint8_t*>(cursors[row])));
+  }
+}
+
+void ChunkSerializer::Write(message::Buffer& out, SerializationContext& context,
+                            const duckdb::DataChunk& chunk, duckdb::idx_t begin,
+                            duckdb::idx_t end, const RowShape& shape) {
+  if (begin >= end) {
+    return;
+  }
+  const auto columns = _columns.size();
+  SDB_ASSERT(chunk.ColumnCount() == columns);
+  auto& decoded = context.decoded;
+  decoded.resize(columns);
+  for (size_t column = 0; column < columns; ++column) {
+    duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
+                                             decoded[column]);
+  }
+  context.decoded_begin = begin;
+  _scratch.Clear();
+  for (size_t column = 0; column < columns; ++column) {
+    auto& text = _text[column];
+    if (_nodes[column]) {
+      text = _nodes[column]->Bind(decoded[column], context);
+      text.framed = _framed[column] ? &decoded[column].unified : nullptr;
+      continue;
+    }
+    auto& binding = _bindings[column];
+    binding = {this, &context, column};
+    const auto& serializer = _columns[column];
+    if (serializer.size) {
+      text = {.size = ExactSize, .write = ExactWrite, .state = &binding};
+    } else if (serializer.write) {
+      text = _rendered[column].Bind(BoundedRender, serializer.fixed, &binding);
+    } else {
+      text = {.size = FieldSize, .write = FieldWrite, .state = &binding};
+    }
+    text.framed = &decoded[column].unified;
+  }
+  const duckdb::TextRowShape text_shape{
+    .tag = shape.tag,
+    .field_count = shape.field_count,
+    .delimiter = shape.delimited ? std::string_view{&context.copy_delim, 1}
+                                 : std::string_view{},
+    .first = shape.first,
+    .before = shape.before,
+    .after = shape.after,
+  };
+  const auto count = static_cast<size_t>(end - begin);
+  _rows.Measure(_text, begin, count, text_shape);
+  if (shape.tag != '\0') {
+    for (size_t row = 0; row < count; ++row) {
+      CheckMessageSize(_rows.RowSize(row) - 1);
+    }
+  }
+  for (size_t first = 0; first < count;) {
+    message::Writer writer{out};
+    const auto room = writer.Room();
+    const auto budget = room < kMinRowGroupBytes
+                          ? kMaxRowGroupBytes
+                          : std::min(room, kMaxRowGroupBytes);
+    auto last = first + 1;
+    auto total = _rows.RowSize(first);
+    for (; last < count && total + _rows.RowSize(last) <= budget; ++last) {
+      total += _rows.RowSize(last);
+    }
+    writer.Write(total, [&](uint8_t* base) {
+      return _rows.Write(_text, text_shape, first, last,
+                         reinterpret_cast<char*>(base));
+    });
+    writer.Commit(false);
+    first = last;
   }
 }
 

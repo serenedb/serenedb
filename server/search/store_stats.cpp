@@ -20,23 +20,17 @@
 
 #include "search/store_stats.h"
 
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/utils/assert.hpp>
+#include "search/store_version.h"
 
 namespace sdb::search {
 
-StoreStats StoreStats::FromReader(const irs::DirectoryReader& reader) {
-  SDB_ASSERT(reader);
+StoreStats StoreStats::FromVersion(const StoreVersion& version) {
   StoreStats stats;
-  auto& segments = reader->Meta().index_meta.segments;
-  stats.numSegments = segments.size();
-  stats.numDocs = reader->docs_count();
-  stats.numLiveDocs = reader->live_docs_count();
-  stats.numFiles = 1 + stats.numSegments;
-  for (const auto& segment : segments) {
-    const auto& meta = segment.meta;
-    stats.indexSize += meta.byte_size;
-    stats.numFiles += meta.files.size();
+  stats.numSegments = version.Segments().size();
+  stats.numDocs = version.Docs();
+  stats.numLiveDocs = version.LiveDocs();
+  for (const auto& segment : version.Segments()) {
+    stats.indexSize += segment.Base().Bytes();
   }
   return stats;
 }

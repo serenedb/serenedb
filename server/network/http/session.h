@@ -24,25 +24,31 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/query_parameters.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/query_parameters.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 #include <yaclib/algo/wait_group.hpp>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
@@ -50,8 +56,6 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "catalog/cluster.h"
-#include "connector/duckdb_client_state.h"
 #include "network/cancel_registry.h"
 #include "network/connection.h"
 #include "network/cpu_resumer.h"
@@ -59,9 +63,11 @@
 #include "network/http/auth.h"
 #include "network/http/common.h"
 #include "network/http/h1_codec.h"
+#include "network/http/handler.h"
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
 #include "network/io_executor.h"
+#include "network/pg/hba.h"
 #include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/asio_ns.h"
@@ -78,10 +84,12 @@ struct HttpServerContext {
   const CredentialProvider* credentials = nullptr;
   const http::ApiKeyValidator* api_keys = nullptr;
   const http::BearerValidator* bearer = nullptr;
+  bool login = true;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get a 503 then close.
   std::atomic<uint32_t>* active = nullptr;
   uint32_t max_connections = 0;
+  uint64_t max_body_bytes = H1Limits{}.max_body_bytes;
   // Same cancel registry as the pg endpoint: http sessions register the same
   // tokens, so SQL pg_cancel/terminate_backend and server shutdown reach them.
   CancelRegistry* cancel = nullptr;
@@ -96,6 +104,7 @@ struct HttpServerContext {
   // HAProxy PROXY-protocol preface policy (off / optional / require); never
   // set on an https listener (the header precedes the TLS handshake).
   ProxyMode proxy = ProxyMode::Off;
+  std::vector<pg::hba::Subnet> proxy_from;
 };
 
 // The v2 session model (the pg-wire shape): RecvLoop and SendWriter are
@@ -121,6 +130,7 @@ class HttpSession final
       _deadline{exec.Context()},
       _router{ctx.router},
       _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -128,7 +138,9 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
-      _proxy{ctx.proxy} {}
+      _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
+      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, IoExecutor& exec)
     requires(Kind == SocketKind::Ssl)
@@ -137,6 +149,7 @@ class HttpSession final
       _deadline{exec.Context()},
       _router{ctx.router},
       _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
+      _login{ctx.login},
       _active{ctx.active},
       _cancel{ctx.cancel},
       _sessions{ctx.sessions},
@@ -144,7 +157,9 @@ class HttpSession final
       _cors_origins{ctx.cors_origins},
       _database{ctx.database},
       _schema{ctx.schema},
-      _proxy{ctx.proxy} {}
+      _proxy{ctx.proxy},
+      _proxy_from{ctx.proxy_from},
+      _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   // Run is the session's sole owner: it grabs the one shared_from_this, starts
   // the writer + cpu futures on a raw `this`, and joins both before it returns.
@@ -157,48 +172,61 @@ class HttpSession final
     _sessions->Consume<false>(Run().ToFuture());
   }
 
-  void OnStop() {}
+  void OnStop() {
+    if (_cancel_token) {
+      _cancel_token->Cancel();
+    }
+  }
 
   // --- http::ResponseSink (handler-side backpressure) ----------------------
   yaclib::Task<> Drain() final { return AwaitSendBelowHighWater(); }
   bool Broken() const noexcept final { return SendBroken(); }
 
   // --- RequestContext -------------------------------------------------------
-  // First use sets up the full SereneDB client state (like pg-wire's
-  // SetupConnection, minus the wire collector): server-side functions reach
-  // ConnectionContext through GetSereneDBContext.
   duckdb::Connection& Connection() final {
     if (!_conn) {
+      if (!_login) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+          ERR_MSG("a request to an endpoint without logins runs no SQL"));
+      }
       const std::string_view dbname =
         _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
-      auto database = catalog::FindDatabase(dbname);
-      if (!database) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CATALOG_NAME),
-                        ERR_MSG("database \"", dbname, "\" does not exist"));
-      }
-      const auto database_id = database->oid;
       const std::string_view user =
         _user.empty() ? irs::StaticStrings::kDefaultUser : _user;
-      auto login =
-        sdb::pg::RequireLoginRole(user, dbname, database->permissions);
+      auto login = sdb::pg::RequireLoginRole(user, dbname);
       if (!login.role) {
         THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
       }
       const auto& role = login.role;
+      const auto database_id = login.database;
 
-      _conn = irs::DuckDBEngine::Instance().CreateConnection();
-      _connection_ctx = std::make_shared<ConnectionContext>(
-        *_conn->context, user, role, dbname, database_id, nullptr,
-        static_cast<int32_t>(_cancel_key >> 32), _cancel);
+      _conn =
+        MakeConnection(irs::DuckDBEngine::Instance().instance(),
+                       {.user = user,
+                        .role = role,
+                        .database = dbname,
+                        .database_id = database_id,
+                        .send_gate = &this->_send_gate,
+                        .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
+                        .cancel_registry = _cancel,
+                        .client_backend = true});
+      absl::Cleanup release = [this] { ReleaseConnection(); };
+      _conn->context->SetSchedulerAccount(_task->Account());
+      _connection_ctx = &ConnectionContext::Get(*_conn->context);
+      _cancel_token->role.store(role, std::memory_order_relaxed);
       {
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
-      connector::SereneDBClientState::Register(*_conn->context,
-                                               _connection_ctx);
-      _conn->context->session_user = std::string{user};
-      connector::SetDefaultSearchPath(*_conn->context, dbname);
+      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
+      _progress =
+        sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+      sdb::pg::CheckConnectionLimits(login, dbname);
+      _conn->context->RunFunctionInTransaction(
+        [&] { _connection_ctx->ApplyRoleSettings(); });
       _conn_user = _user;
+      std::move(release).Cancel();
     }
     return *_conn;
   }
@@ -210,7 +238,7 @@ class HttpSession final
   // Connection().Query() would instead pin this scheduler worker for the
   // whole query and starve the pool under concurrent requests.
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunQuery(
-    std::string sql, bool /*writes*/) final {
+    std::string_view sql, bool /*writes*/) final {
     // Connection::Query() captures execution exceptions into the result's
     // ErrorData; the manual drive must do the same (table functions
     // THROW_SQL_ERROR), preserving the typed exception so the handlers'
@@ -234,8 +262,17 @@ class HttpSession final
       co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
   }
-
-  PreparedEntry& PreparedSlot(PreparedSlotId slot) final {
+  yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
+    duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
+    try {
+      auto& conn = Connection();
+      co_return co_await Drive(
+        conn.Submit(std::move(statement), MaterializedQuery()));
+    } catch (const std::exception& ex) {
+      co_return duckdb::make_uniq<duckdb::QueryResult>(duckdb::ErrorData{ex});
+    }
+  }
+  PreparedCache& PreparedSlot(PreparedSlotId slot) final {
     const auto index = static_cast<size_t>(slot);
     SDB_ASSERT(index < _prepared.size());
     return _prepared[index];
@@ -259,27 +296,18 @@ class HttpSession final
     duckdb::unique_ptr<duckdb::QueryResult> pending) {
     try {
       if (!pending->HasError()) {
-        // In debug interleave queries more often to see more bugs.
-#ifdef SDB_DEV
-        static constexpr int kInlineSliceBudget = 0;
-#else
-        static constexpr int kInlineSliceBudget = 8;
-#endif
-        int inline_slices = 0;
         for (;;) {
+          this->ReleaseWriters();
           const auto status =
             pending->ExecuteTask([this] { _task->RequestRun(); });
           if (duckdb::IsObservable(status)) {
             break;
           }
           if (status == duckdb::QueryResultState::NOT_READY) {
-            if (++inline_slices < kInlineSliceBudget) {
-              continue;
+            if (duckdb::TaskScheduler::ShouldYield()) {
+              co_await _task->Yield();
             }
-            inline_slices = 0;
-            co_await _task->Yield();
           } else {
-            inline_slices = 0;
             co_await _task->Park();
           }
         }
@@ -307,6 +335,7 @@ class HttpSession final
   using Transport<Kind, HttpSession<Kind>>::_stopping;
   using Transport<Kind, HttpSession<Kind>>::_producer_gate;
   using Transport<Kind, HttpSession<Kind>>::_task;
+  using Transport<Kind, HttpSession<Kind>>::_handed_off;
   using Transport<Kind, HttpSession<Kind>>::KickSend;
   using Transport<Kind, HttpSession<Kind>>::HasUnsentBytes;
   using Transport<Kind, HttpSession<Kind>>::SendBroken;
@@ -327,14 +356,31 @@ class HttpSession final
   // duck-side: the request loop. Parse -> body -> auth -> route -> handler.
   yaclib::Future<> SessionMain();
 
+  enum class ReadPhase : uint8_t {
+    Idle,
+    Request,
+    Handling,
+  };
+
+  void WaitReadDeadline();
+  void OnReadDeadline();
+
   void ReleaseConnection() {
     {
       absl::MutexLock lock{&_cancel_token->mu};
       _cancel_token->ctx = nullptr;
     }
     _prepared = {};
-    _connection_ctx.reset();
+    _progress = {};
+    _connection_ctx = nullptr;
     _conn.reset();
+  }
+
+  void BindUser(std::string user, SessionScope scope) {
+    if (_conn && (scope == SessionScope::Request || _conn_user != user)) {
+      ReleaseConnection();
+    }
+    _user = std::move(user);
   }
 
   // Incremental llhttp feed over the recv channel. Returns the head event or
@@ -354,6 +400,7 @@ class HttpSession final
   asio_ns::steady_timer _deadline;
   HttpRouter& _router;
   http::HttpAuthenticator _auth;
+  bool _login = true;
   std::atomic<uint32_t>* _active = nullptr;
   CancelRegistry* _cancel = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
@@ -364,28 +411,33 @@ class HttpSession final
   std::string_view _database;
   std::string_view _schema;
   ProxyMode _proxy = ProxyMode::Off;
+  std::span<const pg::hba::Subnet> _proxy_from;
   H1Codec _codec;
 
   message::Buffer _dechunk{kReadBlock, kWireChunkMax};
   message::Buffer _decoded{kReadBlock, kWireChunkMax};
 
-  // Read-deadline phase for RecvLoop: idle (between requests, generous
-  // keep-alive timeout) vs mid-request (strict header/body timeout).
-  std::atomic<bool> _idle{true};
+  std::atomic<ReadPhase> _read_phase{ReadPhase::Idle};
+  std::chrono::steady_clock::time_point _last_read;
+  std::chrono::steady_clock::time_point _busy_at;
+  size_t _written_seen = 0;
+  pg::LoginPeer _peer;
+  pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
   duckdb::unique_ptr<duckdb::Connection> _conn;
-  std::shared_ptr<ConnectionContext> _connection_ctx;
+  ConnectionContext* _connection_ctx = nullptr;
+  sdb::pg::ProgressRegistration _progress;
   // Statements prepared on _conn; declared after it so they are destroyed
   // first.
-  std::array<PreparedEntry, kPreparedSlots> _prepared;
+  std::array<PreparedCache, kPreparedSlots> _prepared;
   std::string _user;
   std::string _conn_user;
 };
 
 template<SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
-  if (!co_await this->ReadProxyPreface(_proxy)) {
+  if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
     co_return false;
   }
   if constexpr (Kind == SocketKind::Ssl) {
@@ -432,24 +484,25 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   auto writer = this->SendWriter();
   yaclib::Future<> cpu;
   if (co_await Negotiate()) {
-    _task = duckdb::make_shared_ptr<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(
-        irs::DuckDBEngine::Instance().instance()),
-      *_ioexec);
-    // SessionMain (eager) runs to its first Park; the bootstrap kick schedules
-    // it onto a duck worker.
+    _peer = this->Peer();
+    if (const auto ruleset = pg::hba::GetHbaRuleset();
+        _login && _auth.Enabled() && !_peer.is_local &&
+        ruleset->resolves_host) {
+      co_await this->OffIo(
+        [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
+    }
     cpu = SessionMain();
-    _task->RequestRun();
+    _handed_off = true;
+    _task->Start();
 
     for (;;) {
-      _deadline.expires_after(_idle.load(std::memory_order_acquire)
-                                ? gHttpKeepAliveTimeout
-                                : gHttpBodyTimeout);
-      _deadline.async_wait([self](const asio_ns::error_code& ec) {
-        if (!ec) {
-          self->_socket.Close();
-        }
-      });
+      _last_read = std::chrono::steady_clock::now();
+      _deadline.expires_at(
+        _last_read +
+        (_read_phase.load(std::memory_order_acquire) == ReadPhase::Request
+           ? gHttpBodyTimeout
+           : gHttpKeepAliveTimeout));
+      WaitReadDeadline();
       auto [ec, n] =
         co_await _socket.ReadSome(_recv.Reserve(kReadBlock)).NoThrow();
       _deadline.cancel();
@@ -469,6 +522,39 @@ yaclib::Task<> HttpSession<Kind>::Run() {
 }
 
 template<SocketKind Kind>
+void HttpSession<Kind>::WaitReadDeadline() {
+  _deadline.async_wait(
+    [self = this->shared_from_this()](const asio_ns::error_code& ec) {
+      if (!ec) {
+        self->OnReadDeadline();
+      }
+    });
+}
+
+template<SocketKind Kind>
+void HttpSession<Kind>::OnReadDeadline() {
+  const auto now = std::chrono::steady_clock::now();
+  if (_deadline.expiry() > now) {
+    return;
+  }
+  const auto phase = _read_phase.load(std::memory_order_acquire);
+  const auto written = _send_written.load(std::memory_order_acquire);
+  const bool sent = std::exchange(_written_seen, written) != written;
+  if (sent || phase == ReadPhase::Handling || HasUnsentBytes()) {
+    _busy_at = now;
+  }
+  const auto at = phase == ReadPhase::Request
+                    ? _last_read + gHttpBodyTimeout
+                    : std::max(_last_read, _busy_at) + gHttpKeepAliveTimeout;
+  if (at <= now || SendBroken()) {
+    _socket.Close();
+    return;
+  }
+  _deadline.expires_at(at);
+  WaitReadDeadline();
+}
+
+template<SocketKind Kind>
 yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
   for (;;) {
     // Observe the readable size ONCE and use it both to decide whether to
@@ -478,6 +564,7 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
     // *more* than what just arrived and never reparse the buffered request.
     const size_t avail = _recv.ReadableSize();
     if (avail != 0) {
+      _read_phase.store(ReadPhase::Request, std::memory_order_release);
       const auto fed = _codec.ParseHead(_recv.Front());
       _recv.Consume(fed.consumed);
       if (fed.event == H1Event::Error || fed.event == H1Event::Head ||
@@ -488,11 +575,9 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
         continue;
       }
     }
-    _idle.store(avail == 0, std::memory_order_release);
     if (!co_await AwaitMoreBytes(avail)) {
       co_return std::nullopt;
     }
-    _idle.store(false, std::memory_order_release);
   }
 }
 
@@ -589,7 +674,6 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
       if (!event) {
         break;
       }
-      _idle.store(false, std::memory_order_release);
       if (*event == H1Event::Error) {
         http::HttpResponseWriter error_writer{_send, *this,
                                               /*keep_alive=*/false,
@@ -614,6 +698,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         }
         break;
       }
+      _read_phase.store(ReadPhase::Handling, std::memory_order_release);
 
       const bool keep_alive = request.keep_alive;
       const bool head_only = request.method == HttpMethod::Head;
@@ -627,15 +712,19 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           co_await DrainSendOnTask();
           break;
         }
+        if (negotiated.acceptance == http::Acceptance::UnsupportedLevel) {
+          writer.Error(http::HttpStatus::BadRequest,
+                       "unsupported_compression_level");
+          co_await DrainSendOnTask();
+          break;
+        }
         if (negotiated.acceptance == http::Acceptance::NotAcceptable) {
           writer.Error(http::HttpStatus::NotAcceptable,
                        "no_acceptable_content_coding");
           co_await DrainSendOnTask();
           break;
         }
-        if (negotiated.coding != nullptr) {
-          writer.SetContentCoding(*negotiated.coding);
-        }
+        writer.SetContentCoding(negotiated.coding, negotiated.level);
         if (_max_conn != 0 && _active &&
             _active->load(std::memory_order_relaxed) > _max_conn) {
           writer.Fixed(http::HttpStatus::ServiceUnavailable,
@@ -646,8 +735,6 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           break;
         }
 
-        // CORS: echo an allowed Origin (credentials-safe), answer preflight
-        // here.
         std::string cors_headers;
         if (const std::string_view origin = request.Header(HttpHeader::Origin);
             !origin.empty() && !_cors_origins.empty()) {
@@ -662,9 +749,12 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
             }
           }
           if (allowed) {
-            cors_headers = absl::StrCat(
-              "Access-Control-Allow-Origin: ", origin,
-              "\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin\r\n");
+            cors_headers =
+              _cors_origins == "*"
+                ? std::string{"Access-Control-Allow-Origin: *\r\n"}
+                : absl::StrCat("Access-Control-Allow-Origin: ", origin,
+                               "\r\nAccess-Control-Allow-Credentials: "
+                               "true\r\nVary: Origin\r\n");
             if (request.method == HttpMethod::Options) {
               writer.Fixed(
                 http::HttpStatus::NoContent, "text/plain", "",
@@ -680,18 +770,10 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           }
         }
 
-        // A unix socket is inherently local; a TCP peer is loopback only if its
-        // address is 127.0.0.0/8 or ::1. A passwordless role is trusted only
-        // when this is true (see HttpAuthenticator) -- never over the network.
-        bool peer_is_loopback = true;
-        if constexpr (Kind != SocketKind::Unix) {
-          asio_ns::error_code peer_ec;
-          const auto peer_ep = _socket.Lowest().remote_endpoint(peer_ec);
-          peer_is_loopback = !peer_ec && peer_ep.address().is_loopback();
-        }
-        auto auth = _auth.Authenticate(
-          request.Header(HttpHeader::Authorization), peer_is_loopback);
-        _user = std::move(auth.context.user);
+        auto auth =
+          _login ? _auth.Authenticate(request.Header(HttpHeader::Authorization),
+                                      _peer, _database, _host)
+                 : http::AuthResult{};
         if (auth.status != http::HttpStatus::None) {
           writer.Fixed(auth.status, http::kJsonContentType,
                        R"({"error":"unauthorized"})",
@@ -699,16 +781,21 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         } else if (const auto decoding = DecodeRequestBody(request);
                    decoding.status != http::HttpStatus::None) {
           writer.Error(decoding.status, decoding.error);
-        } else if (HttpHandler* handler = _router.Match(request)) {
-          if (_conn && _user != _conn_user) {
-            ReleaseConnection();
-          }
+        } else if (const auto route = _router.Match(request); route.handler) {
+          BindUser(std::move(auth.context.user), route.session);
           try {
-            co_await handler->Handle(*this, request, writer);
-          } catch (const std::exception&) {
+            co_await route.handler->Handle(*this, request, writer);
+          } catch (const std::exception& e) {
+            SDB_ERROR(HTTP, "request handler failed: ",
+                      duckdb::ErrorData{e}.RawMessage());
             if (!writer.HeadWritten()) {
               writer.Error(http::HttpStatus::InternalError, "internal");
             }
+          }
+          if (_connection_ctx) {
+            _connection_ctx->ConsumeNotices(
+              [](const irs::pg::SqlErrorData&) {});
+            _connection_ctx->ReportIdle();
           }
           if (writer.HeadWritten() && !writer.Finished()) {
             // The head promised a body that never fully materialized; a clean
@@ -720,11 +807,8 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           if (!writer.HeadWritten()) {
             writer.Error(http::HttpStatus::InternalError, "internal");
           }
-          if (_connection_ctx) {
-            // No NoticeResponse equivalent on this protocol (and the
-            // ConnectionContext dtor asserts the queue is empty).
-            _connection_ctx->ConsumeNotices(
-              [](const irs::pg::SqlErrorData&) {});
+          if (_connection_ctx && route.session == SessionScope::Request) {
+            ReleaseConnection();
           }
         } else {
           writer.Error(http::HttpStatus::NotFound, "not_found");
@@ -742,9 +826,11 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         break;
       }
       _codec.Reset();
-      _idle.store(true, std::memory_order_release);
+      _read_phase.store(ReadPhase::Idle, std::memory_order_release);
     }
-  } catch (const std::exception&) {
+  } catch (const std::exception& e) {
+    SDB_ERROR(HTTP, "http session terminated by exception: ",
+              duckdb::ErrorData{e}.RawMessage());
   }
   co_await DrainSendOnTask();
   this->Stop();

@@ -96,6 +96,14 @@ SELECT hash('🌊') AS hash;
 hash
 12255790945742965276
 
+# DOCS_TEST: hash_city64
+# DOCS_TEST_BODY
+query
+SELECT hash_city64('🌊') AS hash_city64;
+----
+hash_city64
+15517191736451674290
+
 # DOCS_TEST: if
 # DOCS_TEST_BODY
 query
@@ -119,6 +127,21 @@ SELECT is_histogram_other_bin('') AS is_histogram_other_bin;
 ----
 is_histogram_other_bin
 t
+
+# DOCS_TEST: lastval
+
+statement ok
+CREATE SEQUENCE seq_lastval START 42;
+
+statement ok
+SELECT nextval('seq_lastval');
+
+# DOCS_TEST_BODY
+query
+SELECT lastval() AS lastval;
+----
+lastval
+42
 
 # DOCS_TEST: md5
 # DOCS_TEST_BODY
@@ -336,7 +359,7 @@ SELECT gen_random_uuid();
 
 # DOCS_TEST: getenv
 
-# getenv is only available in the command line client (serened shell), not over
+# getenv is only available in the command line client (serenedb shell), not over
 # the server protocol, so this example is illustrative.
 
 # DOCS_TEST_RAW

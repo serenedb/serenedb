@@ -1,0 +1,86 @@
+statement ok
+SET TimeZone = 'UTC';
+
+query
+SELECT justify_days(INTERVAL '1 month -1 day') AS a,
+       justify_days(INTERVAL '-1 month 1 day') AS b,
+       justify_interval(INTERVAL '-1 day -1 hour') AS c,
+       justify_interval(INTERVAL '-1 day 1 hour') AS d;
+----
+a	b	c	d
+29 days	-29 days	-1 days -01:00:00	-23:00:00
+
+query
+SELECT justify_interval(INTERVAL '1 month -1 day') AS a,
+       justify_interval(INTERVAL '1 month -1 hour') AS b,
+       justify_interval(INTERVAL '-1 month 1 day') AS c,
+       justify_interval(INTERVAL '-1 month 1 hour') AS d,
+       justify_interval(INTERVAL '1 month 1 hour') AS e;
+----
+a	b	c	d	e
+29 days	29 days 23:00:00	-29 days	-29 days -23:00:00	1 mon 01:00:00
+
+query
+SELECT justify_days(INTERVAL '1 month 1 day') AS a,
+       justify_days(INTERVAL '-1 month -1 day') AS b,
+       justify_days(INTERVAL '1 day') AS c,
+       justify_interval(INTERVAL '1 month 1 day') AS d,
+       justify_interval(INTERVAL '-1 month -1 day') AS e,
+       justify_interval(INTERVAL '-1 month -1 hour') AS f;
+----
+a	b	c	d	e	f
+1 mon 1 day	-1 mons -1 days	1 day	1 mon 1 day	-1 mons -1 days	-1 mons -01:00:00
+
+query
+SELECT date_subtract(TIMESTAMPTZ '2020-01-02 00:00+00', INTERVAL '1 day', NULL::text) AS a,
+       date_subtract(TIMESTAMPTZ '2020-01-02 00:00+00', INTERVAL '1 day', NULLIF('UTC', 'UTC')) AS b;
+----
+a	b
+NULL	NULL
+
+statement error
+SELECT justify_hours(INTERVAL '-2147483648 days -24 hours');
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT justify_hours(INTERVAL '2147483647 days 24 hours');
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT justify_days(INTERVAL '-2147483648 months -30 days');
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT interval 'P1W2147483647D';
+----
+db error: ERROR: interval field value out of range: "P1W2147483647D"
+
+
+statement error interval (field value )?out of range
+SELECT interval 'P2147483647Y';
+
+
+statement error
+SELECT interval 'PT99999999999999999999S';
+----
+db error: ERROR: interval field value out of range: "PT99999999999999999999S"
+
+
+query
+SELECT pg_input_is_valid('P1W2147483647D', 'interval') AS days, pg_input_is_valid('P9223372036854775808D', 'interval') AS digits,
+       pg_input_is_valid('PT9223372036854775807M', 'interval') AS minutes,
+       pg_input_is_valid('PT153722867280.95M', 'interval') AS minute_fraction,
+       pg_input_is_valid('PT9223372036854775807H', 'interval') AS hours,
+       pg_input_is_valid('PT2562047788.02H', 'interval') AS hour_fraction,
+       pg_input_is_valid('PT9223372036855S', 'interval') AS seconds,
+       pg_input_is_valid('PT9223372036854.9S', 'interval') AS second_fraction,
+       pg_input_is_valid('PT2562047788H', 'interval') AS fits;
+----
+days	digits	minutes	minute_fraction	hours	hour_fraction	seconds	second_fraction	fits
+f	f	f	f	f	f	f	f	t

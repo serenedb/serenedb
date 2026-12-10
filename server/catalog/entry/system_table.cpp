@@ -20,73 +20,75 @@
 
 #include "catalog/entry/system_table.h"
 
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/scalar_macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/default/default_generator.hpp>
-#include <duckdb/catalog/default/default_schemas.hpp>
-#include <duckdb/parser/parsed_data/create_macro_info.hpp>
-#include <duckdb/parser/parsed_data/create_schema_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/default/default_generator.hpp>
+#include <iresearch/catalog/default/default_schemas.hpp>
+#include <iresearch/main/extension_callback_manager.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/parsed_data/create_macro_info.hpp>
+#include <iresearch/parser/parsed_data/create_schema_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "catalog/catalog.h"
 #include "connector/column_id.h"
-#include "connector/system_table_scan.h"
-#include "pg/pg_types.h"
-#include "pg/system_catalog.h"
-#include "pg/virtual_table.h"
+#include "pg/catalog/engine/registry.h"
+#include "pg/catalog/engine/scan_function.h"
+#include "pg/catalog/engine/system_table.h"
+#include "pg/catalog/oids.h"
 
 namespace sdb::catalog {
 namespace {
 
 duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
-  const pg::VirtualTable& table) {
-  duckdb::CreateTableInfo info{schema, duckdb::Identifier{table.GetName()}};
-  info.oid = table.Id();
-  for (const auto& [name, type] :
-       duckdb::StructType::GetChildTypes(table.RowType())) {
-    info.columns.AddColumn(duckdb::ColumnDefinition{name, type});
+  const pg::SystemTable& table) {
+  duckdb::CreateTableInfo info{schema, duckdb::Identifier{table.Sql().name}};
+  info.oid = table.Sql().oid;
+  info.internal = true;
+  info.row_type_oid = static_cast<duckdb::idx_t>(table.Sql().row_type);
+  for (duckdb::idx_t i = 0; i < table.Sql().columns.size(); ++i) {
+    if (table.Sql().columns[i].not_null) {
+      info.constraints.emplace_back(
+        duckdb::make_uniq<duckdb::NotNullConstraint>(duckdb::LogicalIndex{i}));
+    }
   }
   return duckdb::make_uniq<SystemTableEntry>(catalog, schema, info, table);
 }
 
 duckdb::unique_ptr<duckdb::CatalogEntry> MakeView(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
-  const pg::StaticView& view) {
-  if (!view.info) {
+  const pg::StaticView* view) {
+  if (!view) {
     return nullptr;
   }
-  auto info = view.info->Copy();
-  info->oid = view.oid;
-  auto entry = duckdb::make_uniq<duckdb::ViewCatalogEntry>(
-    catalog, schema, info->Cast<duckdb::CreateViewInfo>());
-  entry->permissions = view.permissions;
+  auto info = view->info->Copy();
+  info->oid = view->oid;
+  auto entry = duckdb::make_uniq<SystemViewEntry>(
+    catalog, schema, info->Cast<duckdb::CreateViewInfo>(), *view);
+  entry->permissions = view->permissions;
   return entry;
 }
 
 duckdb::unique_ptr<duckdb::CatalogEntry> MakeMacro(
   duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
-  const pg::StaticFunction& function, duckdb::MacroType kind) {
-  const auto& [info, permissions] = function;
-  if (!info || info->macros[0]->type != kind) {
+  const duckdb::CreateMacroInfo* function, duckdb::MacroType kind) {
+  if (!function) {
     return nullptr;
   }
-  auto copy = info->Copy();
+  auto copy = function->Copy();
   auto& macro_info = copy->Cast<duckdb::CreateMacroInfo>();
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry;
+  macro_info.oid = function->oid;
   if (kind == duckdb::MacroType::SCALAR_MACRO) {
-    entry = duckdb::make_uniq<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
-                                                               macro_info);
-  } else {
-    entry = duckdb::make_uniq<duckdb::TableMacroCatalogEntry>(catalog, schema,
+    return duckdb::make_uniq<duckdb::ScalarMacroCatalogEntry>(catalog, schema,
                                                               macro_info);
   }
-  entry->permissions = permissions;
-  return entry;
+  return duckdb::make_uniq<duckdb::TableMacroCatalogEntry>(catalog, schema,
+                                                           macro_info);
 }
 
 duckdb::MacroType MacroKindOf(duckdb::CatalogType set) noexcept {
@@ -107,8 +109,9 @@ class SystemEntryGenerator final : public duckdb::DefaultGenerator {
     const auto& schema = _schema.name.GetIdentifierName();
     const auto& entry = name.GetIdentifierName();
     if (_set != duckdb::CatalogType::TABLE_ENTRY) {
-      return MakeMacro(catalog, _schema, pg::GetSystemFunction(schema, entry),
-                       MacroKindOf(_set));
+      const auto kind = MacroKindOf(_set);
+      return MakeMacro(catalog, _schema,
+                       pg::GetSystemFunction(schema, entry, kind), kind);
     }
     if (const auto* table = pg::GetSystemTable(schema, entry)) {
       return MakeTable(catalog, _schema, *table);
@@ -120,19 +123,18 @@ class SystemEntryGenerator final : public duckdb::DefaultGenerator {
     duckdb::vector<duckdb::Identifier> names;
     const auto& schema = _schema.name.GetIdentifierName();
     if (_set != duckdb::CatalogType::TABLE_ENTRY) {
-      const auto kind = MacroKindOf(_set);
-      pg::VisitSystemFunctions(schema, [&](const pg::StaticFunction& function) {
-        if (function.first->macros[0]->type == kind) {
-          names.emplace_back(function.first->GetFunctionName());
-        }
-      });
+      pg::VisitSystemFunctions(
+        schema, MacroKindOf(_set),
+        [&](std::string_view function, const duckdb::CreateMacroInfo&) {
+          names.emplace_back(function);
+        });
       return names;
     }
-    pg::VisitSystemTables(schema, [&](const pg::VirtualTable& table) {
-      names.emplace_back(table.GetName());
+    pg::VisitSystemTables(schema, [&](const pg::SystemTable& table) {
+      names.emplace_back(table.Sql().name);
     });
     pg::VisitSystemViews(schema, [&](const pg::StaticView& view) {
-      names.emplace_back(view.info->GetViewName());
+      names.emplace_back(view.name);
     });
     return names;
   }
@@ -142,56 +144,27 @@ class SystemEntryGenerator final : public duckdb::DefaultGenerator {
   duckdb::CatalogType _set;
 };
 
-class SystemSchemaGenerator final : public duckdb::DefaultGenerator {
- public:
-  using DefaultGenerator::DefaultGenerator;
-
-  duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
-    duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
-    if (!duckdb::DefaultSchemaGenerator::IsDefaultSchema(name)) {
-      return nullptr;
-    }
-    duckdb::CreateSchemaInfo info;
-    info.SetQualifiedName(duckdb::QualifiedName({name}, duckdb::Identifier()));
-    info.internal = true;
-    info.oid = name == duckdb::Identifier{irs::StaticStrings::kPgCatalogSchema}
-                 ? pg::kPgCatalogSchema
-                 : pg::kPgInformationSchema;
-    info.permissions.owner = pg::kRootUser;
-    auto schema = duckdb::make_uniq<duckdb::DuckSchemaEntry>(catalog, info);
-    for (const auto set :
-         {duckdb::CatalogType::TABLE_ENTRY, duckdb::CatalogType::MACRO_ENTRY,
-          duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
-      schema->GetCatalogSet(set).SetDefaultGenerator(
-        duckdb::make_uniq<SystemEntryGenerator>(catalog, *schema, set));
-    }
-    return schema;
-  }
-
-  duckdb::vector<duckdb::Identifier> GetDefaultEntries() final {
-    return {duckdb::Identifier{irs::StaticStrings::kPgCatalogSchema},
-            duckdb::Identifier{irs::StaticStrings::kInformationSchema}};
-  }
-};
-
 }  // namespace
 
 SystemTableEntry::SystemTableEntry(duckdb::Catalog& catalog,
                                    duckdb::SchemaCatalogEntry& schema,
                                    duckdb::CreateTableInfo& info,
-                                   const pg::VirtualTable& table)
-  : duckdb::TableCatalogEntry{catalog, schema, info},
-    _columns{std::move(info.columns)},
-    _table{table} {
+                                   const pg::SystemTable& table)
+  : duckdb::TableCatalogEntry{catalog, schema, info}, _table{table} {
   internal = true;
-  permissions.owner = pg::kRootUser;
-  const auto acl = table.GetAcl();
-  permissions.acl.assign(acl.begin(), acl.end());
+  permissions = pg::SystemPermissions(table.SuperuserOnly());
+  for (const auto& column : table.Columns().Logical()) {
+    has_column_acls |= !column.Acl().empty();
+  }
+}
+
+const duckdb::ColumnList& SystemTableEntry::GetColumns() const {
+  return _table.Columns();
 }
 
 duckdb::TableFunction SystemTableEntry::GetScanFunction(
   duckdb::ClientContext&, duckdb::unique_ptr<duckdb::FunctionData>& bind_data) {
-  return connector::BindSystemTableScan(*this, bind_data);
+  return pg::BindSystemTableScan(*this, bind_data);
 }
 
 duckdb::virtual_column_map_t SystemTableEntry::GetVirtualColumns() const {
@@ -199,12 +172,104 @@ duckdb::virtual_column_map_t SystemTableEntry::GetVirtualColumns() const {
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
+  result.insert({duckdb::COLUMN_IDENTIFIER_EMPTY,
+                 duckdb::TableColumn{duckdb::Identifier{""},
+                                     duckdb::LogicalType::BOOLEAN}});
   return result;
 }
 
+void RefuseSystemCatalog(const duckdb::CatalogEntry& relation) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+    ERR_MSG("permission denied: \"", relation.name.GetIdentifierName(),
+            "\" is a system catalog"));
+}
+
+duckdb::Catalog& SystemTableEntry::GetStorageCatalog(duckdb::ClientContext&) {
+  RefuseSystemCatalog(*this);
+}
+
+SystemViewEntry::SystemViewEntry(duckdb::Catalog& catalog,
+                                 duckdb::SchemaCatalogEntry& schema,
+                                 duckdb::CreateViewInfo& info,
+                                 const pg::StaticView& view)
+  : duckdb::ViewCatalogEntry{catalog, schema, info}, _view{view} {}
+
+duckdb::shared_ptr<duckdb::ViewColumnInfo> SystemViewEntry::GetColumnInfo()
+  const {
+  return _view.columns.atomic_load();
+}
+
+void SystemViewEntry::BindView(duckdb::ClientContext& context,
+                               duckdb::BindViewAction action) {
+  if (action == duckdb::BindViewAction::BIND_IF_UNBOUND && GetColumnInfo()) {
+    return;
+  }
+  duckdb::ViewCatalogEntry::BindView(context, action);
+  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+}
+
+void SystemViewEntry::UpdateBinding(
+  const duckdb::vector<duckdb::LogicalType>& types,
+  const duckdb::vector<duckdb::Identifier>& names) {
+  const auto columns = GetColumnInfo();
+  if (columns && columns->types == types && columns->names == names) {
+    return;
+  }
+  duckdb::ViewCatalogEntry::UpdateBinding(types, names);
+  _view.columns.atomic_store(duckdb::ViewCatalogEntry::GetColumnInfo());
+}
+
 void MountSystemSchemas(SereneDBCatalog& catalog) {
-  catalog.GetSchemaCatalogSet().SetDefaultGenerator(
-    duckdb::make_uniq<SystemSchemaGenerator>(catalog));
+  auto data =
+    duckdb::CatalogTransaction::GetSystemTransaction(catalog.GetDatabase());
+  auto& builtins = duckdb::Catalog::GetSystemCatalog(catalog.GetDatabase())
+                     .Cast<BaseCatalog>()
+                     .Set(duckdb::CatalogType::SCHEMA_ENTRY);
+  const auto builtin = [&](std::string_view name) -> Schema& {
+    return builtins.GetCommitted(duckdb::Identifier{std::string{name}})
+      ->Cast<Schema>();
+  };
+  for (const auto& [name, oid] :
+       {std::pair{irs::StaticStrings::kPgCatalogSchema, pg::kPgCatalogSchema},
+        std::pair{irs::StaticStrings::kInformationSchema,
+                  pg::kPgInformationSchema}}) {
+    duckdb::CreateSchemaInfo info;
+    info.SetQualifiedName(duckdb::QualifiedName(
+      {duckdb::Identifier{std::string{name}}}, duckdb::Identifier()));
+    info.internal = true;
+    info.oid = oid;
+    info.permissions = pg::SchemaPermissions();
+    auto& schema = catalog.CreateSchema(data, info)->Cast<Schema>();
+    for (const auto set :
+         {duckdb::CatalogType::TABLE_ENTRY, duckdb::CatalogType::MACRO_ENTRY,
+          duckdb::CatalogType::TABLE_MACRO_ENTRY}) {
+      schema.Set(set).SetDefaults(
+        duckdb::make_uniq<SystemEntryGenerator>(catalog, schema, set));
+    }
+    if (catalog.GetAttached().IsTemporary()) {
+      continue;
+    }
+    schema.Inherit(builtin(name), false);
+    if (name == irs::StaticStrings::kInformationSchema) {
+      schema.Inherit(builtin(irs::StaticStrings::kPgCatalogSchema), true);
+    }
+  }
+  if (catalog.GetAttached().IsTemporary()) {
+    return;
+  }
+  for (const auto& name :
+       duckdb::ExtensionCallbackManager::Get(catalog.GetDatabase())
+         .GetExtensionSchemas()) {
+    auto& source = builtin(name);
+    duckdb::CreateSchemaInfo info;
+    info.SetQualifiedName(
+      duckdb::QualifiedName({duckdb::Identifier{name}}, duckdb::Identifier()));
+    info.internal = true;
+    info.oid = source.oid;
+    info.permissions = pg::SchemaPermissions();
+    catalog.CreateSchema(data, info)->Cast<Schema>().Inherit(source, false);
+  }
 }
 
 }  // namespace sdb::catalog

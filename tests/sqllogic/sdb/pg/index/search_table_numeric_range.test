@@ -1,0 +1,369 @@
+statement ok
+CREATE TABLE snr (pk INTEGER PRIMARY KEY, num INTEGER, tag VARCHAR, emb FLOAT[2])
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX snr_idx ON snr
+  USING inverted(pk, num, tag, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO snr SELECT i, i, CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END,
+  [i::FLOAT, 0]::FLOAT[2] FROM range(2000) t(i);
+
+query
+SELECT count(*) FROM snr WHERE num BETWEEN 1200 AND 1500;
+----
+count
+301
+
+query
+SELECT pk FROM snr WHERE num <= 1500
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1500
+1499
+1498
+
+query
+SELECT pk FROM snr WHERE (num BETWEEN 1200 AND 1500)::boost(2)
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1500
+1499
+1498
+
+query
+SELECT count(*) FROM snr WHERE (num <= 1500)::boost(2);
+----
+count
+1501
+
+query
+SELECT count(*) FROM snr WHERE (num <= 1500 OR tag = 'odd')::merge('max');
+----
+count
+1751
+
+query
+SELECT count(*) FROM snr WHERE (num BETWEEN 1200 AND 1500)::score('constant(1)');
+----
+count
+301
+
+query
+SELECT count(*) FROM snr WHERE num BETWEEN 100 AND 1899;
+----
+count
+1800
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM snr WHERE num BETWEEN 100 AND 1899;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=400) Table: snr; Output: row-count only
+    Index Filter:
+      Granular Range {Field: num(numeric); Range: >=100, <=1899}
+
+query
+SELECT sum(pk) FROM snr WHERE num <= 1500 AND tag = 'odd';
+----
+sum
+562500
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(pk) FROM snr WHERE num <= 1500 AND tag = 'odd';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=400) Table: snr; Projections: pk
+    Index Filter:
+      And
+        Terms {Field: tag(string); Values: 'odd'}
+        Granular Range {Field: num(numeric); Range: <=1500}
+
+statement ok
+PREPARE snr_wide(INTEGER, INTEGER) AS
+  SELECT count(*) FROM snr WHERE num BETWEEN $1 AND $2;
+
+query
+EXECUTE snr_wide(100, 1899);
+----
+count
+1800
+
+statement ok
+DEALLOCATE snr_wide;
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE num <= 1500
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: (num <= 1500); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: <=1500}
+
+query
+SELECT pk FROM snr WHERE num <= 1000
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1000
+999
+998
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE num <= 1000
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: (num <= 1000); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: <=1000}
+
+query
+SELECT pk FROM snr WHERE num <= 40
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+40
+39
+38
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE num <= 40
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: (num <= 40); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: <=40}
+
+query
+SELECT pk FROM snr WHERE num BETWEEN 1200 AND 1240
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1240
+1239
+1238
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE num >= 1200 AND num <= 1240
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: (num BETWEEN 1200 AND 1240); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: >=1200, <=1240}
+
+query
+SELECT pk FROM snr WHERE tag = 'even' OR num > 1500
+  ORDER BY emb <-> [1400.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1400
+1402
+1398
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE tag = 'even' OR num > 1500
+  ORDER BY emb <-> [1400.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: ((tag = 'even') OR (num > 1500)); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Or
+      Terms {Field: tag(string); Values: 'even'}
+      Granular Range {Field: num(numeric); Range: >1500}
+
+query
+SELECT pk FROM snr WHERE num < 10 OR num > 1500
+  ORDER BY emb <-> [1400.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1501
+1502
+1503
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr WHERE num < 10 OR num > 1500
+  ORDER BY emb <-> [1400.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: ((num < 10) OR (num > 1500)); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Or
+      Granular Range {Field: num(numeric); Range: <10}
+      Granular Range {Field: num(numeric); Range: >1500}
+
+query
+SELECT count(*) FROM snr WHERE tag = 'even' OR num > 1500;
+----
+count
+1250
+
+statement ok
+CREATE TABLE snr_f (pk INTEGER PRIMARY KEY, val DOUBLE, emb FLOAT[2])
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX snr_f_idx ON snr_f
+  USING inverted(pk, val, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO snr_f SELECT i, i * 0.5, [i::FLOAT, 0]::FLOAT[2]
+  FROM range(2000) t(i);
+
+query
+SELECT pk FROM snr_f WHERE val <= 20.0
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+40
+39
+38
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr_f WHERE val <= 20.0
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr_f; Index or Column Filter: (val <= 20); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: val(numeric); Range: <=20}
+
+query
+SELECT pk FROM snr_f WHERE val <= 750.0
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1500
+1499
+1498
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr_f WHERE val <= 750.0
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr_f; Index or Column Filter: (val <= 750); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: val(numeric); Range: <=750}
+
+query
+SELECT count(*) FROM snr_f WHERE val BETWEEN 100.25 AND 110.0;
+----
+count
+20
+
+statement ok
+CREATE TABLE snr_t (pk INTEGER PRIMARY KEY, d DATE, ts TIMESTAMP, w DOUBLE,
+  emb FLOAT[2]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX snr_t_idx ON snr_t
+  USING inverted(pk, d, ts, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO snr_t SELECT i, DATE '2000-01-01' + i::INTEGER,
+  TIMESTAMP '2000-01-01' + i * INTERVAL 1 HOUR, i * 0.5,
+  [i::FLOAT, 0]::FLOAT[2] FROM range(2000) t(i);
+
+query
+SELECT count(*) FROM snr_t WHERE d >= DATE '2005-01-01';
+----
+count
+173
+
+query
+SELECT count(*) FROM snr_t WHERE ts < TIMESTAMP '2000-01-02 00:00:00';
+----
+count
+24
+
+query
+SELECT pk FROM snr_t WHERE d >= DATE '2005-01-01'
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1827
+1828
+1829
+
+statement ok
+PREPARE snr_t_date AS SELECT pk FROM snr_t WHERE d >= $1
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+
+query
+EXECUTE snr_t_date(DATE '2005-01-01');
+----
+pk
+1827
+1828
+1829
+
+query
+EXECUTE snr_t_date(DATE '2005-06-01');
+----
+pk
+1978
+1979
+1980
+
+query
+SELECT pk FROM snr_t WHERE w = 750.0
+  ORDER BY emb <-> [100.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+1500
+
+statement ok
+CREATE TABLE snr_n (pk INTEGER PRIMARY KEY, num INTEGER, emb FLOAT[2])
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX snr_n_idx ON snr_n
+  USING inverted(pk, num, emb hnsw (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO snr_n SELECT i, NULL, [i::FLOAT, 0]::FLOAT[2] FROM range(2000) t(i);
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+query
+SELECT pk FROM snr_n WHERE num <= 1500
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr_n WHERE num <= 1500
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr_n; Index or Column Filter: (num <= 1500); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: <=1500}
+
+query
+SELECT pk FROM snr_n WHERE num <= 40
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+pk
+
+query
+EXPLAIN (FORMAT compact) SELECT pk FROM snr_n WHERE num <= 40
+  ORDER BY emb <-> [1600.4, 0]::FLOAT[2] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=400) Table: snr_n; Index or Column Filter: (num <= 40); Score: l2_distance(emb, FLOAT[2]); Top: 3; Projections: pk
+  Index Filter:
+    Granular Range {Field: num(numeric); Range: <=40}
+
+statement ok
+RESET disabled_optimizers;

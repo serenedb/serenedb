@@ -20,56 +20,73 @@
 
 #pragma once
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <iresearch/common/radix.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
+#include <type_traits>
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/utils/numeric_utils.hpp"
 
 namespace irs {
 
-using numeric_utils::NumericTermCount;
+template<typename T>
+inline constexpr bool kInlineNumericTerm =
+  numeric_utils::kNumericTermSize<T> <= duckdb::string_t::INLINE_LENGTH;
 
-template<typename T, uint32_t Step = numeric_utils::kPrecisionStepDef,
-         typename ValueAt>
+template<typename T, typename ValueAt>
 void AppendNumericTermsBlock(duckdb::string_t* out, size_t count,
                              ValueAt&& value_at) {
-  namespace nu = numeric_utils;
-  using Enc = typename nu::NumericEncodeOf<T>::Traits;
-  using U = typename Enc::type;
-  constexpr uint32_t kBits = BitsRequired<U>();
-  constexpr uint32_t kTerms = NumericTermCount<T>(Step);
-  static_assert(1 + sizeof(U) <= duckdb::string_t::INLINE_LENGTH);
-
-  for (size_t i = 0; i < count; ++i) {
-    const U payload =
-      nu::NumericEncodeOf<T>::Integral(value_at(i)) ^ (U{1} << (kBits - 1));
-    for (uint32_t s = 0; s < kTerms; ++s) {
-      const uint32_t shift = s * Step;
-      auto& slot = out[i * kTerms + s];
-      std::memset(&slot, 0, sizeof slot);
-      auto* p = reinterpret_cast<byte_type*>(&slot) + sizeof(uint32_t);
-      p[0] = static_cast<byte_type>(shift) + Enc::TYPE_MAGIC;
-      const U be = absl::big_endian::FromHost(
-        payload & (std::numeric_limits<U>::max() ^ ((U{1} << shift) - U{1})));
-      std::memcpy(p + 1, &be, sizeof(U));
-      const uint32_t n = static_cast<uint32_t>(nu::EncodedSize<U>(shift) + 1);
-      std::memcpy(&slot, &n, sizeof n);
+  using Key =
+    std::conditional_t<sizeof(T) == sizeof(uint64_t), uint64_t, uint32_t>;
+  static_assert(sizeof(Key) == sizeof(T));
+  static_assert(std::endian::native == std::endian::little);
+  static_assert(sizeof(duckdb::string_t) == 2 * sizeof(uint64_t));
+  static_assert(kInlineNumericTerm<T>);
+  constexpr uint64_t kHead = numeric_utils::kNumericTermSize<T>;
+  Key keys[TokenBatch::kCapacity];
+  for (size_t base = 0; base < count; base += TokenBatch::kCapacity) {
+    const auto n = std::min(count - base, TokenBatch::kCapacity);
+    for (size_t i = 0; i < n; ++i) {
+      duckdb::Radix::EncodeData<T>(
+        reinterpret_cast<duckdb::data_ptr_t>(keys + i), value_at(base + i));
+    }
+    for (size_t i = 0; i < n; ++i) {
+      const uint64_t key = keys[i];
+      const uint64_t words[] = {kHead | key << 32, key >> 32};
+      std::memcpy(static_cast<void*>(out + base + i), words, sizeof(words));
     }
   }
 }
 
-template<typename T, uint32_t Step = numeric_utils::kPrecisionStepDef>
-void AppendNumericTermsBlock(duckdb::string_t* out, std::span<const T> values) {
-  AppendNumericTermsBlock<T, Step>(
-    out, values.size(), [values](size_t i) noexcept { return values[i]; });
+template<typename T, typename ValueAt>
+void AppendNumericTermsBlock(duckdb::string_t* out, size_t count,
+                             ValueAt&& value_at, byte_type* keys) {
+  static_assert(!kInlineNumericTerm<T>);
+  constexpr auto kSize =
+    static_cast<uint32_t>(numeric_utils::kNumericTermSize<T>);
+  for (size_t i = 0; i < count; ++i) {
+    auto* key = keys + i * kSize;
+    numeric_utils::EncodeNumericTerm<T>(key, value_at(i));
+    out[i] = duckdb::string_t{reinterpret_cast<const char*>(key), kSize};
+  }
 }
 
-template<typename T, uint32_t Step = numeric_utils::kPrecisionStepDef>
+template<typename T>
+void AppendNumericTermsBlock(duckdb::string_t* out, std::span<const T> values) {
+  AppendNumericTermsBlock<T>(out, values.size(),
+                             [values](size_t i) noexcept { return values[i]; });
+}
+
+template<typename T>
 void AppendNumericTermsBlock(TokenBatch& batch, std::span<const T> values) {
-  constexpr uint32_t kTerms = NumericTermCount<T>(Step);
-  SDB_ASSERT(batch.count + values.size() * kTerms <= TokenBatch::kCapacity);
-  AppendNumericTermsBlock<T, Step>(batch.terms + batch.count, values);
-  batch.count += static_cast<uint32_t>(values.size()) * kTerms;
+  SDB_ASSERT(batch.count + values.size() <= TokenBatch::kCapacity);
+  AppendNumericTermsBlock<T>(batch.terms + batch.count, values);
+  batch.count += static_cast<uint32_t>(values.size());
 }
 
 }  // namespace irs

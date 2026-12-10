@@ -38,12 +38,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <duckdb/main/database.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -53,7 +51,9 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "tests_shared.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -64,13 +64,13 @@ class IndexColumnTestCase : public ::testing::TestWithParam<bool> {
   }
 };
 
-// Encode a `std::string` with the legacy `irs::WriteStr` shape (length-
+// Encode a `std::string` with the legacy `WriteStr` shape (length-
 // prefix + raw bytes) into an `irs::bstring`. Lets us match the legacy
 // tests' "stored a length-prefixed string per doc" pattern verbatim.
 irs::bstring EncodeStr(std::string_view s) {
   irs::bstring buf;
   irs::tests::BstringDataOutput out{buf};
-  irs::WriteStr(out, s);
+  tests::WriteStr(out, s);
   return buf;
 }
 
@@ -95,7 +95,7 @@ irs::bytes_view AsBytes(const irs::bstring& buf) noexcept {
 // dependent), so the per-doc validity assertion lives in `FetchAndExpect`
 // below, which talks to the validity track via `BlobPointReader`.
 template<typename Present, typename Payload>
-void VisitAndExpect(const irs::ColReader& reader,
+void VisitAndExpect(const irs::SegmentReader& reader,
                     const irs::ColumnReader& column, uint64_t docs_count,
                     Present is_present, Payload expected_payload) {
   uint64_t visited = 0;
@@ -130,7 +130,7 @@ void VisitAndExpect(const irs::ColReader& reader,
 // Per-doc lookup via BlobPointReader (the legacy "iterate" path; on the new
 // cs there's no warm/cold cache distinction at this level).
 template<typename Present, typename Payload>
-void FetchAndExpect(const irs::ColReader& reader,
+void FetchAndExpect(const irs::SegmentReader& reader,
                     const irs::ColumnReader& column, uint64_t docs_count,
                     Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
@@ -192,7 +192,7 @@ std::vector<irs::doc_id_t> MakeScrambledDocs(uint64_t docs_count) {
 // and assert the validity/payload for each. Reused by the random-access
 // sub-scenarios in every test.
 template<typename Present, typename Payload>
-void FetchDocsAndExpect(const irs::ColReader& reader,
+void FetchDocsAndExpect(const irs::SegmentReader& reader,
                         const irs::ColumnReader& column,
                         const std::vector<irs::doc_id_t>& docs,
                         Present is_present, Payload expected_payload) {
@@ -215,7 +215,7 @@ void FetchDocsAndExpect(const irs::ColReader& reader,
 // On the new cs, FetchValidity returns false for any row >= RowCount(),
 // so a fresh BlobPointReader sees `invalid()` as out-of-bounds.
 template<typename Present, typename Payload>
-void CheckBoundaries(const irs::ColReader& reader,
+void CheckBoundaries(const irs::SegmentReader& reader,
                      const irs::ColumnReader& column, uint64_t docs_count,
                      Present is_present, Payload expected_payload) {
   irs::ColumnReader::BlobPointReader cursor{reader, column};
@@ -256,7 +256,7 @@ void CheckBoundaries(const irs::ColReader& reader,
 // cursor. Mirrors the legacy "seek + next(x5)" sub-scenario. Skips any
 // of the K..K+5 docs that fall outside the column's row range.
 template<typename Present, typename Payload>
-void SeekAndNextFive(const irs::ColReader& reader,
+void SeekAndNextFive(const irs::SegmentReader& reader,
                      const irs::ColumnReader& column, uint64_t docs_count,
                      irs::doc_id_t start, Present is_present,
                      Payload expected_payload) {
@@ -286,7 +286,7 @@ void SeekAndNextFive(const irs::ColReader& reader,
 // "seek backwards" is to construct a fresh BlobPointReader at the
 // destination. This still proves the column can be re-entered at any row.
 template<typename Present, typename Payload>
-void SeekBackwardsAndNextFive(const irs::ColReader& reader,
+void SeekBackwardsAndNextFive(const irs::SegmentReader& reader,
                               const irs::ColumnReader& column,
                               uint64_t docs_count, irs::doc_id_t big,
                               irs::doc_id_t small, Present is_present,
@@ -335,8 +335,7 @@ void SeekBackwardsAndNextFive(const irs::ColReader& reader,
 irs::ColumnWriter& OpenBlobColumnSmallRg(irs::ColWriter& w, irs::field_id id,
                                          uint32_t row_group_size) {
   return w.OpenColumn(id, duckdb::LogicalType::BLOB,
-                      /*skip_validity=*/false, row_group_size,
-                      duckdb::CompressionType::COMPRESSION_AUTO, false);
+                      {.row_group_size = row_group_size});
 }
 
 }  // namespace
@@ -346,7 +345,7 @@ irs::ColumnWriter& OpenBlobColumnSmallRg(irs::ColWriter& w, irs::field_id id,
 // `MakeCsReader` finds nothing on disk -> nullptr. Repeated reads stay stable
 // (still nullptr each time).
 TEST_P(IndexColumnTestCase, read_empty_doc_attributes) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "empty";
 
   {
@@ -368,7 +367,7 @@ TEST_P(IndexColumnTestCase, read_empty_doc_attributes) {
 // payloads and validity, IsNullDoc reports the gap on "prefix", and the
 // access patterns (full scan + per-doc fetch) both produce the same data.
 TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "basic";
   constexpr irs::field_id kNameId = 0;
   constexpr irs::field_id kPrefixId = 1;
@@ -406,9 +405,10 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
     }
 
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto check_round_trip = [&](const irs::ColReader& reader) {
+  auto check_round_trip = [&](const irs::SegmentReader& reader) {
     // Invalid column id -> null.
     EXPECT_EQ(nullptr, reader.Column(/*id=*/42));
     EXPECT_FALSE(reader.HasColumn(/*id=*/42));
@@ -536,7 +536,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
 // exercises both the full-column scan and per-doc fetch paths on each
 // column. Reopens the reader to verify the file is self-sufficient.
 TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "big";
   constexpr irs::field_id kIdId = 0;
   constexpr irs::field_id kLabelId = 1;
@@ -559,10 +559,11 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
       irs::tests::AppendBlob(label_cw, doc, AsBytes(label_enc));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
   auto verify_one_column =
-    [&](const irs::ColReader& reader, irs::field_id field,
+    [&](const irs::SegmentReader& reader, irs::field_id field,
         std::function<std::string(irs::doc_id_t)> value_of) {
       const auto* col = reader.Column(field);
       ASSERT_NE(nullptr, col);
@@ -600,7 +601,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
       }
     };
 
-  auto verify_both = [&](const irs::ColReader& reader) {
+  auto verify_both = [&](const irs::SegmentReader& reader) {
     verify_one_column(reader, kIdId, IdValue);
     verify_one_column(reader, kLabelId, LabelValue);
 
@@ -680,7 +681,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
 // IsNullDoc must be false for every written doc. Verifies the same shape
 // on a freshly-loaded reader.
 TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "dense_dense_mask";
   constexpr irs::field_id kId = 0;
   // 4096 docs / row_group_size=512 -> 8 row groups. This exercises the
@@ -698,19 +699,20 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
       irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
   auto always_present = [](irs::doc_id_t) { return true; };
   auto empty_payload = [](irs::doc_id_t) { return irs::bstring{}; };
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
     // Multi-row-group: the writer must have produced >1 data RG given the
     // small row_group_size we chose.
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan: every doc visited, payload always empty.
     {
@@ -780,7 +782,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
 // payload shape (a serialised uint64_t).
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_dense_column_dense_fixed_length) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "dense_fixed_length";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -791,7 +793,7 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.WriteU64(static_cast<uint64_t>(doc) * 11 + 3);
+    out.Write<uint64_t>(static_cast<uint64_t>(doc) * 11 + 3);
     return buf;
   };
   auto always_present = [](irs::doc_id_t) { return true; };
@@ -805,14 +807,15 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(payload));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     VisitAndExpect(reader, *col, kDocsCount, always_present, MakePayload);
     FetchAndExpect(reader, *col, kDocsCount, always_present, MakePayload);
@@ -906,7 +909,7 @@ TEST_P(IndexColumnTestCase,
 // constant per row, exercising the codec choice for repeated values.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_dense_column_dense_fixed_offset) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "dense_fixed_offset";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -916,7 +919,7 @@ TEST_P(IndexColumnTestCase,
   const irs::bstring kPayload = [] {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.WriteU32(0xdeadbeef);
+    out.Write<uint32_t>(0xdeadbeef);
     return buf;
   }();
 
@@ -928,18 +931,19 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
   auto always_present = [](irs::doc_id_t) { return true; };
   auto same_payload = [&](irs::doc_id_t) { return kPayload; };
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
     // 4096 rows / 1024 per RG -> 4 data RGs.
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     VisitAndExpect(reader, *col, kDocsCount, always_present, same_payload);
     FetchAndExpect(reader, *col, kDocsCount, always_present, same_payload);
@@ -1010,7 +1014,7 @@ TEST_P(IndexColumnTestCase,
 // string of `to_string(doc)`; mirror that.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_dense_column_dense_variable_length) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "dense_variable_length";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1038,14 +1042,15 @@ TEST_P(IndexColumnTestCase,
       irs::tests::AppendBlob(cw, doc, AsBytes(enc));
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan: every doc visited in order, decoded payload matches.
     {
@@ -1114,7 +1119,7 @@ TEST_P(IndexColumnTestCase,
 // carry the column; the rest are null. Fixed 8-byte payload when present.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_dense_fixed_length) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_fixed_length";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1124,7 +1129,7 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.WriteU64(static_cast<uint64_t>(doc) * 31 + 5);
+    out.Write<uint64_t>(static_cast<uint64_t>(doc) * 31 + 5);
     return buf;
   };
 
@@ -1141,9 +1146,10 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1230,7 +1236,7 @@ TEST_P(IndexColumnTestCase,
 // column; when present the payload is a single constant 4-byte value.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_dense_fixed_offset) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_fixed_offset";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1238,7 +1244,7 @@ TEST_P(IndexColumnTestCase,
   const irs::bstring kPayload = [] {
     irs::bstring buf;
     irs::tests::BstringDataOutput out{buf};
-    out.WriteU32(0xcafebabe);
+    out.Write<uint32_t>(0xcafebabe);
     return buf;
   }();
 
@@ -1257,9 +1263,10 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1340,7 +1347,7 @@ TEST_P(IndexColumnTestCase,
 // of 3 are absent), value width varies row-to-row.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_dense_variable_length) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_variable_length";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1369,14 +1376,15 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
     EXPECT_EQ(col->RowCount(), kDocsCount);
-    EXPECT_GT(col->DataRgCount(), 1u);
+    EXPECT_GT(col->DataBlocks().size(), 1u);
 
     // Full scan smoke check: cs Reader's data-side scan runs without
     // throwing and reports payloads for present docs. The data-side
@@ -1447,7 +1455,7 @@ TEST_P(IndexColumnTestCase,
 // column, payload is empty (mask-only). Exercises mostly-null validity.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_sparse_mask) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_sparse_mask";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1469,9 +1477,10 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1555,7 +1564,7 @@ TEST_P(IndexColumnTestCase,
 // Mirror of the dense_mask test but with a few holes scattered through.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_dense_mask) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_dense_mask";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1577,9 +1586,10 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));
@@ -1663,7 +1673,7 @@ TEST_P(IndexColumnTestCase,
 // dense+variable_length test.
 TEST_P(IndexColumnTestCase,
        read_write_doc_attributes_sparse_column_sparse_variable_length) {
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kSegment = "sparse_sparse_variable_length";
   constexpr irs::field_id kId = 0;
   constexpr uint64_t kDocsCount = 4096;
@@ -1694,9 +1704,10 @@ TEST_P(IndexColumnTestCase,
       }
     }
     writer->Commit(kDocsCount);
+    dir.Seal(kSegment, *writer->TakeReader());
   }
 
-  auto verify = [&](const irs::ColReader& reader) {
+  auto verify = [&](const irs::SegmentReader& reader) {
     const auto* col = reader.Column(kId);
     ASSERT_NE(nullptr, col);
     ASSERT_TRUE(reader.HasColumn(kId));

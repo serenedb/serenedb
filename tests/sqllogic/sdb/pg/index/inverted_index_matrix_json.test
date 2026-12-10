@@ -47,9 +47,6 @@ CREATE INDEX m_j_prim_col_kw ON m_j_prim USING inverted(pk, j kw_dict);
 statement ok
 INSERT INTO m_j_prim VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null');
 
-statement ok
-VACUUM (REFRESH_TABLE) m_j_prim;
-
 query
 SELECT pk FROM m_j_prim_col_kw WHERE j @@ ts_like('alpha') ORDER BY pk;
 ----
@@ -61,7 +58,35 @@ pk
 statement error
 INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
 ----
-db error: ERROR: Failed to commit: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
+
+
+# JSON column under a wildcard dictionary: LIKE patterns match its string
+# leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs.
+statement ok
+CREATE TEXT SEARCH DICTIONARY wild_dict AS generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE TABLE m_j_wild(pk INTEGER PRIMARY KEY, j JSON);
+
+statement ok
+CREATE INDEX m_j_wild_col ON m_j_wild USING inverted(pk, j wild_dict);
+
+statement ok
+INSERT INTO m_j_wild VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null'), (5, NULL), (6, '"alphabet"');
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('alpha%') ORDER BY pk;
+----
+pk
+1
+6
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('%bet') ORDER BY pk;
+----
+pk
+6
 
 
 statement ok
@@ -69,9 +94,6 @@ INSERT INTO m_j VALUES
     (1, '{"type":"Point","coordinates":[0.0, 0.0]}'),
     (2, '{"type":"Point","coordinates":[10.0, 20.0]}'),
     (3, '{"type":"Point","coordinates":[-5.0, 47.0]}');
-
-statement ok
-VACUUM (REFRESH_TABLE) m_j;
 
 query
 SELECT count(*) FROM m_j_col_s2_st;
@@ -96,7 +118,7 @@ pk
 
 # JSON-returning expression `(j->'val')` — the per-leaf-type dispatch path.
 # Catalog synthesizes string/numeric/bool/null sub-field ids; the filter
-# builder peels casts (e.g. ::int, ::bool) and routes each predicate to its
+# builder peels casts (::double, ::bool) and routes each predicate to its
 # typed sub-field. Rows hold {"val": primitive}; the JSON column itself is
 # an object so we don't add a column-side index here (the column primitive
 # path is covered by m_j_prim above).
@@ -113,9 +135,6 @@ INSERT INTO m_jv VALUES
     (3, '{"val":true}'),
     (4, '{"val":null}');
 
-statement ok
-VACUUM (REFRESH_TABLE) m_jv;
-
 # Expression source: string leaf via ->>
 query
 SELECT pk FROM m_jv_expr_kw WHERE j->>'val' = 'alpha';
@@ -125,7 +144,7 @@ pk
 
 # Expression source: numeric leaf via cast-peel
 query
-SELECT pk FROM m_jv_expr_kw WHERE (j->'val')::int = 42;
+SELECT pk FROM m_jv_expr_kw WHERE (j->'val')::double = 42;
 ----
 pk
 2
@@ -137,23 +156,24 @@ SELECT pk FROM m_jv_expr_kw WHERE (j->'val')::bool = true;
 pk
 3
 
-# Expression source: null leaf
+# Expression source: a JSON null leaf is the JSON value null, not SQL NULL
 query
 SELECT pk FROM m_jv_expr_kw WHERE (j->'val') IS NULL;
 ----
 pk
-4
+
+query
+SELECT pk FROM m_jv WHERE (j->'val') IS NULL;
+----
+pk
 
 
 # ============================================================================
 # JSON list / array
 # ----------------------------------------------------------------------------
-# Nested JSON is rejected with any tokenizer. Scalar JSON has per-leaf
-# decomposition in the sink, but JSON[] / JSON[N] would silently route
-# through WriteListBatch<VARCHAR> (JSON's LogicalTypeId is VARCHAR), so it
-# would index each element as raw text rather than per-leaf primitives.
-# INCLUDE-only (just-store) is fine -- doesn't go through the term_dict
-# dispatch.
+# JSON[] / JSON[N] with a tokenizer is indexed element by element, each
+# element by its JSON leaf; a geo analyzer still needs a JSON or GEOMETRY
+# value. INCLUDE-only (just-store) keeps any element, objects included.
 # ============================================================================
 
 statement ok
@@ -166,30 +186,39 @@ CREATE TABLE m_jl(pk INTEGER PRIMARY KEY,
 statement ok
 CREATE INDEX m_jl_inc ON m_jl USING inverted(pk) INCLUDE (js, ja);
 
-# Indexed JSON[] with keyword/ngram/geo: rejected.
-statement error
-CREATE INDEX m_jl_kw_list ON m_jl USING inverted(pk, js kw_dict);
+statement ok
+CREATE TABLE m_jl_leaf(pk INTEGER PRIMARY KEY, js JSON[], ja JSON[2]);
+
+statement ok
+CREATE INDEX m_jl_kw_list ON m_jl_leaf USING inverted(pk, js kw_dict);
+
+statement ok
+CREATE INDEX m_jl_ng_list ON m_jl_leaf USING inverted(pk, js ng_dict);
+
+statement ok
+CREATE INDEX m_jl_kw_array ON m_jl_leaf USING inverted(pk, ja kw_dict);
+
+statement ok
+INSERT INTO m_jl_leaf VALUES
+    (1, ['"red"', '1']::JSON[], ['"blue"', 'true']::JSON[2]),
+    (2, ['"green"']::JSON[], ['"red"', 'null']::JSON[2]);
+
+query
+SELECT pk FROM m_jl_kw_list WHERE js @@ ts_like('red') ORDER BY pk;
 ----
-db error: ERROR: Column 'js' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got JSON[])
+pk
+1
 
-
-statement error
-CREATE INDEX m_jl_ng_list ON m_jl USING inverted(pk, js ng_dict);
+query
+SELECT pk FROM m_jl_kw_array WHERE ja @@ ts_like('red') ORDER BY pk;
 ----
-db error: ERROR: Column 'js' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got JSON[])
-
+pk
+2
 
 statement error
 CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo_s2_dict);
 ----
 db error: ERROR: Column 'js' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
-
-
-# Indexed JSON[N] same.
-statement error
-CREATE INDEX m_jl_kw_array ON m_jl USING inverted(pk, ja kw_dict);
-----
-db error: ERROR: Column 'ja' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got JSON[2])
 
 
 statement error
@@ -207,9 +236,6 @@ INSERT INTO m_jl VALUES
     (2, '{"x":2}'::JSON,
         ARRAY[]::JSON[],
         ['{"e":5}'::JSON, '{"f":6}'::JSON]);
-
-statement ok
-VACUUM (REFRESH_TABLE) m_jl;
 
 query
 SELECT count(*) FROM m_jl_inc;
@@ -236,9 +262,6 @@ INSERT INTO m_jg VALUES
     (1, '{"type":"Point","coordinates":[0.0, 0.0]}'),
     (2, '{"type":"Point","coordinates":[10.0, 20.0]}');
 
-statement ok
-VACUUM (REFRESH_TABLE) m_jg;
-
 query
 SELECT count(*) FROM m_jg_expr_s2;
 ----
@@ -261,10 +284,16 @@ statement ok
 DROP TABLE m_j_prim;
 
 statement ok
+DROP TABLE m_j_wild;
+
+statement ok
 DROP TABLE m_jv;
 
 statement ok
 DROP TABLE m_jl;
+
+statement ok
+DROP TABLE m_jl_leaf;
 
 statement ok
 DROP TABLE m_jg;
@@ -274,6 +303,9 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY wild_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_s2_dict;

@@ -22,6 +22,8 @@
 
 #include "collectors.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_reader.hpp"
 
@@ -30,6 +32,12 @@ namespace {
 
 byte_type* Mutable(const byte_type* stats) noexcept {
   return const_cast<byte_type*>(stats);
+}
+
+uint64_t TermOrderKey(bytes_view term) noexcept {
+  byte_type key[sizeof(uint64_t)]{};
+  std::memcpy(key, term.data(), std::min(term.size(), sizeof(key)));
+  return absl::big_endian::Load64(key);
 }
 
 }  // namespace
@@ -41,14 +49,6 @@ void FieldCollector::Collect(const TermReader& field) noexcept {
   }
 }
 
-void FieldPrepareCollector::Finish(StatsArena&) {
-  if (_scorer == nullptr) {
-    return;
-  }
-  const auto field = _counters.TotalField();
-  _scorer->collect(Mutable(_stats), &field, nullptr);
-}
-
 ByTermsCollector::ByTermsCollector(const Scorer* scorer, size_t size,
                                    StatsArena& stats, uint32_t threads)
   : FieldPrepareCollector{scorer, stats, threads, size, false},
@@ -58,21 +58,15 @@ ByTermsCollector::ByTermsCollector(const Scorer* scorer, size_t size,
   _stats = stats.Allocate(_slot * size);
 }
 
-void ByTermsCollector::Finish(StatsArena&) {
-  if (_scorer == nullptr) {
-    return;
-  }
+void ByTermsCollector::Finish(StatsArena& stats) {
   const auto field = _counters.TotalField();
   for (size_t i = 0; i != _size; ++i) {
     const auto term = _counters.TotalTerm(i);
-    _scorer->collect(Mutable(_stats) + i * _slot, &field, &term);
+    _scorer->collect(Mutable(_stats) + i * _slot, &field, &term, stats);
   }
 }
 
-void SlotsCollector::Finish(StatsArena&) {
-  if (_scorer == nullptr) {
-    return;
-  }
+void SlotsCollector::Finish(StatsArena& stats) {
   const auto field = _counters.TotalField();
   auto* const slot = Mutable(_stats);
   for (size_t i = 0, n = _counters.Terms(); i != n; ++i) {
@@ -80,47 +74,60 @@ void SlotsCollector::Finish(StatsArena&) {
     if (term.docs_with_term == 0) {
       continue;
     }
-    _scorer->collect(slot, &field, &term);
+    _scorer->collect(slot, &field, &term, stats);
   }
+}
+
+template<typename Visitor>
+void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
+  const auto threads = _counters.Threads();
+  Terms merged;
+  std::vector<std::pair<uint64_t, const Terms::value_type*>> ordered;
+  for (size_t i = 0; i != _expanded_size; ++i) {
+    const Terms* terms = &Expanded(0, i);
+    if (threads > 1) {
+      merged.clear();
+      for (uint32_t t = 0; t != threads; ++t) {
+        for (const auto& [term, counter] : Expanded(t, i)) {
+          Accumulate(merged[term], counter);
+        }
+      }
+      terms = &merged;
+    }
+    ordered.clear();
+    ordered.reserve(terms->size());
+    for (const auto& entry : *terms) {
+      ordered.emplace_back(TermOrderKey(entry.first), &entry);
+    }
+    absl::c_sort(ordered, [](const auto& lhs, const auto& rhs) {
+      if (lhs.first != rhs.first) {
+        return lhs.first < rhs.first;
+      }
+      return lhs.second->first < rhs.second->first;
+    });
+    for (const auto& [key, entry] : ordered) {
+      visitor(entry->first, entry->second);
+    }
+  }
+}
+
+void ExpandedSlotsCollector::VisitExpanded(
+  absl::FunctionRef<void(bytes_view term, const TermCollector& counts)> visitor)
+  const {
+  WalkExpanded(visitor);
 }
 
 void ExpandedSlotsCollector::Finish(StatsArena& stats) {
   SlotsCollector::Finish(stats);
-  if (_scorer == nullptr) {
-    return;
-  }
-  const auto threads = _counters.Threads();
   const auto field = _counters.TotalField();
   auto* const slot = Mutable(_stats);
-  Terms merged;
-  std::vector<const Terms::value_type*> ordered;
-  for (size_t i = 0; i != _expanded_size; ++i) {
-    merged.clear();
-    for (uint32_t t = 0; t != threads; ++t) {
-      for (const auto& [term, counter] : Expanded(t, i)) {
-        auto& one = merged[term];
-        one.docs_with_term += counter.docs_with_term;
-        one.total_term_freq += counter.total_term_freq;
-      }
-    }
-    ordered.clear();
-    for (const auto& entry : merged) {
-      ordered.push_back(&entry);
-    }
-    absl::c_sort(ordered, [](const auto* lhs, const auto* rhs) {
-      return lhs->first < rhs->first;
-    });
-    for (const auto* entry : ordered) {
-      _scorer->collect(slot, &field, &entry->second);
-    }
-  }
+  WalkExpanded([&](bytes_view, const TermCollector& counts) {
+    _scorer->collect(slot, &field, &counts, stats);
+  });
 }
 
-void AllCollector::Finish(StatsArena&) {
-  if (_scorer == nullptr) {
-    return;
-  }
-  _scorer->collect(Mutable(_stats), nullptr, nullptr);
+void AllCollector::Finish(StatsArena& stats) {
+  _scorer->collect(Mutable(_stats), nullptr, nullptr, stats);
 }
 
 void CompoundCollector::Finish(StatsArena& stats) {

@@ -24,15 +24,16 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
 #include <format>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <set>
 
+#include "bound_config.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
 #include "tokenizer_fuzz_mutator.hpp"
@@ -250,7 +251,7 @@ Result AnalyzeValue(irs::analysis::Tokenizer& tokenizer, std::string_view value,
                     irs::TokenLayout layout, irs::BlockTraits hint) {
   Result out;
   const auto handle = Handle(value);
-  irs::ResolveLayout(layout, [&]<irs::TokenLayout L>() {
+  irs::Resolve(layout, [&]<irs::TokenLayout L>() {
     irs::ValueAnalyzer analyzer;
     auto tokens = [&] {
       if constexpr (L == irs::TokenLayout::Terms) {
@@ -439,17 +440,20 @@ std::optional<std::string> ValueInvariants(const irs::TokenTraits& traits,
   return std::nullopt;
 }
 
-Probe::Probe(const Spec& spec) : _spec{&spec} {
-  _primary = Make(spec);
+Probe::Probe(const Spec& spec) : _spec{&spec}, _conn{Connect()} {
+  _primary = Make(spec, *_conn.context);
   if (!_primary) {
     return;
   }
-  _shadow = Make(spec);
-  _blocked = Make(spec);
+  _shadow = Make(spec, *_conn.context);
+  _blocked = Make(spec, *_conn.context);
   if (spec.model_children) {
     _children = spec.model_children();
   }
   _traits = _primary->Traits();
+  _terms = ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input},
+                          *_conn.context)
+             .term_type;
   _layouts = DeclaredLayouts(_traits);
 }
 
@@ -594,9 +598,16 @@ std::optional<std::string> Probe::operator()(std::string_view value,
   }
 
   const auto& rich = per_layout.back();
+  const bool text_terms = _terms == duckdb::LogicalTypeId::VARCHAR &&
+                          _spec->input == duckdb::LogicalTypeId::VARCHAR &&
+                          IsValidUtf8(value);
   size_t term_bytes = 0;
   size_t max_term = 0;
   for (const auto& t : rich.tokens) {
+    if (text_terms && !IsValidUtf8(t.term)) {
+      return std::format("text term {} of valid UTF-8 is not valid UTF-8",
+                         Describe(t.term));
+    }
     term_bytes += t.term.size();
     max_term = std::max(max_term, t.term.size());
   }
@@ -741,13 +752,16 @@ std::vector<const Spec*> SelectedSpecs() {
   return out;
 }
 
+std::string_view Family(const Spec& spec) {
+  const std::string_view name{spec.name};
+  return name.substr(0, name.find('['));
+}
+
 std::vector<const Spec*> SelectedFamilies() {
   std::set<std::string_view> seen;
   std::vector<const Spec*> out;
   for (const auto* spec : SelectedSpecs()) {
-    const std::string_view name{spec->name};
-    const auto family = name.substr(0, name.find('['));
-    if (seen.insert(family).second) {
+    if (seen.insert(Family(*spec)).second) {
       out.push_back(spec);
     }
   }
@@ -793,7 +807,8 @@ void CheckSpec(const Spec& spec, std::span<const std::string> values) {
 }
 
 void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
-  auto reference = Make(spec);
+  auto conn = Connect();
+  auto reference = Make(spec, *conn.context);
   ASSERT_NE(nullptr, reference) << spec.name;
   const auto traits = reference->Traits();
 
@@ -809,7 +824,7 @@ void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
       SCOPED_TRACE(testing::Message()
                    << "width=" << shape.width << " nulls=" << shape.nulls
                    << " mode=" << BlockModeName(shape.mode));
-      auto blocked = Make(spec);
+      auto blocked = Make(spec, *conn.context);
       ASSERT_NE(nullptr, blocked) << spec.name;
       const auto width = std::min(shape.width, kMaxBlock);
       for (size_t base = 0; base < values.size(); base += width) {
@@ -861,7 +876,8 @@ void CheckSpecBlocks(const Spec& spec, std::span<const std::string> values) {
 
 void CheckSpecStableTerms(const Spec& spec,
                           std::span<const std::string> values) {
-  auto tokenizer = Make(spec);
+  auto conn = Connect();
+  auto tokenizer = Make(spec, *conn.context);
   ASSERT_NE(nullptr, tokenizer) << spec.name;
   if (!tokenizer->Traits().stable) {
     return;

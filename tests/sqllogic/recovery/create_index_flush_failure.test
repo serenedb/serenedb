@@ -1,0 +1,65 @@
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE cif_t (id BIGINT, value TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cif_t VALUES (1, 'first'), (2, 'second');
+
+
+statement ok
+FORCE CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'SegmentSession::Flush';
+
+
+statement error
+CREATE INDEX cif_idx ON cif_t USING inverted(id) INCLUDE(value);
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET sdb_faults;
+
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname = 'cif_idx';
+----
+n
+0
+
+
+statement ok
+INSERT INTO cif_t VALUES (3, 'third');
+
+
+statement ok
+CREATE INDEX cif_idx ON cif_t USING inverted(id) INCLUDE(value);
+
+
+statement ok
+INSERT INTO cif_t VALUES (4, 'fourth');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cif_t;
+
+
+query
+SELECT id, value FROM cif_idx ORDER BY id;
+----
+id	value
+1	first
+2	second
+3	third
+4	fourth
+
+
+statement ok
+DROP TABLE cif_t CASCADE;

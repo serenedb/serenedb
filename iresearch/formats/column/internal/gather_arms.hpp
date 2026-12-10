@@ -20,51 +20,64 @@
 
 #pragma once
 
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <memory>
+#include <span>
+#include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs::column_internal {
 
-struct GatherBands {
-  uint32_t flat;
-  uint32_t native;
-};
+inline constexpr duckdb::idx_t kPointDensity = 64;
 
-inline GatherBands BandsFor(duckdb::CompressionType codec,
-                            const duckdb::LogicalType& type) noexcept {
-  switch (codec) {
-    case duckdb::CompressionType::COMPRESSION_CONSTANT:
-      return {0, 1000};
-    case duckdb::CompressionType::COMPRESSION_RLE:
-      return {2, 70};
-    case duckdb::CompressionType::COMPRESSION_DICT_FSST:
-    case duckdb::CompressionType::COMPRESSION_FSST:
-      return {10, 1000};
-    default:
-      return type.InternalType() == duckdb::PhysicalType::VARCHAR
-               ? GatherBands{10, 1000}
-               : GatherBands{10, 10};
+inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
+  if (!sel.IsSet()) {
+    sel.Initialize(STANDARD_VECTOR_SIZE);
   }
+  return sel;
+}
+
+inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
+                        const SegmentReader& col_reader,
+                        const ColumnReader& column,
+                        std::span<const doc_id_t> docs, duckdb::idx_t span,
+                        duckdb::Vector& out, duckdb::idx_t at) {
+  const auto hits = static_cast<duckdb::idx_t>(docs.size());
+  if ((hits != 1 && hits * kPointDensity >= span) || column.Type().IsNested()) {
+    return false;
+  }
+  if (!point) {
+    point = std::make_unique<ColumnReader::PointReader>(col_reader, column);
+  }
+  point->FetchRows(docs, doc_limits::min(), out, at);
+  return true;
+}
+
+inline duckdb::idx_t ConsecutiveRows(const duckdb::SelectionVector& sel,
+                                     duckdb::idx_t i,
+                                     duckdb::idx_t end) noexcept {
+  duckdb::idx_t run = 1;
+  while (i + run < end &&
+         sel.get_index(i + run) == sel.get_index(i + run - 1) + 1) {
+    ++run;
+  }
+  return run;
 }
 
 template<typename Kind>
 void ScatterRuns(const Kind& self, ColumnReader::ScanState& s, uint64_t anchor,
-                 const duckdb::SelectionVector& sel, duckdb::idx_t hits,
-                 duckdb::Vector& out, duckdb::idx_t at) {
+                 const duckdb::SelectionVector& sel, duckdb::idx_t i,
+                 duckdb::idx_t end, duckdb::Vector& out, duckdb::idx_t at) {
   uint64_t pos = self.Kind::GatherCursor(s);
-  SDB_ASSERT(anchor >= pos, "GatherScatter requires ascending rows");
-  duckdb::idx_t i = 0;
-  while (i < hits) {
+  while (i < end) {
     const uint64_t target = anchor + sel.get_index(i);
-    duckdb::idx_t run = 1;
-    while (i + run < hits &&
-           sel.get_index(i + run) == sel.get_index(i + run - 1) + 1) {
-      ++run;
-    }
+    SDB_ASSERT(target >= pos, "GatherScatter requires ascending rows");
+    const auto run = ConsecutiveRows(sel, i, end);
     if (target > pos) {
       self.Kind::Skip(s, target - pos);
     }
@@ -81,22 +94,30 @@ void DenseRuns(const Kind& self, ColumnReader::ScanState& s, uint64_t anchor,
   SDB_ASSERT(hits <= span && span <= STANDARD_VECTOR_SIZE);
   const uint64_t cur = self.Kind::GatherCursor(s);
   SDB_ASSERT(anchor >= cur, "GatherDense requires ascending rows");
-  if (hits == span) {
-    if (anchor > cur) {
-      self.Kind::Skip(s, anchor - cur);
-    }
-    self.Kind::Scan(s, out, span);
+  if (hits * 32 < span) {
+    self.Kind::GatherScatter(s, anchor, sel, hits, out, 0);
     return;
   }
-  if (hits * 32 >= span) {
-    if (anchor > cur) {
-      self.Kind::Skip(s, anchor - cur);
-    }
-    self.Kind::ScanCount(s, out, span, 0);
+  if (anchor > cur) {
+    self.Kind::Skip(s, anchor - cur);
+  }
+  self.Kind::Scan(s, out, span);
+  if (hits != span) {
     out.Slice(sel, hits);
-    return;
   }
-  ScatterRuns(self, s, anchor, sel, hits, out, 0);
+}
+
+inline void GatherSelected(const ColumnReader& reader,
+                           ColumnReader::ScanState& s, uint64_t anchor,
+                           const duckdb::SelectionVector& sel,
+                           duckdb::idx_t hits, duckdb::idx_t span,
+                           duckdb::Vector& out, duckdb::idx_t at = 0,
+                           bool whole = true) {
+  if (whole && at == 0 && span <= STANDARD_VECTOR_SIZE) {
+    reader.GatherDense(s, anchor, sel, hits, span, out);
+  } else {
+    reader.GatherScatter(s, anchor, sel, hits, out, at);
+  }
 }
 
 template<typename Rows>
@@ -104,23 +125,21 @@ void GatherRows(const ColumnReader& reader, ColumnReader::ScanState& s,
                 const Rows& rows, duckdb::Vector& result,
                 duckdb::idx_t out_offset, bool whole_output = false) {
   const auto n = static_cast<duckdb::idx_t>(rows.size());
+  SDB_ASSERT(n <= STANDARD_VECTOR_SIZE, "GatherRows fills one vector");
   if (n == 0) {
     return;
   }
-  if (s.sel.data() == nullptr) {
-    s.sel.Initialize(STANDARD_VECTOR_SIZE);
-  }
+  auto& sel = Allocated(s.sel);
   const auto anchor = static_cast<uint64_t>(rows[0]);
   for (duckdb::idx_t i = 0; i < n; ++i) {
-    s.sel.set_index(i, static_cast<uint64_t>(rows[i]) - anchor);
+    SDB_ASSERT(i == 0 || rows[i] > rows[i - 1],
+               "GatherRows requires ascending rows");
+    sel.set_index(i, static_cast<uint64_t>(rows[i]) - anchor);
   }
   const auto span =
     static_cast<duckdb::idx_t>(static_cast<uint64_t>(rows[n - 1]) - anchor + 1);
-  if (whole_output && out_offset == 0 && span <= STANDARD_VECTOR_SIZE) {
-    reader.GatherDense(s, anchor, s.sel, n, span, result);
-  } else {
-    reader.GatherScatter(s, anchor, s.sel, n, result, out_offset);
-  }
+  GatherSelected(reader, s, anchor, sel, n, span, result, out_offset,
+                 whole_output);
 }
 
 }  // namespace irs::column_internal
@@ -136,7 +155,7 @@ void GatherRows(const ColumnReader& reader, ColumnReader::ScanState& s,
     if (at == 0) {                                                           \
       NewOutputVector(s);                                                    \
     }                                                                        \
-    column_internal::ScatterRuns(*this, s, anchor, sel, hits, out, at);      \
+    column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, at);   \
   }
 
 #define IRS_COLUMN_READER_GATHER_DENSE                                     \

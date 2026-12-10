@@ -3,45 +3,30 @@ CREATE TABLE t (column1 VARCHAR PRIMARY KEY, column2 INT);
 
 
 query
-EXPLAIN select * from t;
+EXPLAIN (FORMAT compact) select * from t;
 ----
 QUERY PLAN
-╭─ SEQ_SCAN ────────────╮
-│ Table: t              │
-│ Type: Sequential Scan │
-│ Projections: column1, │
-│              column2  │
-│ ~0 rows               │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=0) Table: t; Projections: column1, column2
 
 
 query
-EXPLAIN UPDATE t SET column2 = 42 WHERE column1 = 'foo';
+EXPLAIN (FORMAT compact) UPDATE t SET column2 = 42 WHERE column1 = 'foo';
 ----
 QUERY PLAN
-╭─ UPDATE ───────╮
-╰────────┬───────╯
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+UPDATE Table: t; Row Ids: ASSUME_UNIQUE; Patched Columns: column2
+  PROJECTION (est=1) Projections: 42, rowid
+    IRESEARCH_SCAN (est=1) Table: t; Projections: rowid
+      Index Filter:
+        Term {Field: column1(string); Value: foo}
 
 
 query
-EXPLAIN UPDATE t SET column2 = column2 + 1;
+EXPLAIN (FORMAT compact) UPDATE t SET column2 = column2 + 1;
 ----
 QUERY PLAN
-╭─ UPDATE ──────────────────╮
-╰─────────────┬─────────────╯
-╭─ PROJECTION ┴─────────────╮
-│ Projections: column2 + 1, │
-│              rowid        │
-│ ~0 rows                   │
-╰─────────────┬─────────────╯
-╭─ SEQ_SCAN ──┴─────────────╮
-│ Table: t                  │
-│ Type: Sequential Scan     │
-│ Projections: column2      │
-│ ~0 rows                   │
-╰───────────────────────────╯
+UPDATE Table: t; Row Ids: ASSUME_UNIQUE; Patched Columns: column2
+  PROJECTION (est=0) Projections: (column2 + 1), rowid
+    IRESEARCH_SCAN (est=0) Table: t; Projections: column2, rowid
 
 
 statement error

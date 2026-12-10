@@ -1,5 +1,6 @@
 ---
 title: Indexing JSON
+description: "Make JSON searchable: cast it to VARIANT and index typed sub-fields, nested fields and arrays. Index raw JSON text with ->> when the column must stay JSON."
 sidebar_position: 4
 split: headings
 ---
@@ -69,7 +70,7 @@ Cast an array sub-field to a typed array (`::VARCHAR[]`) and it is indexed **ele
 
 ## Assigning a tokenizer per sub-field
 
-Each extraction takes its **own** [dictionary](./text-analysis.md) in the opclass position, so different sub-fields can be analyzed differently in the same index — a stemming dictionary on a description, lower-casing on a title, and a verbatim (no-dictionary) identifier — while numeric and temporal sub-fields get range matching automatically:
+Each extraction takes its **own** [dictionary](./text-analysis.md) in the opclass position, so different sub-fields can be analyzed differently in the same index — a stemming dictionary on a description, lower-casing on a title, and a verbatim (no-dictionary) identifier — while numeric and temporal sub-fields get range matching automatically. Here `'fails'` finds both `failing` and `failed` in the stemmed descriptions, and the `sku` matches only as a whole value:
 
 <SqlLogicTest id="sql/indexes/inverted/json/example_002" />
 
@@ -81,9 +82,15 @@ To keep a `VARIANT` only for *retrieval*, `INCLUDE` the column so it is returned
 
 ## Indexing raw JSON text
 
-When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/overview.md) such as `doc ->> 'host'` with a dictionary, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/caveats.md) that `VARIANT` avoids:
+When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/overview.md) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/caveats.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
 
 <SqlLogicTest id="sql/indexes/inverted/json/example_004" />
+
+A JSON `null` value is not SQL `NULL`. `(doc -> 'k') IS NULL` matches only rows where `k` is missing, because `->` returns the JSON value `null` when `k` holds one; `doc ->> 'k' IS NULL` matches both, because `->>` returns SQL `NULL` for a JSON `null`. A cast of a JSON `null` to a number or a `BOOLEAN` is SQL `NULL` as well: `(doc -> 'k')::INTEGER IS NULL` matches rows where `k` is missing or holds `null`, and `NOT ((doc -> 'k')::INTEGER = 42)` matches neither. An index on the expression answers all of these the same way as the table does.
+
+With a dictionary, an index on a `->` extraction keeps each value as the JSON kind it has: a number, a string, a boolean or `null`. It answers a cast of the extraction to `DOUBLE` or `BOOLEAN` directly: `(doc -> 'k')::DOUBLE` compares number values and `(doc -> 'k')::BOOLEAN` compares `true` and `false`, while a value of another kind matches neither, even where the cast on the table converts it, as it does the string `"42"`. A comparison of any other cast, such as `::INTEGER`, `::REAL`, `::DATE` or `::VARCHAR`, and of the extraction itself, is checked on each row with the cast's own rules, so it gives the table's answer but does not narrow the search; `@@` still searches the string values through the index. To search such a cast through the index, index the cast expression itself, `((doc -> 'k')::INTEGER)`:
+
+<SqlLogicTest id="sql/indexes/inverted/json/example_008" />
 
 ## Indexing a `JSON` column as `VARIANT`
 

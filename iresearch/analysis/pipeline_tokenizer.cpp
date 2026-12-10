@@ -20,11 +20,15 @@
 
 #include "pipeline_tokenizer.hpp"
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
+#include <span>
 
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -35,7 +39,7 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
  public:
   static constexpr std::string_view type_name() noexcept { return "empty"; }
 
-  TokenTraits Traits() const noexcept final { return {}; }
+  EmptyTokenizer() noexcept : TypedTokenizer{TokenTraits{}} {}
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t, TokenSink&) const noexcept {
@@ -43,12 +47,38 @@ class EmptyTokenizer final : public TypedTokenizer<EmptyTokenizer> {
   }
 };
 
+// Fan-out alone keeps the ramp: a child emitting dense positions has its
+// increments rebased onto the parent stream, and a parent that emits
+// nothing simply never commits. Only explicit child positions (stacked
+// synonyms, ngrams) break it.
+constexpr TokenTraits Chain(TokenTraits chain,
+                            const TokenTraits& stage) noexcept {
+  chain.keyword &= stage.keyword;
+  chain.unique &= stage.unique;
+  chain.offsets &= stage.offsets;
+  chain.stable &= stage.stable;
+  chain.keeps_ascii &= stage.keeps_ascii;
+  chain.explicit_pos |= stage.explicit_pos;
+  return chain;
+}
+
+template<typename Stages, typename TraitsOfStage>
+TokenTraits ChainTraits(const Stages& stages, TraitsOfStage traits_of) {
+  SDB_ASSERT(!stages.empty());
+  auto traits = traits_of(stages.front());
+  for (const auto& stage : std::span{stages}.subspan(1)) {
+    traits = Chain(traits, traits_of(stage));
+  }
+  return traits;
+}
+
 }  // namespace
 
-PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
+PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options)
+  : Tokenizer{ChainTraits(
+      options, [](const Tokenizer::ptr& stage) { return stage->Traits(); })} {
   // One visit per stage: validate it against what the stage before it
-  // produces, fold the chain traits and classify it into the segment being
-  // built.
+  // produces and classify it into the segment being built.
   SDB_ASSERT(options.size() > 1);
   std::vector<uint32_t> offsets;
   uint32_t segment_first = 0;
@@ -61,14 +91,9 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
     SDB_ASSERT(options[i]);
     auto& child = *options[i];
     const auto traits = child.Traits();
-    if (i != 0 && _traits.output != traits.input) {
-      THROW_SQL_ERROR(ERR_MSG("pipeline: stage ", i, " expects ",
-                              duckdb::LogicalTypeIdToString(traits.input),
-                              " input, but the preceding stage produces ",
-                              duckdb::LogicalTypeIdToString(_traits.output)));
-    }
     if (traits.store) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("pipeline: stage ", i,
                 " produces a per-document store blob, which a pipeline "
                 "cannot deliver"));
@@ -78,19 +103,8 @@ PipelineTokenizer::PipelineTokenizer(std::vector<Tokenizer::ptr> options) {
       producer_dense = !traits.explicit_pos;
       producer_stable = traits.stable;
       head_keeps_ascii = traits.keeps_ascii;
-      _traits = traits;
     } else {
       _split_mixed_blocks |= child.WantedBlockTraits().ascii;
-      _traits.output = traits.output;
-      _traits.unique &= traits.unique;
-      _traits.offsets &= traits.offsets;
-      _traits.stable &= traits.stable;
-      _traits.keeps_ascii &= traits.keeps_ascii;
-      // Fan-out alone keeps the ramp: a child emitting dense positions has its
-      // increments rebased onto the parent stream, and a parent that emits
-      // nothing simply never commits. Only explicit child positions (stacked
-      // synonyms, ngrams) break it.
-      _traits.explicit_pos |= traits.explicit_pos;
       if (auto* stage = dynamic_cast<TokenStage*>(&child)) {
         SDB_ASSERT(!traits.explicit_pos);
         _filters.push_back(stage);
@@ -145,6 +159,12 @@ void PipelineTokenizer::BindLinks(TokenSink& sink, TokenLayout layout,
   }
   if (column && _interpose) {
     _links.back()->Bind(nullptr, layout, false);
+  }
+}
+
+void PipelineTokenizer::DiscardLinks() noexcept {
+  for (auto& link : _links) {
+    link->writer.Discard();
   }
 }
 
@@ -286,7 +306,7 @@ void PipelineTokenizer::ChainSink::DriveTerminal(TokenBatch& batch,
 
 void PipelineTokenizer::ChainSink::RebaseConsume(TokenBatch& batch,
                                                  DocRuns runs) {
-  ResolveLayout(_out_layout, [&]<TokenLayout L>() {
+  Resolve(_out_layout, [&]<TokenLayout L>() IRS_FORCE_INLINE {
     uint32_t base = 0;
     for (size_t r = 0, n = runs.size(); r < n; ++r) {
       const auto run = runs[r];
@@ -450,30 +470,56 @@ IRS_NO_INLINE void PipelineTokenizer::ChainSink::Deliver(
   }
 }
 
-Tokenizer::ptr PipelineTokenizer::Make(Options opts,
-                                       duckdb::SharedObjectCache& cache) {
-  std::vector<Tokenizer::ptr> live_children;
-  live_children.reserve(opts.children.size());
-  for (auto& child : opts.children) {
+Tokenizer::ptr PipelineTokenizer::Make(const Options& options,
+                                       const MakeContext& ctx) {
+  auto stages = CreateTokenizers(options.children, ctx.cache);
+  if (stages.empty()) {
+    return std::make_unique<EmptyTokenizer>();
+  }
+  return std::make_unique<PipelineTokenizer>(std::move(stages));
+}
+
+TokenTraits PipelineTokenizer::ResolveTraits(const Options& options) {
+  if (options.children.empty()) {
+    return {};
+  }
+  return ChainTraits(options.children,
+                     [](const auto& child) { return TraitsOf(*child); });
+}
+
+TokenizerOptions PipelineTokenizer::Bind(Options def,
+                                         const duckdb::LogicalType& input,
+                                         BindContext& ctx) {
+  if (def.children.empty()) {
+    return {.config = std::move(def),
+            .term_type = TextOrBytes(type_name(), input)};
+  }
+  Options out;
+  duckdb::LogicalType stage_input = input;
+  out.children.reserve(def.children.size());
+  for (auto& child : def.children) {
     if (!child) {
       THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
     }
-    auto tokenizer = CreateTokenizer(std::move(*child), cache);
-    SDB_ENSURE(tokenizer);
-    const auto traits = tokenizer->Traits();
-    if (!live_children.empty() && traits.keyword) {
-      SDB_ASSERT(traits.input == traits.output);
-      continue;
-    }
-    live_children.emplace_back(std::move(tokenizer));
+    auto bound = BindConfig(std::move(*child), stage_input, ctx);
+    stage_input = duckdb::LogicalType{bound.term_type};
+    AppendStage(out.children,
+                std::make_unique<TokenizerOptions>(std::move(bound)));
   }
-  if (live_children.empty()) {
-    return std::make_unique<EmptyTokenizer>();
+  if (out.children.size() == 1) {
+    return std::move(*out.children.front());
   }
-  if (live_children.size() == 1) {
-    return std::move(live_children.front());
+  return {.config = std::move(out), .term_type = stage_input.id()};
+}
+
+void PipelineTokenizer::AppendStage(
+  std::vector<std::unique_ptr<TokenizerOptions>>& stages,
+  std::unique_ptr<TokenizerOptions> stage) {
+  SDB_ASSERT(stage);
+  if (!stages.empty() && TraitsOf(*stage).keyword) {
+    return;
   }
-  return std::make_unique<PipelineTokenizer>(std::move(live_children));
+  stages.push_back(std::move(stage));
 }
 
 void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
@@ -502,6 +548,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     sink.Rebind(*prev);
     _links.back()->SetThrough(nullptr);
   };
+  absl::Cleanup discard = [&] { DiscardLinks(); };
   if (_interpose) {
     sink.Finish();
     prev = sink.Rebind(*_links.back());
@@ -535,6 +582,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
     });
   }
   drain();
+  std::move(discard).Cancel();
 }
 
 bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
@@ -548,15 +596,42 @@ bool PipelineTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
     link->BindValue(value);
   }
   _head->SetAscii(ctx.traits.ascii);
+  absl::Cleanup discard = [&] { DiscardLinks(); };
   if (!_front->Fill(value, doc_limits::min(), _head->writer, ctx)) {
-    for (auto& link : _links) {
-      link->writer.Discard();
-    }
     return false;
   }
   for (auto& link : _links) {
     link->writer.Finish();
   }
+  std::move(discard).Cancel();
+  return true;
+}
+
+bool PipelineTokenizer::Scan(const duckdb::string_t& value, ScanSink& sink,
+                             BlockTraits known) {
+  if (_links.size() != 1 || !_interpose) {
+    return Tokenizer::Scan(value, sink, known);
+  }
+  if (&sink != _bound_sink || _bound_layout != TokenLayout::TermsPos ||
+      _bound_column) [[unlikely]] {
+    BindLinks(sink, TokenLayout::TermsPos, false);
+  }
+  const auto traits = ComputeValueTraits(value, _wanted_traits, known);
+  _head->BindValue(value);
+  _head->SetAscii(traits.ascii);
+  auto& head = _head->writer;
+  head.BeginScan(&sink);
+  head.BeginValue(doc_limits::min(), value.GetSize());
+  const bool ok = _front->Scan(value, head, traits);
+  if (!ok) [[unlikely]] {
+    head.RejectValue();
+  }
+  head.EndValue();
+  if (!ok) [[unlikely]] {
+    head.Discard();
+    return false;
+  }
+  head.Finish();
   return true;
 }
 

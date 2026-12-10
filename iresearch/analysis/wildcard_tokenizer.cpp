@@ -26,19 +26,35 @@
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/log.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr WildcardTokenizer::Make(Options opts,
-                                       duckdb::SharedObjectCache& cache) {
-  Tokenizer::ptr base;
-  if (opts.base_analyzer) {
-    base = CreateTokenizer(std::move(*opts.base_analyzer), cache);
+Tokenizer::ptr WildcardTokenizer::Make(const Options& options,
+                                       const MakeContext& ctx) {
+  const bool binary_terms =
+    ResolvePatternTermType(options, ctx.input) == duckdb::LogicalTypeId::BLOB;
+  return std::make_unique<WildcardTokenizer>(
+    CreateTokenizer(options.base_analyzer, ctx.cache), options.ngram_size,
+    binary_terms);
+}
+
+duckdb::LogicalTypeId WildcardTokenizer::ResolvePatternTermType(
+  const Options& options, duckdb::LogicalTypeId input) {
+  return options.base_analyzer ? options.base_analyzer->term_type : input;
+}
+
+TokenizerOptions WildcardTokenizer::Bind(Options def,
+                                         const duckdb::LogicalType& input,
+                                         BindContext& ctx) {
+  TextOrBytes(type_name(), input);
+  if (def.base_analyzer) {
+    BindChild(def.base_analyzer, input, ctx);
   }
-  return std::make_unique<WildcardTokenizer>(std::move(base), opts.ngram_size);
+  return {.config = std::move(def), .term_type = duckdb::LogicalTypeId::BLOB};
 }
 
 namespace {
@@ -47,9 +63,11 @@ constexpr byte_type kBoundary = WildcardTokenizer::kBoundary;
 
 void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
   const size_t size = term.GetSize();
-  if (size > std::numeric_limits<int32_t>::max()) {
-    SDB_WARN(IRESEARCH, "too long input for wildcard analyzer: ", size);
-    return;
+  if (size > std::numeric_limits<int32_t>::max()) [[unlikely]] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("generate_wildcard_ngrams: a ", size,
+                            "-byte token exceeds the limit of ",
+                            std::numeric_limits<int32_t>::max(), " bytes"));
   }
   const auto vlen = bytes_io<uint32_t>::vsize(static_cast<uint32_t>(size));
   const auto idx = terms.size();
@@ -112,7 +130,11 @@ std::tuple<bool> WildcardTokenizer::PrepareBatch(BlockTraits traits) {
 template<TokenLayout Layout, bool KnownAscii>
 bool WildcardTokenizer::AppendValue(duckdb::string_t raw, TokenSink& out) {
   auto& consumer = _sub_sink->consumer;
-  consumer.track_ascii = !(KnownAscii && _base_stable);
+  if constexpr (KnownAscii) {
+    consumer.track_ascii = !_base_keeps_ascii;
+  } else {
+    consumer.track_ascii = true;
+  }
   if (!_sub_sink->analyzer.Analyze(*_analyzer, raw, consumer,
                                    BlockTraits{.ascii = KnownAscii})) {
     return false;
@@ -165,7 +187,7 @@ void WildcardTokenizer::FillRow(const duckdb::UnifiedVectorFormat& values,
 
 template<TokenLayout Layout>
 void WildcardTokenizer::EmitEncoded(TokenSink& sink, size_t from, bool ascii) {
-  if (ascii) {
+  if (ascii || _binary_terms) {
     EmitTerms<true, Layout>(sink, from);
   } else {
     EmitTerms<false, Layout>(sink, from);
@@ -226,8 +248,9 @@ void WildcardTokenizer::EmitTerms(TokenSink& sink, size_t from) {
 }
 
 WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
-                                     size_t ngram_size)
-  : _analyzer{std::move(base_analyzer)},
+                                     size_t ngram_size, bool binary_terms)
+  : TypedTokenizer{kTraits},
+    _analyzer{std::move(base_analyzer)},
     _ngram{NGramTokenizer::Options{
       ngram_size,
       ngram_size,
@@ -235,11 +258,16 @@ WildcardTokenizer::WildcardTokenizer(Tokenizer::ptr base_analyzer,
       NGramTokenizer::InputType::UTF8,
       {},
       {},
-    }} {
+    }},
+    _binary_terms{binary_terms} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }
-  _base_stable = _analyzer->Traits().stable;
+  _base_keeps_ascii = _analyzer->Traits().keeps_ascii;
+}
+
+bool WildcardTokenizer::KeepsWholeValues() const noexcept {
+  return _analyzer->type() == irs::Type<KeywordTokenizer>::id();
 }
 
 template class TypedTokenizer<WildcardTokenizer>;

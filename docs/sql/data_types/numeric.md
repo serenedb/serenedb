@@ -1,5 +1,6 @@
 ---
 title: Numeric
+description: "Ranges and aliases of the integer, DECIMAL and floating-point types. Use BIGNUM for integers beyond HUGEINT and generate UUIDv4 or UUIDv7 values."
 split: headings
 ---
 
@@ -34,6 +35,10 @@ The types `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT` and `UHUGEINT` store wh
 
 The type integer is the common choice, as it offers the best balance between range, storage size, and performance. The `SMALLINT` type is generally only used if disk space is at a premium. The `BIGINT` and `HUGEINT` types are designed to be used when the range of the integer type is insufficient.
 
+Text converted to an integer type, by a cast or by `COPY`, may use the notations of [integer literals](../../sql/data_types/literal_types.md#integer-literals): a sign, the prefixes `0x`, `0o` and `0b` in either case, and single underscores between digits and after the prefix. Spaces around the number are ignored:
+
+<SqlLogicTest id="sql/data_types/numeric/integer_text" />
+
 ## Variable-Length Integers
 
 The previously mentioned integer types all have in common that the numbers in the minimum and maximum range all have the same storage size, `UTINYINT` is 1 byte, `SMALLINT` is 2 bytes, etc.
@@ -43,7 +48,9 @@ Unlike variable-length integer implementations in other systems, there are limit
 
 ## Fixed-Point Decimals
 
-The data type `DECIMAL(WIDTH, SCALE)` (also available under the alias `NUMERIC(WIDTH, SCALE)`) represents an exact fixed-point decimal value. When creating a value of type `DECIMAL`, the `WIDTH` and `SCALE` can be specified to define which size of decimal values can be held in the field. The `WIDTH` field determines how many digits can be held, and the `scale` determines the number of digits after the decimal point. For example, the type `DECIMAL(3, 2)` can fit the value `1.23`, but cannot fit the value `12.3` or the value `1.234`. The default `WIDTH` and `SCALE` is `DECIMAL(18, 3)`, if none are specified.
+The data type `DECIMAL(WIDTH, SCALE)` (also available under the alias `NUMERIC(WIDTH, SCALE)`) represents an exact fixed-point decimal value. When creating a value of type `DECIMAL`, the `WIDTH` and `SCALE` can be specified to define which size of decimal values can be held in the field. The `WIDTH` field determines how many digits can be held, and the `scale` determines the number of digits after the decimal point. For example, the type `DECIMAL(3, 2)` can fit the value `1.23`, but cannot fit the value `12.3` or the value `1.234`. The default `WIDTH` and `SCALE` is `DECIMAL(38, 10)`, if none are specified.
+
+A value with more digits after the decimal point than `SCALE` is rounded half away from zero. A value that does not fit, and an infinity, fail with SQLSTATE `22003` (`numeric_value_out_of_range`), and text that is not a number with `22P02` (`invalid_text_representation`). `DECIMAL` has no `NaN`: converting `'NaN'` or a floating-point `NaN` fails with `0A000` (`feature_not_supported`).
 
 Addition, subtraction and multiplication of two fixed-point decimals returns another fixed-point decimal with the required `WIDTH` and `SCALE` to contain the exact result, or throws an error if the required `WIDTH` would exceed the maximal supported `WIDTH`, which is currently 38.
 

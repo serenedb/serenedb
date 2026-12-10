@@ -12,9 +12,6 @@ statement ok
 SET compaction_interval = 0
 
 statement ok
-SET refresh_interval = 0
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY akw AS keyword() WITH (frequency)
 
 statement ok
@@ -24,7 +21,7 @@ CREATE TEXT SEARCH DICTIONARY atx AS
 
 statement ok
 CREATE TABLE abase(id INTEGER PRIMARY KEY, brand VARCHAR NOT NULL,
-                   svc VARCHAR NOT NULL, body VARCHAR NOT NULL)
+                   svc VARCHAR NOT NULL, body VARCHAR NOT NULL) WITH (compaction_interval = 0)
 
 statement ok
 INSERT INTO abase VALUES
@@ -36,10 +33,7 @@ INSERT INTO abase VALUES
 
 statement ok
 CREATE INDEX abase_idx ON abase USING inverted(brand akw, body atx)
-    INCLUDE (svc) WITH (refresh_interval = 0, compaction_interval = 0)
-
-statement ok
-VACUUM (REFRESH_TABLE) abase;
+    INCLUDE (svc)
 
 # ===========================================================================
 # Covered-column residual: scalar aggregates decline to a document scan
@@ -47,20 +41,11 @@ VACUUM (REFRESH_TABLE) abase;
 
 # --- min() over a covered residual.
 query
-EXPLAIN SELECT min(brand) FROM abase_idx WHERE svc = 'frontend'
+EXPLAIN (FORMAT compact) SELECT min(brand) FROM abase_idx WHERE svc = 'frontend'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: min(#0)             │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: abase_idx                │
-│ Lookup: table                   │
-│ Projections: brand              │
-│ Column Filter: svc = 'frontend' │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+  IRESEARCH_SCAN (est=1) Index: abase_idx; Lookup: search; Projections: brand; Column Filter: (svc = 'frontend')
 
 query T
 SELECT min(brand) FROM abase_idx WHERE svc = 'frontend'
@@ -102,24 +87,12 @@ acme	globex
 
 # --- count(DISTINCT) over a covered residual.
 query
-EXPLAIN SELECT count(DISTINCT brand) FROM abase_idx WHERE svc = 'frontend'
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT brand) FROM abase_idx WHERE svc = 'frontend'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: count(#0)           │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ HASH_GROUP_BY ┴────────────────╮
-│ Groups: #0                      │
-│ ~0 rows                         │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: abase_idx                │
-│ Lookup: table                   │
-│ Projections: brand              │
-│ Column Filter: svc = 'frontend' │
-│ ~1 row                          │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=0) Groups: #0
+    IRESEARCH_SCAN (est=1) Index: abase_idx; Lookup: search; Projections: brand; Column Filter: (svc = 'frontend')
 
 query I
 SELECT count(DISTINCT brand) FROM abase_idx WHERE svc = 'frontend'
@@ -152,25 +125,13 @@ acme
 # ===========================================================================
 
 query
-EXPLAIN SELECT min(brand) FROM abase_idx WHERE body @@ 'failed'
+EXPLAIN (FORMAT compact) SELECT min(brand) FROM abase_idx WHERE body @@ 'failed'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: min(#0)            │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: abase_idx               │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: failed       │        │
-│ ╰─────────────────────╯        │
-│ TsDict: brand                  │
-│ Projections:                   │
-│ sdb_inverted_index_term$brand  │
-│ ~1 row                         │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
+  IRESEARCH_SCAN (est=1) Index: abase_idx; Lookup: search; TsDict: brand; Projections: sdb_inverted_index_term$brand
+    Index Filter:
+      Term {Field: body(string); Value: failed}
 
 query T
 SELECT min(brand) FROM abase_idx WHERE body @@ 'failed'
@@ -185,29 +146,14 @@ min
 acme
 
 query
-EXPLAIN SELECT count(DISTINCT brand) FROM abase_idx WHERE body @@ 'failed'
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT brand) FROM abase_idx WHERE body @@ 'failed'
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────╮
-│ Aggregates: count(#0)          │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ HASH_GROUP_BY ┴───────────────╮
-│ Groups: #0                     │
-│ ~1 row                         │
-╰────────────────┬───────────────╯
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: abase_idx               │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: failed       │        │
-│ ╰─────────────────────╯        │
-│ TsDict: brand                  │
-│ Projections:                   │
-│ sdb_inverted_index_term$brand  │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=1) Groups: #0
+    IRESEARCH_SCAN (est=3) Index: abase_idx; Lookup: search; TsDict: brand; Projections: sdb_inverted_index_term$brand
+      Index Filter:
+        Term {Field: body(string); Value: failed}
 
 query I
 SELECT count(DISTINCT brand) FROM abase_idx WHERE body @@ 'failed'

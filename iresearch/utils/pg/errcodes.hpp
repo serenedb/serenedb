@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <cerrno>
+
 // SQLSTATE error codes lifted from PostgreSQL
 // (src/backend/utils/errcodes.txt, generated as utils/errcodes.h).
 // MAKE_SQLSTATE / PGSIXBIT come from src/include/utils/elog.h.
@@ -102,6 +104,10 @@
 #define ERRCODE_DIAGNOSTICS_EXCEPTION MAKE_SQLSTATE('0', 'Z', '0', '0', '0')
 #define ERRCODE_STACKED_DIAGNOSTICS_ACCESSED_WITHOUT_ACTIVE_HANDLER \
   MAKE_SQLSTATE('0', 'Z', '0', '0', '2')
+
+/* Class 10 - XQuery Error */
+#define ERRCODE_INVALID_ARGUMENT_FOR_XQUERY \
+  MAKE_SQLSTATE('1', '0', '6', '0', '8')
 
 /* Class 20 - Case Not Found */
 #define ERRCODE_CASE_NOT_FOUND MAKE_SQLSTATE('2', '0', '0', '0', '0')
@@ -429,6 +435,7 @@
 #define ERRCODE_IO_ERROR MAKE_SQLSTATE('5', '8', '0', '3', '0')
 #define ERRCODE_UNDEFINED_FILE MAKE_SQLSTATE('5', '8', 'P', '0', '1')
 #define ERRCODE_DUPLICATE_FILE MAKE_SQLSTATE('5', '8', 'P', '0', '2')
+#define ERRCODE_FILE_NAME_TOO_LONG MAKE_SQLSTATE('5', '8', 'P', '0', '3')
 
 /* Class F0 - Configuration File Error */
 #define ERRCODE_CONFIG_FILE_ERROR MAKE_SQLSTATE('F', '0', '0', '0', '0')
@@ -485,3 +492,37 @@
 #define ERRCODE_INTERNAL_ERROR MAKE_SQLSTATE('X', 'X', '0', '0', '0')
 #define ERRCODE_DATA_CORRUPTED MAKE_SQLSTATE('X', 'X', '0', '0', '1')
 #define ERRCODE_INDEX_CORRUPTED MAKE_SQLSTATE('X', 'X', '0', '0', '2')
+
+namespace irs::pg {
+
+constexpr int ErrcodeForFileAccess(int error) noexcept {
+  switch (error) {
+    case EPERM:
+    case EACCES:
+    case EROFS:
+      return ERRCODE_INSUFFICIENT_PRIVILEGE;
+    case ENOENT:
+      return ERRCODE_UNDEFINED_FILE;
+    case EEXIST:
+      return ERRCODE_DUPLICATE_FILE;
+    case ENOTDIR:
+    case EISDIR:
+    case ENOTEMPTY:
+      return ERRCODE_WRONG_OBJECT_TYPE;
+    case ENOSPC:
+      return ERRCODE_DISK_FULL;
+    case ENOMEM:
+      return ERRCODE_OUT_OF_MEMORY;
+    case ENFILE:
+    case EMFILE:
+      return ERRCODE_INSUFFICIENT_RESOURCES;
+    case EIO:
+      return ERRCODE_IO_ERROR;
+    case ENAMETOOLONG:
+      return ERRCODE_FILE_NAME_TOO_LONG;
+    default:
+      return ERRCODE_INTERNAL_ERROR;
+  }
+}
+
+}  // namespace irs::pg

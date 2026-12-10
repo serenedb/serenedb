@@ -32,6 +32,7 @@
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/regexp_utils.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <string>
@@ -332,7 +333,7 @@ TEST(term_predicate_test, wildcard_matches_its_lowering) {
 
 TEST(term_predicate_test, regexp_matches_its_lowering) {
   irs::ByRegexp prefix;
-  prefix.mutable_options()->pattern = irs::bstring{B("ab.*")};
+  prefix.mutable_options()->pattern = irs::bstring{B("(?s)ab.*")};
   const auto starts = prefix.CompileTermPredicate();
   ASSERT_NE(nullptr, starts);
   EXPECT_TRUE(Accepts(*starts, "ab"));
@@ -348,7 +349,7 @@ TEST(term_predicate_test, regexp_matches_its_lowering) {
 
   irs::ByRegexp broken;
   broken.mutable_options()->pattern = irs::bstring{B("a(b")};
-  EXPECT_EQ(nullptr, broken.CompileTermPredicate());
+  EXPECT_THROW(broken.CompileTermPredicate(), irs::SqlException);
 }
 
 TEST(term_predicate_test, regexp) {
@@ -386,6 +387,34 @@ TEST(term_predicate_test, edit_distance_zero_is_term_match) {
   ASSERT_NE(nullptr, pred);
   EXPECT_TRUE(Accepts(*pred, "abc"));
   EXPECT_FALSE(Accepts(*pred, "abd"));
+}
+
+TEST(term_predicate_test, edit_distance_compares_bytes) {
+  irs::ByEditDistance f;
+  f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
+  f.mutable_options()->max_distance = 1;
+  f.mutable_options()->bytes = true;
+
+  const auto pred = f.CompileTermPredicate();
+  ASSERT_NE(nullptr, pred);
+  EXPECT_TRUE(Accepts(*pred, "a\xC3\xA9"));
+  EXPECT_TRUE(Accepts(*pred, "a\xC3"));
+  EXPECT_TRUE(Accepts(*pred, "a\xC3\xA8"));
+  EXPECT_FALSE(Accepts(*pred, "ae"));
+}
+
+TEST(term_predicate_test, edit_distance_starts_with_compares_bytes) {
+  irs::ByEditDistance f;
+  f.mutable_options()->term = irs::bstring{B("a\xC3\xA9")};
+  f.mutable_options()->max_distance = 1;
+  f.mutable_options()->starts_with = true;
+  f.mutable_options()->bytes = true;
+
+  const auto pred = f.CompileTermPredicate();
+  ASSERT_NE(nullptr, pred);
+  EXPECT_TRUE(Accepts(*pred, "a\xC3\xA9xyz"));
+  EXPECT_TRUE(Accepts(*pred, "a\xC3"));
+  EXPECT_FALSE(Accepts(*pred, "aex"));
 }
 
 TEST(term_predicate_test, all_and_empty) {

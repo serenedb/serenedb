@@ -44,31 +44,14 @@ statement ok
 INSERT INTO ce VALUES (4, 'delta', NULL)
 
 
-statement ok
-VACUUM (REFRESH_TABLE) ce
-
-
 # ---- 1. IS NULL claims the null-marker term ----
 query
-EXPLAIN SELECT pk, dual FROM ce_idx WHERE dual IS NULL;
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx WHERE dual IS NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────╮
-│ Projections: pk, dual  │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ce_idx          │
-│ Lookup: table          │
-│ Index Filter:          │
-│ ╭─ Term ────────────╮  │
-│ │ Field: dual(null) │  │
-│ │ Value:            │  │
-│ ╰───────────────────╯  │
-│ Projections: dual (i), │
-│              pk (l)    │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    Term {Field: dual(null); Value: }
 
 
 query
@@ -81,26 +64,13 @@ pk	dual
 
 # ---- 2. IS NOT NULL claims the negated marker ----
 query
-EXPLAIN SELECT pk, dual FROM ce_idx WHERE dual IS NOT NULL;
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx WHERE dual IS NOT NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────╮
-│ Projections: pk, dual  │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: ce_idx          │
-│ Lookup: table          │
-│ Index Filter:          │
-│ ╭─ Not ─────────────╮  │
-│ ╰─────────┬─────────╯  │
-│ ╭─ Terms ─┴─────────╮  │
-│ │ Field: dual(null) │  │
-│ ╰───────────────────╯  │
-│ Projections: dual (i), │
-│              pk (l)    │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    Not
+      Terms {Field: dual(null)}
 
 
 query
@@ -115,30 +85,17 @@ pk	dual
 # The two clauses AND in the iresearch filter -- no residual FILTER node
 # above the IRESEARCH_SCAN.
 query
-EXPLAIN SELECT pk, dual FROM ce_idx
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx
 WHERE body @@ ts_phrase('cat') AND dual IS NOT NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────╮
-│ Projections: pk, dual                          │
-│ ~1 row                                         │
-╰────────────────────────┬───────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴───────────────────────╮
-│ Index: ce_idx                                  │
-│ Lookup: table                                  │
-│ Index Filter:                                  │
-│ ╭─ Bool ──────────────╮                        │
-│ ╰──────────┬──────────╯                        │
-│            ├───────────────────────╮           │
-│ ╭─ Must ───┴──────────╮  ╭─ Must Not ────────╮ │
-│ ╰──────────┬──────────╯  ╰─────────┬─────────╯ │
-│ ╭─ Terms ──┴──────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(string) │  │ Field: dual(null) │ │
-│ │ Values: 'cat'       │  ╰───────────────────╯ │
-│ ╰─────────────────────╯                        │
-│ Projections: dual (i), pk (l)                  │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: body(string); Values: 'cat'}
+      Must Not
+        Terms {Field: dual(null)}
 
 
 query
@@ -153,28 +110,15 @@ pk	body	dual
 
 # ---- 4. Same shape with IS NULL ----
 query
-EXPLAIN SELECT pk, dual FROM ce_idx
+EXPLAIN (FORMAT compact) SELECT pk, dual FROM ce_idx
 WHERE body @@ ts_phrase('cat') AND dual IS NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────╮
-│ Projections: pk, dual                          │
-│ ~1 row                                         │
-╰────────────────────────┬───────────────────────╯
-╭─ IRESEARCH_SCAN ───────┴───────────────────────╮
-│ Index: ce_idx                                  │
-│ Lookup: table                                  │
-│ Index Filter:                                  │
-│ ╭─ And ───────────────╮                        │
-│ ╰──────────┬──────────╯                        │
-│            ├───────────────────────╮           │
-│ ╭─ Terms ──┴──────────╮  ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(string) │  │ Field: dual(null) │ │
-│ │ Values: 'cat'       │  ╰───────────────────╯ │
-│ ╰─────────────────────╯                        │
-│ Projections: dual (i), pk (l)                  │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, dual
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'cat'}
+      Terms {Field: dual(null)}
 
 
 query
@@ -221,43 +165,20 @@ pk	body
 
 
 query
-EXPLAIN SELECT pk, body FROM ce_idx WHERE body IS NOT NULL ORDER BY pk
+EXPLAIN (FORMAT compact) SELECT pk, body FROM ce_idx WHERE body IS NOT NULL ORDER BY pk
 ----
 QUERY PLAN
-╭─ ORDER_BY ────────────╮
-│ Order By: pk ASC      │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ PROJECTION ──────────╮
-│ Projections: pk, body │
-│ ~1 row                │
-╰───────────┬───────────╯
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ce_idx         │
-│ Lookup: table         │
-│ Index Filter:         │
-│ ╭─ Not ─────────────╮ │
-│ ╰─────────┬─────────╯ │
-│ ╭─ Terms ─┴─────────╮ │
-│ │ Field: body(null) │ │
-│ ╰───────────────────╯ │
-│ Projections: body, pk │
-│ ~1 row                │
-╰───────────────────────╯
+ORDER_BY (est=1) Order By: pk ASC
+  IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk, body
+    Index Filter:
+      Not
+        Terms {Field: body(null)}
 
 
 query
-EXPLAIN SELECT pk FROM ce_idx WHERE body IS NULL
+EXPLAIN (FORMAT compact) SELECT pk FROM ce_idx WHERE body IS NULL
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: ce_idx         │
-│ Lookup: table         │
-│ Index Filter:         │
-│ ╭─ Term ────────────╮ │
-│ │ Field: body(null) │ │
-│ │ Value:            │ │
-│ ╰───────────────────╯ │
-│ Projections: pk       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: ce_idx; Lookup: search; Projections: pk
+  Index Filter:
+    Term {Field: body(null); Value: }

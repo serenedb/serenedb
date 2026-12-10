@@ -20,21 +20,48 @@
 
 #pragma once
 
-#include <simdjson.h>
-
 #include <array>
-#include <iosfwd>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/utils/type_limits.hpp>
+#include <memory>
+#include <span>
+#include <string>
 
 #include "executor.h"
+#include "index_dir.hpp"
+#include "line_source.h"
+#include "test_resources.hpp"
 
 namespace bench {
 
+struct BatchDoc {
+  std::string_view id;
+  std::string_view text;
+};
+
+class Batch {
+ public:
+  void Add(std::string_view id, std::string_view text);
+  void Seal();
+
+  size_t Size() const noexcept { return _spans.size(); }
+  std::span<const BatchDoc> Docs() const noexcept { return _docs; }
+
+ private:
+  struct Span {
+    size_t offset;
+    size_t id;
+    size_t text;
+  };
+
+  std::string _arena;
+  std::vector<Span> _spans;
+  std::vector<BatchDoc> _docs;
+};
+
 struct IBatchHandler {
   virtual ~IBatchHandler() = default;
-  virtual void operator()(std::vector<std::string>& buf,
-                          irs::IndexWriter::Transaction& ctx) = 0;
+  virtual void operator()(const Batch& batch, irs::SegmentSession& ctx) = 0;
 };
 
 using BatchHandlerFactory = std::unique_ptr<IBatchHandler> (*)();
@@ -42,11 +69,11 @@ using BatchHandlerFactory = std::unique_ptr<IBatchHandler> (*)();
 struct IndexBuilderOptions {
   size_t batch_size = 100000;
   size_t indexer_threads = 1;
-  size_t refresh_interval_ms = 0;
   size_t compaction_interval_ms = 5000;
   size_t compaction_threads = 0;
   bool compact_all = true;
   uint32_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
+  uint32_t segment_docs_max = 0;
 };
 
 class IndexBuilder {
@@ -54,20 +81,19 @@ class IndexBuilder {
   IndexBuilder(std::string_view path, const IndexBuilderOptions& opts,
                const BenchConfig& config);
 
-  void IndexFromStream(std::istream& input, BatchHandlerFactory factory);
+  void IndexFrom(LineSource& source, BatchHandlerFactory factory);
 
-  irs::MMapDirectory& GetDirectory() { return _dir; }
-  irs::IndexWriter& GetWriter() { return *_writer; }
-  auto GetReader() { return _writer->GetSnapshot(); }
+  tests::Reader GetReader() const { return _dir.Read(); }
+  void Remove(const irs::DocRemoval& removal) { _dir.Remove(removal); }
 
  private:
-  void CompactAll();
+  void Compact(const irs::CompactionPolicy& policy);
+  void WriteSegmentList();
 
   IndexBuilderOptions _opts;
   irs::Scorer::ptr _scorer;
-  irs::Scorer* _scorer_ptr{_scorer.get()};
-  irs::MMapDirectory _dir;
-  irs::IndexWriter::ptr _writer;
+  tests::IndexDir _dir;
+  tests::IndexOptions _options;
 };
 
 inline constexpr auto kTextIndexFeatures =
@@ -80,7 +106,7 @@ struct TextField {
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view text;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
 
   irs::field_id Id() const noexcept { return id; }
 
@@ -92,18 +118,19 @@ struct TextField {
     return kTextIndexFeatures;
   }
 
-  bool Write(irs::DataOutput& out) const;
+  bool Write(duckdb::WriteStream& out) const;
 };
 
 struct Document {
-  simdjson::ondemand::parser parser;
-  simdjson::ondemand::document json_doc;
   std::array<TextField, 2> fields{
     TextField{.id = kIdFieldId},
     TextField{.id = kTextFieldId},
   };
 
-  void Fill(std::string_view line);
+  void Fill(const BatchDoc& doc) noexcept {
+    fields[0].text = doc.id;
+    fields[1].text = doc.text;
+  }
 };
 
 }  // namespace bench

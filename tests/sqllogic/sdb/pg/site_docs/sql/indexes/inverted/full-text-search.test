@@ -20,9 +20,6 @@ INSERT INTO sentences VALUES
     (4, 'something else entirely', 'bar'),
     (5, 'plain note', NULL);
 
-statement ok
-VACUUM (REFRESH_TABLE) sentences;
-
 # DOCS_TEST_BODY
 
 query
@@ -37,20 +34,31 @@ a	b
 # DOCS_TEST_BODY
 
 query
-EXPLAIN SELECT a FROM sentences_idx WHERE b @@ 'fox';
+EXPLAIN (FORMAT compact) SELECT a FROM sentences_idx WHERE b @@ 'fox';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────╮
-│ Index: sentences_idx │
-│ Lookup: table        │
-│ Index Filter:        │
-│ ╭─ Term ───────────╮ │
-│ │ Field: b(string) │ │
-│ │ Value: fox       │ │
-│ ╰──────────────────╯ │
-│ Projections: a       │
-│ ~1 row               │
-╰──────────────────────╯
+IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Projections: a
+  Index Filter:
+    Term {Field: b(string); Value: fox}
+
+# DOCS_TEST: inspect_plan_lookup_join
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT a, b
+FROM sentences_idx
+WHERE b @@ 'fox'
+ORDER BY BM25(sentences_idx.tableoid)
+LIMIT 1;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=1) Key: rowid
+  TOP_N (est=1) Top: 1; Order By: #0 ASC
+    IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, rowid
+      Index Filter:
+        Term {Field: b(string); Value: fox}
+  IRESEARCH_SCAN (est=1) Index: sentences_idx; Lookup: search; Projections: b, a
 
 # DOCS_TEST: example_002
 
@@ -301,9 +309,6 @@ INSERT INTO products VALUES
     (1, 'cat'), (2, 'bat'), (3, 'car'),
     (4, 'dog'), (5, 'cats'), (6, 'act');
 
-statement ok
-VACUUM (REFRESH_TABLE) products;
-
 # DOCS_TEST_BODY
 
 query
@@ -333,9 +338,6 @@ statement ok
 INSERT INTO titles VALUES
     (1, 'hello'), (2, 'help'), (3, 'world'),
     (4, 'held'), (5, 'hero');
-
-statement ok
-VACUUM (REFRESH_TABLE) titles;
 
 # DOCS_TEST_BODY
 
@@ -380,9 +382,6 @@ CREATE TEXT SEARCH DICTIONARY basic_dict AS
 statement ok
 CREATE INDEX movies_idx ON movies
     USING inverted (id, title basic_dict, description basic_dict, genre);
-
-statement ok
-VACUUM (REFRESH_TABLE) movies;
 
 # DOCS_TEST_BODY
 
@@ -434,9 +433,6 @@ CREATE INDEX docs_idx ON docs USING inverted (id, body offsets_en);
 statement ok
 INSERT INTO docs VALUES (1, 'quick fox jumps'), (2, 'fox runs fast');
 
-statement ok
-VACUUM (REFRESH_TABLE) docs;
-
 # DOCS_TEST_BODY
 
 query
@@ -448,3 +444,80 @@ ORDER BY id;
 id	offsets
 1	{6,9}
 2	{0,3}
+
+# DOCS_TEST: phrase_without_positions
+
+statement ok
+CREATE TABLE notes (id INTEGER PRIMARY KEY, body VARCHAR);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY notes_en AS
+    split_text(case := 'lower') WITH (frequency);
+
+statement ok
+CREATE INDEX notes_idx ON notes
+    USING inverted (id, body notes_en) INCLUDE (body);
+
+statement ok
+INSERT INTO notes VALUES
+    (1, 'the quick brown fox jumps'),
+    (2, 'a brown fox and a quick dog'),
+    (3, 'quick brown fox, quick brown fox');
+
+query
+SELECT id, BM25(notes_idx.tableoid) > 0 AS scored
+FROM notes_idx
+WHERE body @@ ts_phrase('quick brown fox')
+ORDER BY id;
+----
+id	scored
+1	t
+3	t
+
+# DOCS_TEST: phrase_without_positions_plan
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM notes_idx WHERE body @@ ts_phrase('quick brown fox');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: notes_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: body(string); Values: 'brown', 'fox', 'quick'}
+  Table Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
+
+# DOCS_TEST: range_bounds_by_column_type
+
+statement ok
+CREATE TABLE prices (id INTEGER PRIMARY KEY, amount DECIMAL(9,2), stock INTEGER, sku UUID);
+
+statement ok
+CREATE INDEX prices_idx ON prices USING inverted (id, amount, stock, sku);
+
+statement ok
+INSERT INTO prices VALUES
+    (1, 4.99, 5, '00000000-0000-0000-0000-000000000001'),
+    (2, 5.12, 6, '7fffffff-ffff-ffff-ffff-ffffffffffff'),
+    (3, 5.13, 7, '80000000-0000-0000-0000-000000000000');
+
+statement ok
+VACUUM (FLUSH_TABLE) prices;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id
+FROM prices_idx
+WHERE amount @@ ts_lt(5.125)
+  AND stock @@ ts_le(6.5)
+  AND sku @@ ts_lt('80000000-0000-0000-0000-000000000000'::UUID)
+ORDER BY id;
+----
+id
+1
+2

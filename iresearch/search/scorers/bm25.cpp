@@ -34,12 +34,14 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/score_bound_writer.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/scale_score.hpp"
+#include "iresearch/search/explain/factors.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/score_inputs.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/scorer_options.hpp"
 #include "iresearch/types.hpp"
@@ -51,162 +53,85 @@
 namespace irs {
 namespace {
 
-template<typename T>
-constexpr const T* TryGetValue(const T* value) noexcept {
-  return value;
-}
+constexpr std::string_view kIdfExpression =
+  "log(1 + (N - df + 0.5) / (df + 0.5))";
 
-constexpr std::nullptr_t TryGetValue(utils::Empty) noexcept { return nullptr; }
-
-template<ScoreMergeType MergeType, bool HasScale>
-IRS_FORCE_INLINE void Bm15(score_t* IRS_RESTRICT res, scores_size_t n,
-                           const uint32_t* IRS_RESTRICT freq,
-                           [[maybe_unused]] const score_t* IRS_RESTRICT scale,
-                           score_t num, score_t c1) noexcept {
-  SDB_ASSERT(c1 != 0.f);
-  for (scores_size_t i = 0; i != n; ++i) {
-    const auto tf = ScaledFreq<HasScale>(freq, scale, i);
-    Merge<MergeType>(res[i], num - num / (1.f + tf / c1));
+struct Bm15Formula {
+  IRS_FORCE_INLINE score_t operator()(score_t tf) const noexcept {
+    return num - num / (1.f + tf * norm_const_inv);
   }
-}
 
-template<ScoreMergeType MergeType, bool HasScale>
-IRS_FORCE_INLINE void Bm25(score_t* IRS_RESTRICT res, scores_size_t n,
-                           const uint32_t* IRS_RESTRICT freq,
-                           const uint32_t* IRS_RESTRICT norm,
-                           [[maybe_unused]] const score_t* IRS_RESTRICT scale,
-                           score_t num, score_t norm_const,
-                           score_t norm_length) noexcept {
-  for (scores_size_t i = 0; i != n; ++i) {
-    const score_t c1 = norm_const + norm_length * TermCountToScore(norm[i]);
-    const auto tf = ScaledFreq<HasScale>(freq, scale, i);
-    Merge<MergeType>(res[i], num - num * c1 / (c1 + tf));
-  }
-}
+  score_t num;
+  score_t norm_const_inv;
+};
 
 template<bool HasScale>
-struct Bm15Score : public ScoreOperator {
+struct Bm15Score : public ScoreOperatorOf<Bm15Score<HasScale>> {
   Bm15Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const score_t* scale) noexcept
     : scale{scale},
-      num{boost * stats.idf},
-      norm_const{stats.norm_const},
+      formula{boost * stats.idf, 1.f / stats.norm_const},
       freq{freq} {
+    SDB_ASSERT(stats.norm_const != 0.f);
     SDB_ASSERT(this->freq);
   }
 
   template<ScoreMergeType MergeType = ScoreMergeType::Noop>
   IRS_FORCE_INLINE void ScoreImpl(score_t* res,
                                   scores_size_t n) const noexcept {
-    Bm15<MergeType, HasScale>(res, n, freq->value, TryGetValue(scale), num,
-                              norm_const);
-  }
-
-  score_t Score() const noexcept final {
-    score_t res{};
-    ScoreImpl(&res, 1);
-    return res;
-  }
-
-  void Score(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl(res, n);
-  }
-  void ScoreSum(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, n);
-  }
-  void ScoreMax(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, n);
-  }
-
-  void ScoreBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kScoreBlock);
-  }
-  void ScoreSumBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, kScoreBlock);
-  }
-  void ScoreMaxBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, kScoreBlock);
-  }
-
-  void ScorePostingBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kPostingBlock);
+    ScoreFreqs<MergeType, HasScale>(res, n, freq->value, nullptr,
+                                    TryGetValue(scale), formula);
   }
 
   [[no_unique_address]] utils::Need<HasScale, const score_t*> scale;
-  score_t num;
-  score_t norm_const;
+  Bm15Formula formula;
   const FreqBlockAttr* freq;
 };
 
+struct Bm25Formula {
+  IRS_FORCE_INLINE score_t operator()(score_t tf, score_t dl) const noexcept {
+    const score_t c1 = norm_const + norm_length * dl;
+    return num - num * c1 / (c1 + tf);
+  }
+
+  score_t num;
+  score_t norm_const;
+  score_t norm_length;
+};
+
 template<bool HasScale>
-struct Bm25Score : public ScoreOperator {
+struct Bm25Score : public ScoreOperatorOf<Bm25Score<HasScale>> {
   Bm25Score(score_t boost, const BM25Stats& stats, const FreqBlockAttr* freq,
             const uint32_t* norm, const score_t* scale) noexcept
     : scale{scale},
-      num{boost * stats.idf},
-      norm_const{stats.norm_const},
+      formula{boost * stats.idf, stats.norm_const, stats.norm_length},
       freq{freq},
-      norm{norm},
-      norm_length{stats.norm_length} {}
+      norm{norm} {}
 
   template<ScoreMergeType MergeType = ScoreMergeType::Noop>
   IRS_FORCE_INLINE void ScoreImpl(score_t* res,
                                   scores_size_t n) const noexcept {
-    Bm25<MergeType, HasScale>(res, n, freq->value, norm, TryGetValue(scale),
-                              num, norm_const, norm_length);
-  }
-
-  score_t Score() const noexcept final {
-    score_t res{};
-    ScoreImpl(&res, 1);
-    return res;
-  }
-
-  void Score(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl(res, n);
-  }
-  void ScoreSum(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, n);
-  }
-  void ScoreMax(score_t* res, scores_size_t n) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, n);
-  }
-
-  void ScoreBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kScoreBlock);
-  }
-  void ScoreSumBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Sum>(res, kScoreBlock);
-  }
-  void ScoreMaxBlock(score_t* res) const noexcept final {
-    ScoreImpl<ScoreMergeType::Max>(res, kScoreBlock);
-  }
-
-  void ScorePostingBlock(score_t* res) const noexcept final {
-    ScoreImpl(res, kPostingBlock);
+    ScoreFreqs<MergeType, HasScale>(res, n, freq->value, norm,
+                                    TryGetValue(scale), formula);
   }
 
   [[no_unique_address]] utils::Need<HasScale, const score_t*> scale;
-  score_t num;
-  score_t norm_const;
+  Bm25Formula formula;
   const FreqBlockAttr* freq;
   const uint32_t* norm;
-  score_t norm_length;
 };
 
 }  // namespace
 
 void BM25::collect(byte_type* stats_buf, const irs::FieldCollector* field,
-                   const irs::TermCollector* term) const {
+                   const irs::TermCollector* term, StatsArena&) const {
   auto* stats = stats_cast(stats_buf);
 
   const auto docs_with_field = field ? field->docs_with_field : 0;
   const auto docs_with_term = term ? term->docs_with_term : 0;
   const auto total_term_freq = field ? field->total_term_freq : 0;
 
-  stats->idf += score_t(
-    std::log1p((static_cast<double>(docs_with_field - docs_with_term) + 0.5) /
-               (static_cast<double>(docs_with_term) + 0.5)));
+  stats->idf += Bm25Idf(docs_with_field, docs_with_term);
   SDB_ASSERT(stats->idf >= 0.f);
 
   if (!NeedsNorm()) {
@@ -227,11 +152,6 @@ void BM25::collect(byte_type* stats_buf, const irs::FieldCollector* field,
 }
 
 ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
-  auto* scale = [&] {
-    auto* attr = irs::get<ScaleBlockAttr>(ctx.doc_attrs);
-    return attr ? attr->value : nullptr;
-  }();
-
   if (IsBM1()) {
     return MakeScaleScore(ctx, ctx.boost * stats_cast(ctx.stats)->idf);
   }
@@ -247,50 +167,76 @@ ScoreFunction BM25::PrepareScorer(const ScoreContext& ctx) const {
   }
 
   auto* stats = stats_cast(ctx.stats);
+  const auto* scale = ScaleOf(ctx);
 
-  return ResolveBool(scale != nullptr, [&]<bool HasScale>() {
+  return Resolve(scale != nullptr, [&]<bool HasScale>() {
     if (IsBM15()) {
       return ScoreFunction::Make<Bm15Score<HasScale>>(ctx.boost, *stats, freq,
                                                       scale);
     }
 
-    const uint32_t* norm = [&] {
-      auto* attr = irs::get<Norm>(ctx.doc_attrs);
-      return attr ? &attr->value : nullptr;
-    }();
-
-    if (!norm) {
-      auto norm_reader = ctx.segment.norms(ctx.field.norm);
-      norm = ctx.fetcher.AddNorms(ctx.field.norm, std::move(norm_reader));
-    }
-
-    if (!norm) {
-      norm = kNorms.data();
-    }
+    const uint32_t* norm = NormsOf(ctx);
 
     return ScoreFunction::Make<Bm25Score<HasScale>>(ctx.boost, *stats, freq,
                                                     norm, scale);
   });
 }
 
-ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter(size_t max_levels) const {
+void ExplainBm25Idf(const ScoreContext& ctx, score_t idf,
+                    const explain::SlotStats* stats, explain::Node& out) {
+  explain::AddBoost(out, ctx.boost);
+  explain::AddIdf(out, idf, stats, kIdfExpression, &Bm25Idf);
+  explain::AddScale(out, ctx, "boost * idf", "scale * boost * idf");
+}
+
+void BM25::Explain(const ScoreContext& ctx, const explain::SlotStats* stats,
+                   explain::Node& out) const {
+  const auto& own = *stats_cast(ctx.stats);
+  if (IsBM1()) {
+    ExplainBm25Idf(ctx, own.idf, stats, out);
+    return;
+  }
+  if (!explain::FreqOf(ctx)) {
+    explain::ExplainNoFreq(ctx, _boost_as_score, out);
+    return;
+  }
+  explain::AddBoost(out, ctx.boost);
+  explain::AddIdf(out, own.idf, stats, kIdfExpression, &Bm25Idf);
+  auto& tf = explain::AddDetail(out, "tf", score_t{0});
+  const auto freq = explain::AddFreq(tf, ctx);
+  explain::AddDetail(tf, "k1", _k);
+  if (IsBM15()) {
+    tf.value = freq / (freq + own.norm_const);
+    tf.expression = "freq / (freq + k1)";
+  } else {
+    explain::AddDetail(tf, "b", _b);
+    const auto length = TermCountToScore(explain::AddLength(tf, ctx));
+    explain::AddAverageLength(tf, _k * _b / own.norm_length, stats);
+    const auto c1 = own.norm_const + own.norm_length * length;
+    tf.value = freq / (freq + c1);
+    tf.expression = "freq / (freq + k1 * (1 - b + b * dl / avgdl))";
+  }
+  out.expression = "boost * idf * tf";
+}
+
+ScoreBoundWriter::ptr BM25::PrepareScoreBoundWriter() const {
   if (IsBM1()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::None);
     return {};
   }
   if (IsBM15()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MaxFreq);
-    return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>(max_levels);
+    return std::make_unique<FreqNormWriter<kScoreBoundMaxFreq>>();
   }
   if (IsBM11()) {
     SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::DivNorm);
-    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>(max_levels);
+    return std::make_unique<FreqNormWriter<kScoreBoundDivNorm>>();
   }
   SDB_ASSERT(BoundTypeOf(GetOptions()) == ScoreBoundType::MinNorm);
   if (_approximate) {
-    return std::make_unique<FreqNormWriter<kScoreBoundAvgDL>>(max_levels, _b);
+    return std::make_unique<FreqNormWriter<kScoreBoundAvgDL>>(_b);
   }
-  return std::make_unique<FreqNormWriter<kScoreBoundBM25>>(max_levels, _b);
+  return std::make_unique<FreqNormWriter<kScoreBoundBM25>>(_b);
 }
 
 ScoreBoundSource::ptr BM25::PrepareScoreBoundSource() const {

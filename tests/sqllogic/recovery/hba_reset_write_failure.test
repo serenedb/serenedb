@@ -1,0 +1,38 @@
+statement ok
+CREATE ROLE hbw_kuzya LOGIN PASSWORD 'kuzya_pw';
+
+statement ok
+SET hba = 'host all all 0.0.0.0/0 reject';
+
+statement ok
+SET sdb_faults = 'auth_config_write_fails';
+
+statement error
+RESET hba;
+----
+db error: ERROR: could not write hba config file '<slt:ignore>': intentional debug error
+
+
+statement error
+SET sdb_ident = 'office alice hbw_kuzya';
+----
+db error: ERROR: invalid ident map: could not write ident config file '<slt:ignore>': intentional debug error
+
+
+statement ok
+SET sdb_faults = '-auth_config_write_fails';
+
+query
+SELECT current_setting('hba') = 'host all all 0.0.0.0/0 reject' AS kept,
+       current_setting('sdb_ident') = '' AS ident_kept,
+       count(*) = 0 AS no_mappings
+FROM pg_ident_file_mappings;
+----
+kept	ident_kept	no_mappings
+t	t	t
+
+connection c_rejected user=hbw_kuzya password=kuzya_pw
+statement error
+SELECT 1;
+----
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "hbw_kuzya", database "<slt:ignore>", no encryption

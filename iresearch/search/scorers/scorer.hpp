@@ -24,25 +24,33 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <limits>
 #include <optional>
+#include <span>
+#include <type_traits>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
+#include "iresearch/search/detail/stats_arena.hpp"
+#include "iresearch/search/explain/explanation.hpp"
+#include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/string.hpp"
 
 namespace irs {
 
-class DataOutput;
-struct IndexReader;
-class MemoryIndexOutput;
-class IndexOutput;
-struct SubReader;
+class SegmentView;
 struct ScorerOptions;
-struct NormProvider;
+class SegmentNorms;
 struct TermReader;
 class ColumnArgsFetcher;
 
@@ -65,41 +73,49 @@ ScaledFreq(const uint32_t* IRS_RESTRICT freq,
   }
 }
 
+template<typename T>
+constexpr const T* TryGetValue(const T* value) noexcept {
+  return value;
+}
+
+constexpr std::nullptr_t TryGetValue(utils::Empty) noexcept { return nullptr; }
+
 inline constexpr uint32_t kMaxFreq = std::numeric_limits<int32_t>::max();
 
 struct Scorer;
+using ScorerPtr = const Scorer*;
 struct FieldCollector;
 struct TermCollector;
 
 struct ScoreBoundSource : AttributeProvider {
   using ptr = std::unique_ptr<ScoreBoundSource>;
 
-  virtual void Read(DataInput& in, size_t size) = 0;
+  virtual void Read(bytes_view bytes) = 0;
+
+  virtual void Set(uint32_t freq, uint32_t norm) = 0;
 };
 
 struct ScoreBoundWriter {
   using ptr = std::unique_ptr<ScoreBoundWriter>;
 
-  static constexpr byte_type kMaxSize = 127;
-
   virtual ~ScoreBoundWriter() = default;
 
-  virtual bool Prepare(const NormProvider& norms, const FieldProperties& field,
-                       const AttributeProvider& attrs) = 0;
+  virtual bool Prepare(const SegmentNorms& norms, const FieldProperties& field,
+                       bool has_freq) = 0;
 
   virtual void Reset() = 0;
 
-  virtual void Update() = 0;
+  virtual void Update(std::span<const doc_id_t> docs,
+                      const uint32_t* freqs) = 0;
 
-  virtual void Write(size_t level, MemoryIndexOutput& out) = 0;
-  virtual void WriteRoot(size_t level, IndexOutput& out) = 0;
+  virtual void WriteRoot(duckdb::WriteStream& out) = 0;
+  virtual void Take(size_t level, uint32_t* out) = 0;
 
-  virtual byte_type Size(size_t level) const = 0;
-  virtual byte_type SizeRoot(size_t level) = 0;
+  virtual byte_type SizeRoot() const = 0;
 };
 
 struct ScoreContext {
-  const NormProvider& segment;
+  const SegmentView& segment;
   const FieldProperties& field;
   const AttributeProvider& doc_attrs;
   ColumnArgsFetcher& fetcher;
@@ -113,11 +129,14 @@ struct Scorer {
   virtual ~Scorer() = default;
 
   virtual void collect(byte_type* stats, const FieldCollector* field,
-                       const TermCollector* term) const = 0;
+                       const TermCollector* term, StatsArena& arena) const = 0;
 
   virtual IndexFeatures GetIndexFeatures() const = 0;
 
   virtual ScoreFunction PrepareScorer(const ScoreContext& ctx) const = 0;
+
+  virtual void Explain(const ScoreContext&, const explain::SlotStats*,
+                       explain::Node&) const {}
 
   virtual bool ScoresPerDoc() const noexcept { return true; }
 
@@ -128,8 +147,7 @@ struct Scorer {
     return PrepareScorer(ctx).Score();
   }
 
-  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter(
-    size_t max_levels) const = 0;
+  virtual ScoreBoundWriter::ptr PrepareScoreBoundWriter() const = 0;
 
   virtual ScoreBoundSource::ptr PrepareScoreBoundSource() const = 0;
 
@@ -157,15 +175,6 @@ struct Scorer {
   virtual TypeInfo::type_id type() const noexcept = 0;
 };
 
-template<typename Visitor>
-IRS_FORCE_INLINE auto ResolveMergeType(ScoreMergeType type, Visitor&& visitor) {
-  SDB_ASSERT(type != ScoreMergeType::Noop);
-  if (type == ScoreMergeType::Max) {
-    return visitor.template operator()<ScoreMergeType::Max>();
-  }
-  return visitor.template operator()<ScoreMergeType::Sum>();
-}
-
 inline bool ScoresPerDoc(const Scorer* scorer) noexcept {
   return scorer != nullptr && scorer->ScoresPerDoc();
 }
@@ -180,7 +189,7 @@ class ScorerBase : public Scorer {
   static_assert(std::is_void_v<StatsType> ||
                 std::is_trivially_constructible_v<StatsType>);
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter(size_t) const override {
+  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const override {
     return nullptr;
   }
 
@@ -192,8 +201,8 @@ class ScorerBase : public Scorer {
     return irs::Type<Impl>::id();
   }
 
-  void collect(byte_type*, const FieldCollector*,
-               const TermCollector*) const override {}
+  void collect(byte_type*, const FieldCollector*, const TermCollector*,
+               StatsArena&) const override {}
 
   IRS_FORCE_INLINE static const StatsType* stats_cast(
     const byte_type* buf) noexcept {
@@ -211,9 +220,7 @@ class ScorerBase : public Scorer {
       return 0;
     } else {
       static_assert(alignof(StatsType) <= alignof(std::max_align_t));
-      static_assert(math::IsPower2(alignof(StatsType)));
-
-      return memory::AlignUp(sizeof(StatsType), alignof(StatsType));
+      return sizeof(StatsType);
     }
   }
 };
@@ -261,6 +268,19 @@ IRS_FORCE_INLINE void Merge(score_t* IRS_RESTRICT res,
   }
 }
 
+template<ScoreMergeType MergeType>
+IRS_FORCE_INLINE void MergeAtBits(score_t* IRS_RESTRICT res,
+                                  const uint64_t* IRS_RESTRICT bits,
+                                  size_t words, score_t arg) noexcept {
+  SDB_ASSERT(words <= BitsRequired<uint64_t>());
+  uint16_t at[BitsRequired<uint64_t>() * BitsRequired<uint64_t>() +
+              BitsRequired<uint8_t>()];
+  const auto* const end = MaterializeWords(uint16_t{0}, bits, words, at);
+  for (const auto* it = at; it != end; ++it) {
+    Merge<MergeType>(res[*it], arg);
+  }
+}
+
 template<ScoreMergeType MergeType, size_t N>
 IRS_FORCE_INLINE void Merge(score_t* res, std::span<score_t, N> args) noexcept {
   Merge<MergeType>(res, args.data(), args.size());
@@ -271,6 +291,22 @@ IRS_FORCE_INLINE void Merge(score_t* res, std::span<const I, N> hits,
                             std::span<const score_t, N> args) noexcept {
   SDB_ASSERT(hits.size() <= args.size());
   Merge<MergeType>(res, hits.data(), args.data(), hits.size());
+}
+
+template<ScoreMergeType MergeType, bool HasScale, typename Formula>
+IRS_FORCE_INLINE void ScoreFreqs(
+  score_t* IRS_RESTRICT res, scores_size_t n, const uint32_t* IRS_RESTRICT freq,
+  [[maybe_unused]] const uint32_t* IRS_RESTRICT norm,
+  [[maybe_unused]] const score_t* IRS_RESTRICT scale,
+  Formula formula) noexcept {
+  for (scores_size_t i = 0; i != n; ++i) {
+    const auto tf = ScaledFreq<HasScale>(freq, scale, i);
+    if constexpr (std::is_invocable_v<Formula, score_t, score_t>) {
+      Merge<MergeType>(res[i], formula(tf, TermCountToScore(norm[i])));
+    } else {
+      Merge<MergeType>(res[i], formula(tf));
+    }
+  }
 }
 
 }  // namespace irs

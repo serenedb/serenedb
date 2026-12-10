@@ -25,28 +25,32 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/optimizer/column_binding_replacer.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_aggregate_expression.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_unnest_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/logical_operator_deep_copy.hpp>
-#include <duckdb/planner/operator/logical_aggregate.hpp>
-#include <duckdb/planner/operator/logical_cross_product.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_limit.hpp>
-#include <duckdb/planner/operator/logical_order.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
-#include <duckdb/planner/operator/logical_unnest.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
+#include <iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/index/field_meta.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/optimizer/column_binding_replacer.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_aggregate_expression.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_unnest_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/logical_operator_deep_copy.hpp>
+#include <iresearch/planner/logical_operator_visitor.hpp>
+#include <iresearch/planner/operator/logical_aggregate.hpp>
+#include <iresearch/planner/operator/logical_cross_product.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_limit.hpp>
+#include <iresearch/planner/operator/logical_order.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/planner/operator/logical_unnest.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -71,118 +75,158 @@
 #include <vector>
 
 #include "catalog/entry/inverted_index.h"
-#include "connector/duckdb_client_state.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_query_codec.h"
 #include "connector/index_expression.hpp"
-#include "connector/inverted_store_index.h"
+#include "connector/optimizer/iresearch_plan.h"
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
+#include "connector/term_dict.h"
 #include "pg/connection_context.h"
 
 namespace sdb::optimizer {
 namespace {
 
-enum class TsDictColKind {
-  Term,
-  TermRaw,
-  Count,
-  Freq,
-  Score,
-};
-
-constexpr TsDictColKind kAllTsDictColKinds[]{
-  TsDictColKind::Term, TsDictColKind::TermRaw, TsDictColKind::Count,
-  TsDictColKind::Freq, TsDictColKind::Score};
-
+using connector::TsDictColumn;
 using TsDictReq = connector::TsDictRequest;
 
-struct TsDictColInfo {
+struct TsDictColumnSpec {
   connector::ColumnId virtual_id;
   duckdb::LogicalTypeId type;
-  duckdb::idx_t TsDictReq::* col_idx;
   std::string_view prefix;
 };
 
-constexpr TsDictColInfo TsDictColFor(TsDictColKind kind) {
+constexpr TsDictColumnSpec SpecOf(TsDictColumn kind) {
   switch (kind) {
-    case TsDictColKind::Term:
+    case TsDictColumn::Term:
       return {connector::kInvertedIndexTermId, duckdb::LogicalTypeId::VARCHAR,
-              &TsDictReq::term_col_idx, connector::kTermName};
-    case TsDictColKind::TermRaw:
+              connector::kTermName};
+    case TsDictColumn::TermRaw:
       return {connector::kInvertedIndexTermRawId, duckdb::LogicalTypeId::BLOB,
-              &TsDictReq::term_raw_col_idx, connector::kTermRawName};
-    case TsDictColKind::Count:
+              connector::kTermRawName};
+    case TsDictColumn::Count:
       return {connector::kInvertedIndexTermCountId,
-              duckdb::LogicalTypeId::INTEGER, &TsDictReq::count_col_idx,
-              connector::kTermCountName};
-    case TsDictColKind::Freq:
+              duckdb::LogicalTypeId::INTEGER, connector::kTermCountName};
+    case TsDictColumn::Freq:
       return {connector::kInvertedIndexTermFreqId,
-              duckdb::LogicalTypeId::BIGINT, &TsDictReq::freq_col_idx,
-              connector::kTermFreqName};
-    case TsDictColKind::Score:
+              duckdb::LogicalTypeId::BIGINT, connector::kTermFreqName};
+    case TsDictColumn::Score:
       return {connector::kInvertedIndexTermScoreId,
-              duckdb::LogicalTypeId::FLOAT, &TsDictReq::score_col_idx,
-              connector::kTermScoreName};
+              duckdb::LogicalTypeId::FLOAT, connector::kTermScoreName};
   }
   return {};
 }
 
+std::optional<TsDictColumn> KindOf(connector::ColumnId id) {
+  switch (id) {
+    case connector::kInvertedIndexTermId:
+      return TsDictColumn::Term;
+    case connector::kInvertedIndexTermRawId:
+      return TsDictColumn::TermRaw;
+    case connector::kInvertedIndexTermCountId:
+      return TsDictColumn::Count;
+    case connector::kInvertedIndexTermFreqId:
+      return TsDictColumn::Freq;
+    case connector::kInvertedIndexTermScoreId:
+      return TsDictColumn::Score;
+    default:
+      return std::nullopt;
+  }
+}
+
+bool IsTermColumn(connector::ColumnId id) {
+  return id == connector::kInvertedIndexTermId ||
+         id == connector::kInvertedIndexTermRawId;
+}
+
 std::string TsDictColName(const connector::ScanBindData& bind_data,
-                          irs::field_id field_id, TsDictColKind kind) {
-  return absl::StrCat(TsDictColFor(kind).prefix,
+                          irs::field_id field_id, TsDictColumn kind) {
+  return absl::StrCat(SpecOf(kind).prefix,
                       bind_data.DisplayColumnName(field_id));
 }
 
-constexpr std::optional<std::pair<TsDictColKind, std::string_view>> TsDictFnFor(
+constexpr std::optional<std::pair<TsDictColumn, std::string_view>> TsDictFnFor(
   std::string_view fn) {
-  using Fn = std::pair<TsDictColKind, std::string_view>;
+  using Fn = std::pair<TsDictColumn, std::string_view>;
   if (fn == connector::kTsDictAgg) {
-    return Fn{TsDictColKind::Term, "list"};
+    return Fn{TsDictColumn::Term, "list"};
   }
   if (fn == connector::kTsDictRawAgg) {
-    return Fn{TsDictColKind::TermRaw, "list"};
+    return Fn{TsDictColumn::TermRaw, "list"};
   }
   if (fn == connector::kTsDictCount) {
-    return Fn{TsDictColKind::Count, "list"};
+    return Fn{TsDictColumn::Count, "list"};
   }
   if (fn == connector::kTsDictFreq) {
-    return Fn{TsDictColKind::Freq, "list"};
+    return Fn{TsDictColumn::Freq, "list"};
   }
   if (fn == connector::kTsDictScore) {
-    return Fn{TsDictColKind::Score, "list"};
+    return Fn{TsDictColumn::Score, "list"};
   }
   if (fn == connector::kTsDictMin) {
-    return Fn{TsDictColKind::Term, "min"};
+    return Fn{TsDictColumn::Term, "min"};
   }
   if (fn == connector::kTsDictMax) {
-    return Fn{TsDictColKind::Term, "max"};
+    return Fn{TsDictColumn::Term, "max"};
   }
   return std::nullopt;
 }
 
-duckdb::idx_t EnsureTsDictCol(connector::ScanBindData& bind_data,
-                              duckdb::LogicalGet& get, TsDictReq& req,
-                              TsDictColKind kind) {
-  const auto col = TsDictColFor(kind);
-  auto& col_idx = req.*col.col_idx;
-  if (col_idx == duckdb::DConstants::INVALID_INDEX) {
-    col_idx = AppendVirtualGetColumn(
-      bind_data, get, col.virtual_id, duckdb::LogicalType{col.type},
-      TsDictColName(bind_data, req.display_id, kind));
+duckdb::idx_t EnsureTsDictColumn(PlannedScan& scan, TsDictReq& req,
+                                 TsDictColumn kind) {
+  auto& bind_column = req.bind_columns[kind];
+  if (bind_column != duckdb::DConstants::INVALID_INDEX) {
+    const auto get_column = scan.GetColumnOf(bind_column);
+    SDB_ASSERT(get_column != duckdb::DConstants::INVALID_INDEX);
+    return get_column;
   }
-  return col_idx;
+  const auto spec = SpecOf(kind);
+  const auto appended =
+    scan.Append(spec.virtual_id, duckdb::LogicalType{spec.type},
+                TsDictColName(scan.Bind(), req.display_id, kind));
+  bind_column = appended.bind_column;
+  return appended.get_column;
 }
+
+struct TsDictColumnRef {
+  size_t request;
+  TsDictColumn kind;
+};
+
+class TsDictColumnMap {
+ public:
+  explicit TsDictColumnMap(const connector::TsDictSpec& spec) {
+    for (size_t r = 0; r != spec.requests.size(); ++r) {
+      for (const auto kind : magic_enum::enum_values<TsDictColumn>()) {
+        if (const auto column = spec.requests[r].bind_columns[kind];
+            column != duckdb::DConstants::INVALID_INDEX) {
+          _columns.try_emplace(column, TsDictColumnRef{r, kind});
+        }
+      }
+    }
+  }
+
+  std::optional<TsDictColumnRef> Find(const PlannedScan& scan,
+                                      duckdb::ColumnBinding binding) const {
+    const auto it = _columns.find(PrimaryColumn(binding, scan.Get()));
+    if (it == _columns.end()) {
+      return std::nullopt;
+    }
+    return it->second;
+  }
+
+ private:
+  irs::containers::FlatHashMap<duckdb::idx_t, TsDictColumnRef> _columns;
+};
 
 duckdb::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
   duckdb::ClientContext& context, std::string_view agg_name,
   duckdb::unique_ptr<duckdb::Expression> child,
   duckdb::unique_ptr<duckdb::Expression> filter = nullptr) {
-  auto& sys = duckdb::Catalog::GetSystemCatalog(context);
-  auto& entry = sys.GetEntry<duckdb::AggregateFunctionCatalogEntry>(
-    context, duckdb::QualifiedName(sys.GetName(), DEFAULT_SCHEMA,
-                                   duckdb::Identifier{std::string{agg_name}}));
+  auto& entry =
+    duckdb::Catalog::GetBuiltinEntry<duckdb::AggregateFunctionCatalogEntry>(
+      context, duckdb::Identifier{agg_name});
   duckdb::vector<
     std::pair<duckdb::Identifier, duckdb::unique_ptr<duckdb::Expression>>>
     args;
@@ -203,9 +247,9 @@ duckdb::unique_ptr<duckdb::Expression> BuildTsDictListAggregate(
   duckdb::ClientContext& context, std::string_view name,
   const duckdb::LogicalType& type, duckdb::ColumnBinding binding) {
   auto ref = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{std::string{name}}, type, binding);
+    duckdb::Identifier{name}, type, binding);
   auto filter_ref = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{std::string{name}}, type, binding);
+    duckdb::Identifier{name}, type, binding);
   auto is_not_null = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
     duckdb::ExpressionType::OPERATOR_IS_NOT_NULL, duckdb::LogicalType::BOOLEAN);
   is_not_null->GetChildrenMutable().push_back(std::move(filter_ref));
@@ -214,19 +258,21 @@ duckdb::unique_ptr<duckdb::Expression> BuildTsDictListAggregate(
 }
 
 duckdb::unique_ptr<duckdb::Expression> MakeTsDictAggregate(
-  duckdb::LogicalOperator& root, duckdb::ClientContext& context,
-  FoundScan& found, irs::field_id field_id, irs::field_id display_id,
-  TsDictColKind kind, std::string_view agg_name, duckdb::TableIndex table_index,
-  const duckdb::Identifier& alias) {
-  auto& req = found.bind_data->ts_dict.For(field_id);
+  PlanIndex& index, duckdb::ClientContext& context, PlannedScan& scan,
+  irs::field_id field_id, irs::DictLayout layout, bool bytes,
+  irs::field_id display_id, TsDictColumn kind, std::string_view agg_name,
+  duckdb::TableIndex table_index, const duckdb::Identifier& alias) {
+  auto& req = scan.Bind().ts_dict.For(field_id);
   req.display_id = display_id;
-  const duckdb::LogicalType col_type{TsDictColFor(kind).type};
-  const auto col_idx = EnsureTsDictCol(*found.bind_data, *found.get, req, kind);
+  req.layout = layout;
+  req.bytes = bytes;
+  const duckdb::LogicalType col_type{SpecOf(kind).type};
+  const auto get_column = EnsureTsDictColumn(scan, req, kind);
   using enum connector::TsDictTermUses;
   req.term_uses |= agg_name == "min" ? Min : agg_name == "max" ? Max : Full;
-  const auto name = TsDictColName(*found.bind_data, display_id, kind);
+  const auto name = TsDictColName(scan.Bind(), display_id, kind);
   const auto binding =
-    ExposeGetColumnAt(root, table_index, *found.get, col_idx, name, col_type);
+    index.Expose(table_index, scan, get_column, name, col_type);
   auto result = agg_name == "list"
                   ? BuildTsDictListAggregate(context, name, col_type, binding)
                   : BuildTsDictAggregate(
@@ -247,9 +293,26 @@ const duckdb::BoundColumnRefExpression* SingleColumnRefChild(
   return &children[0]->Cast<duckdb::BoundColumnRefExpression>();
 }
 
+const duckdb::LogicalGet* TsDictSourceGet(const duckdb::LogicalOperator& aggr) {
+  const auto* node = &aggr;
+  while (node->children.size() == 1) {
+    node = node->children[0].get();
+    switch (node->type) {
+      case duckdb::LogicalOperatorType::LOGICAL_GET:
+        return &node->Cast<duckdb::LogicalGet>();
+      case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
+      case duckdb::LogicalOperatorType::LOGICAL_FILTER:
+        break;
+      default:
+        return nullptr;
+    }
+  }
+  return nullptr;
+}
+
 duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
-  duckdb::BoundAggregateExpression& agg, duckdb::LogicalOperator& root,
-  duckdb::ClientContext& context) {
+  duckdb::BoundAggregateExpression& agg, PlanIndex& plan,
+  const duckdb::LogicalGet* source, duckdb::ClientContext& context) {
   const auto& fn = agg.Function().GetName().GetIdentifierName();
   const auto fn_info = TsDictFnFor(fn);
   SDB_ASSERT(fn_info.has_value());
@@ -258,37 +321,25 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, "() argument must be an indexed column"));
   }
-  auto resolved = ResolveIResearchScanColumn(root, col_ref->Binding());
-  if (!resolved) {
+  const auto resolved = plan.Column(col_ref->Binding());
+  if (!resolved || &resolved.scan->Get() != source) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, "() requires an inverted index scan in the same sub-query"));
   }
-  auto& found = resolved->found;
-  const auto col_id =
-    ResolveColumnId(resolved->binding, *found.bind_data, *found.get);
+  auto& scan = *resolved.scan;
+  const auto col_id = scan.IdOf(resolved.binding);
   if (col_id == connector::kInvalidColumnId) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, "(): column not found in index"));
   }
-  const auto& index = found.bind_data->relation.inverted_config;
+  const auto& index = scan.Bind().relation.inverted_config;
   const auto* info = index->FindColumnInfo(col_id);
   const auto& col_type = col_ref->GetReturnType();
-  const auto text_type = [&] {
-    switch (col_type.id()) {
-      case duckdb::LogicalTypeId::VARCHAR:
-        return true;
-      case duckdb::LogicalTypeId::LIST:
-        return duckdb::ListType::GetChildType(col_type).id() ==
-               duckdb::LogicalTypeId::VARCHAR;
-      case duckdb::LogicalTypeId::ARRAY:
-        return duckdb::ArrayType::GetChildType(col_type).id() ==
-               duckdb::LogicalTypeId::VARCHAR;
-      default:
-        return false;
-    }
-  }();
-  if (!info || !info->IsTermDict() || !text_type) {
+  const auto element = irs::analysis::ElementType(col_type).id();
+  if (!info || !info->IsTermDict() ||
+      (element != duckdb::LogicalTypeId::VARCHAR &&
+       element != duckdb::LogicalTypeId::BLOB)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(fn, "(): column has no text term dictionary"),
@@ -297,33 +348,29 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   }
 
   const auto [kind, agg_name] = *fn_info;
-  return MakeTsDictAggregate(root, context, found, index->TermField(col_id),
-                             col_id, kind, agg_name,
-                             col_ref->Binding().table_index, agg.GetAlias());
-}
-
-struct TsDictColRef {
-  size_t req_index;
-  TsDictColKind kind;
-};
-
-std::optional<TsDictColRef> ClassifyTsDictGetCol(
-  const connector::ScanBindData& ss, duckdb::idx_t get_col_idx) {
-  for (size_t r = 0; r < ss.ts_dict.requests.size(); ++r) {
-    for (const auto kind : kAllTsDictColKinds) {
-      if (get_col_idx == ss.ts_dict.requests[r].*TsDictColFor(kind).col_idx) {
-        return TsDictColRef{r, kind};
-      }
+  const bool bytes = element == duckdb::LogicalTypeId::BLOB;
+  if (kind == TsDictColumn::Term) {
+    const auto output =
+      index->ResolveTermType(index->TermField(col_id), element);
+    if (output != duckdb::LogicalTypeId::VARCHAR) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(fn, "(): column has no text term dictionary"),
+        ERR_HINT("its terms are ", duckdb::LogicalTypeIdToString(output),
+                 ", which ts_dict_raw_agg returns"));
     }
   }
-  return std::nullopt;
+  return MakeTsDictAggregate(
+    plan, context, scan, index->TermField(col_id),
+    connector::term_dict::LayoutOf(col_type, info->HasJsonLeafFields()), bytes,
+    col_id, kind, agg_name, col_ref->Binding().table_index, agg.GetAlias());
 }
 
 void CollectTsDictScans(duckdb::LogicalOperator& op,
-                        std::vector<FoundScan>& out) {
+                        std::vector<const connector::ScanBindData*>& out) {
   if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    if (auto f = AsSearchScan(op); f && f->bind_data->ts_dict.Active()) {
-      out.push_back(*f);
+    if (const auto* bind = SearchBindOf(op); bind && bind->ts_dict.Active()) {
+      out.push_back(bind);
     }
     return;
   }
@@ -332,19 +379,14 @@ void CollectTsDictScans(duckdb::LogicalOperator& op,
   }
 }
 
-std::optional<FoundScan> FindTsDictFoundScan(duckdb::LogicalOperator& op) {
-  std::vector<FoundScan> scans;
-  CollectTsDictScans(op, scans);
-  if (scans.empty()) {
-    return std::nullopt;
-  }
-  return scans.front();
+bool IsTermGroup(TsDictColumn kind) {
+  return kind == TsDictColumn::Term || kind == TsDictColumn::TermRaw;
 }
 
 struct TsDictGroupEntry {
   duckdb::ColumnBinding source;
   duckdb::LogicalType source_type;
-  TsDictColKind kind;
+  TsDictColumn kind;
   size_t req_index;
   duckdb::ColumnBinding output;
   duckdb::LogicalType output_type;
@@ -353,21 +395,23 @@ struct TsDictGroupEntry {
 duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
   duckdb::unique_ptr<duckdb::LogicalOperator> child,
   std::span<duckdb::unique_ptr<duckdb::Expression>> consumer_roots,
-  duckdb::Binder& binder, duckdb::ClientContext& context) {
-  auto found = FindTsDictFoundScan(*child);
-  SDB_ASSERT(found.has_value());
-  const auto get_ti = found->get->table_index;
-  auto& ss = *found->bind_data;
+  PlannedScan& scan, PlanIndex& index, duckdb::Binder& binder,
+  duckdb::ClientContext& context) {
+  const auto get_ti = scan.Get().table_index;
+  auto& ss = scan.Bind();
+  const TsDictColumnMap owners{ss.ts_dict};
 
   std::vector<TsDictGroupEntry> entries;
+  irs::containers::FlatHashMap<connector::BindingKey, size_t> entry_of;
   const auto find_entry =
     [&](const duckdb::ColumnBinding& b) -> TsDictGroupEntry* {
-    for (auto& e : entries) {
-      if (e.source == b) {
-        return &e;
-      }
-    }
-    return nullptr;
+    const auto it = entry_of.find(connector::MakeBindingKey(b));
+    return it == entry_of.end() ? nullptr : &entries[it->second];
+  };
+  const auto add_entry = [&](TsDictGroupEntry entry) {
+    entry_of.try_emplace(connector::MakeBindingKey(entry.source),
+                         entries.size());
+    entries.push_back(std::move(entry));
   };
 
   for (auto& root : consumer_roots) {
@@ -378,54 +422,52 @@ duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
         if (find_entry(ref.Binding())) {
           return;
         }
-        const auto resolved =
-          ResolveBindingThroughProjections(*child, ref.Binding());
+        const auto resolved = index.Walk(ref.Binding()).binding;
         if (resolved.table_index != get_ti) {
           return;
         }
-        const auto col =
-          ClassifyTsDictGetCol(ss, resolved.column_index.GetIndex());
+        const auto col = owners.Find(scan, resolved);
         if (!col) {
           return;
         }
-        entries.push_back({.source = ref.Binding(),
-                           .source_type = ref.GetReturnType(),
-                           .kind = col->kind,
-                           .req_index = col->req_index});
+        add_entry({
+          .source = ref.Binding(),
+          .source_type = ref.GetReturnType(),
+          .kind = col->kind,
+          .req_index = col->request,
+        });
       });
   }
   SDB_ASSERT(!entries.empty());
 
+  std::vector<bool> referenced(ss.ts_dict.requests.size(), false);
+  std::vector<bool> grouped(ss.ts_dict.requests.size(), false);
+  for (const auto& e : entries) {
+    referenced[e.req_index] = true;
+    grouped[e.req_index] = grouped[e.req_index] || IsTermGroup(e.kind);
+  }
   for (size_t r = 0; r < ss.ts_dict.requests.size(); ++r) {
-    bool referenced = false;
-    bool has_group = false;
-    for (const auto& e : entries) {
-      if (e.req_index != r) {
-        continue;
-      }
-      referenced = true;
-      if (e.kind == TsDictColKind::Term || e.kind == TsDictColKind::TermRaw) {
-        has_group = true;
-      }
-    }
-    if (!referenced || has_group) {
+    if (!referenced[r] || grouped[r]) {
       continue;
     }
     auto& req = ss.ts_dict.requests[r];
-    EnsureTsDictCol(*found->bind_data, *found->get, req, TsDictColKind::Term);
+    const auto get_column =
+      EnsureTsDictColumn(scan, req, TsDictColumn::TermRaw);
     req.term_uses |= connector::TsDictTermUses::Full;
     const auto anchor =
       child->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION
         ? child->Cast<duckdb::LogicalProjection>().table_index
         : get_ti;
-    const auto source = ExposeGetColumnAt(
-      *child, anchor, *found->get, req.term_col_idx,
-      TsDictColName(*found->bind_data, req.display_id, TsDictColKind::Term),
-      duckdb::LogicalType::VARCHAR);
-    entries.push_back({.source = source,
-                       .source_type = duckdb::LogicalType::VARCHAR,
-                       .kind = TsDictColKind::Term,
-                       .req_index = r});
+    const auto source =
+      index.Expose(anchor, scan, get_column,
+                   TsDictColName(ss, req.display_id, TsDictColumn::TermRaw),
+                   duckdb::LogicalType::BLOB);
+    add_entry({
+      .source = source,
+      .source_type = duckdb::LogicalType::BLOB,
+      .kind = TsDictColumn::TermRaw,
+      .req_index = r,
+    });
   }
 
   const auto group_index = binder.GenerateTableIndex();
@@ -434,7 +476,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
 
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> groups;
   for (auto& e : entries) {
-    if (e.kind != TsDictColKind::Term && e.kind != TsDictColKind::TermRaw) {
+    if (!IsTermGroup(e.kind)) {
       continue;
     }
     e.output = {group_index, duckdb::ProjectionIndex{groups.size()}};
@@ -444,11 +486,11 @@ duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
   }
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> select_list;
   for (auto& e : entries) {
-    if (e.kind == TsDictColKind::Term || e.kind == TsDictColKind::TermRaw) {
+    if (IsTermGroup(e.kind)) {
       continue;
     }
     auto agg = BuildTsDictAggregate(
-      context, e.kind == TsDictColKind::Score ? "max" : "sum",
+      context, e.kind == TsDictColumn::Score ? "max" : "sum",
       duckdb::make_uniq<duckdb::BoundColumnRefExpression>(e.source_type,
                                                           e.source));
     e.output = {agg_index, duckdb::ProjectionIndex{select_list.size()}};
@@ -487,13 +529,35 @@ duckdb::unique_ptr<duckdb::LogicalOperator> InjectTsDictGroupBy(
   return aggregate;
 }
 
+bool ReadsTable(const duckdb::LogicalOperator& op,
+                const duckdb::LogicalOperator& skip, duckdb::TableIndex table) {
+  if (&op == &skip) {
+    return false;
+  }
+  bool reads = false;
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](const duckdb::unique_ptr<duckdb::Expression>* expr) {
+      duckdb::ExpressionIterator::VisitExpression<
+        duckdb::BoundColumnRefExpression>(
+        **expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+          reads = reads || ref.Binding().table_index == table;
+        });
+    });
+  return reads || absl::c_any_of(op.children, [&](const auto& child) {
+           return ReadsTable(*child, skip, table);
+         });
+}
+
 }  // namespace
 
 // `unnest(ts_dict_agg(f))` builds a per-group LIST then explodes it back to one
 // row per term -- an identity round-trip over the rows the term-dict scan
 // already emits. Collapse `Unnest( Aggregate[list(col)...] )` into a plain
 // projection of those columns when the subtree is a term-dict scan.
-void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+                          duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+                          const duckdb::LogicalOperator& root,
+                          PlanIndex& index) {
   auto& unnest = plan->Cast<duckdb::LogicalUnnest>();
   if (plan->children.size() != 1 ||
       plan->children[0]->type !=
@@ -501,7 +565,8 @@ void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
     return;
   }
   auto& agg = plan->children[0]->Cast<duckdb::LogicalAggregate>();
-  if (!agg.groups.empty() || agg.children.size() != 1) {
+  if (!agg.groups.empty() || agg.children.size() != 1 ||
+      ReadsTable(root, *plan, agg.aggregate_index)) {
     return;
   }
   for (auto& a : agg.expressions) {
@@ -526,10 +591,9 @@ void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
   // several fields (or several scans) the terms live in disjoint rows, so
   // unnest must positionally zip the lists (DuckDB's normal Unnest) rather
   // than read the scan rows directly.
-  std::vector<FoundScan> scans;
+  std::vector<const connector::ScanBindData*> scans;
   CollectTsDictScans(*agg.children[0], scans);
-  if (scans.size() != 1 ||
-      scans.front().bind_data->ts_dict.requests.size() != 1) {
+  if (scans.size() != 1 || scans.front()->ts_dict.requests.size() != 1) {
     return;
   }
 
@@ -557,12 +621,22 @@ void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
 
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> proj_exprs;
   proj_exprs.reserve(list_indexes.size());
-  for (const auto k : list_indexes) {
-    auto& ba = agg.expressions[k]->Cast<duckdb::BoundAggregateExpression>();
-    proj_exprs.push_back(ba.GetChildren()[0]->Copy());
+  for (duckdb::idx_t i = 0; i < list_indexes.size(); ++i) {
+    const auto k = list_indexes[i];
+    auto& input = agg.expressions[k]
+                    ->Cast<duckdb::BoundAggregateExpression>()
+                    .GetChildrenMutable()[0];
+    const auto rest = std::span{list_indexes}.subspan(i + 1);
+    proj_exprs.push_back(absl::c_linear_search(rest, k) ? input->Copy()
+                                                        : std::move(input));
   }
 
   auto child = std::move(agg.children[0]);
+  if (duckdb::LogicalProjection::TryInline(parent, proj_exprs,
+                                           unnest.unnest_index)) {
+    plan = std::move(child);
+    return;
+  }
   auto proj = duckdb::make_uniq<duckdb::LogicalProjection>(
     unnest.unnest_index, std::move(proj_exprs));
   for (auto& e : proj->expressions) {
@@ -570,11 +644,13 @@ void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
   }
   proj->children.push_back(std::move(child));
   plan = std::move(proj);
+  index.Add(*plan);
 }
 
 namespace {
 
-void LimitByScore(duckdb::LogicalLimit& limit) {
+void LimitByScore(duckdb::LogicalLimit& limit,
+                  absl::FunctionRef<const PlanIndex&()> plan) {
   if (limit.children.size() != 1 ||
       limit.limit_val.Type() != duckdb::LimitNodeType::CONSTANT_VALUE) {
     return;
@@ -616,51 +692,45 @@ void LimitByScore(duckdb::LogicalLimit& limit) {
     return;
   }
   auto& merge = merge_op->Cast<duckdb::LogicalAggregate>();
-  auto& below = *merge.children[0];
-  auto found = FindTsDictFoundScan(below);
-  if (!found || found->bind_data->ts_dict.requests.size() != 1) {
+  auto* source_op = skip_projections(merge.children[0].get());
+  auto* bind = SearchBindOf(*source_op);
+  if (!bind || !bind->ts_dict.Active() || bind->ts_dict.requests.size() != 1) {
     return;
   }
-  for (auto* op = &below; op != found->get; op = op->children[0].get()) {
-    if (op->type != duckdb::LogicalOperatorType::LOGICAL_PROJECTION ||
-        op->children.size() != 1) {
-      return;
-    }
-  }
-  auto& ss = *found->bind_data;
+  const auto& get = source_op->Cast<duckdb::LogicalGet>();
+  auto& ss = *bind;
   auto& req = ss.ts_dict.requests.front();
-  if (ss.search.filter || found->get->table_filters.HasFilters() ||
+  if (ss.search.filter || get.table_filters.HasFilters() ||
       !req.having_filter ||
       req.having_filter->type() !=
         irs::Type<irs::LevenshteinAutomatonFilter>::id()) {
     return;
   }
-  const auto kind_of = [&](const duckdb::Expression& expr) {
-    std::optional<TsDictColKind> kind;
+  const auto kind_of =
+    [&](const duckdb::Expression& expr) -> std::optional<TsDictColumn> {
     if (expr.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
-      return kind;
+      return std::nullopt;
     }
-    const auto source = ResolveBindingThroughProjections(
-      below, expr.Cast<duckdb::BoundColumnRefExpression>().Binding());
-    if (source.table_index != found->get->table_index) {
-      return kind;
+    const auto source =
+      plan().Walk(expr.Cast<duckdb::BoundColumnRefExpression>().Binding());
+    const auto bind_column = PrimaryColumn(source.binding, get);
+    if (bind_column >= ss.columns.ids.size()) {
+      return std::nullopt;
     }
-    if (const auto col =
-          ClassifyTsDictGetCol(ss, source.column_index.GetIndex())) {
-      kind = col->kind;
-    }
-    return kind;
+    return KindOf(ss.columns.ids[bind_column]);
   };
   for (const auto& group : merge.groups) {
     const auto kind = kind_of(*group);
-    if (kind != TsDictColKind::Term && kind != TsDictColKind::TermRaw) {
+    if (!kind || !IsTermGroup(*kind)) {
       return;
     }
   }
-  const auto key = ResolveBindingThroughProjections(
-    *order.children[0], order.orders.front()
-                          .expression->Cast<duckdb::BoundColumnRefExpression>()
-                          .Binding());
+  const auto key =
+    plan()
+      .Walk(order.orders.front()
+              .expression->Cast<duckdb::BoundColumnRefExpression>()
+              .Binding())
+      .binding;
   if (key.table_index != merge.aggregate_index ||
       key.column_index.GetIndex() >= merge.expressions.size()) {
     return;
@@ -671,16 +741,15 @@ void LimitByScore(duckdb::LogicalLimit& limit) {
   }
   const auto& max = score.Cast<duckdb::BoundAggregateExpression>();
   if (max.Function().GetName() != "max" || max.GetChildren().size() != 1 ||
-      kind_of(*max.GetChildren()[0]) != TsDictColKind::Score) {
+      kind_of(*max.GetChildren()[0]) != TsDictColumn::Score) {
     return;
   }
   const auto term_group = [&](const duckdb::ColumnBinding& binding) {
-    const auto resolved =
-      ResolveBindingThroughProjections(*order.children[0], binding);
+    const auto resolved = plan().Walk(binding).binding;
     return resolved.table_index == merge.group_index &&
            resolved.column_index.GetIndex() < merge.groups.size() &&
            kind_of(*merge.groups[resolved.column_index.GetIndex()]) ==
-             TsDictColKind::Term;
+             TsDictColumn::Term;
   };
   bool with_ties = true;
   if (order.orders.size() > 1) {
@@ -718,15 +787,26 @@ void LimitByScore(duckdb::LogicalLimit& limit) {
   req.having_filter = std::move(capped);
 }
 
+void LimitTsDictEnumerations(duckdb::LogicalOperator& op,
+                             absl::FunctionRef<const PlanIndex&()> plan) {
+  if (op.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
+    LimitByScore(op.Cast<duckdb::LogicalLimit>(), plan);
+  }
+  for (auto& child : op.children) {
+    LimitTsDictEnumerations(*child, plan);
+  }
+}
+
 }  // namespace
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan) {
-  if (plan.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
-    LimitByScore(plan.Cast<duckdb::LogicalLimit>());
-  }
-  for (auto& child : plan.children) {
-    LimitTsDictEnumerations(*child);
-  }
+  std::optional<PlanIndex> index;
+  LimitTsDictEnumerations(plan, [&]() -> const PlanIndex& {
+    if (!index) {
+      index.emplace(plan);
+    }
+    return *index;
+  });
 }
 
 namespace {
@@ -751,23 +831,30 @@ struct EnumFieldRefs {
   bool OnlyField() const { return (matched_key || term_virtual) && !non_enum; }
 };
 
+bool DenotesTerm(const duckdb::LogicalType& type,
+                 const catalog::InvertedIndexField* info) {
+  const auto layout =
+    connector::term_dict::LayoutOf(type, info && info->HasJsonLeafFields());
+  return !irs::IsList(layout) && !irs::IsJson(layout);
+}
+
 void CollectEnumFieldRefs(
   const duckdb::Expression& expr,
   const irs::containers::FlatHashMap<irs::field_id, size_t>& key_by_field,
-  const connector::ScanBindData& bind_data, const duckdb::LogicalGet& get,
-  EnumFieldRefs& refs) {
+  const PlannedScan& scan, EnumFieldRefs& refs) {
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     expr, [&](const duckdb::BoundColumnRefExpression& ref) {
       refs.any_ref = true;
-      const auto col_id = ResolveColumnId(ref.Binding(), bind_data, get);
-      if (col_id == connector::kInvertedIndexTermId) {
+      const auto col_id = scan.IdOf(ref.Binding());
+      if (IsTermColumn(col_id)) {
         refs.term_virtual = true;
         return;
       }
       if (col_id != connector::kInvalidColumnId) {
-        const auto it = key_by_field.find(
-          bind_data.relation.inverted_config->TermField(col_id));
-        if (it != key_by_field.end()) {
+        const auto& index = *scan.Bind().relation.inverted_config;
+        const auto it = key_by_field.find(index.TermField(col_id));
+        if (it != key_by_field.end() &&
+            DenotesTerm(ref.GetReturnType(), index.FindColumnInfo(col_id))) {
           if (!refs.matched_key) {
             refs.matched_key = it->second;
           } else if (*refs.matched_key != it->second) {
@@ -780,22 +867,18 @@ void CollectEnumFieldRefs(
     });
 }
 
-bool IsCoveredColumnResidual(const duckdb::Expression& expr,
-                             const connector::ScanBindData& bind_data,
-                             const duckdb::LogicalGet& get) {
+connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
+                                       const PlannedScan& scan) {
   using C = duckdb::ExpressionClass;
   using T = duckdb::ExpressionType;
   auto col = connector::kInvalidColumnId;
   const auto walk = [&](this auto& self, const duckdb::Expression& e) -> bool {
     const auto cls = e.GetExpressionClass();
     if (cls == C::BOUND_COLUMN_REF) {
-      const auto id = ResolveColumnId(
-        e.Cast<duckdb::BoundColumnRefExpression>().Binding(), bind_data, get);
-      const auto* info = bind_data.relation.inverted_config->FindColumnInfo(id);
-      if (!info || !info->IsStored()) {
-        return false;
-      }
-      if (col != connector::kInvalidColumnId && col != id) {
+      const auto id =
+        scan.IdOf(e.Cast<duckdb::BoundColumnRefExpression>().Binding());
+      if (id == connector::kInvalidColumnId ||
+          (col != connector::kInvalidColumnId && col != id)) {
         return false;
       }
       col = id;
@@ -814,10 +897,21 @@ bool IsCoveredColumnResidual(const duckdb::Expression& expr,
       e, [&](const duckdb::Expression& child) { ok = ok && self(child); });
     return ok;
   };
-  return walk(expr) && col != connector::kInvalidColumnId;
+  return walk(expr) ? col : connector::kInvalidColumnId;
 }
 
-bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
+bool IsIncludedColumn(connector::ColumnId col, const PlannedScan& scan) {
+  const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
+  return info && info->IsStored();
+}
+
+bool IsReadableColumn(connector::ColumnId col, const PlannedScan& scan) {
+  const auto& relation = scan.Bind().relation;
+  return col > connector::kMaxRealColumnIdValue ? relation.StoresExpression(col)
+                                                : relation.Stores(col);
+}
+
+bool ComputesOverColumn(const duckdb::Expression& expr) {
   using C = duckdb::ExpressionClass;
   using T = duckdb::ExpressionType;
   const auto cls = expr.GetExpressionClass();
@@ -836,7 +930,7 @@ bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
   bool found = false;
   duckdb::ExpressionIterator::EnumerateChildren(
     expr, [&](const duckdb::Expression& child) {
-      found = found || ResidualComputesOverColumn(child);
+      found = found || ComputesOverColumn(child);
     });
   return found;
 }
@@ -844,11 +938,9 @@ bool ResidualComputesOverColumn(const duckdb::Expression& expr) {
 struct TsDictFacetKey {
   irs::field_id field_id = irs::field_limits::invalid();
   connector::ColumnId col_id = connector::kInvalidColumnId;
-  irs::field_id null_field_id = irs::field_limits::invalid();
   const catalog::InvertedIndexConfig* index = nullptr;
   duckdb::TableIndex anchor;
-
-  bool nullable() const { return irs::field_limits::valid(null_field_id); }
+  bool nullable = false;
 };
 
 // GROUP BY facet -> term-dictionary scan conversion. Convert() rewrites
@@ -861,11 +953,15 @@ struct TsDictFacetKey {
 class TsDictFacetPushdown {
  public:
   TsDictFacetPushdown(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-                      duckdb::LogicalOperator& root, duckdb::LogicalGet& target,
+                      duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+                      duckdb::LogicalOperator& root, PlanIndex& index,
+                      duckdb::LogicalGet& target,
                       duckdb::LogicalFilter* where_filter,
                       duckdb::Binder& binder, duckdb::ClientContext& context)
     : _plan{plan},
+      _parent{parent},
       _root{root},
+      _plan_index{index},
       _target{target},
       _where{where_filter},
       _binder{binder},
@@ -883,7 +979,7 @@ class TsDictFacetPushdown {
   };
 
   bool ShapeOk() const;
-  bool AdoptScan(std::optional<FoundScan> here);
+  bool AdoptScan(PlannedScan* here);
   const catalog::InvertedIndexConfig* ColumnIndex() const { return _index; }
   bool ResolveExpressionKey(const duckdb::Expression& expr,
                             TsDictFacetKey& key);
@@ -899,10 +995,12 @@ class TsDictFacetPushdown {
       duckdb::Identifier{_cols[g].count_name}, duckdb::LogicalType::INTEGER,
       _cols[g].count_binding);
   }
-  bool NotNull() const { return !_keys.front().nullable(); }
+  bool NotNull() const { return !_keys.front().nullable; }
 
   duckdb::unique_ptr<duckdb::LogicalOperator>& _plan;
+  duckdb::optional_ptr<duckdb::LogicalOperator> _parent;
   duckdb::LogicalOperator& _root;
+  PlanIndex& _plan_index;
   duckdb::LogicalGet& _target;
   duckdb::LogicalFilter* _where;
   duckdb::Binder& _binder;
@@ -910,14 +1008,13 @@ class TsDictFacetPushdown {
   duckdb::LogicalAggregate& _aggr;
   const bool _multi_set;
 
-  FoundScan _found{};
+  PlannedScan* _found = nullptr;
   // Read straight off the scan's bind data: the key shape is the entry's, and
   // only the two expression lookups below need the bound index.
   const catalog::InvertedIndexConfig* _index = nullptr;
   std::vector<TsDictFacetKey> _keys;
   std::vector<FacetCols> _cols;
   std::vector<duckdb::LogicalType> _old_types;
-  std::optional<std::vector<connector::ColumnId>> _projected_ids;
 };
 
 // True if the expression tree contains a TSQUERY-typed node, i.e. an
@@ -992,19 +1089,9 @@ std::pair<duckdb::LogicalGet*, duckdb::LogicalFilter*> ImplicitTsDictTarget(
 // skip NULLs and work on any such column, view-backed indexes included;
 // list()/array_agg keeps a NULL element the term dictionary has none for, so it
 // converts only for a proven-NOT-NULL table column and otherwise stays a scan.
-FoundScanColumn ResolveColumnInScan(duckdb::LogicalOperator& root,
-                                    duckdb::ColumnBinding binding,
-                                    const FoundScan& target) {
-  const auto resolved = ResolveBindingThroughProjections(root, binding);
-  if (resolved.table_index != target.get->table_index) {
-    return {};
-  }
-  return {target, resolved};
-}
-
 std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
-  duckdb::BoundAggregateExpression& agg, duckdb::LogicalOperator& root,
-  const FoundScan& target, duckdb::ClientContext& context) {
+  duckdb::BoundAggregateExpression& agg, const PlanIndex& plan,
+  const PlannedScan& target) {
   const auto& name = agg.Function().GetName();
   std::string_view agg_name;
   if (name == "array_agg" || name == "list") {
@@ -1030,36 +1117,34 @@ std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
     return std::nullopt;
   }
   const auto& col_ref = *col_ref_ptr;
-  if (col_ref.GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR) {
+  if (col_ref.GetReturnType() != duckdb::LogicalType::VARCHAR) {
     return std::nullopt;
   }
-  const auto resolved = ResolveColumnInScan(root, col_ref.Binding(), target);
-  if (!resolved.found.get) {
+  const auto resolved = plan.Walk(col_ref.Binding()).binding;
+  if (resolved.table_index != target.Get().table_index) {
     return std::nullopt;
   }
-  const auto& found = resolved.found;
-  const auto col_id =
-    ResolveColumnId(resolved.binding, *found.bind_data, *found.get);
+  const auto col_id = target.IdOf(resolved);
   if (col_id == connector::kInvalidColumnId) {
     return std::nullopt;
   }
-  const auto& index = found.bind_data->relation.inverted_config;
+  const auto& index = target.Bind().relation.inverted_config;
   const auto field_id = index->TermField(col_id);
   if (!index->IsKeywordField(field_id)) {
     return std::nullopt;
   }
-  if (is_list && !found.bind_data->IsColumnNotNull(col_id)) {
+  if (is_list && !target.Bind().IsColumnNotNull(col_id)) {
     return std::nullopt;
   }
   return KeywordDictAgg{col_ref.Binding(), field_id, col_id, agg_name};
 }
 
 duckdb::unique_ptr<duckdb::Expression> BuildKeywordTsDictAggregate(
-  const KeywordDictAgg& match, duckdb::LogicalOperator& root,
-  duckdb::ClientContext& context, const duckdb::Identifier& alias,
-  FoundScan& target) {
-  return MakeTsDictAggregate(root, context, target, match.field_id,
-                             match.col_id, TsDictColKind::Term, match.agg,
+  const KeywordDictAgg& match, PlanIndex& plan, duckdb::ClientContext& context,
+  const duckdb::Identifier& alias, PlannedScan& target) {
+  return MakeTsDictAggregate(plan, context, target, match.field_id,
+                             irs::DictLayout::String, false, match.col_id,
+                             TsDictColumn::Term, match.agg,
                              match.binding.table_index, alias);
 }
 
@@ -1087,15 +1172,15 @@ bool TsDictFacetPushdown::ShapeOk() const {
   return covered.size() == _aggr.groups.size();
 }
 
-bool TsDictFacetPushdown::AdoptScan(std::optional<FoundScan> here) {
-  if (!here || here->get != &_target) {
+bool TsDictFacetPushdown::AdoptScan(PlannedScan* here) {
+  if (!here || &here->Get() != &_target) {
     return false;
   }
   if (_found) {
     return true;
   }
-  _index = here->bind_data->relation.inverted_config.get();
-  _found = *here;
+  _index = here->Bind().relation.inverted_config.get();
+  _found = here;
   return true;
 }
 
@@ -1104,33 +1189,25 @@ bool TsDictFacetPushdown::AdoptScan(std::optional<FoundScan> here) {
 bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
                                                TsDictFacetKey& key) {
   const auto expr_ti = SingleReferencedTableIndex(expr);
-  if (!expr_ti || !AdoptScan(FindIResearchScan(_root, *expr_ti))) {
+  if (!expr_ti || !connector::ComputedFromRowAlone(expr) ||
+      !AdoptScan(_plan_index.Scan(*expr_ti)) ||
+      !ColumnIndex()->HasExpressionKeys()) {
     return false;
   }
-  if (!_projected_ids) {
-    _projected_ids = BuildProjectedColumnIds(*_found.get, *_found.bind_data);
-  }
-  const auto resolve_in = [&](const catalog::InvertedIndexConfig& index) {
-    auto normalized = connector::NormalizeBoundExpression(
-      expr, _found.bind_data->RelationId(), *_projected_ids, _context);
-    const auto serialized = connector::SerializeBoundExpression(*normalized);
-    const auto field_id = index.FindFieldIdByExpression(serialized);
-    if (!irs::field_limits::valid(field_id)) {
-      return false;
-    }
-    const auto* info = index.FindEntry(field_id);
-    if (!info || !irs::field_limits::valid(info->null_field_id)) {
-      return false;
-    }
-    key.field_id = field_id;
-    key.null_field_id = info->null_field_id;
-    key.index = &index;
-    return true;
-  };
-  if (!resolve_in(*ColumnIndex())) {
+  const auto& index = *ColumnIndex();
+  const auto* term =
+    index
+      .FindExpressionKeys(connector::NormalizedExpression(
+        expr, _found->Bind().RelationId(), _found->Ids(), _context))
+      .term;
+  if (!term) {
     return false;
   }
-  key.anchor = _found.get->table_index;
+  SDB_ASSERT(index.FindEntry(term->field_id));
+  key.field_id = term->field_id;
+  key.nullable = true;
+  key.index = &index;
+  key.anchor = _found->Get().table_index;
   return true;
 }
 
@@ -1143,7 +1220,7 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
 bool TsDictFacetPushdown::ResolveKeys() {
   _keys.reserve(_aggr.groups.size());
   for (auto& group : _aggr.groups) {
-    if (group->GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR) {
+    if (group->GetReturnType() != duckdb::LogicalType::VARCHAR) {
       return false;
     }
     TsDictFacetKey key;
@@ -1154,22 +1231,20 @@ bool TsDictFacetPushdown::ResolveKeys() {
       }
     } else {
       auto& ref = group->Cast<duckdb::BoundColumnRefExpression>();
-      const auto walked = WalkProjections(_root, ref.Binding());
+      const auto walked = _plan_index.Walk(ref.Binding());
       auto col_id = connector::kInvalidColumnId;
-      if (AdoptScan(FindIResearchScan(_root, walked.binding.table_index))) {
-        col_id =
-          ResolveColumnId(walked.binding, *_found.bind_data, *_found.get);
+      if (AdoptScan(_plan_index.Scan(walked.binding.table_index))) {
+        col_id = _found->IdOf(walked.binding);
       }
       if (col_id != connector::kInvalidColumnId) {
         key.index = ColumnIndex();
         key.field_id = key.index->TermField(col_id);
         key.col_id = col_id;
-        if (!_found.bind_data->IsColumnNotNull(col_id)) {
-          const auto* col_info = key.index->FindColumnInfo(col_id);
-          if (!col_info || !irs::field_limits::valid(col_info->null_field_id)) {
+        if (!_found->Bind().IsColumnNotNull(col_id)) {
+          if (!key.index->FindColumnInfo(col_id)) {
             return false;
           }
-          key.null_field_id = col_info->null_field_id;
+          key.nullable = true;
         }
       } else if (!walked.stop_expr ||
                  !ResolveExpressionKey(*walked.stop_expr, key)) {
@@ -1212,8 +1287,7 @@ bool TsDictFacetPushdown::AggregatesOk() const {
     if (name != "count" || !ref) {
       return false;
     }
-    const auto child = ResolveBindingThroughProjections(_root, ref->Binding());
-    if (ResolveColumnId(child, *_found.bind_data, *_found.get) !=
+    if (_found->IdOf(_plan_index.Walk(ref->Binding()).binding) !=
         _keys.front().col_id) {
       return false;
     }
@@ -1225,25 +1299,28 @@ void TsDictFacetPushdown::EmitScanColumns() {
   _cols.reserve(_aggr.groups.size());
   for (size_t g = 0; g < _aggr.groups.size(); ++g) {
     const auto& key = _keys[g];
-    auto& req = _found.bind_data->ts_dict.For(key.field_id);
+    auto& bind_data = _found->Bind();
+    auto& req = bind_data.ts_dict.For(key.field_id);
     if (key.col_id != connector::kInvalidColumnId) {
       req.display_id = key.col_id;
     }
-    EnsureTsDictCol(*_found.bind_data, *_found.get, req, TsDictColKind::Term);
-    EnsureTsDictCol(*_found.bind_data, *_found.get, req, TsDictColKind::Count);
+    const auto term_column =
+      EnsureTsDictColumn(*_found, req, TsDictColumn::Term);
+    const auto count_column =
+      EnsureTsDictColumn(*_found, req, TsDictColumn::Count);
     req.term_uses |= connector::TsDictTermUses::Full;
-    req.null_field_id = key.null_field_id;
+    req.nulls = key.nullable;
 
     auto term_name =
-      TsDictColName(*_found.bind_data, req.display_id, TsDictColKind::Term);
+      TsDictColName(bind_data, req.display_id, TsDictColumn::Term);
     auto count_name =
-      TsDictColName(*_found.bind_data, req.display_id, TsDictColKind::Count);
+      TsDictColName(bind_data, req.display_id, TsDictColumn::Count);
     const auto term_binding =
-      ExposeGetColumnAt(_root, key.anchor, *_found.get, req.term_col_idx,
-                        term_name, duckdb::LogicalType::VARCHAR);
+      _plan_index.Expose(key.anchor, *_found, term_column, term_name,
+                         duckdb::LogicalType::VARCHAR);
     const auto count_binding =
-      ExposeGetColumnAt(_root, key.anchor, *_found.get, req.count_col_idx,
-                        count_name, duckdb::LogicalType::INTEGER);
+      _plan_index.Expose(key.anchor, *_found, count_column, count_name,
+                         duckdb::LogicalType::INTEGER);
 
     _aggr.groups[g] = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
       duckdb::Identifier{term_name}, duckdb::LogicalType::VARCHAR,
@@ -1291,22 +1368,11 @@ void TsDictFacetPushdown::RebuildProjection() {
   if (_old_types.empty()) {
     return;
   }
-  const auto proj_index = _binder.GenerateTableIndex();
   const auto ngroups = _aggr.groups.size();
-  duckdb::ColumnBindingReplacer replacer;
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> proj_exprs;
-  for (size_t g = 0; g < ngroups; ++g) {
-    replacer.replacement_bindings.emplace_back(
-      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}},
-      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{g}});
-    proj_exprs.push_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
-      duckdb::Identifier{_cols[g].term_name}, duckdb::LogicalType::VARCHAR,
-      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}}));
-  }
+  proj_exprs.reserve(ngroups + _old_types.size());
+  proj_exprs.resize(ngroups);
   for (size_t i = 0; i < _old_types.size(); ++i) {
-    replacer.replacement_bindings.emplace_back(
-      duckdb::ColumnBinding{_aggr.aggregate_index, duckdb::ProjectionIndex{i}},
-      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{ngroups + i}});
     duckdb::unique_ptr<duckdb::Expression> sum_ref =
       duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
         _aggr.expressions[i]->GetReturnType(),
@@ -1314,6 +1380,29 @@ void TsDictFacetPushdown::RebuildProjection() {
                               duckdb::ProjectionIndex{i}});
     proj_exprs.push_back(duckdb::BoundCastExpression::AddCastToType(
       _context, std::move(sum_ref), _old_types[i]));
+  }
+  if (duckdb::LogicalProjection::TryInline(
+        _parent, std::span{proj_exprs}.subspan(ngroups),
+        _aggr.aggregate_index)) {
+    return;
+  }
+  for (size_t g = 0; g < ngroups; ++g) {
+    proj_exprs[g] = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+      duckdb::Identifier{_cols[g].term_name}, duckdb::LogicalType::VARCHAR,
+      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}});
+  }
+  const auto proj_index = _binder.GenerateTableIndex();
+  duckdb::ColumnBindingReplacer replacer;
+  replacer.replacement_bindings.reserve(proj_exprs.size());
+  for (size_t g = 0; g < ngroups; ++g) {
+    replacer.replacement_bindings.emplace_back(
+      duckdb::ColumnBinding{_aggr.group_index, duckdb::ProjectionIndex{g}},
+      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{g}});
+  }
+  for (size_t i = 0; i < _old_types.size(); ++i) {
+    replacer.replacement_bindings.emplace_back(
+      duckdb::ColumnBinding{_aggr.aggregate_index, duckdb::ProjectionIndex{i}},
+      duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{ngroups + i}});
   }
   replacer.stop_operator = _plan.get();
   replacer.VisitOperator(_root);
@@ -1325,6 +1414,7 @@ void TsDictFacetPushdown::RebuildProjection() {
   }
   proj->children.push_back(std::move(_plan));
   _plan = std::move(proj);
+  _plan_index.Add(*_plan);
 }
 
 bool TsDictFacetPushdown::Convert() {
@@ -1338,13 +1428,14 @@ bool TsDictFacetPushdown::Convert() {
   return true;
 }
 
-bool TryPushdownTsDictFacet(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-                            duckdb::LogicalOperator& root,
-                            duckdb::LogicalGet& target,
-                            duckdb::LogicalFilter* where_filter,
-                            duckdb::Binder& binder,
-                            duckdb::ClientContext& context) {
-  return TsDictFacetPushdown{plan, root, target, where_filter, binder, context}
+bool TryPushdownTsDictFacet(
+  duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::LogicalGet& target,
+  duckdb::LogicalFilter* where_filter, duckdb::Binder& binder,
+  duckdb::ClientContext& context) {
+  return TsDictFacetPushdown{plan,   parent,       root,   index,
+                             target, where_filter, binder, context}
     .Convert();
 }
 
@@ -1407,7 +1498,8 @@ duckdb::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
 // two single-row results and restore the original output order.
 bool TrySplitMixedTsDictAggregates(
   duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-  duckdb::LogicalOperator& root, duckdb::Binder& binder,
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
   std::vector<size_t>& ts_dict_calls) {
   auto& aggr = plan->Cast<duckdb::LogicalAggregate>();
   if (!aggr.groups.empty() || aggr.children.size() != 1) {
@@ -1418,6 +1510,7 @@ bool TrySplitMixedTsDictAggregates(
   if (!doc_child) {
     return false;
   }
+  auto& doc_source = *doc_child;
 
   const size_t n = aggr.expressions.size();
   std::vector<bool> is_dict(n, false);
@@ -1461,14 +1554,25 @@ bool TrySplitMixedTsDictAggregates(
     doc_agg->types.push_back(e->GetReturnType());
   }
 
-  const auto proj_index = binder.GenerateTableIndex();
-  duckdb::ColumnBindingReplacer replacer;
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> proj_exprs;
+  proj_exprs.reserve(n);
   for (size_t i = 0; i < n; ++i) {
     const auto src_index = is_dict[i] ? aggr.aggregate_index : doc_agg_index;
     proj_exprs.push_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
       out_types[i],
       duckdb::ColumnBinding{src_index, duckdb::ProjectionIndex{slot_of[i]}}));
+  }
+  plan =
+    duckdb::LogicalCrossProduct::Create(std::move(plan), std::move(doc_agg));
+  index.AddTree(doc_source);
+  if (duckdb::LogicalProjection::TryInline(parent, proj_exprs,
+                                           aggr.aggregate_index)) {
+    return true;
+  }
+  const auto proj_index = binder.GenerateTableIndex();
+  duckdb::ColumnBindingReplacer replacer;
+  replacer.replacement_bindings.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
     replacer.replacement_bindings.emplace_back(
       duckdb::ColumnBinding{aggr.aggregate_index, duckdb::ProjectionIndex{i}},
       duckdb::ColumnBinding{proj_index, duckdb::ProjectionIndex{i}});
@@ -1476,15 +1580,14 @@ bool TrySplitMixedTsDictAggregates(
   replacer.stop_operator = plan.get();
   replacer.VisitOperator(root);
 
-  auto cross =
-    duckdb::LogicalCrossProduct::Create(std::move(plan), std::move(doc_agg));
   auto proj = duckdb::make_uniq<duckdb::LogicalProjection>(
     proj_index, std::move(proj_exprs));
   for (auto& e : proj->expressions) {
     proj->types.push_back(e->GetReturnType());
   }
-  proj->children.push_back(std::move(cross));
+  proj->children.push_back(std::move(plan));
   plan = std::move(proj);
+  index.Add(*plan);
   return true;
 }
 
@@ -1494,7 +1597,7 @@ bool TrySplitMixedTsDictAggregates(
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
   const std::vector<std::pair<size_t, KeywordDictAgg>>& keyword_aggs,
-  const duckdb::LogicalGet& target, duckdb::LogicalFilter* filter) {
+  const PlannedScan& target, duckdb::LogicalFilter* filter) {
   if (!filter) {
     return true;
   }
@@ -1504,12 +1607,14 @@ bool KeywordAggsConvertible(
       })) {
     return false;
   }
-  const auto& bind_data = target.bind_data->Cast<connector::ScanBindData>();
   const irs::containers::FlatHashMap<irs::field_id, size_t> key_by_field{
     {field, 0}};
   for (auto& expr : filter->expressions) {
+    if (expr->IsVolatile()) {
+      return false;
+    }
     EnumFieldRefs refs;
-    CollectEnumFieldRefs(*expr, key_by_field, bind_data, target, refs);
+    CollectEnumFieldRefs(*expr, key_by_field, target, refs);
     if (!refs.OnlyField() && !ContainsTSQueryExpr(*expr) &&
         !connector::ContainsIndexOnlyPredicate(*expr)) {
       return false;
@@ -1531,26 +1636,24 @@ bool IsMinMaxColumnAgg(const duckdb::unique_ptr<duckdb::Expression>& e) {
 
 }  // namespace
 
-void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-                              duckdb::LogicalOperator& root,
-                              duckdb::Binder& binder,
-                              duckdb::ClientContext& context) {
+void PushdownTsDictAggregates(
+  duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
+  duckdb::ClientContext& context) {
   auto& aggr = plan->Cast<duckdb::LogicalAggregate>();
   std::vector<size_t> ts_dict_calls;
   std::vector<std::pair<size_t, KeywordDictAgg>> keyword_aggs;
   bool other = false;
   const auto [implicit_target, implicit_filter] = ImplicitTsDictTarget(aggr);
   if (!aggr.groups.empty() && implicit_target &&
-      TryPushdownTsDictFacet(plan, root, *implicit_target, implicit_filter,
-                             binder, context)) {
+      TryPushdownTsDictFacet(plan, parent, root, index, *implicit_target,
+                             implicit_filter, binder, context)) {
     return;
   }
-  FoundScan target_scan{};
-  if (implicit_target) {
-    if (auto scan = AsSearchScan(*implicit_target)) {
-      target_scan = *scan;
-    }
-  }
+  auto* target_scan =
+    implicit_target ? index.Scan(implicit_target->table_index) : nullptr;
+  SDB_ASSERT(!target_scan || &target_scan->Get() == implicit_target);
   for (size_t i = 0; i < aggr.expressions.size(); ++i) {
     auto& expr = aggr.expressions[i];
     if (expr->GetExpressionClass() !=
@@ -1564,9 +1667,8 @@ void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       ts_dict_calls.push_back(i);
       continue;
     }
-    if (aggr.groups.empty() && target_scan.get) {
-      if (auto match =
-            ClassifyKeywordDictAgg(agg, root, target_scan, context)) {
+    if (aggr.groups.empty() && target_scan) {
+      if (auto match = ClassifyKeywordDictAgg(agg, index, *target_scan)) {
         keyword_aggs.push_back({i, *match});
         continue;
       }
@@ -1575,8 +1677,7 @@ void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
   }
 
   if (!keyword_aggs.empty() &&
-      !KeywordAggsConvertible(keyword_aggs, *implicit_target,
-                              implicit_filter)) {
+      !KeywordAggsConvertible(keyword_aggs, *target_scan, implicit_filter)) {
     keyword_aggs.clear();
     other = true;
   }
@@ -1587,7 +1688,8 @@ void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
   // two scans instead; grouped ones (or unsupported source shapes) stay
   // rejected.
   if (!ts_dict_calls.empty() && other) {
-    if (!TrySplitMixedTsDictAggregates(plan, root, binder, ts_dict_calls)) {
+    if (!TrySplitMixedTsDictAggregates(plan, parent, root, index, binder,
+                                       ts_dict_calls)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("ts_dict_* aggregates cannot be combined with other "
@@ -1604,11 +1706,12 @@ void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
       ERR_MSG("ts_dict_* aggregates cannot be combined with GROUP BY"),
       ERR_HINT("compute the ts_dict_* aggregate in a separate subquery"));
   }
-  bool converted = false;
+  PlannedScan* converted = nullptr;
+  const auto* source = TsDictSourceGet(aggr);
   for (const auto i : ts_dict_calls) {
     auto& agg = aggr.expressions[i]->Cast<duckdb::BoundAggregateExpression>();
-    aggr.expressions[i] = PushdownTsDictCall(agg, root, context);
-    converted = true;
+    aggr.expressions[i] = PushdownTsDictCall(agg, index, source, context);
+    converted = index.Scan(source->table_index);
   }
 
   // Converting an implicit aggregate forces the scan into term-dict
@@ -1618,16 +1721,17 @@ void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
     for (const auto& [i, match] : keyword_aggs) {
       const auto alias = aggr.expressions[i]->GetAlias();
       aggr.expressions[i] =
-        BuildKeywordTsDictAggregate(match, root, context, alias, target_scan);
+        BuildKeywordTsDictAggregate(match, index, context, alias, *target_scan);
     }
-    converted = true;
+    converted = target_scan;
   }
 
   const auto only_minmax = absl::c_all_of(aggr.expressions, IsMinMaxColumnAgg);
   if (converted && !only_minmax && !aggr.children.empty()) {
-    auto injected = InjectTsDictGroupBy(
-      std::move(aggr.children[0]),
-      {aggr.expressions.data(), aggr.expressions.size()}, binder, context);
+    auto injected =
+      InjectTsDictGroupBy(std::move(aggr.children[0]),
+                          {aggr.expressions.data(), aggr.expressions.size()},
+                          *converted, index, binder, context);
     aggr.children[0] = std::move(injected);
   }
 }
@@ -1639,23 +1743,21 @@ namespace {
 // cannot push as a term acceptor still applies as a post-filter over the
 // emitted terms (no postings touched -- it filters the dictionary rows).
 void RewriteFieldRefsToTerm(duckdb::unique_ptr<duckdb::Expression>& expr,
-                            irs::field_id field_id,
-                            connector::ScanBindData& bind_data,
-                            duckdb::LogicalGet& get,
-                            duckdb::idx_t term_get_col_idx) {
+                            irs::field_id field_id, const PlannedScan& scan,
+                            TsDictColumn kind, duckdb::idx_t term_column) {
+  const auto& bind_data = scan.Bind();
   duckdb::ExpressionIterator::VisitExpressionClassMutable(
     expr, duckdb::ExpressionClass::BOUND_COLUMN_REF,
     [&](duckdb::unique_ptr<duckdb::Expression>& ref_expr) {
       auto& ref = ref_expr->Cast<duckdb::BoundColumnRefExpression>();
-      const auto col_id = ResolveColumnId(ref.Binding(), bind_data, get);
+      const auto col_id = scan.IdOf(ref.Binding());
       if (col_id != connector::kInvalidColumnId &&
           bind_data.relation.inverted_config->TermField(col_id) == field_id) {
         ref_expr = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
-          duckdb::Identifier{
-            TsDictColName(bind_data, field_id, TsDictColKind::Term)},
-          duckdb::LogicalType::VARCHAR,
-          duckdb::ColumnBinding{get.table_index,
-                                duckdb::ProjectionIndex{term_get_col_idx}});
+          duckdb::Identifier{TsDictColName(bind_data, field_id, kind)},
+          duckdb::LogicalType{SpecOf(kind).type},
+          duckdb::ColumnBinding{scan.Get().table_index,
+                                duckdb::ProjectionIndex{term_column}});
       }
     });
 }
@@ -1668,7 +1770,9 @@ template<typename... Fs>
 bool IsAcceptorOn(const irs::Filter& filter, irs::field_id field) {
   const auto type = filter.type();
   return ((type == irs::Type<Fs>::id() &&
-           irs::utils::downCast<Fs>(filter).field_id() == field) ||
+           irs::utils::downCast<Fs>(filter).field_id() == field &&
+           irs::utils::downCast<Fs>(filter).dict().member ==
+             irs::DictMember::Strings) ||
           ...);
 }
 
@@ -1694,7 +1798,8 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
     bool ok = node.MinShouldMatch() <= 1;
     for (const auto occur : irs::kAllOccur) {
       for (const auto& clause : node.Terms(occur)) {
-        ok = ok && clause.field == field;
+        ok = ok && clause.field == field &&
+             clause.dict.member == irs::DictMember::Strings;
         ++clauses;
       }
     }
@@ -1707,25 +1812,48 @@ bool IsAcceptorTreeOn(irs::Filter& filter, irs::field_id field) {
   return IsSingleAcceptor(filter, field);
 }
 
-[[noreturn]] void ThrowUnclaimableTsDictConjunct(size_t nfields) {
-  if (nfields > 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("multi-field ts_dict_agg() WHERE accepts indexed "
-              "document predicates and keyword term acceptors only"),
-      ERR_HINT("scalar term conditions are not supported here; "
-               "filter in an outer query over "
-               "unnest(ts_dict_agg(...))"));
+enum class Unclaimable : uint8_t {
+  Other,
+  IndexOnly,
+  Volatile,
+};
+
+[[noreturn]] void ThrowUnclaimableTsDictConjunct(size_t nfields,
+                                                 Unclaimable reason,
+                                                 std::string_view include) {
+  const bool multi = nfields > 1;
+  const std::string_view rule =
+    multi ? "A condition the index can't evaluate must read one stored column"
+          : "A condition the index can't evaluate must be a post-filter over "
+            "the enumerated field's terms or read one stored column";
+  std::string hint;
+  if (reason == Unclaimable::IndexOnly) {
+    hint =
+      "`@@` and its shorthands are evaluated by the index only, and it can't "
+      "evaluate this condition.";
+  } else if (reason == Unclaimable::Volatile) {
+    hint =
+      "A condition on a column must give the same result for the same value: "
+      "move random(), nextval() and other volatile calls out of it.";
+  } else if (!include.empty()) {
+    hint = absl::StrCat(rule, ": keep column \"", include,
+                        "\" in the index with `INCLUDE`.");
+  } else if (multi) {
+    hint =
+      "scalar term conditions are not supported here; filter in an outer "
+      "query over unnest(ts_dict_agg(...))";
+  } else {
+    hint = absl::StrCat(rule, " without IN, OR or a subquery.");
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("ts_dict_agg() WHERE accepts indexed document predicates "
-            "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) "
-            "plus scalar post-filters over the enumerated field's "
-            "terms"),
-    ERR_HINT("this predicate can be neither claimed by the index nor "
-             "evaluated over term rows; filter in an outer query "
-             "over unnest(ts_dict_agg(...))"));
+    ERR_MSG(multi ? "multi-field ts_dict_agg() WHERE accepts indexed document "
+                    "predicates and keyword term acceptors only"
+                  : "ts_dict_agg() WHERE accepts indexed document predicates "
+                    "(@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) "
+                    "plus scalar post-filters over the enumerated field's "
+                    "terms"),
+    ERR_HINT(hint));
 }
 
 irs::Filter::ptr ClaimOptimizedConjunct(
@@ -1733,7 +1861,6 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   irs::containers::FlatHashSet<irs::field_id>& analyzed_fields,
-  irs::containers::FlatHashMap<irs::field_id, irs::field_id>& null_markers,
   duckdb::ClientContext& context) {
   auto root = std::make_unique<irs::BooleanFilter>();
   if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter,
@@ -1744,8 +1871,7 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   connector::EnsureIncludeSides(*one);
   irs::Optimize(one, {.scored = false,
                       .fuse_seekable_acceptors = true,
-                      .analyzed_fields = analyzed_fields,
-                      .null_markers = &null_markers});
+                      .analyzed_fields = analyzed_fields});
   return one;
 }
 
@@ -1768,24 +1894,24 @@ bool TsDictFacetPushdown::WhereOk() {
   for (size_t k = 0; k < _keys.size(); ++k) {
     key_by_field[_keys[k].field_id] = k;
   }
-  const bool claimable = WithSearchGetters(
-    *_found.get, *_found.bind_data, _context,
-    [&](const SearchGetters& getters) {
-      auto& [getter, expr_getter, analyzed_fields, null_markers] = getters;
-      size_t computed_residuals = 0;
+  const bool claimable =
+    WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
+      auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
+      size_t computed_column_filters = 0;
       for (auto& expr : _where->expressions) {
-        if (expr->HasParameter()) {
+        if (expr->HasParameter() || expr->IsVolatile()) {
           return false;
         }
         EnumFieldRefs refs;
-        CollectEnumFieldRefs(*expr, key_by_field, *_found.bind_data,
-                             *_found.get, refs);
+        CollectEnumFieldRefs(*expr, key_by_field, *_found, refs);
         if (!refs.any_ref) {
           return false;
         }
         if (!refs.matched_key && !refs.term_virtual && !refs.multi_enum &&
-            IsCoveredColumnResidual(*expr, *_found.bind_data, *_found.get)) {
-          if (ResidualComputesOverColumn(*expr) && ++computed_residuals > 1) {
+            !ContainsTSQueryExpr(*expr) &&
+            !connector::ContainsIndexOnlyPredicate(*expr) &&
+            IsIncludedColumn(ColumnFilterTarget(*expr, *_found), *_found)) {
+          if (ComputesOverColumn(*expr) && ++computed_column_filters > 1) {
             return false;
           }
           continue;
@@ -1798,7 +1924,7 @@ bool TsDictFacetPushdown::WhereOk() {
           }
           if (refs.matched_key) {
             need_acceptor = !refs.non_enum;
-            if (need_acceptor && _keys[*refs.matched_key].nullable()) {
+            if (need_acceptor && _keys[*refs.matched_key].nullable) {
               return false;
             }
             acceptor_field = _keys[*refs.matched_key].field_id;
@@ -1811,8 +1937,8 @@ bool TsDictFacetPushdown::WhereOk() {
           }
           need_acceptor = true;
         }
-        auto one = ClaimOptimizedConjunct(
-          expr, getter, expr_getter, analyzed_fields, null_markers, _context);
+        auto one = ClaimOptimizedConjunct(expr, getter, expr_getter,
+                                          analyzed_fields, _context);
         if (!one) {
           return false;
         }
@@ -1837,7 +1963,7 @@ bool TsDictFacetPushdown::WhereOk() {
 // the full dictionary is enumerated under the predicates. Scalar same-field
 // conjuncts post-filter the emitted term column (single-field mode only: on
 // multi-field rows the other fields' term columns are NULL, so a scalar
-// residue would silently drop them). Cross-field references and
+// post-filter would silently drop them). Cross-field references and
 // non-compilable @@ shapes are rejected. Having filters commit before the
 // mandatory re-claim validates; a re-claim failure aborts the query, so a
 // partially-claimed scan never executes.
@@ -1846,31 +1972,32 @@ bool TsDictFacetPushdown::WhereOk() {
 // restrict documents (where side, executed once per segment) or
 // post-filter term rows.
 enum class TsDictRoute {
-  HavingFast,  // term-level acceptor tree -> having_filter
-  Where,       // document filter -> where proxy
-  PostFilter,  // term-level scalar over the emitted term rows
+  HavingFast,       // term-level acceptor tree -> having_filter
+  Where,            // document filter -> where proxy
+  PostFilter,       // term-level scalar over the emitted term rows
+  FieldPostFilter,  // PostFilter reading the field's column -> term column
   Rejected,
 };
 
 // Routes every pushed-down conjunct of a ts_dict scan. Claim() runs the
 // phases in order: route each conjunct (term-level claims into a
 // per-field having conjunction, document-level into the shared where),
-// validate the residuals (single-field scalars post-filter, anything
-// else throws), fuse the having trees, re-claim keyword-source having
-// conjuncts into where (fusion by origin), publish the where proxy,
-// rewrite post-filter refs onto the term column, and drop the consumed
-// conjuncts.
+// route what the index didn't claim (single-field term scalars
+// post-filter, a read of one column the scan reads filters documents,
+// anything else throws), fuse the having trees, re-claim keyword-source
+// having conjuncts into where (fusion by origin), publish the where
+// proxy, rewrite post-filter refs onto the term column, and drop the
+// consumed conjuncts.
 class TsDictFilterClaim {
  public:
   TsDictFilterClaim(
     duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters,
-    duckdb::LogicalGet& get, connector::ScanBindData& bind_data,
-    connector::ScanBindData& ss, duckdb::ClientContext& context,
+    PlannedScan& scan, duckdb::ClientContext& context,
     const SearchGetters& getters)
     : _filters{filters},
-      _get{get},
-      _bind_data{bind_data},
-      _ss{ss},
+      _scan{scan},
+      _bind_data{scan.Bind()},
+      _owners{scan.Bind().ts_dict},
       _context{context},
       _getters{getters},
       _term_getter{[this](const duckdb::BoundColumnRefExpression& ref) {
@@ -1888,17 +2015,18 @@ class TsDictFilterClaim {
       _routes(filters.size(), TsDictRoute::Rejected),
       _multi_term(filters.size(), false),
       _row_origin(filters.size(), false),
-      _having_and(ss.ts_dict.requests.size()),
+      _having_and(_bind_data.ts_dict.requests.size()),
       _where_and{std::make_unique<irs::BooleanFilter>()} {
-    _enum_fields.reserve(ss.ts_dict.requests.size());
-    for (const auto& req : ss.ts_dict.requests) {
-      _enum_fields.insert(req.field_id);
+    const auto& requests = _bind_data.ts_dict.requests;
+    _key_by_field.reserve(requests.size());
+    for (size_t r = 0; r < requests.size(); ++r) {
+      _key_by_field.try_emplace(requests[r].field_id, r);
     }
   }
 
   void Claim() {
     RouteConjuncts();
-    ValidateResiduals();
+    RouteUnclaimed();
     FuseHaving();
     ReclaimIntoWhere();
     PublishWhere();
@@ -1907,10 +2035,12 @@ class TsDictFilterClaim {
   }
 
  private:
-  size_t EnumeratedFieldCount() const { return _ss.ts_dict.requests.size(); }
+  size_t EnumeratedFieldCount() const {
+    return _bind_data.ts_dict.requests.size();
+  }
 
   bool Enumerated(irs::field_id field) const {
-    return _enum_fields.contains(field);
+    return _key_by_field.contains(field);
   }
 
   template<typename Getter>
@@ -1929,8 +2059,7 @@ class TsDictFilterClaim {
     irs::Optimize(f, {.scored = false,
                       .fuse_seekable_acceptors = true,
                       .fuse_acceptor_intersections = fuse_intersections,
-                      .analyzed_fields = _getters.analyzed_fields,
-                      .null_markers = &_getters.null_markers});
+                      .analyzed_fields = _getters.analyzed_fields});
   }
 
   // Comparisons over the enumerated column are the explicit ts_dict term
@@ -1943,12 +2072,11 @@ class TsDictFilterClaim {
     if (expr.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_COLUMN_REF) {
       const auto& ref = expr.Cast<duckdb::BoundColumnRefExpression>();
-      const auto col_id = ResolveColumnId(ref.Binding(), _bind_data, _get);
-      if (col_id == connector::kInvertedIndexTermId) {
-        if (const auto term_ref = ClassifyTsDictGetCol(
-              _ss, ref.Binding().column_index.GetIndex())) {
+      const auto col_id = _scan.IdOf(ref.Binding());
+      if (IsTermColumn(col_id)) {
+        if (const auto term_ref = _owners.Find(_scan, ref.Binding())) {
           multi_tok |= !_bind_data.relation.inverted_config->IsKeywordField(
-            _ss.ts_dict.requests[term_ref->req_index].field_id);
+            _bind_data.ts_dict.requests[term_ref->request].field_id);
         }
         return true;
       }
@@ -1984,7 +2112,7 @@ class TsDictFilterClaim {
       return info;
     }
     if (acceptor) {
-      info->null_field_id = irs::field_limits::invalid();
+      info->nullable = false;
     }
     if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
                                       irs::Type<irs::KeywordTokenizer>::id()) {
@@ -2004,23 +2132,20 @@ class TsDictFilterClaim {
 
   std::optional<connector::SearchColumnInfo> TermVirtualInfo(
     const duckdb::BoundColumnRefExpression& ref) const {
-    if (ref.Binding().table_index != _get.table_index ||
-        ResolveColumnId(ref.Binding(), _bind_data, _get) !=
-          connector::kInvertedIndexTermId) {
+    if (!IsTermColumn(_scan.IdOf(ref.Binding()))) {
       return std::nullopt;
     }
-    const auto term_ref =
-      ClassifyTsDictGetCol(_ss, ref.Binding().column_index.GetIndex());
+    const auto term_ref = _owners.Find(_scan, ref.Binding());
     if (!term_ref) {
       return std::nullopt;
     }
-    const auto field = _ss.ts_dict.requests[term_ref->req_index].field_id;
+    const auto field = _bind_data.ts_dict.requests[term_ref->request].field_id;
     auto info = MakeSearchColumnInfo(
       field, _bind_data.relation.inverted_config->FindEntry(field),
-      duckdb::LogicalType::VARCHAR,
+      ref.GetReturnType(),
       {.analyzer = catalog::Tokenizer::TokenizerWrapper{
          new irs::KeywordTokenizer(), {}}});
-    info.null_field_id = irs::field_limits::invalid();
+    info.nullable = false;
     return info;
   }
 
@@ -2030,7 +2155,7 @@ class TsDictFilterClaim {
     const connector::ExpressionGetter& e_getter) const {
     return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter),
                                   Uncapping(e_getter), _getters.analyzed_fields,
-                                  _getters.null_markers, _context);
+                                  _context);
   }
 
   void RouteConjuncts() {
@@ -2060,40 +2185,62 @@ class TsDictFilterClaim {
         continue;
       }
       for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
-        if (IsCompilableAcceptorOn(*one, _ss.ts_dict.requests[f].field_id)) {
+        const auto& req = _bind_data.ts_dict.requests[f];
+        if (IsCompilableAcceptorOn(*one, req.field_id)) {
           if (!_having_and[f]) {
             _having_and[f] = std::make_unique<irs::BooleanFilter>();
           }
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
-          _routes[i] = TsDictRoute::HavingFast;
+          const bool exact =
+            _row_origin[i] || (EnumeratedFieldCount() == 1 && !req.nulls);
+          _routes[i] =
+            exact ? TsDictRoute::HavingFast : TsDictRoute::PostFilter;
           break;
         }
       }
     }
   }
 
-  void ValidateResiduals() {
-    irs::containers::FlatHashMap<irs::field_id, size_t> key_by_field;
-    if (EnumeratedFieldCount() == 1) {
-      key_by_field.emplace(_ss.ts_dict.requests.front().field_id, 0);
-    }
+  void RouteUnclaimed() {
+    const auto& index = *_bind_data.relation.inverted_config;
+    auto& requests = _bind_data.ts_dict.requests;
     for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] != TsDictRoute::Rejected || _filters[i]->HasParameter()) {
+      const auto& filter = *_filters[i];
+      if (_routes[i] != TsDictRoute::Rejected || filter.HasParameter()) {
         continue;
       }
-      if (IsCoveredColumnResidual(*_filters[i], _bind_data, _get)) {
-        continue;
+      auto reason = ContainsTSQueryExpr(filter) ||
+                        connector::ContainsIndexOnlyPredicate(filter)
+                      ? Unclaimable::IndexOnly
+                      : Unclaimable::Other;
+      std::string include;
+      if (reason == Unclaimable::Other) {
+        EnumFieldRefs refs;
+        CollectEnumFieldRefs(filter, _key_by_field, _scan, refs);
+        if (refs.OnlyField() &&
+            (EnumeratedFieldCount() == 1 || !refs.matched_key)) {
+          _routes[i] = refs.matched_key ? TsDictRoute::FieldPostFilter
+                                        : TsDictRoute::PostFilter;
+          requests.front().term_uses |= connector::TsDictTermUses::Full;
+          continue;
+        }
+        const bool reads_terms =
+          refs.term_virtual ||
+          (refs.matched_key &&
+           !index.IsKeywordField(requests[*refs.matched_key].field_id));
+        if (!reads_terms) {
+          const auto col = ColumnFilterTarget(filter, _scan);
+          if (IsReadableColumn(col, _scan)) {
+            if (!filter.IsVolatile()) {
+              continue;
+            }
+            reason = Unclaimable::Volatile;
+          } else if (col <= connector::kMaxRealColumnIdValue) {
+            include = _bind_data.DisplayColumnName(col);
+          }
+        }
       }
-      EnumFieldRefs refs;
-      if (EnumeratedFieldCount() == 1) {
-        CollectEnumFieldRefs(*_filters[i], key_by_field, _bind_data, _get,
-                             refs);
-      }
-      if (!refs.OnlyField() || ContainsTSQueryExpr(*_filters[i]) ||
-          connector::ContainsIndexOnlyPredicate(*_filters[i])) {
-        ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount());
-      }
-      _routes[i] = TsDictRoute::PostFilter;
+      ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(), reason, include);
     }
   }
 
@@ -2114,7 +2261,7 @@ class TsDictFilterClaim {
                                   irs::optimizer::AcceptorRank(*rhs);
                          });
       }
-      _ss.ts_dict.requests[f].having_filter = std::move(fused);
+      _bind_data.ts_dict.requests[f].having_filter = std::move(fused);
     }
   }
 
@@ -2146,7 +2293,8 @@ class TsDictFilterClaim {
       auto one = ClaimConjunct(_filters[i], _term_getter, _term_expr_getter);
       if (!one || (_multi_term[i] && irs::ContainsNegation(*one))) {
         if (mandatory) {
-          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount());
+          ThrowUnclaimableTsDictConjunct(EnumeratedFieldCount(),
+                                         Unclaimable::Other, {});
         }
         continue;
       }
@@ -2160,20 +2308,32 @@ class TsDictFilterClaim {
     }
     irs::Filter::ptr doc = std::move(_where_and);
     Optimize(doc);
-    _ss.search.filter = std::move(doc);
+    _bind_data.search.filter = std::move(doc);
   }
 
   void RewritePostFilters() {
-    if (!absl::c_linear_search(_routes, TsDictRoute::PostFilter)) {
+    if (!absl::c_linear_search(_routes, TsDictRoute::FieldPostFilter)) {
       return;
     }
-    auto& req = _ss.ts_dict.requests.front();
-    EnsureTsDictCol(_bind_data, _get, req, TsDictColKind::Term);
-    req.term_uses |= connector::TsDictTermUses::Full;
+    auto& req = _bind_data.ts_dict.requests.front();
+    if (!req.bytes) {
+      const auto output = _bind_data.relation.inverted_config->ResolveTermType(
+        req.field_id, duckdb::LogicalTypeId::VARCHAR);
+      if (output != duckdb::LogicalTypeId::VARCHAR) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
+                  "post-filters over text terms only"),
+          ERR_HINT("the column's dictionary produces ",
+                   duckdb::LogicalTypeIdToString(output), " tokens"));
+      }
+    }
+    const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;
+    const auto term_column = EnsureTsDictColumn(_scan, req, kind);
     for (size_t i = 0; i < _filters.size(); ++i) {
-      if (_routes[i] == TsDictRoute::PostFilter) {
-        RewriteFieldRefsToTerm(_filters[i], req.field_id, _bind_data, _get,
-                               req.term_col_idx);
+      if (_routes[i] == TsDictRoute::FieldPostFilter) {
+        RewriteFieldRefsToTerm(_filters[i], req.field_id, _scan, kind,
+                               term_column);
       }
     }
   }
@@ -2194,9 +2354,9 @@ class TsDictFilterClaim {
   }
 
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& _filters;
-  duckdb::LogicalGet& _get;
+  PlannedScan& _scan;
   connector::ScanBindData& _bind_data;
-  connector::ScanBindData& _ss;
+  const TsDictColumnMap _owners;
   duckdb::ClientContext& _context;
   const SearchGetters& _getters;
   connector::ColumnGetter _term_getter;
@@ -2208,20 +2368,54 @@ class TsDictFilterClaim {
   std::vector<bool> _row_origin;
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
   std::unique_ptr<irs::BooleanFilter> _where_and;
-  irs::containers::FlatHashSet<irs::field_id> _enum_fields;
+  irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
 };
 
 }  // namespace
 
 void ClaimTsDictFilter(
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters,
-  duckdb::LogicalGet& get, connector::ScanBindData& bind_data,
-  connector::ScanBindData& ss, duckdb::ClientContext& context) {
-  const auto claim = [&](const SearchGetters& getters) {
-    TsDictFilterClaim{filters, get, bind_data, ss, context, getters}.Claim();
+  PlannedScan& scan, duckdb::ClientContext& context) {
+  WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    TsDictFilterClaim{filters, scan, context, getters}.Claim();
     return true;
-  };
-  WithSearchGetters(get, bind_data, context, claim);
+  });
+}
+
+void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
+  for (auto& child : op->children) {
+    PushTsDictColumnFilters(child);
+  }
+  if (op->type != duckdb::LogicalOperatorType::LOGICAL_FILTER) {
+    return;
+  }
+  auto& filter = op->Cast<duckdb::LogicalFilter>();
+  const auto* bind = SearchBindOf(*op->children[0]);
+  if (!bind || !bind->ts_dict.Active() || !filter.projection_map.empty()) {
+    return;
+  }
+  PlannedScan scan{op->children[0]->Cast<duckdb::LogicalGet>()};
+  auto& exprs = filter.expressions;
+  size_t out = 0;
+  for (auto& expr : exprs) {
+    if (!IsReadableColumn(ColumnFilterTarget(*expr, scan), scan)) {
+      exprs[out++] = std::move(expr);
+      continue;
+    }
+    duckdb::ProjectionIndex column;
+    duckdb::ExpressionIterator::VisitExpression<
+      duckdb::BoundColumnRefExpression>(
+      *expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+        column = ref.Binding().column_index;
+      });
+    scan.Get().table_filters.PushFilter(
+      column, duckdb::make_uniq<duckdb::ExpressionFilter>(
+                ColumnFormOf(std::move(expr))));
+  }
+  exprs.erase(exprs.begin() + out, exprs.end());
+  if (exprs.empty()) {
+    op = std::move(op->children[0]);
+  }
 }
 
 }  // namespace sdb::optimizer

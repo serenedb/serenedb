@@ -21,7 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/projection_index.hpp>
+#include <iresearch/common/projection_index.hpp>
+#include <string_view>
 
 namespace duckdb {
 
@@ -35,7 +36,9 @@ namespace sdb::connector {
 
 struct SereneDBCreateIndexInfo;
 
-// serenedb_reindex('index'[, schema[, catalog]]) -- REFRESH of a view-backed
+inline constexpr std::string_view kReindexByIdPragma = "sdb_reindex_by_id";
+
+// sdb_reindex('index'[, schema[, catalog]]) -- REFRESH of a view-backed
 // inverted index: bring it to the current source state and publish the
 // result atomically. Registered as both a table function and a PRAGMA (the
 // REINDEX INDEX grammar lowers to the PRAGMA form).

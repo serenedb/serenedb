@@ -60,39 +60,32 @@ on:
                 default: ""
             RUN_TESTS:
                 description: "Run SereneUI screenshot tests"
-                required: true
+                required: false
                 type: boolean
-                default: true
             BUILD_IMAGE:
                 description: "Build SereneUI Docker image"
-                required: true
+                required: false
                 type: boolean
-                default: false
             PUSH_IMAGE_TO_REGISTRY:
                 description: "Push SereneUI image to Registry"
-                required: true
+                required: false
                 type: boolean
-                default: false
             BUILD_LINUX_APP:
                 description: "Build SereneUI Linux desktop app"
-                required: true
+                required: false
                 type: boolean
-                default: false
             BUILD_WINDOWS_APP:
                 description: "Build SereneUI Windows desktop app"
-                required: true
+                required: false
                 type: boolean
-                default: false
             BUILD_MACOS_APP:
                 description: "Build SereneUI macOS desktop app"
-                required: true
+                required: false
                 type: boolean
-                default: false
             PUSH_RELEASE:
                 description: "Publish a GitHub Release"
-                required: true
+                required: false
                 type: boolean
-                default: false
         secrets:
             TG_TOKEN:
                 required: true
@@ -114,13 +107,15 @@ jobs:
     build-docker:
         name: Build Docker Image
         if: inputs.RUN_TESTS || inputs.BUILD_IMAGE
-        runs-on: linux-amd64
+        runs-on:
+            - linux-amd64
+            - build
         permissions:
             contents: read
         timeout-minutes: 60
         defaults:
             run:
-                working-directory: ./serene-ui
+                working-directory: ./apps/serene-ui
         env:
             WORKSPACE: ${{ github.workspace }}
             PUSH_IMAGE_TO_REGISTRY: ${{ inputs.PUSH_IMAGE_TO_REGISTRY }}
@@ -130,9 +125,20 @@ jobs:
             IMAGE: serene-ui
             DOCKER_TAG: ${{ inputs.VERSION }}
         steps:
+            - name: Reap the containers and git locks left on this runner
+              working-directory: ${{ github.workspace }}
+              run: |
+                  echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
+                  filter="label=serenedb.owner=ci-${RUNNER_NAME}"
+                  docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
+                  docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
+                  docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+                  [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+                  docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+
             - name: Resolve branch
               working-directory: ${{ github.workspace }}
-              run: echo "BRANCH=$GITHUB_REF_NAME" >> $GITHUB_ENV
+              run: echo "BRANCH=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
             - name: Checkout SereneUI
               uses: actions/checkout@v7
@@ -146,23 +152,24 @@ jobs:
               if: inputs.RUN_TESTS
               run: |
                   mkdir -p logs
-                  export DOCKER_USER="$(id -u):$(id -g)"
+                  DOCKER_USER="$(id -u):$(id -g)"
+                  export DOCKER_USER
                   ./scripts/run_tests_docker.sh 2>&1 | tee -a logs/run.log
 
             - name: Upload test artifacts
-              if: inputs.RUN_TESTS
+              if: inputs.RUN_TESTS && !cancelled()
               uses: actions/upload-artifact@v7
               with:
                   name: serene-ui-test-artifacts-docker
                   path: |
-                      serene-ui/screenshots/diff/**/*
-                      serene-ui/logs/**/*
+                      apps/serene-ui/apps/web/screenshots/diffs/**/*
+                      apps/serene-ui/logs/**/*
                   if-no-files-found: ignore
                   retention-days: 30
 
             - name: Setup QEMU for multi-arch
               if: inputs.BUILD_IMAGE
-              run: docker run --rm --privileged tonistiigi/binfmt --install all
+              run: docker run --rm --label "serenedb.owner=$SDB_DOCKER_OWNER" --privileged tonistiigi/binfmt --install all
 
             - name: Build Docker image
               if: inputs.BUILD_IMAGE
@@ -170,6 +177,11 @@ jobs:
                   DOCKER_USERNAME: "serenedb"
                   DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
               run: ./scripts/build_docker.sh
+
+            - name: Reap containers of this job
+              if: always()
+              working-directory: ${{ github.workspace }}
+              run: ./scripts/ci/reap_owned_docker.sh "$SDB_DOCKER_OWNER"
 
     build-linux-app:
         name: Build Linux App
@@ -180,11 +192,11 @@ jobs:
         timeout-minutes: 30
         defaults:
             run:
-                working-directory: ./serene-ui
+                working-directory: ./apps/serene-ui
         steps:
             - name: Resolve branch
               working-directory: ${{ github.workspace }}
-              run: echo "BRANCH=$GITHUB_REF_NAME" >> $GITHUB_ENV
+              run: echo "BRANCH=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
             - name: Checkout SereneUI
               uses: actions/checkout@v7
@@ -193,11 +205,11 @@ jobs:
                   fetch-depth: 1
                   submodules: false
                   clean: false
-                  sparse-checkout: serene-ui
+                  sparse-checkout: apps/serene-ui
                   sparse-checkout-cone-mode: true
 
             - name: Setup Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
 
@@ -223,14 +235,14 @@ jobs:
               with:
                   name: serene-ui-test-artifacts-linux
                   path: |
-                      serene-ui/screenshots/diff/**/*
-                      serene-ui/logs/**/*
+                      apps/serene-ui/apps/web/screenshots/diffs/**/*
+                      apps/serene-ui/logs/**/*
                   if-no-files-found: ignore
                   retention-days: 30
 
             - name: Build Electron distributables
               if: inputs.BUILD_LINUX_APP
-              working-directory: ./serene-ui/apps/electron
+              working-directory: ./apps/serene-ui/apps/electron
               run: |
                   npm run package:prod
                   npm run make:prod
@@ -240,7 +252,7 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: serene-ui-linux
-                  path: serene-ui/apps/electron/out/make/**/*
+                  path: apps/serene-ui/apps/electron/out/make/**/*
                   if-no-files-found: error
                   retention-days: 30
 
@@ -254,11 +266,11 @@ jobs:
         defaults:
             run:
                 shell: bash
-                working-directory: ./serene-ui
+                working-directory: ./apps/serene-ui
         steps:
             - name: Resolve branch
               working-directory: ${{ github.workspace }}
-              run: echo "BRANCH=$GITHUB_REF_NAME" >> $GITHUB_ENV
+              run: echo "BRANCH=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
             - name: Checkout SereneUI
               uses: actions/checkout@v7
@@ -267,11 +279,11 @@ jobs:
                   fetch-depth: 1
                   submodules: false
                   clean: false
-                  sparse-checkout: serene-ui
+                  sparse-checkout: apps/serene-ui
                   sparse-checkout-cone-mode: true
 
             - name: Setup Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
 
@@ -297,14 +309,14 @@ jobs:
               with:
                   name: serene-ui-test-artifacts-windows
                   path: |
-                      serene-ui/screenshots/diff/**/*
-                      serene-ui/logs/**/*
+                      apps/serene-ui/apps/web/screenshots/diffs/**/*
+                      apps/serene-ui/logs/**/*
                   if-no-files-found: ignore
                   retention-days: 30
 
             - name: Build Electron distributables
               if: inputs.BUILD_WINDOWS_APP
-              working-directory: ./serene-ui/apps/electron
+              working-directory: ./apps/serene-ui/apps/electron
               run: |
                   npm run package:prod
                   npm run make:prod
@@ -314,24 +326,24 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: serene-ui-windows
-                  path: serene-ui/apps/electron/out/make/**/*
+                  path: apps/serene-ui/apps/electron/out/make/**/*
                   if-no-files-found: error
                   retention-days: 30
 
     build-macos-app:
         name: Build macOS App
         if: inputs.RUN_TESTS || inputs.BUILD_MACOS_APP
-        runs-on: macOS
+        runs-on: macos-latest
         permissions:
             contents: read
         timeout-minutes: 240
         defaults:
             run:
-                working-directory: ./serene-ui
+                working-directory: ./apps/serene-ui
         steps:
             - name: Resolve branch
               working-directory: ${{ github.workspace }}
-              run: echo "BRANCH=$GITHUB_REF_NAME" >> $GITHUB_ENV
+              run: echo "BRANCH=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
 
             - name: Checkout SereneUI
               uses: actions/checkout@v7
@@ -342,7 +354,7 @@ jobs:
                   clean: true
 
             - name: Setup Node.js
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: 22
 
@@ -368,14 +380,14 @@ jobs:
               with:
                   name: serene-ui-test-artifacts-macos
                   path: |
-                      serene-ui/screenshots/diff/**/*
-                      serene-ui/logs/**/*
+                      apps/serene-ui/apps/web/screenshots/diffs/**/*
+                      apps/serene-ui/logs/**/*
                   if-no-files-found: ignore
                   retention-days: 30
 
             - name: Build Electron distributables
               if: inputs.BUILD_MACOS_APP
-              working-directory: ./serene-ui/apps/electron
+              working-directory: ./apps/serene-ui/apps/electron
               env:
                   APPLE_ID: ${{ secrets.APPLE_ID }}
                   APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
@@ -389,7 +401,7 @@ jobs:
               uses: actions/upload-artifact@v7
               with:
                   name: serene-ui-macos
-                  path: serene-ui/apps/electron/out/make/**/*
+                  path: apps/serene-ui/apps/electron/out/make/**/*
                   if-no-files-found: error
                   retention-days: 30
 
@@ -432,7 +444,7 @@ jobs:
 
             - name: Create GitHub Release
               if: inputs.PUSH_RELEASE && !contains(needs.*.result, 'failure')
-              uses: softprops/action-gh-release@v2
+              uses: softprops/action-gh-release@v3
               with:
                   tag_name: v${{ inputs.VERSION }}-ui
                   name: SereneUI v${{ inputs.VERSION }}

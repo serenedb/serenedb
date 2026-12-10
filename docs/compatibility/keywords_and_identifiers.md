@@ -1,5 +1,7 @@
 ---
-title: Keywords and Identifiers
+title: "Keywords and Identifiers: quoting and case sensitivity"
+sidebar_label: Keywords and Identifiers
+description: "How SereneDB treats keywords and identifiers: when to quote a name, how unquoted names fold to lowercase, and which nested keys are case-sensitive."
 split: headings
 ---
 
@@ -29,12 +31,7 @@ For example, recursively unnesting a struct whose nested fields repeat a name yi
 
 Database names are subject to the rules for [identifiers](#identifiers).
 
-Additionally, it is best practice to avoid SereneDB's two internal [database schema names](../sql/functions/metadata.md#sdb_databases), `system` and `temp`.
-By default, persistent databases are named after their filename without the extension.
-Therefore, the filenames `system.db` and `temp.db` (as well as `system.duckdb` and `temp.duckdb`) result in the database names `system` and `temp`, respectively.
-If you need to attach to a database that has one of these names, use an alias, e.g.:
-
-<SqlLogicTest id="sql/dialect/keywords_and_identifiers/example_002" />
+Additionally, `temp` is the name of SereneDB's internal [database](../sql/functions/metadata.md#sdb_databases) of temporary objects, and no other database can have it.
 
 ## Rules for Case-Sensitivity
 
@@ -66,7 +63,7 @@ Because unquoted names fold, the column below is stored as `cosineofpi`:
 
 <SqlLogicTest id="sql/dialect/keywords_and_identifiers/preserve_identifier_case/example_005" />
 
-`serened shell` keeps DuckDB's behavior instead: identifiers are case-insensitive even when quoted, and they keep the case they were created with. A server session gets the same by setting the `preserve_identifier_case` [configuration option](../configuration/overview.md#configuration-reference) to `true`.
+`serenedb shell` behaves differently: identifiers are case-insensitive even when quoted, and they keep the case they were created with. A server session gets the same by setting the `preserve_identifier_case` [configuration option](../configuration/overview.md#configuration-reference) to `preserve_case`.
 
 ### Case-Sensitivity of Keys in Nested Data Structures
 
@@ -88,6 +85,6 @@ When the same identifier is spelt with different cases within a nested structure
 
 #### Disabling Preserving Cases
 
-With the `preserve_identifier_case` [configuration option](../configuration/overview.md#configuration-reference) set to `false`, the server's default, unquoted identifiers are turned into lowercase:
+With the `preserve_identifier_case` [configuration option](../configuration/overview.md#configuration-reference) set to `lowercase`, the server's default, unquoted identifiers are turned into lowercase:
 
 <SqlLogicTest id="sql/dialect/keywords_and_identifiers/lowercase_identifier_case/example_010" />

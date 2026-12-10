@@ -1,8 +1,7 @@
 hash-threshold 200
 
 # ES write path: es_doc/es_bulk emit rows shaped like the target table and
-# are consumed via INSERT ... SELECT; es_refresh commits the inverted shards
-# so writes become searchable.
+# are consumed via INSERT ... SELECT.
 
 statement ok
 CALL es_create_index('slt_es_w', '{"mappings":{"properties":{"title":{"type":"text"},"n":{"type":"long"},"flag":{"type":"boolean"},"ts":{"type":"date"}}}}');
@@ -30,7 +29,6 @@ SELECT count(*) FROM es.slt_es_w;
 count
 3
 
-# After the refresh every document is visible in the text index.
 query
 SELECT count(*) FROM es."slt_es_w$text";
 ----
@@ -49,11 +47,20 @@ SELECT length(_id) AS len FROM es.slt_es_w WHERE _id NOT IN ('a', 'b');
 len
 20
 
-statement error (?i)duplicate key .* violates primary key constraint
+statement error duplicate key value violates unique constraint "slt_es_w_pkey"
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'a', '{"n":1}');
 
 statement error (?i)failed to parse field \[n\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":"oops"}');
+
+statement error (?i)failed to parse field \[n\]
+INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":18446744073709551615}');
+
+statement error (?i)failed to parse field \[n\]
+INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":"9223372036854775808"}');
+
+statement error (?i)failed to parse field \[n\]
+INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'x', '{"n":1e300}');
 
 # Trailing content would store invalid JSON in _source.
 statement error (?i)has trailing content
@@ -76,7 +83,6 @@ CALL es_refresh('slt_es_missing');
 statement error (?i)no such index \[slt_es_missing\]
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_missing', 'a', '{}');
 
-# Empty name refreshes every ES index.
 query
 CALL es_refresh('');
 ----
@@ -131,6 +137,127 @@ count
 
 query
 CALL es_drop_index('slt_es_w');
+----
+acknowledged
+t
+
+
+statement ok
+CALL es_create_index('slt_es_big', '{"mappings":{"properties":{"n":{"type":"long"}}}}');
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO es.slt_es_big SELECT * FROM es_bulk('slt_es_big', '{"index":{}}' || chr(10) || '{"n":1}' || chr(10));
+----
+QUERY PLAN
+INSERT
+  ES_BULK (est=1) Function: ES_BULK
+
+
+query
+EXPLAIN (FORMAT compact) INSERT INTO es.slt_es_big SELECT * FROM es_bulk('slt_es_big', repeat('{"index":{}}' || chr(10) || '{"n":1}' || chr(10), 450000));
+----
+QUERY PLAN
+INSERT
+  ES_BULK (est=1) Function: ES_BULK
+
+
+statement count 450000
+INSERT INTO es.slt_es_big SELECT * FROM es_bulk('slt_es_big', repeat('{"index":{}}' || chr(10) || '{"n":1}' || chr(10), 450000));
+
+
+query
+CALL es_refresh('slt_es_big');
+----
+acknowledged
+t
+
+
+query
+SELECT count(*), count(DISTINCT _id), sum(n) FROM es.slt_es_big;
+----
+count	count	sum
+450000	450000	450000
+
+
+query
+CALL es_drop_index('slt_es_big');
+----
+acknowledged
+t
+
+
+statement ok
+CALL es_create_index('slt_es_coerce', '{"mappings":{"properties":{"n":{"type":"long"},"i":{"type":"integer"}}}}');
+
+
+statement count 4
+INSERT INTO es.slt_es_coerce SELECT * FROM es_bulk('slt_es_coerce', '{"index":{"_id":"a"}}
+{"n":2.9,"i":"7.5"}
+{"index":{"_id":"b"}}
+{"n":"1e3","i":-2147483648}
+{"index":{"_id":"c"}}
+{"n":-9e18,"i":2147483647}
+{"index":{"_id":"d"}}
+{"n":"-2.5E1","i":"3"}
+');
+
+
+query
+SELECT _id, n, i FROM es.slt_es_coerce ORDER BY _id;
+----
+_id	n	i
+a	2	7
+b	1000	-2147483648
+c	-9000000000000000000	2147483647
+d	-25	3
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":100000000000000000000}');
+----
+db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":-1e300}');
+----
+db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":"1.5x"}');
+----
+db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected a 64-bit integer
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"n":true}');
+----
+db error: ERROR: failed to parse field [n] for index [slt_es_coerce]: expected an integer
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"i":2147483648}');
+----
+db error: ERROR: failed to parse field [i] for index [slt_es_coerce]: expected a 32-bit integer
+
+
+statement error
+INSERT INTO es.slt_es_coerce SELECT * FROM es_doc('slt_es_coerce', 'x', '{"i":"-2.2e9"}');
+----
+db error: ERROR: failed to parse field [i] for index [slt_es_coerce]: expected a 32-bit integer
+
+
+query
+SELECT count(*) FROM es.slt_es_coerce;
+----
+count
+4
+
+
+query
+CALL es_drop_index('slt_es_coerce');
 ----
 acknowledged
 t

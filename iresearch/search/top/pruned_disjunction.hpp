@@ -27,10 +27,6 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/boolean_groups.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
@@ -65,7 +61,11 @@ class PrunedDisjunction : public Root {
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table},
       _docs_count{static_cast<double>(std::max<doc_id_t>(1, docs))},
-      _docs_end{std::max<doc_id_t>(1, docs)} {}
+      _docs_end{std::max<doc_id_t>(1, docs)} {
+    for (const auto& entry : _entries) {
+      _postings += entry.cost;
+    }
+  }
 
   PrunedDisjunction(PrunedDisjunction&&) = delete;
   PrunedDisjunction& operator=(PrunedDisjunction&&) = delete;
@@ -81,7 +81,7 @@ class PrunedDisjunction : public Root {
       for (;;) {
         UpdateWindowScores(window_min, window_max);
         if (!Split(collector.ScoreThreshold())) {
-          window_min = window_max;
+          window_min = SkipAlone(window_max, collector.ScoreThreshold());
           goto outer;
         }
         const doc_id_t next = ComputeOuterWindow(window_min);
@@ -115,20 +115,9 @@ class PrunedDisjunction : public Root {
         window_max = max;
       }
 
-      ProcessEssential([&](Entry* entry) {
-        if (entry->leaf.Value() < window_min) {
-          entry->leaf.Seek(window_min);
-        }
-      });
-
-      for (auto min = Top(); min < window_max; min = Top()) {
-        ScoreAndCollectWindow(collector, min, window_max);
-        if (collector.ScoreThreshold() >= _next_threshold) {
-          break;
-        }
-      }
-
-      window_min = std::min(Top(), window_max);
+      window_min = _first_essential == 0
+                     ? CollectAll(collector, window_min, window_max)
+                     : CollectEssential(collector, window_min, window_max);
       ++_num_outer_windows;
     }
     _admit.Flush(collector);
@@ -136,6 +125,8 @@ class PrunedDisjunction : public Root {
 
  private:
   struct Entry {
+    static constexpr bool kDefaultInit = true;
+
     Leaf leaf;
     uint32_t cost = 1;
     score_t max_score = 0;
@@ -196,11 +187,20 @@ class PrunedDisjunction : public Root {
         continue;
       }
       if (entry.leaf.Value() < min) {
-        entry.leaf.SeekToBlock(min);
+        entry.leaf.AdvanceBlock(min);
       }
       entry.max_score = entry.leaf.MaxScore(max - 1);
       entry.ratio = static_cast<double>(entry.max_score) / entry.cost;
     }
+  }
+
+  doc_id_t SkipAlone(doc_id_t min, score_t threshold) {
+    const auto lead = FindLead(min);
+    if (lead.first == lead.second) {
+      return lead.first;
+    }
+    return lead.entry->leaf.SkipNonCompetitive(lead.first, lead.second,
+                                               threshold);
   }
 
   bool Split(score_t score_threshold) {
@@ -262,8 +262,12 @@ class PrunedDisjunction : public Root {
   static constexpr double kDecodeCost = 0.2;
   static constexpr double kCallCost = 15;
   static constexpr double kDenseSecond = 2;
+  static constexpr double kDenseWindowPostings = 96;
+  static constexpr double kDenseSinglePostings = 400;
+  static constexpr double kSingleSurvival = 0.75;
   static constexpr double kPromoteGain = 0.75;
   static constexpr uint32_t kSampleEvery = 32;
+  static constexpr uint32_t kSingleSampleEvery = 4;
   static constexpr uint64_t kMinCandidates = doc_limits::kBlockSize;
   static constexpr uint64_t kSurvivalWindow = 16 * doc_limits::kBlockSize;
 
@@ -304,12 +308,25 @@ class PrunedDisjunction : public Root {
            kDenseSecond * _docs_count;
   }
 
-  double Cost(double fill, size_t first, double scale,
-              double windows) const noexcept {
+  bool DensePromotion(size_t first, bool single) const noexcept {
+    if constexpr (kExcludes) {
+      return false;
+    }
+    const double postings = _postings * irs::detail::kWindowDocs / _docs_count;
+    if (!single) {
+      return postings >= kDenseWindowPostings;
+    }
+    return postings >= kDenseSinglePostings &&
+           _promote_ticks % kSingleSampleEvery != 0 &&
+           Survival(*_sorted[first - 1]) >= kSingleSurvival;
+  }
+
+  double Cost(double fill, size_t first, double scale, double windows,
+              bool single) const noexcept {
     if (first == 0) {
       return fill * (1 + kAdmitCost);
     }
-    double cost = fill * (1 + kDrainCost);
+    double cost = fill * (1 + (single ? kAdmitCost : kDrainCost));
     for (size_t i = 0; i != first; ++i) {
       const auto& entry = *_sorted[i];
       const double probes = fill * Survival(entry);
@@ -322,7 +339,8 @@ class PrunedDisjunction : public Root {
 
   bool Promote(doc_id_t span) noexcept {
     const size_t scored = _first_essential;
-    if (!WindowPath(scored)) {
+    const bool single = _sorted.size() - scored == 1;
+    if (!WindowPath(scored) && !DensePromotion(scored, single)) {
       return false;
     }
     const double scale = static_cast<double>(span) / _docs_count;
@@ -331,11 +349,14 @@ class PrunedDisjunction : public Root {
     for (size_t i = scored; i != _sorted.size(); ++i) {
       fill += _sorted[i]->cost * scale;
     }
-    double best = Cost(fill, scored, scale, windows) * kPromoteGain;
+    double best = Cost(fill, scored, scale, windows, single) * kPromoteGain;
     for (size_t first = scored; first != 0;) {
       --first;
+      if (_sorted[first]->max_score == 0) {
+        break;
+      }
       fill += _sorted[first]->cost * scale;
-      const double cost = Cost(fill, first, scale, windows);
+      const double cost = Cost(fill, first, scale, windows, false);
       if (cost < best) {
         best = cost;
         _first_essential = first;
@@ -356,7 +377,7 @@ class PrunedDisjunction : public Root {
     doc_id_t max = doc_limits::eof();
     for (size_t i = _first_essential; i != _sorted.size(); ++i) {
       auto& leaf = _sorted[i]->leaf;
-      const doc_id_t block_max = leaf.SeekToBlock(std::max(leaf.Value(), min));
+      const doc_id_t block_max = leaf.AdvanceBlock(std::max(leaf.Value(), min));
       if (!doc_limits::eof(block_max)) {
         max = std::min(block_max + 1, max);
       }
@@ -378,8 +399,82 @@ class PrunedDisjunction : public Root {
     return max;
   }
 
-  void ProcessSingleEssential(LoserScoreCollector& collector, doc_id_t max) {
-    auto& leaf = _sorted[_first_essential]->leaf;
+  struct Lead {
+    Entry* entry = nullptr;
+    doc_id_t first = doc_limits::eof();
+    doc_id_t second = doc_limits::eof();
+  };
+
+  Lead FindLead(doc_id_t min = 0) noexcept {
+    Lead lead;
+    for (auto& entry : _entries) {
+      const auto doc = std::max(entry.leaf.Value(), min);
+      if (doc < lead.first) {
+        lead.second = lead.first;
+        lead.first = doc;
+        lead.entry = &entry;
+      } else if (doc < lead.second) {
+        lead.second = doc;
+      }
+    }
+    return lead;
+  }
+
+  doc_id_t CollectAll(LoserScoreCollector& collector, doc_id_t min,
+                      doc_id_t max) {
+    for (auto& entry : _entries) {
+      if (entry.leaf.Value() < min) {
+        entry.leaf.Seek(min);
+      }
+    }
+    for (auto lead = FindLead(); lead.first < max; lead = FindLead()) {
+      if (lead.second >= lead.first + irs::detail::kWindowDocs / 2) {
+        ProcessSingleEssential(collector, lead.entry->leaf,
+                               std::min(max, lead.second));
+      } else {
+        CollectWindow(collector, lead.first,
+                      std::min(lead.first + irs::detail::kWindowDocs, max));
+      }
+      if (collector.ScoreThreshold() >= _next_threshold) {
+        break;
+      }
+    }
+    return std::min(FindLead().first, max);
+  }
+
+  IRS_NO_INLINE void CollectWindow(LoserScoreCollector& collector, doc_id_t min,
+                                   doc_id_t max) {
+    for (auto& entry : _entries) {
+      if (entry.leaf.Value() < max) {
+        entry.leaf.Fill(min, max, _mask, _scores);
+      }
+    }
+    if constexpr (kExcludes) {
+      _excludes.Remove(min, max, _mask, _scores, score_t{0});
+    }
+    const auto before = collector.TotalMatches();
+    _admit.Window(collector, _scores, _mask, min, irs::detail::kWindowWords);
+    _num_candidates += static_cast<uint32_t>(collector.TotalMatches() - before);
+  }
+
+  doc_id_t CollectEssential(LoserScoreCollector& collector, doc_id_t min,
+                            doc_id_t max) {
+    ProcessEssential([&](Entry* entry) {
+      if (entry->leaf.Value() < min) {
+        entry->leaf.Seek(min);
+      }
+    });
+    for (auto doc = Top(); doc < max; doc = Top()) {
+      ScoreAndCollectWindow(collector, doc, max);
+      if (collector.ScoreThreshold() >= _next_threshold) {
+        break;
+      }
+    }
+    return std::min(Top(), max);
+  }
+
+  void ProcessSingleEssential(LoserScoreCollector& collector, Leaf& leaf,
+                              doc_id_t max) {
     leaf.ForEachScoredBlock(
       max, [&](doc_id_t* IRS_RESTRICT docs, uint32_t len,
                score_t* IRS_RESTRICT scores) IRS_FORCE_INLINE {
@@ -389,7 +484,7 @@ class PrunedDisjunction : public Root {
         if (_has_non_essential) {
           View<doc_id_t> cand_docs{docs, len};
           View<score_t> cand_scores{scores, len};
-          ProcessNonEssential(cand_docs, cand_scores, max);
+          ProcessNonEssential(cand_docs, cand_scores);
           len = static_cast<uint32_t>(cand_docs.count);
         } else {
           _num_candidates += len;
@@ -402,13 +497,15 @@ class PrunedDisjunction : public Root {
 
   void ScoreAndCollectWindow(LoserScoreCollector& collector, doc_id_t min,
                              doc_id_t max) {
+    SDB_ASSERT(_has_non_essential);
+    auto& top = _sorted[_first_essential]->leaf;
     if (_num_essential == 1) {
-      ProcessSingleEssential(collector, max);
+      ProcessSingleEssential(collector, top, max);
       return;
     }
     if (const auto second = SecondEssentialDoc();
         second >= min + irs::detail::kWindowDocs / 2) {
-      ProcessSingleEssential(collector, std::min(max, second));
+      ProcessSingleEssential(collector, top, std::min(max, second));
       UpdateHeapTop();
       return;
     }
@@ -421,17 +518,10 @@ class PrunedDisjunction : public Root {
       _excludes.Remove(min, max, _mask, _scores, score_t{0});
     }
 
-    if (!_has_non_essential) {
-      const auto before = collector.TotalMatches();
-      _admit.Window(collector, _scores, _mask, min, irs::detail::kWindowWords);
-      _num_candidates +=
-        static_cast<uint32_t>(collector.TotalMatches() - before);
-      return;
-    }
     const auto count = DrainCandidates(min);
     View<doc_id_t> cand_docs{_cand_docs, count};
     View<score_t> cand_scores{_cand_scores, count};
-    ProcessNonEssential(cand_docs, cand_scores, max);
+    ProcessNonEssential(cand_docs, cand_scores);
     if (cand_docs.count != 0) {
       _admit.AddDocs(collector, _cand_docs, cand_docs.count, _cand_scores);
     }
@@ -446,14 +536,12 @@ class PrunedDisjunction : public Root {
       }
       _mask[i] = 0;
       const size_t base = i * irs::detail::kWindowBits;
-      do {
-        const size_t offset =
-          base + static_cast<size_t>(std::countr_zero(word));
-        word = PopBit(word);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+        const size_t offset = base + bit;
         _cand_docs[count] = min + static_cast<doc_id_t>(offset);
         _cand_scores[count] = std::exchange(_scores[offset], 0.f);
         ++count;
-      } while (word != 0);
+      });
     }
     return count;
   }
@@ -470,7 +558,7 @@ class PrunedDisjunction : public Root {
   }
 
   template<typename Docs, typename Scores>
-  void ProcessNonEssential(Docs& cand_docs, Scores& cand_scores, doc_id_t max) {
+  void ProcessNonEssential(Docs& cand_docs, Scores& cand_scores) {
     const auto candidates = static_cast<uint32_t>(cand_docs.size());
     if (candidates == 0) {
       return;
@@ -496,8 +584,7 @@ class PrunedDisjunction : public Root {
         }
       }
       Observe(entry, candidates, cand_docs.size());
-      entry.leaf.ScoreCandidates(cand_docs, cand_scores, i >= _first_required,
-                                 max);
+      entry.leaf.ScoreCandidates(cand_docs, cand_scores, i >= _first_required);
     }
   }
 
@@ -521,6 +608,7 @@ class PrunedDisjunction : public Root {
   [[no_unique_address]] Admit<Table> _admit;
   const double _docs_count;
   const doc_id_t _docs_end;
+  double _postings = 0;
   uint32_t _promote_ticks = 0;
   doc_id_t _exhaustive_windows = kExhaustiveWindowsMin;
 };

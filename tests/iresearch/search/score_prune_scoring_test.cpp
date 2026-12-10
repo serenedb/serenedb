@@ -19,10 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
+#include <array>
+#include <cstring>
 #include <optional>
 #include <ostream>
 #include <span>
+#include <string>
 #include <utility>
 
 template<typename T1, typename T2>
@@ -30,20 +34,21 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
   return os << "(" << p.first << ", " << p.second << ")";
 }
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/formats/posting/score_bound_writer.hpp>
 #include <iresearch/index/norm.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/index/typed_terms.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
+#include <iresearch/search/detail/table_filter.hpp>
+#include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
@@ -60,6 +65,8 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
 
 #include "index/index_tests.hpp"
 #include "tests_shared.hpp"
+#include "typed_terms.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -90,11 +97,21 @@ irs::field_id ColumnIdFor(std::string_view name) {
 
 using namespace tests;
 
+std::unique_ptr<duckdb::ExpressionFilter> ScoreBelow(irs::score_t bound) {
+  return std::make_unique<duckdb::ExpressionFilter>(
+    duckdb::BoundComparisonExpression::Create(
+      duckdb::ExpressionType::COMPARE_LESSTHAN,
+      duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+        duckdb::LogicalType::FLOAT, 0),
+      duckdb::make_uniq<duckdb::BoundConstantExpression>(
+        duckdb::Value::FLOAT(bound))));
+}
+
 // Top-k executor that applies a score cutoff between the scored plan and the
 // collector -- the production row-filter shape for `is_score`: docs with
 // score >= `reject_score` are dropped before they reach the collector, so
 // only passing scores ever lift its threshold.
-uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
+uint64_t ExecuteTopKFiltered(const tests::Reader& reader,
                              const irs::Filter& filter,
                              const irs::Scorer& scorer, size_t k,
                              bool /*score_prune*/, irs::score_t reject_score,
@@ -103,13 +120,7 @@ uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
 
   // Score filter `score < reject_score` as an ExpressionFilter over the single
   // score column -- the shape `ColFilterChain::FilterScores` applies.
-  auto cmp = duckdb::BoundComparisonExpression::Create(
-    duckdb::ExpressionType::COMPARE_LESSTHAN,
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(
-      duckdb::LogicalType::FLOAT, 0),
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(
-      duckdb::Value::FLOAT(reject_score)));
-  duckdb::ExpressionFilter score_filter{std::move(cmp)};
+  const auto score_filter = ScoreBelow(reject_score);
 
   duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
   duckdb::ClientContext& ctx = *con.context;
@@ -126,7 +137,7 @@ uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
   prepare_collector.Finish();
 
   irs::ColFilterStateCache filter_states;
-  auto& score_state = filter_states.State(ctx, score_filter);
+  auto& score_state = filter_states.State(ctx, *score_filter);
 
   std::atomic<irs::score_t> score_threshold{
     std::numeric_limits<irs::score_t>::lowest()};
@@ -150,7 +161,7 @@ uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
       continue;
     }
     const auto end =
-      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.docs_count());
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(segment.Docs());
     for (auto min = irs::doc_limits::min(); min < end; min += kBatch) {
       const auto max = std::min<irs::doc_id_t>(min + kBatch, end);
       const auto n = plan->Run(min, max, docs.data(), scores.data());
@@ -158,7 +169,7 @@ uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
         continue;
       }
       const auto passing = irs::ColFilterChain::FilterDocsScores(
-        score_filter, score_state, docs.data(), scores.data(), n);
+        *score_filter, score_state, docs.data(), scores.data(), n);
       collector.AddDocs(docs.data(), passing, scores.data());
     }
   }
@@ -168,6 +179,223 @@ uint64_t ExecuteTopKFiltered(const irs::DirectoryReader& reader,
               return l.score > r.score;
             });
   return collector.TotalMatches();
+}
+
+struct ScoreBound {
+  const duckdb::TableFilter& filter;
+  duckdb::TableFilterState& state;
+  irs::score_t value;
+};
+
+class RowRuns final : public irs::detail::TableFilter {
+ public:
+  RowRuns(irs::doc_id_t run, const ScoreBound* bound) noexcept
+    : _run{run}, _bound{bound} {}
+
+  bool Keeps(irs::doc_id_t doc, irs::score_t score) const noexcept {
+    return KeepsRow(doc) && (_bound == nullptr || score < _bound->value);
+  }
+
+  bool Ordered() const noexcept { return _ordered; }
+
+  bool Foldable() const noexcept final { return !_bound; }
+
+  double Share() const final { return irs::detail::kUnknownShare; }
+
+  irs::doc_id_t Live(irs::doc_id_t doc) final {
+    if (KeepsRow(doc)) {
+      return doc;
+    }
+    return irs::doc_limits::min() +
+           ((doc - irs::doc_limits::min()) / _run + 1) * _run;
+  }
+
+  uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
+                         uint32_t words) final {
+    const uint64_t kept = NarrowRows(base, mask, mask, words);
+    std::memset(mask, 0, words * sizeof(uint64_t));
+    return kept;
+  }
+
+  uint32_t Narrow(irs::doc_id_t* docs, irs::score_t* scores, uint32_t n) final {
+    if (_bound != nullptr) {
+      n = static_cast<uint32_t>(irs::ColFilterChain::FilterDocsScores(
+        _bound->filter, _bound->state, docs, scores, n));
+    }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i != n; ++i) {
+      if (!See(docs[i])) {
+        continue;
+      }
+      docs[kept] = docs[i];
+      if (scores != nullptr) {
+        scores[kept] = scores[i];
+      }
+      ++kept;
+    }
+    return kept;
+  }
+
+  uint32_t Narrow(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
+                  irs::score_t* scores, uint32_t words) final {
+    if (_bound != nullptr) {
+      irs::ColFilterChain::FilterMaskScores(_bound->filter, _bound->state, in,
+                                            out, scores, words);
+      in = out;
+    }
+    return NarrowRows(base, in, out, words);
+  }
+
+ private:
+  bool KeepsRow(irs::doc_id_t doc) const noexcept {
+    return (doc - irs::doc_limits::min()) / _run % 2 == 0;
+  }
+
+  uint32_t NarrowRows(irs::doc_id_t base, const uint64_t* in, uint64_t* out,
+                      uint32_t words) {
+    uint32_t kept = 0;
+    for (uint32_t w = 0; w != words; ++w) {
+      auto word = in[w];
+      for (auto bits = in[w]; bits != 0; bits &= bits - 1) {
+        const auto bit = static_cast<uint32_t>(std::countr_zero(bits));
+        if (See(base + w * 64 + bit)) {
+          ++kept;
+        } else {
+          word &= ~(uint64_t{1} << bit);
+        }
+      }
+      out[w] = word;
+    }
+    return kept;
+  }
+
+  bool See(irs::doc_id_t doc) noexcept {
+    _ordered &= doc > _last;
+    _last = doc;
+    return KeepsRow(doc);
+  }
+
+  irs::doc_id_t _run;
+  const ScoreBound* _bound;
+  irs::doc_id_t _last = irs::doc_limits::invalid();
+  bool _ordered = true;
+};
+
+std::vector<irs::QueryBuilder::ptr> PrepareScored(const tests::Reader& reader,
+                                                  const irs::Filter& filter,
+                                                  const irs::Scorer& scorer,
+                                                  irs::StatsArena& stats) {
+  irs::PreparedCollector collector{filter, scorer, stats, 1};
+  std::vector<irs::QueryBuilder::ptr> queries;
+  for (const auto& segment : reader) {
+    queries.emplace_back(
+      filter.PrepareSegment(segment, {.collector = collector.Get()}));
+  }
+  collector.Finish();
+  return queries;
+}
+
+std::vector<irs::score_t> FilteredRanking(const tests::Reader& reader,
+                                          const irs::Filter& filter,
+                                          const irs::Scorer& scorer,
+                                          irs::doc_id_t run,
+                                          const ScoreBound* bound, size_t k) {
+  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  const auto queries = PrepareScored(reader, filter, scorer, stats);
+  const RowRuns rows{run, bound};
+  constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
+  irs::SlackBuf<irs::doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
+  irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
+  std::vector<irs::score_t> out;
+  for (size_t i = 0; i != reader.size(); ++i) {
+    if (!queries[i] || irs::QueryBuilder::IsEmpty(*queries[i])) {
+      continue;
+    }
+    irs::ColumnArgsFetcher fetcher;
+    auto plan = queries[i]->PlanScored({.scorer = scorer, .fetcher = fetcher});
+    const auto end =
+      irs::doc_limits::min() + static_cast<irs::doc_id_t>(reader[i].Docs());
+    for (auto min = irs::doc_limits::min(); min < end; min += kBatch) {
+      const auto max = std::min<irs::doc_id_t>(min + kBatch, end);
+      const auto n = plan->Run(min, max, docs.data(), scores.data());
+      for (uint32_t j = 0; j != n; ++j) {
+        if (rows.Keeps(docs.data()[j], scores.data()[j])) {
+          out.emplace_back(scores.data()[j]);
+        }
+      }
+    }
+  }
+  absl::c_sort(out, std::greater<>{});
+  out.resize(std::min(out.size(), k));
+  return out;
+}
+
+struct DocRange {
+  irs::doc_id_t begin;
+  irs::doc_id_t end;
+};
+
+std::vector<irs::score_t> ScoresOverRanges(const irs::QueryBuilder& query,
+                                           const irs::Scorer& scorer,
+                                           std::span<const DocRange> ranges,
+                                           irs::doc_id_t end) {
+  irs::ColumnArgsFetcher fetcher;
+  auto plan = query.PlanScored({.scorer = scorer, .fetcher = fetcher});
+  constexpr uint32_t kBatch = irs::doc_limits::kMinCapacity;
+  irs::SlackBuf<irs::doc_id_t, kBatch, irs::doc_limits::kDocsSlack> docs;
+  irs::SlackBuf<irs::score_t, kBatch, irs::doc_limits::kScoresSlack> scores;
+  std::vector<irs::score_t> out(end, -1);
+  for (const auto& range : ranges) {
+    for (auto min = range.begin; min < range.end; min += kBatch) {
+      const auto max = std::min<irs::doc_id_t>(min + kBatch, range.end);
+      const auto n = plan->Run(min, max, docs.data(), scores.data());
+      for (uint32_t i = 0; i != n; ++i) {
+        out[docs.data()[i]] = scores.data()[i];
+      }
+    }
+  }
+  return out;
+}
+
+struct TableTop {
+  std::vector<irs::score_t> scores;
+  bool ordered = true;
+};
+
+TableTop TopThroughTable(const tests::Reader& reader, const irs::Filter& filter,
+                         const irs::Scorer& scorer, irs::doc_id_t run,
+                         const ScoreBound* bound, size_t k, bool prune) {
+  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  const auto queries = PrepareScored(reader, filter, scorer, stats);
+  std::vector<irs::ScoreDoc> hits(k);
+  std::atomic<irs::score_t> threshold{
+    std::numeric_limits<irs::score_t>::lowest()};
+  irs::LoserScoreCollector collector{threshold, hits};
+  TableTop out;
+  for (size_t i = 0; i != reader.size(); ++i) {
+    if (!queries[i] || irs::QueryBuilder::IsEmpty(*queries[i])) {
+      continue;
+    }
+    collector.SetSegment(static_cast<uint32_t>(i));
+    irs::ColumnArgsFetcher fetcher;
+    RowRuns rows{run, bound};
+    auto plan = queries[i]->PlanTop({.scorer = scorer,
+                                     .fetcher = fetcher,
+                                     .table = &rows,
+                                     .prune = prune,
+                                     .bounds = true,
+                                     .k = static_cast<uint32_t>(k)});
+    if (!plan) {
+      continue;
+    }
+    plan->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+    out.ordered &= rows.Ordered();
+  }
+  for (size_t j = 0; j != collector.AcceptedCount(); ++j) {
+    out.scores.emplace_back(hits[j].score);
+  }
+  absl::c_sort(out.scores, std::greater<>{});
+  return out;
 }
 
 // Space-tokenized text field with Freq | Norm, so a term's bm25 score varies
@@ -188,8 +416,8 @@ class TokenizedField final : public tests::Ifield {
   irs::IndexFeatures GetIndexFeatures() const noexcept final {
     return irs::IndexFeatures::Freq | irs::IndexFeatures::Norm;
   }
-  bool Write(irs::DataOutput& out) const final {
-    irs::WriteStr(out, _value);
+  bool Write(duckdb::WriteStream& out) const final {
+    tests::WriteStr(out, _value);
     return true;
   }
 
@@ -198,6 +426,23 @@ class TokenizedField final : public tests::Ifield {
   std::string _value;
   mutable std::unique_ptr<irs::analysis::DelimitedTokenizer> _tokenizer;
 };
+
+struct ContentDocs {
+  std::string_view content;
+  size_t count;
+};
+
+std::string ContentJson(std::span<const ContentDocs> groups) {
+  std::string json;
+  for (const auto& group : groups) {
+    for (size_t i = 0; i != group.count; ++i) {
+      absl::StrAppend(&json, json.empty() ? "[" : ",", R"({"content":")",
+                      group.content, R"("})");
+    }
+  }
+  absl::StrAppend(&json, "]");
+  return json;
+}
 
 void ScorePruneFieldFactory(tests::Document& doc, const std::string& name,
                             const tests::JsonDocGenerator::JsonValue& data) {
@@ -215,45 +460,45 @@ void ScorePruneFieldFactory(tests::Document& doc, const std::string& name,
     auto& field = (doc.indexed.end() - 1).as<BinaryField>();
     field.Name(name);
     field.id = ColumnIdFor(name);
-    field.value(irs::ViewCast<irs::byte_type>(irs::kNullTerm));
+    field.value(irs::ViewCast<irs::byte_type>(tests::kNullTerm));
   } else if (JsonDocGenerator::ValueType::BOOL == data.vt && data.b) {
     doc.insert(std::make_shared<BinaryField>());
     auto& field = (doc.indexed.end() - 1).as<BinaryField>();
     field.Name(name);
     field.id = ColumnIdFor(name);
-    field.value(irs::ViewCast<irs::byte_type>(irs::kTrueTerm));
+    field.value(irs::ViewCast<irs::byte_type>(tests::kTrueTerm));
   } else if (JsonDocGenerator::ValueType::BOOL == data.vt && !data.b) {
     doc.insert(std::make_shared<BinaryField>());
     auto& field = (doc.indexed.end() - 1).as<BinaryField>();
     field.Name(name);
     field.id = ColumnIdFor(name);
-    field.value(irs::ViewCast<irs::byte_type>(irs::kTrueTerm));
+    field.value(irs::ViewCast<irs::byte_type>(tests::kTrueTerm));
   } else if (data.is_number()) {
     doc.insert(std::make_shared<DoubleField>());
     auto& field = (doc.indexed.end() - 1).as<DoubleField>();
     field.Name(name);
     field.id = ColumnIdFor(name);
-    field.value(data.as_number<double_t>());
+    field.value(data.as_number<double>());
   }
 }
 
 class ScorePruneScoringTestCase : public IndexTestBase {
  protected:
-  void WriteSegment(irs::IndexWriter& writer, auto& gens) {
+  void WriteSegment(irs::SegmentSession& writer, auto& gens) {
     auto& index = const_cast<tests::index_t&>(this->index());
     for (auto& gen : gens) {
       index.emplace_back();
       write_segment(writer, index.back(), gen);
     }
-    writer.RefreshCommit();
+    dir().Commit(writer);
   }
 
   // Single segment with multiplier * 420 docs.
-  irs::DirectoryReader CreateLargeIndex(const irs::Scorer& scorer,
-                                        size_t multiplier = 1) {
-    irs::IndexWriterOptions opts;
-    opts.reader_options.scorer = &scorer;
-    auto writer = open_writer(irs::kOmCreate, std::move(opts));
+  tests::Reader CreateLargeIndex(const irs::Scorer& scorer,
+                                 size_t multiplier = 1) {
+    tests::IndexOptions opts;
+    opts.scorer = &scorer;
+    auto writer = open_writer(tests::kOmCreate, std::move(opts));
 
     std::vector<tests::JsonDocGenerator> gens;
     for (size_t i = 0; i < multiplier; ++i) {
@@ -265,17 +510,17 @@ class ScorePruneScoringTestCase : public IndexTestBase {
                         &ScorePruneFieldFactory);
     }
 
-    WriteSegment(*writer, gens);
+    WriteSegment(writer, gens);
 
-    return writer->GetSnapshot();
+    return dir().Read();
   }
 
   // 3 segments, each with multiplier * 140 docs.
-  irs::DirectoryReader CreateMultiSegmentIndex(const irs::Scorer& scorer,
-                                               size_t multiplier = 1) {
-    irs::IndexWriterOptions opts;
-    opts.reader_options.scorer = &scorer;
-    auto writer = open_writer(irs::kOmCreate, std::move(opts));
+  tests::Reader CreateMultiSegmentIndex(const irs::Scorer& scorer,
+                                        size_t multiplier = 1) {
+    tests::IndexOptions opts;
+    opts.scorer = &scorer;
+    auto writer = open_writer(tests::kOmCreate, std::move(opts));
     auto& index_ref = const_cast<tests::index_t&>(index());
 
     const std::string files[] = {
@@ -288,12 +533,12 @@ class ScorePruneScoringTestCase : public IndexTestBase {
       for (size_t i = 0; i < multiplier; ++i) {
         tests::JsonDocGenerator gen(resource(file), &ScorePruneFieldFactory);
         index_ref.emplace_back();
-        write_segment(*writer, index_ref.back(), gen);
+        write_segment(writer, index_ref.back(), gen);
       }
-      writer->RefreshCommit();
+      dir().Commit(writer);
     }
 
-    return writer->GetSnapshot();
+    return dir().Read();
   }
 
   // Minimal whitespace-delimited query parser.
@@ -363,7 +608,7 @@ class ScorePruneScoringTestCase : public IndexTestBase {
 
   // Compare pruned vs unpruned results for a single-term query.
   // The pruned top-K must match the unpruned top-K.
-  void ComparePrunedVsBaseline(const irs::DirectoryReader& reader,
+  void ComparePrunedVsBaseline(const tests::Reader& reader,
                                const irs::Filter& filter,
                                const irs::Scorer& scorer, size_t k) {
     std::vector<irs::ScoreDoc> baseline_hits(k);
@@ -462,9 +707,8 @@ TEST_P(ScorePruneScoringTestCase, RawTfPrunedVsBaseline) {
 // something, so each of these must also reach fewer documents than the run
 // that cannot skip.
 TEST_P(ScorePruneScoringTestCase, PruningIsTakenForBoundedScorers) {
-  auto reached = [&](const irs::DirectoryReader& reader,
-                     const irs::Filter& filter, const irs::Scorer& scorer,
-                     bool prune) {
+  auto reached = [&](const tests::Reader& reader, const irs::Filter& filter,
+                     const irs::Scorer& scorer, bool prune) {
     constexpr size_t k = 10;
     std::vector<irs::ScoreDoc> hits(k);
     return prune ? irs::ExecuteTopK(reader, filter, scorer, k, true,
@@ -494,7 +738,7 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTakenForBoundedScorers) {
 // needs a fix for negative scores first.
 TEST_P(ScorePruneScoringTestCase, IndriDirichletClaimsNoBounds) {
   const irs::IndriDirichlet scorer{2000.f};
-  EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter(4));
+  EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
   EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource());
 
   auto reader = CreateLargeIndex(scorer, 10);
@@ -532,10 +776,10 @@ TEST(score_prune_bound_type_test, reported_bound_types) {
               scorer.Compatible(min_norm));
     EXPECT_FALSE(scorer.Compatible(none));
     if (expected == irs::Scorer::ScoreBoundType::None) {
-      EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter(4));
+      EXPECT_EQ(nullptr, scorer.PrepareScoreBoundWriter());
       EXPECT_EQ(nullptr, scorer.PrepareScoreBoundSource());
     } else {
-      EXPECT_NE(nullptr, scorer.PrepareScoreBoundWriter(4));
+      EXPECT_NE(nullptr, scorer.PrepareScoreBoundWriter());
       EXPECT_NE(nullptr, scorer.PrepareScoreBoundSource());
     }
   };
@@ -574,7 +818,7 @@ TEST(score_prune_bound_type_test, reported_bound_types) {
 // TOP_100 reports over an index with score bounds.
 TEST_P(ScorePruneScoringTestCase, PruningIsTaken) {
   auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
-  auto reader = CreateLargeIndex(scorer, 10);
+  auto reader = CreateLargeIndex(scorer, 40);
   constexpr size_t k = 10;
 
   auto reached = [&](const irs::Filter& filter, bool prune) {
@@ -612,6 +856,20 @@ TEST_P(ScorePruneScoringTestCase, PruningIsTaken) {
       irs::Occur::Should);
     filter.SetMinShouldMatch(1);
     EXPECT_LT(reached(filter, true), reached(filter, false));
+  }
+
+  {
+    SCOPED_TRACE("required and optional terms");
+    auto filter = ParseQuery("+topic:database content:index");
+    ASSERT_NE(nullptr, filter);
+    EXPECT_LT(reached(*filter, true), reached(*filter, false));
+  }
+
+  {
+    SCOPED_TRACE("required term and a rare optional term");
+    auto filter = ParseQuery("+topic:database content:lookup");
+    ASSERT_NE(nullptr, filter);
+    EXPECT_LT(reached(*filter, true) * 10, reached(*filter, false));
   }
 }
 
@@ -655,6 +913,55 @@ TEST_P(ScorePruneScoringTestCase, Bm25PrunedVsBaseline) {
   ComparePrunedVsBaseline(reader, *filter, scorer, 15);
 }
 
+TEST_P(ScorePruneScoringTestCase,
+       Bm25LaterSegmentShortListScoresItsCandidates) {
+  auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
+  tests::IndexOptions opts;
+  opts.scorer = &scorer;
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  const auto add = [&](std::string_view text, size_t count) {
+    for (size_t i = 0; i != count; ++i) {
+      tests::Document doc;
+      doc.insert(
+        std::make_shared<TokenizedField>(ColumnIdFor("content"), text));
+      ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
+    }
+  };
+  add("a x x x x", 100);
+  add("x x x x x", 1890);
+  add("t", 10);
+  dir().Commit(writer);
+  add("a t", 10);
+  add("x x x x x", 490);
+  dir().Commit(writer);
+  auto reader = dir().Read();
+  ASSERT_EQ(2, reader.size());
+
+  auto filter = ParseQuery("content:a content:t");
+  ASSERT_NE(nullptr, filter);
+
+  ComparePrunedVsBaseline(reader, *filter, scorer, 10);
+}
+
+TEST_P(ScorePruneScoringTestCase, Bm25RequiredOptionalPrunedVsBaseline) {
+  auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
+  auto reader = CreateLargeIndex(scorer, 10);
+
+  for (const auto* query :
+       {"+topic:database content:index", "+topic:search content:index",
+        "+topic:database content:index content:search topic:search",
+        "+topic:database content:lookup",
+        "+topic:database content:lookup content:index",
+        "+topic:physics content:quantum content:lookup content:relativity"}) {
+    SCOPED_TRACE(query);
+    auto filter = ParseQuery(query);
+    ASSERT_NE(nullptr, filter);
+    for (const size_t k : {1, 10, 100}) {
+      ComparePrunedVsBaseline(reader, *filter, scorer, k);
+    }
+  }
+}
+
 // Anti-correlated row filter: the highest-scoring docs all FAIL the filter and
 // only lower-scoring docs pass. Block-max score pruning must NOT skip the
 // (low-scoring) passing blocks just because high scorers dominate -- because
@@ -673,7 +980,7 @@ TEST_P(ScorePruneScoringTestCase, FilteredAntiCorrelatedKeepsLowScorers) {
   ASSERT_NE(nullptr, filter);
 
   // 1. Identify the top scorers with a brute-force (unpruned) pass.
-  constexpr size_t kReject = 150;  // > kBlockSize (128): rejects > a full block
+  constexpr size_t kReject = irs::doc_limits::kBlockSize + 14;
   std::vector<irs::ScoreDoc> top(kReject);
   const auto df =
     irs::ExecuteTopK(reader, *filter, scorer, kReject, false, std::span{top});
@@ -715,6 +1022,113 @@ TEST_P(ScorePruneScoringTestCase, FilteredAntiCorrelatedKeepsLowScorers) {
     EXPECT_LT(pruned_hits[i].score, cutoff)
       << "a rejected high scorer leaked into the filtered top-k at position "
       << i;
+  }
+}
+
+TEST_P(ScorePruneScoringTestCase, ShortListNonEssentialFromTheFirstWindow) {
+  auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
+  tests::IndexOptions opts;
+  opts.scorer = &scorer;
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  auto& index_ref = const_cast<tests::index_t&>(index());
+  constexpr ContentDocs kFirst[] = {
+    {"alpha f f f f f f f f f", 1000},
+    {"beta f f f f f f f f f", 5000},
+  };
+  constexpr ContentDocs kSecond[] = {
+    {"alpha alpha alpha f f", 300},
+    {"alpha alpha alpha beta f", 50},
+    {"beta f f f f f f f f f", 100},
+  };
+  for (const auto segment : {std::span<const ContentDocs>{kFirst},
+                             std::span<const ContentDocs>{kSecond}}) {
+    const auto json = ContentJson(segment);
+    tests::JsonDocGenerator gen(json.c_str(), &ScorePruneFieldFactory);
+    index_ref.emplace_back();
+    write_segment(writer, index_ref.back(), gen);
+    dir().Commit(writer);
+  }
+  auto reader = dir().Read();
+  ASSERT_EQ(2, reader.size());
+
+  auto filter = ParseQuery("content:beta content:alpha");
+  ASSERT_NE(nullptr, filter);
+  ComparePrunedVsBaseline(reader, *filter, scorer, 10);
+}
+
+TEST_P(ScorePruneScoringTestCase, ScoredRunPastAGapMatchesAContiguousRun) {
+  auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
+  tests::IndexOptions opts;
+  opts.scorer = &scorer;
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  constexpr std::string_view kTexts[] = {
+    "alpha beta gamma f",
+    "alpha beta f f",
+    "gamma delta f f f",
+    "delta f f f f",
+  };
+  std::vector<std::string> texts;
+  for (size_t i = 0; i != 3 * irs::detail::kWindowDocs; ++i) {
+    auto& text = texts.emplace_back(kTexts[i % std::size(kTexts)]);
+    if (i % 32 == 0) {
+      text += " s1 s2 s3";
+    } else if (i % 32 == 16) {
+      text += " s1 s2";
+    } else if (i % 64 == 8) {
+      text += " s4";
+    }
+  }
+  std::vector<ContentDocs> groups;
+  for (const auto& text : texts) {
+    groups.emplace_back(text, 1);
+  }
+  const auto json = ContentJson(groups);
+  tests::JsonDocGenerator gen(json.c_str(), &ScorePruneFieldFactory);
+  auto& index_ref = const_cast<tests::index_t&>(index());
+  index_ref.emplace_back();
+  write_segment(writer, index_ref.back(), gen);
+  dir().Commit(writer);
+  auto reader = dir().Read();
+  ASSERT_EQ(1, reader.size());
+
+  constexpr auto kMin = irs::doc_limits::min();
+  const auto end = kMin + static_cast<irs::doc_id_t>(reader[0].Docs());
+  const DocRange whole[] = {{kMin, end}};
+  const DocRange gapped[] = {{kMin, kMin + 100}, {kMin + 300, end}};
+  using Terms = std::array<std::string_view, 4>;
+  for (const auto& terms : {Terms{"alpha", "beta", "gamma", "delta"},
+                            Terms{"s1", "s2", "s3", "s4"}}) {
+    for (const uint32_t min_match : {1, 2, 3}) {
+      SCOPED_TRACE(testing::Message()
+                   << terms[0] << " min_match=" << min_match);
+      auto root = std::make_unique<irs::BooleanFilter>();
+      for (const auto term : terms) {
+        root->Add(
+          irs::TermClause{
+            .field = kContentId,
+            .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+          },
+          irs::Occur::Should);
+      }
+      root->SetMinShouldMatch(min_match);
+      irs::Filter::ptr filter = std::move(root);
+      irs::Optimize(filter);
+
+      irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+      const auto queries = PrepareScored(reader, *filter, scorer, stats);
+      ASSERT_NE(nullptr, queries[0]);
+      const auto expected = ScoresOverRanges(*queries[0], scorer, whole, end);
+      const auto actual = ScoresOverRanges(*queries[0], scorer, gapped, end);
+      size_t wrong = 0;
+      irs::doc_id_t first = 0;
+      for (auto doc = gapped[1].begin; doc != end; ++doc) {
+        if (expected[doc] != actual[doc] && wrong++ == 0) {
+          first = doc;
+        }
+      }
+      EXPECT_EQ(0, wrong) << "first at doc " << first << ": " << expected[first]
+                          << " expected, " << actual[first] << " returned";
+    }
   }
 }
 
@@ -842,7 +1256,100 @@ TEST_P(ScorePruneScoringTestCase, ScorePruneMultisegResultValues) {
   VerifyScoresAndDocs(hits, result_count);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+TEST_P(ScorePruneScoringTestCase, TableFilteredTopMatchesFilteredRanking) {
+  auto scorer = irs::BM25{irs::BM25::K(), irs::BM25::B()};
+  auto reader = CreateLargeIndex(scorer, 40);
+  std::vector<std::pair<std::string, irs::Filter::ptr>> filters;
+  for (const std::string_view query : {
+         "content:quantum content:index",
+         "content:quantum content:index content:search",
+         "topic:database topic:physics topic:search",
+         "topic:database content:quantum content:index content:search",
+         "topic:database topic:physics -content:quantum",
+         "+topic:database content:quantum",
+         "+topic:database -content:index",
+       }) {
+    filters.emplace_back(std::string{query}, ParseQuery(query));
+  }
+  {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    for (const std::string_view term : {"database", "physics", "search"}) {
+      root->Add(
+        irs::TermClause{
+          .field = kTopicId,
+          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+        },
+        irs::Occur::Should);
+    }
+    for (const std::string_view term : {"quantum", "index"}) {
+      root->Add(
+        irs::TermClause{
+          .field = kContentId,
+          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+        },
+        irs::Occur::Should);
+    }
+    root->SetMinShouldMatch(2);
+    irs::Filter::ptr filter = std::move(root);
+    irs::Optimize(filter);
+    filters.emplace_back(
+      "2 of topic:database|physics|search content:quantum|index",
+      std::move(filter));
+  }
+  constexpr auto kAllRows = std::numeric_limits<irs::doc_id_t>::max();
+  duckdb::Connection con{irs::DuckDBEngine::Instance().instance()};
+  for (const auto& [query, filter] : filters) {
+    ASSERT_NE(nullptr, filter);
+    auto distinct = FilteredRanking(reader, *filter, scorer, kAllRows, nullptr,
+                                    std::numeric_limits<size_t>::max());
+    distinct.erase(std::unique(distinct.begin(), distinct.end()),
+                   distinct.end());
+    std::vector<irs::score_t> values;
+    if (const auto n = distinct.size(); n >= 2) {
+      values.emplace_back((distinct[0] + distinct[1]) / 2);
+      if (n >= 3) {
+        values.emplace_back((distinct[n - 3] + distinct[n - 2]) / 2);
+      }
+    }
+    std::vector<std::unique_ptr<duckdb::ExpressionFilter>> below;
+    irs::ColFilterStateCache states;
+    std::vector<ScoreBound> bounds;
+    for (const auto value : values) {
+      const auto& score_filter = *below.emplace_back(ScoreBelow(value));
+      bounds.emplace_back(score_filter,
+                          states.State(*con.context, score_filter), value);
+    }
+    std::vector<const ScoreBound*> cases{nullptr};
+    for (const auto& bound : bounds) {
+      cases.emplace_back(&bound);
+    }
+    for (const auto* bound : cases) {
+      for (const irs::doc_id_t run :
+           std::array<irs::doc_id_t, 4>{64, 300, 4133, kAllRows}) {
+        for (const size_t k : {1, 10, 100}) {
+          const auto expected =
+            FilteredRanking(reader, *filter, scorer, run, bound, k);
+          ASSERT_FALSE(expected.empty());
+          for (const bool prune : {false, true}) {
+            SCOPED_TRACE(testing::Message()
+                         << query << " run=" << run
+                         << " bound=" << (bound != nullptr ? bound->value : 0.F)
+                         << " k=" << k << " prune=" << prune);
+            const auto actual =
+              TopThroughTable(reader, *filter, scorer, run, bound, k, prune);
+            EXPECT_TRUE(actual.ordered);
+            ASSERT_EQ(expected.size(), actual.scores.size());
+            for (size_t i = 0; i != expected.size(); ++i) {
+              EXPECT_FLOAT_EQ(expected[i], actual.scores[i]) << i;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(ScorePruneScoringTest, ScorePruneScoringTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),
@@ -876,10 +1383,6 @@ struct BoundAttrs final : irs::AttributeProvider {
   irs::Norm norm;
 };
 
-struct NoNorms final : irs::NormProvider {
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-};
-
 struct Pair {
   uint32_t tf;
   uint32_t dl;
@@ -901,7 +1404,8 @@ irs::bstring MakeStats(const Scorer& scorer) {
   term.total_term_freq = 2048;
 
   irs::bstring stats(scorer.stats_size(), 0);
-  scorer.collect(stats.data(), &field, &term);
+  irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+  scorer.collect(stats.data(), &field, &term, arena);
   return stats;
 }
 
@@ -910,7 +1414,7 @@ irs::score_t ScoreAt(const Scorer& scorer, const irs::byte_type* stats,
                      BoundAttrs& attrs, uint32_t tf, uint32_t dl) {
   attrs.freq = tf;
   attrs.norm.value = dl;
-  const NoNorms segment;
+  const auto& segment = irs::SegmentView::Empty();
   irs::ColumnArgsFetcher fetcher;
   auto fn = scorer.PrepareScorer({.segment = segment,
                                   .field = {},

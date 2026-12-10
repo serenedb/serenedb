@@ -30,14 +30,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/utils/debugging.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <yaclib/async/future.hpp>
 #include <yaclib/coro/await.hpp>
+#include <yaclib/coro/await_on.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
@@ -45,9 +48,13 @@
 #include "network/cpu_resumer.h"
 #include "network/gate.h"
 #include "network/io_context.h"
-#include "network/listen_spec.h"
+#include "network/pg/login.h"
+#include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
+#include "network/send_gate.h"
 #include "network/socket.h"
+#include "pg/progress_registry.h"
+#include "runtime/runtime.h"
 #include "server/utils/asio_ns.h"
 #include "server/utils/message_buffer.h"
 
@@ -65,15 +72,6 @@ inline constexpr size_t kReadBlock = 16 * 1024;
 // while 256K only gains wide results ~2% and costs narrow scans ~9% plus the
 // most memory.
 inline constexpr size_t kSendFlushSize = 64 * 1024;
-
-// Backpressure bound: the most encoded-but-unsent bytes one connection may
-// hold. The Direct sink / session producer pause while _send carries more than
-// this committed-but-unwritten; Parallel workers pause while more than this is
-// queued for the splice. Bounds per-connection serialize memory (and a slow
-// client's buffered bytes). Measured minimum that doesn't regress: Direct needs
-// ~4 flushes of run-ahead and plateaus at 256K (64K->256K is +21%, 256K->1M
-// only +1.6%); Parallel is flat. Must stay >= the flush.
-inline constexpr size_t kSendHighWater = 256 * 1024;
 
 // Wire-buffer chunk growth. Max (== the flush size, shared by recv and send) is
 // the doubling ceiling: the send buffer seals at the flush, so a chunk never
@@ -122,11 +120,16 @@ class Transport : public TransportBase {
  public:
   explicit Transport(IoExecutor& exec)
     requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
-    : _socket{exec.Context()}, _ioexec{&exec} {}
+    : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   Transport(IoExecutor& exec, asio_ns::ssl::context& ssl)
-    requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls)
-    : _socket{exec.Context(), ssl}, _ioexec{&exec} {}
+    requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
+             Kind == SocketKind::Client)
+    : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
+    _recv.UsePool(&_recv_chunks);
+  }
 
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
@@ -143,13 +146,28 @@ class Transport : public TransportBase {
     }
     _write_gate.Kick();
     _producer_gate.Kick();
-    if (_task) {
-      _task->RequestRun();
-    }
+    _task->RequestRun();
     static_cast<Session*>(this)->OnStop();
   }
 
  protected:
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> OffIo(Func func) {
+    auto future = Runtime::Get().Run(std::move(func));
+    co_await yaclib::AwaitOn(*_ioexec, future);
+    co_return co_await std::move(future);
+  }
+
+  void ReleaseWriters() {
+    if (!_send_gate.Blocked()) {
+      return;
+    }
+    ArmSendWaiter();
+    if (_send_gate.Release(SendBroken())) {
+      DisarmSendWaiter();
+    }
+  }
+
   // Kicks the send writer without waiting -- the hot path. Response bytes drain
   // to the socket concurrently with whatever the session does next.
   void KickSend() {
@@ -238,12 +256,18 @@ class Transport : public TransportBase {
 
   // HAProxy PROXY-protocol preface (v1/v2), consumed raw before any
   // TLS/framing; bytes read past the header are injected back into _recv for
-  // the normal read path. Off is a no-op. Returns false to reject
-  // (require-but-absent, malformed, or EOF before the header). Not used on Ssl
-  // listeners (header precedes TLS).
-  yaclib::Task<bool> ReadProxyPreface(ProxyMode mode) {
+  // the normal read path. Off is a no-op. Not used on Ssl listeners (header
+  // precedes TLS).
+  yaclib::Task<bool> ReadProxyPreface(
+    ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
     if (mode == ProxyMode::Off) {
       co_return true;
+    }
+    if constexpr (Kind != SocketKind::Unix) {
+      const auto peer = ClientAddress();
+      if (!peer || !pg::hba::Contains(proxies, *peer)) {
+        co_return mode == ProxyMode::Optional;
+      }
     }
     std::array<uint8_t, 256> tmp;
     size_t have = 0;
@@ -274,12 +298,78 @@ class Transport : public TransportBase {
         InjectRecv(tmp.data(), have);  // no header: all bytes are protocol
         co_return true;
       }
-      // r.source_addr is proxy source here, can be saved if needed
+      _proxy_client = r.source_addr;
+      _proxy_port = r.source_port;
       if (have > r.length) {
         InjectRecv(tmp.data() + r.length, have - r.length);
       }
       co_return true;
     }
+  }
+
+  std::optional<asio_ns::ip::address> ClientAddress() {
+    asio_ns::error_code ec;
+    asio_ns::ip::address address;
+    if (_proxy_client) {
+      address = asio_ns::ip::make_address(*_proxy_client, ec);
+    } else if constexpr (Kind == SocketKind::Unix ||
+                         Kind == SocketKind::Client) {
+      return std::nullopt;
+    } else {
+      address = _socket.Lowest().remote_endpoint(ec).address();
+    }
+    if (ec) {
+      return std::nullopt;
+    }
+    return pg::hba::Canonical(address);
+  }
+
+  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
+    std::string_view hostname) {
+    auto network = std::make_shared<sdb::pg::ClientNetwork>();
+    if (const auto address = ClientAddress()) {
+      network->address = address->to_string();
+      network->hostname = hostname;
+      network->port = _proxy_port;
+    }
+    if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+      asio_ns::error_code ec;
+      if (const auto remote = _socket.Lowest().remote_endpoint(ec);
+          !ec && !_proxy_client) {
+        network->port = remote.port();
+      }
+      if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
+        network->server_address =
+          pg::hba::Canonical(local.address()).to_string();
+        network->server_port = local.port();
+      }
+    }
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (_socket.IsTls()) {
+        auto status = pg::ReadSslStatus(_socket.TlsStream().native_handle());
+        network->ssl = true;
+        network->ssl_version = status.version;
+        network->ssl_cipher = status.cipher;
+        network->ssl_bits = status.bits;
+        network->ssl_client_dn = std::move(status.client_dn);
+        network->ssl_client_serial = std::move(status.client_serial);
+        network->ssl_issuer_dn = std::move(status.issuer_dn);
+      }
+    }
+    return network;
+  }
+
+  pg::LoginPeer Peer() {
+    const auto address = ClientAddress();
+    pg::LoginPeer peer{.address = address ? *address : asio_ns::ip::address{},
+                       .is_local = Kind == SocketKind::Unix && !_proxy_client,
+                       .is_ssl = _socket.IsTls()};
+    if constexpr (Socket<Kind>::kSslBacked) {
+      if (peer.is_ssl) {
+        peer.ssl = _socket.TlsStream().native_handle();
+      }
+    }
+    return peer;
   }
 
   void InjectRecv(const uint8_t* data, size_t len) {
@@ -310,7 +400,7 @@ class Transport : public TransportBase {
       co_await _write_gate.Wait(*_ioexec);
       if (_write_armed.exchange(false, std::memory_order_acq_rel)) {
         SDB_IF_FAILURE("send_writer_throw") {
-          irs::RemoveFailurePointDebugging("send_writer_throw");
+          duckdb::FaultPoints::Disarm("send_writer_throw");
           THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
         }
         auto [ec, bytes] = co_await _socket.Write(_write_view).NoThrow();
@@ -322,10 +412,7 @@ class Transport : public TransportBase {
         // May immediately re-arm via the send callback -- the pending kick is
         // consumed by the next Wait.
         _send.FlushDone();
-        // _producer_gate has a waiter only pre-handoff (Flush, before the
-        // SessionTask exists). Once _task is set the steady-state drive parks
-        // on the task, not here, so skip the seq_cst-fenced Kick per flush.
-        if (!_task) {
+        if (!_handed_off) {
           _producer_gate.Kick();
         }
         // Wake the cpu task only when it declared interest (ArmSendWaiter): the
@@ -334,7 +421,7 @@ class Transport : public TransportBase {
         // ArmSendWaiter, seq_cst-fenced, so a wake is never lost.
         std::atomic_thread_fence(std::memory_order_seq_cst);
         const auto seen = _send_waiter.load(std::memory_order_relaxed);
-        if (seen != kSendWaiterIdle && _task &&
+        if (seen != kSendWaiterIdle &&
             _send_written.load(std::memory_order_relaxed) > seen) {
           _task->RequestRun();
         }
@@ -347,6 +434,7 @@ class Transport : public TransportBase {
   // Non-owning: this session's io worker, which IS the IoExecutor.
   IoExecutor* _ioexec;
 
+  message::ChunkPool _recv_chunks{0};
   message::Buffer _recv{kReadBlock, kWireChunkMax};
   message::Buffer _send{
     kWireChunkMin, kWireChunkMax, kSendFlushSize,
@@ -367,10 +455,18 @@ class Transport : public TransportBase {
   // SendWriter so a waiting Flush wakes.
   Gate _producer_gate;
 
-  // Hosts the cpu coroutine as a duckdb::Task; created just before it spawns.
-  // Null == not spawned yet, so it also gates RequestRun wakes from io-side
-  // code. Standalone shared_ptr, co-owned with the DuckDB scheduler.
-  duckdb::shared_ptr<CpuResumer> _task;
+  const duckdb::shared_ptr<CpuResumer> _task;
+  SendGate _send_gate{_send_written, *_task};
+  bool _handed_off = false;
+  std::optional<std::string> _proxy_client;
+  uint16_t _proxy_port = 0;
+
+ private:
+  static duckdb::shared_ptr<CpuResumer> MakeResumer() {
+    return duckdb::make_shared_ptr<CpuResumer>(
+      duckdb::TaskScheduler::GetScheduler(
+        irs::DuckDBEngine::Instance().instance()));
+  }
 };
 
 }  // namespace sdb::network

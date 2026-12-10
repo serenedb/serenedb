@@ -1,0 +1,234 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE postgres.public.sfp_docs(id INTEGER PRIMARY KEY, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX sfp_docs_idx ON postgres.public.sfp_docs USING inverted(id, body);
+
+statement ok
+INSERT INTO postgres.public.sfp_docs VALUES (1, 'alpha'), (2, 'beta');
+
+statement ok
+CREATE DATABASE sfp_live;
+
+statement ok
+CREATE TABLE sfp_live.public.sfp_secret(id INTEGER, note VARCHAR);
+
+statement ok
+INSERT INTO sfp_live.public.sfp_secret VALUES (1, 'payroll');
+
+statement ok
+CREATE VIEW postgres.public.sfp_secret_v AS SELECT id, note FROM sfp_live.public.sfp_secret;
+
+connection holder
+query
+SELECT pg_backup_start('sfp') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfp_snap && mkdir -p $__TEST_DIR__/sfp_snap && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfp_snap/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+connection default
+statement ok
+CREATE SERVER sfp_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfp_snap');
+
+statement ok
+CREATE ROLE sfp_reader LOGIN PASSWORD 'sfp_pw';
+
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT count(*) FROM sfp_snap.public.sfp_docs;
+----
+db error: ERROR: Table with name "sfp_snap.public.sfp_docs" does not exist because schema "sfp_snap.public" does not exist.<slt:ignore>
+
+
+connection default
+statement ok
+GRANT USAGE ON FOREIGN SERVER sfp_snap TO sfp_reader;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT count(*) AS n FROM sfp_snap.public.sfp_docs;
+----
+n
+2
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT id FROM sfp_snap.public.sfp_docs_idx WHERE body @@ 'beta';
+----
+id
+2
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT rolname FROM sfp_snap.pg_catalog.pg_authid ORDER BY rolname;
+----
+db error: ERROR: permission denied for table pg_authid
+
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT count(*) > 0 AS visible FROM sfp_snap.pg_catalog.pg_class;
+----
+visible
+t
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT relname, relkind FROM sfp_snap.pg_catalog.pg_class
+WHERE relname LIKE 'sfp%' AND relkind IN ('r', 'v') ORDER BY relname;
+----
+relname	relkind
+sfp_docs	r
+sfp_secret_v	v
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT has_table_privilege('sfp_snap.public.sfp_docs', 'SELECT') AS docs,
+       has_any_column_privilege('sfp_snap.public.sfp_docs', 'SELECT') AS any_column,
+       has_column_privilege('sfp_snap.public.sfp_docs', 'body', 'SELECT') AS body,
+       has_table_privilege('sfp_snap.pg_catalog.pg_authid', 'SELECT') AS authid;
+----
+docs	any_column	body	authid
+t	t	t	f
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT column_name FROM sfp_snap.information_schema.columns
+WHERE table_name = 'sfp_docs' ORDER BY ordinal_position;
+----
+column_name
+id
+body
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT has_table_privilege('sfp_snap.public.sfp_docs', 'BOGUS');
+----
+db error: ERROR: unrecognized privilege type: "BOGUS"
+
+
+connection default
+statement ok
+ATTACH '${__TEST_DIR__}/sfp_snap' AS sfp_session (TYPE serenedb, READ_ONLY);
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT rolname FROM sfp_session.pg_catalog.pg_authid ORDER BY rolname;
+----
+db error: ERROR: Table with name "sfp_session.pg_catalog.pg_authid" does not exist because schema "sfp_session.pg_catalog" does not exist.
+
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT count(*) FROM sfp_session.pg_catalog.pg_hba_file_rules;
+----
+db error: ERROR: Table with name "sfp_session.pg_catalog.pg_hba_file_rules" does not exist because schema "sfp_session.pg_catalog" does not exist.
+
+
+connection default
+statement ok
+DETACH sfp_session;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT id, note FROM sfp_live.public.sfp_secret;
+----
+db error: ERROR: Table with name sfp_secret does not exist!<slt:ignore>
+
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT id, note FROM sfp_snap.public.sfp_secret_v ORDER BY id;
+----
+db error: ERROR: permission denied for table sfp_secret
+
+
+connection default
+statement ok
+GRANT SELECT ON sfp_live.public.sfp_secret TO sfp_reader;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT id, note FROM sfp_snap.public.sfp_secret_v ORDER BY id;
+----
+id	note
+1	payroll
+
+connection default
+statement ok
+REVOKE SELECT ON sfp_live.public.sfp_secret FROM sfp_reader;
+
+connection default
+statement ok
+CREATE ROLE sfp_wrapper;
+
+connection default
+statement ok
+GRANT SELECT ON sfp_live.public.sfp_secret TO sfp_wrapper;
+
+connection default
+statement ok
+CREATE VIEW postgres.public.sfp_wrap AS SELECT id, note FROM sfp_snap.public.sfp_secret_v;
+
+connection default
+statement ok
+ALTER VIEW postgres.public.sfp_wrap OWNER TO sfp_wrapper;
+
+connection default
+statement ok
+GRANT SELECT ON postgres.public.sfp_wrap TO sfp_reader;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+query
+SELECT id, note FROM postgres.public.sfp_wrap ORDER BY id;
+----
+id	note
+1	payroll
+
+connection default
+statement ok
+REVOKE SELECT ON sfp_live.public.sfp_secret FROM sfp_wrapper;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT id, note FROM postgres.public.sfp_wrap ORDER BY id;
+----
+db error: ERROR: permission denied for table sfp_secret
+
+
+connection default
+statement ok
+DROP VIEW postgres.public.sfp_wrap;
+
+connection default
+statement ok
+DROP ROLE sfp_wrapper;
+
+connection default
+statement ok
+REVOKE USAGE ON FOREIGN SERVER sfp_snap FROM sfp_reader;
+
+connection sfp_reader user=sfp_reader password=sfp_pw
+statement error
+SELECT count(*) FROM sfp_snap.public.sfp_docs;
+----
+db error: ERROR: Table with name "sfp_snap.public.sfp_docs" does not exist because schema "sfp_snap.public" does not exist.<slt:ignore>
+
+
+connection default
+statement ok
+DROP SERVER sfp_snap;
+
+connection default
+statement ok
+DROP ROLE sfp_reader;

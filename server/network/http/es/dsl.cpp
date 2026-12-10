@@ -20,9 +20,14 @@
 
 #include "network/http/es/dsl.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <simdjson.h>
+
+#include <string_view>
 
 #include "network/http/common.h"
 #include "network/http/es/common.h"
@@ -88,10 +93,17 @@ int64_t Int(JsonValue value, std::string_view what) {
   return v;
 }
 
+bool IsJsonInteger(std::string_view token) {
+  absl::ConsumePrefix(&token, "-");
+  return !token.empty() && token.front() != '0' &&
+         absl::c_all_of(token, absl::ascii_isdigit);
+}
+
 // A term/range scalar as a SQL literal: strings quoted (the column's type
 // drives any cast, e.g. a date column compared to an ISO string), numbers
-// embedded as their exact JSON token, booleans as keywords.
-std::string Scalar(JsonValue value, std::string_view what) {
+// embedded as their exact JSON token, booleans as keywords; against a string
+// column every value is its JSON text.
+std::string Scalar(JsonValue value, std::string_view what, bool as_text) {
   simdjson::ondemand::json_type type;
   if (value.type().get(type) != simdjson::SUCCESS) {
     Fail(absl::StrCat("malformed value for [", what, "]"));
@@ -105,12 +117,20 @@ std::string Scalar(JsonValue value, std::string_view what) {
                                 token.back() == '\t' || token.back() == '\r')) {
         token.remove_suffix(1);
       }
-      return std::string{token};
+      if (value.get_number().error() != simdjson::SUCCESS &&
+          !IsJsonInteger(token)) {
+        Fail(absl::StrCat("malformed number for [", what, "]"),
+             "parsing_exception");
+      }
+      return as_text ? SqlLiteral(token) : std::string{token};
     }
     case simdjson::ondemand::json_type::boolean: {
       bool v = false;
       if (value.get_bool().get(v) != simdjson::SUCCESS) {
         Fail(absl::StrCat("malformed value for [", what, "]"));
+      }
+      if (as_text) {
+        return SqlLiteral(v ? "true" : "false");
       }
       return v ? "TRUE" : "FALSE";
     }
@@ -125,16 +145,15 @@ struct Clause {
   bool uses_match = false;
 };
 
-// nullptr = unmapped field (matches nothing, like ES); "_id" is implicitly
-// a keyword.
-const std::string* FieldType(const FieldTypes& fields,
-                             const std::string& name) {
-  static const std::string kKeyword = "keyword";
+std::string_view FieldType(const FieldTypes& fields, std::string_view name) {
   if (name == "_id") {
-    return &kKeyword;
+    return "keyword";
   }
   const auto it = fields.find(name);
-  return it == fields.end() ? nullptr : &it->second;
+  if (it == fields.end()) {
+    return {};
+  }
+  return it->second;
 }
 
 constexpr std::string_view kMatchNone = "FALSE";
@@ -148,7 +167,7 @@ Clause TranslateQuery(JsonValue value, const FieldTypes& fields);
 Clause TranslateMatch(JsonValue value, const FieldTypes& fields, bool phrase) {
   const std::string_view what = phrase ? "match_phrase" : "match";
   auto object = Object(value, what);
-  std::string field;
+  std::string_view field;
   std::string query;
   bool conjunction = false;
   for (auto entry : object) {
@@ -185,11 +204,11 @@ Clause TranslateMatch(JsonValue value, const FieldTypes& fields, bool phrase) {
   if (field.empty()) {
     Fail(absl::StrCat("[", what, "] requires a field"));
   }
-  const auto* type = FieldType(fields, field);
-  if (type == nullptr) {
+  const auto type = FieldType(fields, field);
+  if (type.data() == nullptr) {
     return {std::string{kMatchNone}, false};
   }
-  if (*type != "text") {
+  if (type != "text") {
     // ES analyzes the match needle with the field's analyzer; for keyword
     // (and other exact) fields that is the identity, i.e. equality.
     return {absl::StrCat(SqlIdentifier(field), " = ", SqlLiteral(query)),
@@ -214,7 +233,9 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
     if (!out.sql.empty()) {
       Fail("[term] supports exactly one field");
     }
-    const auto field = std::string{Key(entry)};
+    const auto field = Key(entry);
+    const auto field_type = FieldType(fields, field);
+    const bool as_text = field_type == "text" || field_type == "keyword";
     auto body = Value(entry);
     simdjson::ondemand::json_type type;
     if (body.type().get(type) != simdjson::SUCCESS) {
@@ -228,21 +249,19 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
           Fail(
             absl::StrCat("[term] parameter [", key, "] is not supported yet"));
         }
-        literal = Scalar(Value(param), field);
+        literal = Scalar(Value(param), field, as_text);
       }
       if (literal.empty()) {
         Fail("[term] requires a value");
       }
     } else {
-      literal = Scalar(body, field);
+      literal = Scalar(body, field, as_text);
     }
-    const auto* field_type = FieldType(fields, field);
-    if (field_type == nullptr) {
+    if (field_type.data() == nullptr) {
       out.sql = kMatchNone;
-    } else if (*field_type == "text") {
-      out.sql = absl::StrCat(
-        SqlIdentifier(field), " @@ ts_tokenize(",
-        literal.front() == '\'' ? literal : SqlLiteral(literal), ")");
+    } else if (field_type == "text") {
+      out.sql =
+        absl::StrCat(SqlIdentifier(field), " @@ ts_tokenize(", literal, ")");
       out.uses_match = true;
     } else {
       out.sql = absl::StrCat(SqlIdentifier(field), " = ", literal);
@@ -263,8 +282,10 @@ Clause TranslateRange(JsonValue value, const FieldTypes& fields) {
     if (!sql.empty()) {
       Fail("[range] supports exactly one field");
     }
-    const auto field = std::string{Key(entry)};
-    unmapped = FieldType(fields, field) == nullptr;
+    const auto field = Key(entry);
+    const auto field_type = FieldType(fields, field);
+    unmapped = field_type.data() == nullptr;
+    const bool as_text = field_type == "text" || field_type == "keyword";
     const auto ident = SqlIdentifier(field);
     std::vector<std::string> parts;
     for (auto param : Object(Value(entry), "range")) {
@@ -282,7 +303,8 @@ Clause TranslateRange(JsonValue value, const FieldTypes& fields) {
         Fail(
           absl::StrCat("[range] parameter [", key, "] is not supported yet"));
       }
-      parts.push_back(absl::StrCat(ident, op, Scalar(Value(param), field)));
+      parts.push_back(
+        absl::StrCat(ident, op, Scalar(Value(param), field, as_text)));
     }
     if (parts.empty()) {
       Fail("[range] requires at least one bound");
@@ -598,6 +620,38 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   }
 }
 
+bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
+                    SearchRequest& out, HttpResponseWriter& writer,
+                    bool required) {
+  bool given = false;
+  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
+    for (auto entry : object) {
+      const auto key = Key(entry);
+      if (key != "query") {
+        Fail(absl::StrCat("request does not support [", key, "]"),
+             "parsing_exception");
+      }
+      auto clause = TranslateQuery(Value(entry), fields);
+      out.where = std::move(clause.sql);
+      out.uses_match = clause.uses_match;
+      given = true;
+    }
+  });
+  if (!ok) {
+    return false;
+  }
+  if (required && !given) {
+    WriteError(writer, HttpStatus::BadRequest,
+               "action_request_validation_exception",
+               "Validation Failed: 1: query is missing;");
+    return false;
+  }
+  if (out.where == "TRUE") {
+    out.where.clear();
+  }
+  return true;
+}
+
 }  // namespace
 
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
@@ -643,7 +697,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
             if (param.value().get_string().get(type) != simdjson::SUCCESS) {
               return false;
             }
-            out.emplace(std::string{name}, std::string{type});
+            out.emplace(name, type);
           }
         }
       }
@@ -697,6 +751,12 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
         out.include_source = include;
       } else if (key == "track_total_hits") {
         // Totals are exact; the tracking hint has nothing to change.
+      } else if (key == "explain") {
+        bool explain = false;
+        if (Value(entry).get_bool().get(explain) != simdjson::SUCCESS) {
+          Fail("[explain] must be a boolean");
+        }
+        out.explain = explain;
       } else {
         Fail(
           absl::StrCat("request parameter [", key, "] is not supported yet"));
@@ -756,22 +816,12 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer) {
-  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
-    for (auto entry : object) {
-      const auto key = Key(entry);
-      if (key != "query") {
-        Fail(absl::StrCat("request does not support [", key, "]"),
-             "parsing_exception");
-      }
-      auto clause = TranslateQuery(Value(entry), fields);
-      out.where = std::move(clause.sql);
-      out.uses_match = clause.uses_match;
-    }
-  });
-  if (ok && out.where == "TRUE") {
-    out.where.clear();
-  }
-  return ok;
+  return ParseQueryBody(body, fields, out, writer, false);
+}
+
+bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
+                      SearchRequest& out, HttpResponseWriter& writer) {
+  return ParseQueryBody(body, fields, out, writer, true);
 }
 
 }  // namespace sdb::network::http::es

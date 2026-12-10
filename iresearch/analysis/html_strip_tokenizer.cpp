@@ -20,18 +20,20 @@
 
 #include "html_strip_tokenizer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <util/utf.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/inet/inet_html_table.hpp>
+#include <iresearch/inet/inet_html_table.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -148,7 +150,7 @@ constexpr auto kInlineKeys = [] {
   for (size_t i = 0; i < keys.size(); ++i) {
     keys[i] = PackName(kInlineElements[i]);
   }
-  std::ranges::sort(keys);
+  absl::c_sort(keys);
   return keys;
 }();
 
@@ -168,7 +170,7 @@ bool IsInlineElement(const char* name, const char* end) noexcept {
   for (size_t i = 0; i < size; ++i) {
     key |= uint64_t{static_cast<uint8_t>(name[i] | 0x20)} << (8 * i);
   }
-  return std::ranges::binary_search(kInlineKeys, key);
+  return absl::c_binary_search(kInlineKeys, key);
 }
 
 const char* SkipRawText(const char* p, const char* end,
@@ -401,8 +403,9 @@ class TextRuns {
   }
 
   void AppendCodePoint(uint32_t cp) {
-    auto* out = reinterpret_cast<byte_type*>(Grow(utf8_utils::kMaxCharSize));
-    _word_size -= utf8_utils::kMaxCharSize - utf8_utils::FromChar32(cp, out);
+    auto* out = Grow(re2::UTFmax);
+    const re2::Rune rune = cp;
+    _word_size -= re2::UTFmax - re2::runetochar(out, &rune);
   }
 
   const char* ExtendWord(const char* p, const char* last) {
@@ -461,9 +464,8 @@ class TextRuns {
 
 }  // namespace
 
-Tokenizer::ptr HtmlStripTokenizer::Make(Options opts) {
-  return std::make_unique<HtmlStripTokenizer>(opts);
-}
+HtmlStripTokenizer::HtmlStripTokenizer(Options opts) noexcept
+  : TypedTokenizer{kTraits}, _options{opts} {}
 
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {

@@ -23,30 +23,80 @@
 
 #pragma once
 
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <string>
+#include <vector>
+
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
 
-// Returns string in the following format : {prefix}{gen}
-std::string FileName(std::string_view prefix, uint64_t gen);
+inline constexpr uint8_t kSegFile = 1 << 0;
+inline constexpr uint8_t kColFile = 1 << 1;
+inline constexpr uint8_t kIdxFile = 1 << 2;
+inline constexpr uint8_t kDocFile = 1 << 3;
+inline constexpr uint8_t kPosFile = 1 << 4;
+inline constexpr uint8_t kPayFile = 1 << 5;
+inline constexpr uint8_t kNrmFile = 1 << 6;
+inline constexpr size_t kFileKinds = 7;
 
-// Returns string in the following format : _{gen}
-inline std::string FileName(uint64_t gen) { return FileName("_", gen); }
+inline constexpr uint8_t kColumnFiles = kColFile;
+inline constexpr uint8_t kIndexFiles =
+  kIdxFile | kDocFile | kPosFile | kPayFile | kNrmFile;
+inline constexpr std::array<uint8_t, 3> kFileParts{kSegFile, kColumnFiles,
+                                                   kIndexFiles};
 
-// Returns string in the following format : {name}.{ext}
-void FileName(std::string& out, std::string_view name, std::string_view ext);
+inline constexpr duckdb::field_id_t kSegColumns = 0;
+inline constexpr duckdb::field_id_t kSegRowGroupStarts = 1;
+inline constexpr duckdb::field_id_t kSegTerms = 2;
+inline constexpr duckdb::field_id_t kSegNorms = 3;
+inline constexpr duckdb::field_id_t kSegHnsw = 4;
+inline constexpr duckdb::field_id_t kSegIvf = 5;
 
-inline std::string FileName(std::string_view name, std::string_view ext) {
-  std::string result;
-  FileName(result, name, ext);
-  return result;
+constexpr size_t KindIndex(uint8_t kind) noexcept {
+  return static_cast<size_t>(std::countr_zero(kind));
 }
 
-// Returns string in the following format : {name}.{gen}.{ext}
-std::string FileName(std::string_view name, uint64_t gen, std::string_view ext);
+constexpr uint8_t LowestKind(uint8_t kinds) noexcept {
+  return static_cast<uint8_t>(1U << std::countr_zero(kinds));
+}
 
-// Splits a {name}.{gen}.{ext} file back into its name and generation
-bool ParseFileName(std::string_view file, std::string_view ext,
-                   std::string_view& name, uint64_t& gen) noexcept;
+using SegmentFileSizes = std::array<uint64_t, kFileKinds>;
+using SegmentFileIds = std::array<uint64_t, kFileKinds>;
+
+struct SegmentFiles {
+  bool operator==(const SegmentFiles&) const = default;
+
+  uint64_t Size(uint8_t kind) const noexcept { return sizes[KindIndex(kind)]; }
+  uint64_t Id(uint8_t kind) const noexcept { return ids[KindIndex(kind)]; }
+  void Add(uint8_t kind, uint64_t file, uint64_t size) noexcept {
+    kinds |= kind;
+    ids[KindIndex(kind)] = file;
+    sizes[KindIndex(kind)] = size;
+  }
+
+  uint64_t id = 0;
+  uint8_t kinds = 0;
+  SegmentFileIds ids{};
+  SegmentFileSizes sizes{};
+};
+
+uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept;
+
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds);
+
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files);
+
+std::string FileName(uint64_t id);
+
+std::string FileName(std::string_view name, std::string_view ext);
+
+std::string FileName(std::string_view name, uint8_t kind);
+
+bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept;
 
 }  // namespace irs

@@ -1,7 +1,174 @@
 # See https://pre-commit.com for more information
 
 # General excludes, files can also be excluded on a hook level.
-exclude: ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)
+exclude: |
+  (?x)
+  ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)|
+  ^iresearch/(
+    LICENSE\.duckdb|
+    duckdb\.hpp
+  )$|
+  ^iresearch/(
+    arrow|
+    autocomplete|
+    avro|
+    azure|
+    catalog|
+    clickhouse|
+    common|
+    core_functions|
+    database_connector|
+    execution|
+    function|
+    httpfs|
+    iceberg|
+    icu|
+    inet|
+    json|
+    logging|
+    main|
+    markdown|
+    optimizer|
+    original|
+    parallel|
+    parquet|
+    planner|
+    postgres|
+    shell|
+    spatial|
+    storage|
+    tpcds|
+    tpch|
+    transaction
+  )/|
+  ^iresearch/formats/(
+    arena_span\.hpp|
+    array_tokenizer\.hpp|
+    arrow_ipc\.cpp|
+    arrow_ipc\.hpp|
+    block_codecs\.cpp|
+    block_codecs\.hpp|
+    byte_cursor\.hpp|
+    byte_escaper\.cpp|
+    byte_escaper\.hpp|
+    copy_encoding\.cpp|
+    copy_encoding\.hpp|
+    copy_fields\.cpp|
+    copy_fields\.hpp|
+    copy_file_writer\.cpp|
+    copy_file_writer\.hpp|
+    copy_from\.cpp|
+    copy_from\.hpp|
+    copy_options\.cpp|
+    copy_options\.hpp|
+    copy_rows_writer\.cpp|
+    copy_rows_writer\.hpp|
+    csv_encoder\.cpp|
+    csv_encoder\.hpp|
+    csv_grammar\.cpp|
+    csv_grammar\.hpp|
+    csv_scan\.cpp|
+    csv_scan\.hpp|
+    csv_simd\.hpp|
+    csv_sniff\.cpp|
+    csv_sniff\.hpp|
+    field_ids\.cpp|
+    field_ids\.hpp|
+    flatbuffer\.hpp|
+    json_ranges\.cpp|
+    json_ranges\.hpp|
+    nested_text\.cpp|
+    nested_text\.hpp|
+    protobuf\.hpp|
+    pushed_filters\.cpp|
+    pushed_filters\.hpp|
+    range_lines\.cpp|
+    range_lines\.hpp|
+    raw_predicates\.cpp|
+    raw_predicates\.hpp|
+    row_chain\.hpp|
+    row_input\.cpp|
+    row_input\.hpp|
+    row_lexer\.cpp|
+    row_lexer\.hpp|
+    row_lexer_avx512\.cpp|
+    row_ranges\.cpp|
+    row_ranges\.hpp|
+    row_remote\.cpp|
+    row_remote\.hpp|
+    row_run\.hpp|
+    row_stream\.hpp|
+    text_rows\.cpp|
+    text_rows\.hpp|
+    utf8_validation\.cpp|
+    utf8_validation\.hpp|
+    value_codecs\.cpp|
+    value_codecs\.hpp|
+    value_parsers\.cpp|
+    value_parsers\.hpp|
+    value_text\.cpp|
+    value_text\.hpp
+  )$|
+  ^iresearch/parser/(
+    CMakeLists\.txt|
+    base_expression\.cpp|
+    base_expression\.hpp|
+    column_definition\.cpp|
+    column_definition\.hpp|
+    column_list\.cpp|
+    column_list\.hpp|
+    common_table_expression_info\.cpp|
+    common_table_expression_info\.hpp|
+    constraint\.cpp|
+    constraint\.hpp|
+    expression_depth_check\.cpp|
+    expression_depth_check\.hpp|
+    expression_map\.hpp|
+    expression_util\.cpp|
+    expression_util\.hpp|
+    group_by_node\.hpp|
+    keyword_helper\.cpp|
+    keyword_helper\.hpp|
+    literal\.cpp|
+    literal\.hpp|
+    parsed_expression\.cpp|
+    parsed_expression\.hpp|
+    parsed_expression_iterator\.cpp|
+    parsed_expression_iterator\.hpp|
+    parser\.cpp|
+    parser\.hpp|
+    parser_options\.hpp|
+    qualified_name\.cpp|
+    qualified_name\.hpp|
+    qualified_name_set\.hpp|
+    query_error_context\.cpp|
+    query_error_context\.hpp|
+    query_node\.cpp|
+    query_node\.hpp|
+    result_modifier\.cpp|
+    result_modifier\.hpp|
+    role_spec\.hpp|
+    simplified_token\.hpp|
+    sql_statement\.hpp|
+    srf_utils\.hpp|
+    tableref\.cpp|
+    tableref\.hpp|
+    token_iterator\.cpp|
+    token_iterator\.hpp|
+    tokens\.hpp
+  )$|
+  ^iresearch/parser/(
+    constraints|
+    expression|
+    parsed_data|
+    peg|
+    query_node|
+    statement|
+    tableref
+  )/|
+  ^scripts/(
+    codegen
+  )/
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: meta
@@ -13,6 +180,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
+        exclude: ^tests/sqllogic/(any/duck/copy/csv/bug_10283|sdb/duck/duckdb_postgres/scanner/decimals_pgscan)\.test_slow$
       - id: check-ast
       - id: check-case-conflict
       - id: check-executables-have-shebangs
@@ -33,7 +201,12 @@ repos:
       - id: end-of-file-fixer
       - id: mixed-line-ending
       - id: trailing-whitespace
-        exclude: \.test$
+        exclude: \.(test|test_slow|recorded)$
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.7
+    hooks:
+      - id: actionlint-docker
 
   - repo: https://github.com/BlankSpruce/gersemi
     rev: 0.26.1
@@ -55,6 +228,11 @@ repos:
         language: python
         entry: python3 scripts/fix_lambda_empty_parens.py
         files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
+      - id: fix-template-typename
+        name: Fix template <class> to template <typename>
+        language: python
+        entry: python3 scripts/fix_template_typename.py
+        files: \.(cpp|cc|hpp|hh|h|ipp|tpp)$
 
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: v21.1.8
@@ -79,12 +257,17 @@ repos:
         language: python
         entry: python3 scripts/check_namespace_format.py
         files: \.(cpp|cc|c|hpp|hh|h|ipp|tpp)$
-      - id: check-system-table-claims
-        name: Check system-table compatibility claims
+      - id: check-banned-calls
+        name: Check banned C++ library calls in server/ and iresearch/
         language: python
-        entry: python3 scripts/generate_system_table_claims.py --check
+        entry: python3 scripts/check_banned_calls.py
+        files: ^(server|iresearch)/.*\.(cpp|cc|hpp|hh|h|ipp|tpp)$
+      - id: check-generated
+        name: Check the generated files are current
+        language: python
+        entry: python3 scripts/check_generated.py
         pass_filenames: false
-        files: (system_table_claims\.test|generate_system_table_claims\.py)$
+        always_run: true
       - id: check-llm-symbols
         name: Check LLM Unicode symbols
         language: python
@@ -99,12 +282,14 @@ repos:
         name: Check fault-injection points (tests <-> source)
         language: python
         entry: python3 scripts/check_fault_points.py
-        # Cross-references the whole tree (a source change must be validated
-        # against all tests and vice versa), so the script scans the trees
-        # itself instead of the staged files -- but only when a file that can
-        # affect the result changed.
-        files: \.(test|test_slow|cpp|cc|c|hpp|hh|h|ipp|tpp|py)$
         pass_filenames: false
+        always_run: true
+      - id: check-server-file-checks
+        name: Check server files are checked where they are opened
+        language: python
+        entry: python3 scripts/check_server_file_checks.py
+        pass_filenames: false
+        always_run: true
       - id: check-substitution-directive
         name: Check sqllogic substitution directive
         language: python
@@ -115,6 +300,12 @@ repos:
         language: python
         entry: python3 scripts/check_no_tmp_in_sqllogic.py
         files: ^tests/sqllogic/.*\.test
+      - id: check-sqllogic-layout
+        name: Check the sqllogic any/ symlinks
+        language: python
+        entry: python3 scripts/check_sqllogic_layout.py
+        always_run: true
+        pass_filenames: false
       - id: check-snake-case-filenames
         name: Check C++ filenames are snake_case
         language: python
@@ -136,27 +327,10 @@ repos:
         language: python
         entry: python3 scripts/check_api_keys.py
         exclude_types: [binary]
-      - id: format-duckdb
-        name: Format duckdb-family C++ (clang-format 11, docker)
-        # The duckdb-style extensions (duckdb, duckdb_postgres, duckdb_clickhouse,
-        # ...) are excluded from the standard clang-format hook above (global
-        # `exclude: third_party/.*/.*`) and need clang-format 11 in duckdb's own
-        # style, so they are formatted by scripts/format_duckdb.sh (docker-based).
-        # always_run + pass_filenames because the global exclude filters every
-        # third_party path out of the hook's file list; the script self-discovers
-        # the staged duckdb-family files (--staged) and exits without launching
-        # docker when none changed.
-        language: script
-        entry: scripts/format_duckdb.sh --staged
-        pass_filenames: false
-        always_run: true
-      - id: check-submodule-pointers
-        name: Check submodule gitlinks (on a version branch, not older than main)
+      - id: ci-script-tests
+        name: Test the CI scripts
         language: python
-        entry: python3 scripts/check_submodule_pointers.py
-        # pre-commit filters submodule gitlinks out of its file lists, so a
-        # files: pattern on third_party/duckdb never matches; the script
-        # no-ops instantly (two local git calls) when the gitlink equals
-        # origin/main's, so unconditional runs are cheap.
-        always_run: true
+        additional_dependencies: [pytest==9.1.1]
+        entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
+        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
         pass_filenames: false

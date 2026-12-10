@@ -1,5 +1,7 @@
 ---
-title: Star Expression
+title: "Star Expression: SELECT *, EXCLUDE and COLUMNS"
+sidebar_label: Star Expression
+description: "Select all columns with * and drop or change some with EXCLUDE, REPLACE and RENAME. Apply one expression to many columns with COLUMNS and UNPACK."
 split: headings
 ---
 
@@ -30,6 +32,10 @@ See the [`STRUCT` data type](../../../sql/data_types/struct.md) and [`STRUCT` fu
 For example:
 
 <SqlLogicTest id="sql/expressions/star/index/example_003" />
+
+A parenthesized expression that returns a struct, such as a function call, expands the same way, as in PostgreSQL's `(expression).*`. The expression is evaluated once per row:
+
+<SqlLogicTest id="sql/expressions/star/index/example_027" />
 
 ### `EXCLUDE` Clause
 

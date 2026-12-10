@@ -7,12 +7,16 @@ CREATE TEXT SEARCH DICTIONARY sb_words AS split_text_csv(' ')
 
 statement ok
 CREATE TABLE sb (id INT PRIMARY KEY, body TEXT)
-WITH (storage = 'search', refresh_interval = 0, compaction_interval = 0,
+WITH (compaction_interval = 0,
       row_group_size = 4096)
 
 
 statement ok
 CREATE INDEX sb_idx ON sb USING inverted (body sb_words)
+
+
+statement ok
+SET threads = 1
 
 
 statement ok
@@ -22,7 +26,7 @@ FROM generate_series(1, 20000) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -32,7 +36,7 @@ FROM generate_series(20001, 40000) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -42,7 +46,7 @@ FROM generate_series(40001, 60000) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -52,7 +56,7 @@ FROM generate_series(60001, 60100) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -62,7 +66,7 @@ FROM generate_series(60101, 60200) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -72,7 +76,7 @@ FROM generate_series(60201, 60300) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -82,7 +86,7 @@ FROM generate_series(60301, 60400) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -92,7 +96,7 @@ FROM generate_series(60401, 60500) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -102,7 +106,7 @@ FROM generate_series(60501, 60600) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -112,7 +116,7 @@ FROM generate_series(60601, 60700) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -122,7 +126,7 @@ FROM generate_series(60701, 60800) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -132,7 +136,7 @@ FROM generate_series(60801, 60900) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -142,7 +146,7 @@ FROM generate_series(60901, 61000) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -152,7 +156,7 @@ FROM generate_series(61001, 61100) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -162,7 +166,7 @@ FROM generate_series(61101, 61200) s(i)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
+VACUUM (FLUSH_TABLE) sb
 
 
 statement ok
@@ -170,15 +174,7 @@ DELETE FROM sb WHERE id <= 1000 OR (id > 59000 AND id <= 60000)
 
 
 statement ok
-VACUUM (REFRESH_TABLE) sb
-
-
-statement ok
 SET threads = 2
-
-
-statement ok
-SET sdb_scan_split = 'tail'
 
 
 query
@@ -213,10 +209,6 @@ fox	59200
 
 statement ok
 SET threads = 3
-
-
-statement ok
-SET sdb_scan_split = 'tail'
 
 
 query
@@ -253,10 +245,6 @@ statement ok
 SET threads = 8
 
 
-statement ok
-SET sdb_scan_split = 'tail'
-
-
 query
 SELECT count(*) FROM sb WHERE body @@ 'dog';
 ----
@@ -291,10 +279,6 @@ statement ok
 SET threads = 3
 
 
-statement ok
-SET sdb_scan_split = 'never'
-
-
 query
 SELECT count(*) FROM sb WHERE body @@ 'dog';
 ----
@@ -327,10 +311,6 @@ fox	59200
 
 statement ok
 SET threads = 3
-
-
-statement ok
-SET sdb_scan_split = 'always'
 
 
 query
@@ -368,10 +348,6 @@ SET threads = 2
 
 
 statement ok
-SET sdb_scan_split = 'tail'
-
-
-statement ok
 SET enable_profiling = 'json'
 
 
@@ -396,10 +372,6 @@ FROM read_text('${__TEST_DIR__}/scan_batches_count.json');
 ----
 row_groups_scanned
 27
-
-
-statement ok
-RESET sdb_scan_split
 
 
 statement ok

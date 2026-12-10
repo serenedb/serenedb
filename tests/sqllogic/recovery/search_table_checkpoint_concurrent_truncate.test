@@ -1,0 +1,134 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+statement ok
+CREATE TABLE cct (id BIGINT, body TEXT)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE TABLE cct_rows (id INTEGER);
+
+statement ok
+INSERT INTO cct_rows VALUES (1);
+
+statement ok
+INSERT INTO cct VALUES (1, 'a'), (2, 'b');
+
+statement ok
+VACUUM (FLUSH_TABLE) cct;
+
+connection reader
+statement ok
+BEGIN;
+
+connection reader
+query
+SELECT count(*) AS n FROM cct_rows;
+----
+n
+1
+
+connection default
+statement ok
+SET sdb_faults = 'pause_checkpoint';
+
+connection checkpointer
+statement async ok
+CHECKPOINT;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_checkpoint:parked';
+
+connection writer
+statement ok
+INSERT INTO cct VALUES (3, 'c');
+
+connection default
+statement ok
+SET sdb_faults = 'pause_checkpoint:release';
+
+connection writer
+statement ok
+TRUNCATE cct;
+
+connection writer
+statement ok
+INSERT INTO cct VALUES (4, 'd');
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO cct VALUES (5, 'e');
+
+connection writer
+statement ok
+COMMIT;
+
+wait
+
+connection reader
+statement ok
+COMMIT;
+
+connection writer
+statement ok
+INSERT INTO cct VALUES (6, 'f');
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection default
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM cct;
+----
+ids
+4,5,6
+
+connection after_crash
+statement ok
+INSERT INTO cct VALUES (7, 'g');
+
+connection after_crash
+statement ok
+TRUNCATE cct;
+
+connection after_crash
+statement ok
+INSERT INTO cct VALUES (8, 'h');
+
+connection after_crash
+statement ok
+SET debug_checkpoint_abort = 'before_header';
+
+connection after_crash
+statement error
+CHECKPOINT;
+----
+db error: ERROR: Checkpoint failed for database<slt:ignore>
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+connection after_abort
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT string_agg(id::VARCHAR, ',' ORDER BY id) AS ids FROM cct;
+----
+ids
+8

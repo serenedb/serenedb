@@ -34,17 +34,11 @@ ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS chexp (TYPE clickhouse
 ####################  LIMIT / OFFSET pushdown -- POSITIVE (folded into the remote scan)  ####################
 
 # Plain LIMIT: no LIMIT operator remains above the scan.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff LIMIT 3;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff LIMIT 3;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Limit: LIMIT 3              │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
 
 # ...and it returns exactly 3 rows.
 query ?
@@ -54,17 +48,11 @@ n
 3
 
 # LIMIT + OFFSET together: both folded, no LIMIT operator remains.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff LIMIT 2 OFFSET 3;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff LIMIT 2 OFFSET 3;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Limit: LIMIT 2 OFFSET 3     │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 2 OFFSET 3; Projections: id
 
 # 6 rows, offset 3, limit 2 -> 2 rows.
 query ?
@@ -76,20 +64,12 @@ n
 # OFFSET with no LIMIT keyword: NOT folded (the shared rule only pushes an
 # OFFSET together with a LIMIT, like the postgres connector); a
 # STREAMING_LIMIT stays above the scan and slices locally.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff OFFSET 2;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff OFFSET 2;
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ──────────────────╮
-│ Offset: 2                          │
-│ ~0 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+STREAMING_LIMIT (est=0) Offset: 2
+  CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id
 
 # 6 rows, offset 2 -> 4 remain.
 query ?
@@ -100,17 +80,11 @@ n
 
 # LIMIT larger than the table: still folded (pushdown is independent of the
 # row count).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff LIMIT 1000;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff LIMIT 1000;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Limit: LIMIT 1000           │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 1000; Projections: id
 
 # Capped at the table size (6).
 query ?
@@ -121,21 +95,12 @@ n
 
 # LIMIT over a bare projection: the optimizer walks through the PROJECTION and
 # folds the LIMIT into the scan (PROJECTION stays, no LIMIT operator).
-query ?
-EXPLAIN SELECT id + 1 AS x FROM chexp.chtest.vedernikoff LIMIT 3;
+query
+EXPLAIN (FORMAT compact) SELECT id + 1 AS x FROM chexp.chtest.vedernikoff LIMIT 3;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: x                     │
-│ ~0 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Limit: LIMIT 3              │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+PROJECTION (est=0) Projections: x
+  CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
 
 # 3 rows.
 query ?
@@ -146,24 +111,13 @@ n
 
 # LIMIT inside a subquery feeding an aggregate: folded; an UNGROUPED_AGGREGATE
 # sits over the scan but there is no LIMIT operator.
-query ?
-EXPLAIN SELECT count(*) FROM (SELECT id FROM chexp.chtest.vedernikoff LIMIT 3) t;
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT id FROM chexp.chtest.vedernikoff LIMIT 3) t;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──────────────╮
-│ Aggregates: count_star()           │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ PROJECTION ─────┴─────────────────╮
-│ Projections: 42                    │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Limit: LIMIT 3              │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=3) Projections: 42
+    CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 3
 
 # The aggregate counts the 3 limited rows.
 query ?
@@ -176,18 +130,12 @@ count
 # _PUSHDOWN): IsClickHouseScan() covers this function too, so the LIMIT is still
 # folded -- no LIMIT operator remains.
 query
-EXPLAIN SELECT id
+EXPLAIN (FORMAT compact) SELECT id
 FROM clickhouse_scan('host=${CHHOST} port=${CHPORT} user=default', 'chtest', 'vedernikoff')
 LIMIT 3;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN ─────────╮
-│ Function: CLICKHOUSE_SCAN │
-│ Table: chtest.vedernikoff │
-│ Pushed Limit: LIMIT 3     │
-│ Projections: id           │
-│ ~6 rows                   │
-╰───────────────────────────╯
+CLICKHOUSE_SCAN (est=6) Function: CLICKHOUSE_SCAN; Table: chtest.vedernikoff; Pushed Limit: LIMIT 3; Projections: id
 
 # 3 rows.
 query
@@ -202,21 +150,11 @@ n
 
 # ORDER BY + LIMIT: folded by the shared OrderByAndLimitOptimizer -- the TOP_N
 # node is removed and the scan carries Pushed Order + Pushed Limit.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff ORDER BY id LIMIT 3;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff ORDER BY id LIMIT 3;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Order:                      │
-│ ORDER BY `id` IS NULL, `id` ASC    │
-│ Pushed Limit: LIMIT 3              │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ optional: Dynamic Filter (id < ?)  │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Order: ORDER BY `id` IS NULL, `id` ASC; Pushed Limit: LIMIT 3; Projections: id; Column Filter: optional: Dynamic Filter (id < ?)
 
 # Still the three smallest ids.
 query ?
@@ -230,21 +168,12 @@ id
 # WHERE + LIMIT: pushdown refused (the scan carries a pushed table filter, so a
 # remote LIMIT could drop the wrong rows). A STREAMING_LIMIT REMAINS, and the
 # filter shows in the scan box as Filters: (id > 3).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff WHERE id > 3 LIMIT 2;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff WHERE id > 3 LIMIT 2;
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ──────────────────╮
-│ Limit: 2                           │
-│ ~0 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Projections: id                    │
-│ Column Filter: id > 3              │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 2
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id; Column Filter: (id > 3)
 
 # ids 4,5,6 satisfy id>3; LIMIT 2 -> 2 rows.
 query ?
@@ -255,24 +184,13 @@ n
 
 # DISTINCT + LIMIT: a DISTINCT sits between the LIMIT and the scan, so pushdown
 # is refused and a STREAMING_LIMIT REMAINS.
-query ?
-EXPLAIN SELECT DISTINCT name FROM chexp.chtest.widgets LIMIT 2;
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT name FROM chexp.chtest.widgets LIMIT 2;
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ──────────────────╮
-│ Limit: 2                           │
-│ ~0 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ LIMITED_DISTINCT ─────────────────╮
-│ Groups: #0                         │
-│ Limit: 2                           │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: name                  │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 2
+  LIMITED_DISTINCT Groups: #0; Limit: 2
+    CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name
 
 # widgets has 4 distinct names; LIMIT 2 -> 2 rows.
 query ?
@@ -283,25 +201,13 @@ n
 
 # GROUP BY + LIMIT: an aggregate sits between the LIMIT and the scan; pushdown
 # refused, STREAMING_LIMIT REMAINS.
-query ?
-EXPLAIN SELECT name, count(*) FROM chexp.chtest.widgets GROUP BY name LIMIT 2;
+query
+EXPLAIN (FORMAT compact) SELECT name, count(*) FROM chexp.chtest.widgets GROUP BY name LIMIT 2;
 ----
 QUERY PLAN
-╭─ STREAMING_LIMIT ──────────────────╮
-│ Limit: 2                           │
-│ ~0 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ HASH_GROUP_BY ──┴─────────────────╮
-│ Groups: #0                         │
-│ Aggregates: count_star()           │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: name                  │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+STREAMING_LIMIT (est=0) Limit: 2
+  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(); Group Limit: 2
+    CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name; Column Filter: optional: Dynamic Filter (name <= ?)
 
 # 2 groups returned.
 query ?
@@ -315,12 +221,11 @@ n
 
 # LIMIT 0: DuckDB short-circuits the whole plan to EMPTY_RESULT before the CH
 # optimizer runs -- the remote scan is elided entirely.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff LIMIT 0;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff LIMIT 0;
 ----
 QUERY PLAN
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+EMPTY_RESULT
 
 # No rows.
 query ?
@@ -341,16 +246,11 @@ n
 
 # Selecting a column subset: only id and name appear in the scan's Projections
 # list (widgets has 6 columns).
-query ?
-EXPLAIN SELECT id, name FROM chexp.chtest.widgets;
+query
+EXPLAIN (FORMAT compact) SELECT id, name FROM chexp.chtest.widgets;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id, name              │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id, name
 
 # Correct rows.
 query ??
@@ -364,16 +264,11 @@ id	name
 5	widget
 
 # A single projected column.
-query ?
-EXPLAIN SELECT price FROM chexp.chtest.widgets;
+query
+EXPLAIN (FORMAT compact) SELECT price FROM chexp.chtest.widgets;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: price                 │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: price
 
 # 5 rows.
 query ?
@@ -386,21 +281,12 @@ n
 ####################  Filter pushdown  ####################
 
 # Equality: pushed into the scan as Filters: (name = 'gadget').
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget';
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget';
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: id                    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: name, id              │
-│ Column Filter: name = 'gadget'     │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: id
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name, id; Column Filter: (name = 'gadget')
 
 # rows 1 and 4.
 query ?
@@ -410,23 +296,12 @@ id
 1
 4
 
-# IN list: DuckDB keeps a FILTER for the disjunction and ALSO pushes an optional
-# Filters: (id IN (1, 3)) into the scan.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE id IN (1, 3);
+# IN list: an exact filter of the scan, with no FILTER above it.
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE id IN (1, 3);
 ----
 QUERY PLAN
-╭─ FILTER ────────────────────────────────╮
-│ Expression: (id = 1) OR (id = 3)        │
-│ ~1 row                                  │
-╰────────────────────┬────────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ──────────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN      │
-│ Table: chtest.widgets                   │
-│ Projections: id                         │
-│ Column Filter: optional: (id IN (1, 3)) │
-│ ~5 rows                                 │
-╰─────────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id; Column Filter: (id IN (1, 3))
 
 # rows 1 and 3.
 query ?
@@ -437,21 +312,12 @@ id
 3
 
 # Less-than: pushed as Filters: (price < 5.00).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE price < 5;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE price < 5;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: id                    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: price, id             │
-│ Column Filter: price < 5.00        │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: id
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: price, id; Column Filter: (price < 5.00)
 
 # only row 3 (price 4.50).
 query ?
@@ -461,21 +327,12 @@ id
 3
 
 # Greater-than: pushed as Filters: (price > 10.00).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE price > 10;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE price > 10;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: id                    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: price, id             │
-│ Column Filter: price > 10.00       │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: id
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: price, id; Column Filter: (price > 10.00)
 
 # rows 2,4,5.
 query ?
@@ -487,17 +344,11 @@ id
 5
 
 # Less-or-equal: pushed as Filters: (id <= 2).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE id <= 2;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE id <= 2;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id                    │
-│ Column Filter: id <= 2             │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id; Column Filter: (id <= 2)
 
 # rows 1,2.
 query ?
@@ -508,17 +359,11 @@ id
 2
 
 # Greater-or-equal: pushed as Filters: (id >= 4).
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE id >= 4;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE id >= 4;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id                    │
-│ Column Filter: id >= 4             │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id; Column Filter: (id >= 4)
 
 # rows 4,5.
 query ?
@@ -529,22 +374,12 @@ id
 5
 
 # AND across two columns: both conjuncts pushed as separate Filters lines.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget' AND price > 10;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget' AND price > 10;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: id                    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: name, price, id       │
-│ Column Filter: name = 'gadget',    │
-│                price > 10.00       │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: id
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name, price, id; Column Filter: (name = 'gadget'), (price > 10.00)
 
 # only row 4 (gadget, 14.99).
 query ?
@@ -555,25 +390,13 @@ id
 
 # OR across two columns: DuckDB keeps a FILTER operator for the disjunction
 # above the scan; the connector still returns the correct rows.
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE name = 'widget' OR price < 5;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE name = 'widget' OR price < 5;
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────╮
-│ Projections: #2                     │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ FILTER ─────────┴──────────────────╮
-│ Expression:                         │
-│ (price < 5.00) OR (name = 'widget') │
-│ ~1 row                              │
-╰──────────────────┬──────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ──────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN  │
-│ Table: chtest.widgets               │
-│ Projections: name, price, id        │
-│ ~5 rows                             │
-╰─────────────────────────────────────╯
+PROJECTION (est=1) Projections: #2
+  FILTER (est=1) Expression: ((price < 5.00) OR (name = 'widget'))
+    CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name, price, id
 
 # rows 3 (price<5) and 5 (widget).
 query ?
@@ -585,24 +408,13 @@ id
 
 # IS NULL on a Nullable(Int32): DuckDB applies the null test through a FILTER
 # operator above the scan (c_nullable IS NULL). Fixture row c_uint8=2 is NULL.
-query ?
-EXPLAIN SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_nullable IS NULL;
+query
+EXPLAIN (FORMAT compact) SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_nullable IS NULL;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: #1                    │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ FILTER ─────────┴─────────────────╮
-│ Expression: c_nullable IS NULL     │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.types_all            │
-│ Projections: c_nullable, c_uint8   │
-│ ~2 rows                            │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: (c_nullable IS NULL)
+    CLICKHOUSE_SCAN_PUSHDOWN (est=2) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.types_all; Projections: c_nullable, c_uint8
 
 # c_uint8 = 2.
 query ?
@@ -621,35 +433,28 @@ c_uint8
 # BLOB equality against a FixedString(4): the bytes match exactly (rendered via
 # unhex on the remote side); a CAST(... AS BLOB) FILTER node sits above the
 # scan. Fixture c_fixedstr 'abcd' (c_uint8=1), 'wxyz' (c_uint8=2).
-query ?
-EXPLAIN SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_fixedstr = 'abcd'::BLOB;
+query
+EXPLAIN (FORMAT compact) SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_fixedstr = 'abcd'::BLOB;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections: c_uint8                     │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ───────────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN       │
-│ Table: chtest.types_all                  │
-│ Projections: c_fixedstr, c_uint8         │
-│ Column Filter: c_fixedstr = '\\x61626364' │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: #1
+  FILTER (est=1) Expression: (CAST(c_fixedstr AS BLOB) = 'abcd'::BLOB)
+    CLICKHOUSE_SCAN_PUSHDOWN (est=2) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.types_all; Projections: c_fixedstr, c_uint8
 
 # c_uint8 = 1.
 query ?
 SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_fixedstr = 'abcd'::BLOB;
 ----
 c_uint8
+1
 
 # BLOB IN list matches both rows.
-query error
+query
 SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_fixedstr IN ('abcd'::BLOB, 'wxyz'::BLOB) ORDER BY c_uint8;
 ----
-db error: ERROR: ClickHouse error during scan: DB::Exception: Too large string for FixedString column
-SQL: SELECT `c_fixedstr`, `c_uint8` FROM `chtest`.`types_all` WHERE `c_fixedstr` IN ('\\x61626364', '\\x7778797a')
-
+c_uint8
+1
+2
 
 # A non-matching BLOB predicate returns the empty result.
 query ?
@@ -662,21 +467,12 @@ n
 ####################  Filter + projection composed  ####################
 
 # A projection subset AND a pushed filter in the same scan box.
-query ?
-EXPLAIN SELECT name FROM chexp.chtest.widgets WHERE id >= 4;
+query
+EXPLAIN (FORMAT compact) SELECT name FROM chexp.chtest.widgets WHERE id >= 4;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────╮
-│ Projections: name                  │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id, name              │
-│ Column Filter: id >= 4             │
-│ ~1 row                             │
-╰────────────────────────────────────╯
+PROJECTION (est=1) Projections: name
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id, name; Column Filter: (id >= 4)
 
 # names for rows 4,5.
 query ?
@@ -695,20 +491,12 @@ widget
 statement ok
 SET ch_experimental_filter_pushdown = false;
 
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.widgets WHERE id >= 4;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE id >= 4;
 ----
 QUERY PLAN
-╭─ FILTER ───────────────────────────╮
-│ Expression: id >= 4                │
-│ ~1 row                             │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id                    │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+FILTER (est=1) Expression: (id >= 4)
+  CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id
 
 query ?
 SELECT id FROM chexp.chtest.widgets WHERE id >= 4 ORDER BY id;
@@ -726,23 +514,12 @@ SET ch_experimental_filter_pushdown = true;
 statement ok
 SET ch_order_pushdown = false;
 
-query ?
-EXPLAIN SELECT id FROM chexp.chtest.vedernikoff ORDER BY id LIMIT 3;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.vedernikoff ORDER BY id LIMIT 3;
 ----
 QUERY PLAN
-╭─ TOP_N ────────────────────────────╮
-│ Top: 3                             │
-│ Order By: id ASC                   │
-│ ~3 rows                            │
-╰──────────────────┬─────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ optional: Dynamic Filter (id < ?)  │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Order By: id ASC
+  CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id; Column Filter: optional: Dynamic Filter (id < ?)
 
 query ?
 SELECT id FROM chexp.chtest.vedernikoff ORDER BY id LIMIT 3;

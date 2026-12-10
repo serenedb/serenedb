@@ -98,3 +98,70 @@ threads
 
 statement ok
 COMMIT;
+
+# DOCS_TEST: example_012
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+SET LOCAL async_threads = 0;
+
+query
+SHOW async_threads;
+----
+async_threads
+0
+
+statement ok
+COMMIT;
+
+# DOCS_TEST: example_013
+
+# DOCS_TEST_BODY
+
+query
+SELECT set_config('app.tenant', 'acme', false) AS tenant;
+----
+tenant
+acme
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+SET LOCAL app.tenant = 'globex';
+
+query
+SHOW app.tenant;
+----
+app.tenant
+globex
+
+statement ok
+COMMIT;
+
+query
+SELECT current_setting('app.tenant') AS tenant,
+       current_setting('app.region', true) IS NULL AS region_unset;
+----
+tenant	region_unset
+acme	t
+
+# DOCS_TEST: time_zone
+
+# DOCS_TEST_BODY
+
+statement ok
+SET TIME ZONE INTERVAL '+05:30' HOUR TO MINUTE;
+
+query
+SELECT TIMESTAMPTZ '2026-10-10 09:55:01+00'::VARCHAR AS east;
+----
+east
+2026-10-10 15:25:01+05:30
+
+statement ok
+SET TIME ZONE 'UTC';

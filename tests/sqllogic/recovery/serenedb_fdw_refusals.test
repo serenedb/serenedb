@@ -1,0 +1,230 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE postgres.public.sfx_docs(id INTEGER PRIMARY KEY, body VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX sfx_docs_idx ON postgres.public.sfx_docs USING inverted(id, body);
+
+statement ok
+INSERT INTO postgres.public.sfx_docs VALUES (1, 'alpha'), (2, 'beta');
+
+statement ok
+CREATE TABLE postgres.public.sfx_notes(id BIGINT PRIMARY KEY, body TEXT)
+  WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO postgres.public.sfx_notes VALUES (1, 'gamma');
+
+statement ok
+CREATE SEQUENCE postgres.public.sfx_seq;
+
+statement count 2
+COPY (SELECT 1 AS id, 'alpha' AS body UNION ALL SELECT 2, 'beta')
+TO '${__TEST_DIR__}/sfx_src.parquet' (FORMAT PARQUET);
+
+statement ok
+CREATE VIEW postgres.public.sfx_view AS SELECT * FROM read_parquet('${__TEST_DIR__}/sfx_src.parquet');
+
+statement ok
+CREATE INDEX sfx_view_idx ON postgres.public.sfx_view USING inverted(id, body);
+
+statement ok
+USE postgres;
+
+query
+CALL es_create_index('sfx_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
+----
+acknowledged
+t
+
+statement count 1
+INSERT INTO es.sfx_logs VALUES ('1', 'hello', '{"msg":"hello"}');
+
+statement ok
+CALL es_refresh('sfx_logs');
+
+connection holder
+query
+SELECT pg_backup_start('sfx') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/sfx_snap && mkdir -p $__TEST_DIR__/sfx_snap && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfx_snap/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+connection default
+statement ok
+CREATE SERVER sfx_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_snap');
+
+
+statement error
+INSERT INTO sfx_snap.public.sfx_docs VALUES (3, 'delta');
+----
+db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+UPDATE sfx_snap.public.sfx_docs SET body = 'changed' WHERE id = 1;
+----
+db error: ERROR: Cannot execute statement of type "UPDATE" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+DELETE FROM sfx_snap.public.sfx_docs WHERE id = 1;
+----
+db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+INSERT INTO sfx_snap.public.sfx_notes VALUES (2, 'delta');
+----
+db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+DELETE FROM sfx_snap.public.sfx_notes;
+----
+db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+TRUNCATE sfx_snap.public.sfx_notes;
+----
+db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+CREATE TABLE sfx_snap.public.sfx_more(a INTEGER);
+----
+db error: ERROR: Cannot execute statement of type "CREATE" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+CREATE INDEX sfx_more_idx ON sfx_snap.public.sfx_docs USING inverted(body);
+----
+db error: ERROR: cannot run CREATE INDEX on database "sfx_snap": it is attached read-only
+
+
+statement error
+DROP TABLE sfx_snap.public.sfx_docs;
+----
+db error: ERROR: Cannot execute statement of type "DROP" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+ALTER TABLE sfx_snap.public.sfx_docs ADD COLUMN extra INTEGER;
+----
+db error: ERROR: Cannot execute statement of type "ALTER" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+SELECT nextval('sfx_snap.public.sfx_seq');
+----
+db error: ERROR: Cannot execute statement of type "SELECT" on database "sfx_snap" which is attached in read-only mode!
+
+
+system ok
+echo 3,delta > $__TEST_DIR__/sfx_rows.csv
+
+statement error
+COPY sfx_snap.public.sfx_docs FROM '${__TEST_DIR__}/sfx_rows.csv';
+----
+db error: ERROR: Cannot execute statement of type "COPY" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+VACUUM (COMPACT_TABLE) sfx_snap.public.sfx_docs;
+----
+db error: ERROR: cannot run VACUUM (compact_table) on database "sfx_snap": it is attached read-only
+
+
+statement error
+VACUUM (COMPACT_DATABASE) sfx_snap;
+----
+db error: ERROR: cannot run VACUUM (compact_database) on database "sfx_snap": it is attached read-only
+
+
+statement error
+REINDEX INDEX sfx_snap.public.sfx_view_idx;
+----
+db error: ERROR: cannot run REINDEX on database "sfx_snap": it is attached read-only
+
+
+query
+SELECT _id, msg FROM sfx_snap.es.sfx_logs ORDER BY _id;
+----
+_id	msg
+1	hello
+
+statement ok
+USE sfx_snap;
+
+statement error
+CALL es_refresh('sfx_logs');
+----
+db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
+
+
+statement error
+CALL es_refresh(NULL);
+----
+db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
+
+
+statement error
+CALL es_create_index('sfx_more_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
+----
+db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+
+
+statement error
+CALL es_drop_index('sfx_logs');
+----
+db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
+
+
+query
+SELECT * FROM es_cat_indices();
+----
+index	docs_count
+sfx_logs	1
+
+statement ok
+USE postgres;
+
+
+query
+SELECT id FROM sfx_snap.public.sfx_view_idx WHERE body @@ 'beta';
+----
+id
+2
+
+
+query
+SELECT (SELECT count(*) FROM sfx_snap.public.sfx_docs) AS docs, (SELECT count(*) FROM sfx_snap.public.sfx_notes) AS notes;
+----
+docs	notes
+2	1
+
+query
+SELECT id FROM sfx_snap.public.sfx_docs_idx WHERE body @@ 'alpha';
+----
+id
+1
+
+statement ok
+DROP SERVER sfx_snap;
+
+system ok
+rm -rf $__TEST_DIR__/sfx_damaged && cp -r $__TEST_DIR__/sfx_snap $__TEST_DIR__/sfx_damaged && echo damaged > $__TEST_DIR__/sfx_damaged/snapshot
+
+statement error
+CREATE SERVER sfx_damaged FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_damaged');
+----
+db error: ERROR: snapshot '<slt:ignore>/sfx_damaged/snapshot' is damaged

@@ -1,0 +1,149 @@
+statement ok
+CREATE TYPE json_nested_pair AS (a int, b text);
+
+statement ok
+CREATE TYPE json_nested_docs AS (a json[]);
+
+statement ok
+CREATE TYPE json_nested_matrix AS (d text[][]);
+
+statement ok
+CREATE TYPE json_nested_pairs AS (p json_nested_pair[]);
+
+statement ok
+CREATE TYPE json_nested_inner AS (q json_nested_pair, w json);
+
+statement ok
+CREATE TYPE json_nested_outer AS (o json_nested_inner);
+
+query
+SELECT * FROM json_populate_record(NULL::json_nested_docs, '{"a": [{"x": 1}, 2, "s", null, [1, 2]]}');
+----
+a
+{"{\\"x\\": 1}",2,"\\"s\\"",NULL,"[1, 2]"}
+
+query
+SELECT * FROM json_populate_record(NULL::json_nested_pairs, '{"p": [{"a": 1, "b": "x"}, null, {"a": 2}]}');
+----
+p
+{"(1,x)",NULL,"(2,)"}
+
+query
+SELECT * FROM json_populate_record(NULL::json_nested_outer, '{"o": {"q": {"a": 5, "b": "y"}, "w": {"k": [1]}}}');
+----
+o
+("(5,y)","{""k"": [1]}")
+
+query
+SELECT count(*) AS n, sum(a) AS s FROM json_populate_recordset(NULL::json_nested_pair, (SELECT json_agg(json_build_object('a', i)) FROM generate_series(1, 3000) i));
+----
+n	s
+3000	4501500
+
+query
+SELECT count(*) AS n FROM json_array_elements((SELECT json_agg(i) FROM generate_series(1, 3000) i));
+----
+n
+3000
+
+statement error expected JSON array
+SELECT * FROM json_populate_record(NULL::json_nested_matrix, '{"d": [["x"], 1]}');
+
+statement error
+SELECT * FROM json_populate_record(NULL::json_nested_pairs, '{"p": [1]}');
+----
+db error: ERROR: cannot call populate_composite on a scalar
+
+
+skipif serenedb
+statement error invalid input syntax for type json
+SELECT * FROM json_array_elements('[1, 2, ]');
+
+skipif serenedb
+statement error invalid input syntax for type json
+SELECT * FROM json_array_elements_text('[1, 2, ]');
+
+skipif serenedb
+statement error invalid input syntax for type json
+SELECT * FROM json_each_text('{"a": 1, }');
+
+skipif serenedb
+statement error invalid input syntax for type json
+SELECT * FROM json_object_keys('{"a": 1, }');
+
+onlyif serenedb
+query
+SELECT (SELECT string_agg(value::text, ',' ORDER BY value::text) FROM json_array_elements('[1, 2, ]')) AS elements, (SELECT string_agg(value, ',' ORDER BY value) FROM json_array_elements_text('[1, 2, ]')) AS texts, (SELECT string_agg(key || '=' || value, ',') FROM json_each_text('{"a": 1, }')) AS pairs, (SELECT string_agg(k, ',') FROM json_object_keys('{"a": 1, }') AS t(k)) AS keys;
+----
+elements	texts	pairs	keys
+1,2	1,2	a=1	a
+
+statement ok
+CREATE TYPE json_nested_ints AS (i int, l int[], s json_nested_pair);
+
+query
+SELECT count(*) AS n, sum(cardinality((r).l)) AS elements, sum((r).l[5]) AS last, sum(((r).s).a) AS a FROM (SELECT json_populate_record(NULL::json_nested_ints, json_build_object('i', i, 'l', json_build_array(i, i, i, i, i), 's', json_build_object('a', i, 'b', 'x'))) AS r FROM generate_series(1, 3000) g(i)) t;
+----
+n	elements	last	a
+3000	15000	4501500	4501500
+
+query
+SELECT * FROM json_populate_record(ROW(1, ARRAY[7, 8], ROW(2, 'b'))::json_nested_ints, '{"i": 3}');
+----
+i	l	s
+3	{7,8}	(2,b)
+
+query
+SELECT * FROM json_populate_recordset(ROW(1, ARRAY[7], NULL)::json_nested_ints, '[{"i": 2}, {"l": [4, 5]}, {"s": {"b": "r"}}]');
+----
+i	l	s
+2	{7}	NULL
+1	{4,5}	NULL
+1	{7}	(,r)
+
+query
+SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": "{1,2}", "s": "(4,z)"}');
+----
+i	l	s
+NULL	{1,2}	(4,z)
+
+query
+SELECT * FROM json_populate_record(NULL::json_nested_pairs, '{"p": ["(1,x)", {"a": 2}, null]}');
+----
+p
+{"(1,x)","(2,)",NULL}
+
+skipif serenedb
+statement error
+SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": [1, "x"]}');
+----
+db error: ERROR: invalid input syntax for type integer: "x"
+
+
+onlyif serenedb
+statement error
+SELECT * FROM json_populate_record(NULL::json_nested_ints, '{"l": [1, "x"]}');
+----
+db error: ERROR: Could not convert string 'x' to INT32
+
+
+statement ok
+DROP TYPE json_nested_ints;
+
+statement ok
+DROP TYPE json_nested_outer;
+
+statement ok
+DROP TYPE json_nested_inner;
+
+statement ok
+DROP TYPE json_nested_pairs;
+
+statement ok
+DROP TYPE json_nested_matrix;
+
+statement ok
+DROP TYPE json_nested_docs;
+
+statement ok
+DROP TYPE json_nested_pair;

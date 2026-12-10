@@ -41,11 +41,10 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t min_ngram_length{3};
     size_t min_cutoff_length{0};
   };
-  static ptr Make(Options opts);
+
+  static constexpr TokenTraits kTraits{};
 
   explicit SparseNGramTokenizer(Options options);
-
-  TokenTraits Traits() const noexcept final { return {}; }
 
   std::tuple<bool, bool> PrepareBatch(BlockTraits traits) const noexcept {
     return {traits.ascii, _generic};
@@ -81,11 +80,11 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
 
   void EnsureScratch();
   template<bool Symbols, bool Generic>
-  IRS_ALIGN_HOT bool Next(Cursor& ctx);
+  bool Next(Cursor& ctx);
   template<bool Symbols, bool Generic>
   uint64_t FillHashes(Cursor& ctx);
   template<TokenLayout Layout, bool Detect, bool Generic>
-  IRS_ALIGN_HOT bool FillBytes(duckdb::string_t value, TokenSink& sink);
+  bool FillBytes(duckdb::string_t value, TokenSink& sink);
   template<TokenLayout Layout, bool Generic>
   bool FillSymbols(duckdb::string_t value, TokenSink& sink);
   template<bool Generic>
@@ -126,5 +125,7 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
   std::vector<uint32_t> _bounds;
   std::vector<uint32_t> _units;
 };
+
+extern template class TypedTokenizer<SparseNGramTokenizer>;
 
 }  // namespace irs::analysis

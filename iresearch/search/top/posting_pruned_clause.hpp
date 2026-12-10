@@ -20,174 +20,169 @@
 
 #pragma once
 
-#include "iresearch/search/top/prune_leaf.hpp"
+#include "iresearch/search/detail/masked_leaf.hpp"
+#include "iresearch/search/detail/window.hpp"
+#include "iresearch/search/top/pruned_leaf.hpp"
 
 namespace irs::top {
 
 template<typename InputType>
-class PostingPrunedClause : public PruneLeafBase<InputType, false> {
-  using Base = PruneLeafBase<InputType, false>;
+class PostingPrunedClause : public PrunedProbeBase<InputType> {
+  using Base = PrunedProbeBase<InputType>;
 
   using Base::_base;
   using Base::_doc;
   using Base::_docs;
   using Base::_freqs;
-  using Base::_left_in_leaf;
+  using Base::_last;
+  using Base::_lazy;
+  using Base::_leaf;
   using Base::_left_in_list;
-  using Base::_len;
-  using Base::_max_in_leaf;
   using Base::_needs_reposition;
   using Base::_provider;
-  using Base::_recipe;
-  using Base::_skip;
-  using Base::_upper_bound;
-  using Base::ReadLeaf;
+  using Base::_walk;
+  using Base::DecodeLazyFreqs;
+  using Base::Matches;
+  using Base::Members;
+  using Base::ReadFill;
 
  public:
+  using Base::AdvanceBlock;
   using Base::MaxScore;
   using Base::Value;
 
   PostingPrunedClause() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
+    _leaf.Single();
+    _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _left_in_leaf = 0;
       _doc = doc_limits::min() + meta.doc_delta;
+      _last = _doc;
     }
   }
 
-  PostingPrunedClause(const PostingMeta& meta, const IndexInput& doc_in,
-                      IndexFeatures layout, const SubReader& segment,
+  PostingPrunedClause(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                      IndexFeatures layout, const SegmentView& segment,
                       const TermReader& field, const detail::ScoreArgs& args) {
     Prepare(meta, doc_in, layout, segment, field, args);
   }
 
-  doc_id_t AdvanceBlock(doc_id_t target) {
-    if (_skip.NumLevels() == 0) [[unlikely]] {
-      return doc_limits::eof();
-    }
-    auto& reader = _skip.Reader();
-    const auto upper_bound = reader.UpperBound();
-    if (upper_bound >= target) {
-      return upper_bound;
-    }
-    const auto below = reader.SkipBoundsBelow();
-    reader.SetSkipBoundsBelow(std::max(below, target));
-    _left_in_list = _skip.Seek(target);
-    reader.SetSkipBoundsBelow(below);
-    _left_in_leaf = 0;
-    _needs_reposition = true;
-    _doc = reader.State().doc;
-    _upper_bound = reader.UpperBound();
-    return _upper_bound;
-  }
-
   ScoreFunction PrepareScore() {
-    SDB_ASSERT(_recipe.segment != nullptr && _recipe.field != nullptr);
-    SDB_ASSERT(_recipe.args.scorer != nullptr);
+    const auto& recipe = _provider.recipe;
+    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
     _provider.freq.value = _gather;
-    return _recipe.args.scorer->PrepareScorer({
-      .segment = *_recipe.segment,
-      .field = _recipe.field->meta(),
-      .doc_attrs = _provider,
-      .fetcher = *_recipe.args.fetcher,
-      .stats = _recipe.args.stats,
-      .boost = _recipe.args.boost,
-    });
+    return irs::detail::PrepareScore(recipe.args, *recipe.segment,
+                                     recipe.field->meta(), _provider);
   }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot) noexcept {
     SDB_ASSERT(slot < kScoreBlock);
-    _gather[slot] = _freqs.data[doc_limits::kBlockSize - _left_in_leaf - 1];
+    _gather[slot] = Freq();
+  }
+
+  IRS_FORCE_INLINE ScoreMask Hits(const doc_id_t* docs, uint32_t n,
+                                  uint32_t* IRS_RESTRICT freqs) {
+    SDB_ASSERT(n != 0 && n <= kScoreBlock);
+    const auto last = docs[n - 1];
+    if (last < _doc) {
+      return 0;
+    }
+    if (n > 2 &&
+        uint64_t{last - docs[0]} * _leaf.Len() <
+          uint64_t{n - 2} * irs::detail::kProbeSteps * (_last - _base)) {
+      return Merge(docs, n, freqs);
+    }
+    ScoreMask hits = 0;
+    for (uint32_t j = 0; j != n; ++j) {
+      const bool hit = Probe(docs[j]) == docs[j];
+      hits |= static_cast<ScoreMask>(hit) << j;
+      DecodeLazyFreqs(hit);
+      freqs[j] = _freqs.data[_leaf.Index()];
+    }
+    return hits;
+  }
+
+  void ScoreWith(const ScoreFunction& score, uint32_t* freqs, score_t* scores,
+                 uint32_t n) {
+    _provider.freq.value = freqs;
+    score.Score(scores, static_cast<scores_size_t>(n));
+    _provider.freq.value = _gather;
+  }
+
+  uint32_t Keep(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
+                uint32_t n) {
+    uint32_t kept = 0;
+    Members(docs, n,
+            [&](uint32_t i, doc_id_t doc, bool hit, uint32_t freq)
+              IRS_FORCE_INLINE {
+                docs[kept] = doc;
+                scores[kept] = scores[i];
+                _gather[kept] = freq;
+                kept += static_cast<uint32_t>(hit);
+              });
+    return kept;
   }
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) {
     if (target <= _doc) [[unlikely]] {
       return _doc;
     }
-    if (_left_in_leaf != 0 && target <= _max_in_leaf) [[likely]] {
-      return _doc = TakeFrom(target);
+    if (target <= _last) [[likely]] {
+      return _doc = _leaf.Find(std::begin(_docs), _base, target);
     }
     return ProbeSlow(target);
   }
 
  private:
-  IRS_FORCE_INLINE doc_id_t TakeFrom(doc_id_t target) noexcept {
-    if (_len == doc_limits::kBlockSize) [[likely]] {
-      const auto* const it =
-        BranchlessLowerBound<doc_limits::kBlockSize>(std::begin(_docs), target);
-      _left_in_leaf = static_cast<uint32_t>(std::end(_docs) - it) - 1;
-      return *it;
-    }
-    for (;;) {
-      const auto doc = *(std::end(_docs) - _left_in_leaf);
-      --_left_in_leaf;
-      if (target <= doc) {
-        return doc;
-      }
-    }
+  IRS_FORCE_INLINE uint32_t Freq() noexcept {
+    DecodeLazyFreqs();
+    return _freqs.data[_leaf.Index()];
   }
 
-  doc_id_t SeekToBlock(doc_id_t target) {
-    if (_skip.NumLevels() == 0) [[unlikely]] {
-      return doc_limits::eof();
-    }
-    auto& reader = _skip.Reader();
-    const auto upper_bound = reader.UpperBound();
-    if (upper_bound >= target) {
-      return upper_bound;
-    }
-    const auto below = reader.SkipBoundsBelow();
-    reader.SetSkipBoundsBelow(std::max(below, target));
-    _left_in_list = _skip.Seek(target);
-    reader.SetSkipBoundsBelow(below);
-    _left_in_leaf = 0;
-    _needs_reposition = true;
-    _upper_bound = reader.UpperBound();
-    return _upper_bound;
+  IRS_NO_INLINE ScoreMask Merge(const doc_id_t* docs, uint32_t n,
+                                uint32_t* IRS_RESTRICT freqs) {
+    doc_id_t targets[kScoreBlock];
+    std::fill(std::copy_n(docs, n, targets), std::end(targets),
+              doc_limits::eof());
+    ScoreMask hits = 0;
+    Matches(targets, n, [&](uint32_t i, uint32_t freq) IRS_FORCE_INLINE {
+      freqs[i] = freq;
+      hits |= ScoreMask{1} << i;
+    });
+    return hits;
   }
 
   IRS_NO_INLINE doc_id_t ProbeSlow(doc_id_t target) {
     if (!_needs_reposition) [[likely]] {
-      if (const auto span = _max_in_leaf - _base;
-          target - _max_in_leaf <= span || target <= _upper_bound) [[likely]] {
+      if (const auto span = _last - _base;
+          target - _last <= span || target <= _walk.UpperBound()) [[likely]] {
         if (_left_in_list == 0) [[unlikely]] {
-          _left_in_leaf = 0;
           return _doc = doc_limits::eof();
         }
-        ReadLeaf(_max_in_leaf);
-        if (target <= _max_in_leaf) [[likely]] {
-          return _doc = TakeFrom(target);
+        ReadFill(_last);
+        if (target <= _last) [[likely]] {
+          return _doc = _leaf.Find(std::begin(_docs), _base, target);
         }
       }
     }
-    if (_skip.Reader().IsLessThanUpperBound(target)) [[unlikely]] {
-      if (!doc_limits::eof(SeekToBlock(target))) {
-        _doc = _skip.Reader().State().doc;
-      }
-    }
-    if (_left_in_leaf == 0) [[unlikely]] {
+    AdvanceBlock(target);
+    if (_needs_reposition) {
       if (_left_in_list == 0) [[unlikely]] {
         return _doc = doc_limits::eof();
       }
       Base::Reposition();
-      ReadLeaf(_doc);
+      ReadFill(_doc);
     }
-    for (;;) {
-      while (_left_in_leaf != 0) {
-        const auto doc = *(std::end(_docs) - _left_in_leaf);
-        --_left_in_leaf;
-        if (target <= doc) {
-          return _doc = doc;
-        }
-      }
+    while (_last < target) {
       if (_left_in_list == 0) [[unlikely]] {
         return _doc = doc_limits::eof();
       }
-      ReadLeaf(*(std::end(_docs) - 1));
+      ReadFill(_last);
     }
+    return _doc = _leaf.Find(std::begin(_docs), _base, target);
   }
 
   ABSL_CACHELINE_ALIGNED uint32_t _gather[kScoreBlock]{};

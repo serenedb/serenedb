@@ -18,11 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/index/typed_terms.hpp>
-#include <iresearch/search/filters/granular_range_filter.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -32,6 +30,126 @@
 #include "ts_common.hpp"
 
 namespace sdb::connector {
+namespace {
+
+// Copy the term before the next bound reuses the tokenizer's buffers.
+// No tokens means no match, which is distinct from an unbounded NULL.
+bool AnalyzeRangeBound(irs::analysis::Tokenizer& analyzer,
+                       const duckdb::Value& value, std::string_view label,
+                       irs::bstring& out) {
+  const auto& text = duckdb::StringValue::Get(value);
+  irs::ValueAnalyzer value_analyzer;
+  irs::ValueTokens tokens;
+  if (!value_analyzer.Analyze(analyzer, text, tokens)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(label, " failed to analyse '", text, "'"),
+      ERR_HINT("The column's analyzer rejected the bound value."));
+  }
+  const auto terms = tokens.terms();
+  if (terms.empty()) {
+    return false;
+  }
+  if (terms.size() > 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(label,
+              " produced multiple tokens; range comparison "
+              "requires a single token"),
+      ERR_HINT("Use a bound that produces a single token with the column's "
+               "analyzer."));
+  }
+  out.assign(terms[0].AsBytesView());
+  return true;
+}
+
+bool IsText(duckdb::LogicalTypeId id) noexcept {
+  return id == duckdb::LogicalTypeId::VARCHAR ||
+         id == duckdb::LogicalTypeId::BLOB;
+}
+
+void AddRange(BoolTarget parent, const FilterContext& ctx,
+              const SearchColumnInfo& column_info, const RangeArgs& args,
+              std::string_view label) {
+  SDB_ASSERT(args.min || args.max);
+  const auto col_type = column_info.logical_type.id();
+  const auto& bound = args.min ? *args.min : *args.max;
+  const auto val_type = bound.type().id();
+  bool compatible = false;
+  if (IsText(col_type)) {
+    compatible = IsText(val_type);
+  } else if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
+    compatible = val_type == duckdb::LogicalTypeId::BOOLEAN;
+  } else if (term_dict::IsNumeric(col_type)) {
+    compatible = term_dict::IsNumeric(val_type);
+  } else {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(label, ": unsupported column type ",
+                            column_info.logical_type.ToString()),
+                    ERR_HINT("Range comparisons are supported on VARCHAR, "
+                             "BLOB, BOOLEAN and numeric columns."));
+  }
+  if (!compatible) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(label, " bound type ", bound.type().ToString(),
+                            " is incompatible with column type ",
+                            column_info.logical_type.ToString()),
+                    ERR_HINT("Bounds must match the column's type family "
+                             "(VARCHAR / BLOB / BOOLEAN / numeric)."));
+  }
+
+  if (IsText(col_type)) {
+    irs::ByRangeOptions options;
+    const auto analyze = [&](const duckdb::Value* value, bool inclusive,
+                             irs::bstring& term, irs::BoundType& type) {
+      if (!value) {
+        return true;
+      }
+      type = inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
+      return AnalyzeRangeBound(ctx.tokenizer, *value, label, term);
+    };
+    const bool has_min = analyze(args.min, args.min_incl, options.range.min,
+                                 options.range.min_type);
+    const bool has_max = analyze(args.max, args.max_incl, options.range.max,
+                                 options.range.max_type);
+    if (!has_min || !has_max) {
+      AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
+      return;
+    }
+    auto& range = AddMaybeNegated<irs::ByRange>(parent, ctx, column_info);
+    SetField(range, column_info);
+    range.SetBoost(ctx.boost);
+    SetLeafScorer(range, column_info);
+    *range.mutable_options() = std::move(options);
+    return;
+  }
+
+  if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
+    const auto accepts = [&](bool value) {
+      if (args.min) {
+        const bool min = args.min->GetValue<bool>();
+        if (args.min_incl ? value < min : value <= min) {
+          return false;
+        }
+      }
+      if (args.max) {
+        const bool max = args.max->GetValue<bool>();
+        if (args.max_incl ? value > max : value >= max) {
+          return false;
+        }
+      }
+      return true;
+    };
+    AddBools(MaybeNegated(parent, ctx, column_info), column_info,
+             accepts(false), accepts(true), ctx.boost);
+    return;
+  }
+
+  AddNumericRange(MaybeNegated(parent, ctx, column_info), ctx, column_info,
+                  args.min, !args.min_incl, args.max, !args.max_incl);
+}
+
+}  // namespace
 
 RangeArgs ParseRangeArgs(const duckdb::BoundFunctionExpression& func) {
   static constexpr std::string_view kSyntaxHint =
@@ -53,7 +171,9 @@ RangeArgs ParseRangeArgs(const duckdb::BoundFunctionExpression& func) {
              {"ts_between min_incl", kSyntaxHint});
   GetBoolArg(*func.GetChildren()[3], out.max_incl,
              {"ts_between max_incl", kSyntaxHint});
-  if (out.min && out.max && out.min->type().id() != out.max->type().id()) {
+  if (out.min && out.max && out.min->type().id() != out.max->type().id() &&
+      !(term_dict::IsNumeric(out.min->type().id()) &&
+        term_dict::IsNumeric(out.max->type().id()))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ts_between bounds have mismatched types: ",
@@ -101,127 +221,16 @@ void FromHalfRange(BoolTarget parent, const FilterContext& ctx,
                "for unbounded semantics."));
   }
 
-  const auto col_type = column_info.logical_type.id();
-  const auto val_type = bound_val->type().id();
-  auto type_mismatch = [&] {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(label, " bound type ", bound_val->type().ToString(),
-              " is incompatible with column type ",
-              column_info.logical_type.ToString()),
-      ERR_HINT("The bound's type must match the column's type family "
-               "(VARCHAR / BOOLEAN / numeric)."));
-  };
-  if (col_type == duckdb::LogicalTypeId::VARCHAR ||
-      col_type == duckdb::LogicalTypeId::BLOB) {
-    if (val_type != duckdb::LogicalTypeId::VARCHAR &&
-        val_type != duckdb::LogicalTypeId::BLOB) {
-      type_mismatch();
-    }
-  } else if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
-    if (val_type != duckdb::LogicalTypeId::BOOLEAN) {
-      type_mismatch();
-    }
-  } else if (IsNumericTypeId(col_type)) {
-    if (!IsRangeNumericValueType(val_type)) {
-      type_mismatch();
-    }
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(label, ": unsupported column type ",
-                            column_info.logical_type.ToString()),
-                    ERR_HINT("Range comparisons are supported on VARCHAR, "
-                             "BOOLEAN and numeric columns."));
-  }
-
-  ValidateFilterType(col_type);
-  const auto bound_type =
-    inclusive ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-
-  if (col_type == duckdb::LogicalTypeId::VARCHAR ||
-      col_type == duckdb::LogicalTypeId::BLOB) {
-    auto text = duckdb::StringValue::Get(*bound_val);
-    auto& analyzer = ctx.tokenizer;
-    irs::ValueAnalyzer value_analyzer;
-    irs::ValueTokens tokens;
-    if (!value_analyzer.Analyze(analyzer, text, tokens)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(label, " failed to analyse '", text, "'"),
-        ERR_HINT("The column's analyzer rejected the bound value."));
-    }
-    const auto toks = tokens.terms();
-    if (toks.empty()) {
-      AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
-      return;
-    }
-    if (toks.size() > 1) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(label,
-                " produced multiple tokens; range comparison "
-                "requires a single token"),
-        ERR_HINT("Use ts_between(min, max, ...) for multi-component bounds."));
-    }
-    auto& range = AddMaybeNegated<irs::ByRange>(parent, ctx, column_info);
-    *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-    range.SetBoost(ctx.boost);
-    SetLeafScorer(range, column_info);
-    auto* options = range.mutable_options();
-    auto& rng = options->range;
-    if (is_lower) {
-      rng.min.assign(irs::AsBytesView(toks[0]));
-      rng.min_type = bound_type;
-    } else {
-      rng.max.assign(irs::AsBytesView(toks[0]));
-      rng.max_type = bound_type;
-    }
-    return;
-  }
-
-  if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
-    auto& range = AddMaybeNegated<irs::ByRange>(parent, ctx, column_info);
-    *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-    range.SetBoost(ctx.boost);
-    SetLeafScorer(range, column_info);
-    auto* options = range.mutable_options();
-    auto& rng = options->range;
-    auto bytes = irs::ViewCast<irs::byte_type>(
-      irs::BooleanTerm(bound_val->GetValue<bool>()));
-    if (is_lower) {
-      rng.min.assign(bytes);
-      rng.min_type = bound_type;
-    } else {
-      rng.max.assign(bytes);
-      rng.max_type = bound_type;
-    }
-    return;
-  }
-
-  auto& range = AddMaybeNegated<irs::ByGranularRange>(parent, ctx, column_info);
-  *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-  range.SetBoost(ctx.boost);
-  SetLeafScorer(range, column_info);
-  auto* options = range.mutable_options();
-  auto& rng = options->range;
-  auto cast = bound_val->type() == column_info.logical_type
-                ? *bound_val
-                : bound_val->DefaultCastAs(column_info.logical_type);
-  WithNumericValue(col_type, cast, [&](auto v) {
-    if (is_lower) {
-      irs::SetGranularNumericTerm(rng.min, v);
-      rng.min_type = bound_type;
-    } else {
-      irs::SetGranularNumericTerm(rng.max, v);
-      rng.max_type = bound_type;
-    }
-  });
+  RangeArgs args;
+  (is_lower ? args.min : args.max) = bound_val;
+  (is_lower ? args.min_incl : args.max_incl) = inclusive;
+  AddRange(parent, ctx, column_info, args, label);
 }
 
 void FromBetween(BoolTarget parent, const FilterContext& ctx,
                  const SearchColumnInfo& column_info,
                  const duckdb::BoundFunctionExpression& func) {
-  auto args = ParseRangeArgs(func);
+  const auto args = ParseRangeArgs(func);
   if (!args.min && !args.max) {
     if (ctx.negated) {
       AddFilter<irs::Empty>(parent);
@@ -230,106 +239,7 @@ void FromBetween(BoolTarget parent, const FilterContext& ctx,
     }
     return;
   }
-
-  const auto col_type = column_info.logical_type.id();
-  const auto* val_sample = args.min ? args.min : args.max;
-  const auto val_type = val_sample->type().id();
-
-  auto type_mismatch = [&] {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_between bound type ", val_sample->type().ToString(),
-              " is incompatible with column type ",
-              column_info.logical_type.ToString()),
-      ERR_HINT("Both bounds must match the column's type "
-               "family (VARCHAR / BOOLEAN / numeric)."));
-  };
-  if (col_type == duckdb::LogicalTypeId::VARCHAR ||
-      col_type == duckdb::LogicalTypeId::BLOB) {
-    if (val_type != duckdb::LogicalTypeId::VARCHAR &&
-        val_type != duckdb::LogicalTypeId::BLOB) {
-      type_mismatch();
-    }
-    if (column_info.tokenizer.analyzer->type() !=
-        irs::Type<irs::KeywordTokenizer>::id()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ts_between on VARCHAR field requires keyword-analyzed column"),
-        ERR_HINT("Recreate the inverted index with the keyword tokenizer "
-                 "for this column, or use ts_lt/ts_le/ts_gt/ts_ge for "
-                 "analyzed-text bounds."));
-    }
-  } else if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
-    if (val_type != duckdb::LogicalTypeId::BOOLEAN) {
-      type_mismatch();
-    }
-  } else if (IsNumericTypeId(col_type)) {
-    if (!IsRangeNumericValueType(val_type)) {
-      type_mismatch();
-    }
-  } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_between: unsupported column type ",
-                            column_info.logical_type.ToString()),
-                    ERR_HINT("ts_between is supported on VARCHAR (identity "
-                             "analyzer), BOOLEAN and numeric columns."));
-  }
-
-  ValidateFilterType(col_type);
-
-  if (col_type == duckdb::LogicalTypeId::VARCHAR ||
-      col_type == duckdb::LogicalTypeId::BLOB) {
-    auto& range = AddMaybeNegated<irs::ByRange>(parent, ctx, column_info);
-    *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-    range.SetBoost(ctx.boost);
-    SetLeafScorer(range, column_info);
-    auto* options = range.mutable_options();
-    FillByRangeOptionsVarchar(args, *options);
-  } else if (col_type == duckdb::LogicalTypeId::BOOLEAN) {
-    auto& range = AddMaybeNegated<irs::ByRange>(parent, ctx, column_info);
-    *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-    range.SetBoost(ctx.boost);
-    SetLeafScorer(range, column_info);
-    auto* options = range.mutable_options();
-    auto& rng = options->range;
-    if (args.min) {
-      rng.min.assign(irs::ViewCast<irs::byte_type>(
-        irs::BooleanTerm(args.min->GetValue<bool>())));
-      rng.min_type =
-        args.min_incl ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-    }
-    if (args.max) {
-      rng.max.assign(irs::ViewCast<irs::byte_type>(
-        irs::BooleanTerm(args.max->GetValue<bool>())));
-      rng.max_type =
-        args.max_incl ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-    }
-  } else {
-    auto& range =
-      AddMaybeNegated<irs::ByGranularRange>(parent, ctx, column_info);
-    *range.mutable_field_id() = PickPerKindFieldId(column_info, col_type);
-    range.SetBoost(ctx.boost);
-    SetLeafScorer(range, column_info);
-    auto* range_opts = range.mutable_options();
-    auto& rng = range_opts->range;
-    auto emit_bound = [&](const duckdb::Value& v,
-                          irs::ByGranularRangeOptions::terms& boundary,
-                          irs::BoundType& bt, bool incl) {
-      auto cast = v.type() == column_info.logical_type
-                    ? v
-                    : v.DefaultCastAs(column_info.logical_type);
-      WithNumericValue(col_type, cast, [&](auto val) {
-        irs::SetGranularNumericTerm(boundary, val);
-      });
-      bt = incl ? irs::BoundType::Inclusive : irs::BoundType::Exclusive;
-    };
-    if (args.min) {
-      emit_bound(*args.min, rng.min, rng.min_type, args.min_incl);
-    }
-    if (args.max) {
-      emit_bound(*args.max, rng.max, rng.max_type, args.max_incl);
-    }
-  }
+  AddRange(parent, ctx, column_info, args, "ts_between");
 }
 
 }  // namespace sdb::connector

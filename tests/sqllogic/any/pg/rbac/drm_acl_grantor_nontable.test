@@ -81,6 +81,14 @@ t
 
 
 # The grantor cannot be dropped while it is the grantor of the column grant.
+skipif serenedb
+statement error
+DROP ROLE dag_vedernikoff;
+----
+db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_vedernikoff;
 ----
@@ -88,6 +96,14 @@ db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects d
 
 
 # The dependent grantee is independently pinned by the same ACL row.
+skipif serenedb
+statement error
+DROP ROLE dag_clickclack;
+----
+db error: ERROR: role "dag_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_clickclack;
 ----
@@ -144,6 +160,14 @@ statement ok
 RESET ROLE;
 
 
+skipif serenedb
+statement error
+DROP ROLE dag_vedernikoff;
+----
+db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_vedernikoff;
 ----
@@ -198,6 +222,14 @@ statement ok
 RESET ROLE;
 
 
+skipif serenedb
+statement error
+DROP ROLE dag_vedernikoff;
+----
+db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_vedernikoff;
 ----
@@ -252,6 +284,14 @@ statement ok
 RESET ROLE;
 
 
+skipif serenedb
+statement error
+DROP ROLE dag_vedernikoff;
+----
+db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_vedernikoff;
 ----
@@ -307,6 +347,14 @@ statement ok
 RESET ROLE;
 
 
+skipif serenedb
+statement error
+DROP ROLE dag_vedernikoff;
+----
+db error: ERROR: role "dag_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
+
+
+onlyif serenedb
 statement error
 DROP ROLE dag_vedernikoff;
 ----

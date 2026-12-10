@@ -27,8 +27,8 @@
 
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/collect_scored.hpp"
-#include "iresearch/search/detail/conjunction_scored.hpp"
+#include "iresearch/search/detail/conjunction.hpp"
+#include "iresearch/search/detail/window_set.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/lead/make.hpp"
@@ -46,8 +46,8 @@ Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   }
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  const auto& doc = *detail::DocOf(own);
-  return detail::ResolveInput(doc, [&]<typename Input> -> Result {
+  const auto* const doc = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Result {
     return make.template operator()<detail::PostingLead<Input>>(
       meta, doc, detail::LayoutOf(own), detail::BoundsOf(own));
   });

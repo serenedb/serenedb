@@ -22,10 +22,7 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <array>
 #include <cstddef>
-#include <cstdint>
-#include <memory>
 #include <string_view>
 
 #include "network/http/compression.h"
@@ -34,22 +31,16 @@ namespace sdb::network::http {
 
 inline constexpr size_t kOutBlock = 16 * 1024;
 
+inline constexpr LevelRange kZstdLevels{.min = -(1 << 17), .max = 8};
+inline constexpr LevelRange kBrotliLevels{.min = 1, .max = 6};
+inline constexpr LevelRange kDeflateLevels{.min = 1, .max = 9};
+inline constexpr LevelRange kLz4Levels{.min = 0, .max = 9};
+
 [[noreturn]] void ThrowCodecError(std::string_view coding,
                                   std::string_view detail);
 [[noreturn]] void ThrowCorrupt(std::string_view coding,
                                std::string_view detail);
 
-std::unique_ptr<ContentEncoder> MakeGzipEncoder();
-std::unique_ptr<ContentDecoder> MakeGzipDecoder();
-std::unique_ptr<ContentEncoder> MakeZstdEncoder();
-std::unique_ptr<ContentDecoder> MakeZstdDecoder();
-std::unique_ptr<ContentEncoder> MakeLz4Encoder();
-std::unique_ptr<ContentDecoder> MakeLz4Decoder();
-std::unique_ptr<ContentEncoder> MakeZxcEncoder();
-std::unique_ptr<ContentDecoder> MakeZxcDecoder();
-std::unique_ptr<ContentEncoder> MakeBrotliEncoder();
-std::unique_ptr<ContentDecoder> MakeBrotliDecoder();
-std::unique_ptr<ContentEncoder> MakeSnappyEncoder();
-std::unique_ptr<ContentDecoder> MakeSnappyDecoder();
+using DecodeSink = absl::FunctionRef<void(std::string_view)>;
 
 }  // namespace sdb::network::http

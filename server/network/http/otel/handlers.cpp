@@ -28,21 +28,23 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/formats/protobuf.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
-#include <protozero/pbf_writer.hpp>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <variant>
 
-#include "connector/duckdb_client_state.h"
 #include "connector/functions/otel.h"
 #include "network/http/common.h"
 #include "network/http/handler.h"
@@ -54,6 +56,7 @@
 #include "otel/protojson.h"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
+#include "utils/json_builder.h"
 
 // Endpoint paths, response shapes and status codes follow the OTLP/HTTP spec:
 // https://opentelemetry.io/docs/specs/otlp/#otlphttp
@@ -81,6 +84,7 @@ inline constexpr std::string_view kProtobufContentType =
 // google.rpc.Code, the enum google.rpc.Status carries:
 // https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto
 inline constexpr int32_t kCodeInvalidArgument = 3;
+inline constexpr int32_t kCodePermissionDenied = 7;
 inline constexpr int32_t kCodeInternal = 13;
 inline constexpr int32_t kCodeUnavailable = 14;
 
@@ -88,17 +92,17 @@ inline constexpr int32_t kCodeUnavailable = 14;
 // and the message is two fields, so it is written directly:
 //   int32 code = 1; string message = 2;
 // https://github.com/googleapis/googleapis/blob/master/google/rpc/status.proto
-inline constexpr protozero::pbf_tag_type kStatusCodeField = 1;
-inline constexpr protozero::pbf_tag_type kStatusMessageField = 2;
+inline constexpr uint32_t kStatusCodeField = 1;
+inline constexpr uint32_t kStatusMessageField = 2;
 
 std::string EncodeStatus(int32_t code, std::string_view message) {
   std::string out;
-  protozero::pbf_writer status{out};
+  duckdb::ProtobufWriter<std::string> status{out};
   if (code != 0) {
-    status.add_int32(kStatusCodeField, code);
+    status.AddInt32(kStatusCodeField, code);
   }
   if (!message.empty()) {
-    status.add_string(kStatusMessageField, message.data(), message.size());
+    status.AddString(kStatusMessageField, message);
   }
   return out;
 }
@@ -111,16 +115,13 @@ void WriteStatus(HttpResponseWriter& writer, HttpStatus status, int32_t code,
     writer.Fixed(status, kProtobufContentType, EncodeStatus(code, message));
     return;
   }
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"code":)");
-  sb.append(static_cast<int64_t>(code));
-  sb.append_raw(R"(,"message":)");
-  sb.escape_and_append_with_quotes(message);
-  sb.append_raw(R"(,"details":[]})");
-  auto view = sb.view();
-  writer.Json(status, view.error() == simdjson::SUCCESS
-                        ? view.value()
-                        : std::string_view{R"({"code":13})"});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"code":)");
+  sb.Append(static_cast<int64_t>(code));
+  sb.AppendRaw(R"(,"message":)");
+  sb.AppendQuoted(message);
+  sb.AppendRaw(R"(,"details":[]})");
+  writer.Json(status, sb.View());
 }
 
 // A full success is the empty Export<Signal>ServiceResponse; a partial one
@@ -132,24 +133,21 @@ void WriteExportResponse(HttpResponseWriter& writer, std::string_view field,
     // An empty Export<Signal>ServiceResponse: no bytes on the wire, `{}` in
     // ProtoJSON.
     if (protobuf) {
-      writer.Fixed(HttpStatus::Ok, kProtobufContentType, {});
+      writer.Fixed(HttpStatus::Ok, kProtobufContentType, "");
     } else {
       writer.Json(HttpStatus::Ok, "{}");
     }
     return;
   }
-  simdjson::builder::string_builder sb;
-  sb.append_raw(R"({"partialSuccess":{")");
-  sb.append_raw(field);
-  sb.append_raw(R"(":)");
-  sb.append(rejected);
-  sb.append_raw(R"(,"errorMessage":)");
-  sb.escape_and_append_with_quotes(error_message);
-  sb.append_raw("}}");
-  auto view = sb.view();
-  writer.Json(HttpStatus::Ok, view.error() == simdjson::SUCCESS
-                                ? view.value()
-                                : std::string_view{"{}"});
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"partialSuccess":{")");
+  sb.AppendRaw(field);
+  sb.AppendRaw(R"(":)");
+  sb.Append(rejected);
+  sb.AppendRaw(R"(,"errorMessage":)");
+  sb.AppendQuoted(error_message);
+  sb.AppendRaw("}}");
+  writer.Json(HttpStatus::Ok, sb.View());
 }
 
 bool IsJsonRequest(const HttpRequest& request) {
@@ -171,13 +169,18 @@ struct InsertOutcome {
 
 // https://opentelemetry.io/docs/specs/otlp/#failures-1
 InsertOutcome Failed(const duckdb::ErrorData& error) {
-  auto sql = network::pg::DuckErrorToSqlData(error);
+  auto sql = irs::pg::ToSqlError(error);
   if (sql.errcode == ERRCODE_UNDEFINED_TABLE) {
-    return {HttpStatus::InternalError, kCodeInternal,
+    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             absl::StrCat("the OpenTelemetry schema is missing: ", sql.errmsg)};
   }
   if (sql.errcode == ERRCODE_INVALID_TABLE_DEFINITION) {
-    return {HttpStatus::InternalError, kCodeInternal, std::move(sql.errmsg)};
+    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
+            std::move(sql.errmsg)};
+  }
+  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE) {
+    return {HttpStatus::Forbidden, kCodePermissionDenied,
+            std::move(sql.errmsg)};
   }
   char state[pg::kSqlStateSize];
   pg::UnpackSqlState(state, sql.errcode);
@@ -194,6 +197,29 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
   return {HttpStatus::InternalError, kCodeInternal, std::move(sql.errmsg)};
 }
 
+InsertOutcome NotPrepared(const duckdb::ErrorData& error) {
+  auto outcome = Failed(error);
+  if (outcome.code != kCodePermissionDenied) {
+    outcome.status = HttpStatus::ServiceUnavailable;
+    outcome.code = kCodeUnavailable;
+  }
+  return outcome;
+}
+
+yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
+                                           PreparedSlotId slot,
+                                           std::string_view sql) {
+  auto prepared = network::PrepareCached(ctx, slot, sql);
+  if (prepared.error) {
+    co_return Failed(*prepared.error);
+  }
+  auto result = co_await ctx.RunPrepared(*prepared.statement);
+  if (!result->HasError()) {
+    co_return InsertOutcome{};
+  }
+  co_return Failed(result->GetErrorObject());
+}
+
 template<typename Signal>
 yaclib::Task<InsertOutcome> RunSourceInsert(
   RequestContext& ctx, size_t target, const typename Signal::Request& request) {
@@ -202,17 +228,17 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   using Request = const typename Signal::Request;
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
-  auto& entry = ctx.PreparedSlot(Signal::kSlots[target]);
-  if (auto error = network::EnsurePrepared(
-        ctx, entry, InsertSql(schema, table, Signal::kSources[target]))) {
-    co_return Failed(*error);
+  const auto sql = InsertSql(schema, table, Signal::kSources[target]);
+  auto prepared = network::PrepareCached(ctx, Signal::kSlots[target], sql);
+  if (prepared.error) {
+    co_return NotPrepared(*prepared.error);
   }
-  auto& connection = connector::GetSereneDBContext(*ctx.Connection().context);
+  auto& connection = ConnectionContext::Get(*ctx.Connection().context);
   connection.SetSideChannel(&request);
   const absl::Cleanup clear = [&] {
     connection.SetSideChannel<Request>(nullptr);
   };
-  auto result = co_await ctx.RunPrepared(*entry.statement);
+  auto result = co_await ctx.RunPrepared(*prepared.statement);
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }
@@ -282,6 +308,26 @@ struct MetricsSignal {
       ParseMetricsRequest(raw, parser, out, /*padded=*/true);
     }
   }
+
+  static std::array<bool, kSlots.size()> Present(const Request& request) {
+    std::array<bool, kSlots.size()> present{};
+    for (const auto& resource : request.resources) {
+      for (const auto& scope : resource.scopes) {
+        for (const auto& metric : scope.records) {
+          std::visit(
+            [&]<typename Data>(const Data& data) {
+              if constexpr (!std::is_same_v<Data, std::monostate>) {
+                if (!data.data_points.empty()) {
+                  present[metric.data.index() - 1] = true;
+                }
+              }
+            },
+            metric.data);
+        }
+      }
+    }
+    return present;
+  }
 };
 
 // Answers a failed insert; false when there is nothing to answer.
@@ -321,14 +367,41 @@ class ExportHandler final : public HttpHandler {
     typename Signal::Request decoded;
     try {
       Signal::Decode(raw, protobuf, parser, decoded);
+      decoded.wire_bytes = raw.size();
     } catch (const std::exception& error) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
                   error.what(), protobuf);
       co_return {};
     }
-    for (size_t target = 0; target < Signal::kTargets.size(); ++target) {
-      const auto outcome =
-        co_await RunSourceInsert<Signal>(ctx, target, decoded);
+    if constexpr (Signal::kTargets.size() == 1) {
+      const auto outcome = co_await RunSourceInsert<Signal>(ctx, 0, decoded);
+      if (WriteFailure(writer, outcome, protobuf)) {
+        co_return {};
+      }
+    } else {
+      const auto present = Signal::Present(decoded);
+      const bool transaction =
+        std::count(present.begin(), present.end(), true) > 1;
+      InsertOutcome outcome;
+      if (transaction) {
+        outcome = co_await RunTransaction(ctx, PreparedSlotId::Begin, "BEGIN");
+      }
+      for (size_t target = 0;
+           outcome.status == HttpStatus::Ok && target < Signal::kTargets.size();
+           ++target) {
+        if (present[target]) {
+          outcome = co_await RunSourceInsert<Signal>(ctx, target, decoded);
+        }
+      }
+      if (transaction) {
+        if (outcome.status == HttpStatus::Ok) {
+          outcome =
+            co_await RunTransaction(ctx, PreparedSlotId::Commit, "COMMIT");
+        }
+        if (outcome.status != HttpStatus::Ok) {
+          co_await RunTransaction(ctx, PreparedSlotId::Rollback, "ROLLBACK");
+        }
+      }
       if (WriteFailure(writer, outcome, protobuf)) {
         co_return {};
       }

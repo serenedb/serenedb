@@ -20,109 +20,72 @@
 
 #include "connector/duckdb_storage_extension.h"
 
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
-#include <duckdb/storage/storage_extension.hpp>
-#include <duckdb/storage/storage_manager.hpp>
-#include <duckdb/transaction/duck_transaction_manager.hpp>
-#include <iresearch/utils/debugging.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/storage/storage_extension.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/system_compiler.hpp>
+#include <memory>
+#include <vector>
 
 #include "catalog/boot.h"
 #include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/foreign_server.h"
-#include "connector/duckdb_client_state.h"
+#include "catalog/foreign_database.h"
 #include "connector/optimizer/iresearch_plan.h"
 #include "connector/optimizer/wrap_unsupported_types.h"
-#include "pg/connection_context.h"
-#include "pg/pg_types.h"
-#include "pg/sql_utils.h"
-#include "server/utils/app_server.h"
+#include "pg/catalog/functions/functions.h"
+#include "search/store.h"
 
 namespace sdb::connector {
 namespace {
 
 duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
-  duckdb::optional_ptr<duckdb::StorageExtensionInfo> storage_info,
+  duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
-  const duckdb::string& name, duckdb::AttachInfo& info,
+  const duckdb::string&, duckdb::AttachInfo& info,
   duckdb::AttachOptions& options) {
-  if (!info.path.empty() && info.path != IN_MEMORY_PATH) {
+  if (options.access_mode != duckdb::AccessMode::READ_ONLY) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("cannot attach \"", info.path,
               "\" as a SereneDB database: a SereneDB database is created "
-              "with CREATE DATABASE"));
+              "with CREATE DATABASE"),
+      ERR_HINT(
+        "Attach the server directory of another server with READ_ONLY."));
   }
-  if (info.on_conflict == duckdb::OnCreateConflict::ERROR_ON_CONFLICT &&
-      duckdb::DatabaseManager::Get(context).GetDatabase(info.name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_DATABASE),
-                    ERR_MSG("database \"", info.name.GetIdentifierName(),
-                            "\" already exists"));
-  }
-  auto& cluster = catalog::ClusterOf(context);
-  const auto transaction = cluster.GetCatalogTransaction(context);
-  auto entry = cluster.GetCatalogSet(duckdb::CatalogType::DATABASE_ENTRY)
-                 .GetEntry(transaction, info.name);
-  if (!entry) {
-    duckdb::CreateDatabaseInfo database;
-    database.SetName(info.name);
-    for (const auto* key : {"block_size", "row_group_size"}) {
-      if (auto option = options.options.find(key);
-          option != options.options.end()) {
-        database.options.emplace(key, option->second);
-      }
-    }
-    auto* connection = GetSereneDBContextPtr(context);
-    database.permissions.owner =
-      connection ? connection->GetRoleId() : pg::kRootUser;
-    entry = cluster.CreateDatabase(transaction, database);
-    cluster.LogArtifact(
-      duckdb::CatalogType::DATABASE_ENTRY, cluster.GetAttached().oid,
-      entry->oid, catalog::DatabaseArtifacts(cluster.GetAttached(), entry->oid),
-      false);
-    SDB_IF_FAILURE("unable_to_create") {
-      THROW_SQL_ERROR(ERR_MSG("internal error"));
-    }
-  }
-  db.oid = entry->oid;
-  if (info.path.empty()) {
-    info.path = static_cast<const catalog::DataDirectory&>(*storage_info)
-                  .DatabaseFile(entry->oid);
-  }
-  // Every serenedb on-disk format sits behind our storage version, so a
-  // duckdb-version database is unaffected by anything we change.
-  catalog::RequestSereneDBStorageVersion(options);
-  return duckdb::make_uniq<catalog::SereneDBCatalog>(db);
-}
-
-duckdb::unique_ptr<duckdb::TransactionManager> CreateTransactionManager(
-  duckdb::optional_ptr<duckdb::StorageExtensionInfo> storage_info,
-  duckdb::AttachedDatabase& db, duckdb::Catalog& catalog) {
-  return duckdb::make_uniq<duckdb::DuckTransactionManager>(db);
+  return catalog::AttachForeignDatabase(context, db, info, options);
 }
 
 }  // namespace
 
-void RegisterSereneDBStorage(
-  duckdb::DBConfig& config, duckdb::shared_ptr<catalog::DataDirectory> layout) {
+std::vector<std::shared_ptr<search::Store>> InvertedStorages(
+  duckdb::AttachedDatabase& db) {
+  std::vector<std::shared_ptr<search::Store>> storages;
+  catalog::ForEachSearchStorage(
+    db.GetCatalog().Cast<catalog::SereneDBCatalog>(),
+    [](catalog::SearchTableEntry&) {},
+    [&](catalog::InvertedIndexEntry& index) {
+      storages.push_back(index.Storage());
+    });
+  return storages;
+}
+
+void RegisterSereneDBStorage(duckdb::DBConfig& config) {
   auto extension = duckdb::make_shared_ptr<duckdb::StorageExtension>();
   extension->attach = AttachSereneDB;
-  extension->create_transaction_manager = CreateTransactionManager;
-  extension->storage_info = std::move(layout);
+  extension->create_transaction_manager = catalog::CreateTransactionManager;
   duckdb::StorageExtension::Register(config, "serenedb", std::move(extension));
 }
 
 void RegisterSereneDBOptimizers(duckdb::DatabaseInstance& db) {
-  optimizer::RegisterWrapUnsupportedTypesExtension(db);
+  duckdb::PlannerExtension::Register(
+    duckdb::DBConfig::GetConfig(db),
+    duckdb::PlannerExtension{
+      .post_bind_function = &optimizer::WrapVariantOutputs,
+      .get_sql_value_function = &pg::SystemUserValueFunction,
+    });
   optimizer::RegisterIResearchPlanOptimizer(db);
 }
 

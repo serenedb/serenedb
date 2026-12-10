@@ -20,21 +20,22 @@
 
 #pragma once
 
-#include <absl/container/node_hash_map.h>
+#include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/main/valid_checker.hpp>
-#include <duckdb/parser/sql_statement.hpp>
-#include <duckdb/parser/statement/transaction_statement.hpp>
-#include <duckdb/transaction/transaction_context.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/debugging.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <optional>
@@ -44,6 +45,7 @@
 
 #include "network/pg/wire_frames.h"
 #include "pg/command_tag.h"
+#include "pg/progress_registry.h"
 #include "pg/serialize.h"
 
 namespace sdb::network::pg {
@@ -57,6 +59,22 @@ class WireSinkContext;
 // the statement re-plans, and the old plan has to outlive the last execution
 // still driving it.
 using PlanPtr = std::shared_ptr<duckdb::PreparedStatement>;
+
+inline bool SameColumnType(const duckdb::LogicalType& lhs,
+                           const duckdb::LogicalType& rhs) {
+  if (lhs.id() != rhs.id()) {
+    return false;
+  }
+  if (lhs.id() == duckdb::LogicalTypeId::DECIMAL) {
+    return true;
+  }
+  if (lhs.id() == duckdb::LogicalTypeId::LIST) {
+    return SameColumnType(duckdb::ListType::GetChildType(lhs),
+                          duckdb::ListType::GetChildType(rhs));
+  }
+  return lhs == rhs;
+}
+
 // The catalog identity a bound plan stands on: a plan is revalidated when the
 // session's view has moved since it was bound (see Config::CatalogEpoch).
 using CatalogEpoch = uint64_t;
@@ -66,13 +84,13 @@ using CatalogEpoch = uint64_t;
 // statement entry; the heavy DuckDB plan inside PreparedStatement is already a
 // shared_ptr<PreparedStatementData>, so this adds the one serenedb-level
 // refcount at the whole-plan granularity.
-//   Unbound  -- a fresh slot, or a deferred COPY already consumed at Execute
+//   Unbound  -- a fresh slot
 //   Empty    -- the empty query string (Execute -> EmptyQueryResponse)
-//   Copy     -- COPY ... FROM STDIN / TO STDOUT, run (and consumed) at Execute
+//   Copy     -- COPY ... FROM STDIN / TO STDOUT, run at Execute
 //   Prepared -- a normal prepared statement
-//   Compound -- one user command the parser expanded into several statements,
-//               prepared + run in sequence at Execute (a later sub-statement
-//               binds against the catalog the previous one left)
+//   Compound -- one user command the parser expanded into other statements,
+//               possibly none, prepared + run in sequence at Execute (a later
+//               sub-statement binds against the catalog the previous one left)
 class Statement {
  public:
   enum class Kind : uint8_t {
@@ -86,6 +104,19 @@ class Statement {
   Kind GetKind() const { return _kind; }
   bool Bound() const { return _kind != Kind::Unbound; }
 
+  void SetTag(sdb::pg::CommandTag tag) { _tag = tag; }
+  const sdb::pg::CommandTag& Tag() const { return _tag; }
+
+  std::string_view Text() const {
+    if (_prepared) {
+      return _prepared->GetQuery();
+    }
+    if (!_statements.empty()) {
+      return _statements.front()->query;
+    }
+    return _source ? std::string_view{_source->query} : std::string_view{};
+  }
+
   void MakeEmpty() { _kind = Kind::Empty; }
   void SetCopy(duckdb::unique_ptr<duckdb::SQLStatement> copy) {
     _statements.clear();
@@ -94,6 +125,7 @@ class Statement {
   }
   void SetPrepared(duckdb::unique_ptr<duckdb::PreparedStatement> prepared,
                    CatalogEpoch epoch) {
+    DropResolution();
     _prepared = std::move(prepared);
     _epoch = epoch;
     _kind = Kind::Prepared;
@@ -135,14 +167,25 @@ class Statement {
   }
 
   // Drop the plan a re-plan is about to replace, unless a portal is still
-  // driving it. A plan can pin process-wide resources that its replacement
-  // re-acquires -- a view over read_duckdb keeps its source file attached for
-  // the life of the plan -- and duckdb's attach path waits on the first
-  // attachment rather than sharing it.
+  // driving it: a plan can pin process-wide resources that its replacement
+  // re-acquires.
   void ReleaseUnusedPlan() {
+    DropResolution();
     if (_prepared.use_count() == 1) {
       _prepared.reset();
     }
+  }
+
+  PlanPtr Resolution(
+    const PlanPtr& base,
+    const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints) const {
+    return base && base == _prepared && _resolved_hints == hints ? _resolved
+                                                                 : nullptr;
+  }
+  void SetResolution(duckdb::case_insensitive_map_t<duckdb::LogicalType> hints,
+                     PlanPtr resolved) {
+    _resolved_hints = std::move(hints);
+    _resolved = std::move(resolved);
   }
 
   // The Parse-time parameter type hints (the client's Parse OIDs), replayed on
@@ -153,6 +196,22 @@ class Statement {
   }
   const duckdb::case_insensitive_map_t<duckdb::LogicalType>& TypeHints() const {
     return _type_hints;
+  }
+  void SetParamOids(std::vector<uint64_t> oids) {
+    _param_oids = std::move(oids);
+  }
+  const std::vector<uint64_t>& ParamOids() const { return _param_oids; }
+
+  void SetEntry(duckdb::shared_ptr<duckdb::PreparedStatementEntry> entry) {
+    _entry = std::move(entry);
+  }
+  const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& Entry() const {
+    return _entry;
+  }
+  void CountExecution(bool planned) {
+    if (_entry) {
+      _entry->CountExecution(planned);
+    }
   }
 
   // The result descriptor the client was last told (PG's
@@ -168,63 +227,59 @@ class Statement {
   // fixed_result check, which a protocol-level prepared statement fails with
   // "cached plan must not change result type".
   bool DescribedShapeMatches(duckdb::PreparedStatement& plan) const {
-    return !_described || (plan.GetTypes() == _described_types &&
-                           plan.GetNames() == _described_names);
+    return !_described ||
+           (absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
+            plan.GetNames() == _described_names);
   }
-  // One user command the parser expanded into several statements (ALTER TABLE
-  // ADD COLUMN ... DEFAULT <volatile> -> [ADD; UPDATE; SET DEFAULT]). The body
+  // One user command the parser expanded into other statements (ALTER TABLE
+  // ADD COLUMN ... DEFAULT <volatile> -> [ADD; SET DEFAULT; UPDATE]). The body
   // is kept UNPREPARED: a later sub-statement binds against the catalog an
   // earlier one leaves (the backfill UPDATE references the column the ADD
   // COLUMN adds), so preparing it before the ADD COLUMN runs fails. Each is
   // prepared and run in turn at Execute (ExecuteCompound). Bind/Describe see no
   // params and no rows (the expansion's last sub-statement is DDL/DML, never a
-  // result set); Execute reports that last one's single CommandComplete. (A
-  // PIVOT's leading temp DDL is run + stripped at Parse, so a PIVOT reduces to
-  // a plain Prepared.)
+  // result set); Execute reports one CommandComplete, with the command's own
+  // tag, not the last sub-statement's. (A PIVOT's leading temp DDL is run +
+  // stripped at Parse, so a PIVOT reduces to a plain Prepared.)
   void SetCompound(
     duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body) {
     _statements = std::move(body);
     _kind = Kind::Compound;
   }
 
-  // The unprepared expanded body, consumed statement-by-statement at Execute.
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& GetCompound() {
+  // The unprepared expanded body, prepared statement-by-statement at each
+  // Execute.
+  const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& GetCompound()
+    const {
     return _statements;
   }
 
-  // Install the prepared last sub-statement once the leading ones have run, so
-  // ExecutePrepared drives it (command tag, paging, re-Execute) like any plan.
-  void SetCompoundResult(duckdb::unique_ptr<duckdb::PreparedStatement> last,
-                         CatalogEpoch epoch) {
-    _prepared = std::move(last);
-    _epoch = epoch;
-  }
-
-  // The plan that owns the param/result metadata (for a Compound, the last
-  // sub-statement, installed by SetCompoundResult). Bind/Describe go through
-  // here. Deducing-this: one definition serves const and non-const callers.
+  // The plan that owns the param/result metadata; Bind goes through here.
+  // Deducing-this: one definition serves const and non-const callers.
   auto& GetPrepared(this auto& self) { return *self._prepared; }
 
-  // Consume the deferred COPY at Execute (run-once): the plan reverts to
-  // Unbound so a re-Execute, or a second portal bound to it, gets a clean "not
-  // bound".
-  duckdb::unique_ptr<duckdb::SQLStatement> TakeCopy() {
-    _kind = Kind::Unbound;
-    auto copy = std::move(_statements.front());
-    _statements.clear();
-    return copy;
-  }
+  const duckdb::SQLStatement& GetCopy() const { return *_statements.front(); }
 
  private:
+  void DropResolution() {
+    _resolved.reset();
+    _resolved_hints.clear();
+  }
+
   Kind _kind = Kind::Unbound;
   bool _described = false;
   PlanPtr _prepared;
+  PlanPtr _resolved;
+  duckdb::case_insensitive_map_t<duckdb::LogicalType> _resolved_hints;
   CatalogEpoch _epoch = 0;
   duckdb::unique_ptr<duckdb::SQLStatement> _source;
   duckdb::case_insensitive_map_t<duckdb::LogicalType> _type_hints;
+  std::vector<uint64_t> _param_oids;
+  duckdb::shared_ptr<duckdb::PreparedStatementEntry> _entry;
   duckdb::vector<duckdb::LogicalType> _described_types;
   duckdb::vector<duckdb::Identifier> _described_names;
   duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _statements;
+  sdb::pg::CommandTag _tag;
 };
 
 using StatementPtr = std::shared_ptr<Statement>;
@@ -283,10 +338,12 @@ class ClosingPending {
 //   Unstarted -> planned + executed exactly once
 //   Paging    -> executing, fetched in batches (the paged wire ctx is retained)
 //   Exhausted -> result fully drained; must never be fetched again
+//   Done      -> a command without a result ran; it must never run again
 enum class PortalState : uint8_t {
   Unstarted,
   Paging,
   Exhausted,
+  Done,
 };
 
 // A portal's execution progress: filled in when Execute first drives the plan,
@@ -301,9 +358,8 @@ struct PortalExecution {
 };
 
 // A bound portal: a co-owned reference to the statement (so Close / re-Parse
-// cannot pull it out from under the portal) plus the plan and the catalog
-// identity it was bound to, the parameters bound at Bind, and its execution
-// progress.
+// cannot pull it out from under the portal) plus the plan it runs, the
+// parameters bound at Bind, and its execution progress.
 // Holding the plan rather than reaching through stmt is what lets the
 // statement re-plan while this portal is still driving the old one -- PG's
 // portal likewise pins the CachedPlan it got at Bind. stmt is null until the
@@ -311,10 +367,16 @@ struct PortalExecution {
 struct Portal {
   StatementPtr stmt;
   PlanPtr plan;
-  CatalogEpoch epoch = 0;
   BindInfo bind_info;
   PortalExecution exec;
+  bool bound_after_abort = false;
 };
+
+inline bool IsCommit(const duckdb::SQLStatement& statement) {
+  return statement.type == duckdb::StatementType::TRANSACTION_STATEMENT &&
+         statement.Cast<duckdb::TransactionStatement>().info->type ==
+           duckdb::TransactionType::COMMIT;
+}
 
 // COMMIT/ROLLBACK are the only commands PG still accepts while a transaction
 // block is aborted -- they end the block. Everything else is rejected.
@@ -325,6 +387,12 @@ inline bool IsTransactionExit(const duckdb::SQLStatement& statement) {
   const auto type = statement.Cast<duckdb::TransactionStatement>().info->type;
   return type == duckdb::TransactionType::COMMIT ||
          type == duckdb::TransactionType::ROLLBACK;
+}
+
+[[noreturn]] inline void ThrowAbortedTransaction() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
+                  ERR_MSG("current transaction is aborted, commands ignored "
+                          "until end of transaction block"));
 }
 
 // The implicit-transaction block layered over the connection's autocommit
@@ -344,20 +412,24 @@ class ImplicitTxnState {
   // The ReadyForQuery status byte: 'I'dle (autocommit), in a 'T'ransaction
   // block, or 'E'rror (an aborted block, rejecting all but COMMIT/ROLLBACK).
   char StatusByte() const {
-    if (_txn.IsAutoCommit()) {
-      return 'I';
+    switch (sdb::pg::IdleState(_txn)) {
+      case sdb::pg::BackendState::Idle:
+        return 'I';
+      case sdb::pg::BackendState::IdleInTransactionAborted:
+        return 'E';
+      default:
+        return 'T';
     }
-    if (_txn.HasActiveTransaction() &&
-        duckdb::ValidChecker::IsInvalidated(_txn.ActiveTransaction())) {
-      return 'E';
-    }
-    return 'T';
   }
 
   // May this statement run? In an aborted block PG rejects everything except
   // the COMMIT/ROLLBACK that ends it.
   bool GuardNotAborted(const duckdb::SQLStatement& statement) const {
     return StatusByte() != 'E' || IsTransactionExit(statement);
+  }
+  bool GuardNotAborted(const Statement& statement) const {
+    const auto* unbound = statement.Unbound();
+    return StatusByte() != 'E' || (unbound && IsTransactionExit(*unbound));
   }
 
   // Mark the active (explicit) block aborted so it reads 'E' and later
@@ -428,7 +500,7 @@ class ImplicitTxnState {
       _txn.Commit();
       return std::nullopt;
     } catch (const std::exception& exception) {
-      return ToSqlError(exception);
+      return irs::pg::ToSqlError(exception);
     }
   }
 
@@ -441,6 +513,17 @@ class ImplicitTxnState {
     if (_txn.HasActiveTransaction()) {
       _txn.Rollback(nullptr);
     }
+  }
+
+  bool RollbackOrAbort() {
+    if (ShouldRollback()) {
+      Rollback();
+      return true;
+    }
+    if (_explicit) {
+      AbortBlock();
+    }
+    return false;
   }
 
  private:

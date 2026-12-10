@@ -32,36 +32,38 @@
 
 #include <algorithm>
 #include <array>
-#include <ctime>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_reader_options.hpp>
+#include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/index/segment_list.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
-#include <iresearch/search/fill/docs_mask.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/store/directory.hpp>
-#include <iresearch/store/directory_attributes.hpp>
-#include <iresearch/store/store_utils.hpp>
+#include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <limits>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -71,7 +73,7 @@
 
 #include "connector/functions/markdown_render.h"
 #include "docs/docs_index_data.h"
-#include "search/search_table.h"
+#include "search/store_version.h"
 
 namespace sdb::docs {
 namespace {
@@ -198,98 +200,44 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
-class SpanDirectory final : public irs::Directory {
- public:
-  SpanDirectory(std::span<const IndexFile> files,
-                const irs::ResourceManagementOptions& resource_manager) noexcept
-    : Directory{resource_manager}, _files{files} {}
-
-  irs::IndexInput::ptr open(std::string_view name,
-                            irs::IOAdvice) const noexcept final {
-    const auto* file = Find(name);
-    if (!file) {
-      return nullptr;
-    }
-    try {
-      return std::make_unique<irs::BytesViewInput>(
-        irs::bytes_view{file->bytes.data(), file->bytes.size()});
-    } catch (...) {
-      return nullptr;
-    }
+void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
+               std::span<const IndexFile> files,
+               search::StoreVersion& version) {
+  const auto root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "docs");
+  for (const auto& file : files) {
+    fs.AddFile(absl::StrCat(root, "/", file.name), file.bytes.data(),
+               file.bytes.size());
   }
-
-  bool exists(bool& result, std::string_view name) const noexcept final {
-    result = std::ranges::contains(_files, name, &IndexFile::name);
-    return true;
+  const auto segments = absl::c_find_if(
+    files, [](const IndexFile& file) { return file.name == kSegmentsFile; });
+  if (segments == files.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("the documentation index carries no ", kSegmentsFile));
   }
-
-  bool length(uint64_t& result, std::string_view name) const noexcept final {
-    const auto* file = Find(name);
-    if (!file) {
-      return false;
-    }
-    result = file->bytes.size();
-    return true;
+  const auto directory = std::make_shared<const irs::SegmentDirectory>(
+    db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
+  for (auto& segment : irs::OpenSegmentList(
+         directory, {reinterpret_cast<const char*>(segments->bytes.data()),
+                     segments->bytes.size()})) {
+    version.entries.push_back(std::make_shared<const search::StoreEntry>(
+      search::StoreEntry{.segment = std::move(segment)}));
   }
-
-  bool visit(const visitor_f& visitor) const final {
-    return absl::c_all_of(
-      _files, [&](const IndexFile& file) { return visitor(file.name); });
-  }
-
-  irs::DirectoryAttributes& attributes() noexcept final { return _attributes; }
-
-  irs::IndexOutput::ptr create(std::string_view) noexcept final {
-    return nullptr;
-  }
-
-  irs::IndexLock::ptr make_lock(std::string_view) noexcept final {
-    return nullptr;
-  }
-
-  bool mtime(std::time_t&, std::string_view) const noexcept final {
-    return false;
-  }
-
-  bool remove(std::string_view) noexcept final { return false; }
-
-  bool rename(std::string_view, std::string_view) noexcept final {
-    return false;
-  }
-
-  bool sync(std::span<const std::string_view>) noexcept final { return true; }
-
- private:
-  const IndexFile* Find(std::string_view name) const noexcept {
-    const auto it = std::ranges::find(_files, name, &IndexFile::name);
-    return it == _files.end() ? nullptr : &*it;
-  }
-
-  std::span<const IndexFile> _files;
-  irs::DirectoryAttributes _attributes;
-};
+  version.SealView();
+}
 
 class EmbeddedIndex {
  public:
-  EmbeddedIndex(duckdb::DatabaseInstance& db, std::span<const IndexFile> files)
-    : _dir{files, kResourceManager},
-      _reader{_dir, Options(db), [](duckdb::BinaryDeserializer& payload) {
-                search::SearchTable::ReadCommittedTick(payload);
-              }} {}
-
-  const irs::DirectoryReader& Reader() const noexcept { return _reader; }
-
- private:
-  static inline const irs::ResourceManagementOptions kResourceManager;
-
-  static irs::IndexReaderOptions Options(duckdb::DatabaseInstance& db) {
-    irs::IndexReaderOptions options;
-    options.db = &db;
-    return options;
+  EmbeddedIndex(duckdb::DatabaseInstance& db,
+                std::span<const IndexFile> files) {
+    LoadIndex(db, _fs, files, _version);
   }
 
-  SpanDirectory _dir;
-  irs::DirectoryReader _reader;
+  const search::StoreVersion& Version() const noexcept { return _version; }
+
+ private:
+  duckdb::MemoryFileSystem _fs;
+  search::StoreVersion _version;
 };
 
 class DocsIndex final : public duckdb::ObjectCacheEntry {
@@ -304,10 +252,10 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
   std::string GetObjectType() final { return ObjectType(); }
   duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 
-  const irs::DirectoryReader& Reader() const noexcept { return _docs.Reader(); }
+  const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
-  const irs::DirectoryReader& ObjectReader() const noexcept {
-    return _objects.Reader();
+  const search::StoreVersion& Objects() const noexcept {
+    return _objects.Version();
   }
   const ObjectLayout& ObjectFields() const noexcept { return _object_layout; }
 
@@ -319,14 +267,17 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 };
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
-  return irs::analysis::TextTokenizer::Make({});
+  return irs::analysis::TextTokenizer::Make(
+    {},
+    {.input = duckdb::LogicalTypeId::VARCHAR,
+     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
 }
 
 duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjectCache().GetOrCreate<DocsIndex>(std::string{kIndexKey}, db);
+  return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
 }
 
 template<typename Body>
@@ -339,41 +290,35 @@ auto WithIndex(duckdb::DatabaseInstance& db, Body&& body)
   return body(*index);
 }
 
-irs::Filter::ptr Term(irs::field_id field, std::string_view term) {
+irs::Filter::ptr Term(irs::field_id field, irs::DictRef dict,
+                      std::string_view term) {
   auto filter = std::make_unique<irs::ByTerm>();
   *filter->mutable_field_id() = field;
+  *filter->mutable_dict() = dict;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
 }
 
-irs::Filter::ptr Prefix(irs::field_id field, std::string_view prefix) {
+irs::Filter::ptr Prefix(irs::field_id field, irs::DictRef dict,
+                        std::string_view prefix) {
   auto filter = std::make_unique<irs::ByPrefix>();
   *filter->mutable_field_id() = field;
+  *filter->mutable_dict() = dict;
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(prefix);
   return filter;
 }
 
 irs::Filter::ptr PathTerm(const Layout& layout, std::string_view path) {
-  return Term(layout.path.terms, path);
+  return Term(layout.path.terms, irs::StringLayout::kStrings, path);
 }
 
 irs::Filter::ptr PathPrefix(const Layout& layout, std::string_view prefix) {
-  return Prefix(layout.path.terms, prefix);
+  return Prefix(layout.path.terms, irs::StringLayout::kStrings, prefix);
 }
 
 using BlobReader = irs::ColumnReader::BlobPointReader;
 
-const irs::ColReader& ColumnStore(const irs::SubReader& segment) {
-  const auto* store = segment.GetColReader();
-  if (!store) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("the documentation index has a segment with no columns"));
-  }
-  return *store;
-}
-
-const irs::ColumnReader& StoredColumn(const irs::SubReader& segment,
+const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
                                       irs::field_id id) {
   const auto* column = segment.Column(id);
   if (!column) {
@@ -386,7 +331,7 @@ const irs::ColumnReader& StoredColumn(const irs::SubReader& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::ColReader& store, const irs::ColumnReader& column)
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
   irs::bytes_view FetchDoc(irs::doc_id_t doc) {
@@ -418,14 +363,15 @@ class BlobScanner {
 template<typename Reader>
 class EntryFetcher {
  public:
-  EntryFetcher(const irs::SubReader& segment, const Layout& layout,
+  EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
                Content content)
-    : _path{ColumnStore(segment), StoredColumn(segment, layout.path.stored)},
-      _title{ColumnStore(segment), StoredColumn(segment, layout.title.stored)},
-      _breadcrumb{ColumnStore(segment),
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored)},
+      _title{segment.Base().Reader(),
+             StoredColumn(segment, layout.title.stored)},
+      _breadcrumb{segment.Base().Reader(),
                   StoredColumn(segment, layout.breadcrumb.stored)} {
     if (content == Content::Include) {
-      _content.emplace(ColumnStore(segment),
+      _content.emplace(segment.Base().Reader(),
                        StoredColumn(segment, layout.content.stored));
     }
   }
@@ -463,7 +409,7 @@ using EntryScanner = EntryFetcher<BlobScanner>;
 
 class ObjectFetcher {
  public:
-  ObjectFetcher(const irs::SubReader& segment, const ObjectLayout& layout)
+  ObjectFetcher(const irs::SegmentView& segment, const ObjectLayout& layout)
     : _columns(Open(segment, layout,
                     std::make_index_sequence<kObjectColumns.size()>{})) {}
 
@@ -486,9 +432,9 @@ class ObjectFetcher {
   using Columns = std::array<BlobScanner, kObjectColumns.size()>;
 
   template<size_t... I>
-  static Columns Open(const irs::SubReader& segment, const ObjectLayout& layout,
-                      std::index_sequence<I...>) {
-    return {BlobScanner{ColumnStore(segment),
+  static Columns Open(const irs::SegmentView& segment,
+                      const ObjectLayout& layout, std::index_sequence<I...>) {
+    return {BlobScanner{segment.Base().Reader(),
                         StoredColumn(segment, layout.stored[I])}...};
   }
 
@@ -496,9 +442,9 @@ class ObjectFetcher {
 };
 
 template<typename MakeFetcher, typename Fn>
-void ForEachMatchIn(const irs::DirectoryReader& reader,
+void ForEachMatchIn(const search::StoreVersion& reader,
                     const irs::Filter& filter, MakeFetcher&& make, Fn&& fn) {
-  for (const auto& segment : reader) {
+  for (const auto& segment : reader.Segments()) {
     auto query = filter.PrepareSegment(segment, {});
     if (!query || irs::QueryBuilder::IsEmpty(*query)) {
       continue;
@@ -507,12 +453,13 @@ void ForEachMatchIn(const irs::DirectoryReader& reader,
     if (!node) {
       continue;
     }
-    const auto docs_count = static_cast<irs::doc_id_t>(segment.docs_count());
+    const auto docs_count = segment.Docs();
     std::optional<irs::detail::LazyBitset> live;
     if (auto* folded = node->Folded()) {
-      live.emplace(std::move(*folded), irs::fill::DocsMask{segment});
+      live.emplace(std::move(*folded), irs::MakeGenericDocsMask(segment));
     } else {
-      live.emplace(std::move(node), docs_count, irs::fill::DocsMask{segment});
+      live.emplace(std::move(node), docs_count,
+                   irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
     for (auto doc = live->Probe(irs::doc_limits::min());
@@ -526,8 +473,8 @@ template<typename Fn>
 void ForEachMatch(const DocsIndex& index, const irs::Filter& filter,
                   Content content, Fn&& fn) {
   ForEachMatchIn(
-    index.Reader(), filter,
-    [&](const irs::SubReader& segment) {
+    index.Docs(), filter,
+    [&](const irs::SegmentView& segment) {
       return EntryScanner{segment, index.Fields(), content};
     },
     std::forward<Fn>(fn));
@@ -537,15 +484,16 @@ std::vector<Object> MatchingObjects(const DocsIndex& index,
                                     const irs::Filter& filter) {
   std::vector<Object> objects;
   ForEachMatchIn(
-    index.ObjectReader(), filter,
-    [&](const irs::SubReader& segment) {
+    index.Objects(), filter,
+    [&](const irs::SegmentView& segment) {
       return ObjectFetcher{segment, index.ObjectFields()};
     },
     [&](ObjectFetcher& fetcher, irs::doc_id_t doc) {
       objects.push_back(fetcher.Fetch(doc));
     });
-  std::ranges::sort(objects, {}, [](const Object& object) {
-    return std::tie(object.kind, object.name, object.signature, object.path);
+  absl::c_sort(objects, [](const Object& lhs, const Object& rhs) {
+    return std::tie(lhs.kind, lhs.name, lhs.signature, lhs.path) <
+           std::tie(rhs.kind, rhs.name, rhs.signature, rhs.path);
   });
   return objects;
 }
@@ -574,7 +522,9 @@ std::vector<Entry> CollectMatches(const DocsIndex& index,
 }
 
 std::vector<Entry> SortedByPath(std::vector<Entry> hits) {
-  std::ranges::sort(hits, {}, &Entry::path);
+  absl::c_sort(hits, [](const Entry& lhs, const Entry& rhs) {
+    return lhs.path < rhs.path;
+  });
   return hits;
 }
 
@@ -582,9 +532,7 @@ std::vector<std::string> Analyze(irs::analysis::Tokenizer& tokenizer,
                                  std::string_view text) {
   irs::ValueAnalyzer analyzer;
   irs::ValueTokens<> tokens;
-  analyzer.Analyze(
-    tokenizer,
-    duckdb::string_t{text.data(), static_cast<uint32_t>(text.size())}, tokens);
+  analyzer.Analyze(tokenizer, duckdb::string_t::Unsafe(text), tokens);
   return tokens.terms() | std::views::transform(&duckdb::string_t::GetString) |
          std::ranges::to<std::vector>();
 }
@@ -671,7 +619,7 @@ constexpr std::string_view kStopwords[] = {
   "yes",   "you",  "your"};
 
 constexpr irs::score_t kPhraseBoost = 2;
-constexpr irs::score_t kStemBoost = 0.1F;
+constexpr irs::score_t kStemBoost = 1;
 
 std::string_view Stem(std::string_view word) {
   constexpr std::string_view kSuffixes[] = {
@@ -719,7 +667,8 @@ std::unique_ptr<irs::BooleanFilter> Parse(
     auto& branch_ref = *branch;
     root->Add(std::move(branch), irs::Occur::Should);
 
-    irs::ParserContext parser_ctx{branch_ref, field, *tokenizer};
+    irs::ParserContext parser_ctx{branch_ref, field,
+                                  irs::StringLayout::kStrings, *tokenizer};
     parser_ctx.fields = &provider;
     try {
       if (!irs::ParseQuery(parser_ctx, query)) {
@@ -777,16 +726,18 @@ irs::Filter::ptr Compile(std::string_view query, const DocsIndex& index,
 
 std::vector<Entry> RunScored(const DocsIndex& index, const irs::Filter& filter,
                              size_t limit, Content content) {
-  const auto& reader = index.Reader();
+  const auto& version = index.Docs();
+  const auto reader = version.Segments();
   const auto scorer = irs::BM25::Make({});
-  const size_t capacity = std::max<size_t>(reader.live_docs_count(), 1);
+  const size_t capacity = std::max<size_t>(version.LiveDocs(), 1);
   std::vector<irs::ScoreDoc> hits(capacity);
   const auto matched = irs::ExecuteTopK(reader, filter, *scorer, capacity,
-                                        /*score_prune=*/false, std::span{hits});
+                                        /*score_prune=*/true, std::span{hits});
 
-  hits.resize(std::min(matched, capacity));
-  std::ranges::sort(hits, {}, [](const irs::ScoreDoc& hit) {
-    return std::tie(hit.segment_idx, hit.doc);
+  hits.resize(std::min<size_t>(matched, capacity));
+  absl::c_sort(hits, [](const irs::ScoreDoc& lhs, const irs::ScoreDoc& rhs) {
+    return std::tie(lhs.segment_idx, lhs.doc) <
+           std::tie(rhs.segment_idx, rhs.doc);
   });
 
   std::vector<std::optional<EntryFetcher<BlobReader>>> fetchers(reader.size());
@@ -922,12 +873,13 @@ std::vector<Object> NamedObjects(const DocsIndex& index, std::string_view name,
   const auto wanted = absl::StripAsciiWhitespace(kind);
   auto found = MatchingObjects(
     index,
-    *Term(index.ObjectFields().names,
+    *Term(index.ObjectFields().names, irs::StringListLayout::kStrings,
           absl::AsciiStrToLower(absl::StripAsciiWhitespace(CallName(name)))));
   std::erase_if(found,
                 [&](const Object& object) { return !OfKind(object, wanted); });
-  std::ranges::sort(found, {}, [](const Object& object) {
-    return std::tie(object.kind, object.path, object.signature);
+  absl::c_sort(found, [](const Object& lhs, const Object& rhs) {
+    return std::tie(lhs.kind, lhs.path, lhs.signature) <
+           std::tie(rhs.kind, rhs.path, rhs.signature);
   });
   return found;
 }
@@ -1206,8 +1158,10 @@ std::vector<Object> Objects(duckdb::DatabaseInstance& db,
   return WithIndex(db, [&](const DocsIndex& index) {
     const auto field = index.ObjectFields().kind;
     const auto wanted = absl::AsciiStrToLower(absl::StripAsciiWhitespace(kind));
-    return MatchingObjects(
-      index, *(wanted.empty() ? Prefix(field, "") : Term(field, wanted)));
+    constexpr auto kKinds = irs::StringLayout::kStrings;
+    return MatchingObjects(index,
+                           *(wanted.empty() ? Prefix(field, kKinds, "")
+                                            : Term(field, kKinds, wanted)));
   });
 }
 
@@ -1234,6 +1188,7 @@ std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
     };
     for (const auto& object :
          MatchingObjects(index, *Prefix(index.ObjectFields().names,
+                                        irs::StringListLayout::kStrings,
                                         absl::AsciiStrToLower(prefix)))) {
       if (!OfKind(object, wanted)) {
         continue;
@@ -1242,9 +1197,10 @@ std::vector<std::string> CompleteName(duckdb::DatabaseInstance& db,
       absl::c_for_each(Aliases(object.aliases), offer);
     }
     absl::c_for_each(extra, offer);
-    std::ranges::stable_sort(names, {}, [](const std::string& name) {
-      return absl::AsciiStrToLower(name);
-    });
+    absl::c_stable_sort(
+      names, [](const std::string& lhs, const std::string& rhs) {
+        return absl::AsciiStrToLower(lhs) < absl::AsciiStrToLower(rhs);
+      });
     if (names.size() > limit) {
       names.resize(limit);
     }

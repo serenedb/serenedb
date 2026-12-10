@@ -20,14 +20,18 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/logical_operator.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/logical_operator.hpp>
 
 #include "catalog/entry/search_table.h"
 
 namespace sdb::connector {
+
+bool IndexNameTaken(duckdb::ClientContext& context,
+                    const duckdb::CreateIndexInfo& info,
+                    duckdb::CatalogEntry& relation);
 
 duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
@@ -37,6 +41,6 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
 duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   catalog::SearchTableEntry& table,
-  duckdb::unique_ptr<duckdb::LogicalOperator> plan);
+  duckdb::unique_ptr<duckdb::LogicalOperator> plan, bool plain);
 
 }  // namespace sdb::connector

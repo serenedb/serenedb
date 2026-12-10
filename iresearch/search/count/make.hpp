@@ -22,9 +22,11 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 
@@ -36,33 +38,24 @@ Root::ptr MakeConstant(uint64_t count);
 
 Root::ptr MakeAllCount(doc_id_t count);
 
-Root::ptr MakeTermCount(const detail::PostingClause& posting,
-                        const Context& ctx);
+Root::ptr MakeTermCount(const detail::PostingClause& posting, bool partial);
 
 Root::ptr MakeSum(Root::ptr lhs, Root::ptr rhs);
 
-Root::ptr MakeTerm(const detail::PostingClause& posting,
-                   const SubReader& segment, const Context& ctx);
-Root::ptr MakeAll(const SubReader& segment, const Context& ctx);
+Root::ptr MakeSum(std::vector<Root::ptr> parts);
 
-Root::ptr Make(const TermQuery& query, const Context& ctx);
-Root::ptr Make(const MultiTermQuery& query, const Context& ctx);
-Root::ptr Make(const FixedPhraseQuery& query, const Context& ctx);
-Root::ptr Make(const VariadicPhraseQuery& query, const Context& ctx);
-Root::ptr Make(const NGramSimilarityQuery& query, const Context& ctx);
-Root::ptr Make(const AllQuery& query, const Context& ctx);
-Root::ptr Make(const WildcardNGramQuery& query, const Context& ctx);
-Root::ptr Make(const ByNestedQuery& query, const Context& ctx);
-Root::ptr Make(const RangeVectorQuery& query, const Context& ctx);
-
-inline Root::ptr Make(const EmptyQueryBuilder&, const Context& ctx) {
-  return MakeConstant(0);
+template<typename Term>
+Root::ptr MakeTermsSum(std::span<const Term> terms, const TermReader* field,
+                       const Context& ctx) {
+  std::vector<Root::ptr> counts;
+  counts.reserve(terms.size());
+  for (const auto& term : terms) {
+    counts.push_back(MakeTermCount(detail::ClauseOf(term, field), ctx.partial));
+  }
+  return MakeSum(std::move(counts));
 }
 
-Root::ptr Make(const HnswQuery& query, const Context& ctx);
-inline Root::ptr Make(const KnnVectorQuery&, const Context& ctx) { return {}; }
-Root::ptr Make(const BooleanQuery& query, const Context& ctx);
-template<typename Parser, typename Acceptor>
-Root::ptr Make(const GeoQuery<Parser, Acceptor>& query, const Context& ctx);
+Root::ptr MakeLiveTerm(const detail::PostingClause& term,
+                       const SegmentView& segment);
 
 }  // namespace irs::count

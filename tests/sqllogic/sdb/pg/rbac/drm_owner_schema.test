@@ -134,14 +134,14 @@ CREATE TABLE dos_iceberg.dos_mop (id int);
 statement error
 DROP SCHEMA dos_iceberg;
 ----
-db error: ERROR: Cannot drop entry "dos_iceberg" because there are entries that depend on it.<slt:ignore>
+db error: ERROR: cannot drop schema dos_iceberg because other objects depend on it<slt:ignore>
 
 
 # Likewise the explicit RESTRICT form.
 statement error
 DROP SCHEMA dos_iceberg RESTRICT;
 ----
-db error: ERROR: Cannot drop entry "dos_iceberg" because there are entries that depend on it.<slt:ignore>
+db error: ERROR: cannot drop schema dos_iceberg because other objects depend on it<slt:ignore>
 
 
 # CASCADE drops the contained table and the schema together; the owner role's

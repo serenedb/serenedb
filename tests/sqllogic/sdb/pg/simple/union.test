@@ -14,36 +14,19 @@ INSERT INTO union_values VALUES
 # WrapUnsupportedTypes optimizer casts UNION -> VARCHAR, mirroring how VARIANT
 # is cast to JSON.
 query
-EXPLAIN SELECT u FROM union_values;
+EXPLAIN (FORMAT compact) SELECT u FROM union_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────╮
-│ Projections: CAST(#0 AS VARCHAR) │
-│ ~4 rows                          │
-╰─────────────────┬────────────────╯
-╭─ SEQ_SCAN ──────┴────────────────╮
-│ Table: union_values              │
-│ Type: Sequential Scan            │
-│ Projections: u                   │
-│ ~4 rows                          │
-╰──────────────────────────────────╯
+PROJECTION (est=4) Projections: CAST(#0 AS VARCHAR)
+  IRESEARCH_SCAN (est=4) Table: union_values; Projections: u
 
 
 query
-EXPLAIN SELECT id, u FROM union_values;
+EXPLAIN (FORMAT compact) SELECT id, u FROM union_values;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────╮
-│ Projections: #0,                  │
-│              CAST(#1 AS VARCHAR)  │
-│ ~4 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ SEQ_SCAN ──────┴─────────────────╮
-│ Table: union_values               │
-│ Type: Sequential Scan             │
-│ Projections: id, u                │
-│ ~4 rows                           │
-╰───────────────────────────────────╯
+PROJECTION (est=4) Projections: #0, CAST(#1 AS VARCHAR)
+  IRESEARCH_SCAN (est=4) Table: union_values; Projections: id, u
 
 
 query
@@ -65,7 +48,7 @@ query
 SELECT pg_typeof(u) FROM union_values WHERE id = 1;
 ----
 pg_typeof
-union
+"union"
 
 
 skipif pg-wire-extended
@@ -73,7 +56,15 @@ query
 SELECT 'union'::regtype;
 ----
 regtype
-union
+"union"
+
+
+skipif pg-wire-extended
+query
+SELECT '"union"'::regtype, '"union"'::regtype = 'union'::regtype AS same;
+----
+regtype	same
+"union"	t
 
 
 statement ok
@@ -85,7 +76,7 @@ query
 SELECT pg_typeof(u) FROM ctas_union;
 ----
 pg_typeof
-union
+"union"
 
 
 query
@@ -127,8 +118,7 @@ id	u
 # A search table stores every column in the iresearch columnstore, so a UNION
 # column round-trips through the struct-backed column reader/writer.
 statement ok
-CREATE TABLE union_search(id INTEGER PRIMARY KEY, u UNION(num INTEGER, str VARCHAR))
-  WITH (storage = 'search');
+CREATE TABLE union_search(id INTEGER PRIMARY KEY, u UNION(num INTEGER, str VARCHAR));
 
 
 statement count 4
@@ -137,10 +127,6 @@ INSERT INTO union_search VALUES
   (2, 'two'),
   (3, union_value(str := 'three')),
   (4, 4);
-
-
-statement ok
-VACUUM (REFRESH_TABLE) union_search;
 
 
 query

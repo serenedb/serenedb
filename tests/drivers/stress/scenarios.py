@@ -17,7 +17,6 @@ class WorkerState:
         self.tokenizers = []
         self.servers = []
         self.databases = []
-        self.attachments = []
         # break_everything mixes populations the single-purpose scenarios each
         # assume are uniform: a ddl_churn view is SELECT id, v with no body
         # column, an iceberg view has one, and an ART index is over label. The
@@ -27,15 +26,28 @@ class WorkerState:
         self.search_col = {}
         self.uses_dict = {}
 
+    def note_ambiguous(self, op):
+        for key, _token in op.creates:
+            kind = key[0]
+            if kind == ops.TABLE and op.kind == "create_table_serial":
+                self.serial.add(key)
+            elif kind in (ops.VIEW, ops.INDEX) and op.needs:
+                self.parent[key] = op.needs[0]
+            if kind == ops.INDEX:
+                for need in op.needs[1:]:
+                    if need[0] == ops.TOKENIZER:
+                        self.uses_dict[key] = need
+                if op.search_column:
+                    self.search_col[key] = op.search_column
+
     def note_created(self, op):
+        self.note_ambiguous(op)
         for key, _token in op.creates:
             kind = key[0]
             if kind == ops.TABLE:
                 if key not in self.tables:
                     self.tables.append(key)
                 self.rows[key] = set(op.rows_added)
-                if op.kind == "create_table_serial":
-                    self.serial.add(key)
             elif kind == ops.SEQUENCE:
                 if key not in self.sequences:
                     self.sequences.append(key)
@@ -45,18 +57,9 @@ class WorkerState:
                 if op.kind == "create_iceberg_view" \
                         and key not in self.iceberg_views:
                     self.iceberg_views.append(key)
-                if op.needs:
-                    self.parent[key] = op.needs[0]
             elif kind == ops.INDEX:
                 if key not in self.indexes:
                     self.indexes.append(key)
-                if op.needs:
-                    self.parent[key] = op.needs[0]
-                for need in op.needs[1:]:
-                    if need[0] == ops.TOKENIZER:
-                        self.uses_dict[key] = need
-                if op.search_column:
-                    self.search_col[key] = op.search_column
             elif kind == ops.TOKENIZER:
                 if key not in self.tokenizers:
                     self.tokenizers.append(key)
@@ -87,8 +90,7 @@ class WorkerState:
     def note_dropped(self, op):
         for key in list(op.drops) + list(op.cascade):
             for bucket in (self.tables, self.sequences, self.views, self.indexes,
-                           self.tokenizers, self.servers, self.databases,
-                           self.attachments):
+                           self.tokenizers, self.servers, self.databases):
                 if key in bucket:
                     bucket.remove(key)
             self.serial.discard(key)
@@ -121,12 +123,6 @@ class WorkerState:
             if key[0] == ops.TABLE:
                 self.rows[key] = set(getattr(state, "rows", ()) or ())
         return len(live)
-
-    def note_attachment(self, op):
-        if op.kind == "attach_duckdb" and op.key not in self.attachments:
-            self.attachments.append(op.key)
-        elif op.kind == "detach_duckdb" and op.key in self.attachments:
-            self.attachments.remove(op.key)
 
     def searchable_indexes(self):
         return [k for k in self.indexes if k in self.search_col]
@@ -218,7 +214,7 @@ def pick_iceberg_views(rng, st):
             choices.append(("create_inverted_index", 8))
     if st.searchable_indexes():
         choices.extend([("search_index", 6), ("reindex_index", 4),
-                        ("vacuum_refresh_index", 4), ("drop_search_index", 4)])
+                        ("drop_search_index", 4)])
     if st.free_tokenizers():
         choices.append(("drop_tokenizer", 2))
     return _build(rng, st, rng.weighted(choices))
@@ -238,17 +234,12 @@ def pick_foreign_servers(rng, st):
 
 
 def pick_attach_churn(rng, st):
-    root = st.env.get("attach_root")
     choices = [("catalog_read", 2)]
     if len(st.databases) < 6:
         choices.append(("create_database", 8))
     if st.databases:
         choices.extend([("drop_database", 6), ("cross_db_create_table", 6),
                         ("cross_db_read", 4)])
-    if root and len(st.attachments) < 4:
-        choices.append(("attach_duckdb", 6))
-    if st.attachments:
-        choices.extend([("attachment_write", 5), ("detach_duckdb", 5)])
     return _build(rng, st, rng.weighted(choices))
 
 
@@ -275,7 +266,7 @@ def pick_server_race(rng, st):
 def pick_break_everything(rng, st):
     # Everything at once, on shared names wherever a race is the point.
     lane = rng.weighted([
-        ("ddl", 8), ("dml", 5), ("index", 5), ("db", 4), ("attach", 3),
+        ("ddl", 8), ("dml", 5), ("index", 5), ("db", 7),
         ("server", 3), ("iceberg", 3), ("maint", 2), ("read", 2),
     ])
     if lane == "ddl":
@@ -289,15 +280,12 @@ def pick_break_everything(rng, st):
             return ops.create_index(st.names, rng.choice(st.tables))
     if lane == "db":
         return pick_attach_churn(rng, st)
-    if lane == "attach" and st.env.get("attach_root"):
-        return pick_attach_churn(rng, st)
     if lane == "server":
         return pick_server_race(rng, st)
     if lane == "iceberg" and st.env.get("iceberg_fixtures"):
         return pick_iceberg_views(rng, st)
     if lane == "maint" and st.searchable_indexes():
-        return rng.choice([ops.vacuum_refresh_index, ops.reindex_index])(
-            rng.choice(st.searchable_indexes()))
+        return ops.reindex_index(rng.choice(st.searchable_indexes()))
     return ops.catalog_read()
 
 
@@ -440,8 +428,6 @@ def _build(rng, st, what):
         return ops.search_index(key, st.search_col[key])
     if what == "reindex_index":
         return ops.reindex_index(rng.choice(st.searchable_indexes()))
-    if what == "vacuum_refresh_index":
-        return ops.vacuum_refresh_index(rng.choice(st.searchable_indexes()))
     if what == "create_foreign_server":
         return ops.create_foreign_server(n, st.env.get("host", "127.0.0.1"),
                                          st.env.get("port", 5432))
@@ -455,12 +441,6 @@ def _build(rng, st, what):
         return ops.cross_db_create_table(n, rng.choice(st.databases))
     if what == "cross_db_read":
         return ops.cross_db_read(rng.choice(st.databases))
-    if what == "attach_duckdb":
-        return ops.attach_duckdb(n, st.env["attach_root"])
-    if what == "detach_duckdb":
-        return ops.detach_duckdb(rng.choice(st.attachments))
-    if what == "attachment_write":
-        return ops.attachment_write(rng.choice(st.attachments))
     if what == "catalog_read":
         return ops.catalog_read()
     raise AssertionError(f"unhandled op {what}")

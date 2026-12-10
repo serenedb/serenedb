@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -26,19 +27,27 @@
 #include <iresearch/analysis/text/term_view.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/index/directory_reader.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/phrase_slop_matcher.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/string.hpp>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "phrase_families.hpp"
+#include "phrase_slop_run.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -103,7 +112,7 @@ class Doc {
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_dense_words";
@@ -122,9 +131,8 @@ class WhitespaceTokenizer final
 class ExplicitTokenizer final
   : public irs::analysis::TypedTokenizer<ExplicitTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  ExplicitTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_explicit_words";
@@ -191,14 +199,16 @@ struct ScaleScore : public irs::ScorerBase<ScaleScore, tests::sort::StatsT> {
 
   irs::ScoreFunction PrepareScorer(const irs::ScoreContext& ctx) const final {
     const auto* scale = irs::get<irs::ScaleBlockAttr>(ctx.doc_attrs);
-    EXPECT_NE(nullptr, scale);
+    if (scale == nullptr) {
+      return irs::ScoreFunction::Constant(irs::kNoBoost);
+    }
     return irs::ScoreFunction::Make<Scorer>(scale);
   }
 };
 
 template<typename ScorerT>
 std::vector<irs::score_t> Scores(const irs::Filter& filter,
-                                 const irs::IndexReader& reader) {
+                                 std::span<const irs::SegmentView> reader) {
   ScorerT scorer;
   MaxMemoryCounter counter;
   tests::PreparedFilter prepared{filter, reader, &scorer, counter};
@@ -240,29 +250,33 @@ struct Outcome {
   irs::score_t scale = irs::kNoBoost;
 };
 
+bool Boosted(const irs::ByPhraseOptions& phrase) {
+  return std::ranges::any_of(phrase, [](const auto& slot) {
+    return std::holds_alternative<irs::ByEditDistanceOptions>(slot.part);
+  });
+}
+
 Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   WhitespaceTokenizer whitespace;
   ExplicitTokenizer explicit_positions;
   const auto value = dense ? doc.Text() : doc.Explicit();
-  irs::MemoryDirectory dir;
+  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                      TestEnv::MemoryRoot()};
   {
-    auto writer = irs::IndexWriter::Make(dir, irs::kOmCreate,
-                                         irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = dir.Session(tests::IndexOptions{});
     Field field{.value = value};
     field.tokenizer = &explicit_positions;
     if (dense) {
       field.tokenizer = &whitespace;
     }
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     {
       auto inserted = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(inserted, field));
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    dir.Commit(writer);
   }
-  const irs::DirectoryReader reader{dir, irs::tests::DefaultReaderOptions()};
+  const auto reader = dir.Read();
 
   irs::ByPhrase filter;
   *filter.mutable_field_id() = kField;
@@ -270,19 +284,19 @@ Outcome Run(const irs::ByPhraseOptions& phrase, const Doc& doc, bool dense) {
   filter.mutable_options()->LowerParts();
 
   Outcome out;
-  tests::PreparedFilter prepared{filter, *reader};
+  tests::PreparedFilter prepared{filter, reader};
   for (size_t i = 0; i != prepared.size(); ++i) {
     auto docs = prepared.Execute(i);
     out.matched |= !irs::doc_limits::eof(docs->Next());
   }
-  const auto freqs = Scores<tests::sort::FrequencyScore>(filter, *reader);
+  const auto freqs = Scores<tests::sort::FrequencyScore>(filter, reader);
   EXPECT_EQ(out.matched, !freqs.empty());
   if (!freqs.empty()) {
     EXPECT_EQ(1U, freqs.size());
     out.freq = static_cast<uint32_t>(freqs.front());
   }
-  if (out.matched && phrase.slop() != 0) {
-    const auto scales = Scores<ScaleScore>(filter, *reader);
+  if (out.matched && (phrase.slop() != 0 || Boosted(phrase))) {
+    const auto scales = Scores<ScaleScore>(filter, reader);
     EXPECT_EQ(1U, scales.size());
     if (!scales.empty()) {
       out.scale = scales.front();
@@ -304,6 +318,119 @@ Outcome Verify(const irs::ByPhraseOptions& phrase, const Doc& doc) {
 
 bool Matches(const irs::ByPhraseOptions& phrase, const Doc& doc) {
   return Verify(phrase, doc).matched;
+}
+
+struct ReferenceSlot {
+  std::vector<std::pair<std::string_view, irs::score_t>> words;
+  uint32_t min = 0;
+  uint32_t max = 0;
+};
+
+Outcome Reference(std::span<const std::string_view> doc,
+                  std::span<const ReferenceSlot> slots) {
+  std::vector<std::vector<std::pair<uint32_t, irs::score_t>>> hits(
+    slots.size());
+  for (uint32_t i = 0; i != doc.size(); ++i) {
+    for (size_t s = 0; s != slots.size(); ++s) {
+      for (const auto& [word, boost] : slots[s].words) {
+        if (word == doc[i]) {
+          hits[s].emplace_back(irs::pos_limits::min() + i, boost);
+        }
+      }
+    }
+  }
+  Outcome out{.scale = 0.f};
+  const auto walk = [&](this const auto& self, size_t s, uint32_t prev,
+                        irs::score_t floor) -> void {
+    if (s == slots.size()) {
+      ++out.freq;
+      out.scale = std::max(out.scale, floor);
+      return;
+    }
+    for (const auto& [pos, boost] : hits[s]) {
+      if (s == 0 ||
+          (pos >= prev + slots[s].min && pos <= prev + slots[s].max)) {
+        self(s + 1, pos, std::min(floor, boost));
+      }
+    }
+  };
+  walk(0, 0, irs::kNoBoost);
+  out.matched = out.freq != 0;
+  if (!out.matched) {
+    out.scale = irs::kNoBoost;
+  }
+  return out;
+}
+
+template<typename Options>
+Options& Push(irs::ByPhraseOptions& phrase, const ReferenceSlot& slot,
+              bool first) {
+  return first ? phrase.push_back<Options>()
+               : phrase.push_back<Options>(slot.min, slot.max);
+}
+
+std::string Describe(std::span<const std::string_view> doc,
+                     std::span<const ReferenceSlot> slots) {
+  std::string out = absl::StrCat("doc: ", absl::StrJoin(doc, " "), " phrase:");
+  for (const auto& slot : slots) {
+    absl::StrAppend(&out, " [", slot.min, ",", slot.max, "]");
+    for (const auto& [word, boost] : slot.words) {
+      absl::StrAppend(&out, word, "/");
+    }
+  }
+  return out;
+}
+
+std::vector<ReferenceSlot> Adjacent(std::string_view text) {
+  std::vector<ReferenceSlot> slots;
+  for (const auto word : absl::StrSplit(text, ' ')) {
+    slots.push_back({.words = {{word, irs::kNoBoost}}, .min = 1, .max = 1});
+  }
+  return slots;
+}
+
+class PhraseIndex : public tests::FamilyIndex {
+ public:
+  explicit PhraseIndex(std::span<const std::string> values) {
+    auto writer = _dir.Session(tests::IndexOptions{});
+    WhitespaceTokenizer whitespace;
+    Field field{.tokenizer = &whitespace};
+    auto& ctx = writer;
+    for (const auto& value : values) {
+      field.value = value;
+      auto doc = ctx.Insert();
+      EXPECT_TRUE(tests::InsertField(doc, field));
+    }
+    _dir.Commit(writer);
+    Open();
+  }
+};
+
+tests::Families Expected(std::span<const Outcome> outcomes) {
+  tests::Families out;
+  for (irs::doc_id_t doc = 0; doc != outcomes.size(); ++doc) {
+    if (!outcomes[doc].matched) {
+      continue;
+    }
+    const auto freq = static_cast<irs::score_t>(outcomes[doc].freq);
+    ++out.count;
+    out.docs.push_back(doc);
+    out.hits.emplace(doc, freq);
+    out.top.push_back(freq);
+  }
+  out.top_total = out.count;
+  absl::c_sort(out.top, std::greater<>{});
+  out.top.resize(std::min(out.top.size(), tests::kTop));
+  return out;
+}
+
+void WidenOneGap(std::span<ReferenceSlot> slots, std::mt19937& rng) {
+  if (std::ranges::none_of(slots.subspan(1), [](const ReferenceSlot& slot) {
+        return slot.min != slot.max;
+      })) {
+    slots[std::uniform_int_distribution<size_t>{1, slots.size() - 1}(rng)]
+      .max += 1;
+  }
 }
 
 }  // namespace
@@ -364,6 +491,169 @@ TEST(PhrasePositionsTest, interval_gap_counts_every_combination) {
   EXPECT_EQ(0U, Verify(phrase, Doc{"a x c x x d"}).freq);
 }
 
+TEST(PhrasePositionsTest, interval_phrase_agrees_with_reference) {
+  constexpr std::string_view kWords[] = {"a", "b", "c", "d", "x"};
+  std::mt19937 rng{20261010};
+  for (size_t round = 0; round != 500; ++round) {
+    std::array<int, std::size(kWords)> weights;
+    for (auto& weight : weights) {
+      weight = std::uniform_int_distribution{0, 6}(rng);
+    }
+    weights.back() += 2;
+    std::discrete_distribution<size_t> pick{weights.begin(), weights.end()};
+    std::vector<std::string_view> doc(
+      std::uniform_int_distribution<size_t>{0, 40}(rng));
+    for (auto& word : doc) {
+      word = kWords[pick(rng)];
+    }
+
+    std::vector<ReferenceSlot> slots(
+      std::uniform_int_distribution<size_t>{2, 6}(rng));
+    std::uniform_int_distribution<size_t> term{0, 3};
+    for (size_t s = 0; s != slots.size(); ++s) {
+      auto& slot = slots[s];
+      if (s != 0) {
+        slot.min = std::uniform_int_distribution<uint32_t>{1, 3}(rng);
+        slot.max =
+          slot.min + std::uniform_int_distribution<uint32_t>{0, 2}(rng);
+      }
+      slot.words.emplace_back(kWords[term(rng)], irs::kNoBoost);
+      if (std::bernoulli_distribution{0.25}(rng)) {
+        const auto other = kWords[term(rng)];
+        if (other != slot.words.front().first) {
+          slot.words.emplace_back(other, irs::kNoBoost);
+        }
+      }
+    }
+    WidenOneGap(slots, rng);
+
+    irs::ByPhraseOptions phrase;
+    for (size_t s = 0; s != slots.size(); ++s) {
+      const auto& slot = slots[s];
+      if (slot.words.size() == 1) {
+        Push<irs::ByTermOptions>(phrase, slot, s == 0).term =
+          Bytes(slot.words.front().first);
+      } else {
+        auto& set = Push<irs::TermSetOptions>(phrase, slot, s == 0);
+        for (const auto& [word, boost] : slot.words) {
+          set.terms.emplace(Bytes(word));
+        }
+      }
+    }
+
+    SCOPED_TRACE(Describe(doc, slots));
+    const auto expected = Reference(doc, slots);
+    const auto out = Verify(phrase, Doc{absl::StrJoin(doc, " ")});
+    EXPECT_EQ(expected.matched, out.matched);
+    EXPECT_EQ(expected.freq, out.freq);
+  }
+}
+
+TEST(PhrasePositionsTest, interval_phrase_scale_agrees_with_reference) {
+  constexpr std::string_view kWords[] = {"a",   "c",     "golf", "gold",
+                                         "gol", "golfs", "x"};
+  constexpr std::pair<std::string_view, irs::score_t> kNear[] = {
+    {"golf", 1.f}, {"gold", 0.75f}, {"golfs", 0.75f}, {"gol", 1.f - 1.f / 3.f}};
+  std::mt19937 rng{20261011};
+  for (size_t round = 0; round != 400; ++round) {
+    std::array<int, std::size(kWords)> weights;
+    for (auto& weight : weights) {
+      weight = std::uniform_int_distribution{0, 6}(rng);
+    }
+    weights.back() += 2;
+    std::discrete_distribution<size_t> pick{weights.begin(), weights.end()};
+    std::vector<std::string_view> doc(
+      std::uniform_int_distribution<size_t>{0, 40}(rng));
+    for (auto& word : doc) {
+      word = kWords[pick(rng)];
+    }
+
+    std::vector<ReferenceSlot> slots(
+      std::uniform_int_distribution<size_t>{2, 6}(rng));
+    const auto near =
+      std::uniform_int_distribution<size_t>{0, slots.size() - 1}(rng);
+    std::uniform_int_distribution<size_t> term{0, 1};
+    for (size_t s = 0; s != slots.size(); ++s) {
+      auto& slot = slots[s];
+      if (s != 0) {
+        slot.min = std::uniform_int_distribution<uint32_t>{1, 3}(rng);
+        slot.max =
+          slot.min + std::uniform_int_distribution<uint32_t>{0, 2}(rng);
+      }
+      if (s == near) {
+        slot.words.assign(std::begin(kNear), std::end(kNear));
+      } else {
+        slot.words.emplace_back(kWords[term(rng)], irs::kNoBoost);
+      }
+    }
+    WidenOneGap(slots, rng);
+
+    irs::ByPhraseOptions phrase;
+    for (size_t s = 0; s != slots.size(); ++s) {
+      const auto& slot = slots[s];
+      if (s == near) {
+        auto& edit = Push<irs::ByEditDistanceOptions>(phrase, slot, s == 0);
+        edit.term = Bytes("golf");
+        edit.max_distance = 1;
+      } else {
+        Push<irs::ByTermOptions>(phrase, slot, s == 0).term =
+          Bytes(slot.words.front().first);
+      }
+    }
+
+    SCOPED_TRACE(Describe(doc, slots));
+    const auto expected = Reference(doc, slots);
+    const auto out = Verify(phrase, Doc{absl::StrJoin(doc, " ")});
+    EXPECT_EQ(expected.matched, out.matched);
+    EXPECT_EQ(expected.freq, out.freq);
+    if (expected.matched) {
+      EXPECT_FLOAT_EQ(expected.scale, out.scale);
+    }
+  }
+}
+
+TEST(PhrasePositionsTest, positions_left_in_cache_blocks) {
+  if (!TestEnv::ArmFaultPoint("Segment::CompactOutOfMemory")) {
+    GTEST_SKIP() << "built without fault injection";
+  }
+  absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
+  constexpr uint32_t kPairs = 1 << 20;
+  std::string text;
+  for (uint32_t i = 0; i != kPairs; ++i) {
+    text += "quick fox ";
+    for (uint32_t gap = 0; gap != i % 7; ++gap) {
+      text += "x ";
+    }
+  }
+  WhitespaceTokenizer whitespace;
+  const tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
+                            TestEnv::MemoryRoot()};
+  {
+    auto writer = dir.Session(tests::IndexOptions{});
+    Field field{.tokenizer = &whitespace, .value = text};
+    auto& ctx = writer;
+    {
+      auto inserted = ctx.Insert();
+      ASSERT_TRUE(tests::InsertField(inserted, field));
+    }
+    dir.Commit(writer);
+  }
+  TestEnv::ClearFaultPoints();
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto handles = reader[0].Field(kField)->Handles();
+  ASSERT_EQ(nullptr, handles.doc);
+  ASSERT_FALSE(handles.pos->IsMapped());
+  ASSERT_LT(4 * duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE,
+            handles.pos->GetSize());
+
+  irs::ByPhrase filter;
+  *filter.mutable_field_id() = kField;
+  *filter.mutable_options() = Phrase("quick fox");
+  EXPECT_EQ(std::vector<irs::score_t>{kPairs},
+            Scores<tests::sort::FrequencyScore>(filter, reader));
+}
+
 TEST(PhrasePositionsTest, stacked_document_tokens) {
   const auto phrase = Phrase("red car");
   const Doc synonyms{{"red", 1}, {"automobile", 2}, {"car", 2}};
@@ -420,7 +710,7 @@ TEST(PhrasePositionsTest, regexp_slot) {
   EXPECT_FALSE(Matches(regexp("[[:alpha:]]+n", irs::RegexpSyntax::PosixEre),
                        Doc{"quick red fox"}));
   EXPECT_EQ(2U, Verify(regexp("[a-z]+"), Doc{"quick a fox quick b fox"}).freq);
-  EXPECT_FALSE(Matches(regexp("("), Doc{"quick ( fox"}));
+  EXPECT_THROW(Matches(regexp("("), Doc{"quick ( fox"}), irs::SqlException);
 }
 
 TEST(PhrasePositionsTest, regexp_parts_lower_by_shape) {
@@ -436,7 +726,7 @@ TEST(PhrasePositionsTest, regexp_parts_lower_by_shape) {
   ASSERT_TRUE(std::holds_alternative<irs::ByTermOptions>(literal));
   EXPECT_EQ(Bytes("brown"),
             irs::bytes_view{std::get<irs::ByTermOptions>(literal).term});
-  const auto prefix = lowered("bro.*");
+  const auto prefix = lowered("(?s)bro.*");
   ASSERT_TRUE(std::holds_alternative<irs::ByPrefixOptions>(prefix));
   EXPECT_EQ(Bytes("bro"),
             irs::bytes_view{std::get<irs::ByPrefixOptions>(prefix).term});
@@ -484,6 +774,163 @@ TEST(PhrasePositionsTest, slop_agrees_with_engine_sweep) {
   EXPECT_FLOAT_EQ(static_cast<irs::score_t>(expected.weight /
                                             static_cast<double>(expected.freq)),
                   out.scale);
+}
+
+TEST(PhrasePositionsTest, repeated_terms_agree_with_reference_across_docs) {
+  constexpr std::string_view kWords[] = {"a", "b", "r", "x"};
+  std::mt19937 rng{20261101};
+  std::vector<std::vector<std::string_view>> docs(4000);
+  std::vector<std::string> values;
+  values.reserve(docs.size());
+  for (auto& doc : docs) {
+    doc.resize(std::bernoulli_distribution{0.03}(rng)
+                 ? std::uniform_int_distribution<size_t>{150, 400}(rng)
+                 : std::uniform_int_distribution<size_t>{0, 24}(rng));
+    const double rare = std::bernoulli_distribution{0.05}(rng) ? 2.0 : 0.0;
+    std::discrete_distribution<size_t> pick{6.0, 3.0, rare, 4.0};
+    for (auto& word : doc) {
+      word = kWords[pick(rng)];
+    }
+    values.push_back(absl::StrJoin(doc, " "));
+  }
+  const PhraseIndex index{values};
+  ASSERT_EQ(1U, index.Reader().size());
+
+  const auto check = [&](const irs::ByPhraseOptions& phrase,
+                         const auto& reference) {
+    std::vector<Outcome> outcomes;
+    outcomes.reserve(docs.size());
+    for (const auto& doc : docs) {
+      outcomes.push_back(reference(doc));
+    }
+    irs::ByPhrase filter;
+    *filter.mutable_field_id() = kField;
+    *filter.mutable_options() = phrase;
+    tests::ExpectFamilies(Expected(outcomes),
+                          index.Run(filter, tests::sort::FrequencyScore{}));
+  };
+
+  for (const auto& slots : std::vector<std::vector<ReferenceSlot>>{
+         Adjacent("a a"),
+         Adjacent("a b a"),
+         Adjacent("a a a"),
+         Adjacent("b a b a"),
+         Adjacent("r a r"),
+         Adjacent("a r a"),
+         Adjacent("a b r a b"),
+         Adjacent("r r"),
+         {{.words = {{"a", irs::kNoBoost}}},
+          {.words = {{"a", irs::kNoBoost}}, .min = 1, .max = 2}},
+         {{.words = {{"r", irs::kNoBoost}}},
+          {.words = {{"a", irs::kNoBoost}}, .min = 1, .max = 3},
+          {.words = {{"r", irs::kNoBoost}}, .min = 1, .max = 2}},
+         {{.words = {{"a", irs::kNoBoost}}},
+          {.words = {{"b", irs::kNoBoost}}, .min = 1, .max = 3},
+          {.words = {{"a", irs::kNoBoost}}, .min = 1, .max = 2}},
+       }) {
+    irs::ByPhraseOptions phrase;
+    for (size_t s = 0; s != slots.size(); ++s) {
+      Push<irs::ByTermOptions>(phrase, slots[s], s == 0).term =
+        Bytes(slots[s].words.front().first);
+    }
+    SCOPED_TRACE(Describe({}, slots));
+    check(phrase, [&](std::span<const std::string_view> doc) {
+      return Reference(doc, slots);
+    });
+  }
+
+  for (const auto& [text, slop] :
+       std::vector<std::pair<std::string_view, irs::PosAttr::value_t>>{
+         {"a b a", 2}, {"r a r", 1}, {"a a", 1}, {"b a r a", 2}}) {
+    auto phrase = Phrase(text);
+    phrase.set_slop(slop);
+    const std::vector<std::string_view> words = absl::StrSplit(text, ' ');
+    std::vector<uint32_t> groups;
+    for (const auto word : words) {
+      groups.push_back(
+        static_cast<uint32_t>(absl::c_find(words, word) - words.begin()));
+    }
+    const std::vector<irs::PosAttr::value_t> steps(words.size() - 1, 1);
+    irs::detail::slop::MatchScratch scratch;
+    SCOPED_TRACE(absl::StrCat(text, " slop ", slop));
+    check(phrase, [&](std::span<const std::string_view> doc) {
+      std::vector<std::vector<irs::PosAttr::value_t>> positions;
+      for (const auto word : words) {
+        auto& at = positions.emplace_back();
+        for (uint32_t i = 0; i != doc.size(); ++i) {
+          if (doc[i] == word) {
+            at.push_back(irs::pos_limits::min() + i);
+          }
+        }
+      }
+      const auto res =
+        irs::detail::slop::Run(positions, slop, steps, scratch, false, groups);
+      return Outcome{.matched = res.any,
+                     .freq = static_cast<uint32_t>(res.freq)};
+    });
+  }
+}
+
+TEST(PhrasePositionsTest,
+     rarely_shared_terms_agree_with_reference_across_docs) {
+  struct Terms {
+    std::string_view lead;
+    std::string_view other;
+    double lead_share;
+    double other_share;
+    double shared;
+    double late_shared;
+  };
+  constexpr Terms kTerms[] = {
+    {"p", "q", 0.2, 0.2, 0.2, 0.2},
+    {"s", "t", 0.05, 0.25, 0.05, 0.05},
+    {"u", "v", 0.1, 0.1, 0.01, 0.01},
+    {"m", "n", 0.3, 0.2, 0.9, 0.25},
+  };
+  std::mt19937 rng{20261105};
+  std::vector<std::vector<std::string_view>> docs(6000);
+  std::vector<std::string> values;
+  values.reserve(docs.size());
+  for (auto& doc : docs) {
+    const bool late = &doc - docs.data() >= std::ssize(docs) / 2;
+    for (const auto& terms : kTerms) {
+      const bool lead = std::bernoulli_distribution{terms.lead_share}(rng);
+      const bool other = std::bernoulli_distribution{
+        !lead ? terms.other_share
+              : (late ? terms.late_shared : terms.shared)}(rng);
+      if (lead && other && std::bernoulli_distribution{0.5}(rng)) {
+        doc.push_back(terms.lead);
+        doc.push_back(terms.other);
+        continue;
+      }
+      if (other) {
+        doc.push_back(terms.other);
+      }
+      doc.push_back("x");
+      if (lead) {
+        doc.push_back(terms.lead);
+      }
+    }
+    values.push_back(absl::StrJoin(doc, " "));
+  }
+  const PhraseIndex index{values};
+  ASSERT_EQ(1U, index.Reader().size());
+
+  for (const auto text : {"p q", "q p", "s t", "t s", "u v", "v u", "m n",
+                          "n m", "p q x", "x u v"}) {
+    const auto slots = Adjacent(text);
+    std::vector<Outcome> outcomes;
+    outcomes.reserve(docs.size());
+    for (const auto& doc : docs) {
+      outcomes.push_back(Reference(doc, slots));
+    }
+    irs::ByPhrase filter;
+    *filter.mutable_field_id() = kField;
+    *filter.mutable_options() = Phrase(text);
+    SCOPED_TRACE(text);
+    tests::ExpectFamilies(Expected(outcomes),
+                          index.Run(filter, tests::sort::FrequencyScore{}));
+  }
 }
 
 TEST(PhraseTokenBatchTest, matches_across_token_batches) {

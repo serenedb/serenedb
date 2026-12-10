@@ -1,0 +1,201 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY lep_kw AS keyword() WITH (frequency)
+
+
+statement ok
+CREATE TABLE lep_logs (id INT, msg VARCHAR)
+
+
+statement ok
+CREATE INDEX lep_logs_idx ON lep_logs USING inverted (id, msg lep_kw)
+
+
+statement ok
+INSERT INTO lep_logs VALUES (1, '50% off'), (2, '500 items'), (3, '%done'), (4, 'done')
+
+
+query
+SELECT id FROM lep_logs WHERE msg LIKE '50\%%' ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM lep_logs WHERE msg LIKE '\%%' ORDER BY id
+----
+id
+3
+
+query
+SELECT id FROM lep_logs WHERE msg LIKE '50#%%' ESCAPE '#' ORDER BY id
+----
+id
+1
+
+statement ok
+CREATE TABLE lep_plain (id INT PRIMARY KEY, msg VARCHAR) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX lep_plain_idx ON lep_plain USING inverted (id, msg lep_kw)
+
+
+statement ok
+INSERT INTO lep_plain VALUES (1, '50% off'), (2, '500 items'), (3, '%done'), (4, 'done')
+
+
+query
+SELECT id FROM lep_plain WHERE msg LIKE '50\%%' ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM lep_plain_idx WHERE msg LIKE '50\%%' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM lep_plain_idx WHERE msg LIKE '50\%%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: lep_plain_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: 50%}
+
+query
+SELECT id FROM lep_plain_idx WHERE msg @@ ts_like('50\%%') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM lep_plain_idx WHERE msg @@ ts_like('\%%') ORDER BY id
+----
+id
+3
+
+statement ok
+CREATE TABLE lep_trail (id INT PRIMARY KEY, msg VARCHAR) WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX lep_trail_idx ON lep_trail USING inverted (id, msg lep_kw)
+
+
+statement ok
+INSERT INTO lep_trail VALUES (1, 'ab'), (2, 'abc'), (3, 'ab\')
+
+
+statement error
+SELECT id FROM lep_trail WHERE msg LIKE 'ab\'
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab\'
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab%\'
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab#' ESCAPE '#'
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+query
+SELECT id FROM lep_trail WHERE msg LIKE 'ab\\\'
+----
+id
+
+query
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab\\\'
+----
+id
+
+statement error
+SELECT id FROM lep_logs WHERE msg LIKE 'do\'
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+query
+SELECT id FROM lep_trail WHERE msg LIKE 'zz\'
+----
+id
+
+query
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'zz\'
+----
+id
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM lep_trail_idx WHERE msg LIKE 'zz\'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: lep_trail_idx; Lookup: search; Projections: id; Column Filter: (msg ~~ 'zz\\')
+
+query
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab\\' ORDER BY id
+----
+id
+3
+
+query
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab##' ESCAPE '#' ORDER BY id
+----
+id
+
+query
+SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab#\' ESCAPE '#' ORDER BY id
+----
+id
+3
+
+statement ok
+PREPARE lep_trail_like AS SELECT id FROM lep_trail_idx WHERE msg LIKE $1 ORDER BY id
+
+
+statement error
+EXECUTE lep_trail_like('ab\')
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+query
+EXECUTE lep_trail_like('ab\\')
+----
+id
+3
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg @@ ts_like('ab\')
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg @@ ts_like('ab%\')
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+query
+SELECT id FROM lep_trail_idx WHERE msg @@ ts_like('ab\\') ORDER BY id
+----
+id
+3
+
+statement error
+SELECT id FROM lep_trail_idx WHERE msg @@ (ts_like('ab\') ## ts_like('%'))
+----
+db error: ERROR: LIKE pattern must not end with escape character

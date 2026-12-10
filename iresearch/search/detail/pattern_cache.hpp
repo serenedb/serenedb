@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
-
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +31,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
@@ -45,11 +44,23 @@ enum class PatternKind : uint8_t {
   Wildcard,
   Fused,
   Union,
+  RegexpPerlBytes,
+  RegexpPosixEreBytes,
+  WildcardBytes,
 };
 
-constexpr PatternKind RegexpPattern(RegexpSyntax syntax) noexcept {
+constexpr PatternKind RegexpPattern(RegexpSyntax syntax,
+                                    bool bytes = false) noexcept {
+  if (bytes) {
+    return syntax == RegexpSyntax::Perl ? PatternKind::RegexpPerlBytes
+                                        : PatternKind::RegexpPosixEreBytes;
+  }
   return syntax == RegexpSyntax::Perl ? PatternKind::RegexpPerl
                                       : PatternKind::RegexpPosixEre;
+}
+
+constexpr PatternKind WildcardPattern(bool bytes) noexcept {
+  return bytes ? PatternKind::WildcardBytes : PatternKind::Wildcard;
 }
 
 void AppendUnionPart(bstring& key, RegexpAcceptor::PartKind kind,
@@ -87,7 +98,7 @@ class PatternCache {
 
   mutable std::mutex _mutex;
   Entries _entries;
-  absl::flat_hash_map<std::string_view, Entries::iterator> _index;
+  containers::FlatHashMap<std::string_view, Entries::iterator> _index;
   std::atomic_size_t _capacity{kDefaultCapacity};
   size_t _bytes{0};
 };

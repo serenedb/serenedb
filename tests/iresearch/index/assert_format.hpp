@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "doc_generator.hpp"
+#include "index_dir.hpp"
 
 namespace tests {
 
@@ -97,6 +98,7 @@ struct Field : public irs::FieldMeta {
   };
 
   Field(irs::field_id id, irs::IndexFeatures index_features);
+  Field(irs::field_id id, irs::DictRef dict, irs::IndexFeatures index_features);
   Field(Field&& rhs) = default;
   Field& operator=(Field&& rhs) = default;
 
@@ -115,6 +117,7 @@ struct Field : public irs::FieldMeta {
   std::set<Term> terms;
   std::unordered_set<irs::doc_id_t> docs;
   FieldStats stats;
+  irs::DictRef dict;
 };
 
 class ColumnValues {
@@ -157,7 +160,7 @@ class IndexSegment : irs::util::Noncopyable {
   auto& columns() const noexcept { return _columns; }
   auto& named_columns() const noexcept { return _named_columns; }
   auto& named_columns() noexcept { return _named_columns; }
-  auto& pk() const noexcept { return _sort; };
+  auto& pk() const noexcept { return _sort; }
 
   template<typename IndexedFieldIterator, typename StoredFieldIterator>
   void insert(IndexedFieldIterator indexed_begin,
@@ -233,12 +236,12 @@ void IndexSegment::insert(IndexedFieldIterator indexed_begin,
 
 using index_t = std::vector<IndexSegment>;
 
-void AssertIndex(irs::IndexReader::ptr actual_index,
+void AssertIndex(std::span<const irs::SegmentView> actual_index,
                  const index_t& expected_index, irs::IndexFeatures features,
                  size_t skip = 0,
                  const irs::RegexpAcceptor* acceptor = nullptr);
 
-void AssertIndex(const irs::Directory& dir, const index_t& index,
+void AssertIndex(const IndexDir& dir, const index_t& index,
                  irs::IndexFeatures features, size_t skip = 0,
                  const irs::RegexpAcceptor* acceptor = nullptr);
 

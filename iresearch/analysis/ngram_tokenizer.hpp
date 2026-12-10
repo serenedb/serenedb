@@ -65,17 +65,24 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   static constexpr std::string_view type_name() noexcept {
     return "generate_ngrams";
   }
-  static Tokenizer::ptr Make(Options opts);
 
-  explicit NGramTokenizer(Options&& options);
+  explicit NGramTokenizer(Options options);
 
   size_t min_gram() const noexcept { return _options.min_gram; }
   size_t max_gram() const noexcept { return _options.max_gram; }
   bool preserve_original() const noexcept { return _options.preserve_original; }
 
-  TokenTraits Traits() const noexcept final {
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input) {
+    const auto term_type = TextOrBytes(type_name(), input);
+    return options.stream_bytes_type == InputType::Binary
+             ? duckdb::LogicalTypeId::BLOB
+             : term_type;
+  }
+
+  static TokenTraits ResolveTraits(const Options& opts) noexcept {
     return {
-      .explicit_pos = !DenseFill(),
+      .explicit_pos = !DenseFill(opts),
       .offsets = true,
     };
   }
@@ -91,23 +98,26 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   template<TokenLayout Layout, bool Plain, Kernel K, bool KnownAscii>
-  IRS_ALIGN_HOT bool DoFill(duckdb::string_t value, TokenSink& sink);
+  bool DoFill(duckdb::string_t value, TokenSink& sink);
 
  private:
-  bool PlainFill() const noexcept {
-    return !_options.preserve_original && _options.start_marker.empty() &&
-           _options.end_marker.empty();
+  static bool PlainFill(const Options& opts) noexcept {
+    return !opts.preserve_original && opts.start_marker.empty() &&
+           opts.end_marker.empty();
   }
 
-  bool DenseFill() const noexcept {
-    return PlainFill() && _options.ngram_mode == NGramMode::All &&
-           _options.min_gram == _options.max_gram;
+  static bool DenseFill(const Options& opts) noexcept {
+    const auto min_gram = std::max<size_t>(opts.min_gram, 1);
+    return PlainFill(opts) && opts.ngram_mode == NGramMode::All &&
+           std::max(opts.max_gram, min_gram) == min_gram;
   }
 
   Options _options;
   std::vector<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
+
+extern template class TypedTokenizer<NGramTokenizer>;
 
 }  // namespace irs::analysis
 namespace magic_enum {

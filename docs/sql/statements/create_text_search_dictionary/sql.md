@@ -1,5 +1,6 @@
 ---
 title: "sql"
+description: "Turn an SQL expression into a text search analyzer with the sql template: a function call or a lambda that returns one token or a list of them."
 split: headings
 ---
 
@@ -13,35 +14,35 @@ There are two spellings, and neither names the value. A **call** at a stage posi
 
 The parentheses around a lambda are needed whenever another stage follows it, because the body would otherwise swallow the rest of the chain. A few functions have their own SQL grammar and cannot be written with no arguments at all — `trim()` and `nullif()` are parse errors — so those need the lambda form too.
 
+In a query, an SQL stage is written as a lambda: it is a step of a `|` chain, an element of a list, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')` or `ts_lexize([split_text(), (lambda x: upper(x))], 'a b')`.
+
 ## Options
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `EXPRESSION` | string | **required** | Scalar expression over the value (`VARCHAR`). It returns `VARCHAR` or `BLOB` — one token per value — or a list of them, which is one token per element. Built-in functions only, no subqueries, no parameters, no volatile functions |
+| `EXPRESSION` | string | **required** | Scalar expression over the value: `VARCHAR` when the dictionary tokenizes text, `BLOB` when it tokenizes bytes. It returns one token per value, or a list, which is one token per element. Built-in functions only, no subqueries, no parameters, no volatile functions, nothing that depends on session settings |
 
-The option is internal: a `sql` stage is written as a call or a lambda, never as `sql(...)`, which fails with `unknown stage "sql"` because there is neither a template nor a function of that name.
+The option is never written out: a `sql` stage is written as a call or a lambda, never as `sql(...)`, which fails with `unknown stage "sql"` because there is neither a template nor a function of that name.
 
 A lambda parameter may appear any number of times. Nothing else is in scope, so a column reference fails.
 
-`CREATE TEXT SEARCH DICTIONARY` parses and binds the expression once to validate it, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
+`CREATE TEXT SEARCH DICTIONARY` checks the expression, so a malformed or disallowed expression is rejected by the statement that creates the dictionary:
 
-- `sql(): required option "expression" not given` — the option is missing.
-- `sql: expected exactly one expression` — the value holds more than one comma-separated expression.
-- `sql: <DuckDB parser message>` — the value does not parse as an expression.
-- `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — the pseudo-column earlier versions used. Both were replaced by the implicit first argument and the lambda.
+- `a lambda stage takes exactly one parameter` — the lambda names none or several.
+- `"$1" is not available in an SQL stage` — any placeholder, positional or named; `column "input" is not available in an SQL stage` — a reference to `input`. The value is the implicit first argument of a call or the parameter of a lambda.
+- `a lambda stage "<lambda>" does not use its parameter` — the body does not read the value; `keyword()` keeps the value as it is.
 - `sql: subqueries are not allowed` — a `SELECT` inside the expression.
 - `unknown stage "<name>"` — a call at a stage position whose name is neither a template nor a function of any catalog. The hint suggests the nearest template name when there is one, and points a call on a stored dictionary's name at the bare-name form.
-- `sql: function "<name>": only built-in functions are allowed` — the function is qualified with a catalog other than `system` or a schema other than `main`, or its name is not a scalar function, macro or aggregate of the system catalog. An unqualified name is resolved as `system.main.<name>`, which is why a user-defined macro is rejected whether it is qualified or not.
+- `sql: function "<name>": only built-in functions are allowed` — the function is qualified with a database or with a schema other than `pg_catalog`, or its name is not a built-in scalar function, macro or aggregate. An unqualified name is resolved among the built-in functions only, which is why a user-defined function is rejected whether it is qualified or not.
 - `sql: text-search function "<name>" is not allowed in a sql tokenizer expression (it would recurse into the tokenizer)` — any function whose name starts with `ts_`, anywhere in the expression, since calling one would re-enter the tokenizer.
 - `sql: volatile expressions are not allowed` — `random()::VARCHAR` and the like. The same value has to produce the same tokens every time.
-- `sql: expression must return VARCHAR, BLOB, or a list of them, got <type>` — `length()` reports `BIGINT`, `(lambda x: [length(x)])` reports `BIGINT[]`.
-- `sql: <DuckDB binder message>` — whatever else the binder refuses: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function, a lambda. The wording mentions check constraints, because the expression is bound the way a `CHECK` constraint is.
+- `sql: <message>` — any other expression SQL refuses here: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function. The expression follows the rules of a `CHECK` constraint, so some of these messages mention check constraints.
 
 The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags). `OFFSET` is rejected with `Unsupported index features are specified: offset`, because an expression result carries no offsets back into the source value; a [`pipeline`](./pipeline/index.md) that contains a `sql` step loses offsets for the same reason.
 
 ## Tokenization
 
-The return type decides the token shape. A scalar `VARCHAR` or `BLOB` result is exactly one token per value; a list result — `VARCHAR[]` or `BLOB[]` — is one token per element, emitted in list order.
+The return type decides the token shape. A scalar result is exactly one token per value; a list or an array is one token per element, emitted in order. A `VARCHAR` or `BLOB` value is the token as it is, and a value of any other type becomes its text, as a cast to `VARCHAR` writes it: `(lambda x: length(x))` emits `3` for `abc`, and `(lambda x: x::INET)` emits an address in its canonical form, `2001:db8::1/128` for both `2001:0DB8::0001` and `2001:db8::1`.
 
 Token content is verbatim. The template applies no case folding, accent folding, stemming, stopword filtering or trimming, and imposes no length limit, truncation, padding or marker bytes. Whatever bytes the expression returns become the term, so casing and accents are entirely the expression's business — `lower()`, `strip_accents()`. The original value does not survive on its own, since only the result is emitted, unless the expression keeps it as `(lambda x: list_value(x, lower(x)))` does. An empty string the expression produces is emitted as an empty token; the template filters nothing.
 
@@ -55,14 +56,22 @@ Positions are dense: with `POSITION` enabled the tokens of a value are numbered 
 | `Ab` | `(lambda x: list_value(upper(x), NULL, lower(x)))` | `AB`, `ab` |
 | `skip` | `(lambda x: nullif(x, 'skip'))` | _(none — the value is rejected)_ |
 | `ab` | `(lambda x: x::BLOB)` | one `BLOB` token holding the two bytes of `ab` |
+| `abc` | `(lambda x: [length(x), length(x) * 2])` | `3`, `6` |
+| `from 10.0.0.1 to 2001:DB8:0:0::1` | `(lambda x: TRY_CAST(string_split(x, ' ') AS INET[]))` | `10.0.0.1/32`, `2001:db8::1/128` |
 
 The expressions above are written as they read; inside the statement each single quote is doubled.
 
-A `NULL` result rejects the value, which then contributes no tokens at all; `ts_lexize` and the tokenizer functions return `NULL` for a rejected value, while a value that is accepted but produces no tokens returns an empty array. A `NULL` element inside a list is dropped on its own and the surrounding elements are still emitted. An empty list accepts the value and produces no tokens. `NULL` rows never reach the expression. Watch for `NULL` constants in null-propagating functions: `replace(input, NULL, 'x')` is `NULL` for every value, so every value is rejected.
+A `NULL` result rejects the value, which then contributes no tokens at all; `ts_lexize` and the tokenizer functions return `NULL` for a rejected value, while a value that is accepted but produces no tokens returns an empty array. A `NULL` element inside a list is dropped on its own and the surrounding elements are still emitted. An empty list accepts the value and produces no tokens. `NULL` rows never reach the expression. Watch for `NULL` constants in null-propagating functions: `(lambda x: replace(x, NULL, 'x'))` is `NULL` for every value, so every value is rejected.
 
-A `BLOB`-returning expression types the tokens as `BLOB`, and their bytes are indexed as raw byte terms — the template performs no UTF-8 validation or conversion of its own. `ts_lexize` then returns `BLOB[]`, and the dictionary name has to be a constant: `ts_lexize` refuses a non-constant name for a dictionary that produces `BLOB` tokens.
+A `BLOB`-returning expression types the tokens as `BLOB`, and their bytes are indexed as raw byte terms — the template performs no UTF-8 validation or conversion of its own. `ts_lexize` then returns `BLOB[]`, and the dictionary name has to be a constant: `ts_lexize` refuses a non-constant name for a dictionary that produces `BLOB` tokens. A step of a [`pipeline`](./pipeline/index.md) after it reads those bytes.
 
-An error raised while the expression runs — a failed cast, an invalid regular expression argument — is not caught by the template. It propagates out of the statement that was analyzing the value, whether that is `INSERT`, `CREATE INDEX` or `ts_lexize`.
+The expression's argument has the type of the value it reads: on a `BYTEA` column, and after a step that emits bytes, it is `BLOB`. `(lambda x: hex(x))` then indexes the column's raw bytes, while an expression that only takes text, such as `(lambda x: upper(x))`, refuses the index because `upper` has no `BLOB` form. `CREATE TEXT SEARCH DICTIONARY` refuses an expression only when it takes neither `VARCHAR` nor `BLOB`.
+
+A user-defined type the expression names is looked up through the `search_path` of the session that creates the dictionary and stored with its schema, so the dictionary reads the same type in every session: with `search_path = s1`, `(lambda x: x::mood)` is stored as `(lambda x: CAST(x AS s1.mood))`, and `EXPORT DATABASE` writes it so. A tokenizer value in a query looks the type up through the session's `search_path`, as the rest of the query does; in a `CHECK` constraint, a `DEFAULT` or a view it looks it up as the rest of that object's expression does, in the object's own schema, whichever session runs it, and on a temporary table or in a temporary view through the session's `search_path`.
+
+- `sql: the expression depends on the session` — the result would follow from a setting rather than from the value alone, as `x::VARCHAR` on `BLOB` does through `bytea_output` and a cast to `TIMESTAMPTZ` does through `TimeZone`. A result whose text depends on a setting is refused the same way: a `TIMESTAMPTZ`, or a `STRUCT` holding a `BLOB`.
+
+An error raised while the expression runs — a failed cast, an invalid regular expression argument — is not caught by the template. It propagates out of the statement that was analyzing the value, whether that is `INSERT`, `CREATE INDEX` or `ts_lexize`. `TRY` around `ts_lexize` returns `NULL` for the values the expression fails on.
 
 As a step of a [`pipeline`](./pipeline/index.md) the expression runs once per token the previous step produced: that token is what the stage receives, and the result replaces it. A scalar result rewrites the token one-to-one, a list result fans it out.
 
@@ -93,6 +102,12 @@ The same two dictionaries written as expressions, with the SQL inline:
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_004" />
 
 <SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_005" />
+
+### Values of other types
+
+A result that is neither text nor bytes becomes its text. Here the words of a log line that parse as addresses come out in their canonical form, and the other words are dropped, so a query for an address finds the line however either of them spells it:
+
+<SqlLogicTest id="sql/statements/create_text_search_dictionary/sql/example_006" />
 
 ## See also
 

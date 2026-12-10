@@ -23,204 +23,64 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 
-#include <duckdb.hpp>
-#include <duckdb/catalog/default/default_functions.hpp>
-#include <duckdb/catalog/default/default_types.hpp>
-#include <duckdb/catalog/default/default_views.hpp>
+#include <iresearch/catalog/default/default_functions.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/catalog/default/default_views.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 
 #include "catalog/boot.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "connector/duckdb_foreign_server_function.h"
+#include "catalog/entry/inverted_index.h"
+#include "catalog/secret_store.h"
 #include "connector/duckdb_pg_binary_copy.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "connector/duckdb_physical_create_index.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_storage_extension.h"
-#include "connector/duckdb_tokenizer_function.h"
 #include "connector/duckdb_vacuum_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
+#include "connector/functions/backup.h"
 #include "connector/functions/catalog_introspect.h"
-#include "connector/functions/duckdb_aliases.h"
 #include "connector/functions/encode_key.h"
 #include "connector/functions/es.h"
-#include "connector/functions/inout.h"
+#include "connector/functions/formatting.h"
+#include "connector/functions/hash.h"
+#include "connector/functions/jobs.h"
 #include "connector/functions/json.h"
 #include "connector/functions/markdown_render.h"
 #include "connector/functions/math.h"
+#include "connector/functions/metrics.h"
 #include "connector/functions/otel.h"
-#include "connector/functions/ruleutils.h"
 #include "connector/functions/search.h"
+#include "connector/functions/stack_trace.h"
 #include "connector/functions/string.h"
-#include "connector/functions/system.h"
-#include "connector/inverted_store_index.h"
 #include "connector/iresearch_replacement_scan.h"
-#include "connector/pg_logical_types.h"
 #include "connector/scan/scan_function.h"
-#include "connector/system_table_scan.h"
 #include "docs/docs_functions.h"
-#include "pg/commands/rbac.h"
-#include "pg/pg_catalog/pg_statistic.h"
-#include "pg/system_catalog.h"
-#include "pg/system_table.h"
+#include "formats/pg_value_decoder.h"
+#include "pg/catalog/engine/registry.h"
+#include "pg/catalog/engine/scan_function.h"
+#include "pg/catalog/functions/functions.h"
+#include "pg/connection_context.h"
+#include "pg/types/mapping.h"
+#include "pg/types/register.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
-#include "server/utils/file_utils.h"
-#include "server/utils/lifecycle.h"
+#include "replication/functions.h"
+#include "replication/repl_source.h"
+#include "server/utils/build.h"
+#include "server/utils/build_info.h"
 #include "server/utils/number_of_cores.h"
+#include "storage/storage.h"
 
 extern "C" const duckdb::DefaultType* duckdb_external_types(
   duckdb::idx_t* count) {
-  // Lazy-initialized to avoid static initialization order issues
-  // (LogicalType has shared_ptr that needs heap allocation).
-  static const duckdb::DefaultType kExternalTypes[] = {
-    // reg* types -- aliased BIGINT with input functions for catalog lookups
-    {
-      "regclass",
-      sdb::pg::REGCLASS(),
-      nullptr,
-    },
-    {
-      "regtype",
-      sdb::pg::REGTYPE(),
-      nullptr,
-    },
-    {
-      "regnamespace",
-      sdb::pg::REGNAMESPACE(),
-      nullptr,
-    },
-    {
-      "regproc",
-      sdb::pg::REGPROC(),
-      nullptr,
-    },
-    {
-      "regoper",
-      sdb::pg::REGOPER(),
-      nullptr,
-    },
-    {
-      "regoperator",
-      sdb::pg::REGOPERATOR(),
-      nullptr,
-    },
-    {
-      "regprocedure",
-      sdb::pg::REGPROCEDURE(),
-      nullptr,
-    },
-    {
-      "regrole",
-      sdb::pg::REGROLE(),
-      nullptr,
-    },
-    {
-      "regconfig",
-      sdb::pg::REGCONFIG(),
-      nullptr,
-    },
-    {
-      "regdictionary",
-      sdb::pg::REGDICTIONARY(),
-      nullptr,
-    },
-    {
-      "regcollation",
-      sdb::pg::REGCOLLATION(),
-      nullptr,
-    },
-    // oid -- overrides DuckDB builtin (plain BIGINT) with aliased BIGINT
-    {
-      "oid",
-      sdb::pg::OID(),
-      nullptr,
-    },
-    // System identifier types -- aliased BIGINT
-    {
-      "tid",
-      sdb::pg::TID(),
-      nullptr,
-    },
-    {
-      "cid",
-      sdb::pg::CID(),
-      nullptr,
-    },
-    {
-      "xid",
-      sdb::pg::XID(),
-      nullptr,
-    },
-    {
-      "xid8",
-      sdb::pg::XID8(),
-      nullptr,
-    },
-    // PG name type
-    {
-      "name",
-      sdb::pg::NAME(),
-      nullptr,
-    },
-    // PG composite type used as cast target in pg_stats_ext_exprs view.
-    {
-      "pg_statistic",
-      sdb::pg::SystemTable<sdb::pg::PgStatistic>{}.RowType().WithAlias(
-        "pg_statistic"),
-      nullptr,
-    },
-    // information_schema types, TODO(mbkkt) move this to namespace
-    {
-      "cardinal_number",
-      sdb::pg::CARDINALNUMBER(),
-      nullptr,
-    },
-    {
-      "character_data",
-      sdb::pg::CHARACTERDATA(),
-      nullptr,
-    },
-    {
-      "sql_identifier",
-      sdb::pg::SQLIDENTIFIER(),
-      nullptr,
-    },
-    {
-      "time_stamp",
-      sdb::pg::TIMESTAMP(),
-      nullptr,
-    },
-    {
-      "yes_or_no",
-      sdb::pg::YESORNO(),
-      nullptr,
-    },
-    // pseudo-types for SERIAL types.
-    {
-      "serial",
-      sdb::pg::SERIAL(),
-      nullptr,
-    },
-    {
-      "bigserial",
-      sdb::pg::BIGSERIAL(),
-      nullptr,
-    },
-    {
-      "smallserial",
-      sdb::pg::SMALLSERIAL(),
-      nullptr,
-    },
-    // PG pseudo-type used in RETURNS VOID; backed by SQLNULL.
-    {
-      "void",
-      sdb::pg::VOID(),
-      nullptr,
-    },
-  };
-  *count = std::size(kExternalTypes);
-  return kExternalTypes;
+  const auto types = sdb::pg::ExternalTypes();
+  *count = types.size();
+  return types.data();
 }
 
 ABSL_FLAG(uint64_t, cpu_threads, 0,
@@ -228,99 +88,100 @@ ABSL_FLAG(uint64_t, cpu_threads, 0,
           "auto-detect from cpu_count. `SET GLOBAL threads = N` resizes the "
           "pool at runtime.");
 
-ABSL_FLAG(uint32_t, recovery_replay_depth, 0,
-          "Maximum WAL chunks in flight per inverted index during recovery "
-          "replay (the prefetch window; bounds replay memory). 0 = auto "
-          "(4 x cpu threads).");
-
-ABSL_FLAG(bool, skip_search_recovery, false,
-          "Do not replay the search-table WAL at startup; search tables come "
-          "up with what their last refresh made durable.");
-
-ABSL_DECLARE_FLAG(std::string, server_directory);
+ABSL_DECLARE_FLAG(std::string, max_temp_directory_size);
 
 namespace sdb::server::query {
+namespace {
+
+void ConfigureEngineDBConfig(duckdb::DBConfig& config,
+                             const catalog::ServerDirectory& layout) {
+  duckdb::FunctionExpression::SetBuiltinPrefix({});
+  config.options.system_object_prefix = "sdb_";
+  config.options.product_name = "SereneDB";
+  config.options.product_version = SERENEDB_VERSION;
+  config.options.product_source_id = build::Commit();
+  config.hidden_settings.emplace(std::string_view{"duckdb_api"});
+  for (const std::string_view name : {
+         "azure_credential_chain",
+         "azure_proxy_password",
+         "azure_proxy_user_name",
+         "azure_storage_connection_string",
+         "extra_http_headers",
+         "http_proxy_password",
+         "http_proxy_username",
+         "pg_oauth_token",
+         "s3_access_key_id",
+         "s3_secret_access_key",
+         "s3_session_token",
+       }) {
+    config.credential_settings.emplace(name);
+  }
+  config.create_internal_catalog = [layout](duckdb::AttachedDatabase& db) {
+    return catalog::CreateInternalCatalog(db, layout);
+  };
+  config.create_client_context = CreateClientContext;
+  config.create_secret_storage = catalog::CreateSecretStorage;
+  config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
+  config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
+  connector::RegisterSereneDBStorage(config);
+  connector::RegisterConfigVariables(config);
+  config.AddExtensionOption(
+    duckdb::Identifier{"data_directory"}, "Shows the server directory.",
+    duckdb::LogicalType::VARCHAR, duckdb::Value{layout.directory}, nullptr,
+    nullptr, duckdb::SetScope::AUTOMATIC, true, false, true,
+    duckdb::SettingAccess{duckdb::SettingContext::INTERNAL, true});
+  connector::RegisterIResearchReplacementScan(config);
+}
+
+}  // namespace
+
+void ConfigureShellDBConfig(duckdb::DBConfig& config) {
+  ConfigureEngineDBConfig(config, {});
+}
 
 void ConfigureServerDBConfig(duckdb::DBConfig& config) {
-  // Server-mode DuckDB state lives under the datadir, never in cwd-relative
-  // temp files or ~/.duckdb fallbacks (shell/psql subcommands return before
-  // this mutator runs and keep DuckDB defaults).
-  const auto datadir =
-    lifecycle::ResolveDataDir(absl::GetFlag(FLAGS_server_directory));
-  auto layout = duckdb::make_shared_ptr<catalog::DataDirectory>(datadir);
-  connector::RegisterSereneDBStorage(config, layout);
-  catalog::RegisterClusterStorage(config, std::move(layout));
-  connector::RegisterConfigVariables(config);
-  connector::RegisterIResearchReplacementScan(config);
-  config.SetOptionByName(
-    "temp_directory",
-    duckdb::Value{utils::file_utils::BuildFilename(datadir, "tmp")});
+  const auto layout = ReadServerDirectory();
+  ConfigureEngineDBConfig(config, layout);
+  config.SetOptionByName("temp_directory", duckdb::Value{layout.temp});
+  if (const auto size = absl::GetFlag(FLAGS_max_temp_directory_size);
+      !size.empty()) {
+    config.SetOptionByName("max_temp_directory_size", duckdb::Value{size});
+  }
   config.SetOptionByName(
     "secret_directory",
-    duckdb::Value{utils::file_utils::BuildFilename(datadir, "secrets")});
-  config.SetOptionByName(
-    "extension_directory",
-    duckdb::Value{utils::file_utils::BuildFilename(datadir, "extensions")});
-  // Dependency edges are built from what the binder resolved
-  // (CreateInfo::dependencies), so the collection must be on for every bind.
-  config.SetOptionByName("enable_view_dependencies",
-                         duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("enable_macro_dependencies",
-                         duckdb::Value::BOOLEAN(true));
+    duckdb::Value{duckdb::FileSystem::JoinPath(layout.temp, "secrets")});
   // DuckDB's own auto-detect uses std::thread::hardware_concurrency(), which
   // ignores cgroup CPU limits and would over-thread in a container. Pin it to
   // our cgroup-aware logical core count when unset, and publish the resolved
   // value into the flag.
   auto threads = absl::GetFlag(FLAGS_cpu_threads);
   if (threads == 0) {
-    threads = CountLogicalCores();
+    threads = std::min<uint64_t>(CountLogicalCores(),
+                                 duckdb::TaskScheduler::MAX_WORKERS);
     absl::SetFlag(&FLAGS_cpu_threads, threads);
   }
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(threads));
-  if (const auto depth = absl::GetFlag(FLAGS_recovery_replay_depth);
-      depth != 0) {
-    config.SetOptionByName(duckdb::Identifier{kRecoveryReplayDepthSetting},
-                           duckdb::Value::UINTEGER(depth));
-  }
   // serenedb runs every query on the internal pool (sessions are scheduled as
   // tasks; the driver is itself a pool worker), so there is no external thread
   // feeding the scheduler. Default external_threads=1 would over-count
   // parallelism by one and make `threads`/`cpu_threads` resolve to N-1 internal
   // workers; zero makes the count exact and `threads=1` a true single worker.
-  // Sessions run as tasks on that pool, so it must never be left empty; the
-  // value is refused for the lifetime of the process (kUnchangeableSettings in
-  // connector/duckdb_client_state.cpp), which is what keeps `threads -
-  // external_threads` from ever resolving to zero internal workers.
+  // Sessions run as tasks on that pool, so it must never be left empty.
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  // PostgreSQL's COPY ... TO writes no CSV header unless HEADER is given;
-  // DuckDB's writer defaults it on.
-  config.SetOptionByName("copy_csv_header_default",
-                         duckdb::Value::BOOLEAN(false));
-  // `/` between two integers truncates in PostgreSQL, where DuckDB produces a
-  // DOUBLE. A client that wants DuckDB's reading can still SET this back per
-  // session.
-  config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("show_behavior", duckdb::Value("SETTING"));
-  config.SetOptionByName("autoinstall_known_extensions",
-                         duckdb::Value::BOOLEAN(false));
-  config.SetOptionByName("autoload_known_extensions",
-                         duckdb::Value::BOOLEAN(false));
 }
 
-void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
-  connector::RegisterTokenizerPragma(db);
+namespace {
 
-  connector::RegisterForeignServerPragma(db);
-
+void RegisterEngineModules(duckdb::DatabaseInstance& db) {
   connector::RegisterPgMathFunctions(db);
+
+  connector::RegisterPgFormattingFunctions(db);
+
+  connector::RegisterHashFunctions(db);
 
   connector::RegisterKeyEncodingFunctions(db);
 
-  connector::RegisterPgSystemFunctions(db);
-
-  connector::RegisterRuleutilsFunctions(db);
-
-  connector::RegisterPgInOutFunctions(db);
+  pg::RegisterTypes(db);
 
   connector::RegisterPgStringFunctions(db);
 
@@ -328,17 +189,33 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterPgJsonFunctions(db);
 
-  connector::RegisterEsFunctions(db);
-
-  connector::RegisterOtelFunctions(db);
-
-  connector::RegisterCatalogIntrospectFunctions(db);
+  connector::RegisterMetricsFunctions(db);
 
   connector::RegisterMarkdownRenderFunctions(db);
 
   docs::RegisterDocsFunctions(db);
 
-  connector::RegisterDuckDBAliases(db);
+  connector::RegisterAIFunctions(db);
+}
+
+}  // namespace
+
+void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
+  RegisterEngineModules(db);
+
+  pg::RegisterFunctions(db);
+
+  connector::RegisterEsFunctions(db);
+
+  connector::RegisterOtelFunctions(db);
+
+  connector::RegisterBackupFunctions(db);
+
+  connector::RegisterCatalogIntrospectFunctions(db);
+
+  connector::RegisterJobFunctions(db);
+
+  connector::RegisterStackTraceFunction(db);
 
   connector::RegisterVacuumFunction(db);
 
@@ -346,36 +223,32 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterPgBinaryCopyFunction(db);
 
-  connector::RegisterPgTextCopyFunction(db);
+  connector::RegisterPgTextCopyFunctions(db);
+  replication::RegisterReplicationSourceFunction(db);
+  replication::RegisterReplicationFunctions(db);
 
   connector::RegisterSearchFunctions(db);
 
   connector::RegisterIResearchScanFunction(db);
 
-  connector::RegisterSystemTableScanFunction(db);
-
-  pg::RegisterRbacFunctions(db);
-
-  connector::RegisterAIFunctions(db);
+  pg::RegisterSystemTableScanFunction(db);
 
   connector::RegisterSereneDBOptimizers(db);
 
-  // The inverted index: its build plan and its store-side instance are
-  // serenedb's. A plain CREATE INDEX is duckdb's ART end to end -- the bind
-  // normalizes every non-inverted spelling to it.
-  auto& index_types = db.config.GetIndexTypes();
-  index_types.RegisterIndexType(
-    connector::InvertedStoreIndex::GetInvertedIndexType());
+  for (const auto name : Registry<SqlFunctions>::Names()) {
+    Registry<SqlFunctions>::Find(name)->register_functions(db);
+  }
 
-  // Register filesystem for COPY FROM STDIN support.
-  // Intercepts "/dev/stdin" and reads from PG CopyData messages.
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  fs.RegisterSubSystem(duckdb::make_uniq<connector::SereneDBCopyFileSystem>());
+  duckdb::IndexType inverted;
+  inverted.name = catalog::kInvertedIndexTypeName;
+  inverted.create_plan = &connector::SereneDBCreateIndexPlan;
+  db.config.GetIndexTypes().RegisterIndexType(inverted);
 
   // Parse and cache system functions/views for serving from our attached
   // catalog.
-  duckdb::Parser parser;
-  pg::InitSystemFunctions(parser);
+  auto parser = duckdb::Parser::GetBuiltinParser();
+  pg::InitSystemTables();
+  pg::InitSystemFunctions(db, parser);
   pg::InitSystemViews(parser);
 }
 

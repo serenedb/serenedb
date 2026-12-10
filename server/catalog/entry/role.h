@@ -20,56 +20,18 @@
 
 #pragma once
 
-#include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/parser/parsed_data/create_role_info.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <string>
+#include <string_view>
 
 namespace sdb::catalog {
 
 using RoleOption = duckdb::RoleOption;
 using duckdb::HasOption;
 
-class RoleCatalogEntry final : public duckdb::InCatalogEntry {
- public:
-  static constexpr duckdb::CatalogType Type = duckdb::CatalogType::ROLE_ENTRY;
-  static constexpr const char* Name = "role";
-
-  RoleCatalogEntry(duckdb::Catalog& catalog, duckdb::CreateRoleInfo& info);
-
-  RoleOption Options() const noexcept { return _options; }
-  bool CanLogin() const noexcept {
-    return HasOption(_options, RoleOption::Login);
-  }
-  bool IsSuperuser() const noexcept {
-    return HasOption(_options, RoleOption::Superuser);
-  }
-
-  int32_t ConnLimit() const noexcept { return _conn_limit; }
-  int64_t ValidUntil() const noexcept { return _valid_until; }
-  bool HasValidUntil() const noexcept { return _valid_until != 0; }
-
-  const std::string& Password() const noexcept { return _password; }
-  const duckdb::vector<duckdb::Membership>& MemberOf() const noexcept {
-    return _member_of;
-  }
-  const duckdb::vector<std::string>& Config() const noexcept { return _config; }
-
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
-    duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
-    duckdb::ClientContext& context, duckdb::AlterInfo& info) final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  std::string ToSQL() const final { return GetInfo()->ToString(); }
-
- private:
-  RoleOption _options;
-  int32_t _conn_limit;
-  int64_t _valid_until;
-  std::string _password;
-  duckdb::vector<duckdb::Membership> _member_of;
-  duckdb::vector<std::string> _config;
-};
+void RequireUnreservedRoleName(const duckdb::Identifier& name);
+std::string StoredPassword(duckdb::ClientContext& context,
+                           std::string_view role, std::string_view password);
+duckdb::idx_t GrantorOfMembership(duckdb::ClientContext& context);
 
 }  // namespace sdb::catalog

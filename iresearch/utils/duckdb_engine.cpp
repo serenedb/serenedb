@@ -24,16 +24,16 @@
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
 
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/logging/log_manager.hpp>
-#include <duckdb/logging/logger.hpp>
-#include <duckdb/logging/logging.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/setting_info.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/logging/logging.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/log.hpp"
@@ -75,74 +75,96 @@ DuckDBEngine& DuckDBEngine::Instance() {
   return gInstance;
 }
 
-void DuckDBEngine::Initialize(DBConfigMutator mutator) {
-  SDB_ASSERT(!_db);
-  duckdb::DBConfig config;
+void DuckDBEngine::Configure(duckdb::DBConfig& config) {
+  config.options.case_sensitive_database_names = true;
   config.SetOptionByName("preserve_identifier_case", duckdb::Value{false});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
-  config.SetOptionByName("lambda_syntax", duckdb::Value{"ENABLE_SINGLE_ARROW"});
-  config.SetOptionByName("explain_output_format", duckdb::Value{"PG"});
+  config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
   config.SetOptionByName("table_function_identifier_conversion",
                          duckdb::Value{"DISABLE_IMPLICIT_STRING"});
+  // Dependency edges are built from what the binder resolved
+  // (CreateInfo::dependencies), so the collection must be on for every bind.
+  config.SetOptionByName("enable_view_dependencies",
+                         duckdb::Value::BOOLEAN(true));
+  config.SetOptionByName("enable_macro_dependencies",
+                         duckdb::Value::BOOLEAN(true));
+  // PostgreSQL's COPY ... TO writes no CSV header unless HEADER is given;
+  // DuckDB's writer defaults it on.
+  config.SetOptionByName("copy_csv_header_default",
+                         duckdb::Value::BOOLEAN(false));
+  // `/` between two integers truncates in PostgreSQL, where DuckDB produces a
+  // DOUBLE. A client that wants DuckDB's reading can still SET this back per
+  // session.
+  config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
+  config.SetOptionByName("ieee_floating_point_ops",
+                         duckdb::Value::BOOLEAN(false));
+  config.SetOptionByName("show_behavior", duckdb::Value("SETTING"));
+  config.SetOptionByName("preserve_insertion_order",
+                         duckdb::Value::BOOLEAN(false));
+}
 
+void DuckDBEngine::Initialize(DBConfigMutator mutator) {
+  SDB_ASSERT(!_instance);
+  duckdb::DBConfig config;
+  Configure(config);
   mutator(config);
 
-  _db = std::make_unique<duckdb::DuckDB>(nullptr, &config);
-
-  auto& db_config = duckdb::DBConfig::GetConfig(*_db->instance);
-  // Extension settings register at load, and the pre-construct validation
-  // rejects them as unrecognized
-  if (duckdb::ExtensionOption caching;
-      db_config.TryGetExtensionOption("httpfs_connection_caching", caching) &&
-      caching.set_function) {
-    auto enabled = duckdb::Value::BOOLEAN(true);
-    caching.set_function(*CreateConnection()->context, duckdb::SetScope::GLOBAL,
-                         enabled);
-    db_config.SetOptionByName("httpfs_connection_caching", enabled);
-  }
+  _instance = duckdb::DuckDB::CreateEmpty(&config)->instance;
   // Attached iceberg tables read CURRENT metadata: the default txn-start
   // time travel errors out any catalog enumeration that walks a table
   // created after the reader's transaction began.
-  db_config.SetOptionByName("iceberg_use_metadata_log",
-                            duckdb::Value::BOOLEAN(false));
+  _instance->config.SetOptionByName("iceberg_use_metadata_log",
+                                    duckdb::Value::BOOLEAN(false));
 
-  auto& manager = _db->instance->GetLogManager();
+  auto& manager = _instance->GetLogManager();
 
   duckdb::LogConfig cfg;
   cfg.enabled = true;
   cfg.storage = absl::AsciiStrToLower(absl::GetFlag(FLAGS_log_storage));
   cfg.level = ParseLogLevel(absl::GetFlag(FLAGS_log_level));
-  manager.SetConfig(*_db->instance, cfg);
+  manager.SetConfig(*_instance, cfg);
 
   if (cfg.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
     duckdb::case_insensitive_map_t<duckdb::Value> storage_config;
     storage_config["path"] = duckdb::Value(absl::GetFlag(FLAGS_log_path));
-    manager.UpdateLogStorageConfig(*_db->instance, storage_config);
+    manager.UpdateLogStorageConfig(*_instance, storage_config);
   }
 
   log::SetLogger(&manager.GlobalLogger());
 }
 
 void DuckDBEngine::CloseDatabases() {
-  if (!_db) {
+  if (!_instance) {
     return;
   }
-  duckdb::DatabaseManager::Get(*_db->instance).ResetDatabases();
+  duckdb::DatabaseManager::Get(*_instance).ResetDatabases();
+}
+
+void DuckDBEngine::CloseUserDatabases() {
+  if (!_instance) {
+    return;
+  }
+  for (const auto& db :
+       duckdb::DatabaseManager::Get(*_instance).GetDatabases()) {
+    if (!db->IsSystem()) {
+      db->Close();
+    }
+  }
 }
 
 void DuckDBEngine::Shutdown() {
   log::SetLogger(nullptr);
-  _db.reset();
+  _instance.reset();
 }
 
 duckdb::DatabaseInstance& DuckDBEngine::instance() {
-  SDB_ASSERT(_db);
-  return *_db->instance;
+  SDB_ASSERT(_instance);
+  return *_instance;
 }
 
 duckdb::unique_ptr<duckdb::Connection> DuckDBEngine::CreateConnection() {
-  SDB_ASSERT(_db);
-  return duckdb::make_uniq<duckdb::Connection>(*_db);
+  SDB_ASSERT(_instance);
+  return duckdb::make_uniq<duckdb::Connection>(*_instance);
 }
 
 }  // namespace irs

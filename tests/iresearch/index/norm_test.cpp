@@ -21,17 +21,22 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/container/flat_hash_map.h>
+#include <absl/strings/str_cat.h>
 
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/bytes_output.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
+#include "utils/write_helpers.hpp"
 
 namespace {
 
@@ -41,27 +46,19 @@ inline constexpr irs::field_id kNameId = tests::FieldIdFor("name");
 
 using tests::FieldIdFor;
 
-auto MakeByTerm(irs::field_id id, std::string_view value) {
-  auto filter = std::make_unique<irs::ByTerm>();
-  *filter->mutable_field_id() = id;
-  filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(value);
-  return filter;
+tests::Terms MakeByTerm(irs::field_id id, std::string_view value) {
+  return {id, {std::string{value}}};
 }
 
-class Tokenizer : public irs::analysis::TypedTokenizer<Tokenizer> {
+class Tokenizer
+  : public tests::MockTokenizer<
+      Tokenizer, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "NormTestAnalyzer";
   }
 
   Tokenizer(size_t count, size_t stack) : _count{count}, _stack{stack} {}
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<irs::TokenLayout Layout>
   bool DoFill(duckdb::string_t raw, irs::TokenSink& sink) {
@@ -100,8 +97,8 @@ class NormField final : public tests::Ifield {
     return irs::kPosOffs | irs::IndexFeatures::Norm;
   }
 
-  bool Write(irs::DataOutput& out) const final {
-    irs::WriteStr(out, _value);
+  bool Write(duckdb::WriteStream& out) const final {
+    tests::WriteStr(out, _value);
     return true;
   }
 
@@ -126,37 +123,34 @@ class NormTestCase : public tests::IndexTestBase {
 
   template<typename T>
   void AssertNormColumn(
-    const irs::SubReader& segment, irs::field_id id,
+    const irs::SegmentView& segment, irs::field_id id,
     const std::vector<std::pair<irs::doc_id_t, uint32_t>>& expected_values);
 };
 
 template<typename T>
 void NormTestCase::AssertNormColumn(
-  const irs::SubReader& segment, irs::field_id id,
+  const irs::SegmentView& segment, irs::field_id id,
   const std::vector<std::pair<irs::doc_id_t, uint32_t>>& expected_docs) {
   static_assert(std::is_same_v<T, uint8_t> || std::is_same_v<T, uint16_t> ||
                 std::is_same_v<T, uint32_t>);
 
-  auto* field = segment.field(id);
+  auto* field = segment.Field(id);
   ASSERT_NE(nullptr, field);
   auto& meta = field->meta();
   ASSERT_EQ(id, meta.id);
   ASSERT_TRUE(irs::field_limits::valid(meta.norm));
 
-  const auto* cs = segment.GetColReader();
-  ASSERT_NE(nullptr, cs);
-  const auto* column = cs->NormColumn(meta.norm);
-  ASSERT_NE(nullptr, column);
-  ASSERT_EQ(meta.norm, column->Id());
+  const auto norms = segment.Norms(meta.norm);
+  ASSERT_NE(nullptr, norms);
 
   // Norm column storage is positional: writer row N holds the norm value
   // of doc_id (N + doc_limits::min()), padded with zeros for docs that
   // didn't have the field. Index by the doc_id from each expected pair,
   // not by the pair's position in the vector.
+  const auto& reader = norms;
   for (const auto& [doc, value] : expected_docs) {
     ASSERT_TRUE(irs::doc_limits::valid(doc));
-    const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
-    ASSERT_EQ(value, column->Get(row)) << "doc=" << doc;
+    ASSERT_EQ(value, reader->Get(doc)) << "doc=" << doc;
   }
 }
 
@@ -195,17 +189,15 @@ TEST_P(NormTestCase, CheckNorms) {
   auto* doc2 = gen.next();  // name == 'C'
   auto* doc3 = gen.next();  // name == 'D'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
-  auto writer = open_writer(irs::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -220,12 +212,11 @@ TEST_P(NormTestCase, CheckNorms) {
                                doc3->stored.begin(), doc3->stored.end());
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  ASSERT_EQ(1, segment.size());
-  ASSERT_EQ(4, segment.docs_count());
-  ASSERT_EQ(4, segment.live_docs_count());
+  ASSERT_EQ(4, segment.Docs());
+  ASSERT_EQ(4, segment.LiveDocs());
 
   {
     constexpr std::string_view kName = "duplicated";
@@ -282,17 +273,108 @@ TEST_P(NormTestCase, StackedTokensCountOnce) {
   tests::Document doc3;
   add(doc3, 2048, 3);
 
-  auto writer = open_writer(irs::kOmCreate, irs::tests::DefaultWriterOptions());
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
   for (const auto* doc : {&doc0, &doc1, &doc2, &doc3}) {
-    ASSERT_TRUE(Insert(*writer, doc->indexed.begin(), doc->indexed.end()));
+    ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
   }
-  writer->RefreshCommit();
+  dir().Commit(writer);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName),
                              {{1, 2}, {2, 3}, {3, 4}, {4, 683}});
+}
+
+TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
+  constexpr std::string_view kName = "long";
+  constexpr std::string_view kKey = "key";
+  constexpr size_t kDocs = 1024;
+  const auto count_of = [](size_t segment, size_t i) -> uint32_t {
+    if (segment == 0) {
+      switch (i) {
+        case 100:
+          return 300;
+        case 500:
+          return 255;
+        case 900:
+          return 1000;
+        default:
+          return static_cast<uint32_t>(1 + i % 9);
+      }
+    }
+    switch (i) {
+      case 10:
+        return 400;
+      case 20:
+        return 5000;
+      default:
+        return static_cast<uint32_t>(2 + i % 5);
+    }
+  };
+  const auto assert_escaped = [&](const irs::SegmentView& segment) {
+    const auto* field = segment.Field(FieldIdFor(kName));
+    ASSERT_NE(nullptr, field);
+    const auto* column =
+      segment.Base().Reader().Norms().Column(field->meta().norm);
+    ASSERT_NE(nullptr, column);
+    bool exceptions = false;
+    for (size_t r = 0; r < column->RegionCount(); ++r) {
+      EXPECT_EQ(8u, column->Region(r).bits) << "r=" << r;
+      exceptions |= column->Region(r).exceptions;
+    }
+    EXPECT_TRUE(exceptions);
+  };
+
+  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+  std::vector<std::vector<std::pair<irs::doc_id_t, uint32_t>>> expected(2);
+  for (size_t segment = 0; segment < 2; ++segment) {
+    for (size_t i = 0; i < kDocs; ++i) {
+      tests::Document doc;
+      doc.insert(std::make_shared<NormField>(std::string{kName}, "x",
+                                             count_of(segment, i)));
+      doc.insert(std::make_shared<NormField>(
+        std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
+      ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
+      expected[segment].emplace_back(
+        static_cast<irs::doc_id_t>(i + irs::doc_limits::min()),
+        count_of(segment, i));
+    }
+    dir().Commit(writer);
+  }
+
+  auto reader = open_reader();
+  ASSERT_EQ(2, reader.size());
+  for (size_t segment = 0; segment < 2; ++segment) {
+    AssertNormColumn<uint32_t>(reader[segment], FieldIdFor(kName),
+                               expected[segment]);
+    assert_escaped(reader[segment]);
+  }
+
+  const auto remove_long = MakeByTerm(FieldIdFor(kKey), "k0_100");
+  const auto remove_short = MakeByTerm(FieldIdFor(kKey), "k1_7");
+  tests::Remove(dir(), remove_long);
+  tests::Remove(dir(), remove_short);
+  dir().Commit(writer);
+  const irs::index_utils::CompactionCount compact_all;
+  dir().Merge(irs::index_utils::MakePolicy(compact_all));
+  dir().Commit(writer);
+
+  std::vector<std::pair<irs::doc_id_t, uint32_t>> merged;
+  for (size_t segment = 0; segment < 2; ++segment) {
+    for (size_t i = 0; i < kDocs; ++i) {
+      if ((segment == 0 && i == 100) || (segment == 1 && i == 7)) {
+        continue;
+      }
+      merged.emplace_back(
+        static_cast<irs::doc_id_t>(merged.size() + irs::doc_limits::min()),
+        count_of(segment, i));
+    }
+  }
+  reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  ASSERT_EQ(2 * kDocs - 2, reader[0].Docs());
+  AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName), merged);
+  assert_escaped(reader[0]);
 }
 
 TEST_P(NormTestCase, CheckNormsBatched) {
@@ -335,16 +417,14 @@ TEST_P(NormTestCase, CheckNormsBatched) {
   auto* doc2 = docs[2];
   auto* doc3 = docs[3];
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
-  auto writer = open_writer(irs::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
   for (const auto* d : docs) {
-    ASSERT_TRUE(Insert(*writer, d->indexed.begin(), d->indexed.end()));
+    ASSERT_TRUE(Insert(writer, d->indexed.begin(), d->indexed.end()));
   }
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -359,12 +439,11 @@ TEST_P(NormTestCase, CheckNormsBatched) {
                                doc3->stored.begin(), doc3->stored.end());
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
-  ASSERT_EQ(1, segment.size());
-  ASSERT_EQ(4, segment.docs_count());
-  ASSERT_EQ(4, segment.live_docs_count());
+  ASSERT_EQ(4, segment.Docs());
+  ASSERT_EQ(4, segment.LiveDocs());
 
   {
     constexpr std::string_view kName = "duplicated";
@@ -442,22 +521,19 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
   auto* doc5 = gen.next();  // name == 'F'
   auto* doc6 = gen.next();  // name == 'G'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
-  auto writer = open_writer(irs::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  ASSERT_TRUE(Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
+  ASSERT_TRUE(Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -480,14 +556,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(4, segment.docs_count());
-    ASSERT_EQ(4, segment.live_docs_count());
+    ASSERT_EQ(4, segment.Docs());
+    ASSERT_EQ(4, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -530,9 +605,8 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
   {
     auto& segment = reader[1];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(3, segment.docs_count());
-    ASSERT_EQ(3, segment.live_docs_count());
+    ASSERT_EQ(3, segment.Docs());
+    ASSERT_EQ(3, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -562,16 +636,15 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
     {
       constexpr std::string_view kName = "prefix";
-      ASSERT_EQ(nullptr, segment.field(FieldIdFor(kName)));
+      ASSERT_EQ(nullptr, segment.Field(FieldIdFor(kName)));
     }
   }
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
 
     // Simulate compaction
     index().clear();
@@ -594,14 +667,13 @@ TEST_P(NormTestCase, CheckNormsCompaction) {
 
   AssertIndex();
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(7, segment.docs_count());
-    ASSERT_EQ(7, segment.live_docs_count());
+    ASSERT_EQ(7, segment.Docs());
+    ASSERT_EQ(7, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -691,22 +763,19 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
   auto* doc5 = gen.next();  // name == 'F'
   auto* doc6 = gen.next();  // name == 'G'
 
-  auto opts = irs::tests::DefaultWriterOptions();
+  auto opts = tests::IndexOptions{};
 
   // Create actual index
-  auto writer = open_writer(irs::kOmCreate, std::move(opts));
-  ASSERT_NE(nullptr, writer);
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
-  ASSERT_TRUE(Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));
-  ASSERT_TRUE(Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  auto writer = open_writer(tests::kOmCreate, std::move(opts));
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));
+  dir().Commit(writer);
+  ASSERT_TRUE(Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));
+  ASSERT_TRUE(Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));
+  dir().Commit(writer);
 
   // Create expected index
   auto& expected_index = index();
@@ -729,14 +798,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
 
   AssertIndex();
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(2, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(4, segment.docs_count());
-    ASSERT_EQ(4, segment.live_docs_count());
+    ASSERT_EQ(4, segment.Docs());
+    ASSERT_EQ(4, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -779,9 +847,8 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
 
   {
     auto& segment = reader[1];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(3, segment.docs_count());
-    ASSERT_EQ(3, segment.live_docs_count());
+    ASSERT_EQ(3, segment.Docs());
+    ASSERT_EQ(3, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -811,24 +878,22 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
 
     {
       constexpr std::string_view kName = "prefix";
-      ASSERT_EQ(nullptr, segment.field(FieldIdFor(kName)));
+      ASSERT_EQ(nullptr, segment.Field(FieldIdFor(kName)));
     }
   }
 
   // Remove document
   {
     auto query_doc3 = MakeByTerm(kNameId, "D");
-    tests::Remove(*writer, *query_doc3);
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    tests::Remove(dir(), query_doc3);
+    dir().Commit(writer);
   }
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
 
     // Simulate compaction
     index().clear();
@@ -850,14 +915,13 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
   // FIXME(gnusi)
   // AssertIndex();
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(6, segment.docs_count());
-    ASSERT_EQ(6, segment.live_docs_count());
+    ASSERT_EQ(6, segment.Docs());
+    ASSERT_EQ(6, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -906,26 +970,23 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
     }
   }
 
-  ASSERT_TRUE(Insert(*writer, doc0->indexed.begin(), doc0->indexed.end()));
-  writer->RefreshCommit();
-  AssertSnapshotEquality(*writer);
+  ASSERT_TRUE(Insert(writer, doc0->indexed.begin(), doc0->indexed.end()));
+  dir().Commit(writer);
 
   // Compact segments
   {
     const irs::index_utils::CompactionCount compact_all;
-    ASSERT_TRUE(writer->Compact(irs::index_utils::MakePolicy(compact_all)));
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
   }
 
-  reader = open_reader(irs::tests::DefaultReaderOptions());
+  reader = open_reader();
   ASSERT_EQ(1, reader.size());
 
   {
     auto& segment = reader[0];
-    ASSERT_EQ(1, segment.size());
-    ASSERT_EQ(7, segment.docs_count());
-    ASSERT_EQ(7, segment.live_docs_count());
+    ASSERT_EQ(7, segment.Docs());
+    ASSERT_EQ(7, segment.LiveDocs());
 
     {
       constexpr std::string_view kName = "duplicated";
@@ -978,7 +1039,7 @@ TEST_P(NormTestCase, CheckNormsCompactionWithRemovals) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(NormTest, NormTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

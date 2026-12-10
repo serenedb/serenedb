@@ -20,244 +20,144 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
+
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <functional>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/external_file_cache/memory_reader.hpp>
 #include <span>
-#include <tuple>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/posting/block_codec.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/file_utils_ext.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-struct SkipState {
+struct RecordLayout {
+  uint32_t follows;
+  uint32_t payload;
+};
+
+constexpr RecordLayout RecordLayoutOf(bool freq, bool pos) noexcept {
+  return {
+    .follows = 1 + uint32_t{freq},
+    .payload = 1 + uint32_t{freq} + uint32_t{pos},
+  };
+}
+
+struct BlockLanding {
   // pointer to the beginning of document block
   uint64_t doc_ptr = 0;
   // last document in a previous block
   doc_id_t doc = doc_limits::invalid();
-  // positions to skip before new document block
   uint32_t pos_offset = 0;
-  // pointer to the positions of the first document in a document block
   uint64_t pos_ptr = 0;
-  // pointer to the payloads of the first document in a document block
   uint64_t pay_ptr = 0;
 };
 
-template<typename IteratorTraits>
-IRS_FORCE_INLINE void CopyState(SkipState& to, const SkipState& from) noexcept {
-  if constexpr (IteratorTraits::Offset()) {
-    to = from;
-  } else {
-    to.doc_ptr = from.doc_ptr;
-    to.doc = from.doc;
-    if constexpr (IteratorTraits::Position()) {
-      to.pos_offset = from.pos_offset;
-      to.pos_ptr = from.pos_ptr;
-    }
+struct PosGroup {
+  static constexpr uint32_t kBlocks = 16;
+  static constexpr uint32_t kHeaderBytes = kBlocks * sizeof(uint16_t);
+  static constexpr uint32_t kPositions = kBlocks * pos_limits::kBlockSize;
+
+  IRS_FORCE_INLINE static uint32_t End(const byte_type* header,
+                                       uint32_t block) noexcept {
+    SDB_ASSERT(block < kBlocks);
+    return absl::little_endian::Load16(header + block * sizeof(uint16_t));
   }
-}
 
-// What a skip level holds beyond the document and where its block starts:
-// a position pointer when the field has positions, a payload pointer beside
-// it when the field has offsets, and a position offset closing the level.
-// Which of them are there is the field's own answer and the same for every
-// level and every term, so it is read once where the leaf is built.
-struct SkipLayout {
-  bool pos = false;
-  bool offs = false;
+  IRS_FORCE_INLINE static uint32_t Start(const byte_type* header,
+                                         uint32_t block) noexcept {
+    return block == 0 ? 0 : End(header, block - 1);
+  }
+
+  IRS_FORCE_INLINE static uint64_t Next(uint64_t group,
+                                        const byte_type* header) noexcept {
+    return group + kHeaderBytes + End(header, kBlocks - 1);
+  }
 };
-
-IRS_FORCE_INLINE constexpr SkipLayout ToSkipLayout(
-  IndexFeatures features) noexcept {
-  return {.pos = IndexFeatures::None != (features & IndexFeatures::Pos),
-          .offs = IndexFeatures::None != (features & IndexFeatures::Offs)};
-}
 
 IRS_FORCE_INLINE constexpr bool FeaturesHaveFreq(
   IndexFeatures features) noexcept {
   return IndexFeatures::None != (features & IndexFeatures::Freq);
 }
 
-// A level of a field whose positions the leaf never reads. What the field
-// wrote for the streams it does not touch is stepped over, not parsed: the
-// copy traits of every such leaf carry neither pointer out of a level, so
-// accumulating them would be writing state nothing reads back.
-template<typename Input>
-IRS_FORCE_INLINE void ReadDocState(SkipState& state, Input& in,
-                                   SkipLayout layout) {
-  state.doc = in.ReadV32();
-  state.doc_ptr += in.ReadV64();
-  if (layout.pos) {
-    in.SkipV64();
-    if (layout.offs) {
-      in.SkipV64();
-    }
-    std::ignore = in.ReadByte();
-  }
-}
+enum class InputKey : uint8_t {
+  Mapped,
+  Stream,
+};
 
-// A level of a field the leaf does read positions out of. Such a leaf is
-// built only on a field that has them, so the position pointer is not a
-// question -- `Offs` is whether this leaf decodes the payloads beside them,
-// and `has_pay` whether the field wrote a pointer to step over either way.
-template<bool Offs, typename Input>
-IRS_FORCE_INLINE void ReadPosState(SkipState& state, Input& in, bool has_pay) {
-  state.doc = in.ReadV32();
-  state.doc_ptr += in.ReadV64();
-  state.pos_ptr += in.ReadV64();
-  if (has_pay) {
-    if constexpr (Offs) {
-      state.pay_ptr += in.ReadV64();
-    } else {
-      in.SkipV64();
-    }
+struct InputAxis : Axis<InputKey::Mapped, InputKey::Stream> {
+  static InputKey Of(const duckdb::InputFile& file) noexcept {
+    return file.IsMapped() ? InputKey::Mapped : InputKey::Stream;
   }
-  state.pos_offset = in.ReadByte();
-}
 
-template<typename IteratorTraits>
-IRS_FORCE_INLINE void CopyState(SkipState& to,
-                                const PostingMeta& from) noexcept {
-  to.doc_ptr = from.doc_start;
-  if constexpr (IteratorTraits::Position()) {
-    to.pos_ptr = from.pos_start;
-    if constexpr (IteratorTraits::Offset()) {
-      to.pay_ptr = from.pay_start;
-    }
-    to.pos_offset = from.pos_offset;
+  static InputKey Of(const duckdb::InputFile* file) noexcept {
+    return file ? Of(*file) : InputKey::Stream;
   }
-}
 
-// TODO(mbkkt) Make it overloads
-// Remove to many Readers implementations
+  template<InputKey K, typename F>
+  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
+    using Input =
+      std::conditional_t<K == InputKey::Mapped, duckdb::MemoryReader,
+                         duckdb::InputFileReader>;
+    return std::forward<F>(f).template operator()<Input>();
+  }
+};
+
+template<typename T>
+  requires std::is_same_v<std::remove_const_t<T>, duckdb::InputFile>
+struct AxisFor<T*> {
+  using Type = InputAxis;
+};
 
 template<typename Input>
 void SkipScoreBounds(bool has_score_bounds, Input& in) {
   if (has_score_bounds) {
-    in.Skip(in.ReadByte());
+    in.Skip(in.template Read<byte_type>());
   }
 }
 
-inline constexpr uint64_t kDocsPerSkipByte = 4;
-inline constexpr uint64_t kPosBytesPerFreq = 3;
-
-template<typename Input>
-void LimitDocReadahead(Input& in, const PostingMeta& meta) noexcept {
-  const uint64_t blocks =
-    meta.docs_count > doc_limits::kBlockSize
-      ? uint64_t{meta.doc_delta} + meta.docs_count / kDocsPerSkipByte
-      : 0;
-  in.LimitReadahead(meta.doc_start + blocks + file_utils::kPage);
+inline uint64_t DocExtent(const PostingMeta& meta) noexcept {
+  if (meta.docs_count <= 1) {
+    return 0;
+  }
+  return meta.docs_count > doc_limits::kBlockSize
+           ? uint64_t{meta.doc_delta}
+           : duckdb::PageResidency::PAGE_SIZE;
 }
 
-template<typename Input>
-void LimitPosReadahead(Input& in, const PostingMeta& meta) noexcept {
-  in.LimitReadahead(meta.pos_start + uint64_t{meta.freq} * kPosBytesPerFreq +
-                    file_utils::kPage);
+inline uint64_t PosExtent(const PostingMeta& meta) noexcept {
+  return pos_limits::kBlockSize < meta.freq
+           ? meta.pos_extent
+           : 2 * (PosGroup::kHeaderBytes + block_codec::kMaxBlockBytes);
 }
 
-inline IRS_FORCE_INLINE void SetBitRange(uint64_t* IRS_RESTRICT words,
-                                         uint64_t begin,
-                                         uint64_t end) noexcept {
-  SDB_ASSERT(begin < end);
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto first = begin / kBits;
-  const auto last = (end - 1) / kBits;
-  const uint64_t head = ~uint64_t{0} << (begin % kBits);
-  const uint64_t tail = ~uint64_t{0} >> (kBits - 1 - (end - 1) % kBits);
-  if (first == last) {
-    words[first] |= head & tail;
-    return;
-  }
-  words[first] |= head;
-  for (auto i = first + 1; i != last; ++i) {
-    words[i] = ~uint64_t{0};
-  }
-  words[last] |= tail;
+inline uint64_t PayExtent(const PostingMeta& meta) noexcept {
+  return pos_limits::kBlockSize < meta.freq
+           ? meta.pay_extent
+           : 2 * (PosGroup::kHeaderBytes + 2 * block_codec::kMaxBlockBytes);
 }
 
-inline IRS_FORCE_INLINE void ClearBitRange(uint64_t* IRS_RESTRICT words,
-                                           uint64_t begin,
-                                           uint64_t end) noexcept {
-  SDB_ASSERT(begin < end);
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto first = begin / kBits;
-  const auto last = (end - 1) / kBits;
-  const uint64_t head = ~uint64_t{0} << (begin % kBits);
-  const uint64_t tail = ~uint64_t{0} >> (kBits - 1 - (end - 1) % kBits);
-  if (first == last) {
-    words[first] &= ~(head & tail);
-    return;
+inline void PrefetchDocs(const duckdb::InputFile& file,
+                         const PostingMeta& meta) noexcept {
+  if (const auto extent = DocExtent(meta);
+      extent > duckdb::PageResidency::PAGE_SIZE) {
+    file.Hint(meta.doc_start, std::min(extent, duckdb::InputFile::MAX_HINTED));
   }
-  words[first] &= ~head;
-  for (auto i = first + 1; i != last; ++i) {
-    words[i] = 0;
-  }
-  words[last] &= ~tail;
-}
-
-template<typename Merge>
-IRS_FORCE_INLINE void MergeBitsetAt(uint64_t* IRS_RESTRICT dst, uint64_t begin,
-                                    const uint64_t* IRS_RESTRICT src,
-                                    uint32_t words, uint64_t last,
-                                    Merge&& merge) noexcept {
-  SDB_ASSERT(words != 0);
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto tail = words - 1;
-  dst += begin / kBits;
-  const auto shift = begin % kBits;
-  if (shift == 0) {
-    for (uint32_t i = 0; i != tail; ++i) {
-      merge(dst[i], src[i]);
-    }
-    merge(dst[tail], last);
-    return;
-  }
-  uint64_t carry = 0;
-  for (uint32_t i = 0; i != tail; ++i) {
-    const auto word = src[i];
-    merge(dst[i], (word << shift) | carry);
-    carry = word >> (kBits - shift);
-  }
-  merge(dst[tail], (last << shift) | carry);
-  carry = last >> (kBits - shift);
-  if (carry != 0) {
-    merge(dst[words], carry);
-  }
-}
-
-inline IRS_FORCE_INLINE void OrBitsetAt(uint64_t* IRS_RESTRICT dst,
-                                        uint64_t begin,
-                                        const uint64_t* IRS_RESTRICT src,
-                                        uint32_t words,
-                                        uint64_t last) noexcept {
-  MergeBitsetAt(dst, begin, src, words, last,
-                [](uint64_t& word, uint64_t bits)
-                  IRS_FORCE_INLINE { word |= bits; });
-}
-
-inline IRS_FORCE_INLINE void OrBitsetAt(uint64_t* IRS_RESTRICT dst,
-                                        uint64_t begin,
-                                        const uint64_t* IRS_RESTRICT src,
-                                        uint32_t words) noexcept {
-  OrBitsetAt(dst, begin, src, words, src[words - 1]);
-}
-
-inline IRS_FORCE_INLINE void AndNotBitsetAt(uint64_t* IRS_RESTRICT dst,
-                                            uint64_t begin,
-                                            const uint64_t* IRS_RESTRICT src,
-                                            uint32_t words,
-                                            uint64_t last) noexcept {
-  MergeBitsetAt(dst, begin, src, words, last,
-                [](uint64_t& word, uint64_t bits)
-                  IRS_FORCE_INLINE { word &= ~bits; });
 }
 
 template<size_t N, typename Visitor>
@@ -267,8 +167,8 @@ IRS_FORCE_INLINE void VisitDocs(uint32_t size, Visitor&& visit) {
       visit(i);
     }
   } else {
-    static constexpr size_t kChains = 8;
-    static constexpr size_t kSlice = N / kChains;
+    static constexpr size_t kSlice = 16;
+    static constexpr size_t kChains = N / kSlice;
     uint32_t i = 0;
     for (; i != kSlice; ++i) {
       for (uint32_t chain = 0; chain != kChains; ++chain) {
@@ -281,20 +181,8 @@ IRS_FORCE_INLINE void VisitDocs(uint32_t size, Visitor&& visit) {
   }
 }
 
-template<size_t N, typename It, typename T, typename Cmp = std::less<>>
-IRS_FORCE_INLINE It BranchlessLowerBound(It begin, const T& value,
-                                         Cmp&& compare = {}) {
-  static_assert(std::has_single_bit(N));
-  for (size_t step = N / 2; step != 0; step /= 2) {
-    if (compare(begin[step], value)) {
-      begin += step;
-    }
-  }
-  return begin + compare(*begin, value);
-}
-
-template<typename FormatTraits, bool Freq, bool Pos, bool Offs>
-struct IteratorTraitsImpl : FormatTraits {
+template<bool Freq, bool Pos, bool Offs>
+struct IteratorTraitsImpl {
   static constexpr bool Frequency() noexcept { return Freq; }
   static constexpr bool Position() noexcept { return Freq && Pos; }
   static constexpr bool Offset() noexcept { return Position() && Offs; }

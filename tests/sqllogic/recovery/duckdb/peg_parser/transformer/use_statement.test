@@ -1,0 +1,54 @@
+mode skip https://github.com/serenedb/serenedb/issues/3033
+show-column-names false
+control comparemode duckdb
+
+# description: Test USE statements in the PEG transformer
+
+statement ok
+CREATE DATABASE trampoline_use_catalog;
+
+statement ok
+CREATE DATABASE "my""db";
+
+query
+SELECT 1;
+----
+1
+
+statement ok
+USE main
+
+statement ok
+USE MAIN
+
+statement ok
+USE "main"
+
+statement ok
+USE trampoline_use_catalog.main
+
+statement ok
+USE "trampoline_use_catalog"."main"
+
+statement ok
+USE "my""db"
+
+statement error SET schema cannot be set to internal schema "temp"
+USE temp
+
+statement error
+USE main.temp
+----
+<slt:ignore>SET schema: No catalog + schema named "main.temp" found.<slt:ignore>
+
+
+statement error
+USE main.extra
+----
+<slt:ignore>SET schema: No catalog + schema named "main.extra" found.<slt:ignore>
+
+
+statement error
+USE main.main.extra
+----
+<slt:ignore>Expected "USE database" or "USE database.schema"<slt:ignore>

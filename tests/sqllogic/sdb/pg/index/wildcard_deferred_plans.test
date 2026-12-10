@@ -1,0 +1,812 @@
+# Where each deferred wildcard and regexp shape is checked. Their answers are
+# compared with the table itself in wildcard_deferred_matrix.gen.test, which
+# tests/sqllogic/generators/sdb/pg/index/wildcard_deferred_matrix.py generates.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_kw3 AS generate_wildcard_ngrams(keyword(), 3)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_kw3_pos AS generate_wildcard_ngrams(keyword(), 3) WITH (frequency, position)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_words AS generate_wildcard_ngrams(split_text_csv(' '), 3)
+
+statement ok
+CREATE TABLE wdm (id INTEGER PRIMARY KEY, x INTEGER, msg VARCHAR, tags VARCHAR[])
+
+statement ok
+INSERT INTO wdm VALUES
+    (0, 0, 'user-12-abc', ['user-12-abc', 'xyz']::VARCHAR[]),
+    (1, 21, 'admin_7%', []::VARCHAR[]),
+    (2, 30, 'abcabc', ['abc']::VARCHAR[]),
+    (7, 7, '/api/v1/users', ['user-3-xyz']::VARCHAR[])
+
+statement ok
+CREATE INDEX wdm_kw3_idx ON wdm USING inverted (id, msg wdm_kw3) INCLUDE (x)
+
+statement ok
+CREATE INDEX wdm_kw3_pos_idx ON wdm USING inverted (id, msg wdm_kw3_pos) INCLUDE (x)
+
+statement ok
+CREATE INDEX wdm_tags_idx ON wdm USING inverted (id, tags wdm_kw3) INCLUDE (x)
+
+statement ok
+CREATE TABLE wdm_w (id INTEGER PRIMARY KEY, x INTEGER, msg VARCHAR)
+
+statement ok
+INSERT INTO wdm_w VALUES (0, 0, 'user-12-abc abc'), (1, 21, 'xyz admin_7')
+
+statement ok
+CREATE INDEX wdm_words_idx ON wdm_w USING inverted (id, msg wdm_words) INCLUDE (x)
+
+statement ok
+CREATE TABLE wdm_s (id INTEGER, x INTEGER, msg VARCHAR)
+
+statement ok
+CREATE INDEX wdm_s_idx ON wdm_s USING inverted (id, msg wdm_kw3)
+
+statement ok
+INSERT INTO wdm_s SELECT id, x, msg FROM wdm
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_kw2 AS generate_wildcard_ngrams(keyword(), 2)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_kw4 AS generate_wildcard_ngrams(keyword(), 4)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_words_pos AS generate_wildcard_ngrams(split_text_csv(' '), 3) WITH (frequency, position)
+
+statement ok
+CREATE INDEX wdm_kw2_idx ON wdm USING inverted (id, msg wdm_kw2) INCLUDE (x)
+
+statement ok
+CREATE INDEX wdm_kw4_idx ON wdm USING inverted (id, msg wdm_kw4) INCLUDE (x)
+
+statement ok
+CREATE INDEX wdm_words_pos_idx ON wdm_w USING inverted (id, msg wdm_words_pos) INCLUDE (x)
+
+query
+SELECT id FROM wdm_kw2_idx WHERE msg @@ ts_like('user-%-abc') ORDER BY id
+----
+id
+0
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw2_idx WHERE msg @@ ts_like('user-%-abc')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw2_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+query
+SELECT id FROM wdm_kw4_idx WHERE msg @@ ts_like('%abc%') ORDER BY id
+----
+id
+0
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw4_idx WHERE msg @@ ts_like('%abc%')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw4_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*abc.*\\z; Syntax: perl; Has Pos: false; Query: "\\"abc\\""; Verify: false}
+
+query
+SELECT id FROM wdm_words_pos_idx WHERE msg @@ ts_like('user-%-abc') ORDER BY id
+----
+id
+0
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_words_pos_idx WHERE msg @@ ts_like('user-%-abc')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_words_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: true; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: true; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_norm AS split_text(case := 'lower') WITH (frequency, norm)
+
+statement ok
+CREATE TABLE wdm_score (id INTEGER PRIMARY KEY, msg VARCHAR, body VARCHAR)
+
+statement ok
+INSERT INTO wdm_score VALUES
+    (1, 'user-1-abc', 'house on a long quiet street near the old green park by the river'),
+    (2, 'user-abc-x', 'house house house')
+
+statement ok
+CREATE INDEX wdm_score_idx ON wdm_score USING inverted (id, msg wdm_kw3, body wdm_norm)
+
+query
+SELECT id FROM wdm_score_idx
+WHERE msg @@ ts_like('user-%-abc') AND body @@ 'house'
+  AND (BM25(wdm_score_idx.tableoid) * 115)::TINYINT < 125
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_score_idx
+WHERE msg @@ ts_like('user-%-abc') AND body @@ 'house'
+  AND (BM25(wdm_score_idx.tableoid) * 115)::TINYINT < 125
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: (CAST((sdb_inverted_index_score * 115) AS TINYINT) < 125)
+    IRESEARCH_SCAN (est=1) Index: wdm_score_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'house'}
+          Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+      Table Filter:
+        Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_like('user-%-abc')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_like('%abc%')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*abc.*\\z; Syntax: perl; Has Pos: false; Query: "\\"abc\\""; Verify: false}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_like('ab%')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Aab.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffab\\""; Verify: false}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_pos_idx WHERE msg @@ ts_like('%abc%')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_pos_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*abc.*\\z; Syntax: perl; Has Pos: true; Query: "\\"abc\\""; Verify: false}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg LIKE 'admin\_%' ESCAPE '\'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Aadmin_.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffadmin_\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Aadmin_.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffadmin_\\""; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_regexp('user-[0-9]+-.*')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: user-[0-9]+-.*; Syntax: perl; Has Pos: false; Query: "Or(\\"\\\\xffuser-0\\", \\"\\\\xffuser-1\\", \\"\\\\xffuser-2\\", \\"\\\\xffuser-3\\", \\"\\\\xffuser-4\\", \\"\\\\xffuser-5\\", \\"\\\\xffuser-6\\", \\"\\\\xffuser-7\\", \\"\\\\xffuser-8\\", \\"\\\\xffuser-9\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: user-[0-9]+-.*; Syntax: perl; Has Pos: false; Query: "Or(\\"\\\\xffuser-0\\", \\"\\\\xffuser-1\\", \\"\\\\xffuser-2\\", \\"\\\\xffuser-3\\", \\"\\\\xffuser-4\\", \\"\\\\xffuser-5\\", \\"\\\\xffuser-6\\", \\"\\\\xffuser-7\\", \\"\\\\xffuser-8\\", \\"\\\\xffuser-9\\")"; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_like('user-%') AND x > 20
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Column Filter: (x > 20); Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffuser-\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffuser-\\""; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_kw3_idx WHERE msg @@ ts_like('user-%') OR id = 7
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_kw3_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: id(numeric); Values: 7}
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffuser-\\""; Verify: inline}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_words_idx WHERE msg @@ ts_like('user-%-abc')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_words_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_tags_idx WHERE tags @@ ts_like('user-%-abc')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_tags_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: tags; Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: tags; Pattern: (?s)\\Auser-.*-abc\\z; Syntax: perl; Has Pos: false; Query: "And(\\"\\\\xffuser-\\", \\"-abc\\\\xff\\")"; Verify: table filter}
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_s_idx WHERE msg @@ ts_regexp('(abc|cba)')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_s_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (abc|cba); Syntax: perl; Has Pos: false; Query: "Or(\\"\\\\xffabc\\\\xff\\", \\"\\\\xffcba\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (abc|cba); Syntax: perl; Has Pos: false; Query: "Or(\\"\\\\xffabc\\\\xff\\", \\"\\\\xffcba\\\\xff\\")"; Verify: table filter}
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY wdm_kw AS keyword()
+
+statement ok
+CREATE TABLE wdm_c (id INTEGER PRIMARY KEY, msg VARCHAR)
+
+statement ok
+INSERT INTO wdm_c VALUES
+    (1, 'Senior Data Engineer'),
+    (2, 'DATA_ENGINEERING lead'),
+    (3, 'İstanbul office'),
+    (4, 'registered nurse'),
+    (5, NULL)
+
+statement ok
+CREATE INDEX wdm_c_idx ON wdm_c USING inverted (id, msg wdm_kw3)
+
+statement ok
+CREATE INDEX wdm_c_kw_idx ON wdm_c USING inverted (id, msg wdm_kw)
+
+query
+SELECT id FROM wdm_c_idx WHERE msg LIKE '%Data%' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg LIKE '%Data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*Data.*\\z; Syntax: perl; Has Pos: false; Query: "\\"Data\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*Data.*\\z; Syntax: perl; Has Pos: false; Query: "\\"Data\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg LIKE 'Senior%' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg LIKE 'Senior%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\ASenior.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffSenior\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\ASenior.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffSenior\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg LIKE '%nurse' ORDER BY id
+----
+id
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg LIKE '%nurse'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*nurse\\z; Syntax: perl; Has Pos: false; Query: "\\"nurse\\\\xff\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*nurse\\z; Syntax: perl; Has Pos: false; Query: "\\"nurse\\\\xff\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg NOT LIKE '%Data%' ORDER BY id
+----
+id
+2
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg NOT LIKE '%Data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*Data.*\\z; Syntax: perl; Has Pos: false; Query: "\\"Data\\""; Verify: inline}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg ILIKE '%data%' ORDER BY id
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ILIKE '%data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\A.*data.*\\z; Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\A.*data.*\\z; Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg ILIKE 'istanbul%' ORDER BY id
+----
+id
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ILIKE 'istanbul%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffI\\\\xc5\\\\xbfTA\\", \\"\\\\xffI\\\\xc5\\\\xbfTa\\", \\"\\\\xffI\\\\xc5\\\\xbftA\\", \\"\\\\xffI\\\\xc5\\\\xbfta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xffi\\\\xc5\\\\xbfTA\\", \\"\\\\xffi\\\\xc5\\\\xbfTa\\", \\"\\\\xffi\\\\xc5\\\\xbftA\\", \\"\\\\xffi\\\\xc5\\\\xbfta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffISTA\\", \\"\\\\xffISTa\\", \\"\\\\xffIStA\\", \\"\\\\xffISta\\", \\"\\\\xffIsTA\\", \\"\\\\xffIsTa\\", \\"\\\\xffIstA\\", \\"\\\\xffIsta\\", \\"\\\\xffI\\\\xc5\\\\xbfTA\\", \\"\\\\xffI\\\\xc5\\\\xbfTa\\", \\"\\\\xffI\\\\xc5\\\\xbftA\\", \\"\\\\xffI\\\\xc5\\\\xbfta\\", \\"\\\\xffiSTA\\", \\"\\\\xffiSTa\\", \\"\\\\xffiStA\\", \\"\\\\xffiSta\\", \\"\\\\xffisTA\\", \\"\\\\xffisTa\\", \\"\\\\xffistA\\", \\"\\\\xffista\\", \\"\\\\xffi\\\\xc5\\\\xbfTA\\", \\"\\\\xffi\\\\xc5\\\\xbfTa\\", \\"\\\\xffi\\\\xc5\\\\xbftA\\", \\"\\\\xffi\\\\xc5\\\\xbfta\\"), Or(\\"TANB\\", \\"tANB\\", \\"TaNB\\", \\"taNB\\", \\"TAnB\\", \\"tAnB\\", \\"TanB\\", \\"tanB\\", \\"TANb\\", \\"tANb\\", \\"TaNb\\", \\"taNb\\", \\"TAnb\\", \\"tAnb\\", \\"Tanb\\", \\"tanb\\"), Or(\\"NBUL\\", \\"nBUL\\", \\"NbUL\\", \\"nbUL\\", \\"NBuL\\", \\"nBuL\\", \\"NbuL\\", \\"nbuL\\", \\"NBUl\\", \\"nBUl\\", \\"NbUl\\", \\"nbUl\\", \\"NBul\\", \\"nBul\\", \\"Nbul\\", \\"nbul\\"))"; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg NOT ILIKE '%data%' ORDER BY id
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg NOT ILIKE '%data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Wildcard NGram {Field: msg(string); Pattern: (?si)\\A.*data.*\\z; Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: inline}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg ILIKE '%A#_E%' ESCAPE '#' ORDER BY id
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ILIKE '%A#_E%' ESCAPE '#'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?si)\\A.*A_E.*\\z; Syntax: perl; Has Pos: false; Query: "Or(\\"A_E\\", \\"A_e\\", \\"a_E\\", \\"a_e\\")"; Verify: false}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg ~ 'Data' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ~ 'Data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*Data.*\\z; Syntax: perl; Has Pos: false; Query: "\\"Data\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*Data.*\\z; Syntax: perl; Has Pos: false; Query: "\\"Data\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg ~* 'data' ORDER BY id
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg ~* 'data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s:.*)(?:(?i)data)(?s:.*); Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s:.*)(?:(?i)data)(?s:.*); Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg !~* 'data' ORDER BY id
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg !~* 'data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Wildcard NGram {Field: msg(string); Pattern: (?s:.*)(?:(?i)data)(?s:.*); Syntax: perl; Has Pos: false; Query: "Or(\\"DATA\\", \\"dATA\\", \\"DaTA\\", \\"daTA\\", \\"DAtA\\", \\"dAtA\\", \\"DatA\\", \\"datA\\", \\"DATa\\", \\"dATa\\", \\"DaTa\\", \\"daTa\\", \\"DAta\\", \\"dAta\\", \\"Data\\", \\"data\\")"; Verify: inline}
+
+query
+SELECT id FROM wdm_c_idx WHERE regexp_matches(msg, '^s', 'i') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE regexp_matches(msg, '^s', 'i')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?:(?i)^s)(?s:.*); Syntax: perl; Has Pos: false; Query: "Or(\\"\\\\xffS\\", \\"\\\\xffs\\", \\"\\\\xff\\\\xc5\\\\xbf\\")"; Verify: false}
+
+query
+SELECT id FROM wdm_c_idx WHERE msg SIMILAR TO '%(nurse|lead)' ORDER BY id
+----
+id
+2
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE msg SIMILAR TO '%(nurse|lead)'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$; Syntax: perl; Has Pos: false; Query: "Or(\\"lead\\\\xff\\", \\"nurse\\\\xff\\")"; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE regexp_full_match(msg, 'senior.*', 'i') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE regexp_full_match(msg, 'senior.*', 'i')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?i)senior.*; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffSENI\\", \\"\\\\xffSENi\\", \\"\\\\xffSEnI\\", \\"\\\\xffSEni\\", \\"\\\\xffSeNI\\", \\"\\\\xffSeNi\\", \\"\\\\xffSenI\\", \\"\\\\xffSeni\\", \\"\\\\xffsENI\\", \\"\\\\xffsENi\\", \\"\\\\xffsEnI\\", \\"\\\\xffsEni\\", \\"\\\\xffseNI\\", \\"\\\\xffseNi\\", \\"\\\\xffsenI\\", \\"\\\\xffseni\\", \\"\\\\xff\\\\xc5\\\\xbfENI\\", \\"\\\\xff\\\\xc5\\\\xbfENi\\", \\"\\\\xff\\\\xc5\\\\xbfEnI\\", \\"\\\\xff\\\\xc5\\\\xbfEni\\", \\"\\\\xff\\\\xc5\\\\xbfeNI\\", \\"\\\\xff\\\\xc5\\\\xbfeNi\\", \\"\\\\xff\\\\xc5\\\\xbfenI\\", \\"\\\\xff\\\\xc5\\\\xbfeni\\"), Or(\\"NIOR\\", \\"nIOR\\", \\"NiOR\\", \\"niOR\\", \\"NIoR\\", \\"nIoR\\", \\"NioR\\", \\"nioR\\", \\"NIOr\\", \\"nIOr\\", \\"NiOr\\", \\"niOr\\", \\"NIor\\", \\"nIor\\", \\"Nior\\", \\"nior\\"))"; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?i)senior.*; Syntax: perl; Has Pos: false; Query: "And(Or(\\"\\\\xffSENI\\", \\"\\\\xffSENi\\", \\"\\\\xffSEnI\\", \\"\\\\xffSEni\\", \\"\\\\xffSeNI\\", \\"\\\\xffSeNi\\", \\"\\\\xffSenI\\", \\"\\\\xffSeni\\", \\"\\\\xffsENI\\", \\"\\\\xffsENi\\", \\"\\\\xffsEnI\\", \\"\\\\xffsEni\\", \\"\\\\xffseNI\\", \\"\\\\xffseNi\\", \\"\\\\xffsenI\\", \\"\\\\xffseni\\", \\"\\\\xff\\\\xc5\\\\xbfENI\\", \\"\\\\xff\\\\xc5\\\\xbfENi\\", \\"\\\\xff\\\\xc5\\\\xbfEnI\\", \\"\\\\xff\\\\xc5\\\\xbfEni\\", \\"\\\\xff\\\\xc5\\\\xbfeNI\\", \\"\\\\xff\\\\xc5\\\\xbfeNi\\", \\"\\\\xff\\\\xc5\\\\xbfenI\\", \\"\\\\xff\\\\xc5\\\\xbfeni\\"), Or(\\"NIOR\\", \\"nIOR\\", \\"NiOR\\", \\"niOR\\", \\"NIoR\\", \\"nIoR\\", \\"NioR\\", \\"nioR\\", \\"NIOr\\", \\"nIOr\\", \\"NiOr\\", \\"niOr\\", \\"NIor\\", \\"nIor\\", \\"Nior\\", \\"nior\\"))"; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE starts_with(msg, 'reg') ORDER BY id
+----
+id
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE starts_with(msg, 'reg')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Areg.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffreg\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\Areg.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffreg\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE ends_with(msg, 'office') ORDER BY id
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE ends_with(msg, 'office')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*office\\z; Syntax: perl; Has Pos: false; Query: "\\"office\\\\xff\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*office\\z; Syntax: perl; Has Pos: false; Query: "\\"office\\\\xff\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_idx WHERE contains(msg, 'ENGINEER') ORDER BY id
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_idx WHERE contains(msg, 'ENGINEER')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_idx; Lookup: search; Projections: id
+  Index Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*ENGINEER.*\\z; Syntax: perl; Has Pos: false; Query: "\\"ENGINEER\\""; Verify: false}
+  Table Filter:
+    Wildcard NGram {Field: msg(string); Pattern: (?s)\\A.*ENGINEER.*\\z; Syntax: perl; Has Pos: false; Query: "\\"ENGINEER\\""; Verify: table filter}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg LIKE '%Data%' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg LIKE '%Data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %Data%}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg LIKE 'Senior%' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg LIKE 'Senior%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: Senior}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg LIKE '%nurse' ORDER BY id
+----
+id
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg LIKE '%nurse'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %nurse}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg NOT LIKE '%Data%' ORDER BY id
+----
+id
+2
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg NOT LIKE '%Data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Automaton {Field: msg(string); Pattern: %Data%}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE '%data%' ORDER BY id
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE '%data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?si)\\A.*data.*\\z}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE 'istanbul%' ORDER BY id
+----
+id
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE 'istanbul%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?si)\\Aistanbul.*\\z}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg NOT ILIKE '%data%' ORDER BY id
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg NOT ILIKE '%data%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Automaton {Field: msg(string); Pattern: (?si)\\A.*data.*\\z}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE '%A#_E%' ESCAPE '#' ORDER BY id
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ILIKE '%A#_E%' ESCAPE '#'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?si)\\A.*A_E.*\\z}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg ~ 'Data' ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ~ 'Data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %Data%}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg ~* 'data' ORDER BY id
+----
+id
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg ~* 'data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?s:.*)(?:(?i)data)(?s:.*)}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg !~* 'data' ORDER BY id
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg !~* 'data'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: msg(null)}
+      Automaton {Field: msg(string); Pattern: (?s:.*)(?:(?i)data)(?s:.*)}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE regexp_matches(msg, '^s', 'i') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE regexp_matches(msg, '^s', 'i')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?:(?i)^s)(?s:.*)}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE msg SIMILAR TO '%(nurse|lead)' ORDER BY id
+----
+id
+2
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE msg SIMILAR TO '%(nurse|lead)'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: ^(?:.*(?:nurse|lead))$}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE regexp_full_match(msg, 'senior.*', 'i') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE regexp_full_match(msg, 'senior.*', 'i')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: (?i)senior.*}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE starts_with(msg, 'reg') ORDER BY id
+----
+id
+4
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE starts_with(msg, 'reg')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: reg}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE ends_with(msg, 'office') ORDER BY id
+----
+id
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE ends_with(msg, 'office')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %office}
+
+query
+SELECT id FROM wdm_c_kw_idx WHERE contains(msg, 'ENGINEER') ORDER BY id
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_c_kw_idx WHERE contains(msg, 'ENGINEER')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_c_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: msg(string); Pattern: %ENGINEER%}
+
+query
+SELECT id FROM wdm_words_idx WHERE msg ILIKE '%ABC ABC%' ORDER BY id
+----
+id
+0
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM wdm_words_idx WHERE msg ILIKE '%ABC ABC%'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: wdm_words_idx; Lookup: search; Projections: id; Column Filter: (msg ~~* '%ABC ABC%')

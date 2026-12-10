@@ -30,6 +30,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 PSQL_ARGS = [
@@ -171,7 +172,7 @@ def _psql_command() -> list[str]:
     """The psql invocation as an argv list.
 
     Defaults to ["psql"] (uses whatever's on PATH). Override with
-    SDB_DRV_PSQL -- e.g. `docker run --rm --network=host postgres:18.3 psql`
+    SDB_DRV_PSQL -- e.g. `docker run --rm --network=host postgres:18.6 psql`
     to pin a specific server-matched client version.
     """
     raw = os.environ.get("SDB_DRV_PSQL", "psql")
@@ -282,7 +283,9 @@ def main() -> int:
 
     # The unfiltered \du and \dg goldens list every role in the cluster, so no
     # concurrent lane may hold one while this suite runs.
-    roles_lock = open("/tmp/sdb-drivers-global-roles.lock", "w")
+    shared = Path(os.environ.get("SDB_DRV_SHARED_DIR") or Path(tempfile.gettempdir()) / f"sdb-drivers-{os.getuid()}")
+    shared.mkdir(parents=True, exist_ok=True)
+    roles_lock = open(shared / "sdb-drivers-global-roles.lock", "w")
     fcntl.flock(roles_lock, fcntl.LOCK_EX)
     probe = _psql_command()
     if subprocess.run(["sh", "-c", f"command -v {shlex.quote(probe[0])}"], capture_output=True).returncode != 0:

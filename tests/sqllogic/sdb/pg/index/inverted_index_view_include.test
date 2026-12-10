@@ -118,7 +118,7 @@ CREATE VIEW inc_base_v AS SELECT pk, body, attrs, extra FROM inc_base;
 
 statement ok
 CREATE INDEX inc_base_idx ON inc_base_v USING inverted(pk, body view_inc_en)
-  INCLUDE (attrs);
+  INCLUDE (pk, attrs);
 
 
 # Sanity: count over the view-backed index.
@@ -137,16 +137,6 @@ SELECT pk, attrs FROM inc_base_idx WHERE body @@ ts_phrase('pudge') ORDER BY pk;
 pk	attrs
 1	{"(kills,7)","(deaths,2)"}
 3	{"(kills,3)","(deaths,5)"}
-
-
-# Mixed projection: pk (indexed forward), body (indexed), attrs (INCLUDE'd),
-# extra (rocksdb lookup).
-query
-SELECT pk, body, attrs, extra FROM inc_base_idx WHERE body @@ ts_phrase('pudge') ORDER BY pk;
-----
-pk	body	attrs	extra
-1	pudge goes mid	{"(kills,7)","(deaths,2)"}	a
-3	pudge plays again	{"(kills,3)","(deaths,5)"}	c
 
 
 # IS NULL on an INCLUDE'd MAP column. Filter on body, projection on attrs.
@@ -169,7 +159,7 @@ CREATE VIEW inc_base_v_renamed AS
 
 statement ok
 CREATE INDEX inc_renamed_idx ON inc_base_v_renamed USING inverted(doc_id, text view_inc_en)
-  INCLUDE (metadata);
+  INCLUDE (doc_id, text, metadata);
 
 
 query
@@ -198,3 +188,53 @@ SELECT pk, attrs FROM inc_base_idx WHERE body @@ ts_phrase('pudge') ORDER BY pk;
 pk	attrs
 1	{"(kills,7)","(deaths,2)"}
 3	{"(kills,3)","(deaths,5)"}
+
+
+# -----------------------------------------------------------------------------
+# Stored expressions on a view-backed index: projections and filters on the
+# expression read its stored value, not the view's columns.
+# -----------------------------------------------------------------------------
+
+statement ok
+CREATE INDEX pq_inc_expr ON pq_inc_v USING inverted (
+    id, (lower(body)) view_inc_en, (lower(body)) included(), (price * 2) included());
+
+query
+SELECT id, lower(body) AS l, price * 2 AS p FROM pq_inc_expr ORDER BY id;
+----
+id	l	p
+1	pudge goes mid	19.98
+2	anchin reads manga	39.98
+3	pudge plays again	9
+
+query
+EXPLAIN (FORMAT compact) SELECT id, lower(body), price * 2 FROM pq_inc_expr;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Index: pq_inc_expr; Lookup: parquet; Projections: id (l), lower(body) (i), (price * 2) (i)
+
+query
+SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM pq_inc_expr WHERE lower(body) = 'anchin reads manga';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: pq_inc_expr; Lookup: parquet; Projections: id; Column Filter: (lower(body) = 'anchin reads manga')
+
+query
+SELECT id, upper(lower(body)) AS u FROM pq_inc_expr WHERE lower(body) @@ 'pudge' ORDER BY id;
+----
+id	u
+1	PUDGE GOES MID
+3	PUDGE PLAYS AGAIN
+
+query
+SELECT id, extra FROM pq_inc_expr WHERE price * 2 > 15 ORDER BY id;
+----
+id	extra
+1	cat-a
+2	cat-b

@@ -1,7 +1,7 @@
 control substitution on
 
 # Compaction is a checkpoint written from the catalog: the definitions come out
-# of the committed snapshot, not out of a copy the store kept beside it. Three
+# of the committed snapshot, not out of a copy the store kept beside it. Two
 # things have to hold for that to be safe.
 #
 # 1. Every kind of definition makes the round trip -- the checkpoint files each
@@ -10,10 +10,6 @@ control substitution on
 # 2. A checkpoint taken the moment a transaction has committed its catalog work
 #    must not lose it. The fold runs from the commit hook, off the catalog that
 #    commit just published, so it never reads a catalog that is behind the log.
-# 3. A drop still open at a checkpoint is rescheduled at boot from the record
-#    that opened it. The checkpoint no longer holds the definitions the drop
-#    removed, so the boot walk cannot find them to notice the tombstone -- the
-#    record carries its own subtree and is the only thing driving the sweep.
 
 
 # --- 1. every kind through a checkpoint ---
@@ -158,7 +154,7 @@ t_pkey
 
 connection after_checkpoint
 statement ok
-VACUUM (REFRESH_TABLE) ckp.t;
+VACUUM (FLUSH_TABLE) ckp.t;
 
 
 connection after_checkpoint
@@ -174,9 +170,9 @@ connection after_checkpoint
 statement error
 DROP TABLE ckp.t;
 ----
-db error: ERROR: Cannot drop entry "t" because there are entries that depend on it.
-view "v" depends on table "t".
-Use DROP...CASCADE to drop all dependents.
+db error: ERROR: cannot drop table ckp.t because other objects depend on it
+DETAIL: view ckp.v depends on table ckp.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_checkpoint
@@ -616,7 +612,7 @@ SELECT g, 'row ' || g || ' bravo' FROM generate_series(1, 100) g;
 
 connection after_dict_window
 statement ok
-VACUUM (REFRESH_TABLE) ckp_dict_window.t;
+VACUUM (FLUSH_TABLE) ckp_dict_window.t;
 
 
 connection after_dict_window
@@ -632,9 +628,9 @@ connection after_dict_window
 statement error
 DROP TEXT SEARCH DICTIONARY ckp_dict_window.d;
 ----
-db error: ERROR: Cannot drop entry "d" because there are entries that depend on it.
-index "ckp_dict_inv" depends on tokenizer "d".
-Use DROP...CASCADE to drop all dependents.
+db error: ERROR: cannot drop text search dictionary d because other objects depend on it
+DETAIL: index ckp_dict_window.ckp_dict_inv depends on text search dictionary d
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_dict_window

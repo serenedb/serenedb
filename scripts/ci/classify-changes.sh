@@ -7,85 +7,80 @@ BASE_REF="${1:-origin/main}"
 git fetch --no-tags origin "${BASE_REF#origin/}" 2>/dev/null || true
 changed="$(git diff --name-only "${BASE_REF}...HEAD")"
 
-# Which DuckDB-level test suites a third_party directory can affect. Everything in
-# ALL_SUITES_DIRS is either linked by DuckDB core itself (duckdb's link_libraries(),
-# parquet's compression libs, our simdutf edge) or linked into every target globally
-# (the SDB_ALLOC allocator, libc++/libc++abi/libunwind), so a change there can move
-# any suite. The rest is attributed to the extension whose code path uses it; the
-# mapping is derived from the CMake target graph, not from directory names.
-#
-# Directories that affect no DuckDB suite -- iresearch and the rest of the serenedb
-# stack -- deliberately fall through to none here; they have their own gates.
-ALL_SUITES="core avro azure httpfs iceberg inet markdown postgres_scanner spatial interop"
-ALL_SUITES_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 re2 simdutf snappy tcmalloc zlib-ng zstd"
+DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.hpp execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
+BUNDLED_DIRS="concurrentqueue fastpforlib fsst hyperloglog jaro_winkler mbedtls parquet pcg pdqsort ska_sort skiplist tdigest utf8proc vergesort"
+ENGINE_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 re2 simdjson simdutf snappy tcmalloc zlib-ng zstd $BUNDLED_DIRS"
 
-# dir -> space-separated suite list
-declare -A SUITE_OF_DIR=(
-	[duckdb_httpfs]="httpfs"
-	[duckdb_spatial]="spatial"
-	[geos]="spatial"
-	[duckdb_azure]="azure"
-	[azure-sdk-for-cpp]="azure"
-	[azure-cmake]="azure"
-	[libxml2]="azure"
-	[libxml2-cmake]="azure"
-	[duckdb_avro]="avro iceberg"
-	[avro]="avro iceberg"
-	[jansson]="avro iceberg"
-	[duckdb_iceberg]="iceberg"
-	[croaring]="iceberg"
-	[duckdb_postgres]="postgres_scanner"
-	[postgres]="postgres_scanner"
-	[database-connector]="postgres_scanner"
-	[duckdb_inet]="inet"
-	[duckdb_markdown]="markdown"
-	[cmark-gfm]="markdown"
-	[curl]="httpfs iceberg postgres_scanner"
-	[openssl]="httpfs azure iceberg postgres_scanner"
-	[openssl-cmake]="httpfs azure iceberg postgres_scanner"
-)
-
-iresearch=false other_tp=false
-declare -A suite_hit=()
-declare -a pg_files=()
+iresearch=false other_tp=false re2=false croaring=false pg=false duck="" sqlsmith=false everything=false
 
 while IFS= read -r f; do
 	[[ -z "$f" ]] && continue
 	case "$f" in
-	iresearch/* | tests/iresearch/* | resources/tests/iresearch/*)
+	CMakeLists.txt | CMakePresets.json | cmake/* | scripts/ci/build-ubuntu.Dockerfile | scripts/ci/build.bash | \
+		scripts/ci/config.sh | scripts/ci/test.py | scripts/ci/run_shard.sh | scripts/ci/testlib/* | \
+		tests/drivers/harness/*)
+		everything=true
+		;;
+	esac
+	case "$f" in
+	third_party/re2 | third_party/re2/* | third_party/abseil-cpp | third_party/abseil-cpp/* | \
+		third_party/googletest | third_party/googletest/* | third_party/simdutf | third_party/simdutf/* | \
+		third_party/llvm-project | third_party/llvm-project/* | \
+		third_party/jemalloc | third_party/jemalloc/* | third_party/jemalloc-cmake | third_party/jemalloc-cmake/* | \
+		third_party/tcmalloc | third_party/tcmalloc/* | third_party/CMakeLists.txt)
+		re2=true
+		;;
+	esac
+	case "$f" in
+	third_party/croaring | third_party/croaring/* | third_party/cmocka | third_party/cmocka/* | \
+		third_party/CMakeLists.txt)
+		croaring=true
+		;;
+	esac
+	case "$f" in
+	third_party/sqllogictest-rs | third_party/sqllogictest-rs/*)
+		duck=all
+		;;
+	esac
+	case "$f" in
+	iresearch/storage/versions/*)
+		continue
+		;;
+	iresearch/*)
+		dir="${f#iresearch/}"
+		[[ " $DUCKDB_DIRS " != *" ${dir%%/*} "* ]] || re2=true sqlsmith=true
+		iresearch=true
+		continue
+		;;
+	scripts/codegen/*)
+		iresearch=true re2=true sqlsmith=true
+		continue
+		;;
+	tests/iresearch/* | resources/tests/iresearch/*)
 		iresearch=true
 		continue
 		;;
 	tests/sqllogic/pg/* | tests/sqllogic/any/pg/*)
-		pg_files+=("${f#tests/sqllogic/}")
+		pg=true
 		continue
 		;;
-	tests/duckdb/interop/*)
-		suite_hit[interop]=1
+	tests/sqllogic/duck/* | tests/sqllogic/any/duck/*)
+		[[ "$duck" == all ]] || duck=changed
 		continue
 		;;
 	esac
 
 	case "$f" in
-	third_party/duckdb | third_party/CMakeLists.txt)
-		# A bump of the fork submodule (which carries its own vendored third_party:
-		# mbedtls, ICU, yyjson...) and the wiring that decides which vendored copy
-		# every dep resolves to. Either can move any suite.
+	third_party/CMakeLists.txt)
 		other_tp=true
-		for s in $ALL_SUITES; do suite_hit[$s]=1; done
+		sqlsmith=true
 		;;
 	third_party/*)
 		dir="${f#third_party/}"
 		dir="${dir%%/*}"
 		other_tp=true
-		case " $ALL_SUITES_DIRS " in
-		*" $dir "*)
-			for s in $ALL_SUITES; do suite_hit[$s]=1; done
-			;;
-		*)
-			for s in ${SUITE_OF_DIR[$dir]:-}; do suite_hit[$s]=1; done
-			;;
-		esac
+		[[ " $ENGINE_DIRS " != *" $dir "* ]] || sqlsmith=true
+		[[ " $BUNDLED_DIRS " != *" $dir "* ]] || re2=true
 		;;
 	esac
 done <<<"$changed"
@@ -93,19 +88,8 @@ done <<<"$changed"
 if [[ "$other_tp" == true ]]; then
 	iresearch=true
 fi
-
-# Ordered so the list reads the same way run.sh --list prints it.
-duckdb_suites=""
-for s in $ALL_SUITES; do
-	[[ -n "${suite_hit[$s]:-}" ]] && duckdb_suites="${duckdb_suites:+$duckdb_suites,}$s"
-done
-
-# No separate "any pg tests changed" flag: the list itself is the signal, so the
-# gate downstream is `pg_tests != ''`. It is only emitted when non-empty, since a
-# heredoc output of one blank line would otherwise read as set.
-pg_list=""
-if ((${#pg_files[@]} > 0)); then
-	pg_list=$(printf '%s\n' "${pg_files[@]}")
+if [[ "$everything" == true ]]; then
+	iresearch=true re2=true croaring=true pg=true duck=all sqlsmith=true
 fi
 
 emit() {
@@ -114,19 +98,10 @@ emit() {
 		echo "$1=$2" >>"$GITHUB_OUTPUT"
 	fi
 }
-emit_multiline() {
-	local key="$1" val="$2"
-	echo "$key (multiline):"
-	printf '%s\n' "$val" | sed 's/^/  /'
-	if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-		{
-			echo "${key}<<__SDB_EOF__"
-			printf '%s\n' "$val"
-			echo "__SDB_EOF__"
-		} >>"$GITHUB_OUTPUT"
-	fi
-}
 emit iresearch "$iresearch"
-emit duckdb_suites "$duckdb_suites"
-[[ -n "$pg_list" ]] && emit_multiline pg_tests "$pg_list"
-exit 0
+emit sqlsmith "$sqlsmith"
+emit re2 "$re2"
+emit croaring "$croaring"
+emit pg "$pg"
+emit duck "$duck"
+emit everything "$everything"

@@ -1,0 +1,36 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT json_extract_string(
+    json_serialize_plan('COPY (SELECT DATE ''2026-01-02'' AS d) TO ''${__TEST_DIR__}/serialize_copy_date'' (FORMAT JSON, dateformat ''%d/%m/%Y'')'),
+    '$.error'
+);
+----
+false
+
+query
+SELECT json_extract_string(
+    json_serialize_plan('COPY (SELECT ''2026-01-02 03:04:05.123456789+00''::TIMESTAMPTZ_NS AS ts) TO ''${__TEST_DIR__}/serialize_copy_tstz_ns'' (FORMAT JSON, timestampformat ''%Y/%m/%d %H:%M:%S.%n'')'),
+    '$.error'
+);
+----
+false
+
+statement ok
+COPY (
+    SELECT {'d': DATE '2026-01-02', 'ts': TIMESTAMP_NS '2026-01-02 03:04:05.123456789'} AS payload
+) TO '${__TEST_DIR__}/serialize_copy_nested_payload.json'
+  (FORMAT JSON, dateformat '%d/%m/%Y', timestampformat '%Y/%m/%d %H:%M:%S.%n');
+
+query
+SELECT trim(content, chr(10))
+FROM read_text('${__TEST_DIR__}/serialize_copy_nested_payload.json')
+----
+{"payload":{"d":"02/01/2026","ts":"2026/01/02 03:04:05.123456789"}}

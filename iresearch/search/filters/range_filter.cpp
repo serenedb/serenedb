@@ -23,7 +23,7 @@
 #include "range_filter.hpp"
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -32,95 +32,68 @@
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
-
-namespace {}  // namespace
-
 namespace {
 
-enum class RangeKind {
-  Term,
-  Empty,
-  Range,
-};
-
-RangeKind Classify(const ByRangeOptions::range_type& rng) noexcept {
-  if (rng.min_type != BoundType::Unbounded &&
-      rng.max_type != BoundType::Unbounded && rng.min == rng.max) {
-    if (rng.min_type == rng.max_type && rng.min_type == BoundType::Inclusive) {
-      return RangeKind::Term;
-    }
-    return RangeKind::Empty;
-  }
-  return RangeKind::Range;
+bool IsEmptyRange(const ByRangeOptions::range_type& rng) noexcept {
+  return rng.min_type != BoundType::Unbounded &&
+         rng.max_type != BoundType::Unbounded && rng.min == rng.max &&
+         (rng.min_type != BoundType::Inclusive ||
+          rng.max_type != BoundType::Inclusive);
 }
 
-class ByRangeIterator : public WrappedTermIterator {
+class ByRangeIterator : public SeekFirstTermIterator<ByRangeIterator> {
  public:
   ByRangeIterator(const TermReader& reader,
                   const ByRangeFilterOptions::range_type& range)
-    : WrappedTermIterator{reader.iterator()}, _range{&range} {}
+    : SeekFirstTermIterator{reader.IteratorUntil(
+        range.max_type == BoundType::Unbounded ? bytes_view{}
+                                               : bytes_view{range.max})},
+      _range{&range} {}
+
+  bool Start() {
+    switch (_range->min_type) {
+      case BoundType::Unbounded:
+        return _impl->next();
+      case BoundType::Inclusive:
+        return seek_min<true>(*_impl, _range->min);
+      case BoundType::Exclusive:
+        return seek_min<false>(*_impl, _range->min);
+    }
+    SDB_UNREACHABLE();
+  }
 
   bool next() final {
-    bool res = false;
-    if (_started) {
-      res = _impl->next();
-    } else {
-      _started = true;
-      switch (_range->min_type) {
-        case BoundType::Unbounded:
-          res = _impl->next();
-          break;
-        case BoundType::Inclusive:
-          res = seek_min<true>(*_impl, _range->min);
-          break;
-        case BoundType::Exclusive:
-          res = seek_min<false>(*_impl, _range->min);
-          break;
-      }
-    }
-    return res && RangeMaxAcceptor{_range}(_impl->value());
+    return Step() && RangeMaxAcceptor{_range}(_impl->value());
   }
 
  private:
   const ByRangeFilterOptions::range_type* _range;
-  bool _started{false};
 };
 
 }  // namespace
 
-QueryBuilder::ptr ByRange::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, field_id(), options().range,
-                        GetBoost());
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
+                        options());
 }
 
-QueryBuilder::ptr ByRange::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
-                                          const irs::field_id field,
-                                          const options_type::range_type& rng,
-                                          score_t boost) {
-  switch (Classify(rng)) {
-    case RangeKind::Empty:
-      return QueryBuilder::Empty();
-    case RangeKind::Term:
-    case RangeKind::Range:
-      break;
-  }
-
-  const auto* reader = segment.field(field);
-  if (!reader) {
+                                          const TermReader* reader,
+                                          const options_type& options) {
+  if (IsEmptyRange(options.range) || !reader) {
     return QueryBuilder::Empty();
   }
   auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, ScoreMergeType::Sum);
+    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByRangeIterator terms{*reader, rng};
+  ByRangeIterator terms{*reader, options.range};
   if (!terms.next()) {
     return QueryBuilder::Empty();
   }
-  mtv.Prepare(segment, *reader, terms.GetImpl());
   VisitTerms(terms, mtv);
   return MultiTermQuery::Finish(std::move(query), ctx);
 }
@@ -128,13 +101,10 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SubReader& segment,
 PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,
                                                  StatsArena& stats,
                                                  uint32_t threads) const {
-  if (!ScoresPerDoc(scorer)) {
-    return std::make_unique<AllCollector>(scorer, stats);
-  }
-  return std::make_unique<MultiTermCollector>(scorer, stats, threads);
+  return MakeMultiTermCollector(scorer, stats, threads);
 }
 
-void ByRange::visit(const SubReader& segment, const TermReader& reader,
+void ByRange::visit(const SegmentView& segment, const TermReader& reader,
                     const ByRangeOptions& options, FilterVisitor& visitor) {
   ByRangeIterator terms{reader, options.range};
   if (!terms.next()) {

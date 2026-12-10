@@ -1,5 +1,7 @@
 ---
-title: Overview
+title: Working with JSON
+sidebar_label: Overview
+description: "Get started with JSON in SereneDB: load JSON files with read_json, store values in JSON columns, and extract fields with the -> and ->> operators."
 sidebar_position: 1
 split: page
 ---
@@ -53,7 +55,7 @@ Use the `read_json` function with custom options:
 Read a JSON file from stdin, auto-infer options:
 
 ```batch
-cat data/json/todos.json | serened shell -c "SELECT * FROM read_json('/dev/stdin')"
+cat data/json/todos.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 ```
 
 Read a JSON file into a table:

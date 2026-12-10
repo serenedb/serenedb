@@ -26,36 +26,59 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
-inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
-                                              score_t* IRS_RESTRICT scores,
-                                              uint32_t len,
-                                              score_t bound) noexcept {
+template<bool Freqs>
+IRS_FORCE_INLINE void PackKept(doc_id_t* IRS_RESTRICT docs,
+                               [[maybe_unused]] uint32_t* IRS_RESTRICT freqs,
+                               score_t* IRS_RESTRICT scores, uint32_t at,
+                               simd::F32x8 values, uint32_t mask,
+                               uint32_t& out) noexcept {
+  CompressStore(docs + out, simd::Load<simd::U32x8>(docs + at), mask);
+  if constexpr (Freqs) {
+    CompressStore(freqs + out, simd::Load<simd::U32x8>(freqs + at), mask);
+  }
+  out += CompressStore(scores + out, values, mask);
+}
+
+template<bool Freqs>
+IRS_FORCE_INLINE uint32_t FilterScoresImpl(
+  doc_id_t* IRS_RESTRICT docs, [[maybe_unused]] uint32_t* IRS_RESTRICT freqs,
+  score_t* IRS_RESTRICT scores, uint32_t len, score_t bound) noexcept {
   uint32_t out = 0;
   uint32_t i = 0;
-
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_ps(bound);
-  for (; i + 8 <= len; i += 8) {
-    const auto values = _mm256_loadu_ps(scores + i);
-    const auto keep = _mm256_cmp_ps(values, edge, _CMP_GT_OQ);
-    const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(keep));
-    const auto control = LeftPackControl(mask);
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs + i));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(docs + out),
-                        _mm256_permutevar8x32_epi32(ids, control));
-    _mm256_storeu_ps(scores + out, _mm256_permutevar8x32_ps(values, control));
-    out += static_cast<uint32_t>(std::popcount(mask));
+  for (; i + 32 <= len; i += 32) {
+    const auto v0 = simd::Load<simd::F32x8>(scores + i);
+    const auto v1 = simd::Load<simd::F32x8>(scores + i + 8);
+    const auto v2 = simd::Load<simd::F32x8>(scores + i + 16);
+    const auto v3 = simd::Load<simd::F32x8>(scores + i + 24);
+    const auto k0 = v0 > bound;
+    const auto k1 = v1 > bound;
+    const auto k2 = v2 > bound;
+    const auto k3 = v3 > bound;
+    if (simd::MoveMask(k0 | k1 | k2 | k3) == 0) {
+      continue;
+    }
+    PackKept<Freqs>(docs, freqs, scores, i, v0, simd::MoveMask(k0), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 8, v1, simd::MoveMask(k1), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 16, v2, simd::MoveMask(k2), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 24, v3, simd::MoveMask(k3), out);
   }
-#endif
+  for (; i + 8 <= len; i += 8) {
+    const auto values = simd::Load<simd::F32x8>(scores + i);
+    PackKept<Freqs>(docs, freqs, scores, i, values,
+                    simd::MoveMask(values > bound), out);
+  }
 
   for (; i != len; ++i) {
     const auto score = scores[i];
     docs[out] = docs[i];
+    if constexpr (Freqs) {
+      freqs[out] = freqs[i];
+    }
     scores[out] = score;
     out += static_cast<uint32_t>(score > bound);
   }
@@ -64,54 +87,60 @@ inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
 
 inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
                                               score_t* IRS_RESTRICT scores,
-                                              uint32_t* IRS_RESTRICT matches,
                                               uint32_t len,
                                               score_t bound) noexcept {
+  return FilterScoresImpl<false>(docs, nullptr, scores, len, bound);
+}
+
+inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
+                                              uint32_t* IRS_RESTRICT freqs,
+                                              score_t* IRS_RESTRICT scores,
+                                              uint32_t len,
+                                              score_t bound) noexcept {
+  return FilterScoresImpl<true>(docs, freqs, scores, len, bound);
+}
+
+inline IRS_FORCE_INLINE uint32_t FilterFreqs(
+  const doc_id_t* IRS_RESTRICT docs, const uint32_t* IRS_RESTRICT freqs,
+  uint32_t len, uint32_t least, doc_id_t* IRS_RESTRICT kept_docs,
+  uint32_t* IRS_RESTRICT kept_freqs) noexcept {
   uint32_t out = 0;
   uint32_t i = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_ps(bound);
+  const auto edge = static_cast<int32_t>(least - 1);
   for (; i + 8 <= len; i += 8) {
-    const auto values = _mm256_loadu_ps(scores + i);
-    const auto keep = _mm256_cmp_ps(values, edge, _CMP_GT_OQ);
-    const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(keep));
-    const auto control = LeftPackControl(mask);
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs + i));
-    const auto hits =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(matches + i));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(docs + out),
-                        _mm256_permutevar8x32_epi32(ids, control));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(matches + out),
-                        _mm256_permutevar8x32_epi32(hits, control));
-    _mm256_storeu_ps(scores + out, _mm256_permutevar8x32_ps(values, control));
-    out += static_cast<uint32_t>(std::popcount(mask));
+    const auto values = simd::Load<simd::I32x8>(freqs + i);
+    const uint32_t mask = simd::MoveMask(values > edge);
+    if (mask == 0) {
+      continue;
+    }
+    CompressStore(kept_docs + out, simd::Load<simd::U32x8>(docs + i), mask);
+    out +=
+      CompressStore(kept_freqs + out, std::bit_cast<simd::U32x8>(values), mask);
   }
-#endif
   for (; i != len; ++i) {
-    const auto score = scores[i];
-    docs[out] = docs[i];
-    scores[out] = score;
-    matches[out] = matches[i];
-    out += static_cast<uint32_t>(score > bound);
+    kept_docs[out] = docs[i];
+    kept_freqs[out] = freqs[i];
+    out += static_cast<uint32_t>(freqs[i] >= least);
   }
   return out;
 }
 
-inline IRS_FORCE_INLINE uint32_t FilterMatches(doc_id_t* IRS_RESTRICT docs,
-                                               score_t* IRS_RESTRICT scores,
-                                               uint32_t* IRS_RESTRICT matches,
-                                               uint32_t len,
-                                               uint32_t need) noexcept {
-  uint32_t out = 0;
-  for (uint32_t i = 0; i != len; ++i) {
-    const auto hits = matches[i];
-    docs[out] = docs[i];
-    scores[out] = scores[i];
-    matches[out] = hits;
-    out += static_cast<uint32_t>(hits >= need);
+template<typename Docs, typename Scores>
+IRS_FORCE_INLINE void MergeHits(bool required, const doc_id_t* hit_docs,
+                                const uint32_t* slots,
+                                const score_t* hit_scores, uint32_t hits,
+                                Docs& docs, Scores& scores, uint32_t& out) {
+  if (required) {
+    for (uint32_t j = 0; j != hits; ++j) {
+      docs[out] = hit_docs[j];
+      scores[out] = scores[slots[j]] + hit_scores[j];
+      ++out;
+    }
+  } else {
+    for (uint32_t j = 0; j != hits; ++j) {
+      scores[slots[j]] += hit_scores[j];
+    }
   }
-  return out;
 }
 
 }  // namespace irs::detail

@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 CREATE TABLE nef_t (v VARCHAR PRIMARY KEY);
 
@@ -18,3 +20,24 @@ SELECT count(*) AS n FROM nef_t;
 ----
 n
 2
+
+
+statement ok
+COPY (SELECT chr(0) AS a, 'x' AS b) TO '${__TEST_DIR__}/nef.csv';
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/nef.csv');
+----
+\\x00	x
+
+
+statement ok
+SET DateStyle = 'ISO, EURO' || chr(0);
+
+
+query
+SELECT octet_length(current_setting('DateStyle')) AS n;
+----
+n
+10

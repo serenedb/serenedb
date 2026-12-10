@@ -312,6 +312,25 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
 
 
+def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("statement ok\nSELECT 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(fault_injection=True))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False, test=None,
+                           exclude=None)
+
+    def files(suites):
+        return sorted({u.id.split(":")[-1] for u in cli.build_units(ctx, args, suites, [])})
+
+    assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
+    assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
+    assert "internet" in cli.DEFAULT_SUITES
+
+
 def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
     ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
                                                 sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),

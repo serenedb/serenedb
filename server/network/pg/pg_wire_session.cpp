@@ -1071,7 +1071,7 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
       co_return LoginStatus::kAnswered;
     }
     const auto verify = [&](const Credential& stored) {
-      return VerifyCleartext(stored, UserName(), *password, !doomed);
+      return VerifyCleartext(stored, UserName(), *password);
     };
     const bool ok =
       credential ? verify(*credential) : verify({.scram = mock()});

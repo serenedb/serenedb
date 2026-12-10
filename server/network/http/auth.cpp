@@ -54,10 +54,10 @@ std::optional<std::string> DecodeAuthorization(std::string_view authorization) {
 }
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
-                                                   bool doomed) {
+                                                   bool) {
   const auto verify = [&](const Credential& stored) {
     return (method != pg::hba::Method::Scram || stored.scram) &&
-           VerifyCleartext(stored, _user, _password, !doomed);
+           VerifyCleartext(stored, _user, _password);
   };
   const auto credential = _credentials.LookupCredential(_user);
   const bool ok = credential ? verify(*credential)

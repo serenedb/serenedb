@@ -24,7 +24,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
-#include <absl/synchronization/mutex.h>
 #include <fast_float/fast_float.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -33,7 +32,6 @@
 
 #include <charconv>
 #include <cstring>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 
 // SCRAM-SHA-256 crypto (RFC 5802) over OpenSSL -- the same primitives libpq's
 // scram-common wraps. SASLprep (RFC 4013) is not applied: ASCII passwords are
@@ -53,55 +51,6 @@ std::string Md5Hex(std::string_view data) {
   EVP_Digest(data.data(), data.size(), digest, &len, EVP_md5(), nullptr);
   return absl::BytesToHexString(
     {reinterpret_cast<const char*>(digest), sizeof(digest)});
-}
-
-class VerifiedPasswords {
- public:
-  VerifiedPasswords() : _keyed{RandomBytes(_key)} {}
-
-  bool Contains(std::string_view user, const ScramVerifier& verifier,
-                std::string_view password) {
-    if (!_keyed) {
-      return false;
-    }
-    const auto mac = Mac(verifier, password);
-    absl::ReaderMutexLock lock{&_mutex};
-    const auto it = _macs.find(user);
-    return it != _macs.end() && ConstantTimeEqual(it->second, mac);
-  }
-
-  void Add(std::string_view user, const ScramVerifier& verifier,
-           std::string_view password) {
-    if (!_keyed) {
-      return;
-    }
-    const auto mac = Mac(verifier, password);
-    absl::MutexLock lock{&_mutex};
-    _macs.insert_or_assign(user, mac);
-  }
-
- private:
-  using Digest = std::array<uint8_t, kScramKeyLen>;
-
-  Digest Mac(const ScramVerifier& verifier, std::string_view password) const {
-    const std::string_view stored_key{
-      reinterpret_cast<const char*>(verifier.stored_key.data()),
-      verifier.stored_key.size()};
-    Digest mac{};
-    Hmac256(_key, absl::StrCat(stored_key, password), mac.data());
-    return mac;
-  }
-
-  Digest _key{};
-  bool _keyed;
-  absl::Mutex _mutex;
-  irs::containers::FlatHashMap<std::string, Digest> _macs
-    ABSL_GUARDED_BY(_mutex);
-};
-
-VerifiedPasswords& Verified() {
-  static VerifiedPasswords gVerified;
-  return gVerified;
 }
 
 }  // namespace
@@ -347,19 +296,12 @@ bool VerifyCleartextAgainstMd5(std::string_view stored_md5,
 }
 
 bool VerifyCleartext(const Credential& stored, std::string_view username,
-                     std::string_view password, bool cached) {
-  if (!stored.scram) {
-    return stored.md5 &&
-           VerifyCleartextAgainstMd5(*stored.md5, username, password);
+                     std::string_view password) {
+  if (stored.scram) {
+    return VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  if (cached && Verified().Contains(username, *stored.scram, password)) {
-    return true;
-  }
-  const bool ok = VerifyCleartextAgainstScram(*stored.scram, password);
-  if (ok && cached) {
-    Verified().Add(username, *stored.scram, password);
-  }
-  return ok;
+  return stored.md5 &&
+         VerifyCleartextAgainstMd5(*stored.md5, username, password);
 }
 
 }  // namespace sdb::network

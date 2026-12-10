@@ -952,10 +952,19 @@ def test_a_file_that_checks_nothing_is_dropped(conv, tmp_path, text):
 
 
 def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
-    out = convert_text(conv, tmp_path, "loop i 0 2\n\nstatement ok\nSET threads=8\n\nstatement ok\nSET threads=1\n\n"
-                                       "endloop\n")
+    out = convert_text(conv, tmp_path, "loop i 0 2\n\nstatement ok\nPRAGMA verify_parallelism\n\nstatement ok\n"
+                                       "PRAGMA disable_verify_parallelism\n\nendloop\n")
     assert not out.drop
-    assert [o.sql for o in out.records if o.kind == "statement"] == ["SET threads=8", "SET threads=1"]
+    assert [o.sql for o in out.records if o.kind == "statement"] == ["PRAGMA verify_parallelism",
+                                                                     "PRAGMA disable_verify_parallelism"]
+
+
+@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
+def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nstatement ok\nPRAGMA verify_parallelism\n\n"
+                                       "query I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [sql]
+    assert not out.isolated
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

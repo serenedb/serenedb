@@ -9,6 +9,9 @@ statement ok
 SELECT setseed(0.5);
 
 statement ok
+SET threads=4
+
+statement ok
 CREATE TEMPORARY TABLE t AS SELECT * FROM (VALUES (1, 'a'), (2, NULL), (3, '')) v(i, s)
 
 query

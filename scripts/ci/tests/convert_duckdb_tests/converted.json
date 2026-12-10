@@ -180,10 +180,6 @@
     "`enable_verification`: a DuckDB test configuration, dropped"
    ],
    [
-    16,
-    "`threads`: a DuckDB test configuration, dropped"
-   ],
-   [
     39,
     "a DML query's count is checked as `statement count`"
    ],

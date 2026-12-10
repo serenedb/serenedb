@@ -89,7 +89,6 @@
     "line 9: `require noforcestorage`: a DuckDB test configuration, dropped",
     "line 11: `set seed` runs setseed()",
     "line 13: `enable_verification`: a DuckDB test configuration, dropped",
-    "line 16: `threads`: a DuckDB test configuration, dropped",
     "line 39: a DML query's count is checked as `statement count`",
     "line 44: the expected error's kind is left out: serened's errors do not carry it",
     "line 49: the expected error's kind is left out: serened's errors do not carry it",

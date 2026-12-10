@@ -152,8 +152,7 @@ AREAS = [
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")
 TEST_CONFIGS = re.compile(
-    r"^\s*(?:PRAGMA|SET|RESET)\s+(?:GLOBAL\s+|SESSION\s+)?(threads|worker_threads|external_threads|"
-    r"verify_parallelism|verify_external|verify_serializer|verify_fetch_row|enable_verification|"
+    r"^\s*(?:PRAGMA|SET|RESET)\s+(?:GLOBAL\s+|SESSION\s+)?(external_threads|verify_parallelism|verify_external|verify_serializer|verify_fetch_row|enable_verification|"
     r"disable_verification|disable_verify_external|disable_verify_serializer|disable_verify_parallelism|"
     r"debug_verify_statement|debug_verify_serializer|debug_force_external|debug_force_fetch_row|"
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"

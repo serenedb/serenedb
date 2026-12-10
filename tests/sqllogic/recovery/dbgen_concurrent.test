@@ -1,13 +1,9 @@
 statement ok
-CREATE SCHEMA dbgen_a;
+ATTACH ':memory:' AS dbgen_a;
 
 
 statement ok
-CREATE SCHEMA dbgen_b;
-
-
-statement ok
-CREATE SCHEMA dbgen_c;
+ATTACH ':memory:' AS dbgen_b;
 
 
 statement ok
@@ -15,10 +11,8 @@ SET sdb_faults = 'dbgen_after_load';
 
 
 connection a
-statement async error
-CALL dbgen(sf = 0.01, schema = 'dbgen_a');
-----
-db error: ERROR: dbgen is only supported for DuckDB database files
+statement async ok
+CALL dbgen(sf = 0.01, catalog = 'dbgen_a', schema = 'main');
 
 
 statement ok retry 40 backoff 250ms
@@ -26,10 +20,8 @@ SET sdb_faults = '-dbgen_after_load:parked';
 
 
 connection b
-statement error
-CALL dbgen(sf = 0.01, schema = 'dbgen_b');
-----
-db error: ERROR: dbgen is only supported for DuckDB database files
+statement ok
+CALL dbgen(sf = 0.01, catalog = 'dbgen_b', schema = 'main');
 
 
 statement ok
@@ -39,15 +31,56 @@ SET sdb_faults = 'dbgen_after_load:release';
 wait
 
 
-connection b
-statement error
-CALL dbgen(sf = 0.01, schema = 'dbgen_c');
+query
+SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_a.main.customer
+UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_a.main.lineitem
+UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_a.main.nation
+UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_a.main.orders
+UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_a.main.part
+UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_a.main.partsupp
+UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_a.main.region
+UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_a.main.supplier
+ORDER BY tbl;
 ----
-db error: ERROR: dbgen is only supported for DuckDB database files
+tbl	n	comment_bytes
+customer	1500	109800
+lineitem	60175	1598371
+nation	25	1857
+orders	15000	727364
+part	2000	27173
+partsupp	8000	992530
+region	5	330
+supplier	100	6115
 
 
 query
-SELECT 1 AS alive;
+SELECT 'customer' AS tbl, count(*) AS n, sum(length(c_comment)) AS comment_bytes FROM dbgen_b.main.customer
+UNION ALL SELECT 'lineitem', count(*), sum(length(l_comment)) FROM dbgen_b.main.lineitem
+UNION ALL SELECT 'nation', count(*), sum(length(n_comment)) FROM dbgen_b.main.nation
+UNION ALL SELECT 'orders', count(*), sum(length(o_comment)) FROM dbgen_b.main.orders
+UNION ALL SELECT 'part', count(*), sum(length(p_comment)) FROM dbgen_b.main.part
+UNION ALL SELECT 'partsupp', count(*), sum(length(ps_comment)) FROM dbgen_b.main.partsupp
+UNION ALL SELECT 'region', count(*), sum(length(r_comment)) FROM dbgen_b.main.region
+UNION ALL SELECT 'supplier', count(*), sum(length(s_comment)) FROM dbgen_b.main.supplier
+ORDER BY tbl;
 ----
-alive
-1
+tbl	n	comment_bytes
+customer	1500	109800
+lineitem	60175	1598371
+nation	25	1857
+orders	15000	727364
+part	2000	27173
+partsupp	8000	992530
+region	5	330
+supplier	100	6115
+
+
+query
+SELECT count(*) AS differing FROM (
+  (FROM dbgen_a.main.lineitem EXCEPT ALL FROM dbgen_b.main.lineitem)
+  UNION ALL
+  (FROM dbgen_b.main.lineitem EXCEPT ALL FROM dbgen_a.main.lineitem)
+);
+----
+differing
+0

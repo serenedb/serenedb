@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Issue #9806 - Unexpected Results when using IS NOT NULL
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0 VALUES (1);
+
+query
+SELECT * FROM t0;
+----
+1
+
+query
+SELECT c0>=(2147483647 + 1 IS NOT NULL) FROM t0;
+----
+t
+
+query
+SELECT * FROM t0 WHERE c0>=(2147483647 + 1 IS NOT NULL);
+----
+1

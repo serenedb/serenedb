@@ -1,5 +1,6 @@
 ---
 title: UNPIVOT
+description: "Turn columns into rows with UNPIVOT, putting column names in one column and their values in another. Pick the columns with a COLUMNS expression."
 split: headings
 ---
 

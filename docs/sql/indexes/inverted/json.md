@@ -1,5 +1,6 @@
 ---
 title: Indexing JSON
+description: "Make JSON searchable: cast it to VARIANT and index typed sub-fields, nested fields and arrays. Index raw JSON text with ->> when the column must stay JSON."
 sidebar_position: 4
 split: headings
 ---

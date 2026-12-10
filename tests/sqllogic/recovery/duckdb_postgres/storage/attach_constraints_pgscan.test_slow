@@ -1,0 +1,104 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test various constraints (PRIMARY KEY, UNIQUE, etc)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+# primary keys
+statement ok
+CREATE OR REPLACE TABLE s1.test(i INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO s1.test VALUES (42);
+
+statement error duplicate key
+INSERT INTO s1.test VALUES (42);
+
+statement error not-null
+INSERT INTO s1.test VALUES (NULL);
+
+query
+SELECT * FROM s1.test
+----
+42
+
+# unique constraint
+statement ok
+CREATE OR REPLACE TABLE s1.test2(i INTEGER UNIQUE);
+
+statement ok
+INSERT INTO s1.test2 VALUES (42);
+
+statement error duplicate key
+INSERT INTO s1.test2 VALUES (42);
+
+statement ok
+INSERT INTO s1.test2 VALUES (NULL);
+
+query rowsort
+SELECT * FROM s1.test2
+----
+42
+NULL
+
+# compound primary key/ constraints
+statement ok
+CREATE OR REPLACE TABLE s1.test3(i INTEGER, j INTEGER, PRIMARY KEY(i, j));
+
+statement ok
+INSERT INTO s1.test3 VALUES (1, 1);
+
+statement ok
+INSERT INTO s1.test3 VALUES (1, 2);
+
+statement error duplicate key
+INSERT INTO s1.test3 VALUES (1, 1);
+
+query rowsort
+SELECT * FROM s1.test3
+----
+1	1
+1	2
+
+# check constraints
+statement ok
+CREATE OR REPLACE TABLE s1.test4(i INTEGER CHECK(i < 100));
+
+statement ok
+INSERT INTO s1.test4 VALUES (42);
+
+statement error check constraint
+INSERT INTO s1.test4 VALUES (142);
+
+query
+SELECT * FROM s1.test4
+----
+42
+
+# NOT NULL constraints
+statement ok
+CREATE OR REPLACE TABLE s1.test5(i INTEGER NOT NULL);
+
+statement ok
+INSERT INTO s1.test5 VALUES (42);
+
+statement error not-null constraint
+INSERT INTO s1.test5 VALUES (NULL);
+
+query
+SELECT * FROM s1.test5
+----
+42

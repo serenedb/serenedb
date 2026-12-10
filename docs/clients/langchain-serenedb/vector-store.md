@@ -1,5 +1,6 @@
 ---
 title: Vector Store
+description: "Reference for SereneDBVectorStore, the LangChain vector store for SereneDB. Add documents, search by similarity or MMR and use the store as a retriever."
 sidebar_position: 2
 split: headings
 ---

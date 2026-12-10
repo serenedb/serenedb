@@ -1,0 +1,23 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+
+# description: Test RENAME TABLE only changing the case
+
+statement ok
+create table MY_TABLE (i integer);
+
+statement ok
+insert into MY_TABLE values(42);
+
+statement ok
+alter table MY_TABLE rename to my_table;
+
+query
+select * from my_table;
+----
+42
+
+query
+select * from MY_TABLE;
+----
+42

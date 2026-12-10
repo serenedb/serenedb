@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: DuckDB bounds fixture for Spark and PyIceberg readers
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.lower_upper_bounds_test;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.lower_upper_bounds_test (
+int_type int,
+long_type long,
+varchar_type varchar,
+bool_type bool,
+float_type float,
+double_type double,
+decimal_type_18_3 DECIMAL(18,3),
+date_type DATE,
+timestamp_type TIMESTAMP,
+binary_type BINARY
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.lower_upper_bounds_test values
+(   -2147483648,
+    -9223372036854775808,
+    '',
+    false,
+    -3.4028235E38,
+    -1.7976931348623157E308,
+    -9999999999999.999,
+    DATE '0001-01-01',
+    TIMESTAMP '0001-01-01 00:00:00',
+    ''::BLOB
+),
+(
+    2147483647,
+    9223372036854775807,
+    'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ',
+    true,
+    3.4028235E38,
+    1.7976931348623157E308,
+    9999999999999.999,
+    DATE '9999-12-31',
+    TIMESTAMP '9999-12-31 23:59:59.999999',
+    from_hex('FFFFFFFFFFFFFFFF')::BLOB
+),
+(
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    NULL
+);

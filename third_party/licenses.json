@@ -1,8 +1,4 @@
 {
-  "own": [
-    "third_party/duckdb_clickhouse",
-    "third_party/duckdb_versions"
-  ],
   "components": [
     {
       "name": "Abseil",
@@ -22,14 +18,14 @@
       "name": "ALP",
       "url": "https://github.com/cwida/ALP",
       "license": "MIT",
-      "files": ["third_party/duckdb/src/include/duckdb/storage/compression/alp/algorithm/LICENSE"]
+      "files": ["iresearch/formats/column/codecs/numeric/LICENSE.alp"]
     },
     {
       "name": "Apache Parquet",
       "url": "https://parquet.apache.org",
       "license": "Apache-2.0",
-      "files": ["third_party/duckdb/third_party/parquet/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/parquet"]
+      "files": ["third_party/parquet/LICENSE"],
+      "paths": ["third_party/parquet"]
     },
     {
       "name": "Azure SDK for C++",
@@ -84,8 +80,8 @@
       "name": "concurrentqueue",
       "url": "https://github.com/cameron314/concurrentqueue",
       "license": "BSD-2-Clause OR BSL-1.0",
-      "files": ["third_party/duckdb/third_party/concurrentqueue/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/concurrentqueue"]
+      "files": ["third_party/concurrentqueue/LICENSE"],
+      "paths": ["third_party/concurrentqueue"]
     },
     {
       "name": "CRoaring",
@@ -105,78 +101,224 @@
       "name": "database-connector",
       "url": "https://github.com/duckdb/database-connector",
       "license": "MIT",
-      "files": ["third_party/database-connector/LICENSE"],
-      "paths": ["third_party/database-connector"]
+      "files": ["iresearch/database_connector/LICENSE"],
+      "paths": ["iresearch/database_connector"]
     },
     {
       "name": "DuckDB",
       "url": "https://duckdb.org",
       "license": "MIT",
-      "files": ["third_party/duckdb/LICENSE"],
-      "paths": ["third_party/duckdb"]
+      "files": ["iresearch/LICENSE.duckdb"],
+      "paths": [
+        "iresearch/autocomplete",
+        "iresearch/catalog",
+        "iresearch/common",
+        "iresearch/core_functions",
+        "iresearch/duckdb.hpp",
+        "iresearch/execution",
+        "iresearch/formats/arena_span.hpp",
+        "iresearch/formats/array_tokenizer.hpp",
+        "iresearch/formats/arrow_ipc.cpp",
+        "iresearch/formats/arrow_ipc.hpp",
+        "iresearch/formats/block_codecs.cpp",
+        "iresearch/formats/block_codecs.hpp",
+        "iresearch/formats/byte_cursor.hpp",
+        "iresearch/formats/byte_escaper.cpp",
+        "iresearch/formats/byte_escaper.hpp",
+        "iresearch/formats/column/codecs/numeric/alp.cpp",
+        "iresearch/formats/column/codecs/numeric/alp_primitives.hpp",
+        "iresearch/formats/column/codecs/numeric/alp_scan.tpp",
+        "iresearch/formats/column/codecs/numeric/alprd.cpp",
+        "iresearch/formats/column/codecs/validity/roaring.cpp",
+        "iresearch/formats/column/filter_selection.cpp",
+        "iresearch/formats/column/filter_selection.hpp",
+        "iresearch/formats/copy_encoding.cpp",
+        "iresearch/formats/copy_encoding.hpp",
+        "iresearch/formats/copy_fields.cpp",
+        "iresearch/formats/copy_fields.hpp",
+        "iresearch/formats/copy_file_writer.cpp",
+        "iresearch/formats/copy_file_writer.hpp",
+        "iresearch/formats/copy_from.cpp",
+        "iresearch/formats/copy_from.hpp",
+        "iresearch/formats/copy_options.cpp",
+        "iresearch/formats/copy_options.hpp",
+        "iresearch/formats/copy_rows_writer.cpp",
+        "iresearch/formats/copy_rows_writer.hpp",
+        "iresearch/formats/csv_encoder.cpp",
+        "iresearch/formats/csv_encoder.hpp",
+        "iresearch/formats/csv_grammar.cpp",
+        "iresearch/formats/csv_grammar.hpp",
+        "iresearch/formats/csv_scan.cpp",
+        "iresearch/formats/csv_scan.hpp",
+        "iresearch/formats/csv_simd.hpp",
+        "iresearch/formats/csv_sniff.cpp",
+        "iresearch/formats/csv_sniff.hpp",
+        "iresearch/formats/field_ids.cpp",
+        "iresearch/formats/field_ids.hpp",
+        "iresearch/formats/flatbuffer.hpp",
+        "iresearch/formats/json_ranges.cpp",
+        "iresearch/formats/json_ranges.hpp",
+        "iresearch/formats/nested_text.cpp",
+        "iresearch/formats/nested_text.hpp",
+        "iresearch/formats/protobuf.hpp",
+        "iresearch/formats/pushed_filters.cpp",
+        "iresearch/formats/pushed_filters.hpp",
+        "iresearch/formats/range_lines.cpp",
+        "iresearch/formats/range_lines.hpp",
+        "iresearch/formats/raw_predicates.cpp",
+        "iresearch/formats/raw_predicates.hpp",
+        "iresearch/formats/row_chain.hpp",
+        "iresearch/formats/row_input.cpp",
+        "iresearch/formats/row_input.hpp",
+        "iresearch/formats/row_lexer.cpp",
+        "iresearch/formats/row_lexer.hpp",
+        "iresearch/formats/row_lexer_avx512.cpp",
+        "iresearch/formats/row_ranges.cpp",
+        "iresearch/formats/row_ranges.hpp",
+        "iresearch/formats/row_remote.cpp",
+        "iresearch/formats/row_remote.hpp",
+        "iresearch/formats/row_run.hpp",
+        "iresearch/formats/row_stream.hpp",
+        "iresearch/formats/text_rows.cpp",
+        "iresearch/formats/text_rows.hpp",
+        "iresearch/formats/utf8_validation.cpp",
+        "iresearch/formats/utf8_validation.hpp",
+        "iresearch/formats/value_codecs.cpp",
+        "iresearch/formats/value_codecs.hpp",
+        "iresearch/formats/value_parsers.cpp",
+        "iresearch/formats/value_parsers.hpp",
+        "iresearch/formats/value_text.cpp",
+        "iresearch/formats/value_text.hpp",
+        "iresearch/function",
+        "iresearch/json",
+        "iresearch/logging",
+        "iresearch/main",
+        "iresearch/optimizer",
+        "iresearch/original",
+        "iresearch/parallel",
+        "iresearch/parquet",
+        "iresearch/parser/base_expression.cpp",
+        "iresearch/parser/base_expression.hpp",
+        "iresearch/parser/column_definition.cpp",
+        "iresearch/parser/column_definition.hpp",
+        "iresearch/parser/column_list.cpp",
+        "iresearch/parser/column_list.hpp",
+        "iresearch/parser/common_table_expression_info.cpp",
+        "iresearch/parser/common_table_expression_info.hpp",
+        "iresearch/parser/constraint.cpp",
+        "iresearch/parser/constraint.hpp",
+        "iresearch/parser/constraints",
+        "iresearch/parser/expression",
+        "iresearch/parser/expression_depth_check.cpp",
+        "iresearch/parser/expression_depth_check.hpp",
+        "iresearch/parser/expression_map.hpp",
+        "iresearch/parser/expression_util.cpp",
+        "iresearch/parser/expression_util.hpp",
+        "iresearch/parser/group_by_node.hpp",
+        "iresearch/parser/keyword_helper.cpp",
+        "iresearch/parser/keyword_helper.hpp",
+        "iresearch/parser/literal.cpp",
+        "iresearch/parser/literal.hpp",
+        "iresearch/parser/parsed_data",
+        "iresearch/parser/parsed_expression.cpp",
+        "iresearch/parser/parsed_expression.hpp",
+        "iresearch/parser/parsed_expression_iterator.cpp",
+        "iresearch/parser/parsed_expression_iterator.hpp",
+        "iresearch/parser/parser.cpp",
+        "iresearch/parser/parser.hpp",
+        "iresearch/parser/parser_options.hpp",
+        "iresearch/parser/peg",
+        "iresearch/parser/qualified_name.cpp",
+        "iresearch/parser/qualified_name.hpp",
+        "iresearch/parser/qualified_name_set.hpp",
+        "iresearch/parser/query_error_context.cpp",
+        "iresearch/parser/query_error_context.hpp",
+        "iresearch/parser/query_node",
+        "iresearch/parser/query_node.cpp",
+        "iresearch/parser/query_node.hpp",
+        "iresearch/parser/result_modifier.cpp",
+        "iresearch/parser/result_modifier.hpp",
+        "iresearch/parser/role_spec.hpp",
+        "iresearch/parser/simplified_token.hpp",
+        "iresearch/parser/sql_statement.hpp",
+        "iresearch/parser/srf_utils.hpp",
+        "iresearch/parser/statement",
+        "iresearch/parser/tableref",
+        "iresearch/parser/tableref.cpp",
+        "iresearch/parser/tableref.hpp",
+        "iresearch/parser/token_iterator.cpp",
+        "iresearch/parser/token_iterator.hpp",
+        "iresearch/parser/tokens.hpp",
+        "iresearch/planner",
+        "iresearch/shell",
+        "iresearch/storage",
+        "iresearch/tpcds",
+        "iresearch/tpch",
+        "iresearch/transaction"
+      ]
     },
     {
       "name": "duckdb-avro",
       "url": "https://github.com/duckdb/duckdb-avro",
       "license": "MIT",
-      "files": ["third_party/duckdb/extension/avro/LICENSE"],
-      "paths": ["third_party/duckdb/extension/avro"]
+      "files": ["iresearch/avro/LICENSE"],
+      "paths": ["iresearch/avro"]
     },
     {
       "name": "duckdb-azure",
       "url": "https://github.com/duckdb/duckdb-azure",
       "license": "MIT",
-      "files": ["third_party/duckdb_azure/LICENSE"],
-      "paths": ["third_party/duckdb_azure"]
+      "files": ["iresearch/azure/LICENSE"],
+      "paths": ["iresearch/azure"]
     },
     {
       "name": "duckdb-httpfs",
       "url": "https://github.com/duckdb/duckdb-httpfs",
       "license": "MIT",
-      "files": ["third_party/duckdb_httpfs/LICENSE"],
-      "paths": ["third_party/duckdb_httpfs"]
+      "files": ["iresearch/httpfs/LICENSE"],
+      "paths": ["iresearch/httpfs"]
     },
     {
       "name": "duckdb-iceberg",
       "url": "https://github.com/duckdb/duckdb-iceberg",
       "license": "MIT",
-      "files": ["third_party/duckdb_iceberg/LICENSE"],
-      "paths": ["third_party/duckdb_iceberg"]
+      "files": ["iresearch/iceberg/LICENSE"],
+      "paths": ["iresearch/iceberg"]
     },
     {
       "name": "duckdb-inet",
       "url": "https://github.com/duckdb/duckdb-inet",
       "license": "MIT",
-      "files": ["third_party/duckdb_inet/LICENSE"],
-      "paths": ["third_party/duckdb_inet"]
+      "files": ["iresearch/inet/LICENSE"],
+      "paths": ["iresearch/inet"]
     },
     {
       "name": "duckdb-markdown",
       "url": "https://github.com/teaguesterling/duckdb_markdown",
       "license": "MIT",
-      "files": ["third_party/duckdb/extension/markdown/LICENSE"],
-      "paths": ["third_party/duckdb/extension/markdown"]
+      "files": ["iresearch/markdown/LICENSE"],
+      "paths": ["iresearch/markdown"]
     },
     {
       "name": "duckdb-nanoarrow",
       "url": "https://github.com/duckdb/duckdb-nanoarrow",
       "license": "MIT",
-      "files": ["third_party/duckdb/extension/arrow/LICENSE"],
-      "paths": ["third_party/duckdb/extension/arrow"]
+      "files": ["iresearch/arrow/LICENSE"],
+      "paths": ["iresearch/arrow"]
     },
     {
       "name": "duckdb-postgres",
       "url": "https://github.com/duckdb/duckdb-postgres",
       "license": "MIT",
-      "files": ["third_party/duckdb_postgres/LICENSE"],
-      "paths": ["third_party/duckdb_postgres"]
+      "files": ["iresearch/postgres/LICENSE"],
+      "paths": ["iresearch/postgres"]
     },
     {
       "name": "duckdb-spatial",
       "url": "https://github.com/duckdb/duckdb-spatial",
       "license": "MIT",
-      "files": ["third_party/duckdb_spatial/LICENSE"],
-      "paths": ["third_party/duckdb_spatial"]
+      "files": ["iresearch/spatial/LICENSE"],
+      "paths": ["iresearch/spatial"]
     },
     {
       "name": "Faiss",
@@ -200,8 +342,8 @@
       "name": "FastPFor",
       "url": "https://github.com/lemire/FastPFor",
       "license": "Apache-2.0",
-      "files": ["third_party/duckdb/third_party/fastpforlib/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/fastpforlib"]
+      "files": ["third_party/fastpforlib/LICENSE"],
+      "paths": ["third_party/fastpforlib"]
     },
     {
       "name": "fastText",
@@ -221,8 +363,8 @@
       "name": "FSST",
       "url": "https://github.com/cwida/fsst",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/fsst/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/fsst"]
+      "files": ["third_party/fsst/LICENSE"],
+      "paths": ["third_party/fsst"]
     },
     {
       "name": "GeographicLib",
@@ -245,15 +387,15 @@
       "name": "HyperLogLog",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/hyperloglog",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/hyperloglog/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/hyperloglog"]
+      "files": ["third_party/hyperloglog/LICENSE"],
+      "paths": ["third_party/hyperloglog"]
     },
     {
       "name": "ICU and Unicode data",
       "url": "https://icu.unicode.org",
       "license": "Unicode-3.0",
       "files": ["resources/licenses/icu/LICENSE"],
-      "paths": ["third_party/duckdb/extension/icu"]
+      "paths": ["iresearch/icu"]
     },
     {
       "name": "IResearch",
@@ -265,8 +407,8 @@
       "name": "Jaro-Winkler",
       "url": "https://github.com/maxbachmann/jarowinkler-cpp",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/jaro_winkler/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/jaro_winkler"]
+      "files": ["third_party/jaro_winkler/LICENSE"],
+      "paths": ["third_party/jaro_winkler"]
     },
     {
       "name": "jemalloc",
@@ -287,7 +429,7 @@
       "url": "https://www.postgresql.org",
       "license": "PostgreSQL",
       "files": ["third_party/postgres/COPYRIGHT"],
-      "paths": ["third_party/postgres"]
+      "paths": ["third_party/libpq-cmake", "third_party/postgres"]
     },
     {
       "name": "libxml2",
@@ -300,8 +442,8 @@
       "name": "linenoise",
       "url": "https://github.com/antirez/linenoise",
       "license": "BSD-2-Clause",
-      "files": ["third_party/duckdb/tools/shell/linenoise/LICENSE"],
-      "paths": ["third_party/duckdb/tools/shell/linenoise"]
+      "files": ["iresearch/shell/linenoise/LICENSE"],
+      "paths": ["iresearch/shell/linenoise"]
     },
     {
       "name": "llhttp",
@@ -335,8 +477,8 @@
       "name": "Mbed TLS",
       "url": "https://www.trustedfirmware.org/projects/mbed-tls",
       "license": "Apache-2.0 OR GPL-2.0-or-later",
-      "files": ["third_party/duckdb/third_party/mbedtls/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/mbedtls"]
+      "files": ["third_party/mbedtls/LICENSE"],
+      "paths": ["third_party/mbedtls"]
     },
     {
       "name": "OpenBLAS",
@@ -356,15 +498,15 @@
       "name": "PCG",
       "url": "https://www.pcg-random.org",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/pcg/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/pcg"]
+      "files": ["third_party/pcg/LICENSE"],
+      "paths": ["third_party/pcg"]
     },
     {
       "name": "pdqsort",
       "url": "https://github.com/orlp/pdqsort",
       "license": "Zlib",
-      "files": ["third_party/duckdb/third_party/pdqsort/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/pdqsort"]
+      "files": ["third_party/pdqsort/LICENSE"],
+      "paths": ["third_party/pdqsort"]
     },
     {
       "name": "RE2",
@@ -390,8 +532,8 @@
       "name": "shapelib",
       "url": "https://github.com/OSGeo/shapelib",
       "license": "MIT",
-      "files": ["third_party/duckdb_spatial/src/third_party/shapelib/LICENSE-MIT"],
-      "paths": ["third_party/duckdb_spatial/src/third_party/shapelib"]
+      "files": ["third_party/shapelib/LICENSE-MIT"],
+      "paths": ["third_party/shapelib"]
     },
     {
       "name": "simdjson",
@@ -411,15 +553,15 @@
       "name": "ska_sort",
       "url": "https://github.com/skarupke/ska_sort",
       "license": "BSL-1.0",
-      "files": ["third_party/duckdb/third_party/ska_sort/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/ska_sort"]
+      "files": ["third_party/ska_sort/LICENSE"],
+      "paths": ["third_party/ska_sort"]
     },
     {
       "name": "skiplist",
       "url": "https://github.com/paulross/skiplist",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/skiplist/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/skiplist"]
+      "files": ["third_party/skiplist/LICENSE"],
+      "paths": ["third_party/skiplist"]
     },
     {
       "name": "Snappy",
@@ -446,8 +588,8 @@
       "name": "t-digest",
       "url": "https://github.com/duckdb/duckdb/tree/main/third_party/tdigest",
       "license": "Apache-2.0",
-      "files": ["third_party/duckdb/third_party/tdigest/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/tdigest"]
+      "files": ["third_party/tdigest/LICENSE"],
+      "paths": ["third_party/tdigest"]
     },
     {
       "name": "TCMalloc",
@@ -461,28 +603,28 @@
       "url": "https://www.tpc.org/tpcds",
       "license": "LicenseRef-TPC-EULA",
       "files": ["resources/licenses/tpcds/LICENSE"],
-      "paths": ["third_party/duckdb/extension/tpcds/dsdgen"]
+      "paths": ["iresearch/tpcds/dsdgen"]
     },
     {
       "name": "TPC-H dbgen",
       "url": "https://www.tpc.org/tpch",
       "license": "LicenseRef-TPC-EULA",
-      "files": ["third_party/duckdb/extension/tpch/dbgen/LICENSE"],
-      "paths": ["third_party/duckdb/extension/tpch/dbgen"]
+      "files": ["iresearch/tpch/dbgen/LICENSE"],
+      "paths": ["iresearch/tpch/dbgen"]
     },
     {
       "name": "utf8proc",
       "url": "https://github.com/JuliaStrings/utf8proc",
       "license": "MIT AND Unicode-DFS-2015",
-      "files": ["third_party/duckdb/third_party/utf8proc/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/utf8proc"]
+      "files": ["third_party/utf8proc/LICENSE"],
+      "paths": ["third_party/utf8proc"]
     },
     {
       "name": "vergesort",
       "url": "https://github.com/Morwenn/vergesort",
       "license": "MIT",
-      "files": ["third_party/duckdb/third_party/vergesort/LICENSE"],
-      "paths": ["third_party/duckdb/third_party/vergesort"]
+      "files": ["third_party/vergesort/LICENSE"],
+      "paths": ["third_party/vergesort"]
     },
     {
       "name": "wyhash",

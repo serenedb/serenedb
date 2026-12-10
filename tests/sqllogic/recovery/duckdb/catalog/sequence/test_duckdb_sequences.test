@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+create sequence my_seq;
+
+query
+select nextval('my_seq');
+----
+1
+
+query
+select last_value from sdb_sequences();
+----
+1

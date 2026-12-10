@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -802,7 +802,7 @@ bool HnswQuery::ScansByColumn() const {
 void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
   SDB_ASSERT(_inner);
   const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
-  detail::RawVectorReader reader{*_exact, _segment.Base().Columns(), _d};
+  detail::RawVectorReader reader{*_exact, _segment.Base().Reader(), _d};
   reader.SetQuery(_query, _metric);
   std::vector<doc_id_t> docs;
   HnswColumnDist dist{.reader = &reader, .docs = &docs};

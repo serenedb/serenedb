@@ -1,5 +1,6 @@
 ---
 title: Indexes and Tuning
+description: "Build and tune the IVF vector index of a langchain-serenedb store. Pick a distance strategy, set nprobe per query and choose which metadata the index covers."
 sidebar_position: 5
 split: headings
 ---

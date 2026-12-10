@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Temp sequence durability
+
+statement ok
+CREATE TEMP SEQUENCE s0;
+
+statement ok
+SELECT nextval('s0');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error Sequence with name s0 does not exist
+SELECT nextval('s0');

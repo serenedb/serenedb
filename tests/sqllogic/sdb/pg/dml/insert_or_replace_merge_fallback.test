@@ -1,0 +1,89 @@
+statement ok
+CREATE TABLE iormf_keys (k INT PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO iormf_keys VALUES (1, 'a'), (2, 'b');
+
+
+connection iormf_reader
+statement ok
+BEGIN;
+
+
+connection iormf_reader
+query
+SELECT count(*) AS n FROM iormf_keys;
+----
+n
+2
+
+
+query
+INSERT OR REPLACE INTO iormf_keys (k) VALUES (1) RETURNING k, v;
+----
+k	v
+1	a
+
+
+statement ok
+VACUUM (FLUSH_TABLE) iormf_keys;
+
+
+query
+SELECT k, v FROM iormf_keys ORDER BY k;
+----
+k	v
+1	a
+2	b
+
+
+connection iormf_reader
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE TABLE iormf_nocase (k TEXT COLLATE NOCASE PRIMARY KEY);
+
+
+statement ok
+INSERT INTO iormf_nocase VALUES ('a');
+
+
+query
+INSERT OR REPLACE INTO iormf_nocase VALUES ('A') RETURNING k;
+----
+k
+a
+
+
+statement ok
+CREATE TABLE iormf_checked (k INT PRIMARY KEY, a INT CHECK (a > 0), b TEXT);
+
+
+statement ok
+INSERT INTO iormf_checked VALUES (1, 1, 'one');
+
+
+statement ok
+INSERT OR REPLACE INTO iormf_checked BY NAME SELECT 1 AS k, 5 AS a;
+
+
+statement ok
+INSERT OR REPLACE INTO iormf_checked BY NAME SELECT 2 AS k, 5 AS a;
+
+
+query
+SELECT k, a, b FROM iormf_checked ORDER BY k;
+----
+k	a	b
+1	5	one
+2	5	NULL
+
+
+query
+INSERT OR REPLACE INTO iormf_checked BY NAME SELECT k FROM (VALUES (1)) s(k) RETURNING b;
+----
+b
+one

@@ -1,0 +1,210 @@
+# description: Test conjunction statements
+
+# create table
+statement ok
+CREATE TABLE a (i integer, j integer);
+
+statement ok
+INSERT INTO a VALUES (3, 4), (4, 5), (5, 6);
+
+# test boolean logic in conjunctions
+query
+SELECT true AND true
+----
+?column?
+t
+
+query
+SELECT true AND false
+----
+?column?
+f
+
+query
+SELECT false AND true
+----
+?column?
+f
+
+query
+SELECT false AND false
+----
+?column?
+f
+
+query
+SELECT false AND NULL
+----
+?column?
+f
+
+query
+SELECT NULL AND false
+----
+?column?
+f
+
+query
+SELECT NULL AND true
+----
+?column?
+NULL
+
+query
+SELECT true AND NULL
+----
+?column?
+NULL
+
+query
+SELECT true OR true
+----
+?column?
+t
+
+query
+SELECT true OR NULL
+----
+?column?
+t
+
+query
+SELECT NULL OR true
+----
+?column?
+t
+
+query
+SELECT false OR NULL
+----
+?column?
+NULL
+
+query
+SELECT NULL OR false
+----
+?column?
+NULL
+
+query
+SELECT true OR false
+----
+?column?
+t
+
+query
+SELECT false OR true
+----
+?column?
+t
+
+query
+SELECT false OR false
+----
+?column?
+f
+
+# test single constant in conjunctions
+query
+SELECT true AND i>3 FROM a ORDER BY i
+----
+?column?
+f
+t
+t
+
+query
+SELECT i>3 AND true FROM a ORDER BY i
+----
+?column?
+f
+t
+t
+
+query
+SELECT 2>3 AND i>3 FROM a ORDER BY i
+----
+?column?
+f
+f
+f
+
+query
+SELECT false AND i>3 FROM a ORDER BY i
+----
+?column?
+f
+f
+f
+
+query
+SELECT i>3 AND false FROM a ORDER BY i
+----
+?column?
+f
+f
+f
+
+query
+SELECT false OR i>3 FROM a ORDER BY i
+----
+?column?
+f
+t
+t
+
+query
+SELECT i>3 OR false FROM a ORDER BY i
+----
+?column?
+f
+t
+t
+
+query
+SELECT true OR i>3 FROM a ORDER BY i
+----
+?column?
+t
+t
+t
+
+query
+SELECT i>3 OR true FROM a ORDER BY i
+----
+?column?
+t
+t
+t
+
+query
+SELECT NULL OR i>3 FROM a ORDER BY i
+----
+?column?
+NULL
+t
+t
+
+query
+SELECT i>3 OR NULL FROM a ORDER BY i
+----
+?column?
+NULL
+t
+t
+
+query
+SELECT NULL AND i>3 FROM a ORDER BY i
+----
+?column?
+f
+NULL
+NULL
+
+query
+SELECT i>3 AND NULL FROM a ORDER BY i
+----
+?column?
+f
+NULL
+NULL

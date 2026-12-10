@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying intervals
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE attach_intervals(i INTERVAL);
+
+statement ok
+INSERT INTO attach_intervals VALUES (INTERVAL '30 days');
+
+statement ok
+INSERT INTO attach_intervals VALUES (NULL);
+
+statement ok
+INSERT INTO attach_intervals VALUES (INTERVAL '00:30:15');
+
+statement ok
+INSERT INTO attach_intervals VALUES (INTERVAL '2 months 2 days 00:15:00');
+
+statement ok
+INSERT INTO attach_intervals VALUES (INTERVAL '-2 days');
+
+query rowsort
+SELECT * FROM attach_intervals
+----
+-2 days
+00:30:15
+2 mons 2 days 00:15:00
+30 days
+NULL
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

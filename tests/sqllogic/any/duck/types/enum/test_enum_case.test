@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: Test enum in CASE expressions
+
+statement ok
+CREATE TYPE E1 AS ENUM ('v1', 'v2');
+
+statement ok
+CREATE TABLE t1 (v E1);
+
+statement ok
+INSERT INTO t1 VALUES ('v1');
+
+query
+SELECT typeof(CASE WHEN 1 THEN v END) FROM t1;
+----
+ENUM('v1', 'v2')

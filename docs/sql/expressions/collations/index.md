@@ -1,5 +1,7 @@
 ---
-title: Collations
+title: "Collations: COLLATE, NOCASE and locale collations"
+sidebar_label: Collations
+description: "Compare and sort text without regard to case or accents using COLLATE NOCASE and NOACCENT. Use locale collations such as de and set a default collation."
 split: headings
 ---
 

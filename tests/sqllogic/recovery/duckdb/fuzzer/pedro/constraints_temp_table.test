@@ -1,0 +1,19 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Reference issue in duckdb_constraints with temporary tables
+
+statement ok
+CREATE TABLE t0 (c1 INT, c0 INT CONSTRAINT k1 REFERENCES t0(c0) UNIQUE);
+
+statement ok
+CREATE TABLE t1 AS (SELECT 1);
+
+statement ok
+CREATE TEMP TABLE t0 AS (SELECT 1);
+
+statement ok
+SELECT * FROM sdb_constraints()
+
+statement ok
+SHOW

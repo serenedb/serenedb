@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test typos in types (type-o's)
+
+statement error
+SELECT ''::blobb
+----
+<slt:ignore>Did you mean "blob"?<slt:ignore>

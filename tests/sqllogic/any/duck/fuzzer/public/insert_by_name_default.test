@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Insert by name + default values
+
+statement ok
+CREATE TABLE t0(i INT)
+
+statement error INSERT BY NAME cannot be combined with with DEFAULT VALUES
+INSERT INTO t0 BY NAME DEFAULT VALUES;

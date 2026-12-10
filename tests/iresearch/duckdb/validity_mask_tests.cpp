@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/validity_mask.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/validity_mask.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <random>
 #include <vector>
 

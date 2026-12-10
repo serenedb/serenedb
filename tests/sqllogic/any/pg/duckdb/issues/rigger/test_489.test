@@ -1,0 +1,25 @@
+# description: Issue 489
+
+# A predicate NOT(NULL OR TRUE) unexpectedly evaluates to TRUE
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0(c0) VALUES (0);
+
+query
+SELECT * FROM t0 WHERE NOT(NULL OR TRUE);
+----
+c0
+
+query
+SELECT NULL OR TRUE;
+----
+?column?
+t
+
+query
+SELECT NOT(NULL OR TRUE);
+----
+?column?
+f

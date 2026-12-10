@@ -1099,6 +1099,75 @@ statement ok
 DROP TEXT SEARCH DICTIONARY standalone_dict
 
 
+# --- stored offsets: a word of an AND that matches no row of the segment ---
+statement ok
+CREATE TEXT SEARCH DICTIONARY offsets_dead_and_dict AS split_text(case := 'lower')
+    WITH (frequency, position, offset);
+
+
+statement ok
+CREATE TABLE offsets_dead_and (id INT PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX offsets_dead_and_idx ON offsets_dead_and
+    USING inverted (id, body offsets_dead_and_dict);
+
+
+statement ok
+INSERT INTO offsets_dead_and VALUES (1, 'red fox jumps');
+
+
+query
+SELECT id, ts_offsets(offsets_dead_and_idx.body) FROM offsets_dead_and_idx
+WHERE body @@ (ts_tokenize('fox') || (ts_tokenize('red') && ts_tokenize('blue')));
+----
+id	ts_offsets
+1	{0,3,4,7}
+
+
+query
+SELECT id, ts_offsets(offsets_dead_and_idx.body) FROM offsets_dead_and_idx
+WHERE body @@ (ts_tokenize('fox') || (ts_tokenize('red') && ts_tokenize('blue')
+               && ts_tokenize('jumps')));
+----
+id	ts_offsets
+1	{0,3,4,7,8,13}
+
+
+query
+SELECT id, ts_offsets(offsets_dead_and_idx.body) FROM offsets_dead_and_idx
+WHERE body @@ (ts_tokenize('fox') || !!(ts_tokenize('red') && ts_tokenize('blue')));
+----
+id	ts_offsets
+1	{4,7}
+
+
+statement ok
+INSERT INTO offsets_dead_and VALUES (2, 'blue sky');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) offsets_dead_and;
+
+
+query
+SELECT id, ts_offsets(offsets_dead_and_idx.body) FROM offsets_dead_and_idx
+WHERE body @@ (ts_tokenize('fox') || (ts_tokenize('red') && ts_tokenize('blue')))
+ORDER BY id;
+----
+id	ts_offsets
+1	{0,3,4,7}
+
+
+statement ok
+DROP TABLE offsets_dead_and;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY offsets_dead_and_dict;
+
+
 # --- ts_offsets of an n-gram field: each matched n-gram is a span ---
 statement ok
 CREATE TEXT SEARCH DICTIONARY ngram_offs AS

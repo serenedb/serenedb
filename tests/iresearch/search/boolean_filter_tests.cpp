@@ -5925,6 +5925,225 @@ TEST_P(BooleanFilterTestCase, excluded_only_child_is_discarded) {
   EXPECT_TRUE(CollectDocs(root, rdr, nullptr).empty());
 }
 
+namespace {
+
+class VisitedTerms final : public irs::PreparedStateVisitor {
+ public:
+  bool Visit(const irs::BooleanQuery&, irs::score_t) final { return true; }
+  bool Visit(const irs::ByNestedQuery&, irs::score_t) final { return true; }
+  bool Visit(const irs::TermState& state, irs::score_t) final {
+    metas.push_back(state.cookie);
+    return true;
+  }
+  bool Visit(const irs::MultiTermQuery&, const irs::MultiTermState&,
+             irs::score_t) final {
+    return true;
+  }
+  bool Visit(const irs::FixedPhraseQuery&, const irs::PhraseState&,
+             irs::score_t) final {
+    return true;
+  }
+  bool Visit(const irs::VariadicPhraseQuery&, const irs::PhraseState&,
+             irs::score_t) final {
+    return true;
+  }
+  bool Visit(const irs::NGramSimilarityQuery&, const irs::NGramState&,
+             irs::score_t) final {
+    return true;
+  }
+
+  std::vector<irs::PostingMeta> metas;
+};
+
+std::vector<irs::PostingMeta> Visited(const irs::QueryBuilder& query) {
+  VisitedTerms visitor;
+  query.Visit(visitor, irs::kNoBoost);
+  return std::move(visitor.metas);
+}
+
+std::vector<irs::PostingMeta> MetasOf(const irs::SegmentView& segment,
+                                      std::span<const std::string_view> terms) {
+  const auto* reader = segment.Field(kFieldName);
+  std::vector<irs::PostingMeta> metas;
+  for (const auto term : terms) {
+    metas.push_back(reader->Lookup(irs::ViewCast<irs::byte_type>(term)));
+  }
+  return metas;
+}
+
+void ExpectVisits(const irs::Filter& filter, const irs::SegmentView& segment,
+                  std::span<const std::string_view> with_terms,
+                  std::span<const std::string_view> without_terms) {
+  const auto kept = filter.PrepareSegment(segment, {.needs_terms = true});
+  EXPECT_TRUE(
+    absl::c_is_permutation(Visited(*kept), MetasOf(segment, with_terms)));
+  const auto plain = filter.PrepareSegment(segment, {});
+  EXPECT_TRUE(
+    absl::c_is_permutation(Visited(*plain), MetasOf(segment, without_terms)));
+}
+
+}  // namespace
+
+TEST_P(BooleanFilterTestCase, offsets_keep_the_words_of_a_dead_conjunction) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter root;
+  AddTerm(root, irs::Occur::Should, kFieldName, "B");
+  auto& dead = AddBool(root, irs::Occur::Should);
+  AddTerm(dead, irs::Occur::Must, kFieldName, "A");
+  AddTerm(dead, irs::Occur::Must, kFieldName, "!absent!");
+  AsDisjunction(root);
+
+  constexpr std::string_view kKept[] = {"B", "A"};
+  constexpr std::string_view kPlain[] = {"B"};
+  ExpectVisits(root, segment, kKept, kPlain);
+  EXPECT_EQ(irs::QueryKind::Term, root.PrepareSegment(segment, {})->Kind());
+  EXPECT_EQ((std::vector<irs::doc_id_t>{2}), CollectDocs(root, rdr, nullptr));
+}
+
+TEST_P(BooleanFilterTestCase, offsets_keep_the_words_of_a_dead_root) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter root;
+  AddTerm(root, irs::Occur::Must, kFieldName, "A");
+  AddTerm(root, irs::Occur::Must, kFieldName, "!absent!");
+
+  const auto kept = root.PrepareSegment(segment, {.needs_terms = true});
+  EXPECT_TRUE(irs::QueryBuilder::IsEmpty(*kept));
+  constexpr std::string_view kKept[] = {"A"};
+  EXPECT_TRUE(absl::c_is_permutation(Visited(*kept), MetasOf(segment, kKept)));
+  const auto plain = root.PrepareSegment(segment, {});
+  EXPECT_EQ(irs::QueryBuilder::Empty().get(), plain.get());
+  EXPECT_TRUE(CollectDocs(root, rdr, nullptr).empty());
+}
+
+TEST_P(BooleanFilterTestCase,
+       offsets_skip_a_group_without_words_in_the_segment) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter root;
+  AddTerm(root, irs::Occur::Should, kFieldName, "C");
+  auto& wordless = AddBool(root, irs::Occur::Should);
+  AddTerm(wordless, irs::Occur::Must, kFieldName, "!absent!");
+  AddTerm(wordless, irs::Occur::Must, kFieldName, "!missing!");
+  AsDisjunction(root);
+
+  constexpr std::string_view kKept[] = {"C"};
+  constexpr std::string_view kPlain[] = {"C"};
+  ExpectVisits(root, segment, kKept, kPlain);
+  EXPECT_EQ((std::vector<irs::doc_id_t>{3}), CollectDocs(root, rdr, nullptr));
+}
+
+TEST_P(BooleanFilterTestCase, offsets_keep_the_words_of_dead_nested_groups) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter live;
+  AddTerm(live, irs::Occur::Should, kFieldName, "C");
+  auto& outer = AddBool(live, irs::Occur::Should);
+  AddTerm(outer, irs::Occur::Must, kFieldName, "A");
+  auto& either = AddBool(outer, irs::Occur::Must);
+  AddTerm(either, irs::Occur::Should, kFieldName, "B");
+  auto& dead = AddBool(either, irs::Occur::Should);
+  AddTerm(dead, irs::Occur::Must, kFieldName, "D");
+  AddTerm(dead, irs::Occur::Must, kFieldName, "!absent!");
+  AsDisjunction(either);
+  AsDisjunction(live);
+  {
+    constexpr std::string_view kKept[] = {"C", "A", "B", "D"};
+    constexpr std::string_view kPlain[] = {"C"};
+    ExpectVisits(live, segment, kKept, kPlain);
+    EXPECT_EQ((std::vector<irs::doc_id_t>{3}), CollectDocs(live, rdr, nullptr));
+  }
+
+  irs::BooleanFilter carried;
+  AddTerm(carried, irs::Occur::Should, kFieldName, "C");
+  auto& absent = AddBool(carried, irs::Occur::Should);
+  AddTerm(absent, irs::Occur::Must, kFieldName, "!absent!");
+  auto& kept_whole = AddBool(absent, irs::Occur::Must);
+  AddTerm(kept_whole, irs::Occur::Should, kFieldName, "A");
+  AddTerm(kept_whole, irs::Occur::Should, kFieldName, "B");
+  AsDisjunction(kept_whole);
+  AsDisjunction(carried);
+  {
+    constexpr std::string_view kKept[] = {"C", "A", "B"};
+    constexpr std::string_view kPlain[] = {"C"};
+    ExpectVisits(carried, segment, kKept, kPlain);
+    EXPECT_EQ((std::vector<irs::doc_id_t>{3}),
+              CollectDocs(carried, rdr, nullptr));
+  }
+}
+
+TEST_P(BooleanFilterTestCase,
+       offsets_keep_the_words_of_an_unreachable_min_match) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter root;
+  AddTerm(root, irs::Occur::Should, kFieldName, "C");
+  auto& group = AddBool(root, irs::Occur::Should);
+  AddTerm(group, irs::Occur::Should, kFieldName, "A");
+  AddTerm(group, irs::Occur::Should, kFieldName, "!absent!");
+  AddTerm(group, irs::Occur::Should, kFieldName, "!missing!");
+  group.SetMinShouldMatch(2);
+  AsDisjunction(root);
+
+  constexpr std::string_view kKept[] = {"C", "A"};
+  constexpr std::string_view kPlain[] = {"C"};
+  ExpectVisits(root, segment, kKept, kPlain);
+  EXPECT_EQ((std::vector<irs::doc_id_t>{3}), CollectDocs(root, rdr, nullptr));
+}
+
+TEST_P(BooleanFilterTestCase,
+       offsets_drop_the_words_of_an_excluded_dead_group) {
+  {
+    tests::JsonDocGenerator gen(resource("simple_sequential.json"),
+                                &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  const auto& segment = rdr[0];
+
+  irs::BooleanFilter root;
+  AddTerm(root, irs::Occur::Must, kFieldName, "C");
+  auto& excluded = AddBool(root, irs::Occur::MustNot);
+  AddTerm(excluded, irs::Occur::Must, kFieldName, "A");
+  AddTerm(excluded, irs::Occur::Must, kFieldName, "!absent!");
+
+  constexpr std::string_view kKept[] = {"C"};
+  constexpr std::string_view kPlain[] = {"C"};
+  ExpectVisits(root, segment, kKept, kPlain);
+  EXPECT_EQ((std::vector<irs::doc_id_t>{3}), CollectDocs(root, rdr, nullptr));
+}
+
 static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(boolean_filter_test, BooleanFilterTestCase,

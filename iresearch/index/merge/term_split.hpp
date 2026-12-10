@@ -25,8 +25,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/sorting/presorted_merge.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
 #include <memory>
 #include <span>
 #include <string_view>

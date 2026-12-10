@@ -24,8 +24,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <utility>
 

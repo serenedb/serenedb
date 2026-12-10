@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/planner/bound_statement.hpp>
-#include <duckdb/planner/planner_extension.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/planner/bound_statement.hpp>
+#include <iresearch/planner/planner_extension.hpp>
 
 namespace sdb::optimizer {
 

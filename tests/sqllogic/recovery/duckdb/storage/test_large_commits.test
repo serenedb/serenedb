@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test large commits that should trigger auto-checkpoints
+
+# load the DB from disk
+foreach compression none uncompressed rle bitpacking dictionary fsst dict_fsst alp alprd
+
+# set checkpoint threshold
+statement ok
+CREATE TABLE test(i INTEGER);
+
+# this should trigger an auto checkpoint
+statement ok
+INSERT INTO test SELECT * FROM range(100000) tbl(i)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test
+----
+0	99999	100000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT MIN(i), MAX(i), COUNT(*) FROM test
+----
+0	99999	100000
+
+statement ok
+DROP TABLE test
+
+endloop

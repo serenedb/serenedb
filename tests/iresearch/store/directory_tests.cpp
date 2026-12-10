@@ -27,16 +27,16 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>

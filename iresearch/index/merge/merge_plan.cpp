@@ -26,11 +26,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iterator>
 #include <optional>
 #include <span>

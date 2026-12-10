@@ -21,16 +21,16 @@
 #include "iresearch/index/merge/key_merge.hpp"
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/sorting/row_sort.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/create_sort_key.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <memory>
 #include <optional>
 #include <span>

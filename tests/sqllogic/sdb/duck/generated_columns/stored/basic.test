@@ -1,0 +1,10 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Usage of STORED generated column
+
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	gcol AS (price) STORED,
+);

@@ -23,9 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/sorting/row_sort.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/function/create_sort_key.hpp>
+#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <utility>
 
 #include "iresearch/formats/column/col_writer.hpp"

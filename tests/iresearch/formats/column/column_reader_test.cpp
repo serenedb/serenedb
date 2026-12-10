@@ -29,29 +29,20 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/scalar/variant_utils.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
 #include <functional>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_layout.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/codecs/text/string_tuning.hpp>
@@ -69,6 +60,7 @@
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
+#include <iresearch/function/scalar/variant_utils.hpp>
 #include <iresearch/index/column_extract.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
@@ -76,6 +68,14 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -97,6 +97,7 @@
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "scripted_file_system.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 #ifdef SERENEDB_HAVE_JEMALLOC
@@ -110,7 +111,7 @@ using enum duckdb::CompressionType;
 class ColumnReaderTest : public ::testing::Test {
  protected:
   duckdb::DatabaseInstance& Db() { return *_db.instance; }
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::unique_ptr<const irs::SegmentReader> OpenNorms(

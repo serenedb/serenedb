@@ -22,9 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/enums/order_type.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
+#include <iresearch/common/enums/order_type.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 

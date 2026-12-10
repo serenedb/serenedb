@@ -20,10 +20,10 @@
 
 #include "index/merge/support/parallel_merge.hpp"
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/client_config.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
+#include <iresearch/main/client_config.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests::merge {

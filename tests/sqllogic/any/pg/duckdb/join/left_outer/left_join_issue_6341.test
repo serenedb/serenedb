@@ -1,0 +1,34 @@
+# description: Issue #6341: No rows returned in LEFT JOIN with < or > against table having no rows
+
+statement ok
+CREATE TABLE foo (ts TIMESTAMP);
+
+statement ok
+CREATE TABLE bar (ts TIMESTAMP);
+
+statement ok
+INSERT INTO foo VALUES ('2023-01-01 00:00:00');
+
+statement ok
+INSERT INTO foo VALUES ('2023-01-01 00:00:01');
+
+query rowsort
+SELECT foo.ts foo, bar.ts bar FROM foo LEFT JOIN bar ON foo.ts = bar.ts;
+----
+foo	bar
+2023-01-01 00:00:00	NULL
+2023-01-01 00:00:01	NULL
+
+query rowsort
+SELECT foo.ts foo, bar.ts bar FROM foo LEFT JOIN bar ON foo.ts < bar.ts;
+----
+foo	bar
+2023-01-01 00:00:00	NULL
+2023-01-01 00:00:01	NULL
+
+query rowsort
+SELECT foo.ts foo, bar.ts bar FROM foo LEFT JOIN bar ON foo.ts > bar.ts;
+----
+foo	bar
+2023-01-01 00:00:00	NULL
+2023-01-01 00:00:01	NULL

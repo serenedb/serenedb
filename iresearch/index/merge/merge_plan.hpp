@@ -26,7 +26,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <memory>
 #include <optional>

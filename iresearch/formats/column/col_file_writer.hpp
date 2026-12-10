@@ -28,8 +28,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
 #include <exception>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
 #include <memory>
 #include <span>
 #include <string_view>

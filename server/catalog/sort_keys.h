@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/parser/column_list.hpp>
-#include <duckdb/parser/result_modifier.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/parser/column_list.hpp>
+#include <iresearch/parser/result_modifier.hpp>
 #include <span>
 #include <vector>
 

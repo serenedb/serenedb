@@ -26,7 +26,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <optional>
 #include <utility>
 

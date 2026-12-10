@@ -32,24 +32,24 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/formats/copy_fields.hpp>
-#include <duckdb/formats/copy_options.hpp>
-#include <duckdb/formats/row_stream.hpp>
-#include <duckdb/formats/value_codecs.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/parse_iterator.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/parser/statement/drop_statement.hpp>
-#include <duckdb/parser/statement/multi_statement.hpp>
-#include <duckdb/parser/statement/transaction_statement.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/copy_fields.hpp>
+#include <iresearch/formats/copy_options.hpp>
+#include <iresearch/formats/row_stream.hpp>
+#include <iresearch/formats/value_codecs.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/parse_iterator.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/parser/statement/multi_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -501,6 +501,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+  SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   sdb::pg::CheckConnectionLimits(login, DatabaseName());
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
@@ -2886,6 +2887,7 @@ yaclib::Task<> PgWireSession<Kind>::Run() {
     // Bring-up (catalog snapshot, CreateConnection, GUC application) is heavy
     // and runs once on the duck worker, not here; hand the recv/send roles to
     // the duck-side half and degrade into a byte pump.
+    this->CaptureNetwork();
     auto cpu = SpawnSession();
     try {
       co_await PumpRecv();

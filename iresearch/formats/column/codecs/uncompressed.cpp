@@ -24,18 +24,17 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/common/types/null_value.hpp>
-#include <duckdb/common/types/uhugeint.hpp>
-#include <duckdb/common/types/validity_mask.hpp>
-#include <duckdb/common/types/validity_range.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/segment/uncompressed.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/null_value.hpp>
+#include <iresearch/common/types/uhugeint.hpp>
+#include <iresearch/common/types/validity_mask.hpp>
+#include <iresearch/common/types/validity_range.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <span>
 
@@ -365,17 +364,15 @@ void ValidityScan(const ColumnSegment& segment, ColumnScanState& state,
   if (entire) {
     result.Flatten();
   }
-  const duckdb::unsafe_array_ptr<const validity_t> input{
-    ValidityEntries(segment, ScanBase(state), start, scan_count),
-    segment.size / sizeof(validity_t)};
+  const auto* input =
+    ValidityEntries(segment, ScanBase(state), start, scan_count);
   auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
   if (entire && start % duckdb::ValidityMask::BITS_PER_VALUE == 0) {
-    duckdb::ValidityUncompressed::AlignedScan(input, start, result_mask,
-                                              scan_count);
+    AlignedScan(input, start, result_mask, scan_count);
     return;
   }
-  duckdb::ValidityUncompressed::UnalignedScan(
-    input, segment.count, start, result_mask, result_offset, scan_count);
+  UnalignedScan(input, segment.count, start, result_mask, result_offset,
+                scan_count);
 }
 
 void ValiditySelect(const ColumnSegment& segment, ColumnScanState& state,

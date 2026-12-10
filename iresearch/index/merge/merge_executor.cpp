@@ -24,17 +24,17 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/execution/physical_operator_states.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parser/statement/logical_plan_statement.hpp>
-#include <duckdb/planner/operator/logical_extension_operator.hpp>
-#include <duckdb/storage/temporary_memory_manager.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/execution/physical_operator_states.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/statement/logical_plan_statement.hpp>
+#include <iresearch/planner/operator/logical_extension_operator.hpp>
+#include <iresearch/storage/temporary_memory_manager.hpp>
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"

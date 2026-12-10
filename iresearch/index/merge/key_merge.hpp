@@ -22,8 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/sorting/presorted_merge.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <memory>
 #include <optional>

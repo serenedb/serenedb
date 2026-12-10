@@ -21,7 +21,7 @@
 #include "iresearch/index/segment_reader.hpp"
 
 #include <atomic>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <span>
 #include <string_view>
 #include <utility>

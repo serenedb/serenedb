@@ -30,34 +30,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/scalar/string_functions.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
 #include <iresearch/formats/column/codecs/compression_function.hpp>
 #include <iresearch/formats/column/codecs/dictionary_cache.hpp>
@@ -78,8 +62,23 @@
 #include <iresearch/formats/column/list_ingest.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/format_utils.hpp>
+#include <iresearch/function/scalar/string_functions.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
@@ -95,6 +94,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -372,7 +372,7 @@ class ColCodecsTest : public TestBase {
     return values;
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::string Pseudo(uint64_t g, size_t len) {

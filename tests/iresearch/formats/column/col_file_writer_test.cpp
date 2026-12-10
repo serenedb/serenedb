@@ -28,13 +28,13 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
 #include <functional>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/col_file_writer.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iterator>
@@ -44,6 +44,7 @@
 #include <utility>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_param.hpp"
 #include "tests_shared.hpp"
 
@@ -788,7 +789,7 @@ TEST(ColFileWriterWriterTest,
   duckdb::DBConfig config;
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(1));
   config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
-  duckdb::DuckDB db{nullptr, &config};
+  duckdb::DuckDB db = tests::NewInstance(config);
   auto& scheduler = duckdb::TaskScheduler::GetScheduler(*db.instance);
   tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
                       TestEnv::MemoryRoot()};

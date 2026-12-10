@@ -1,0 +1,80 @@
+show-column-names false
+
+# description: Test TIMETZ cat invertilbility
+
+statement ok
+SET Calendar='gregorian';
+
+statement ok
+SET TimeZone='Asia/Singapore';
+
+statement ok
+CREATE OR REPLACE TABLE single(c0 TIME WITH TIME ZONE);
+
+statement ok
+INSERT INTO single(c0) VALUES ('12:34:56');
+
+query
+SELECT 
+	c0, 
+	c0::TIME AS t,
+	c0::TIME::TIMETZ AS tz,
+FROM single;
+----
+12:34:56+08	12:34:56	12:34:56+08
+
+query
+SELECT 
+	(c0::TIME = '12:34:56') AS e,
+	(c0::TIME <> '12:34:56') AS u,
+	(c0::TIME IN ('12:34:56')) AS i,
+	(c0::TIME NOT IN ('12:34:56')) AS n,
+FROM single;
+----
+t	f	t	f
+
+# TIME -> TIMETZ should pick up the session timezone offset
+# (issue #22235): VARCHAR -> TIMETZ and TIME -> TIMETZ must agree.
+statement ok
+SET TimeZone='America/Phoenix';
+
+query
+SELECT '01:00:00'::TIMETZ AS ttz
+----
+01:00:00-07
+
+query
+SELECT '01:00:00+02'::TIMETZ AS ttz
+----
+01:00:00+02
+
+query
+SELECT '01:00:00'::TIME::TIMETZ AS ttz
+----
+01:00:00-07
+
+statement ok
+SET TimeZone='Asia/Kolkata';
+
+query
+SELECT '00:00:00'::TIMETZ AS ttz
+----
+00:00:00+05:30
+
+query
+SELECT '00:00:00'::TIME::TIMETZ AS ttz
+----
+00:00:00+05:30
+
+query
+SELECT ('00:00:00'::TIMETZ = '00:00:00'::TIME::TIMETZ) AS same
+----
+t
+
+statement ok
+SET TimeZone='UTC';
+
+query
+SELECT '00:00:00'::TIME::TIMETZ AS ttz
+----
+00:00:00+00

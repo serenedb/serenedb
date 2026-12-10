@@ -22,8 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/common/extension_type_info.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>

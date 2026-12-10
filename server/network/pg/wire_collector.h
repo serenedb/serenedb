@@ -21,9 +21,9 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>

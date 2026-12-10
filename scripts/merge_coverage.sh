@@ -5,7 +5,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-build_cov}"
 LLVM_BIN="${LLVM_BIN:-}"
 IRESEARCH_FILTER="${IRESEARCH_FILTER:-*MergeWriterTestCase*:*MergeOracle*:*MergeCharacterization*:*MergeGolden*:*MergeColumns*:*MergeNorms*:*MergeIvf*:*ScorePruneNormMerge*:*compact*:*Compact*:*consolidat*:*Consolidat*:*Adopt*:*adopt*:*Hnsw*:MergePlan*:ColumnSplit*:ColumnCopy*:ColCopyCheck*:ColFileWriter*:InputNorms*:*Norm*:*SortedMerge*:*SortedFlush*:*SortedIndex*:SegmentWriterTests*:MergeTicket*:FlushedSegments*:MergeExecutor*:TermKeys*:ByteKeys*}"
-SERVER_FILTER="${SERVER_FILTER:-MergeExecutorTest*:PresortedMerge*}"
+SERVER_FILTER="${SERVER_FILTER:-EngineMergeExecutorTest*:PresortedMerge*}"
 SQLLOGIC_TESTS="${SQLLOGIC_TESTS:-}"
 SQLLOGIC_PORT="${SQLLOGIC_PORT:-7931}"
 
@@ -22,11 +22,10 @@ tool() {
 }
 
 LLVM_PROFILE_FILE="$PROFILES/iresearch-%p.profraw" \
-	"$BUILD_DIR/bin/iresearch-tests" --gtest_filter="$IRESEARCH_FILTER"
+	"$BUILD_DIR/bin/serenedb" iresearch-test --gtest_filter="$IRESEARCH_FILTER"
 LLVM_PROFILE_FILE="$PROFILES/server-%p.profraw" \
-	"$BUILD_DIR/bin/serenedb-tests" --gtest_filter="$SERVER_FILTER"
+	"$BUILD_DIR/bin/serenedb" test --gtest_filter="$SERVER_FILTER"
 
-BINARIES=("$BUILD_DIR/bin/iresearch-tests" "$BUILD_DIR/bin/serenedb-tests")
 if [[ -n "$SQLLOGIC_TESTS" ]]; then
 	DATA="$PROFILES/data"
 	mkdir -p "$DATA"
@@ -42,10 +41,10 @@ if [[ -n "$SQLLOGIC_TESTS" ]]; then
 	for test in $SQLLOGIC_TESTS; do
 		ARGS+=(--test "$test")
 	done
-	./tests/sqllogic/run.sh --single-port "$SQLLOGIC_PORT" "${ARGS[@]}" || true
+	python3 scripts/ci/test.py --suite sqllogic \
+		--server "127.0.0.1:$SQLLOGIC_PORT" "${ARGS[@]}" || true
 	kill "$SERVER"
 	wait "$SERVER" || true
-	BINARIES+=("$BUILD_DIR/bin/serened")
 fi
 
 PROFDATA="${PROFDATA:-$PROFILES/merged.profdata}"

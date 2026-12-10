@@ -23,10 +23,10 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/sorting/row_sort.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <random>
 #include <span>
 #include <string>

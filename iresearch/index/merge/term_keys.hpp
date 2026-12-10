@@ -23,7 +23,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/common/sorting/presorted_merge.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
 #include <limits>
 #include <map>
 

@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the system.peak_streaming_buffer_size metric wiring
+
+# The value is only non-zero for streaming results, which this harness cannot run.
+# The value is pinned in test/api/test_stream_result_buffer.cpp.
+
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['system.peak_streaming_buffer_size'];
+
+statement ok
+SELECT COUNT(*) FROM range(10000);
+
+statement ok
+PRAGMA disable_profiling;
+
+query
+SELECT unnest(current_setting('tracked_metrics')::VARCHAR[]) ORDER BY ALL
+----
+system.peak_streaming_buffer_size
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT COUNT(system.peak_streaming_buffer_size) FROM metrics_output;
+----
+1

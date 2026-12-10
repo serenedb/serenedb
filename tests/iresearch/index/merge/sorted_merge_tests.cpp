@@ -27,10 +27,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -41,6 +39,8 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_work.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>

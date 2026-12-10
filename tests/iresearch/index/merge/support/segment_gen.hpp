@@ -22,8 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
@@ -33,6 +32,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 #include <random>

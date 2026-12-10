@@ -28,15 +28,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <duckdb.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <functional>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/index/file_names.hpp>
@@ -46,6 +43,9 @@
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -157,7 +157,7 @@ struct Finished {
   std::atomic<std::thread::id> thread;
 };
 
-class MergeExecutorTest : public ::testing::Test {
+class EngineMergeExecutorTest : public ::testing::Test {
  protected:
   void SetUp() override {
     for (int64_t segment = 0; segment != 4; ++segment) {
@@ -324,7 +324,7 @@ class MergeExecutorTest : public ::testing::Test {
   tests::IndexOptions _options;
 };
 
-TEST_F(MergeExecutorTest, MergesKeepEveryRow) {
+TEST_F(EngineMergeExecutorTest, MergesKeepEveryRow) {
   const auto before = Rows();
   ASSERT_EQ(4, _dir.Read().size());
   irs::MergeProfile profile;
@@ -335,7 +335,7 @@ TEST_F(MergeExecutorTest, MergesKeepEveryRow) {
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
+TEST_F(EngineMergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
   const auto before = Postings();
   ASSERT_EQ(Rows().size(), before.size());
   const auto merged = Compact();
@@ -344,7 +344,7 @@ TEST_F(MergeExecutorTest, MergedPostingsKeepEveryRowsTerms) {
   EXPECT_EQ(before, Postings({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, MergesNeedNoSchedulerWorker) {
+TEST_F(EngineMergeExecutorTest, MergesNeedNoSchedulerWorker) {
   const auto before = Rows();
   const auto restore = PinWorkers(1, 1);
   const auto merged = Compact();
@@ -353,7 +353,7 @@ TEST_F(MergeExecutorTest, MergesNeedNoSchedulerWorker) {
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, StoppedMergeKeepsTheInputs) {
+TEST_F(EngineMergeExecutorTest, StoppedMergeKeepsTheInputs) {
   const auto before = Rows();
   std::atomic<size_t> calls{0};
   const auto merged = Compact(1, [&] { return calls.fetch_add(1) < 2; });
@@ -362,7 +362,7 @@ TEST_F(MergeExecutorTest, StoppedMergeKeepsTheInputs) {
   EXPECT_EQ(before, Rows());
 }
 
-TEST_F(MergeExecutorTest, StopAtAnyPointFailsTheMerge) {
+TEST_F(EngineMergeExecutorTest, StopAtAnyPointFailsTheMerge) {
   const auto reader = _dir.Read();
   const auto merge = [&](const irs::MergeProgress& progress) {
     auto doc_map = DocMapOf(reader);
@@ -389,7 +389,7 @@ TEST_F(MergeExecutorTest, StopAtAnyPointFailsTheMerge) {
   }
 }
 
-TEST_F(MergeExecutorTest, SortedMergesInterleaveTheirInputs) {
+TEST_F(EngineMergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   Reopen(std::vector<irs::SortKey>{{{.column = kGeneratedPKId}}});
   for (int64_t segment = 0; segment != 4; ++segment) {
     std::vector<int64_t> rowids(3000);
@@ -409,7 +409,7 @@ TEST_F(MergeExecutorTest, SortedMergesInterleaveTheirInputs) {
   EXPECT_EQ(postings, Postings({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
+TEST_F(EngineMergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
   Reopen(std::vector<irs::SortKey>{{{.column = kGeneratedPKId}}});
   for (int64_t segment = 0; segment != 6; ++segment) {
     std::vector<int64_t> rowids(3000);
@@ -429,7 +429,7 @@ TEST_F(MergeExecutorTest, SortedMergesPartitionOnSeveralThreads) {
   EXPECT_EQ(postings, Postings({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
+TEST_F(EngineMergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
   const std::vector<irs::SortKey> spec{{{.column = kGeneratedPKId}}};
   Reopen({});
   Insert(std::vector<int64_t>{1, 3, 5, 7});
@@ -446,7 +446,7 @@ TEST_F(MergeExecutorTest, AnUnsortedInputFailsTheSortedMerge) {
   EXPECT_TRUE(plan.Units().empty());
 }
 
-TEST_F(MergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
+TEST_F(EngineMergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
   if (!duckdb::FaultPoints::Arm("irs::KeyOrder::Finish")) {
     GTEST_SKIP() << "built without fault injection";
   }
@@ -467,7 +467,7 @@ TEST_F(MergeExecutorTest, AnIncompleteOrderFailsTheSortedMerge) {
   EXPECT_TRUE(plan.Units().empty());
 }
 
-TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
+TEST_F(EngineMergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   if (!duckdb::FaultPoints::Arm("irs::MergeUnit")) {
     GTEST_SKIP() << "built without fault injection";
   }
@@ -518,7 +518,7 @@ TEST_F(MergeExecutorTest, AFailedUnitStopsTheUnitsStillRunning) {
   EXPECT_FALSE(finished);
 }
 
-TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
+TEST_F(EngineMergeExecutorTest, UnitErrorReachesTheCaller) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
@@ -533,7 +533,7 @@ TEST_F(MergeExecutorTest, UnitErrorReachesTheCaller) {
                irs::SqlException);
 }
 
-TEST_F(MergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
+TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   const auto before = Rows();
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
@@ -550,7 +550,8 @@ TEST_F(MergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
-TEST_F(MergeExecutorTest, AStartedMergeThatFailsCallsBackAndThrowsOnFinish) {
+TEST_F(EngineMergeExecutorTest,
+       AStartedMergeThatFailsCallsBackAndThrowsOnFinish) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
@@ -567,7 +568,7 @@ TEST_F(MergeExecutorTest, AStartedMergeThatFailsCallsBackAndThrowsOnFinish) {
   EXPECT_TRUE(out.Files().empty());
 }
 
-TEST_F(MergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
+TEST_F(EngineMergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
   const auto before = Rows();
   const auto stop = CountProgress() / 2;
   const auto reader = _dir.Read();
@@ -586,7 +587,7 @@ TEST_F(MergeExecutorTest, AStoppedStartedMergeCallsBackAndLeavesNoFiles) {
   EXPECT_EQ(before, Rows());
 }
 
-TEST_F(MergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
+TEST_F(EngineMergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
   const auto reader = _dir.Read();
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
@@ -609,7 +610,7 @@ TEST_F(MergeExecutorTest, ADroppedRunningMergeStopsAndLeavesNoFiles) {
   EXPECT_TRUE(out.Files().empty());
 }
 
-TEST_F(MergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
+TEST_F(EngineMergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
   if (!duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory")) {
     GTEST_SKIP() << "built without fault injection";
   }
@@ -652,7 +653,7 @@ TEST_F(MergeExecutorTest, AnIdleMergeWaitsWhileAnotherMergeHasAUnitOpen) {
   EXPECT_EQ(before, Rows({&second_view, 1}));
 }
 
-TEST_F(MergeExecutorTest,
+TEST_F(EngineMergeExecutorTest,
        IdleMergesStartNoPartWhileAMergeThatFitsNowhereWaits) {
   constexpr std::string_view kWait = "irs::MergeAdmission::Wait";
   if (!duckdb::FaultPoints::Arm("irs::MergeAdmission::Wait")) {
@@ -727,7 +728,7 @@ TEST_F(MergeExecutorTest,
   }
 }
 
-TEST_F(MergeExecutorTest, MergesThatNeverFitTakeTurnsAndAllFinish) {
+TEST_F(EngineMergeExecutorTest, MergesThatNeverFitTakeTurnsAndAllFinish) {
   if (!duckdb::FaultPoints::Arm("irs::ExecuteMerge::NoMemory")) {
     GTEST_SKIP() << "built without fault injection";
   }

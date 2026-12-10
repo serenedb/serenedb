@@ -25,11 +25,10 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/norm_column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
@@ -37,6 +36,7 @@
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <map>
 #include <numeric>

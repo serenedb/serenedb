@@ -22,9 +22,9 @@
 
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/formats/copy_options.hpp>
 #include <exception>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/formats/copy_options.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <string>
 #include <string_view>

@@ -24,10 +24,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>

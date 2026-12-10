@@ -1,0 +1,84 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test pivoting over multiple dimensions
+
+statement ok
+CREATE OR REPLACE TABLE sales(empid INT, amount INT, month TEXT, year INT);
+
+statement ok
+INSERT INTO sales VALUES
+    (1, 10000, 'JAN', 2020),
+    (1, 400, 'JAN', 2021),
+    (2, 4500, 'JAN', 2021),
+    (2, 35000, 'JAN', 2020),
+    (1, 5000, 'FEB', 2020),
+    (1, 3000, 'FEB', 2021),
+    (2, 200, 'FEB', 2021),
+    (2, 90500, 'FEB', 2020),
+    (1, 6000, 'MAR', 2021),
+    (1, 5000, 'MAR', 2021),
+    (2, 2500, 'MAR', 2021),
+    (2, 9500, 'MAR', 2021),
+    (1, 8000, 'APR', 2020),
+    (1, 10000, 'APR', 2020),
+    (2, 800, 'APR', 2021),
+    (2, 4500, 'APR', 2020);
+
+query
+SELECT *
+  FROM sales
+    PIVOT(
+        SUM(amount)
+        FOR YEAR IN (2020, 2021)
+            MONTH IN ('JAN', 'FEB', 'MAR', 'APR')
+    ) AS p
+  ORDER BY EMPID;
+----
+1	10000	5000	NULL	18000	400	3000	11000	NULL
+2	35000	90500	NULL	4500	4500	200	12000	800
+
+query
+SELECT *
+  FROM sales
+    PIVOT(
+        SUM(amount + year)
+        FOR YEAR IN (2020, 2021)
+            MONTH IN ('JAN', 'FEB', 'MAR', 'APR')
+    ) AS p
+  ORDER BY EMPID;
+----
+1	12020	7020	NULL	22040	2421	5021	15042	NULL
+2	37020	92520	NULL	6520	6521	2221	16042	2821
+
+query
+SELECT *
+FROM (SELECT 1 a, NULL::INTEGER b, [1] c)
+PIVOT (min(a) FOR (b, c) IN ((NULL, [1])));
+----
+1
+
+query
+SELECT *
+FROM (SELECT 1 a, 2 b, 3 c)
+PIVOT (min(a) FOR (b, c) IN ((NULL, [1])));
+----
+NULL
+
+query
+SELECT (SELECT * FROM (SELECT 1 a, 2 b, 3 c) PIVOT (min(a) FOR (b, c) IN ((NULL, [1]))));
+----
+NULL
+
+query
+SELECT * FROM (VALUES (1)) PIVOT (count(column1) FOR column1 IN (1::INT));
+----
+1
+
+query
+FROM (SELECT 1 a, 2 b) PIVOT (sum(a) FOR b IN ('2022-01-01'::DATE));
+----
+NULL
+
+statement ok
+SET pivot_limit=10000

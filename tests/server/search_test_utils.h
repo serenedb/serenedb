@@ -27,10 +27,10 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>

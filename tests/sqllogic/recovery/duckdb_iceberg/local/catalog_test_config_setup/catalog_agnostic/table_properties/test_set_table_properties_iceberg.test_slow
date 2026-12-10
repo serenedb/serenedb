@@ -1,0 +1,208 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.table_properties;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.table_properties (a INTEGER) WITH ('format-version'='2', 'write.delete.mode'='merge-on-read');
+
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties', {'read.split.target-size': '268435456', 'foo': 'baz'});
+
+statement ok
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties', ['foo']);
+
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties', {'duckdb_man': 'superman', 'another1': 'neato'});
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+create table if not exists my_datalake.default_${__DATABASE__}.test as select range a from range(100);
+
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',
+    {
+    'write.update.mode' : 'copy-on-write',
+    'write.delete.mode' : 'copy-on-write',
+    'foo' : 'buzz',
+    'page-write-size': '10000'
+    }
+);
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test','blah');
+----
+<REGEX>:.*Failed to cast value.*
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',1000);
+----
+<REGEX>:.*Failed to cast value.*
+
+
+# test deleting table properties
+statement ok
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['foo']);
+
+query
+select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.test') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size') order by all;
+----
+page-write-size	10000
+write.delete.mode	copy-on-write
+write.update.mode	copy-on-write
+
+# table property is copy-on-write, so there is an error
+statement error
+delete from my_datalake.default_${__DATABASE__}.test where a %2 = 0;
+----
+<REGEX>:.*write.delete.mode.*copy-on-write.*test.*
+
+
+# set the table property to merge on read
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test',
+       {
+        'write.delete.mode' : 'merge-on-read',
+        });
+
+# table property is now merge on read, so there is no error
+statement ok
+delete from my_datalake.default_${__DATABASE__}.test where a %2 = 0;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test;
+----
+50
+
+query
+select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties') where key in ('write.update.mode', 'write.delete.mode', 'page-write-size', 'another1', 'duckdb_man') order by all;
+----
+another1	neato
+duckdb_man	superman
+write.delete.mode	merge-on-read
+
+statement ok
+create table tbl1 as select range a from range(100);
+
+# DUCKDB_ERROR: <REGEX>:.*Invalid Input.*
+statement error
+select * from iceberg_table_properties('tbl1');
+
+
+statement error
+select * from iceberg_table_properties('not exists');
+
+statement error
+select * from iceberg_table_properties('default.test');
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+select * from iceberg_table_properties('default.test');
+
+statement error
+select * from iceberg_table_properties('default.test.blah.blah');
+----
+<REGEX>:.*Too many identifiers.*
+
+
+# set/remove_iceberg_table_properties mutate the catalog, so they must be rejected inside a read-only
+# transaction. This only holds if the bind declares the modification (RegisterDBModify); otherwise the
+# property change slips past the read-only check and runs against a read-only transaction.
+statement ok
+BEGIN TRANSACTION READ ONLY;
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', {'k' : 'v'});
+----
+<REGEX>:.*read-only.*
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN TRANSACTION READ ONLY;
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.test', ['write.delete.mode']);
+----
+<REGEX>:.*read-only.*
+
+
+statement ok
+ROLLBACK;
+
+# reserved properties describe table state; storing them as plain properties is refused
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.reserved_properties;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.reserved_properties (a INTEGER) WITH ('format-version' = '2');
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'format-version': '3'});
+----
+<REGEX>:.*Cannot change 'format-version' with set_iceberg_table_properties\(\), use ALTER TABLE.*
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'format-version': '1'});
+----
+<REGEX>:.*Cannot change 'format-version' with set_iceberg_table_properties\(\), use ALTER TABLE.*
+
+
+statement error
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'foo': 'bar', 'Current-Snapshot-Id': '1'});
+----
+<REGEX>:.*'Current-Snapshot-Id' is a reserved Iceberg table property and can't be changed with set_iceberg_table_properties\(\).*
+
+
+statement error
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', ['uuid']);
+----
+<REGEX>:.*'uuid' is a reserved Iceberg table property and can't be changed with remove_iceberg_table_properties\(\).*
+
+
+query
+SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('format-version', 'foo', 'Current-Snapshot-Id');
+----
+0
+
+# every listed property is removed, not only the first
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', {'p1': 'a', 'p2': 'b', 'p3': 'c'});
+
+statement ok
+CALL remove_iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties', ['p1', 'p3']);
+
+query
+SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.reserved_properties') WHERE key IN ('p1', 'p2', 'p3') ORDER BY key;
+----
+p2	b

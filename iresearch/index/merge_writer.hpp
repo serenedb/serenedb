@@ -23,8 +23,8 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
 #include <functional>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>

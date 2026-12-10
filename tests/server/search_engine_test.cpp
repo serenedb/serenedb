@@ -24,9 +24,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
 #include <vector>

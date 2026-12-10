@@ -27,9 +27,9 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <limits>
 #include <numeric>
 #include <optional>

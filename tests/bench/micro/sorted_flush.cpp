@@ -26,13 +26,13 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <fstream>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_session.hpp>

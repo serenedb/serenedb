@@ -24,11 +24,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
-#include <duckdb/common/optional_idx.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/execution/physical_operator_states.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/optional_idx.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/execution/physical_operator_states.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <memory>
 #include <string>
 #include <string_view>

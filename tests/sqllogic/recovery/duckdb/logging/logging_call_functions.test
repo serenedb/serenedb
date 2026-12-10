@@ -1,0 +1,269 @@
+mode skip https://github.com/serenedb/serenedb/issues/3079
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test logging
+
+# Create test view to get log settings 
+statement ok
+CREATE VIEW log_settings AS select name, value from sdb_settings() where name in ['logging_level', 'logging_mode', 'logging_storage', 'enable_logging', 'enabled_log_types', 'disabled_log_types'] ORDER BY name
+
+#### 
+# Most simple way to enable logging: turns on default behaviour
+###
+
+statement ok
+CALL enable_logging();
+
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+statement ok
+CALL disable_logging()
+
+# Logging now disabled again
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	0
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+#### 
+# Enabling logging at a specific level
+###
+
+statement ok
+CALL enable_logging(level='DEBUG');
+
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	DEBUG
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+# Note: disable_logging resets the log config
+statement ok
+CALL disable_logging()
+
+# disable logging turns off logging only
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	0
+enabled_log_types	(empty)
+logging_level	DEBUG
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+#### 
+# Enabling logging of a specific type
+###
+
+statement ok
+CALL enable_logging('QueryLog');
+
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	QueryLog
+logging_level	DEBUG
+logging_mode	ENABLE_SELECTED
+logging_storage	memory
+
+#### 
+# Enabling logging of multiple types (note that log level will match lowest level of the types)
+###
+
+statement ok
+CALL enable_logging(['QueryLog', 'filesystem']);
+
+# Use sorted list to avoid indeterministic result
+query rowsort
+SELECT name, list_sort(split(value, ',')) FROM log_settings;
+----
+disabled_log_types	{}
+enable_logging	{1}
+enabled_log_types	{FileSystem,QueryLog}
+logging_level	{TRACE}
+logging_mode	{ENABLE_SELECTED}
+logging_storage	{memory}
+
+# Due to different file locking behaviour, this currently fails on windows
+#### 
+# Configuring a different log storage, using the config param to pass arbitrary (extensible!) options
+###
+
+statement ok
+CALL enable_logging('FileSystem', storage='file', storage_config={'path': '${__TEST_DIR__}/logging_call_functions_test_log'});
+
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	FileSystem
+logging_level	TRACE
+logging_mode	ENABLE_SELECTED
+logging_storage	file
+
+#### 
+# Syntactic sugar exists to easily pass some log_storage related settings
+###
+
+statement ok
+CALL enable_logging(storage='file', storage_path='${__TEST_DIR__}/logging_call_functions');
+
+statement ok
+CALL disable_logging()
+
+#### 
+# For the storage_path setting we can even omit the storage and it will automatically set it to storage='file'
+###
+
+statement ok
+CALL enable_logging(storage_path='${__TEST_DIR__}/logging_call_functions');
+
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	file
+
+statement ok
+CALL enable_logging(storage='memory')
+
+#### 
+# Some invalid invocations throw nice errors
+###
+
+statement error Invalid named parameter "hocus_pocus" for function enable_logging
+CALL enable_logging(hocus_pocus='this is bogus');
+
+# enable_logging is currently not atomic TODO: fix this
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+# Unknown storage option: this error is thrown by the log storage, because not all log storages implement the same params
+statement error Unrecognized log storage config option for storage: 'FileLogStorage': 'hocus_pocus'
+CALL enable_logging(storage='file', level='DEBUG', storage_config={'hocus_pocus': 'this is bogus', 'path': '${__TEST_DIR__}/hi.csv'});
+
+# enable_logging is currently not atomic TODO: fix this
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	DEBUG
+logging_mode	LEVEL_ONLY
+logging_storage	file
+
+statement ok
+CALL disable_logging();
+
+# The path param does not exist for the memory storage
+statement error Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'path'
+CALL enable_logging(storage='memory', storage_config={'path': 'bla'});
+
+# storage_config should be a struct
+statement error EnableLogging: storage_config must be a struct
+CALL enable_logging(storage_config='hi')
+
+# Logging config remains untouched TODO: fix
+query rowsort
+FROM log_settings;
+----
+disabled_log_types	(empty)
+enable_logging	1
+enabled_log_types	(empty)
+logging_level	INFO
+logging_mode	LEVEL_ONLY
+logging_storage	memory
+
+# Explicitly passing storage= still works and overrides the current setting
+statement ok
+CALL enable_logging(storage='memory')
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+memory
+
+statement ok
+RESET logging_storage
+
+# Same regression with file storage: storage configured via a prior enable_logging(storage='file', ...)
+# must survive a subsequent no-arg enable_logging() call.
+statement ok
+CALL disable_logging()
+
+statement ok
+CALL enable_logging(storage='file', storage_path='${__TEST_DIR__}/preserve_storage.log')
+
+statement ok
+CALL disable_logging()
+
+statement ok
+CALL enable_logging()
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+file
+
+statement ok
+CALL disable_logging()
+
+statement ok
+RESET logging_storage
+
+# storage_config={path:...} without an explicit storage= must auto-promote to file storage
+# (mirroring the storage_path= sugar) — not silently apply a file-only config to the current storage.
+statement ok
+CALL enable_logging(storage_config:={path:'${__TEST_DIR__}/auto_promote.csv'})
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+file
+
+statement ok
+CALL disable_logging()
+
+statement ok
+RESET logging_storage
+
+# storage_config keys that no storage recognises must error, not silently pass.
+statement error Unrecognized log storage config option
+CALL enable_logging(storage_config:={aaaargh:'blaargh'})

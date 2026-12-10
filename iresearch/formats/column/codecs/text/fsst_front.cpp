@@ -26,10 +26,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>

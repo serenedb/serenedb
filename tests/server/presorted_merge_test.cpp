@@ -24,10 +24,10 @@
 
 #include <atomic>
 #include <cmath>
-#include <duckdb.hpp>
-#include <duckdb/common/sorting/presorted_merge.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/appender.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/main/appender.hpp>
 #include <limits>
 #include <random>
 #include <string>

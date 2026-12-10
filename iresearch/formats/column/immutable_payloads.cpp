@@ -20,9 +20,9 @@
 
 #include "iresearch/formats/column/immutable_payloads.hpp"
 
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <memory>
 
 namespace irs {

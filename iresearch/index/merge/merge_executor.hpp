@@ -22,10 +22,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/query_result.hpp>
 #include <functional>
+#include <iresearch/common/unique_ptr.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <memory>
 
 #include "iresearch/index/merge/doc_map.hpp"

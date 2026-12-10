@@ -27,9 +27,9 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstddef>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <vector>
@@ -91,7 +91,11 @@ class SearchEngine final {
   inline static SearchEngine* gInstance = nullptr;
 
   explicit SearchEngine(Runtime& runtime);
-  ~SearchEngine() { gInstance = nullptr; }
+  ~SearchEngine() {
+    if (gInstance == this) {
+      gInstance = nullptr;
+    }
+  }
 
   void Start();
   void Stop();

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <memory>
 #include <vector>
 

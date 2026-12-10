@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types/value.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_view.hpp>

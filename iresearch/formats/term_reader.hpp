@@ -24,7 +24,7 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 

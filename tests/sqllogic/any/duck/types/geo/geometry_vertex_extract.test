@@ -1,0 +1,180 @@
+show-column-names false
+
+# ------------------------------------------------------------------------------
+# Basic extraction via the vertex_extract function
+# ------------------------------------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'x');
+----
+1
+
+query
+SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'y');
+----
+2
+
+# The ordinate argument is case-insensitive
+query
+SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'X'), vertex_extract('POINT(1 2)'::GEOMETRY, 'Y');
+----
+1	2
+
+# ------------------------------------------------------------------------------
+# The .x / .y / .z / .m dot syntax
+# ------------------------------------------------------------------------------
+
+query
+SELECT ('POINT(1 2)'::GEOMETRY).x, ('POINT(1 2)'::GEOMETRY).y
+----
+1	2
+
+# Fractional and negative coordinates round-trip exactly
+query
+SELECT ('POINT(-1.5 2.25)'::GEOMETRY).x, ('POINT(-1.5 2.25)'::GEOMETRY).y
+----
+-1.5	2.25
+
+# ------------------------------------------------------------------------------
+# Z / M ordinates on the various vertex types
+# ------------------------------------------------------------------------------
+
+# POINT Z carries x, y, z (no m)
+query
+SELECT ('POINT Z (1 2 3)'::GEOMETRY).x, ('POINT Z (1 2 3)'::GEOMETRY).y,
+       ('POINT Z (1 2 3)'::GEOMETRY).z, ('POINT Z (1 2 3)'::GEOMETRY).m
+----
+1	2	3	NULL
+
+# POINT M carries x, y, m (no z) - m must not be read from the z slot
+query
+SELECT ('POINT M (1 2 4)'::GEOMETRY).x, ('POINT M (1 2 4)'::GEOMETRY).y,
+       ('POINT M (1 2 4)'::GEOMETRY).z, ('POINT M (1 2 4)'::GEOMETRY).m
+----
+1	2	NULL	4
+
+# POINT ZM carries all four ordinates
+query
+SELECT ('POINT ZM (1 2 3 4)'::GEOMETRY).x, ('POINT ZM (1 2 3 4)'::GEOMETRY).y,
+       ('POINT ZM (1 2 3 4)'::GEOMETRY).z, ('POINT ZM (1 2 3 4)'::GEOMETRY).m
+----
+1	2	3	4
+
+# Requesting z or m from a plain 2D point yields NULL (the ordinate is absent)
+query
+SELECT ('POINT(1 2)'::GEOMETRY).z, ('POINT(1 2)'::GEOMETRY).m
+----
+NULL	NULL
+
+# ------------------------------------------------------------------------------
+# Non-point geometries always return NULL (vertex extraction is point-only)
+# ------------------------------------------------------------------------------
+
+query
+SELECT ('LINESTRING(0 0, 1 1)'::GEOMETRY).x
+----
+NULL
+
+query
+SELECT ('POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY).x
+----
+NULL
+
+query
+SELECT ('MULTIPOINT(1 2, 3 4)'::GEOMETRY).x
+----
+NULL
+
+query
+SELECT ('GEOMETRYCOLLECTION(POINT(1 2))'::GEOMETRY).x
+----
+NULL
+
+# ------------------------------------------------------------------------------
+# Empty points and NULL geometries return NULL
+# ------------------------------------------------------------------------------
+
+# An empty point has no vertices - every ordinate is NULL
+query
+SELECT ('POINT EMPTY'::GEOMETRY).x, ('POINT EMPTY'::GEOMETRY).y,
+       ('POINT EMPTY'::GEOMETRY).z, ('POINT EMPTY'::GEOMETRY).m
+----
+NULL	NULL	NULL	NULL
+
+query
+SELECT (NULL::GEOMETRY).x
+----
+NULL
+
+# ------------------------------------------------------------------------------
+# Per-row extraction over a column of mixed geometries
+# ------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE geometries(id INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO geometries VALUES
+    (1, 'POINT(1 2)'),
+    (2, 'POINT Z (3 4 5)'),
+    (3, 'POINT M (6 7 8)'),
+    (4, 'POINT ZM (9 10 11 12)'),
+    (5, 'POINT EMPTY'),
+    (6, 'LINESTRING(0 0, 1 1)'),
+    (7, NULL);
+
+query
+SELECT id, geom.x, geom.y, geom.z, geom.m FROM geometries ORDER BY id;
+----
+1	1	2	NULL	NULL
+2	3	4	5	NULL
+3	6	7	NULL	8
+4	9	10	11	12
+5	NULL	NULL	NULL	NULL
+6	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL
+
+# ------------------------------------------------------------------------------
+# Error handling
+# ------------------------------------------------------------------------------
+
+# An unknown ordinate name is rejected at bind time
+statement error
+SELECT vertex_extract('POINT(1 2)'::GEOMETRY, 'w');
+----
+<REGEX>:.*invalid vertex argument.*
+
+
+# A NULL ordinate is rejected at bind time (special null handling lets the bind run)
+statement error
+SELECT vertex_extract('POINT(1 2)'::GEOMETRY, NULL::VARCHAR);
+----
+<REGEX>:.*must not be NULL.*
+
+
+# The ordinate must be a constant, not a per-row value
+statement error
+SELECT geom.x, vertex_extract(geom, ord) FROM (SELECT 'POINT(1 2)'::GEOMETRY AS geom, 'x' AS ord);
+----
+<REGEX>:.*must be a constant.*
+
+
+# ------------------------------------------------------------------------------
+# Statistics propagation
+# ------------------------------------------------------------------------------
+
+statement ok
+CREATE TABLE pts(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts VALUES ('POINT(1 2)'), ('POINT(5 8)'), ('POINT(-3 4)');
+
+statement ok
+CREATE TABLE pts_zm(geom GEOMETRY);
+
+statement ok
+INSERT INTO pts_zm VALUES ('POINT ZM (1 2 3 4)'), ('POINT ZM (5 6 7 8)');

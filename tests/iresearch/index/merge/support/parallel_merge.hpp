@@ -21,11 +21,11 @@
 #pragma once
 
 #include <cstddef>
-#include <duckdb/main/connection.hpp>
 #include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/merge/merge_item.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/merge_progress.hpp>
+#include <iresearch/main/connection.hpp>
 
 namespace tests::merge {
 

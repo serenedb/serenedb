@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
 #include <limits>
 #include <memory>
 #include <span>

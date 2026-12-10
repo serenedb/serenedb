@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/mutex.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/mutex.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 
 #include "iresearch/utils/assert.hpp"
 

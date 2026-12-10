@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Statistics must not fold IS (NOT) NULL over a child that is volatile or a throwing VARIANT cast
+
+statement ok
+CREATE TABLE t AS SELECT 300::INTEGER i, 'hello'::VARCHAR s, {'a': 'x', 'b': 42} st;
+
+# Casting a variable-size value to VARIANT throws if the encoded row is too large, so the cast must stay in the plan
+# The query from the issue needs more than 4 GB of memory, so only the plans are checked here
+foreach expr s::VARIANT st::VARIANT st::VARIANT::VARCHAR
+
+endloop
+
+# Do not change the number of volatile function evaluations
+statement ok
+CREATE SEQUENCE seq;
+
+query
+SELECT nextval('seq') IS NOT NULL FROM t;
+----
+t
+
+query
+SELECT currval('seq');
+----
+1
+
+query
+SELECT (CASE WHEN nextval('seq') > 0 THEN 1 ELSE 2 END) IS NOT NULL FROM t;
+----
+t
+
+query
+SELECT currval('seq');
+----
+2

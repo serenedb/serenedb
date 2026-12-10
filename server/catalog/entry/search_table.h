@@ -24,21 +24,20 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/table_column.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/comment_on_column_info.hpp>
-#include <duckdb/parser/parsed_data/create_table_info.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/storage/storage_info.hpp>
-#include <duckdb/storage/table_storage_info.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/table_column.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/storage/table_storage_info.hpp>
 #include <iresearch/types.hpp>
 #include <memory>
 #include <span>
@@ -160,8 +159,8 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
     duckdb::ClientContext& context,
     duckdb::vector<duckdb::LogicalType> row_id_types) const final;
 
-  void InternalAppend(duckdb::ClientContext& context,
-                      duckdb::ColumnDataCollection& collection) final;
+  duckdb::unique_ptr<duckdb::TableAppend> BeginAppend(
+    duckdb::ClientContext& context) final;
 
   void BeforeDrop(duckdb::CatalogTransaction transaction) final;
   void OnDrop() final;

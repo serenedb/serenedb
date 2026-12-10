@@ -24,13 +24,13 @@
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/client_config.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/settings.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/client_config.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -76,7 +76,9 @@ SearchEngine::SearchEngine(Runtime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  gInstance = this;
+  if (gInstance == nullptr) {
+    gInstance = this;
+  }
 }
 
 MergeWorkers SearchEngine::BackgroundMerges() const {

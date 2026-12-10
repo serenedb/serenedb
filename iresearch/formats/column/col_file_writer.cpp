@@ -25,9 +25,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <exception>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <limits>
 #include <new>
 #include <utility>

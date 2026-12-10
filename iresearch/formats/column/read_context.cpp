@@ -23,14 +23,14 @@
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
-#include <duckdb/common/type_visitor.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/block.hpp>
-#include <duckdb/storage/buffer/block_handle.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/block.hpp>
+#include <iresearch/storage/buffer/block_handle.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/storage_info.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/index/segment_reader.hpp"
@@ -212,33 +212,6 @@ void ReadContext::ReadBlocks(duckdb::QueryContext /*context*/,
     ERR_MSG("ReadContext::ReadBlocks: contiguous multi-block "
             "reads are not supported"));
 }
-
-duckdb::block_id_t ReadContext::GetFreeBlockId() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::GetFreeBlockId on read-only context"));
-}
-duckdb::block_id_t ReadContext::PeekFreeBlockId() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::PeekFreeBlockId on read-only context"));
-}
-void ReadContext::Write(duckdb::FileBuffer& block,
-                        duckdb::block_id_t block_id) {
-  Write(duckdb::QueryContext{}, block, block_id);
-}
-void ReadContext::Write(duckdb::QueryContext /*context*/,
-                        duckdb::FileBuffer& /*block*/,
-                        duckdb::block_id_t /*block_id*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::Write on read-only context"));
-}
-bool ReadContext::IsRootBlock(duckdb::MetaBlockPointer /*root*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::IsRootBlock on read-only context"));
-}
-duckdb::idx_t ReadContext::GetMetaBlock() {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::GetMetaBlock on read-only context"));
-}
-void ReadContext::WriteHeader(duckdb::QueryContext /*context*/,
-                              duckdb::DatabaseHeader /*header*/) {
-  THROW_SQL_ERROR(ERR_MSG("ReadContext::WriteHeader on read-only context"));
-}
-duckdb::idx_t ReadContext::TotalBlocks() { return 0; }
 
 std::shared_ptr<ReadContext> MergeReadContext(const SegmentReader& reader,
                                               duckdb::ObjectCache* cache,

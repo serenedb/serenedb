@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_buffer.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_buffer.hpp>
 
 namespace irs {
 

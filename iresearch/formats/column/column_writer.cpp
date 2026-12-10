@@ -23,21 +23,20 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/function/variant/variant_shredding.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/table/variant_column_data.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/function/variant/variant_shredding.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -472,7 +471,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   shredded_chunks.reserve(rows.chunks.size());
   for (auto& c : rows.chunks) {
     auto& shredded_out = shredded_hold.emplace_back(shredded_type, c.count);
-    duckdb::VariantColumnData::ShredVariantData(c.data, shredded_out, c.count);
+    duckdb::VariantShredding::ShredVariantData(c.data, shredded_out, c.count);
     auto& shred_entries = duckdb::StructVector::GetEntries(shredded_out);
     SDB_ASSERT(shred_entries.size() == 2);
     unshredded_chunks.push_back(RefChunk(shred_entries[0], c.count));

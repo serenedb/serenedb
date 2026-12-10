@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: partially shredded / unshredded VARIANT columns produce no usable bounds, so pruning stays conservative
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_partial_tbl;
+
+# data file 1: 'i' is uniformly INT -> fully shredded -> bounds [0, 99]
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_partial_tbl WITH ('format-version'='3') as
+select
+    {'a': {'b' : range }}::VARIANT as variant_col_1,
+    CASE WHEN range%2 = 0 THEN {'a': {'c' : {'d' : {'e': range }}}}::VARIANT ELSE {'a': {'c' : {'d' : {'e': (range::VARCHAR || '_str') }}}}::VARIANT END variant_col_2
+from range(100);
+
+# filter on column with no stats works
+query
+select variant_col_2 from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
+----
+("(""(""""(10)"""")"")")
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.variant_partial_tbl;
+
+# test creating unshredded variant on deep keys but shredded on shallow keys
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_partial_tbl WITH ('format-version'='3') as
+select
+    CASE range%3 WHEN 0 THEN {'a': {'c' : {'d' : {'e': range }}}}::VARIANT
+                 WHEN 1 THEN {'a': {'c' : {'d' : {'e': (range::VARCHAR || '_str') }}}}::VARIANT
+                 WHEN 2 THEN {'a': {'b': range}}::VARIANT END variant_col_1
+from range(30);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_partial_tbl
+select {'a': {'b': range}}::VARIANT variant_col_1
+from range(30, 60);
+
+statement ok
+call enable_logging('Iceberg');
+
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_1.a.b < 20;
+
+# first data file can still be skipped
+query
+select count(*) from sdb_logs() where type like 'Iceberg' and message like '%skipped%';
+----
+1

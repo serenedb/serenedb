@@ -26,7 +26,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
+#include <iresearch/common/serializer/read_stream.hpp>
 #include <memory>
 #include <roaring/roaring.hh>
 #include <span>

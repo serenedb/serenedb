@@ -22,11 +22,11 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/sorting/presorted_merge.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <functional>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_plan.hpp>
 #include <iresearch/index/merge/term_keys.hpp>

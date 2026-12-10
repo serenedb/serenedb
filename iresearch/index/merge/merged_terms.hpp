@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/sorting/presorted_merge.hpp>
+#include <iresearch/common/sorting/presorted_merge.hpp>
 #include <vector>
 
 #include "iresearch/formats/term_reader.hpp"

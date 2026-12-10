@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/enums/order_type.hpp>
+#include <iresearch/common/enums/order_type.hpp>
 
 #include "iresearch/types.hpp"
 

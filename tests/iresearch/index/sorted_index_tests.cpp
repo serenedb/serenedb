@@ -28,11 +28,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
-#include <duckdb/common/sorting/row_sort.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/connection.hpp>
 #include <functional>
+#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -40,6 +39,7 @@
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <limits>

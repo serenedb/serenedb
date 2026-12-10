@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Counting, sniffing and decoding paths of the CSV scan that only some inputs take
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (FROM (VALUES ('1,234|5'), ('22,345|6'), ('3|7'))) TO '${__TEST_DIR__}/thousands.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+
+# with a thousands separator, the columns it does not apply to still decode, and escaped strings keep their text
+statement ok
+COPY (FROM (VALUES ('1,234|2024-01-02|"a""b"|1.5'), ('5|2024-03-04|c|2,000.25'), ('x|2024-05-06|d|1'))) TO '${__TEST_DIR__}/thousands_typed.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+
+query rowsort
+SELECT * FROM read_csv('${__TEST_DIR__}/thousands_typed.csv', auto_detect = false, header = false, delim = '|', thousands = ',', columns = {'n': 'INTEGER', 'd': 'DATE', 's': 'VARCHAR', 'f': 'DOUBLE'}, ignore_errors = true);
+----
+1234	2024-01-02	a"b	1.5
+5	2024-03-04	c	2000.25
+
+statement ok
+COPY (SELECT CASE WHEN x >= 1000 THEN (x // 1000)::VARCHAR || ',' || lpad((x % 1000)::VARCHAR, 3, '0') ELSE x::VARCHAR END || '|' || i FROM (SELECT i, i * 1000 + 7 AS x FROM range(3000) r(i)) ORDER BY i) TO '${__TEST_DIR__}/thousands_long.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+
+query
+SELECT typeof(any_value(column0)), sum(column0), count(*) FROM read_csv('${__TEST_DIR__}/thousands_long.csv', delim = '|', thousands = ',', header = false);
+----
+BIGINT	4498521000	3000
+
+statement ok
+COPY (FROM (VALUES ('123456789012345678901234567890,1'), (' 42 ,2'), ('x,3'), ('-7,4'))) TO '${__TEST_DIR__}/bignum.csv' (HEADER false, DELIMITER '\t', QUOTE '');
+
+statement error Could not convert string 'x' to BIGNUM
+SELECT * FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'});
+
+query
+SELECT a + 1, b FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'}, ignore_errors = true) ORDER BY b;
+----
+123456789012345678901234567891	1
+43	2
+-6	4

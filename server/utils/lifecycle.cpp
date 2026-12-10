@@ -54,9 +54,9 @@ std::string gServerDirArg;
 // to it safely. write(2) on an eventfd is async-signal-safe per POSIX,
 // and the 8-byte semantic counter coalesces repeated writes -- a
 // single read() in WaitForShutdown drains them.
-int gShutdownWriteFd = -1;
+int gWakeWriteFd = -1;
 
-int OpenShutdownFd() noexcept {
+int OpenWakeFd() noexcept {
 #ifdef __APPLE__
   int fds[2];
   if (::pipe(fds) < 0) {
@@ -69,7 +69,7 @@ int OpenShutdownFd() noexcept {
   ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK);
-  gShutdownWriteFd = fds[1];
+  gWakeWriteFd = fds[1];
   return fds[0];
 #else
   int fd = ::eventfd(0, EFD_CLOEXEC);
@@ -82,23 +82,34 @@ int OpenShutdownFd() noexcept {
     (void)unused;
     ::_exit(EXIT_FAILURE);
   }
-  gShutdownWriteFd = fd;
+  gWakeWriteFd = fd;
   return fd;
 #endif
 }
 
 // Initialized before main() so the signal-handler write is always
 // against a valid fd.
-const int gShutdownFd = OpenShutdownFd();
+const int gWakeFd = OpenWakeFd();
 
-void WakeShutdown() noexcept {
+void Wake() noexcept {
   // Wake any thread blocked in WaitForShutdown. write(2) on an
   // eventfd is async-signal-safe and the 8-byte payload is atomic
   // (the kernel rejects any other length); EINTR is impossible in
   // practice for an 8-byte write that always fits, but loop on it
   // defensively.
   const uint64_t v = 1;
-  while (::write(gShutdownWriteFd, &v, sizeof(v)) < 0 && errno == EINTR) {
+  while (::write(gWakeWriteFd, &v, sizeof(v)) < 0 && errno == EINTR) {
+  }
+}
+
+void AwaitWake() {
+  uint64_t v = 0;
+  ssize_t r = 0;
+  do {
+    r = ::read(gWakeFd, &v, sizeof(v));
+  } while (r < 0 && errno == EINTR);
+  if (r != sizeof(v)) {
+    SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
   }
 }
 
@@ -114,12 +125,12 @@ void BeginShutdown() noexcept {
   auto running = Stop::kRunning;
   gStop.compare_exchange_strong(running, Stop::kShutdown,
                                 std::memory_order_acq_rel);
-  WakeShutdown();
+  Wake();
 }
 
 void BeginHandover() noexcept {
   gStop.store(Stop::kHandover, std::memory_order_release);
-  WakeShutdown();
+  Wake();
 }
 
 bool HandoverRequested() noexcept {
@@ -128,29 +139,14 @@ bool HandoverRequested() noexcept {
 
 void RequestReload() noexcept {
   gReload.store(true, std::memory_order_release);
-  WakeShutdown();
+  Wake();
 }
 
 void WaitForShutdown(absl::FunctionRef<void()> reload) {
-  uint64_t v;
-  while (true) {
-    ssize_t r = ::read(gShutdownFd, &v, sizeof(v));
-    if (r == sizeof(v)) {
-      if (IsStopping()) {
-        return;
-      }
-      if (gReload.exchange(false, std::memory_order_acq_rel)) {
-        reload();
-      }
-      continue;
+  for (AwaitWake(); !IsStopping(); AwaitWake()) {
+    if (gReload.exchange(false, std::memory_order_acq_rel)) {
+      reload();
     }
-    if (r < 0 && errno == EINTR) {
-      continue;
-    }
-    // Unexpected: eventfd reads return either 8 bytes or -1/EAGAIN
-    // (only when EFD_NONBLOCK, which we don't use). Anything else is
-    // a kernel-side surprise we can't recover from.
-    SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
   }
 }
 

@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Statistics propagation test with structs
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE structs AS SELECT {'i': i} c FROM range(4) tbl(i);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# we can statically determine IS NULL/IS NOT NULL are false, if there are no null values for this column
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT c IS NULL FROM structs;
+----
+logical_opt	<!REGEX>:.*IS_NULL.*
+
+# the same applies to c['i']
+query
+EXPLAIN SELECT c['i'] IS NULL FROM structs;
+----
+logical_opt	<!REGEX>:.*IS_NULL.*
+
+# filter is out of range
+query
+EXPLAIN SELECT * FROM structs WHERE c['i']=4;
+----
+logical_opt	<REGEX>:.*EMPTY_RESULT.*

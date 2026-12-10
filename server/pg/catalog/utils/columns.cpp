@@ -23,18 +23,18 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/parser/constraint.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression_binder/index_binder.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/parser/constraint.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression_binder/index_binder.hpp>
 #include <ranges>
 #include <vector>
 

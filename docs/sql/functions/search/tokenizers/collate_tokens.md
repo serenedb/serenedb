@@ -1,5 +1,6 @@
 ---
 title: "collate_tokens"
+description: "Turn each value into a locale-aware collation key, so an indexed column sorts and compares by the rules of a language such as Swedish or German."
 split: headings
 ---
 

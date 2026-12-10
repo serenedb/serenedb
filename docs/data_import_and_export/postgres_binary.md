@@ -1,5 +1,6 @@
 ---
 title: PostgreSQL Binary Files
+description: "Read files in PostgreSQL's binary COPY format with read_binary by listing column names and types, or load them into a table with COPY FROM and FORMAT binary."
 split: headings
 ---
 

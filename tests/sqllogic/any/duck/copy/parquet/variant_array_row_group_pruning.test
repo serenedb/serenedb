@@ -1,0 +1,22 @@
+show-column-names false
+
+control substitution on
+
+# description: Test row-group pruning for VARIANT array element filters
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	SELECT [i::INTEGER]::VARIANT AS v
+	FROM range(8192) t(i)
+) TO '${__TEST_DIR__}/variant_array_row_group_pruning.parquet' (ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/variant_array_row_group_pruning.parquet'
+WHERE v[1]::INTEGER BETWEEN 4096 AND 4100
+----
+5

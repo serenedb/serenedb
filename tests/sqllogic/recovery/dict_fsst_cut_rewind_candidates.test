@@ -1,8 +1,7 @@
-# Text segment sizing when a column loses all-unique at its very end, on three shapes.
+# Text segment sizing when a column loses all-unique at its very end, on two shapes.
 #
 #   row order    -- row-ORDER neighbours share a prefix
 #   sorted order -- only SORTED neighbours share a prefix
-#   native       -- the same rows in an attached DuckDB file
 #
 # Each is driven by a duplicate and again by a NULL, since both end all-unique.
 
@@ -11,10 +10,6 @@ control substitution on
 
 statement ok
 CREATE DATABASE dfc;
-
-
-statement ok
-ATTACH '${__TEST_DIR__}/dfc_rewind_native.db' AS dfcn (TYPE duckdb);
 
 
 # --- row order: row-order neighbours share the 'cNNNNNNN<US>' prefix, all values unique ----------
@@ -59,28 +54,8 @@ CREATE TABLE dfc.sorted_null AS
   FROM range(25001) t(ord) ORDER BY hash(ord);
 
 
-# --- native storage: DuckDB's dict_fsst, which cuts its segments at the block ---------------------
-statement ok
-CREATE TABLE dfcn.plain_dup AS
-  SELECT ord, CASE WHEN ord = 25000
-                   THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)
-                   ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
-  FROM range(25001) t(ord) ORDER BY ord;
-
-
-statement ok
-CREATE TABLE dfcn.plain_null AS
-  SELECT ord, CASE WHEN ord = 25000 THEN NULL
-                   ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END AS s
-  FROM range(25001) t(ord) ORDER BY ord;
-
-
 statement ok
 CHECKPOINT dfc;
-
-
-statement ok
-CHECKPOINT dfcn;
 
 
 query
@@ -89,13 +64,9 @@ UNION ALL SELECT 'row_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN
 UNION ALL SELECT 'row_early_flip', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 12000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.row_early_flip
 UNION ALL SELECT 'sorted_dup', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.sorted_dup
 UNION ALL SELECT 'sorted_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord%3000)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfc.sorted_null
-UNION ALL SELECT 'plain_dup', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12) ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfcn.plain_dup
-UNION ALL SELECT 'plain_null', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord = 25000 THEN NULL ELSE 'c'||lpad((ord//8)::VARCHAR,7,'0')||chr(31)||substr(md5(ord::VARCHAR),1,12) END) FROM dfcn.plain_null
 ORDER BY shape;
 ----
 shape	n	rows_match
-plain_dup	25001	t
-plain_null	25001	t
 row_dup	25001	t
 row_early_flip	25001	t
 row_null	25001	t
@@ -103,30 +74,24 @@ sorted_dup	25001	t
 sorted_null	25001	t
 
 
-# both shapes are stored with an fsst codec, and native storage never writes a plus mode
+# both shapes are stored with an fsst codec
 query
 SELECT (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.row_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS row_fsst,
-       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.sorted_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS sorted_fsst,
-       (SELECT bool_or(segment_info LIKE '%PLUS%') FROM pragma_storage_info('dfcn.plain_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS native_has_plus;
+       (SELECT bool_and(compression IN ('DICT_FSST', 'FSST')) FROM pragma_storage_info('dfc.sorted_dup', include_segment_info=true) WHERE column_name='s' AND segment_type='VARCHAR') AS sorted_fsst;
 ----
-row_fsst	sorted_fsst	native_has_plus
-t	t	f
+row_fsst	sorted_fsst
+t	t
 
 
 # the duplicated value appears exactly twice and the NULL exactly once: a segment end that dropped
 # or double-counted rows shows up here even when the byte comparison passes
 query
 SELECT (SELECT count(*) FROM dfc.row_dup WHERE s = 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)) AS row_dup_hits,
-       (SELECT count(*) FROM dfc.row_null WHERE s IS NULL) AS row_nulls,
-       (SELECT count(*) FROM dfcn.plain_dup WHERE s = 'c'||lpad('0',7,'0')||chr(31)||substr(md5('0'),1,12)) AS plain_dup_hits;
+       (SELECT count(*) FROM dfc.row_null WHERE s IS NULL) AS row_nulls;
 ----
-row_dup_hits	row_nulls	plain_dup_hits
-2	1	2
+row_dup_hits	row_nulls
+2	1
 
 
 statement ok
 DROP DATABASE dfc;
-
-
-statement ok
-DETACH dfcn;

@@ -23,39 +23,38 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/default/default_schemas.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/operator/persistent/physical_merge_into.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/parsed_data/alter_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_foreign_server_info.hpp>
-#include <duckdb/parser/parsed_data/create_index_info.hpp>
-#include <duckdb/parser/parsed_data/create_schema_info.hpp>
-#include <duckdb/parser/parsed_data/create_subscription_info.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression_binder/index_binder.hpp>
-#include <duckdb/planner/operator/logical_alter.hpp>
-#include <duckdb/planner/operator/logical_create_table.hpp>
-#include <duckdb/planner/operator/logical_delete.hpp>
-#include <duckdb/planner/operator/logical_insert.hpp>
-#include <duckdb/planner/operator/logical_merge_into.hpp>
-#include <duckdb/planner/operator/logical_update.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
-#include <duckdb/storage/database_size.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/default/default_schemas.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/operator/persistent/physical_merge_into.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/alter_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_foreign_server_info.hpp>
+#include <iresearch/parser/parsed_data/create_index_info.hpp>
+#include <iresearch/parser/parsed_data/create_schema_info.hpp>
+#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression_binder/index_binder.hpp>
+#include <iresearch/planner/operator/logical_alter.hpp>
+#include <iresearch/planner/operator/logical_create_table.hpp>
+#include <iresearch/planner/operator/logical_delete.hpp>
+#include <iresearch/planner/operator/logical_insert.hpp>
+#include <iresearch/planner/operator/logical_merge_into.hpp>
+#include <iresearch/planner/operator/logical_update.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -612,8 +611,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
   ScanOwned(transaction, [&](duckdb::CatalogEntry& entry) {
     const auto name = [&] {
       return duckdb::QualifiedName::FromCatalogSchema(
-        GetName(), duckdb::DependencyManager::GetSchemaPath(transaction, entry),
-        entry.name);
+        GetName(), duckdb::GetSchemaPath(transaction, entry), entry.name);
     };
     const auto revoke = [&](duckdb::idx_t role, duckdb::idx_t overload,
                             const duckdb::Permissions& permissions) {
@@ -716,8 +714,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
     auto& drop = drops.emplace_back();
     drop.type = entry.get().type;
     drop.SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
-      GetName(),
-      duckdb::DependencyManager::GetSchemaPath(transaction, entry.get()),
+      GetName(), duckdb::GetSchemaPath(transaction, entry.get()),
       entry.get().name));
     drop.cascade = true;
     drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
@@ -1051,15 +1048,14 @@ duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
   return {};
 }
 
-bool SereneDBCatalog::VerifyColumnCompression(
-  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::StorageManager>,
-  const duckdb::CreateTableInfo&, const duckdb::ColumnDefinition& column,
+void SereneDBCatalog::VerifyColumnCompression(
+  duckdb::ClientContext&, const duckdb::CreateTableInfo&,
+  const duckdb::ColumnDefinition& column,
   const duckdb::LogicalType& type) const {
   const auto compression = column.CompressionType();
   CheckColumnCodec(column.Name().GetIdentifierName(), compression,
                    duckdb::CompressionTypeToString(compression),
                    column.CompressionLevel(), type);
-  return true;
 }
 
 std::shared_ptr<const CatalogSnapshot> CatalogSnapshots::Get(

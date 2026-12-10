@@ -1,6 +1,7 @@
 ---
 title: Hybrid Search with LangChain
 sidebar_label: Hybrid Search
+description: "Combine BM25 full-text and vector ranking in one langchain-serenedb query. Build the combined index and choose a fusion strategy such as RRF."
 sidebar_position: 4
 split: headings
 ---

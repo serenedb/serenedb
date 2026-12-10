@@ -1,0 +1,12 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+# description: Duplicate alias in USING
+
+statement ok
+CREATE TABLE t1 (c1 INT);
+
+statement error
+SELECT c1
+FROM t1 AS same_alias JOIN t1 AS same_alias2 USING (c1),
+     t1 AS same_alias JOIN t1 AS same_alias2 USING (c1);
+----
+db error: ERROR: table name "same_alias" specified more than once

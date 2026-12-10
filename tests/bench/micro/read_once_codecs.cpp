@@ -31,8 +31,8 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <span>
 #include <string>

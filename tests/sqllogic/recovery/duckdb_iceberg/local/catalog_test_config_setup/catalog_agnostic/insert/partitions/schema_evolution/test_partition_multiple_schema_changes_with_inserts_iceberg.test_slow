@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test multiple partition schema changes with inserts in between, verifying manifest list entries from different specs
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_multi_schema_insert;
+
+# Start with partition by a (integer)
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_multi_schema_insert (a int, b int, ts TIMESTAMP)
+PARTITIONED BY (a);
+
+# Insert batch 1: partitioned by a
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_schema_insert
+select range % 3, range, make_timestamp(2020, 1, 1, 12, 0, 0) from range(30);
+
+# Change to year(ts)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_multi_schema_insert SET PARTITIONED BY (year(ts));
+
+# Insert batch 2: partitioned by year(ts)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_schema_insert
+select range % 3, 100 + range, make_timestamp(2021, 6, 15, 12, 0, 0) from range(30);
+
+# Change to partition by b
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_multi_schema_insert SET PARTITIONED BY (b);
+
+# Insert batch 3: partitioned by b
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_schema_insert
+select range % 3, 200 + range, make_timestamp(2022, 3, 10, 12, 0, 0) from range(30);
+
+# Change to month(ts)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_multi_schema_insert SET PARTITIONED BY (month(ts));
+
+# Insert batch 4: partitioned by month(ts)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_schema_insert
+select range % 3, 300 + range, make_timestamp(2023, (range % 6) + 1, 15, 12, 0, 0) from range(30);
+
+# Revert to partition by a (same as original)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_multi_schema_insert SET PARTITIONED BY (a);
+
+# Insert batch 5: partitioned by a again
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_schema_insert
+select range % 3, 400 + range, make_timestamp(2024, 8, 1, 12, 0, 0) from range(30);
+
+# Total: 5 * 30 = 150
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_schema_insert;
+----
+150
+
+# Verify data correctness
+statement ok
+create table local_multi_schema as
+select range % 3 as a, range as b, make_timestamp(2020, 1, 1, 12, 0, 0) as ts from range(30)
+union all select range % 3, 100 + range, make_timestamp(2021, 6, 15, 12, 0, 0) from range(30)
+union all select range % 3, 200 + range, make_timestamp(2022, 3, 10, 12, 0, 0) from range(30)
+union all select range % 3, 300 + range, make_timestamp(2023, (range % 6) + 1, 15, 12, 0, 0) from range(30)
+union all select range % 3, 400 + range, make_timestamp(2024, 8, 1, 12, 0, 0) from range(30);
+
+query nosort expected_result
+select * from local_multi_schema order by b;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_multi_schema_insert order by b;
+----

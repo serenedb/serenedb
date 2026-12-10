@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: Temporal cast filters fold into exact bounds, or an OptionalFilter for zonemap pruning
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# ---------------------------------------------------------------------------
+# Setup tables
+# ---------------------------------------------------------------------------
+statement ok
+CREATE TABLE ts_table AS SELECT '2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute') AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE date_table AS SELECT ('2020-01-01'::DATE + (i * INTERVAL '1 day'))::DATE AS col FROM range(100000) d(i);
+
+statement ok
+CREATE TABLE tsns_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_NS AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE tsms_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_MS AS col FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE tss_table AS SELECT ('2020-01-01'::TIMESTAMP + (i * INTERVAL '1 minute'))::TIMESTAMP_S AS col FROM range(1000000) t(i);
+
+# ---------------------------------------------------------------------------
+# Negative: non-temporal cast should NOT produce an optional filter
+# ---------------------------------------------------------------------------
+statement ok
+CREATE TABLE int_table AS SELECT i AS col FROM range(100000) t(i);
+
+# ---------------------------------------------------------------------------
+# Correctness: results match expected values
+# ---------------------------------------------------------------------------
+query
+SELECT count(*) FROM date_table WHERE CAST(col AS TIMESTAMP) > '2024-01-01'::TIMESTAMP;
+----
+98538
+
+query
+SELECT count(*) FROM date_table WHERE CAST(col AS TIMESTAMP) < '2021-01-01'::TIMESTAMP;
+----
+366
+
+query
+SELECT count(*) FROM date_table WHERE CAST(col AS TIMESTAMP) = '2022-06-15 00:00:00'::TIMESTAMP;
+----
+1
+
+query
+SELECT count(*) FROM date_table WHERE CAST(col AS TIMESTAMP) >= '2024-01-01'::TIMESTAMP;
+----
+98539
+
+query
+SELECT count(*) FROM date_table WHERE CAST(col AS TIMESTAMP) <= '2020-01-03'::TIMESTAMP;
+----
+3

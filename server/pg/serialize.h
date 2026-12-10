@@ -23,16 +23,17 @@
 #include <absl/functional/function_ref.h>
 
 #include <array>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/formats/csv_encoder.hpp>
-#include <duckdb/formats/nested_text.hpp>
-#include <duckdb/formats/text_rows.hpp>
-#include <duckdb/formats/value_text.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/shared_ptr.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/formats/csv_encoder.hpp>
+#include <iresearch/formats/nested_text.hpp>
+#include <iresearch/formats/text_rows.hpp>
+#include <iresearch/formats/value_text.hpp>
+#include <iresearch/icu/tz_calendar.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
@@ -40,7 +41,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <tz_calendar.hpp>
 #include <vector>
 
 #include "pg/catalog/utils/session.h"

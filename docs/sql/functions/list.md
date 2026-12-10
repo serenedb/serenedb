@@ -1,5 +1,7 @@
 ---
-title: List Functions
+title: "List Functions: slice, sort and aggregate lists"
+sidebar_label: List Functions
+description: "Slice, sort and aggregate LIST values in SQL. Build lists with range or generate_series, and transform them with list comprehensions."
 split: headings
 ---
 

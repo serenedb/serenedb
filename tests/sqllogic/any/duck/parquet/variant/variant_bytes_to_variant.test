@@ -1,0 +1,39 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+
+# ---------- round-trip through VARIANT -> JSON ----------
+
+query
+with t as (
+	select variant_to_parquet_variant('{"a": 1, "b": [1,2,3]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value)::JSON from t;
+----
+{"a":1,"b":[1,2,3]}
+
+# ---------- NULL handling ----------
+
+query
+select variant_bytes_to_variant(NULL::BLOB);
+----
+NULL
+
+# ---------- DECIMAL with a scale exceeding the digits of the unscaled value ----------
+
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('010000200305000000')::BLOB) AS v);
+----
+DECIMAL(3, 3)	.005
+
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('010000240CFBFFFFFFFFFFFFFF')::BLOB) AS v);
+----
+DECIMAL(12, 12)	-.000000000005
+
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('0100002826FFFFFFFF3F228A097AC4865AA84C3B4B')::BLOB) AS v);
+----
+DECIMAL(38, 38)	.99999999999999999999999999999999999999

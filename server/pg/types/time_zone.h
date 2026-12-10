@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/time_zone_names.hpp>
+#include <iresearch/common/types/time_zone_names.hpp>
 #include <span>
 
 namespace sdb::pg {

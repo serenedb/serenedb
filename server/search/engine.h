@@ -64,7 +64,11 @@ class SearchEngine final {
   }
 
   explicit SearchEngine(Runtime& runtime);
-  ~SearchEngine() { gInstance = nullptr; }
+  ~SearchEngine() {
+    if (gInstance == this) {
+      gInstance = nullptr;
+    }
+  }
 
   void Start();
   void Stop();
@@ -138,7 +142,7 @@ inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
 class [[nodiscard]] ManualCompactionSlot {
  public:
-  ManualCompactionSlot() noexcept;
+  explicit ManualCompactionSlot(SearchEngine& engine) noexcept;
   ~ManualCompactionSlot();
 
   ManualCompactionSlot(const ManualCompactionSlot&) = delete;
@@ -147,6 +151,7 @@ class [[nodiscard]] ManualCompactionSlot {
   const irs::Workers& BuildWorkers() const noexcept;
 
  private:
+  SearchEngine& _engine;
   bool _held;
 };
 

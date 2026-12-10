@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/exception/conversion_exception.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/client_context.hpp>
 #include <exception>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/exception/conversion_exception.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <string>
 #include <string_view>

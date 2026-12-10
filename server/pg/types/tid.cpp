@@ -24,8 +24,8 @@
 #include <absl/strings/str_format.h>
 
 #include <array>
-#include <duckdb/common/text_parse.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>

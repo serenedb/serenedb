@@ -1,0 +1,25 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Concurrently checkpoint the same database
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.integers(i INTEGER);
+
+concurrentloop i 0 10
+
+statement ok
+INSERT INTO db.integers FROM range(1000000);
+
+statement maybe other write transactions active
+CHECKPOINT db
+
+endloop
+
+query
+SELECT COUNT(*), SUM(i) FROM db.integers
+----
+10000000	4999995000000

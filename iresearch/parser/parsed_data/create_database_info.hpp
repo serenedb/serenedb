@@ -1,0 +1,42 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/parsed_data/create_database_info.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+
+namespace duckdb {
+
+struct DatabaseSetting {
+	idx_t role = 0;
+	vector<string> config;
+
+	void Serialize(Serializer &serializer) const;
+	static DatabaseSetting Deserialize(Deserializer &deserializer);
+};
+
+struct CreateDatabaseInfo : public CreateInfo {
+	CreateDatabaseInfo();
+
+	case_insensitive_map_t<Value> options;
+	vector<DatabaseSetting> settings;
+	int32_t connection_limit = -1;
+	bool allow_connections = true;
+	Identifier owner;
+
+public:
+	DUCKDB_API void Serialize(Serializer &serializer) const override;
+	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+
+	unique_ptr<CreateInfo> Copy() const override;
+	string ToString() const override;
+};
+
+} // namespace duckdb

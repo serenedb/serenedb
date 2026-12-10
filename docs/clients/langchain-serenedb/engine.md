@@ -1,5 +1,6 @@
 ---
 title: Engine and Tables
+description: "Create a SereneDBEngine for langchain-serenedb from a connection string or a psycopg pool. Then create the vector store table, add its index or drop it."
 sidebar_position: 1
 split: headings
 ---

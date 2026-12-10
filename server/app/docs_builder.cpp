@@ -22,16 +22,13 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb/common/error_data.hpp>
 #include <exception>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/log.hpp>
 
 #include "app/command.h"
+#include "app/embedded.h"
 #include "docs/docs_bootstrap.h"
-#include "query/server_engine.h"
-#include "runtime/runtime.h"
-#include "storage/storage.h"
 
 namespace sdb::app {
 namespace {
@@ -41,13 +38,9 @@ int RunDocsBuilder(int argc, char* argv[]) {
     std::fputs("usage: serenedb docs-index <corpus> <image>\n", stderr);
     return EXIT_FAILURE;
   }
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize(&server::query::ConfigureShellDBConfig);
-  absl::Cleanup shutdown = [&] { engine.Shutdown(); };
-  server::query::RegisterServerExtensions(engine.instance());
+  absl::Cleanup shutdown = [] { StopEmbedded(); };
   try {
-    Runtime runtime{ReadIoThreads()};
-    Storage storage{runtime, {}};
+    StartEmbedded(true);
     return docs::BuildDocsIndex(argv[1], argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot build the docs index: ",

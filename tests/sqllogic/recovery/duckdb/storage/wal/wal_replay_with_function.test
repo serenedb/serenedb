@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE TABLE test (id INTEGER);
+
+statement ok
+INSERT INTO test VALUES (1);
+
+statement ok
+ALTER TABLE test ADD COLUMN r double DEFAULT pi();
+
+statement ok
+CHECKPOINT;
+
+# ALTER TABLE with function-based DEFAULT — this goes to WAL
+statement ok
+ALTER TABLE test ADD COLUMN data BIGINT DEFAULT length('duck');
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+from test;
+----
+1	3.141592653589793	4

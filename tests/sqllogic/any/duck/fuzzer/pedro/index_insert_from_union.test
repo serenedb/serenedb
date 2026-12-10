@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Issue #4978 (33): Insert into ART index leaf assertion error
+
+statement ok
+CREATE TABLE t2 (c1 INT, PRIMARY KEY (c1));
+
+statement error
+INSERT INTO t2 VALUES (2), (2);
+----
+<REGEX>:.*duplicate key.*
+
+
+statement error
+INSERT INTO t2 SELECT 2 FROM range(10);
+----
+<REGEX>:.*duplicate key.*
+
+
+statement error
+INSERT INTO t2 SELECT 2 UNION ALL SELECT 2;
+----
+<REGEX>:.*duplicate key.*
+
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO t2 SELECT 1 UNION ALL SELECT 2;
+
+query
+SELECT * FROM t2 WHERE c1>1
+----
+2
+
+query
+SELECT * FROM t2 WHERE c1<2
+----
+1
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM t2 WHERE c1>1
+----
+2
+
+query
+SELECT * FROM t2 WHERE c1<2
+----
+1

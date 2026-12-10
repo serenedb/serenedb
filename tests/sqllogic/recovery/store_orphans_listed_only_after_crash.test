@@ -66,6 +66,10 @@ COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/00000000ffffffff.col' (FORMAT c
 
 
 statement ok
+COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/00000000ffffffff.seg' (FORMAT csv);
+
+
+statement ok
 COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/notes.csv' (FORMAT csv);
 
 

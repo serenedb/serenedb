@@ -1,5 +1,7 @@
 ---
-title: Date Functions
+title: "Date Functions: date_add, date_diff and date_trunc"
+sidebar_label: Date Functions
+description: "Add days or intervals to DATE values, count the days between two dates, and truncate or format dates with date_trunc and strftime."
 split: headings
 ---
 

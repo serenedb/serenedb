@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/cloudflare_r2_import
 - /docs/guides/network_cloud_storage/cloudflare_r2_import
 - /docs/preview/guides/network_cloud_storage/cloudflare_r2_import
 - /docs/stable/guides/network_cloud_storage/cloudflare_r2_import
-title: Cloudflare R2 Import
+title: "Cloudflare R2 Import: create a secret and query files"
+sidebar_label: Cloudflare R2 Import
+description: "Query CSV and Parquet files in Cloudflare R2 buckets from SereneDB: create an R2 secret with your key and account ID, then read r2:// paths with read_parquet."
 split: page
 ---
 

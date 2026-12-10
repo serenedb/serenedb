@@ -1,8 +1,9 @@
 ---
-layout: docu
 redirect_from:
 - /oom
-title: Out-of-Memory Issues
+title: "Out-of-Memory Issues: settings to avoid OOM errors"
+sidebar_label: Out-of-Memory Issues
+description: "Troubleshoot out of memory errors in SereneDB: lower memory_limit and threads, keep preserve_insertion_order off and use smaller column types."
 split: page
 ---
 
@@ -24,4 +25,4 @@ In short, try the settings:
 
 If you run in a memory-constrained environment, using smaller data types (e.g., `TINYINT`) can reduce the amount of memory and disk space required to complete a query. SereneDB’s bitpacking compression means small values stored in larger data types will not take up larger sizes on disk, but they will take up more memory during processing – hence, using the most restrictive types possible when creating columns is necessary to reduce memory consumption.
 
-Indexes can significantly increase memory consumption. Additionally, they are [currently not buffer-managed](./indexing.md#indexes-and-memory). Avoid using indexes if possible. If your workload requires indexing large tables, consider reducing the memory limit to accommodate this.
+An index takes memory and disk of its own, and every write to its table also updates it. [Indexes](./indexing.md#indexes) lists when an index pays off.

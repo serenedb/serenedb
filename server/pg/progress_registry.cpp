@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/valid_checker.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -328,6 +328,16 @@ size_t ProgressRegistry::SessionsIn(int64_t datid) const {
   return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
     return entry.second->client_backend && entry.second->datid == datid;
   }));
+}
+
+irs::containers::FlatHashMap<int64_t, int32_t>
+ProgressRegistry::BackendsPerDatabase() const {
+  irs::containers::FlatHashMap<int64_t, int32_t> backends;
+  absl::MutexLock lock{&_mu};
+  for (const auto& [_, source] : _sources) {
+    ++backends[source->datid];
+  }
+  return backends;
 }
 
 std::vector<ProgressSnapshot> ProgressRegistry::GetSnapshots() const {

@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Test internal issue 4014 - AFL++ issue: segfault in json reader
+
+statement ok
+FROM read_json('${TEST_RESOURCES}/duckdb/data/json/internal_4014.json', map_inference_threshold=0);

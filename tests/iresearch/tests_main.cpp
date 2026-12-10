@@ -38,9 +38,9 @@
 #include <atomic>
 #include <cerrno>
 #include <ctime>
-#include <duckdb/common/memory_file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
@@ -49,6 +49,7 @@
 #include <iresearch/utils/log.hpp>
 #include <vector>
 
+#include "app/embedded.h"
 #include "index/doc_generator.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
@@ -92,6 +93,12 @@ constinit duckdb::Connection* gEngineConnection = nullptr;
 duckdb::ClientContext& tests::EngineContext() {
   return *gEngineConnection->context;
 }
+
+duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
+  return sdb::app::NewInstance(config);
+}
+
+duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 const std::string TestEnv::kTestResults("test_detail.xml");
 
@@ -261,7 +268,7 @@ int main(int argc, char* argv[]) {
   // thread_local cache that libc destroys *before* static dtors, so any
   // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
   // heap-use-after-free.
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::app::StartEmbedded(true);
 
   auto connection = irs::DuckDBEngine::Instance().CreateConnection();
   gEngineConnection = connection.get();
@@ -269,7 +276,7 @@ int main(int argc, char* argv[]) {
   gEngineConnection = nullptr;
   connection.reset();
   if (code < 0) {
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::app::StopEmbedded();
     return EXIT_FAILURE;
   }
 
@@ -298,6 +305,6 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::app::StopEmbedded();
   return code;
 }

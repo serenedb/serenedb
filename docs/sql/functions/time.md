@@ -1,5 +1,7 @@
 ---
-title: Time Functions
+title: "Time Functions: date_diff, extract and make_time"
+sidebar_label: Time Functions
+description: "Add intervals to TIME values or subtract them, count the minutes between two times with date_diff, and build a time with make_time."
 split: headings
 ---
 

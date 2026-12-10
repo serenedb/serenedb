@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3080
+show-column-names false
+
+control substitution on
+
+# description: Table cells escape pipes, line feeds, carriage returns and CRLF (one line break) wherever they fall, also past a cell's first 64 bytes, and a table larger than the write buffer keeps one header and every row
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+statement ok
+CREATE TABLE cells AS SELECT * FROM (VALUES (1, 'a|b'), (2, repeat('x', 70) || '|' || chr(10) || chr(13) || 'z'), (3, 'cr' || chr(13) || chr(10) || 'lf'), (4, NULL), (5, repeat('y', 100)), (6, 'x' || chr(13) || 'y'), (7, 'x' || chr(13) || chr(10) || 'y'), (8, repeat('w', 63) || chr(13) || chr(10) || 'q' || chr(13))) t(i, s);
+
+statement ok
+COPY cells TO '${__TEST_DIR__}/cells_escaped.md' (FORMAT MARKDOWN);
+
+query
+SELECT content = '| i | s |' || chr(10) || '|---:|---|' || chr(10) || '| 1 | a\|b |' || chr(10) || '| 2 | ' || repeat('x', 70) || '\|<br><br>z |' || chr(10) || '| 3 | cr<br>lf |' || chr(10) || '| 4 |  |' || chr(10) || '| 5 | ' || repeat('y', 100) || ' |' || chr(10) || '| 6 | x<br>y |' || chr(10) || '| 7 | x<br>y |' || chr(10) || '| 8 | ' || repeat('w', 63) || '<br>q<br> |' || chr(10) FROM read_text('${__TEST_DIR__}/cells_escaped.md');
+----
+f
+
+statement ok
+COPY cells TO '${__TEST_DIR__}/cells_raw.md' (FORMAT MARKDOWN, escape_pipes false, escape_newlines false, null_value 'a|b');
+
+query
+SELECT content = '| i | s |' || chr(10) || '|---:|---|' || chr(10) || '| 1 | a|b |' || chr(10) || '| 2 | ' || repeat('x', 70) || '|' || chr(10) || chr(13) || 'z |' || chr(10) || '| 3 | cr' || chr(13) || chr(10) || 'lf |' || chr(10) || '| 4 | a|b |' || chr(10) || '| 5 | ' || repeat('y', 100) || ' |' || chr(10) || '| 6 | x' || chr(13) || 'y |' || chr(10) || '| 7 | x' || chr(13) || chr(10) || 'y |' || chr(10) || '| 8 | ' || repeat('w', 63) || chr(13) || chr(10) || 'q' || chr(13) || ' |' || chr(10) FROM read_text('${__TEST_DIR__}/cells_raw.md');
+----
+t
+
+statement ok
+COPY cells TO '${__TEST_DIR__}/cells_pipes_only.md' (FORMAT MARKDOWN, escape_newlines false);
+
+query
+SELECT content = '| i | s |' || chr(10) || '|---:|---|' || chr(10) || '| 1 | a\|b |' || chr(10) || '| 2 | ' || repeat('x', 70) || '\|' || chr(10) || chr(13) || 'z |' || chr(10) || '| 3 | cr' || chr(13) || chr(10) || 'lf |' || chr(10) || '| 4 |  |' || chr(10) || '| 5 | ' || repeat('y', 100) || ' |' || chr(10) || '| 6 | x' || chr(13) || 'y |' || chr(10) || '| 7 | x' || chr(13) || chr(10) || 'y |' || chr(10) || '| 8 | ' || repeat('w', 63) || chr(13) || chr(10) || 'q' || chr(13) || ' |' || chr(10) FROM read_text('${__TEST_DIR__}/cells_pipes_only.md');
+----
+t
+
+statement ok
+COPY (SELECT i, repeat('v', 20) AS s FROM range(250000) t(i)) TO '${__TEST_DIR__}/cells_big.md' (FORMAT MARKDOWN);
+
+query
+SELECT count(*), count(*) FILTER (WHERE line = '| i | s |'), count(DISTINCT line) FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/cells_big.md'));
+----
+250003	1	250003

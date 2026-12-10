@@ -26,7 +26,7 @@ from testlib.scheduler import BAD  # noqa: E402
 DIGEST_VERSION = "3"
 NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
-    "tests/drivers/*", "tests/duckdb/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
+    "tests/drivers/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
     "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
     "scripts/ci/build_base.sh",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
@@ -41,7 +41,7 @@ BUILD_INPUT_EXCEPTIONS = ("docs/*", "tests/sqllogic/sdb/pg/site_docs/*", "tests/
 SQLLOGIC_TEST_DIR = "tests/sqllogic/"
 BUNDLE_PATHS = (
     "bin/serenedb", "bin/serened", "bin/serenedb-tests", "bin/iresearch-tests", "bin/iresearch-load-tests",
-    "bin/re2-tests", "bin/croaring-tests", "third_party/duckdb/test/unittest", "CMakeCache.txt",
+    "bin/re2-tests", "bin/croaring-tests", "CMakeCache.txt",
     "bin/search-benchmark-game-build", "bin/search-benchmark-game-query",
 )
 BENCH_LATEST = "bench/main-latest.json"
@@ -465,17 +465,14 @@ def cmd_select_suites(args):
             out += ["--suite", "re2"]
         if args.croaring:
             out += ["--suite", "croaring"]
-        suites = [s for s in args.duckdb_suites.split(",") if s]
-        if suites and not args.no_duckdb:
-            out += ["--suite", "duckdb"]
-            for s in suites:
-                out += ["--duckdb-suite", s]
-        if "core" in suites:
+        if args.sqlsmith:
             out += ["--suite", "sqlsmith"]
-    if args.postgres == "all":
-        out += ["--postgres", "all"]
-    elif args.postgres == "changed":
-        out += ["--postgres", "changed", "--changed", "origin/main"]
+    modes = [(suite, getattr(args, suite)) for suite in ("postgres", "duck")]
+    for suite, mode in modes:
+        if mode:
+            out += [f"--{suite}", mode]
+    if any(mode == "changed" for _, mode in modes):
+        out += ["--changed", "origin/main"]
     print(" ".join(out))
 
 
@@ -790,11 +787,12 @@ def main(argv):
     p.add_argument("--iresearch", action="store_true")
     p.add_argument("--re2", action="store_true")
     p.add_argument("--croaring", action="store_true")
-    p.add_argument("--duckdb-suites", default="", help="comma-separated DuckDB suites")
-    p.add_argument("--no-duckdb", action="store_true",
-                   help="leave out DuckDB's suites the diff opens (sqlsmith still follows core)")
+    p.add_argument("--sqlsmith", action="store_true", help="fuzz with sqlsmith too")
     p.add_argument("--postgres", choices=("all", "changed"),
                    help="also validate the pg/ and any/pg/ tests against PostgreSQL: all of them, or "
+                        "those the diff against origin/main changes")
+    p.add_argument("--duck", choices=("all", "changed"),
+                   help="also validate the duck/ and any/duck/ tests against DuckDB: all of them, or "
                         "those the diff against origin/main changes")
     p.set_defaults(fn=cmd_select_suites)
     p = sub.add_parser("coverage-report", help="report the coverage of a change from a run's profiles")

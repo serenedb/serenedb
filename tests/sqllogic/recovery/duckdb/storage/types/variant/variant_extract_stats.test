@@ -1,0 +1,252 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+create table tbl(col VARIANT);
+
+statement ok
+insert into tbl select
+	['hello', 'world']
+from range(5) t(i)
+
+statement ok
+checkpoint
+
+# ------------------------------ Extract the child from the list ------------------------------
+
+query
+select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col[1]) s from tbl limit 1);
+----
+hello	world
+
+statement ok
+insert into tbl select 42::INTEGER from range(5) t(i)
+
+statement ok
+checkpoint
+
+query
+select s.fully_shredded from (select stats(col) s from tbl limit 1);
+----
+NULL
+
+# ------------------------------ Extracting the child from the list is not possible for some rows ------------------------------
+
+# Result is inconsistent, data isn't fully shredded
+query
+select stats(col[1]).shredding_state from tbl offset 5 limit 1;
+----
+INCONSISTENT
+
+statement ok
+delete from tbl where not variant_typeof(col).starts_with('ARRAY')
+
+statement ok
+insert into tbl select
+	[42, 21, 1337]
+from range(5)
+
+statement ok
+checkpoint
+
+# ------------------------------ Child of the list is no longer fully shredded, types differ ------------------------------
+
+query
+select stats(col[1]).shredding_state from tbl offset 5 limit 1;
+----
+INCONSISTENT
+
+statement ok
+delete from tbl;
+
+statement ok
+insert into tbl select {'a': 42, 'b': false} from range(5)
+
+statement ok
+checkpoint
+
+# We're shredded on VARCHAR[], so we can't propagate any stats for a field extract
+query
+select stats(col.a).shredding_state from tbl limit 1;
+----
+INCONSISTENT
+
+statement ok
+delete from tbl;
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# ------------------------------ Tests with OBJECT and the OBJECT's fields ------------------------------
+
+statement ok
+insert into tbl select {'a': 'test', 'b': false}
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Field 'a' is fully shredded
+query
+select s.fully_shredded.stats.min, s.fully_shredded.stats.max_string_length from (select stats(col.a) s from tbl limit 1);
+----
+test	4
+
+# Field 'b' is not shredded
+query
+select stats(col.b).shredding_state from tbl limit 1;
+----
+INCONSISTENT
+
+# OBJECT is fully shredded
+query
+select s.fully_shredded.a.stats.min from (select stats(col) s from tbl limit 1);
+----
+test
+
+statement ok
+insert into tbl select {'a': 42::INTEGER, 'b': false}
+
+# OBJECT is fully shredded, but we've inserted unshredded data so its INCONSISTENT
+query
+select stats(col).shredding_state from tbl limit 1;
+----
+INCONSISTENT
+
+statement ok
+checkpoint
+
+# We inserted a field a that's not a VARCHAR, but it's still an object, so the root remains fully shredded
+query
+select stats(col).shredding_state from tbl limit 1;
+----
+SHREDDED
+
+# But field a isn't fully shredded anymore:
+query
+select stats(col.a).shredding_state from tbl limit 1;
+----
+INCONSISTENT
+
+# Insert an object with additional field(s)
+statement ok
+insert into tbl select {'a': 'test', 'c': [42], 'b': false}
+
+statement ok
+checkpoint
+
+# Root is still fully shredded, even with an additional field it's always an OBJECT
+query
+select stats(col).shredding_state from tbl limit 1;
+----
+SHREDDED
+
+# Insert an object that's missing shredded field(s)
+statement ok
+insert into tbl select {'b': 1337::INTEGER}
+
+statement ok
+checkpoint
+
+# Root is still shredded
+query
+select stats(col).shredding_state from tbl limit 1;
+----
+SHREDDED
+
+# Now insert something that's NOT an OBJECT
+statement ok
+insert into tbl select 42::INTEGER
+
+statement ok
+checkpoint;
+
+# Now the root is no longer fully shredded
+query
+select s.fully_shredded from (select stats(col) s from tbl limit 1);
+----
+NULL
+
+# Data is not fully shredded on the extracted field, result is inconsistent
+query
+select stats(col.c).shredding_state from tbl order by rowid offset 2 limit 1;
+----
+INCONSISTENT
+
+# ------------------------------ Nested OBJECT paths (depth >= 2) ------------------------------
+
+statement ok
+delete from tbl;
+
+statement ok
+insert into tbl select {'a': {'b': 'hello', 'c': 'world'}} from range(5)
+
+statement ok
+checkpoint
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# A depth-2 path through nested shredded OBJECTs propagates stats
+query
+select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.b) s from tbl limit 1);
+----
+hello	hello
+
+query
+select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.c) s from tbl limit 1);
+----
+world	world
+
+query
+select stats(col.a.b).shredding_state from tbl limit 1;
+----
+SHREDDED
+
+# The intermediate OBJECT is fully shredded too
+query
+select stats(col.a).shredding_state from tbl limit 1;
+----
+SHREDDED

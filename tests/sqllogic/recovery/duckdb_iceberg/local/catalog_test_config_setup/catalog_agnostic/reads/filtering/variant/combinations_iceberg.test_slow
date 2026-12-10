@@ -1,0 +1,91 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: filters on different VARIANT fields prune different data files (and combine)
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_combo_tbl;
+
+# data file 1: 'a' low (1-3), 'b' low (100-102)
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_combo_tbl WITH ('format-version'='3') as from values
+({'a': 1, 'b': 100}::VARIANT),
+({'a': 2, 'b': 101}::VARIANT),
+({'a': 3, 'b': 102}::VARIANT) t(variant_col);
+
+# data file 2: 'a' high (10-12), 'b' high (200-202)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_combo_tbl values
+({'a': 10, 'b': 200}::VARIANT),
+({'a': 11, 'b': 201}::VARIANT),
+({'a': 12, 'b': 202}::VARIANT);
+
+statement ok
+call enable_logging('Iceberg');
+
+# filter on 'a' prunes data file 1 (max a = 3)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.a > 5;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# filter on 'b' prunes data file 2 (min b = 200)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.b < 150;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# combined: data file 1 fails (a > 5), data file 2 fails (b < 150) -> both pruned
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.a > 5 and variant_col.b < 150;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# the combined predicate eliminates every row
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.a > 5 and variant_col.b < 150;
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+# a predicate that matches both files prunes nothing
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.a > 0;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+0

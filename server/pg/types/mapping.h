@@ -23,8 +23,8 @@
 #include <absl/time/civil_time.h>
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <span>
 

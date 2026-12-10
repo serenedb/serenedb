@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/enums/role_capability.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>

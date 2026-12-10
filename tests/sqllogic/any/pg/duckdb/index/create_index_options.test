@@ -1,0 +1,9 @@
+mode skip https://github.com/serenedb/serenedb/issues/3076
+statement ok
+CREATE TABlE t1 (foo INT)
+
+# option names are case-insensitive, duplicates are rejected
+statement error
+CREATE INDEX i10 ON t1(foo) WITH (default = 5, DEFAULT = 6);
+----
+db error: ERROR: unrecognized parameter "default"

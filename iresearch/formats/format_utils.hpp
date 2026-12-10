@@ -22,35 +22,54 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/common/serializer/serialization_traits.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/formats/flush_state.hpp"
 
 namespace irs::format_utils {
 
-inline constexpr uint64_t kFooterCrcLen = sizeof(uint32_t);
+using MetaWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
+using MetaReader = absl::FunctionRef<void(duckdb::BinaryDeserializer&,
+                                          duckdb::InputFileReader&)>;
+using MetaName = absl::FunctionRef<std::string()>;
 
-inline constexpr duckdb::field_id_t kMetaFieldPacked =
-  duckdb::MESSAGE_TERMINATOR_FIELD_ID - 1;
+inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
+  return {reinterpret_cast<const char*>(stream.GetData()),
+          static_cast<size_t>(stream.GetPosition())};
+}
 
-struct Footer {
-  uint64_t data_len = 0;
-  uint32_t data_expected_crc32c = 0;
-};
+duckdb::MemoryStream Serialized(MetaWriter write);
 
-using FooterWriter = absl::FunctionRef<void(duckdb::BinarySerializer&)>;
-using FooterReader =
-  absl::FunctionRef<void(duckdb::BinaryDeserializer&, uint64_t)>;
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object);
 
-uint32_t WriteFooter(duckdb::BufferedFileWriter& out, FooterWriter write);
+void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
-Footer ReadFooter(const duckdb::InputFile& file, std::string_view name,
-                  FileSizes sizes, FooterReader read);
+duckdb::shared_ptr<duckdb::InputFile> OpenInput(
+  duckdb::FileSystem& fs, std::string_view root, std::string_view name,
+  uint64_t size, duckdb::MappedFileAccess access);
+
+template<typename Read>
+auto ReadRange(const duckdb::InputFile& file, uint64_t offset, uint64_t size,
+               Read&& read) {
+  file.Prefetch(offset, size);
+  absl::Cleanup evict = [&] { file.Evict(offset, size); };
+  duckdb::InputFileReader in{file};
+  in.Seek(offset);
+  return std::forward<Read>(read)(in);
+}
 
 std::unique_ptr<duckdb::BufferedFileWriter> OpenOutput(duckdb::FileSystem& fs,
                                                        std::string_view root,
@@ -63,8 +82,7 @@ duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
   duckdb::BufferedFileWriter& out);
 
 duckdb::shared_ptr<duckdb::InputFile> CloseOutput(
-  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind,
-  uint32_t footer);
+  duckdb::BufferedFileWriter& out, FileTracker& tracker, uint8_t kind);
 
 class LazyOutput {
  public:
@@ -86,6 +104,7 @@ class LazyOutput {
   }
 
   duckdb::shared_ptr<duckdb::InputFile> Close();
+  void Reset() noexcept { _out.reset(); }
 
  private:
   void Open();

@@ -1,5 +1,6 @@
 ---
 title: PIVOT
+description: "Reshape rows into columns with PIVOT: one column per value of the ON column, filled by the USING aggregate and grouped by GROUP BY."
 split: headings
 ---
 

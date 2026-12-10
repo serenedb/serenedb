@@ -1,0 +1,116 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Persisting tables in nested schemas (checkpoint + WAL) on storage v2.0.0
+
+statement ok
+CREATE SCHEMA parent;
+
+statement ok
+CREATE SCHEMA parent.child;
+
+statement ok
+CREATE TABLE parent.child.t1(i INTEGER);
+
+statement ok
+CREATE TABLE parent.child.t2(j INTEGER);
+
+# checkpoint so the tables go through storage serialization (not just the WAL)
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT database_name, schema_name, table_name FROM sdb_tables()
+WHERE table_name IN ('t1','t2') ORDER BY table_name;
+----
+nested_table_persist	child	t1
+nested_table_persist	child	t2
+
+# create another nested table and DO NOT checkpoint - exercise the WAL replay path
+statement ok
+CREATE TABLE parent.child.wal_table(k INTEGER);
+
+# drop one of the checkpointed tables (also WAL-only)
+statement ok
+DROP TABLE parent.child.t1;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT table_name FROM sdb_tables()
+WHERE table_name IN ('t1','t2','wal_table') ORDER BY table_name;
+----
+t2
+wal_table
+
+# cascade-dropping the parent schema removes the nested schema + all its tables; replay via the WAL
+statement ok
+DROP SCHEMA parent CASCADE;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name IN ('t2','wal_table');
+----
+0
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE schema_name IN ('parent','child');
+----
+0
+
+# and once more, but with a checkpoint after the cascade drop
+statement ok
+CREATE SCHEMA p2
+
+statement ok
+CREATE SCHEMA p2.c2
+
+statement ok
+CREATE TABLE p2.c2.tbl(i INTEGER)
+
+statement ok
+DROP SCHEMA p2 CASCADE
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name = 'tbl';
+----
+0

@@ -1,0 +1,45 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test SHOW TABLES between restarts
+
+# load the DB from disk
+query
+show tables
+----
+
+query
+select current_user
+----
+duckdb
+
+statement ok
+create table anno as select 42
+
+query
+show tables
+----
+anno
+
+statement ok
+drop table if exists anno
+
+query
+show tables
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+show tables
+----

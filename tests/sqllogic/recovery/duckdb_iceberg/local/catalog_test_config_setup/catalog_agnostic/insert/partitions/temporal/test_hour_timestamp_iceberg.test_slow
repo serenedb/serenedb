@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_hour_timestamp;
+
+# Test hour transform on TIMESTAMP column
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_hour_timestamp (id int, ts TIMESTAMP)
+PARTITIONED BY (hour(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_hour_timestamp
+select range, make_timestamp(2020, 6, 15, range % 6, range % 60, 0)
+from range(30);
+
+statement ok
+create table local_hour_ts as
+select range as id, make_timestamp(2020, 6, 15, range % 6, range % 60, 0) as ts
+from range(30);
+
+query nosort expected_result
+select * from local_hour_ts order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_hour_timestamp order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_hour_timestamp;
+----
+30

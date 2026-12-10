@@ -1,6 +1,7 @@
 ---
 title: Faceted Search & Term Dictionary
 sidebar_label: Term Dictionary
+description: "Compute facet counts, distinct values and autocomplete suggestions from an inverted index's term dictionary with ts_dict_agg and related aggregates."
 sidebar_position: 3
 split: headings
 ---

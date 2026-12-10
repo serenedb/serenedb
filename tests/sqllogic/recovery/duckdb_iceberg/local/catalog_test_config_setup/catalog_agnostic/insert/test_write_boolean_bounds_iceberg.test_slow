@@ -1,0 +1,46 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.bounds_boolean;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.bounds_boolean (
+b_mixed BOOLEAN,
+b_all_true BOOLEAN,
+b_all_false BOOLEAN,
+b_with_nulls BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.bounds_boolean values
+(false, true, false, NULL),
+(true, true, false, true);
+
+# Boolean bounds are serialized as a single byte (0x00 = false, 0x01 = true);
+# before this they were skipped entirely (a leftover from before duckdb#20222,
+# when RETURN_STATS did not produce boolean min/max), so readers could not
+# prune on boolean columns at all.
+query
+select column_name, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.bounds_boolean') order by all;
+----
+b_all_false	f	f
+b_all_true	t	t
+b_mixed	t	f
+b_with_nulls	t	t

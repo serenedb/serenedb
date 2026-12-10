@@ -1,5 +1,7 @@
 ---
-title: Debian / Ubuntu
+title: Install on Debian / Ubuntu
+sidebar_label: Debian / Ubuntu
+description: "Install SereneDB on Debian or Ubuntu from the .deb package and run it as a systemd service. Allow remote connections by changing the listen address."
 sidebar_position: 3
 split: page
 ---

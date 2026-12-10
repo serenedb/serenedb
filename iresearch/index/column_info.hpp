@@ -24,8 +24,8 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <duckdb/storage/storage_info.hpp>
 #include <functional>
+#include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <optional>
 #include <span>

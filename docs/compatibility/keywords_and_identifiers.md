@@ -1,5 +1,7 @@
 ---
-title: Keywords and Identifiers
+title: "Keywords and Identifiers: quoting and case sensitivity"
+sidebar_label: Keywords and Identifiers
+description: "How SereneDB treats keywords and identifiers: when to quote a name, how unquoted names fold to lowercase, and which nested keys are case-sensitive."
 split: headings
 ---
 
@@ -30,11 +32,6 @@ For example, recursively unnesting a struct whose nested fields repeat a name yi
 Database names are subject to the rules for [identifiers](#identifiers).
 
 Additionally, `temp` is the name of SereneDB's internal [database](../sql/functions/metadata.md#sdb_databases) of temporary objects, and no other database can have it.
-By default, a database attached from a file is named after its filename without the extension.
-The filename `temp.db` (as well as `temp.duckdb`) results in the database name `temp_db`.
-To give a database another name, use an alias, e.g.:
-
-<SqlLogicTest id="sql/dialect/keywords_and_identifiers/example_002" />
 
 ## Rules for Case-Sensitivity
 

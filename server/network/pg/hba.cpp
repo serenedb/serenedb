@@ -37,7 +37,7 @@
 #include <re2/re2.h>
 
 #include <cstring>
-#include <duckdb/common/string_util.hpp>
+#include <iresearch/common/string_util.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>

@@ -1,5 +1,6 @@
 ---
 title: CREATE SECRET
+description: "Add a secret to the Secrets Manager with CREATE SECRET and remove it with DROP SECRET. The command line client keeps CREATE SECRET in plain-text history."
 split: headings
 ---
 

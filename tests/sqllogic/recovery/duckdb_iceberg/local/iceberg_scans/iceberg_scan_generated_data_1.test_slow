@@ -1,0 +1,65 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test iceberg extension with the sf1 generated test set
+
+# Define the iceberg table
+
+statement ok
+CREATE DATABASE my_datalake;
+
+statement ok
+create schema my_datalake.default;
+
+statement ok
+create view my_datalake.default.pyspark_iceberg_table_v1 as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v1');
+
+# Define the intermediates table
+
+statement ok
+CREATE DATABASE intermediates;
+
+statement ok
+create schema intermediates.default;
+
+statement ok
+create view intermediates.default.pyspark_iceberg_table_v1 as select * from PARQUET_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/intermediates/spark-local/default/pyspark_iceberg_table_v1/last/data.parquet/*.parquet');
+
+# Check count matches
+query rowsort count_iceberg_scan
+SELECT count(*) FROM my_datalake.default.pyspark_iceberg_table_v1;
+----
+
+query rowsort count_iceberg_scan
+select count(*) from intermediates.default.pyspark_iceberg_table_v1;
+----
+
+# Check data is identical, sorting by uuid to guarantee unique order.
+query rowsort q1
+SELECT COUNT(*) FROM my_datalake.default.pyspark_iceberg_table_v1;
+----
+
+query rowsort q1
+SELECT COUNT(*) FROM intermediates.default.pyspark_iceberg_table_v1;
+----
+
+query rowsort q2
+SELECT COUNT(*), MIN(l_suppkey_long), MAX(l_suppkey_long), SUM(l_suppkey_long) FROM my_datalake.default.pyspark_iceberg_table_v1;
+----
+
+query rowsort q2
+SELECT COUNT(*), MIN(l_suppkey_long), MAX(l_suppkey_long), SUM(l_suppkey_long) FROM intermediates.default.pyspark_iceberg_table_v1;
+----
+
+# Full table compare: very slow
+query nosort q3
+SELECT * FROM my_datalake.default.pyspark_iceberg_table_v1 WHERE uuid NOT NULL ORDER BY uuid;
+----
+
+query nosort q3
+SELECT * FROM intermediates.default.pyspark_iceberg_table_v1  WHERE uuid NOT NULL ORDER BY uuid;
+----

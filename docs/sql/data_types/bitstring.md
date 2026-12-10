@@ -1,5 +1,6 @@
 ---
 title: Bitstring
+description: "The BITSTRING type, also called BIT, holds a variable number of bits. Create one by casting a string or a number, or make a fixed-length one with bitstring()."
 split: headings
 ---
 

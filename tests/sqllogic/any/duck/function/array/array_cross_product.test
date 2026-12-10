@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# This tests the vector cross product
+
+foreach TYPE DOUBLE FLOAT
+
+query rowsort
+SELECT array_cross_product(l, r) FROM (VALUES
+	([-1, -2, 3]::${TYPE}[3], [4, 0, -8]::${TYPE}[3]),
+	([1,2,3]::${TYPE}[3], [1,5,7]::${TYPE}[3]),
+	([1,2,3]::${TYPE}[3], NULL::${TYPE}[3]),
+	(NULL::${TYPE}[3], [1,5,7]::${TYPE}[3]),
+	(NULL::${TYPE}[3], NULL::${TYPE}[3])
+) as t(l,r);
+----
+NULL
+NULL
+NULL
+{-1,-4,3}
+{16,4,8}
+
+# Constant case
+query
+SELECT array_cross_product([1,2,3]::${TYPE}[3], [1,5,7]::${TYPE}[3]);
+----
+{-1,-4,3}
+
+# Constant Null case
+query
+SELECT array_cross_product([1,2,3]::${TYPE}[3], NULL::${TYPE}[3]);
+----
+NULL
+
+statement error array_cross_product: left argument can not contain NULL values
+SELECT array_cross_product([1,NULL,3]::${TYPE}[3], [1,5,7]::${TYPE}[3]);
+
+statement error array_cross_product: right argument can not contain NULL values
+SELECT array_cross_product([1,5,7]::${TYPE}[3], [1,NULL,3]::${TYPE}[3]);
+
+# Now we can also try implict casts
+query
+SELECT array_cross_product(array_value(1,2,3), array_value(1.0,5.0,7.0)::${TYPE}[3]);
+----
+{-1,-4,3}
+
+endloop

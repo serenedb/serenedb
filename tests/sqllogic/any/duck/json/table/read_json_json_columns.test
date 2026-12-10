@@ -1,0 +1,28 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: JSON columns of read_json, at the top and inside a STRUCT, hold each value as the JSON writer writes it
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT * FROM (VALUES
+	('{"s": {"j": {"a": 1, "b": [1, 2.50, null], "c": "xA"}, "k": 1}, "t": [ 1e5 , -0, "null" ]}'),
+	('{"s": {"j": null, "k": 2}, "t": null}'),
+	('{"s": {"j": "null", "k": 3}, "t": {"deep": {"x": [true, false, {}]}}}'),
+	('{"s": null, "t": 12345678901234567890123}'),
+	('{"s": {"k": 5}, "t": "  spaced  "}')
+) t(line)) TO '${__TEST_DIR__}/json_columns.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT s.j::VARCHAR, s.k, t::VARCHAR, s.j IS NULL, t IS NULL FROM read_ndjson('${__TEST_DIR__}/json_columns.ndjson', columns := {s: 'STRUCT(j JSON, k INTEGER)', t: 'JSON'})
+----
+"null"	3	{"deep":{"x":[true,false,{}]}}	f	f
+NULL	2	NULL	t	t
+NULL	5	"  spaced  "	t	f
+NULL	NULL	12345678901234567890123	t	f
+{"a":1,"b":[1,2.5,null],"c":"xA"}	1	[100000.0,0,"null"]	f	f

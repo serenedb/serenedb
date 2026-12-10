@@ -357,7 +357,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
   const auto* field = seg.Field(kBody);
   ASSERT_NE(nullptr, field);
   const auto norm_id = field->meta().norm;
-  const auto* col = seg.Base().Index().Norms().Column(norm_id);
+  const auto* col = seg.Base().Reader().Norms().Column(norm_id);
   ASSERT_NE(nullptr, col);
   ASSERT_EQ(3u, col->RegionCount())
     << "expected 4+4+2 layout, got " << col->RegionCount();

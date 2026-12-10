@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Test union types with ambiguous members
+
+# disallow members with same name (case insensitive)
+statement error
+CREATE TABLE tbl(a UNION(b INT, b INT));
+----
+<REGEX>:.*Duplicate type parameter.*
+
+
+statement error
+CREATE TABLE tbl(a UNION(b INT, B INT));
+----
+<REGEX>:.*Duplicate type parameter.*
+
+
+# allow members with same type
+statement ok
+CREATE TABLE tbl(a UNION(b INT, c INT));
+
+# allow inserting explicitly tagged values using the union_value function 
+# to create singleton unions and utilizing the union(A) -> union(A,B) cast
+
+statement ok
+INSERT INTO tbl VALUES (union_value(b := 1)), (union_value(c := 2)), (union_value(b := 3));

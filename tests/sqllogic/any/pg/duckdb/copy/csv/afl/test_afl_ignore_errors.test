@@ -1,0 +1,10 @@
+control substitution on
+
+# description: Test AFL CSV Files work with ingore errors set to true
+
+loop i 1 56
+
+statement maybe .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/ignore_errors/${i}.csv', ignore_errors = true)
+
+endloop

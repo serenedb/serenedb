@@ -44,9 +44,10 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
 #include <functional>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <span>
 #include <string>
@@ -55,6 +56,7 @@
 #include <tuple>
 #include <vector>
 
+#include "engine_context.h"
 #include "server/utils/stack_trace.h"
 
 extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
@@ -159,19 +161,7 @@ namespace {
 constexpr std::chrono::milliseconds kTimeout{100};
 constexpr char kPollThreadName[] = "sdb_test_poll";
 
-duckdb::DuckDB& Database() {
-  static const auto kDatabase = [] {
-    duckdb::DBConfig config;
-    config.SetOptionByName("threads", duckdb::Value::UBIGINT(1));
-    return std::make_unique<duckdb::DuckDB>(nullptr, &config);
-  }();
-  return *kDatabase;
-}
-
-duckdb::ClientContext& Context() {
-  static duckdb::Connection gConnection{Database()};
-  return *gConnection.context;
-}
+duckdb::ClientContext& Context() { return test::EngineContext(); }
 
 [[clang::noinline, clang::disable_tail_calls]] void WaitInNotification(
   const absl::Notification& stop) {
@@ -563,7 +553,7 @@ TEST(StackTrace, AHandlerStuckUnwindingStopsUnwindingUntilItReturns) {
 bool InStackHandler(pid_t tid) { return SignalInMask(tid, "SigBlk", SIGRTMIN); }
 
 TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
-  duckdb::Connection waiter{Database()};
+  duckdb::Connection waiter{irs::DuckDBEngine::Instance().instance()};
   std::atomic<uint64_t> hold = 1;
   std::atomic<bool> stop = false;
   Thread held{[&] { SdbHeldCfiSpin(&hold, &stop); }};

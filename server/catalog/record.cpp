@@ -28,21 +28,22 @@
 #include <algorithm>
 #include <compare>
 #include <cstring>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/secret/secret_manager.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/parsed_data/alter_job_info.hpp>
-#include <duckdb/parser/parsed_data/alter_sequence_info.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/comment_on_column_info.hpp>
-#include <duckdb/parser/parsed_data/create_info.hpp>
-#include <duckdb/parser/parsed_data/create_schema_info.hpp>
-#include <duckdb/parser/parsed_data/create_trigger_info.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
+#include <iresearch/parser/parsed_data/create_info.hpp>
+#include <iresearch/parser/parsed_data/create_schema_info.hpp>
+#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -56,7 +57,6 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/inverted_index.h"
-#include "catalog/entry/role.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry_set.h"
 #include "catalog/secret_store.h"
@@ -497,33 +497,7 @@ duckdb::vector<duckdb::idx_t> References(const Change& change) {
   if (change.set->Members()) {
     ForEachSubject(subject, add);
   } else {
-    add(subject.permissions.owner);
-    for (const auto& item : subject.permissions.acl) {
-      add(item.grantee);
-      add(item.grantor);
-    }
-  }
-  for (const auto& defaults : subject.permissions.defaults) {
-    add(defaults.role);
-    for (const auto& item : defaults.acl) {
-      add(item.grantee);
-      add(item.grantor);
-    }
-  }
-  if (subject.type == duckdb::CatalogType::TABLE_ENTRY) {
-    for (const auto& column :
-         subject.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
-      for (const auto& item : column.Acl()) {
-        add(item.grantee);
-        add(item.grantor);
-      }
-    }
-  }
-  if (subject.type == duckdb::CatalogType::ROLE_ENTRY) {
-    for (const auto& membership : subject.Cast<RoleCatalogEntry>().MemberOf()) {
-      add(membership.role);
-      add(membership.grantor);
-    }
+    ForEachRoleReference(subject, add);
   }
   absl::c_sort(references);
   references.erase(std::ranges::unique(references).begin(), references.end());
@@ -641,7 +615,12 @@ duckdb::vector<std::string> Supersedes(const duckdb::AlterInfo& info,
       keys.emplace_back(kDefinition);
       break;
     case duckdb::AlterType::SET_COMMENT:
-      keys.emplace_back(kComment);
+      if (const auto overload =
+            info.Cast<duckdb::SetCommentInfo>().overload_oid) {
+        keys.push_back(absl::StrCat(kComment, ":", overload));
+      } else {
+        keys.emplace_back(kComment);
+      }
       break;
     case duckdb::AlterType::SET_COLUMN_COMMENT:
       keys.push_back(
@@ -731,8 +710,13 @@ void WriteChangeBody(const Change& change, RecordBuffer& out) {
   duckdb::BinarySerializer serializer{out};
   serializer.Begin();
   if (change.kind == ChangeKind::Create) {
-    serializer.WritePropertyWithDefault(100, "info",
-                                        subject.GetSerializedInfo());
+    auto info = subject.GetSerializedInfo();
+    SDB_IF_FAILURE("database_without_tablespace") {
+      if (subject.type == duckdb::CatalogType::DATABASE_ENTRY) {
+        info->tablespace_oid = 0;
+      }
+    }
+    serializer.WritePropertyWithDefault(100, "info", info);
   } else {
     if (!change.alter.empty()) {
       serializer.OnPropertyBegin(101, "alter");
@@ -1077,6 +1061,12 @@ std::vector<std::vector<uint8_t>> CompactHistory(
     const auto it = live.find(Key{catalog, oid});
     return it == live.end() ? kNoLife : it->second;
   };
+  const auto scope_of = [&](duckdb::idx_t catalog, duckdb::idx_t oid) {
+    const auto life = life_of(catalog, oid);
+    return life != kNoLife || catalog == ClusterCatalog::kRecordId
+             ? life
+             : life_of(ClusterCatalog::kRecordId, catalog);
+  };
   const auto state_key = [&](size_t life, duckdb::idx_t catalog,
                              duckdb::idx_t oid, duckdb::idx_t relation) {
     return life == kNoLife
@@ -1125,10 +1115,11 @@ std::vector<std::vector<uint8_t>> CompactHistory(
         }
         case ChangeKind::Drop: {
           const auto life = life_of(change.catalog, change.oid);
-          change_life.push_back(life);
           if (life == kNoLife) {
+            change_life.push_back(scope_of(change.catalog, change.oid));
             break;
           }
+          change_life.push_back(life);
           end(life, at);
           end_all(owned, key, at);
           if (change.catalog == ClusterCatalog::kRecordId) {
@@ -1137,7 +1128,7 @@ std::vector<std::vector<uint8_t>> CompactHistory(
           break;
         }
         default:
-          change_life.push_back(life_of(change.catalog, change.oid));
+          change_life.push_back(scope_of(change.catalog, change.oid));
           break;
       }
     }
@@ -1146,7 +1137,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
       const auto key =
         state_key(life, update.catalog, update.oid, update.relation);
       auto [it, inserted] = lsns.try_emplace(
-        key, Slot<LsnRecord>{.record = r, .life = life, .value = update});
+        key, Slot<LsnRecord>{.record = r,
+                             .life = scope_of(update.catalog, update.oid),
+                             .value = update});
       if (inserted) {
         continue;
       }
@@ -1167,7 +1160,9 @@ std::vector<std::vector<uint8_t>> CompactHistory(
       const auto life = life_of(value.catalog, value.oid);
       auto& slot = sequences[state_key(life, value.catalog, value.oid, 0)];
       if (slot.value.usage_count <= value.usage_count) {
-        slot = {.record = r, .life = life, .value = std::move(value)};
+        slot = {.record = r,
+                .life = scope_of(value.catalog, value.oid),
+                .value = std::move(value)};
       }
     }
     for (auto& secret : record.secrets) {
@@ -1275,7 +1270,8 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
                                         search::Writes& writes) {
   std::vector<const Change*> changes;
   std::vector<const Change*> secrets;
-  std::vector<duckdb::SequenceCatalogEntry*> sequences;
+  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::SequenceCatalogEntry*>
+    sequences;
   for (const auto& change : transaction.Changes()) {
     auto& subject = change.Subject();
     if (subject.type == duckdb::CatalogType::SECRET_ENTRY) {
@@ -1288,9 +1284,13 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         (change.kind != ChangeKind::Alter || !change.alter.empty()) &&
         Owner(subject).Durable()) {
       changes.push_back(&change);
-      if (subject.type == duckdb::CatalogType::SEQUENCE_ENTRY &&
-          change.kind != ChangeKind::Drop && !subject.temporary) {
-        sequences.push_back(&subject.Cast<duckdb::SequenceCatalogEntry>());
+      if (subject.type == duckdb::CatalogType::SEQUENCE_ENTRY) {
+        if (change.kind == ChangeKind::Drop) {
+          sequences.erase(subject.oid);
+        } else {
+          sequences.insert_or_assign(
+            subject.oid, &subject.Cast<duckdb::SequenceCatalogEntry>());
+        }
       }
     }
   }
@@ -1328,7 +1328,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
       .assign = update.assign,
     });
   }
-  for (auto* sequence : sequences) {
+  for (const auto& [oid, sequence] : sequences) {
     const auto data = sequence->GetData();
     record.sequences.push_back({
       .catalog = Owner(*sequence).RecordId(),

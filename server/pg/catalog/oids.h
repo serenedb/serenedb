@@ -22,7 +22,8 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
+#include <iresearch/catalog/acl.hpp>
+#include <iresearch/common/constants.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string_view>
@@ -33,10 +34,6 @@ inline constexpr uint64_t kInvalidOid = 0;
 
 constexpr uint32_t WireOid(uint64_t oid) { return static_cast<uint32_t>(oid); }
 
-// Postgres' PUBLIC pseudo-role. It is not a role id at all: 0 is the oid no
-// pg_authid row can carry, which is what lets an acl item name "everybody".
-inline constexpr duckdb::idx_t kPublicGrantee = 0;
-
 inline constexpr int32_t kSqlAsciiEncoding = 0;
 inline constexpr int32_t kUtf8Encoding = 6;
 inline constexpr int32_t kLatin1Encoding = 8;
@@ -46,7 +43,7 @@ inline constexpr duckdb::idx_t kMaxSystem = 262144;
 
 #include "pg/catalog/generated/catalog_oids.gen.inc"
 
-inline constexpr duckdb::idx_t kRootUser = kMinSystem;
+inline constexpr duckdb::idx_t kRootUser = duckdb::BOOTSTRAP_ROLE_OID;
 
 inline constexpr duckdb::idx_t kPgAmInverted = kMinSystem + 300;
 inline constexpr duckdb::idx_t kPgAmIResearch = kMinSystem + 301;
@@ -74,7 +71,6 @@ inline constexpr std::array kForeignDataWrappers{
   SystemObject{kMinSystem + 500, "clickhouse_fdw"},
   SystemObject{kMinSystem + 501, "iceberg_fdw"},
   SystemObject{kMinSystem + 502, "postgres_fdw"},
-  SystemObject{kMinSystem + 503, "duckdb_fdw"},
   SystemObject{kMinSystem + 504, "serenedb_fdw"},
 };
 

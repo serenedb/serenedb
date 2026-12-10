@@ -26,7 +26,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/geo_parsers.hpp"
 #include "iresearch/search/filters/geo_filter.hpp"
@@ -37,9 +37,8 @@ namespace irs {
 template<typename Parser, typename Acceptor>
 class GeoVerifier {
  public:
-  GeoVerifier(const ColumnReader& stored_field,
-              const SegmentColumns& col_reader, Parser& parser,
-              Acceptor& acceptor)
+  GeoVerifier(const ColumnReader& stored_field, const SegmentReader& col_reader,
+              Parser& parser, Acceptor& acceptor)
     : _cursor{col_reader, stored_field}, _acceptor{acceptor}, _parser{parser} {
     SeedShape(_parser, _shape);
   }
@@ -85,7 +84,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
 
   struct Recipe {
     const ColumnReader* stored_field = nullptr;
-    const SegmentColumns* col_reader = nullptr;
+    const SegmentReader* col_reader = nullptr;
     const Parser* parser = nullptr;
     const Acceptor* acceptor = nullptr;
 
@@ -99,7 +98,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
   Recipe MakeRecipe() const {
     const auto* stored_field = this->_segment.Column(_store_field_id);
     SDB_ASSERT(stored_field);
-    return {stored_field, &this->_segment.Base().Columns(), &_parser,
+    return {stored_field, &this->_segment.Base().Reader(), &_parser,
             &_acceptor};
   }
 

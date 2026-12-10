@@ -123,7 +123,7 @@ irs::detail::RawRecipe StoredVectors(const irs::SegmentView& segment,
                                      const VectorScorerOptions& vs) {
   const irs::detail::RawRecipe recipe{
     .column = segment.Column(vs.field_id),
-    .reader = &segment.Base().Columns(),
+    .reader = &segment.Base().Reader(),
     .query = vs.query_vector,
     .d = vs.dims,
     .metric = vs.metric,
@@ -179,7 +179,7 @@ DistanceExplainer::DistanceExplainer(const irs::SegmentView& segment,
     _reader{StoredVectors(segment, vs)} {
   const auto& stored = *segment.Column(vs.field_id);
   if (irs::detail::MayHaveNullRows(stored)) {
-    _validity.emplace(segment.Base().Columns(), stored);
+    _validity.emplace(segment.Base().Reader(), stored);
   }
 }
 

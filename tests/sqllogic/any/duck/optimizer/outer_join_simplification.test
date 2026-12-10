@@ -1,0 +1,164 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+
+# description: Test OuterJoinSimplification optimizer
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# Then a bunch of correct result checks
+query
+SELECT l.i, r.i
+FROM range(3) l(i)
+FULL OUTER JOIN range(2) r(i) ON l.i = r.i
+WHERE r.i IS NOT NULL
+ORDER BY 2;
+----
+0	0
+1	1
+
+query
+SELECT l.i, r.i
+FROM range(2) l(i)
+FULL OUTER JOIN range(3) r(i) ON l.i = r.i
+WHERE l.i IS NOT NULL
+ORDER BY 1;
+----
+0	0
+1	1
+
+query
+SELECT l.i, r.i
+FROM range(3) l(i)
+FULL OUTER JOIN range(3) r(i) ON l.i = r.i
+WHERE l.i IS NOT NULL AND r.i IS NOT NULL
+ORDER BY 1;
+----
+0	0
+1	1
+2	2
+
+query
+SELECT l.i
+FROM (VALUES (NULL), (1), (2), (3)) l(i)
+LEFT JOIN (VALUES (NULL), (1), (1)) r(i) ON l.i = r.i
+WHERE r.i IS NULL
+ORDER BY 1 NULLS FIRST;
+----
+NULL
+2
+3
+
+query
+SELECT li
+FROM (
+    SELECT l.i AS li, r.i AS ri
+    FROM range(3) l(i)
+    LEFT JOIN range(2) r(i) ON l.i = r.i
+) t
+WHERE ri IS NULL
+ORDER BY 1;
+----
+2
+
+query
+SELECT l.i, r.i
+FROM range(3) l(i)
+LEFT JOIN range(2) r(i) ON l.i = r.i
+WHERE r.i IS NULL
+ORDER BY 1;
+----
+2	NULL
+
+query
+SELECT l.i, r.v
+FROM (VALUES (1), (2), (3)) l(i)
+LEFT JOIN (VALUES (1, 10), (2, 20)) r(i, v) ON l.i = r.i
+WHERE r.i IS NULL
+ORDER BY 1;
+----
+3	NULL
+
+query
+SELECT l.i
+FROM (VALUES (1), (2), (3)) l(i)
+LEFT JOIN (VALUES (1), (2)) r(i) ON l.i = r.i
+WHERE CAST(r.i AS BIGINT) IS NULL
+ORDER BY 1;
+----
+3
+
+query
+SELECT l.i
+FROM (VALUES (1), (2), (3)) l(i)
+LEFT JOIN (VALUES (1), (2)) r(i) ON l.i = CAST(r.i AS BIGINT)
+WHERE CAST(r.i AS BIGINT) IS NULL
+ORDER BY 1;
+----
+3
+
+query
+SELECT l.s
+FROM (VALUES ('x'), ('2'), ('3')) l(s)
+LEFT JOIN (VALUES ('x'), ('2')) r(s) ON l.s = r.s
+WHERE TRY_CAST(r.s AS INTEGER) IS NULL
+ORDER BY 1;
+----
+3
+x
+
+statement error
+SELECT l.s
+FROM (VALUES ('x'), ('2'), ('3')) l(s)
+LEFT JOIN (VALUES ('x'), ('2')) r(s) ON l.s = r.s
+WHERE CAST(r.s AS INTEGER) IS NULL
+ORDER BY 1;
+----
+<REGEX>:.*Could not convert string 'x' to INT32.*
+
+
+query
+SELECT l.i
+FROM (VALUES (1), (2), (3)) l(i)
+LEFT JOIN (VALUES (1, NULL), (2, 5)) r(i, v) ON l.i = r.i
+WHERE r.v IS NULL
+ORDER BY 1;
+----
+1
+3
+
+query
+SELECT l.i
+FROM (VALUES (NULL), (1), (2)) l(i)
+LEFT JOIN (VALUES (NULL), (1)) r(i) ON l.i IS NOT DISTINCT FROM r.i
+WHERE r.i IS NULL
+ORDER BY 1 NULLS FIRST;
+----
+NULL
+2
+
+query
+SELECT l.i, r.i
+FROM range(3) l(i)
+LEFT JOIN range(3) r(i) ON l.i = r.i AND r.i = 1
+ORDER BY 1;
+----
+0	NULL
+1	1
+2	NULL
+
+query
+SELECT t.li, x.j
+FROM (
+    SELECT l.i AS li, r.i AS ri
+    FROM range(4) l(i)
+    LEFT JOIN range(2) r(i) ON l.i = r.i
+) t
+INNER JOIN range(2) x(j) ON t.ri = x.j
+ORDER BY 1;
+----
+0	0
+1	1
+
+statement ok
+CALL dsdgen(sf=0.01);

@@ -1,0 +1,78 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Simplify boolean wrappers around filter predicates
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+statement ok
+CREATE TABLE integers AS SELECT range::BIGINT AS x FROM range(4096);
+
+foreach wrapper = IS
+
+query
+SELECT count(*) FROM integers WHERE (x < 3000) ${wrapper} FALSE;
+----
+1096
+
+endloop
+
+query
+SELECT count(*) FROM integers WHERE FALSE = (x < 3000);
+----
+1096
+
+statement ok
+CREATE TABLE booleans(p BOOLEAN);
+
+statement ok
+INSERT INTO booleans VALUES (true), (false), (NULL);
+
+# IS TRUE must retain its NULL semantics outside a root filter predicate
+query
+SELECT p, p = true, p IS TRUE FROM booleans ORDER BY p NULLS LAST;
+----
+f	f	f
+t	t	t
+NULL	NULL	f
+
+query
+SELECT FALSE = (p = true), (p = true) = FALSE, (p = true) IS FALSE FROM booleans ORDER BY p NULLS LAST;
+----
+t	t	t
+f	f	f
+NULL	NULL	f
+
+# Rewriting a nested IS TRUE/FALSE would incorrectly exclude the NULL row
+foreach value TRUE FALSE
+
+query
+SELECT count(*) FROM booleans WHERE NOT ((p = true) IS ${value});
+----
+2
+
+endloop
+
+statement ok
+CREATE SEQUENCE s;
+
+# The rewrite must not duplicate volatile expressions
+query
+SELECT count(*) FROM booleans WHERE (nextval('s') > 0) IS TRUE;
+----
+3
+
+query
+SELECT currval('s');
+----
+3
+
+# The rewrite must preserve throwing expressions
+statement error expected
+SELECT count(*) FROM booleans WHERE (error('expected')::INTEGER > 0) IS TRUE;

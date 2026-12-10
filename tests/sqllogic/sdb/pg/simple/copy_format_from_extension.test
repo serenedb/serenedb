@@ -71,6 +71,150 @@ a	b
 2	y
 
 
+statement count 2
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2 AS a, 'y' AS b)
+TO '${__TEST_DIR__}/cfx.jsonl';
+
+query
+SELECT a, b FROM '${__TEST_DIR__}/cfx.jsonl' ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement count 2
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2 AS a, 'y' AS b)
+TO '${__TEST_DIR__}/cfx.ndjson';
+
+query
+SELECT a, b FROM '${__TEST_DIR__}/cfx.ndjson' ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement count 1
+COPY (SELECT ST_Point(1, 2) AS geom, 'x' AS b)
+TO '${__TEST_DIR__}/cfx.geojson';
+
+query
+SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojson';
+----
+geometry	b
+POINT (1 2)	x
+
+
+statement count 1
+COPY (SELECT ST_Point(1, 2) AS geom, 'x' AS b)
+TO '${__TEST_DIR__}/cfx.geojsonl';
+
+query
+SELECT ST_AsText(geometry) AS geometry, b FROM '${__TEST_DIR__}/cfx.geojsonl';
+----
+geometry	b
+POINT (1 2)	x
+
+
+statement count 2
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2 AS a, 'y' AS b)
+TO '${__TEST_DIR__}/cfx.avro';
+
+query
+SELECT a, b FROM '${__TEST_DIR__}/cfx.avro' ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement count 2
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2 AS a, 'y' AS b)
+TO '${__TEST_DIR__}/cfx.arrow';
+
+query
+SELECT a, b FROM '${__TEST_DIR__}/cfx.arrow' ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement count 2
+COPY (SELECT 1 AS a, 'x' AS b UNION ALL SELECT 2 AS a, 'y' AS b)
+TO '${__TEST_DIR__}/cfx.arrows';
+
+query
+SELECT a, b FROM '${__TEST_DIR__}/cfx.arrows' ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+statement count 1
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/cfx.md';
+
+query
+SELECT replace(content, chr(10), '<lf>') AS content FROM '${__TEST_DIR__}/cfx.md';
+----
+content
+| a | b |<lf>|---:|---|<lf>| 1 | x |<lf>
+
+
+statement count 1
+COPY (SELECT 1 AS a, 'x' AS b) TO '${__TEST_DIR__}/cfx.markdown';
+
+query
+SELECT replace(content, chr(10), '<lf>') AS content FROM '${__TEST_DIR__}/cfx.markdown';
+----
+content
+| a | b |<lf>|---:|---|<lf>| 1 | x |<lf>
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.xlsx';
+----
+db error: ERROR: Copy Function with name xlsx does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.xlsx.gz';
+----
+db error: ERROR: Copy Function with name xlsx does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.shp';
+----
+db error: ERROR: Copy Function with name shp does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.gpkg';
+----
+db error: ERROR: Copy Function with name gpkg does not exist!
+Did you mean "<slt:ignore>"?
+
+
+statement error
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/cfx_none.fgb';
+----
+db error: ERROR: Copy Function with name fgb does not exist!
+Did you mean "<slt:ignore>"?
+
+
+query
+SELECT count(*) AS files FROM glob('${__TEST_DIR__}/cfx_none*');
+----
+files
+0
+
+
 statement ok
 CREATE TABLE cfx_text (a INT, b TEXT);
 
@@ -192,4 +336,4 @@ a	b
 statement error
 COPY cfx_text FROM '${__TEST_DIR__}/cfx.dat' (QUOTE '"');
 ----
-db error: ERROR: COPY option "quote" is only available in CSV mode
+db error: ERROR: COPY QUOTE requires CSV mode

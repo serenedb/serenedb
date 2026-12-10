@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/import/s3_express_one
 - /docs/guides/network_cloud_storage/s3_express_one
 - /docs/preview/guides/network_cloud_storage/s3_express_one
 - /docs/stable/guides/network_cloud_storage/s3_express_one
-title: S3 Express One
+title: "S3 Express One: set the endpoint and query buckets"
+sidebar_label: S3 Express One
+description: "Read files from S3 Express One Zone buckets in SereneDB: set the s3express endpoint in an S3 secret, find your availability zone ID, and query s3:// paths."
 split: page
 ---
 

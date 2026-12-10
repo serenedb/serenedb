@@ -290,9 +290,9 @@ SELECT * REPLACE (
 FROM parquet_metadata('${__TEST_DIR__}/data_import_and_export_parquet_overview_example_010_1_test_parquet.parquet');
 ----
 file_name	row_group_id	row_group_num_rows	row_group_num_columns	row_group_bytes	column_id	file_offset	num_values	path_in_schema	type	stats_min	stats_max	stats_null_count	stats_distinct_count	stats_min_value	stats_max_value	compression	encodings	index_page_offset	dictionary_page_offset	data_page_offset	total_compressed_size	total_uncompressed_size	key_value_metadata	bloom_filter_offset	bloom_filter_length	min_is_exact	max_is_exact	row_group_compressed_bytes	geo_bbox	geo_types	encoding_stats	stats_nan_count
-test.parquet	0	2	3	<slt:ignore>	0	<slt:ignore>	2	id	INT32	1	2	0	NULL	1	2	SNAPPY	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
-test.parquet	0	2	3	<slt:ignore>	1	<slt:ignore>	2	name	BYTE_ARRAY	alpha	beta	0	NULL	alpha	beta	SNAPPY	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
-test.parquet	0	2	3	<slt:ignore>	2	<slt:ignore>	2	value	INT32	10	20	0	NULL	10	20	SNAPPY	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
+test.parquet	0	2	3	<slt:ignore>	0	<slt:ignore>	2	id	INT32	1	2	0	NULL	1	2	ZSTD	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
+test.parquet	0	2	3	<slt:ignore>	1	<slt:ignore>	2	name	BYTE_ARRAY	alpha	beta	0	NULL	alpha	beta	ZSTD	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
+test.parquet	0	2	3	<slt:ignore>	2	<slt:ignore>	2	value	INT32	10	20	0	NULL	10	20	ZSTD	PLAIN	NULL	NULL	<slt:ignore>	<slt:ignore>	<slt:ignore>	{}	NULL	NULL	t	t	<slt:ignore>	NULL	NULL	{"(DATA_PAGE,PLAIN,1)"}	NULL
 
 # DOCS_TEST: example_011
 
@@ -453,10 +453,10 @@ COPY
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS parquet_overview_export_016;
+DROP DATABASE IF EXISTS parquet_overview_export_016;
 
 statement ok
-ATTACH ':memory:' AS parquet_overview_export_016;
+CREATE DATABASE parquet_overview_export_016;
 
 statement ok
 USE parquet_overview_export_016;
@@ -471,7 +471,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH parquet_overview_export_016;
+DROP DATABASE parquet_overview_export_016;
 
 # DOCS_TEST: example_017
 
@@ -829,10 +829,10 @@ COPY
 # DOCS_TEST_BODY
 
 statement ok
-DETACH IF EXISTS parquet_overview_export_035;
+DROP DATABASE IF EXISTS parquet_overview_export_035;
 
 statement ok
-ATTACH ':memory:' AS parquet_overview_export_035;
+CREATE DATABASE parquet_overview_export_035;
 
 statement ok
 USE parquet_overview_export_035;
@@ -847,4 +847,113 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH parquet_overview_export_035;
+DROP DATABASE parquet_overview_export_035;
+
+# DOCS_TEST: pg_types_write
+
+# DOCS_TEST_RAW
+#| CREATE TABLE devices (
+#|     id INTEGER,
+#|     mac MACADDR,
+#|     ports INT4RANGE,
+#|     coords POINT,
+#|     tags TEXT[]
+#| );
+#|
+#| INSERT INTO devices VALUES
+#|     (1, '08:00:2b:01:02:03', '[8000,8010)', '(1,2)', ARRAY['lab', 'rack 4']);
+#|
+#| COPY devices TO 'devices.parquet';
+#|
+#| SELECT pg_typeof(mac) AS mac_type, mac, ports, coords, tags
+#| FROM 'devices.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE devices (
+    id INTEGER,
+    mac MACADDR,
+    ports INT4RANGE,
+    coords POINT,
+    tags TEXT[]
+);
+
+statement ok
+INSERT INTO devices VALUES
+    (1, '08:00:2b:01:02:03', '[8000,8010)', '(1,2)', ARRAY['lab', 'rack 4']);
+
+statement ok
+COPY devices TO '${__TEST_DIR__}/data_import_and_export_parquet_overview_devices.parquet';
+
+query
+SELECT pg_typeof(mac) AS mac_type, mac, ports, coords, tags
+FROM '${__TEST_DIR__}/data_import_and_export_parquet_overview_devices.parquet';
+----
+mac_type	mac	ports	coords	tags
+text	08:00:2b:01:02:03	[8000,8010)	(1,2)	{lab,"rack 4"}
+
+# DOCS_TEST: pg_types_read_back
+
+# DOCS_TEST_RAW
+#| CREATE TABLE devices_copy (
+#|     id INTEGER,
+#|     mac MACADDR,
+#|     ports INT4RANGE,
+#|     coords POINT,
+#|     tags TEXT[]
+#| );
+#|
+#| COPY devices_copy FROM 'devices.parquet';
+#|
+#| SELECT pg_typeof(mac) AS mac_type, pg_typeof(ports) AS ports_type, mac, ports
+#| FROM devices_copy;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE devices_copy (
+    id INTEGER,
+    mac MACADDR,
+    ports INT4RANGE,
+    coords POINT,
+    tags TEXT[]
+);
+
+statement ok
+COPY devices_copy FROM '${__TEST_DIR__}/data_import_and_export_parquet_overview_devices.parquet';
+
+query
+SELECT pg_typeof(mac) AS mac_type, pg_typeof(ports) AS ports_type, mac, ports
+FROM devices_copy;
+----
+mac_type	ports_type	mac	ports
+macaddr	int4range	08:00:2b:01:02:03	[8000,8010)
+
+# DOCS_TEST: pg_types_invalid
+
+# DOCS_TEST_RAW
+#| COPY (SELECT 2 AS id, 'not a mac' AS mac) TO 'bad.parquet';
+#|
+#| CREATE TABLE macs (id INTEGER, mac MACADDR);
+#|
+#| COPY macs FROM 'bad.parquet';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT 2 AS id, 'not a mac' AS mac) TO '${__TEST_DIR__}/data_import_and_export_parquet_overview_bad.parquet';
+
+statement ok
+CREATE TABLE macs (id INTEGER, mac MACADDR);
+
+statement error
+COPY macs FROM '${__TEST_DIR__}/data_import_and_export_parquet_overview_bad.parquet';
+----
+db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "mac" from type VARCHAR to macaddr: invalid input syntax for type macaddr: "not a mac"
+
+In file "<slt:ignore>" the column "mac" has type VARCHAR, but we are trying to load it into column "mac" with type macaddr.
+This means the Parquet schema does not match the schema of the table.
+Possible solutions:
+* Insert by name instead of by position using "INSERT INTO tbl BY NAME SELECT * FROM read_parquet(...)"
+* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"

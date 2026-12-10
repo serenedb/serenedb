@@ -18,13 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb.hpp>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/filter_tokens_tokenizer.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <random>
 #include <string>
+#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "bound_config.hpp"
@@ -62,7 +63,7 @@ bool Passes(Options opts, std::string_view value) {
 size_t RefChars(std::string_view value) {
   size_t n = 0;
   for (const char c : value) {
-    n += (static_cast<uint8_t>(c) & 0xC0) != 0x80;
+    n += !duckdb::Utf8Proc::IsContinuation(static_cast<uint8_t>(c));
   }
   return n;
 }

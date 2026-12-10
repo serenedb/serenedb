@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Repeat row with NULL argument
+
+statement error No function matches
+FROM repeat_row(NULL)
+
+query rowsort
+FROM repeat_row(NULL, num_rows=3)
+----
+NULL
+NULL
+NULL
+
+statement error requires at least one column to be specified
+FROM repeat_row(num_rows=3)

@@ -1,0 +1,62 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: types added in format version 3 are refused on v1 and v2 tables, including inside nested types
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.v3_types_on_v2;
+
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 (a TIMESTAMP_NS) WITH ('format-version' = '2');
+----
+<REGEX>:.*Column 'a' of type TIMESTAMP_NS requires Iceberg format-version 3, the table uses 2.*
+
+
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 (a STRUCT(b MAP(INTEGER, VARIANT))) WITH ('format-version' = '2');
+----
+<REGEX>:.*Column 'a' of type .* requires Iceberg format-version 3, the table uses 2.*
+
+
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 WITH ('format-version' = '2') AS SELECT NULL AS a;
+----
+<REGEX>:.*Column 'a' of type "NULL" requires Iceberg format-version 3, the table uses 2.*
+
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 (a INTEGER, s STRUCT(x INTEGER)) WITH ('format-version' = '2');
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 ADD COLUMN b TIMESTAMPTZ_NS;
+----
+<REGEX>:.*Column 'b' of type .* requires Iceberg format-version 3, the table uses 2.*
+
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 ADD COLUMN s.y TIMESTAMP_NS;
+----
+<REGEX>:.*Column 'y' of type TIMESTAMP_NS requires Iceberg format-version 3, the table uses 2.*
+
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 SET ('format-version' = '3');
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.v3_types_on_v2 ADD COLUMN b TIMESTAMP_NS;
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.v3_types_on_v2;
+----
+0

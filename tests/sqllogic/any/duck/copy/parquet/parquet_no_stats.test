@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test MIN/MAX aggregates on Parquet files without column statistics (#21477)
+
+query
+SELECT min(x), max(x) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/no_stats.parquet');
+----
+1	1

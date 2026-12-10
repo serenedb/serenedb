@@ -20,10 +20,12 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/unique_ptr.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
@@ -115,9 +117,12 @@ void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text);
 
-std::string RenderTSQueryPartsSQL(const TSQueryParts& parts);
+using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
 
-std::string RenderTSQueryValueText(const TSQueryParts& parts);
+void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
+
+std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
+                                        std::string& scratch);
 
 std::optional<duckdb::Value> TryFoldTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);

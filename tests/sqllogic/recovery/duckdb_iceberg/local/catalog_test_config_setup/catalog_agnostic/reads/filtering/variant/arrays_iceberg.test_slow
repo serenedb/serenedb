@@ -1,0 +1,107 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: min/max bounds for shredded VARIANT fields that contain arrays. Per the Iceberg spec an
+
+#              array's bound is keyed at the array field itself ("$['scores']") and covers every element.
+
+# ------------------------------------------------------------------------------
+# flat array field: bounds span every element across every row
+# elements are 1..7, so the array field bound is [1, 7] regardless of row grouping
+# ------------------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_array_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_array_tbl WITH ('format-version'=3) as from values
+({'scores': [3, 1, 2]}::VARIANT),
+({'scores': [7, 5, 6]}::VARIANT),
+({'scores': [4]}::VARIANT) t(variant_col);
+
+query
+select column_name from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_array_tbl');
+----
+variant_col
+
+# the "element" path segment is dropped: the bound is keyed at the array field and
+# the lower/upper bounds are the min/max over all array elements (1 and 7)
+query
+select lower_bound, upper_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_array_tbl');
+----
+{'$[\\'scores\\']': 1}	{'$[\\'scores\\']': 7}
+
+# ------------------------------------------------------------------------------
+# array of objects: the bound path identifies the nested field, still omitting
+# the array "element" segment ("$['people']['age']")
+# ------------------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_array_obj_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_array_obj_tbl WITH ('format-version'=3) as from values
+({'people': [{'age': 25}, {'age': 40}]}::VARIANT),
+({'people': [{'age': 30}]}::VARIANT),
+({'people': [{'age': 18}, {'age': 55}]}::VARIANT) t(variant_col);
+
+query
+select lower_bound, upper_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_array_obj_tbl');
+----
+{'$[\\'people\\'][\\'age\\']': 18}	{'$[\\'people\\'][\\'age\\']': 55}
+
+# ------------------------------------------------------------------------------
+# pruning: two data files with disjoint array ranges. A filter on a sibling scalar
+# field still prunes, and the array bounds do not interfere with the scan.
+# ------------------------------------------------------------------------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_array_prune_tbl;
+
+# data file 1: scores 1..3, id low (1-3)
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_array_prune_tbl WITH ('format-version'='3') as from values
+({'id': 1, 'scores': [1, 2, 3]}::VARIANT),
+({'id': 2, 'scores': [2, 3]}::VARIANT),
+({'id': 3, 'scores': [3]}::VARIANT) t(variant_col);
+
+# data file 2: scores 10..30, id high (10-12)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_array_prune_tbl values
+({'id': 10, 'scores': [10, 20]}::VARIANT),
+({'id': 11, 'scores': [30]}::VARIANT),
+({'id': 12, 'scores': [25, 15]}::VARIANT);
+
+statement ok
+call enable_logging('Iceberg');
+
+# filter on the scalar 'id' field prunes data file 1 (max id = 3)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id > 5;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# the surviving rows are correct
+query
+select count(*) from my_datalake.default_${__DATABASE__}.variant_array_prune_tbl where variant_col.id > 5;
+----
+3

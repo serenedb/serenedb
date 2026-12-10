@@ -1,0 +1,108 @@
+show-column-names false
+
+# description: Nested comparisons retain child validity after selecting unequal rows
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL],[0,NULL]),(2,[2,NULL],[2,NULL])) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL]::INTEGER[2],[0,NULL]::INTEGER[2]),(2,[2,NULL]::INTEGER[2],[2,NULL]::INTEGER[2])) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,{'a':1,'b':NULL},{'a':0,'b':NULL}),(2,{'a':2,'b':NULL},{'a':2,'b':NULL})) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,row(1,NULL),row(0,NULL)),(2,row(2,NULL),row(2,NULL))) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+query
+SELECT id,x=y,x<>y,x<y,x>=y,x IS NOT DISTINCT FROM y FROM (VALUES (1,[1],[1]),(2,[0],[1]),(3,[2,3],[2,3])) t(id,x,y) ORDER BY id;
+----
+1	t	f	f	t	t
+2	f	t	t	f	f
+3	t	f	f	t	t
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL],[1,2]),(2,[3,4,5],[3,4,5])) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+statement ok
+CREATE TABLE nested_pairs(id INTEGER,x INTEGER[],y INTEGER[]);
+
+statement ok
+INSERT INTO nested_pairs VALUES (1,[1,NULL],[0,NULL]),(2,[2,NULL],[2,NULL]),(3,NULL,[2,NULL]),(4,[2,NULL],NULL),(5,[NULL,2],[NULL,2]),(6,[NULL,2],[3,2]),(7,[NULL,3],[NULL,2]),(8,[2,NULL],[2,3]);
+
+query
+SELECT id,x=y,x<>y,x IS NOT DISTINCT FROM y,x IS DISTINCT FROM y FROM nested_pairs ORDER BY id;
+----
+1	f	t	f	t
+2	t	f	t	f
+3	NULL	NULL	f	t
+4	NULL	NULL	f	t
+5	t	f	t	f
+6	f	t	f	t
+7	f	t	f	t
+8	f	t	f	t
+
+query
+SELECT id FROM nested_pairs WHERE x=y ORDER BY id;
+----
+2
+5
+
+query
+SELECT id FROM nested_pairs WHERE x<>y ORDER BY id;
+----
+1
+6
+7
+8
+
+query
+SELECT p.id,q.id,p.x=q.y FROM nested_pairs p JOIN nested_pairs q ON p.id=q.id AND p.x=q.y ORDER BY p.id;
+----
+2	2	t
+5	5	t
+
+query
+SELECT p.id,q.id,p.x<>q.y FROM nested_pairs p JOIN nested_pairs q ON p.id=q.id AND p.x<>q.y ORDER BY p.id;
+----
+1	1	t
+6	6	t
+7	7	t
+8	8	t
+
+query
+SELECT [2,NULL]=[2,NULL],[2,NULL]<>[2,NULL],NULL::INTEGER[]=[2,NULL],NULL::INTEGER[]<>[2,NULL];
+----
+t	f	NULL	NULL
+
+statement ok
+SET debug_disable_optimizer=true;
+
+query
+SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL],[0,NULL]),(2,[2,NULL],[2,NULL])) t(id,x,y) ORDER BY id;
+----
+1	f	t
+2	t	f
+
+statement ok
+RESET debug_disable_optimizer;
+
+query
+SELECT count(DISTINCT x),bool_and(x=x),bool_and(x IS NOT DISTINCT FROM x) FROM (VALUES ([[1],[2,3]]),([[1],[2,3]]),([[1],[2,4]])) t(x);
+----
+2	t	t

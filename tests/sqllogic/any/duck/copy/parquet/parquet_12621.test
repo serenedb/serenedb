@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #12621: Parquet read : Invalid decimal encoding in Parquet file
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select *
+from read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/issue12621.parquet')
+limit 1;
+----
+0.0000

@@ -33,33 +33,35 @@
 #include <type_traits>
 #include <utility>
 
+#include "server/utils/json_builder.h"
+
 namespace sdb::utils {
 
 class JsonSink {
-  using StringBuilder = simdjson::builder::string_builder;
+  using StringBuilder = sdb::utils::JsonBuilder;
 
  public:
   explicit JsonSink(StringBuilder& sb) : _sb{&sb} {}
 
-  void OnObjectBegin() { _sb->start_object(); }
-  void OnObjectEnd() { _sb->end_object(); }
+  void OnObjectBegin() { _sb->StartObject(); }
+  void OnObjectEnd() { _sb->EndObject(); }
 
-  void OnListBegin() { _sb->start_array(); }
-  void OnListEnd() { _sb->end_array(); }
+  void OnListBegin() { _sb->StartArray(); }
+  void OnListEnd() { _sb->EndArray(); }
 
   void OnPropertyBegin(std::string_view tag) {
-    _sb->escape_and_append_with_quotes(tag);
-    _sb->append_colon();
+    _sb->AppendQuoted(tag);
+    _sb->Colon();
   }
 
-  void OnSeparator() { _sb->append_comma(); }
+  void OnSeparator() { _sb->Comma(); }
 
-  void WriteValue(bool v) { _sb->append_raw(v ? "true" : "false"); }
-  void WriteValue(int64_t v) { _sb->append(v); }
-  void WriteValue(uint64_t v) { _sb->append(v); }
-  void WriteValue(double v) { _sb->append(v); }
-  void WriteValue(std::string_view v) { _sb->escape_and_append_with_quotes(v); }
-  void WriteNull() { _sb->append_null(); }
+  void WriteValue(bool v) { _sb->AppendRaw(v ? "true" : "false"); }
+  void WriteValue(int64_t v) { _sb->Append(v); }
+  void WriteValue(uint64_t v) { _sb->Append(v); }
+  void WriteValue(double v) { _sb->Append(v); }
+  void WriteValue(std::string_view v) { _sb->AppendQuoted(v); }
+  void WriteNull() { _sb->Null(); }
 
  private:
   StringBuilder* _sb;

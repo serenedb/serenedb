@@ -41,11 +41,6 @@ VACUUM ANALYZE my_table(name);
 statement error db error: ERROR: FULL is not yet implemented
 VACUUM FULL;
 
-# DOCS_TEST: example_006
-# DOCS_TEST_BODY
-statement error db error: ERROR: Cannot change vacuum_rebuild_indexes setting while database is running
-SET vacuum_rebuild_indexes = 1000000;
-
 # DOCS_TEST: example_007
 statement ok
 CREATE TEXT SEARCH DICTIONARY en AS

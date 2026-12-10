@@ -22,24 +22,21 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <duckdb/common/file_opener.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/file_opener.hpp>
+#include <iresearch/formats/row_stream.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <optional>
-#include <span>
 
 #include "network/send_gate.h"
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
+#include "pg/copy_in_stream.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 namespace {
-
-constexpr std::string_view kDevStdin = "/dev/stdin";
 
 ConnectionContext& GetConnection(duckdb::FileOpener* opener,
                                  std::string_view path) {
@@ -55,76 +52,43 @@ ConnectionContext& GetConnection(duckdb::FileOpener* opener,
 
 }  // namespace
 
-// Reads the non-seekable COPY FROM STDIN wire stream SINGLE-PASS. Every COPY
-// format opens it exactly once (csv/json sniff+scan share one buffer-manager
-// pass), so the ctor rejects an unexpected re-open -- a non-seekable stream has
-// nothing to replay. The session has already sent CopyInResponse by the time
-// the handle exists.
 struct CopyInFileHandle final : public duckdb::FileHandle {
   CopyInFileHandle(duckdb::FileSystem& fs, ConnectionContext& state,
-                   pg::CopyInBatches& batches)
+                   pg::CopyInBatches& batches,
+                   duckdb::shared_ptr<duckdb::RowSource> stream)
     : duckdb::FileHandle(
         fs, std::string{kDevStdin},
         duckdb::FileOpenFlags(duckdb::FileOpenFlags::FILE_FLAGS_READ)),
-      _state{state},
-      _batches{batches} {
-    const auto open_idx = _state.copy_stdin_open_count++;
-    if (open_idx != 0) {
-      // A re-open would need to replay from offset 0, but the wire stream is
-      // non-seekable and already drained past that point. No COPY format does
-      // this (csv/json sniff+scan share a single buffer-manager pass), so fail
-      // loudly rather than feed the reader bytes from the wrong offset.
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(
-          "COPY FROM STDIN: unexpected re-open of a non-seekable stream"));
-    }
-  }
+      _owned{!stream},
+      _reopened{state.copy_stdin_open_count++ != 0},
+      _stream{_owned ? duckdb::make_shared_ptr<pg::CopyInStream>(
+                         batches, batches.Capacity())
+                     : std::move(stream)} {}
 
   ~CopyInFileHandle() final = default;
   void Close() final {}
 
   int64_t DoRead(void* buf, int64_t nr_bytes) {
-    // Short-circuit once CopyDone/EOF has been seen instead of re-blocking.
-    if (_state.copy_stdin_done) {
-      return 0;
+    if (_owned && _reopened) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "COPY FROM STDIN: unexpected re-open of a non-seekable stream"));
     }
-    auto* out = static_cast<char*>(buf);
-    int64_t read = 0;
-    while (read < nr_bytes) {
-      if (!_batch) {
-        _batch = _batches.Next();
-        if (!_batch) {
-          break;
-        }
-        _segment = 0;
-        _offset = 0;
-      }
-      const auto segment = _batch->segments[_segment].substr(_offset);
-      const auto take =
-        std::min<size_t>(segment.size(), static_cast<size_t>(nr_bytes - read));
-      std::memcpy(out + read, segment.data(), take);
-      read += static_cast<int64_t>(take);
-      _offset += take;
-      if (_offset == _batch->segments[_segment].size()) {
-        _offset = 0;
-        if (++_segment == _batch->segments.size()) {
-          _batch.Reset();
-        }
-      }
+    const auto read = _stream->Read(
+      static_cast<char*>(buf), static_cast<duckdb::idx_t>(nr_bytes), _position);
+    _position += read;
+    if (_owned) {
+      _stream->Release(_position);
     }
-    if (read == 0) {
-      _state.copy_stdin_done = true;
-    }
-    return read;
+    return static_cast<int64_t>(read);
   }
 
  private:
-  ConnectionContext& _state;
-  pg::CopyInBatches& _batches;
-  pg::CopyBatchLease _batch;
-  size_t _segment = 0;
-  size_t _offset = 0;
+  const bool _owned;
+  const bool _reopened;
+  duckdb::shared_ptr<duckdb::RowSource> _stream;
+  duckdb::idx_t _position = 0;
 };
 
 struct CopyOutFileHandle final : public duckdb::FileHandle {
@@ -173,7 +137,11 @@ duckdb::unique_ptr<duckdb::FileHandle> SereneDBCopyFileSystem::OpenFile(
         ERR_MSG("COPY ", path,
                 " requires a PG wire connection (transport not attached)"));
     }
-    return duckdb::make_uniq<CopyInFileHandle>(*this, connection, *batches);
+    return duckdb::make_uniq<CopyInFileHandle>(
+      *this, connection, *batches,
+      duckdb::FindRowStream(
+        *duckdb::FileOpener::TryGetClientContext(opener.get()),
+        std::string{path}));
   }
   if (path == kDevStdout) {
     auto& connection = GetConnection(opener.get(), path);
@@ -259,17 +227,6 @@ duckdb::idx_t SereneDBCopyFileSystem::SeekPosition(duckdb::FileHandle& handle) {
 duckdb::FileType SereneDBCopyFileSystem::GetFileType(
   duckdb::FileHandle& handle) {
   return duckdb::FileType::FILE_TYPE_FIFO;
-}
-
-void DrainToHandle(message::Buffer& buffer, duckdb::FileHandle& handle) {
-  auto chain = buffer.ReleaseChain();
-  for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
-    const auto data = chunk->Data(chunk->GetEnd());
-    if (!data.empty()) {
-      handle.Write(const_cast<uint8_t*>(data.data()),
-                   static_cast<duckdb::idx_t>(data.size()));
-    }
-  }
 }
 
 }  // namespace sdb::connector

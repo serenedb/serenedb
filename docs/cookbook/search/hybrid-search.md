@@ -1,5 +1,6 @@
 ---
 title: Semantic and Hybrid Search
+description: "Semantic search in SQL ranks rows by embedding distance. Hybrid search adds keywords as a filter or merges both rankings with reciprocal rank fusion."
 sidebar_position: 16
 split: page
 ---

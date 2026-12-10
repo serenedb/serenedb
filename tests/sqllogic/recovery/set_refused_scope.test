@@ -1,0 +1,87 @@
+statement ok
+CREATE ROLE srs_kuzya LOGIN PASSWORD 'kuzya_pw';
+
+
+statement ok
+SET GLOBAL hba = 'host all srs_kuzya 0.0.0.0/0 reject';
+
+
+statement error
+SET SESSION hba = 'host all all 0.0.0.0/0 trust';
+----
+db error: ERROR: parameter "hba" cannot be set locally
+
+
+query
+SELECT count(*) AS reject_rules FROM pg_hba_file_rules WHERE auth_method = 'reject';
+----
+reject_rules
+1
+
+
+connection c_after_session user=srs_kuzya password=kuzya_pw
+statement error
+SELECT 1;
+----
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "srs_kuzya", database "<slt:ignore>", no encryption
+
+
+connection default
+statement ok
+BEGIN;
+
+
+statement error
+SET LOCAL hba = 'host all all 0.0.0.0/0 trust';
+----
+db error: ERROR: parameter "hba" cannot be set locally
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS reject_rules FROM pg_hba_file_rules WHERE auth_method = 'reject';
+----
+reject_rules
+1
+
+
+statement error
+SELECT set_config('hba', 'host all all 0.0.0.0/0 trust', true);
+----
+db error: ERROR: parameter "hba" cannot be set locally
+
+
+query
+SELECT count(*) AS reject_rules FROM pg_hba_file_rules WHERE auth_method = 'reject';
+----
+reject_rules
+1
+
+
+connection c_after_local user=srs_kuzya password=kuzya_pw
+statement error
+SELECT 1;
+----
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "srs_kuzya", database "<slt:ignore>", no encryption
+
+
+connection default
+statement error
+SET SESSION compaction_threads = 'abc';
+----
+db error: ERROR: parameter "compaction_threads" cannot be set locally
+
+
+statement error
+SET SESSION memory_limit = '1GB';
+----
+db error: ERROR: option "memory_limit" cannot be set locally
+
+
+statement error
+SET GLOBAL progress_bar_time = 100;
+----
+db error: ERROR: option "progress_bar_time" cannot be set globally

@@ -1,0 +1,11 @@
+show-column-names false
+
+query
+SELECT -0::DOUBLE, 0::DOUBLE;
+----
+-0	0
+
+query
+SELECT '+nan'::DOUBLE, '-nan'::DOUBLE;
+----
+NaN	NaN

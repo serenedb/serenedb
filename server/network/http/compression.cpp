@@ -26,10 +26,13 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <snappy-sinksource.h>
+#include <snappy.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iresearch/formats/block_codecs.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -38,7 +41,6 @@
 #include <ranges>
 #include <string>
 #include <utility>
-#include <variant>
 
 #include "network/http/codecs/codec.h"
 
@@ -57,7 +59,6 @@ constexpr std::array kContentCodings = {
   CodingInfo{ContentCoding::Brotli, "br", kBrotliLevels},
   CodingInfo{ContentCoding::Gzip, "gzip", kDeflateLevels},
   CodingInfo{ContentCoding::Deflate, "deflate", kDeflateLevels},
-  CodingInfo{ContentCoding::Zxc, "zxc", kZxcLevels},
   CodingInfo{ContentCoding::Lz4, "lz4", kLz4Levels},
   CodingInfo{ContentCoding::Snappy, "snappy", {}},
   CodingInfo{ContentCoding::Unknown, {}, {}},
@@ -181,45 +182,75 @@ ContentCoding FindContentCoding(std::string_view token) {
   return ContentCoding::Unknown;
 }
 
-struct ContentEncoder::Codec {
-  template<typename Encoder, typename... Args>
-  explicit Codec(std::in_place_type_t<Encoder> type, Args... args)
-    : impl{type, args...} {}
+namespace {
 
-  std::variant<ZstdEncoder, BrotliEncoder, ZlibEncoder, ZxcEncoder, Lz4Encoder,
-               SnappyEncoder>
-    impl;
-};
+inline constexpr int kZlibDefaultLevel = 6;
+inline constexpr int kBrotliDefaultLevel = 5;
+// https://www.rfc-editor.org/rfc/rfc8878#section-3.1.1.1.2 : an HTTP decoder
+// need not accept windows above 8 MiB.
+inline constexpr int kZstdMaxWindowLog = 23;
 
-ContentEncoder::ContentEncoder(ContentCoding coding, int level) {
+duckdb::BlockCodec BlockCodecOf(ContentCoding coding) {
   switch (coding) {
     case ContentCoding::Zstd:
-      _codec = std::make_unique<Codec>(std::in_place_type<ZstdEncoder>, level);
-      return;
+      return duckdb::BlockCodec::ZSTD;
     case ContentCoding::Brotli:
-      _codec =
-        std::make_unique<Codec>(std::in_place_type<BrotliEncoder>, level);
-      return;
+      return duckdb::BlockCodec::BROTLI;
     case ContentCoding::Gzip:
+      return duckdb::BlockCodec::GZIP;
     case ContentCoding::Deflate:
-      _codec =
-        std::make_unique<Codec>(std::in_place_type<ZlibEncoder>, coding, level);
-      return;
-    case ContentCoding::Zxc:
-      _codec = std::make_unique<Codec>(std::in_place_type<ZxcEncoder>, level);
-      return;
+      return duckdb::BlockCodec::ZLIB;
     case ContentCoding::Lz4:
-      _codec = std::make_unique<Codec>(std::in_place_type<Lz4Encoder>, level);
-      return;
+      return duckdb::BlockCodec::LZ4_FRAME;
     case ContentCoding::Snappy:
-      _codec =
-        std::make_unique<Codec>(std::in_place_type<SnappyEncoder>, level);
-      return;
+      return duckdb::BlockCodec::SNAPPY;
     case ContentCoding::Identity:
     case ContentCoding::Unknown:
       break;
   }
   SDB_ASSERT(false);
+  return duckdb::BlockCodec::GZIP;
+}
+
+int EncoderLevel(ContentCoding coding, int level) {
+  if (level != kNoLevel) {
+    return level;
+  }
+  switch (coding) {
+    case ContentCoding::Gzip:
+    case ContentCoding::Deflate:
+      return kZlibDefaultLevel;
+    case ContentCoding::Brotli:
+      return kBrotliDefaultLevel;
+    default:
+      return kNoLevel;
+  }
+}
+
+std::span<const duckdb::data_t> Bytes(std::string_view in) {
+  return {reinterpret_cast<const duckdb::data_t*>(in.data()), in.size()};
+}
+
+template<typename Op>
+void Encoding(ContentCoding coding, Op op) {
+  try {
+    op();
+  } catch (const std::exception& e) {
+    ThrowCodecError(ContentCodingToken(coding), e.what());
+  }
+}
+
+}  // namespace
+
+ContentEncoder::ContentEncoder(ContentCoding coding, int level)
+  : _coding{coding} {
+  SDB_ASSERT(coding != ContentCoding::Identity &&
+             coding != ContentCoding::Unknown);
+  SDB_ASSERT(ContentCodingLevels(coding).Contains(level));
+  Encoding(coding, [&] {
+    _block = std::make_unique<duckdb::BlockStreamEncoder>(
+      BlockCodecOf(coding), EncoderLevel(coding, level));
+  });
 }
 
 ContentEncoder::ContentEncoder(ContentEncoder&&) noexcept = default;
@@ -228,58 +259,142 @@ ContentEncoder::~ContentEncoder() = default;
 
 void ContentEncoder::Encode(std::string_view in, bool finish,
                             message::Writer& out) {
-  std::visit([&](auto& encoder) { encoder.Encode(in, finish, out); },
-             _codec->impl);
+  Encoding(_coding, [&] { _block->Encode(Bytes(in), finish, out); });
 }
 
 void ContentEncoder::EncodeAll(std::string_view in, message::Writer& out) {
-  std::visit(
-    [&](auto& encoder) {
-      if constexpr (requires { encoder.EncodeAll(in, out); }) {
-        encoder.EncodeAll(in, out);
-      } else {
-        encoder.Encode(in, true, out);
-      }
-    },
-    _codec->impl);
+  Encoding(_coding, [&] { _block->EncodeAll(Bytes(in), out); });
 }
 
-struct ContentDecoder::Codec {
-  template<typename Decoder, typename... Args>
-  explicit Codec(std::in_place_type_t<Decoder> type, Args... args)
-    : impl{type, args...} {}
+namespace {
 
-  std::variant<ZstdDecoder, BrotliDecoder, ZlibDecoder, ZxcDecoder, Lz4Decoder,
-               SnappyDecoder>
-    impl;
+class ChunkSource final : public snappy::Source {
+ public:
+  explicit ChunkSource(const message::SequenceView& body)
+    : _it{body.begin()}, _end{body.end()} {
+    for (const auto chunk : body) {
+      _left += chunk.size();
+    }
+    Settle();
+  }
+
+  size_t Available() const final { return _left; }
+
+  const char* Peek(size_t* len) final {
+    *len = _chunk.size();
+    return _chunk.data();
+  }
+
+  void Skip(size_t n) final {
+    _left -= n;
+    while (n > _chunk.size()) {
+      n -= _chunk.size();
+      _chunk = {};
+      Settle();
+    }
+    _chunk.remove_prefix(n);
+    Settle();
+  }
+
+ private:
+  void Settle() {
+    while (_chunk.empty() && _it != _end) {
+      const auto bytes = *_it++;
+      _chunk = {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    }
+  }
+
+  message::SequenceView::ConstIterator _it;
+  message::SequenceView::ConstIterator _end;
+  std::string_view _chunk;
+  size_t _left = 0;
+};
+
+template<typename MakeSource>
+void Snappy(MakeSource make_source, DecodeSink sink) {
+  auto probe = make_source();
+  const auto compressed = probe.Available();
+  uint32_t length = 0;
+  if (!snappy::GetUncompressedLength(&probe, &length) ||
+      length > duckdb::SnappyMaxUncompressedLength(compressed)) {
+    ThrowCorrupt("snappy", "corrupt or truncated body");
+  }
+  const auto decoded = std::make_unique_for_overwrite<char[]>(length);
+  auto source = make_source();
+  if (!snappy::RawUncompress(&source, decoded.get())) {
+    ThrowCorrupt("snappy", "corrupt or truncated body");
+  }
+  if (length != 0) {
+    sink({decoded.get(), length});
+  }
+}
+
+}  // namespace
+
+struct ContentDecoder::Codec {
+  explicit Codec(ContentCoding coding_p) : coding{coding_p} {
+    if (coding == ContentCoding::Snappy) {
+      return;
+    }
+    block = std::make_unique<duckdb::BlockStreamDecoder>(BlockCodecOf(coding));
+    if (coding == ContentCoding::Zstd) {
+      block->LimitWindow(kZstdMaxWindowLog);
+    }
+  }
+
+  void Decode(std::string_view in, bool finish, DecodeSink sink) {
+    const auto name = ContentCodingToken(coding);
+    const auto* data = reinterpret_cast<const duckdb::data_t*>(in.data());
+    duckdb::idx_t size = in.size();
+    for (;;) {
+      if (block->Ended()) {
+        if (size != 0) {
+          ThrowCorrupt(name, "data after the end of the stream");
+        }
+        break;
+      }
+      auto* dst = out.data();
+      duckdb::idx_t room = out.size();
+      std::string error;
+      if (!block->Decode(data, size, dst, room, error)) {
+        ThrowCorrupt(name, error);
+      }
+      const auto produced = out.size() - room;
+      if (produced != 0) {
+        sink({reinterpret_cast<const char*>(out.data()), produced});
+      }
+      if (size == 0 && room != 0) {
+        break;
+      }
+    }
+    if (finish && (!block->Started() || block->InStream())) {
+      ThrowCorrupt(name, "truncated body");
+    }
+  }
+
+  void DecodeSnappy(std::string_view in, bool finish, DecodeSink sink) {
+    if (!finish) {
+      pending.append(in);
+      return;
+    }
+    if (!pending.empty()) {
+      pending.append(in);
+      in = pending;
+    }
+    Snappy([&] { return snappy::ByteArraySource{in.data(), in.size()}; }, sink);
+    pending.clear();
+  }
+
+  ContentCoding coding;
+  std::unique_ptr<duckdb::BlockStreamDecoder> block;
+  std::string pending;
+  std::array<duckdb::data_t, kOutBlock> out;
 };
 
 ContentDecoder::ContentDecoder(ContentCoding coding) {
-  switch (coding) {
-    case ContentCoding::Zstd:
-      _codec = std::make_unique<Codec>(std::in_place_type<ZstdDecoder>);
-      return;
-    case ContentCoding::Brotli:
-      _codec = std::make_unique<Codec>(std::in_place_type<BrotliDecoder>);
-      return;
-    case ContentCoding::Gzip:
-    case ContentCoding::Deflate:
-      _codec = std::make_unique<Codec>(std::in_place_type<ZlibDecoder>, coding);
-      return;
-    case ContentCoding::Zxc:
-      _codec = std::make_unique<Codec>(std::in_place_type<ZxcDecoder>);
-      return;
-    case ContentCoding::Lz4:
-      _codec = std::make_unique<Codec>(std::in_place_type<Lz4Decoder>);
-      return;
-    case ContentCoding::Snappy:
-      _codec = std::make_unique<Codec>(std::in_place_type<SnappyDecoder>);
-      return;
-    case ContentCoding::Identity:
-    case ContentCoding::Unknown:
-      break;
-  }
-  SDB_ASSERT(false);
+  SDB_ASSERT(coding != ContentCoding::Identity &&
+             coding != ContentCoding::Unknown);
+  _codec = std::make_unique<Codec>(coding);
 }
 
 ContentDecoder::ContentDecoder(ContentDecoder&&) noexcept = default;
@@ -288,8 +403,24 @@ ContentDecoder::~ContentDecoder() = default;
 
 void ContentDecoder::Decode(std::string_view in, bool finish,
                             absl::FunctionRef<void(std::string_view)> sink) {
-  std::visit([&](auto& decoder) { decoder.Decode(in, finish, sink); },
-             _codec->impl);
+  if (_codec->block) {
+    _codec->Decode(in, finish, sink);
+  } else {
+    _codec->DecodeSnappy(in, finish, sink);
+  }
+}
+
+void ContentDecoder::Decode(const message::SequenceView& body,
+                            absl::FunctionRef<void(std::string_view)> sink) {
+  if (!_codec->block) {
+    Snappy([&] { return ChunkSource{body}; }, sink);
+    return;
+  }
+  for (const auto chunk : body) {
+    _codec->Decode({reinterpret_cast<const char*>(chunk.data()), chunk.size()},
+                   false, sink);
+  }
+  _codec->Decode({}, true, sink);
 }
 
 Negotiation NegotiateContentCoding(std::string_view accept_encoding) {
@@ -399,7 +530,7 @@ void DecodeContent(const message::SequenceView& body,
                    size_t max_bytes) {
   if (codings.empty()) {
     for (const auto chunk : body) {
-      sink({static_cast<const char*>(chunk.data()), chunk.size()});
+      sink({reinterpret_cast<const char*>(chunk.data()), chunk.size()});
     }
     return;
   }
@@ -422,11 +553,7 @@ void DecodeContent(const message::SequenceView& body,
     };
     ContentDecoder decoder{codings[stage]};
     if (stage + 1 == codings.size()) {
-      for (const auto chunk : body) {
-        decoder.Decode({static_cast<const char*>(chunk.data()), chunk.size()},
-                       false, emit);
-      }
-      decoder.Decode({}, true, emit);
+      decoder.Decode(body, emit);
     } else {
       decoder.Decode(staged, true, emit);
     }

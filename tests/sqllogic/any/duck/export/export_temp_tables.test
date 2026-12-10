@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that EXPORT DATABASE ignores temporary tables
+
+# Temporary tables are session-local and should not be referenced by the export load script
+statement ok
+CREATE TEMP TABLE temp_only AS SELECT 42 AS i
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_temp_only' (FORMAT CSV)
+
+query
+SELECT count(*) FROM read_text('${__TEST_DIR__}/export_temp_only/load.sql') WHERE content LIKE '%temp_only%'
+----
+0

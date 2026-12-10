@@ -1,5 +1,6 @@
 ---
 title: Metadata
+description: "Inspect Parquet file metadata from SQL: column statistics with parquet_metadata, the schema with parquet_schema, and Bloom filters with parquet_bloom_probe."
 sidebar_position: 2
 split: headings
 ---

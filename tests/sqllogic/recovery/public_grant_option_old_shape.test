@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+CREATE TABLE pgoo_t (a INT);
+
+
+statement ok
+SET sdb_faults = 'public_grant_option_unchecked';
+
+
+statement ok
+GRANT SELECT ON pgoo_t TO PUBLIC WITH GRANT OPTION;
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT relacl FROM pg_class WHERE relname = 'pgoo_t';
+----
+relacl
+{postgres=arwdDxtm/postgres,=r/postgres}
+
+
+connection after_crash
+statement error
+GRANT SELECT ON pgoo_t TO PUBLIC WITH GRANT OPTION;
+----
+db error: ERROR: grant options can only be granted to roles

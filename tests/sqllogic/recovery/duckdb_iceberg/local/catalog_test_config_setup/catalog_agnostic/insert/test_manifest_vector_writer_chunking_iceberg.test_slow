@@ -1,0 +1,106 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Regression for chunked VectorWriter output when writing large manifest and manifest-list Avro files
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.manifest_chunked_files;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.manifest_chunked_files (id INT, part INT)
+PARTITIONED BY (part)
+WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.manifest_chunked_files
+SELECT i, i FROM range(2050) t(i);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE large_manifest_path = (
+	SELECT manifest_path
+	FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.manifest_chunked_files')
+	ORDER BY manifest_sequence_number DESC
+	LIMIT 1
+);
+
+query
+SELECT count(*) FROM read_avro(getvariable('large_manifest_path'));
+----
+2050
+
+# Row ids don't get written to freshly inserted data
+query
+SELECT count(data_file.first_row_id IS NULL)
+FROM read_avro(getvariable('large_manifest_path'));
+----
+2050
+
+statement ok
+commit
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.manifest_list_chunked_files;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.manifest_list_chunked_files (id INT)
+WITH (
+	'format-version' = 3,
+	'commit.manifest-merge.enabled' = 'false'
+);
+
+statement ok
+begin
+
+loop i 0 2050
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.manifest_list_chunked_files VALUES (${i});
+
+endloop
+
+statement ok
+commit
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE large_manifest_list_path = (
+	SELECT manifest_list
+	FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.manifest_list_chunked_files')
+	ORDER BY sequence_number DESC
+	LIMIT 1
+);
+
+query
+SELECT count(*) FROM read_avro(getvariable('large_manifest_list_path'));
+----
+2050
+
+query
+SELECT count(first_row_id), min(first_row_id), max(first_row_id)
+FROM read_avro(getvariable('large_manifest_list_path'))
+WHERE content = 0;
+----
+2050	0	2049
+
+statement ok
+commit

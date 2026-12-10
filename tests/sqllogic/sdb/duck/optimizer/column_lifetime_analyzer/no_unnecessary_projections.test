@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test column lifetime
+
+statement ok
+CREATE TABLE lhs AS SELECT range % 5 i, range j FROM range(100);
+
+statement ok
+CREATE TABLE rhs AS SELECT range % 5 i, range j FROM range(10);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze SELECT rhs.j FROM rhs SEMI JOIN lhs USING (i);
+----
+analyzed_plan	<REGEX>:.*RIGHT_SEMI.*
+
+query
+explain analyze SELECT rhs.j FROM rhs SEMI JOIN lhs USING (i);
+----
+analyzed_plan	<!REGEX>:.*HASH JOIN.*PROJECTION.*
+
+query
+explain analyze SELECT rhs.j FROM rhs ANTI JOIN lhs USING (i);
+----
+analyzed_plan	<!REGEX>:.*HASH JOIN.*PROJECTION.*

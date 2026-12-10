@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test concurrent optimistic appends with foreign key constraints
+
+statement ok
+CREATE DATABASE mem;
+
+foreach sleep_time 0 25 50 75 100
+
+statement ok
+CREATE DATABASE concurrent_checkpoint_wal;
+
+# work-around for not being able to create fk tables in other databases
+statement ok
+USE concurrent_checkpoint_wal
+
+statement ok
+CREATE TABLE pk_tbl(i INTEGER PRIMARY KEY)
+
+statement ok
+CREATE TABLE fk_tbl(i INTEGER REFERENCES pk_tbl(i))
+
+statement ok
+USE mem
+
+concurrentloop threadid 0 20
+
+loop x 0 10
+
+onlyif threadid<>10
+statement ok
+INSERT INTO concurrent_checkpoint_wal.pk_tbl SELECT * FROM range((${x} * 2000) + ${threadid} * 100, (${x} * 2000) + (${threadid} + 1) * 100);
+
+# we can insert the same key into the foreign key table immediately
+onlyif threadid<>10
+statement ok
+INSERT INTO concurrent_checkpoint_wal.fk_tbl SELECT * FROM range((${x} * 2000) + ${threadid} * 100, (${x} * 2000) + (${threadid} + 1) * 100);
+
+endloop
+
+loop x 0 4
+
+onlyif threadid=10
+statement ok
+CHECKPOINT concurrent_checkpoint_wal
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.pk_tbl
+----
+19000	189940500
+
+query
+SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.pk_tbl
+----
+19000	189940500
+
+statement ok
+DROP DATABASE concurrent_checkpoint_wal;
+
+endloop

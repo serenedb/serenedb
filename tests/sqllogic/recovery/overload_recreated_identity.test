@@ -1,0 +1,177 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS ovri_a;
+
+
+statement ok
+DROP ROLE IF EXISTS ovri_b;
+
+
+statement ok
+DROP ROLE IF EXISTS ovri_bob;
+
+
+statement ok
+CREATE ROLE ovri_a;
+
+
+statement ok
+CREATE ROLE ovri_b;
+
+
+statement ok
+CREATE ROLE ovri_bob;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO ovri_a, ovri_b;
+
+
+statement ok
+CREATE FUNCTION ovri_f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION ovri_f(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION ovri_f(text) TO ovri_bob;
+
+
+statement ok
+COMMENT ON FUNCTION ovri_f(text) IS 'dropped overload';
+
+
+statement ok
+DROP FUNCTION ovri_f(text);
+
+
+statement ok
+CREATE FUNCTION ovri_f(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x || x';
+
+
+statement ok
+SET ROLE ovri_a;
+
+
+statement ok
+CREATE FUNCTION ovri_g(x TEXT) RETURNS TEXT LANGUAGE sql AS 'SELECT x';
+
+
+statement ok
+CREATE FUNCTION ovri_g(x INT) RETURNS TEXT LANGUAGE sql SECURITY DEFINER AS 'SELECT current_user::text';
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION ovri_g(int) TO ovri_bob;
+
+
+statement ok
+DROP FUNCTION ovri_g(int);
+
+
+statement ok
+SET ROLE ovri_b;
+
+
+statement ok
+CREATE FUNCTION ovri_g(x INT) RETURNS TEXT LANGUAGE sql SECURITY DEFINER AS 'SELECT current_user::text';
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+COMMENT ON FUNCTION ovri_f(text) IS 'recreated overload';
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT oid::regprocedure::text AS f, proowner::regrole::text AS owner, proacl, obj_description(oid, 'pg_proc') AS comment
+FROM pg_proc WHERE proname IN ('ovri_f', 'ovri_g') ORDER BY f;
+----
+f	owner	proacl	comment
+ovri_f(integer)	postgres	NULL	NULL
+ovri_f(text)	postgres	NULL	recreated overload
+ovri_g(integer)	ovri_b	NULL	NULL
+ovri_g(text)	ovri_a	NULL	NULL
+
+
+connection after_second_crash
+statement ok
+SET ROLE ovri_bob;
+
+
+connection after_second_crash
+query
+SELECT ovri_g(1) AS runs_as, ovri_f('a') AS doubled;
+----
+runs_as	doubled
+ovri_b	aa
+
+
+connection after_second_crash
+statement ok
+RESET ROLE;
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovri_g(int);
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovri_g(text);
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovri_f(text);
+
+
+connection after_second_crash
+statement ok
+DROP FUNCTION ovri_f(int);
+
+
+connection after_second_crash
+statement ok
+REVOKE CREATE ON SCHEMA public FROM ovri_a, ovri_b;
+
+
+connection after_second_crash
+statement ok
+DROP ROLE ovri_a;
+
+
+connection after_second_crash
+statement ok
+DROP ROLE ovri_b;
+
+
+connection after_second_crash
+statement ok
+DROP ROLE ovri_bob;

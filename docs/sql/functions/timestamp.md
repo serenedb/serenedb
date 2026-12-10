@@ -1,5 +1,7 @@
 ---
-title: Timestamp Functions
+title: "Timestamp Functions: date_trunc, time_bucket and epoch"
+sidebar_label: Timestamp Functions
+description: "Add intervals to TIMESTAMP values, truncate them with date_trunc or time_bucket, and parse strings with strptime. Convert to and from epoch time."
 split: headings
 ---
 

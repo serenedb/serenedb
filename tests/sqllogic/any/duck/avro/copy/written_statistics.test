@@ -1,0 +1,85 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+
+control substitution on
+
+# description: COPY ... (FORMAT AVRO, RETURN_STATS) reports the written file size and row count
+
+# RETURN_STATS makes COPY return one row per written file:
+#   (filename, count, file_size_bytes, footer_size_bytes, column_statistics, partition_keys)
+# The avro writer fills `count` (rows written) and `file_size_bytes` (exact bytes written, tracked
+# incrementally so there is no extra HEAD probe) in copy_to_finalize; footer_size_bytes and
+# column_statistics do not apply to an Avro object container and stay at their defaults. The
+# filename is a temp path, matched with a regex.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# --- Base case: 100 rows --------------------------------------------------------------------------
+query
+COPY (SELECT range AS a FROM range(100)) TO '${__TEST_DIR__}/stats.avro' (FORMAT AVRO, RETURN_STATS);
+----
+<slt:ignore>/stats.avro	100	395	NULL	{}	NULL	{}
+
+# Regression guard: file_size_bytes must equal the real bytes on disk. Previously the stats were
+# read before the data was flushed, so only the header size (130) was reported.
+query
+SELECT octet_length(content) FROM read_blob('${__TEST_DIR__}/stats.avro');
+----
+395
+
+# The file round-trips to the same row count RETURN_STATS reported.
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/stats.avro');
+----
+100
+
+# --- Empty input: header-only file, zero rows -----------------------------------------------------
+query
+COPY (SELECT a FROM (SELECT 1 a) WHERE 1 = 0) TO '${__TEST_DIR__}/empty.avro' (FORMAT AVRO, RETURN_STATS);
+----
+<slt:ignore>/empty.avro	0	138	NULL	{}	NULL	{}
+
+query
+SELECT octet_length(content) FROM read_blob('${__TEST_DIR__}/empty.avro');
+----
+138
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/empty.avro');
+----
+0
+
+# --- Larger input: many blocks --------------------------------------------------------------------
+query
+COPY (SELECT range AS a FROM range(100000)) TO '${__TEST_DIR__}/big.avro' (FORMAT AVRO, RETURN_STATS);
+----
+<slt:ignore>/big.avro	100000	392907	NULL	{}	NULL	{}
+
+query
+SELECT octet_length(content) FROM read_blob('${__TEST_DIR__}/big.avro');
+----
+392907
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/big.avro');
+----
+100000
+
+# --- Multiple columns -----------------------------------------------------------------------------
+query
+COPY (SELECT range AS a, range::VARCHAR AS b FROM range(50)) TO '${__TEST_DIR__}/cols.avro' (FORMAT AVRO, RETURN_STATS);
+----
+<slt:ignore>/cols.avro	50	495	NULL	{}	NULL	{}
+
+# Reported size equals bytes on disk for the multi-column file too.
+query
+SELECT octet_length(content) FROM read_blob('${__TEST_DIR__}/cols.avro');
+----
+495
+
+query
+SELECT count(*) FROM read_avro('${__TEST_DIR__}/cols.avro');
+----
+50

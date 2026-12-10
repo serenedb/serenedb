@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <limits>
 #include <span>
 #include <utility>
@@ -117,10 +117,10 @@ QueryBuilder::ptr PrepareIvfKnn(const CentroidsTree& tree,
   const auto nprobe =
     effort != 0 ? effort
                 : IvfAutoNprobe(segment.Docs(), opts.posting_size, opts.top_k,
-                                tree.Levels() == 1 ? tree.RootSize() : 0);
+                                tree.Levels() == 1 ? tree.Root().size : 0);
   const bool widens = opts.floor_mode != VectorFloor::None;
   if (!PrepareVectorState(
-        tree, segment.Base().Index().File(), segment, ctx, opts,
+        tree, segment, ctx, opts,
         widens ? std::numeric_limits<uint32_t>::max() : nprobe, state, inner,
         CodebookUse::Search,
         widens ? std::numeric_limits<uint32_t>::max()
@@ -148,9 +148,9 @@ QueryBuilder::ptr PrepareIvfRange(const CentroidsTree& tree,
                                   bool inclusive) {
   VectorState state{ctx.memory};
   QueryBuilder::ptr inner;
-  if (!PrepareVectorState(tree, segment.Base().Index().File(), segment, ctx,
-                          opts, std::numeric_limits<uint32_t>::max(), state,
-                          inner, CodebookUse::Range)) {
+  if (!PrepareVectorState(tree, segment, ctx, opts,
+                          std::numeric_limits<uint32_t>::max(), state, inner,
+                          CodebookUse::Range)) {
     return QueryBuilder::Empty();
   }
 

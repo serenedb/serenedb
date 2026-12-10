@@ -1,0 +1,103 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/value_operations/value_operations.hpp>
+#include <iresearch/parser/literal.hpp>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+using duckdb::Literal;
+using duckdb::LiteralKind;
+using duckdb::LogicalType;
+using duckdb::Value;
+
+TEST(LiteralTest, IntegerBindsToTheFirstTypeThatHoldsIt) {
+  struct IntegerLiteral {
+    const char* text;
+    const char* value;
+    LogicalType type;
+  };
+  const std::vector<IntegerLiteral> integers = {
+    {"0", "0", LogicalType::INTEGER},
+    {"-0", "0", LogicalType::INTEGER},
+    {"2_147_483_647", "2147483647", LogicalType::INTEGER},
+    {"-2147483648", "-2147483648", LogicalType::INTEGER},
+    {"2147483648", "2147483648", LogicalType::BIGINT},
+    {"-2147483649", "-2147483649", LogicalType::BIGINT},
+    {"9223372036854775807", "9223372036854775807", LogicalType::BIGINT},
+    {"-9223372036854775808", "-9223372036854775808", LogicalType::BIGINT},
+    {"-0x8000_0000", "-2147483648", LogicalType::INTEGER},
+    {"9223372036854775808", "9223372036854775808", LogicalType::HUGEINT},
+    {"-9223372036854775809", "-9223372036854775809", LogicalType::HUGEINT},
+    {"18446744073709551615", "18446744073709551615", LogicalType::HUGEINT},
+    {"-18446744073709551615", "-18446744073709551615", LogicalType::HUGEINT},
+    {"-0x8000_0000_0000_0001", "-9223372036854775809", LogicalType::HUGEINT},
+    {"1_000_000_000_000_000_000_000", "1000000000000000000000",
+     LogicalType::HUGEINT},
+    {"340282366920938463463374607431768211455",
+     "340282366920938463463374607431768211455", LogicalType::UHUGEINT},
+    {"1_000_000_000_000_000_000_000_000_000_000_000_000_001",
+     "1000000000000000000000000000000000000001", LogicalType::BIGNUM}};
+  for (const auto& integer : integers) {
+    SCOPED_TRACE(integer.text);
+    const auto actual = Literal::Number(integer.text).ToValue();
+    const auto expected = Value(integer.value).DefaultCastAs(integer.type);
+    EXPECT_EQ(actual.type(), expected.type());
+    EXPECT_FALSE(duckdb::ValueOperations::DistinctFrom(actual, expected))
+      << actual.ToSQLString() << " vs " << expected.ToSQLString();
+  }
+}
+
+TEST(LiteralTest, IntegerIsWrittenInDecimal) {
+  const std::vector<std::pair<std::string, std::string>> integers = {
+    {"1_000", "1000"},
+    {"1_000_000", "1000000"},
+    {"016", "16"},
+    {"00", "0"},
+    {"0x10", "16"},
+    {"0X1e", "30"},
+    {"0o2_0", "16"},
+    {"0b1_0000", "16"},
+    {"0xFFFF_FFFF_FFFF_FFFF", "18446744073709551615"},
+    {"018446744073709551616", "18446744073709551616"},
+    {"1_000_000_000_000_000_000_000_000_000_000_000_000_001",
+     "1000000000000000000000000000000000000001"}};
+  for (const auto& [text, decimal] : integers) {
+    SCOPED_TRACE(text);
+    const auto literal = Literal::Number(text);
+    EXPECT_EQ(literal.kind, LiteralKind::INTEGER);
+    EXPECT_EQ(literal.ToString(), decimal);
+  }
+}
+
+TEST(LiteralTest, IntegerSpellingsOfOneValueAreEqual) {
+  EXPECT_TRUE(Literal::Number("16") == Literal::Number("0x10"));
+  EXPECT_EQ(Literal::Number("16").Hash(), Literal::Number("0x10").Hash());
+  EXPECT_TRUE(Literal::Number("1") == Literal::Number("01"));
+  EXPECT_FALSE(Literal::Number("1") == Literal::String("1"));
+}
+
+}  // namespace

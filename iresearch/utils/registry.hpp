@@ -22,12 +22,13 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace sdb {
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+namespace irs {
 
 [[noreturn]] void RegisteredTwice(std::string_view kind, std::string_view name);
 
@@ -68,11 +69,10 @@ class Registry final {
   }
 
  private:
-  static irs::containers::FlatHashMap<std::string_view, const Entry*>&
-  Entries() {
-    static irs::containers::FlatHashMap<std::string_view, const Entry*> entries;
+  static containers::FlatHashMap<std::string_view, const Entry*>& Entries() {
+    static containers::FlatHashMap<std::string_view, const Entry*> entries;
     return entries;
   }
 };
 
-}  // namespace sdb
+}  // namespace irs

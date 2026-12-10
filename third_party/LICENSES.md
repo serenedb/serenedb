@@ -12,6 +12,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
 * [clickhouse-cpp](https://github.com/ClickHouse/clickhouse-cpp): `third_party/clickhouse-cpp/LICENSE`
 * [FastPFor](https://github.com/lemire/FastPFor): `third_party/fastpforlib/LICENSE`
+* [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
@@ -52,6 +53,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### BSD-3-Clause
 
+* [GoogleTest](https://github.com/google/googletest): `third_party/googletest/LICENSE`
 * [LAPACK](https://www.netlib.org/lapack): `third_party/OpenBLAS/lapack-netlib/LICENSE`
 * [OpenBLAS](https://www.openblas.net): `third_party/OpenBLAS/LICENSE`
 * [RE2](https://github.com/google/re2): `third_party/re2/LICENSE`

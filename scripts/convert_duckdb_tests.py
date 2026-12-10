@@ -286,7 +286,8 @@ LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_
 CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
                              r"sequences|types|functions|dependencies|triggers|approx_database_count)\b|"
                              r"sql_auto_complete\s*\()", re.I)
-EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource|(?:duckdb|sdb)_external_resources)\s*\(", re.I)
+EXTERNAL_RESOURCES = re.compile(r"\b(?:(?:de)?register_external_resource(?:_type)?|(?:create|destroy)_external_resource|"
+                                r"(?:duckdb|sdb)_external_resource(?:s|_types))\s*\(", re.I)
 LISTING = "lists every database's catalog"
 PATH_CONTEXT = re.compile(r"LINE \d+: .*<slt:ignore>")
 RELAXED_ERROR = "# DUCKDB_ERROR: "

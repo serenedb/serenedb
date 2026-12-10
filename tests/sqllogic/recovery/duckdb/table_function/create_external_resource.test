@@ -1,5 +1,6 @@
 mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
+control comparemode duckdb
 
 # description: create_external_resource — blocking create + status poll, baseline enforcement, deleter binding
 

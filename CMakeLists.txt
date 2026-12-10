@@ -119,17 +119,27 @@ set(SDB_EXTERNAL_DIRS
     "directories outside this tree, absolute or relative to it, built after it with its settings, so their code can link into serenedb"
 )
 
-option(SDB_GTEST "build the gtest suites under tests/" OFF)
+option(
+    SDB_GTEST
+    "link the gtest suites under tests/ and the iresearch examples into serenedb as its test commands"
+    OFF
+)
+
+option(
+    SDB_BENCH_MICRO
+    "link the micro benchmarks under tests/bench/micro into serenedb as serenedb bench-micro"
+    OFF
+)
 
 option(
     IRESEARCH_BENCH
-    "build only search-benchmark-game, against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
+    "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
     OFF
 )
-if(IRESEARCH_BENCH AND SDB_GTEST)
+if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
     message(
         FATAL_ERROR
-        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST off"
+        "IRESEARCH_BENCH builds only search-benchmark-game: turn SDB_GTEST and SDB_BENCH_MICRO off"
     )
 endif()
 

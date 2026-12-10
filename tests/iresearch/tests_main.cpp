@@ -41,15 +41,15 @@
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <vector>
 
+#include "app/command.h"
 #include "app/embedded.h"
+#include "gtest_command.h"
 #include "index/doc_generator.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
@@ -86,19 +86,7 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
 
-constinit duckdb::Connection* gEngineConnection = nullptr;
-
 }  // namespace
-
-duckdb::ClientContext& tests::EngineContext() {
-  return *gEngineConnection->context;
-}
-
-duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
-  return sdb::app::NewInstance(config);
-}
-
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 const std::string TestEnv::kTestResults("test_detail.xml");
 
@@ -209,7 +197,8 @@ void TestEnv::parse_command_line() {
   gOutDir = std::filesystem::path{absl::GetFlag(FLAGS_ires_output_path)};
 }
 
-int TestEnv::initialize(int argc, char* argv[]) {
+int TestEnv::initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file)) {
   gArgc = argc;
   gArgv = argv;
 
@@ -226,8 +215,9 @@ int TestEnv::initialize(int argc, char* argv[]) {
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
   ::testing::InitGoogleTest(&gArgc, gArgv);
-
-  irs::InitOptimizeRules();
+  if (!sdb::test::SelectTests(mine)) {
+    return -1;
+  }
 
   return RUN_ALL_TESTS();
 }
@@ -260,21 +250,27 @@ void TestBase::TearDown() {
   }
 }
 
-int main(int argc, char* argv[]) {
-  irs::CheckCpuFeatures(argv[0]);
+namespace {
+
+bool IsLoadTest(std::string_view file) {
+  return file.find("tests/iresearch/search/load_test.cpp") !=
+         std::string_view::npos;
+}
+
+int RunIresearchTests(int argc, char* argv[], const char* command,
+                      bool (*mine)(std::string_view file)) {
   // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
   // duckdb::LogManager into the shim during Initialize(). Tear it down
-  // before main returns -- duckdb's BlockAllocator dtor reads a
+  // before the command returns -- duckdb's BlockAllocator dtor reads a
   // thread_local cache that libc destroys *before* static dtors, so any
   // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
   // heap-use-after-free.
   sdb::app::StartEmbedded(true);
 
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
-  gEngineConnection = connection.get();
-  const int code = TestEnv::initialize(argc, argv);
-  gEngineConnection = nullptr;
-  connection.reset();
+  auto args = sdb::test::CommandArgv(argc, argv, command);
+  const int code =
+    TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
+  tests::CloseEngineContext();
   if (code < 0) {
     sdb::app::StopEmbedded();
     return EXIT_FAILURE;
@@ -308,3 +304,20 @@ int main(int argc, char* argv[]) {
   sdb::app::StopEmbedded();
   return code;
 }
+
+int RunUnitTests(int argc, char* argv[]) {
+  return RunIresearchTests(
+    argc, argv, "iresearch-test", [](std::string_view file) {
+      return file.find("tests/iresearch/") != std::string_view::npos &&
+             !IsLoadTest(file);
+    });
+}
+
+int RunLoadTests(int argc, char* argv[]) {
+  return RunIresearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
+}
+
+SDB_COMMAND kIresearchTest{"iresearch-test", &RunUnitTests};
+SDB_COMMAND kIresearchLoadTest{"iresearch-load-test", &RunLoadTests};
+
+}  // namespace

@@ -58,14 +58,16 @@ if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)
 endif()
-add_custom_command(
-    TARGET serenedb
-    POST_BUILD
-    COMMAND
-        ${CMAKE_COMMAND} -E create_symlink serenedb
-        $<TARGET_FILE_DIR:serenedb>/serened
-    VERBATIM
-)
+foreach(alias serened search-benchmark-game-build search-benchmark-game-query)
+    add_custom_command(
+        TARGET serenedb
+        POST_BUILD
+        COMMAND
+            ${CMAKE_COMMAND} -E create_symlink serenedb
+            $<TARGET_FILE_DIR:serenedb>/${alias}
+        VERBATIM
+    )
+endforeach()
 include(Licenses)
 cmake_language(DEFER DIRECTORY ${serenedb_SOURCE_DIR} CALL sdb_licenses)
 

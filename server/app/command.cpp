@@ -35,17 +35,25 @@ namespace {
 using Commands = Registry<Command>;
 
 std::string Usage() {
-  return absl::StrCat("usage: serenedb <command> [args ...]\n\ncommands: ",
-                      absl::StrJoin(Commands::Names(), ", "),
-                      "\n\nserened is serenedb server.\n");
+  return absl::StrCat(
+    "usage: serenedb <command> [args ...]\n\ncommands: ",
+    absl::StrJoin(Commands::Names(), ", "),
+    "\n\nserened is serenedb server, and a link named after a command runs "
+    "it.\n");
 }
 
 }  // namespace
 
 int RunCommand(int argc, char* argv[]) {
-  const std::string_view program{argv[0]};
-  if (program.substr(program.rfind('/') + 1) == "serened") {
+  std::string_view program{argv[0]};
+  program.remove_prefix(program.rfind('/') + 1);
+  if (program == "serened") {
     return Commands::Find("server")->run(argc, argv);
+  }
+  if (program != "serenedb") {
+    if (const auto* command = Commands::Find(program)) {
+      return command->run(argc, argv);
+    }
   }
   if (argc < 2) {
     std::fputs(Usage().c_str(), stderr);

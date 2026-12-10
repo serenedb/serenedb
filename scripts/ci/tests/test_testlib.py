@@ -183,13 +183,12 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 
 
 @pytest.mark.parametrize("config,args,targets", [
-    ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
-    ("bench", [], "serenedb search-benchmark-game"),
-    ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
-                "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests"),
-    ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"],
-     "serenedb serenedb-tests"),
-    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "sqlsmith"], "serenedb re2-tests serenedb-tests"),
+    ("perf", [], "serenedb"),
+    ("bench", [], "serenedb"),
+    ("dev", [], "serenedb croaring-tests"),
+    ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"], "serenedb"),
+    ("tsan", ["--suite", "gtest", "--suite", "croaring", "--suite", "sqlsmith"],
+     "serenedb croaring-tests"),
 ])
 def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
     script = 'source scripts/ci/config.sh && sdb_config "$@" && echo "${TARGETS[*]}"'
@@ -273,7 +272,7 @@ def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
                           config=SimpleNamespace(slowdown=1.0),
                           build=SimpleNamespace(bin=lambda name: Path("/bin") / name), base_env={})
     monkeypatch.setattr(gtest, "list_tests", lambda *args: ["A.timed", "B.timed", "C.new", "D.new"])
-    units = gtest.GtestBinary(ctx, "b").units([])
+    units = gtest.GtestBinary(ctx, "b", "b-test").units([])
     assert [u.members for u in units] == [("gtest:b:A.timed", "gtest:b:B.timed"), ("gtest:b:C.new",),
                                           ("gtest:b:D.new",)]
 

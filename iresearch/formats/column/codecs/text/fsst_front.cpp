@@ -104,7 +104,8 @@ struct Fsst12 {
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
     auto* slot = shared ? segment.shared_state : nullptr;
-    if (slot && slot->decoded && slot->file_id == segment.cache_slot.file_id &&
+    if (slot && slot->decoded &&
+        slot->cache_id == segment.cache_slot.cache_id &&
         slot->offset == segment.shared_offset &&
         slot->size == segment.shared_size) {
       const auto& held = utils::downCast<const ImportedTable>(*slot->decoded);
@@ -121,7 +122,7 @@ struct Fsst12 {
     imported = Imported{fresh, &fresh->decoder};
     if (slot) {
       *slot = {
-        .file_id = segment.cache_slot.file_id,
+        .cache_id = segment.cache_slot.cache_id,
         .offset = segment.shared_offset,
         .size = segment.shared_size,
         .decoded = std::move(fresh),

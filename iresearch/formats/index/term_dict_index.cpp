@@ -28,117 +28,119 @@
 #include <bit>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs::term_dict {
-namespace {
 
-duckdb::string_t JoinKey(ArenaAllocator& arena, bytes_view prefix,
-                         bytes_view term) {
-  const auto size = prefix.size() + term.size();
-  std::array<char, duckdb::string_t::INLINE_LENGTH> inlined;
-  auto* data =
-    size <= inlined.size() ? inlined.data() : arena.Allocate<char>(size);
-  absl::c_copy(prefix, data);
-  absl::c_copy(term, data + prefix.size());
-  return duckdb::string_t{data, static_cast<uint32_t>(size)};
-}
-
-}  // namespace
-
-DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     ArenaAllocator& keys)
-  : _min_key{JoinKey(keys, prefix, head.min.AsBytesView())},
-    _max_key{JoinKey(keys, prefix, head.max.AsBytesView())},
-    _prefix_size{static_cast<uint32_t>(prefix.size())},
-    _blocks{blocks},
-    _gated{GatesTerms(head.member, head.width)} {
-  if (MaxKey() <= MinKey()) {
-    Corrupted("record", head.id);
-  }
-}
-
-DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     duckdb::ReadStream& in, ArenaAllocator& keys)
-  : DictIndex{head, prefix, blocks, keys} {
-  if (blocks == 1) {
-    return;
-  }
-  _trie = PrefixTrie{in, keys};
-  if (_trie.Separators() != blocks - 1) {
-    Corrupted("trie", head.id);
-  }
-  if (!_gated) {
-    return;
-  }
-  _masks = ReadSpan<uint64_t>(in, keys);
-  in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_held.words.data()),
-              sizeof(_held.words));
-  in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(_masked.words.data()),
-              sizeof(_masked.words));
-  in.ReadData(_bits.data(), _bits.size());
-  const bool masked =
-    absl::c_any_of(_masked.words, [](uint64_t word) { return word != 0; });
-  if (_masks.size() != (masked ? size_t{blocks} : 0) ||
-      absl::c_any_of(_bits, [](uint8_t bit) { return bit >= 64; })) {
-    Corrupted("block masks", head.id);
-  }
-}
-
-void DictIndex::Write(duckdb::WriteStream& out) const {
-  SDB_ASSERT(!OneBlock());
-  _trie.Write(out);
-  if (!_gated) {
-    return;
-  }
-  WriteArray(out, _masks);
-  out.WriteData(reinterpret_cast<duckdb::const_data_ptr_t>(_held.words.data()),
-                sizeof(_held.words));
-  out.WriteData(
-    reinterpret_cast<duckdb::const_data_ptr_t>(_masked.words.data()),
-    sizeof(_masked.words));
-  out.WriteData(_bits.data(), _bits.size());
-}
-
-DictIndex::DictIndex(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                     SeparatorsView separators, DictSections& sections,
-                     ArenaAllocator& keys)
-  : DictIndex{head, prefix, blocks, keys} {
-  if (blocks == 1) {
-    return;
-  }
+DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
+                   SeparatorsView separators, DictSections&& sections,
+                   ArenaAllocator& arena) {
+  SDB_ASSERT(blocks > 1);
+  DictTrie trie;
   SDB_ASSERT(size_t{head.first_block} + blocks <= separators.offsets.size());
   const auto slice = Slice(separators, head.first_block, blocks - 1);
-  TrieDraft single{keys};
-  if (!_gated) {
+  const bool gated = GatesTerms(head.member, head.width);
+  TrieDraft single{arena};
+  if (!gated) {
+    const auto min = head.min.AsBytesView();
     single.chain =
-      MinTerm().substr(0, CommonPrefixLength(MinTerm(), MaxTerm()));
+      min.substr(0, CommonPrefixLength(min, head.max.AsBytesView()));
     single.nodes.push_back({.flags = kTrieTerm | kTrieOpen});
   }
-  _trie = PrefixTrie{
-    _gated ? std::move(sections.draft) : std::move(single), blocks - 1,
+  auto& draft = gated ? sections.draft : single;
+  const auto chain = arena.Span<byte_type>(draft.chain.size());
+  absl::c_copy(draft.chain, chain.begin());
+  draft.chain = {chain.data(), chain.size()};
+  trie.trie = PrefixTrie{
+    std::move(draft), blocks - 1,
     [&](uint32_t i) { return SeparatorAt(slice, i).substr(prefix.size()); },
-    keys};
-  SDB_ASSERT(!_trie.Empty());
-  if (!_gated) {
-    return;
+    arena};
+  SDB_ASSERT(!trie.trie.Empty());
+  if (!gated) {
+    return trie;
   }
-  _held = sections.held;
+  trie.held = sections.held;
   for (size_t bit = 0; bit != sections.selected.size(); ++bit) {
     const byte_type b = sections.selected[bit];
-    _bits[b] = static_cast<uint8_t>(bit);
-    _masked.Add(b);
+    trie.bits[b] = static_cast<uint8_t>(bit);
+    trie.masked.Add(b);
   }
   SDB_ASSERT(sections.masks.size() ==
              (sections.selected.empty() ? 0 : size_t{blocks}));
-  _masks = sections.masks;
+  const auto masks = arena.Span<uint64_t>(sections.masks.size());
+  absl::c_copy(sections.masks, masks.begin());
+  trie.masks = masks;
+  return trie;
+}
+
+DictTrie ReadTrie(duckdb::InputFileReader& in, uint64_t size, uint32_t blocks,
+                  bool gated, field_id field, ArenaAllocator& arena) {
+  SDB_ASSERT(blocks > 1);
+  if (size > in.Available()) {
+    Corrupted("dictionary index", field);
+  }
+  const auto end = in.Position() + size;
+  DictTrie trie;
+  trie.trie = PrefixTrie{in, arena};
+  if (trie.trie.Separators() != blocks - 1) {
+    Corrupted("trie", field);
+  }
+  if (gated) {
+    trie.masks = ReadSpan<uint64_t>(in, arena);
+    in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(trie.held.words.data()),
+                sizeof(trie.held.words));
+    in.ReadData(reinterpret_cast<duckdb::data_ptr_t>(trie.masked.words.data()),
+                sizeof(trie.masked.words));
+    in.ReadData(trie.bits.data(), trie.bits.size());
+    const bool masked = absl::c_any_of(trie.masked.words,
+                                       [](uint64_t word) { return word != 0; });
+    if (trie.masks.size() != (masked ? size_t{blocks} : 0) ||
+        absl::c_any_of(trie.bits, [](uint8_t bit) { return bit >= 64; })) {
+      Corrupted("block masks", field);
+    }
+  }
+  if (in.Position() != end) {
+    Corrupted("dictionary index", field);
+  }
+  return trie;
+}
+
+void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated) {
+  SDB_ASSERT(!trie.trie.Empty());
+  trie.trie.Write(out);
+  if (!gated) {
+    return;
+  }
+  WriteArray(out, trie.masks);
+  out.WriteData(
+    reinterpret_cast<duckdb::const_data_ptr_t>(trie.held.words.data()),
+    sizeof(trie.held.words));
+  out.WriteData(
+    reinterpret_cast<duckdb::const_data_ptr_t>(trie.masked.words.data()),
+    sizeof(trie.masked.words));
+  out.WriteData(trie.bits.data(), trie.bits.size());
+}
+
+DictIndex::DictIndex(bytes_view prefix, duckdb::string_t min,
+                     duckdb::string_t max, uint32_t blocks, bool gated,
+                     DictTrie&& trie)
+  : _min{min},
+    _max{max},
+    _trie{std::move(trie)},
+    _prefix_size{static_cast<uint32_t>(prefix.size())},
+    _blocks{blocks},
+    _gated{gated} {
+  SDB_ASSERT(prefix.size() <= _prefix.size() && MinTerm() < MaxTerm());
+  SDB_ASSERT(OneBlock() == _trie.trie.Empty());
+  absl::c_copy(prefix, _prefix.begin());
 }
 
 BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
   uint64_t missing = 0;
   uint64_t masked = 0;
   for (size_t i = 0; i != bytes.words.size(); ++i) {
-    missing |= bytes.words[i] & ~_held.words[i];
-    masked |= bytes.words[i] & _masked.words[i];
+    missing |= bytes.words[i] & ~_trie.held.words[i];
+    masked |= bytes.words[i] & _trie.masked.words[i];
   }
   if (missing != 0) {
     return {.bits = 0, .impossible = true};
@@ -148,11 +150,9 @@ BlockNeed DictIndex::NeedOf(const ByteSet& bytes) const noexcept {
     return need;
   }
   for (size_t i = 0; i != bytes.words.size(); ++i) {
-    for (uint64_t word = bytes.words[i] & _masked.words[i]; word != 0;
-         word &= word - 1) {
-      const auto b = i * 64 + static_cast<size_t>(std::countr_zero(word));
-      need.bits |= uint64_t{1} << _bits[b];
-    }
+    ForEachSetBit(bytes.words[i] & _trie.masked.words[i], [&](uint32_t bit) {
+      need.bits |= uint64_t{1} << _trie.bits[i * 64 + bit];
+    });
   }
   return need;
 }
@@ -161,8 +161,8 @@ size_t DictIndex::MemoryBytes() const noexcept {
   const auto key_bytes = [](const duckdb::string_t& key) -> size_t {
     return key.IsInlined() ? 0 : key.GetSize();
   };
-  return key_bytes(_min_key) + key_bytes(_max_key) +
-         (OneBlock() ? 0 : _trie.MemoryBytes()) + _masks.size_bytes();
+  return key_bytes(_min) + key_bytes(_max) +
+         (OneBlock() ? 0 : _trie.trie.MemoryBytes()) + _trie.masks.size_bytes();
 }
 
 uint32_t DictIndex::BlockEnd(bytes_view upper, TrackedAllocator<> alloc) const {
@@ -180,9 +180,8 @@ void DictIndexBuilder::FinishMasks(DictSections& sections,
   for (const auto& seen : _seen) {
     AddAll(sections.held, seen);
     for (size_t i = 0; i != seen.words.size(); ++i) {
-      for (uint64_t word = seen.words[i]; word != 0; word &= word - 1) {
-        ++present[i * 64 + static_cast<size_t>(std::countr_zero(word))];
-      }
+      ForEachSetBit(seen.words[i],
+                    [&](uint32_t bit) { ++present[i * 64 + bit]; });
     }
   }
   std::array<byte_type, 256> candidates{};

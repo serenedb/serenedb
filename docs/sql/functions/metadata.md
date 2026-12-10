@@ -1,6 +1,7 @@
 ---
 title: Metadata Functions
 sidebar_label: Metadata Functions
+description: "Query database metadata with `sdb_` table functions such as sdb_tables(), sdb_columns() and sdb_settings(). Each function's output columns are listed."
 redirect_from:
     - /docs/sql/meta/duckdb_table_functions
     - /docs/sql/functions/duckdb_table_functions

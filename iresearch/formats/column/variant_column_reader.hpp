@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/scan_memory.hpp"
@@ -32,7 +34,7 @@ namespace irs {
 class VariantColumnReader final : public ColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type, Owned validity,
-                      containers::Fixed<VariantRgMeta>&& rgs, uint64_t file_id,
+                      std::span<const VariantRgMeta> rgs, uint64_t cache_id,
                       ArenaAllocator& arena);
 
   uint64_t GatherCursor(const ScanState& s) const noexcept final {

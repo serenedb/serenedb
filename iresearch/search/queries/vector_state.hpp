@@ -32,14 +32,14 @@
 namespace irs {
 
 struct TermReader;
-class SegmentColumns;
+class SegmentReader;
 class ColumnReader;
 class QuantizerCodebook;
 
 struct VectorState {
   const TermReader* reader = nullptr;
   const ColumnReader* vector_column = nullptr;
-  const SegmentColumns* col_reader = nullptr;
+  const SegmentReader* col_reader = nullptr;
   std::span<PostingMeta> cookies;
   const duckdb::InputFile* payload = nullptr;
   uint64_t estimation = 0;

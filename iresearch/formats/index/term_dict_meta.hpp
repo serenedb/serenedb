@@ -20,17 +20,22 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <duckdb/common/constants.hpp>
 #include <duckdb/common/types/string_type.hpp>
-#include <optional>
+#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <string_view>
 
+#include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict_prefixes.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
+#include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -42,10 +47,13 @@ struct TextHead {
   bool has_score_bounds = false;
 };
 
-struct IvfHead {
-  uint64_t tree = 0;
-  uint64_t stats = 0;
-  uint64_t root_size = 0;
+struct DictTrie {
+  PrefixTrie trie;
+  std::span<const uint64_t> masks;
+  ByteSet held{
+    .words = {~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}}};
+  ByteSet masked;
+  std::array<uint8_t, 256> bits{};
 };
 
 struct FieldHead {
@@ -58,16 +66,15 @@ struct FieldHead {
   uint32_t width = 0;
   duckdb::string_t min{std::string_view{}};
   duckdb::string_t max{std::string_view{}};
-  duckdb::string_t record{std::string_view{}};
+  TermRecord record;
   uint32_t first_block = 0;
   uint32_t first_entry = 0;
   uint32_t first_record = 0;
   uint32_t last_block = 0;
   uint32_t last_entry = 0;
   duckdb::string_t fsst_table{std::string_view{}};
-  duckdb::string_t index{std::string_view{}};
+  DictTrie index;
   TextHead text;
-  std::optional<IvfHead> ivf;
   std::span<FieldHead> levels;
   bool single_valued = false;
 };
@@ -94,7 +101,8 @@ struct TermsMeta {
 
 void WriteTerms(duckdb::BinarySerializer& out, const TermsMeta& terms);
 
-TermsMeta ReadTerms(duckdb::BinaryDeserializer& in, uint64_t data_size,
+TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
+                    duckdb::InputFileReader& stream, uint64_t data_size,
                     TrackedAllocator<> alloc);
 
 }  // namespace irs::term_dict

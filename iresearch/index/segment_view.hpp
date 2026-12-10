@@ -58,14 +58,14 @@ class SegmentView {
 
   std::span<const ColumnReader* const> Columns() const {
     return _patches ? _patches->Columns(*_segment)
-                    : _segment->Columns().Columns();
+                    : _segment->Reader().Columns();
   }
   const ColumnReader* Column(field_id field) const {
     return _patches ? _patches->Column(*_segment, field)
                     : _segment->Column(field);
   }
   NormReader::ptr Norms(PlanMemory& memory, field_id field) const {
-    return _segment->Index().Norms().Reader(memory, field);
+    return _segment->Reader().Norms().Reader(memory, field);
   }
   std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {

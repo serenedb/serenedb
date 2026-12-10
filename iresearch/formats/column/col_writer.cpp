@@ -25,16 +25,15 @@
 #include <cstddef>
 #include <cstring>
 #include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
 #include <duckdb/common/vector_operations/vector_operations.hpp>
 #include <duckdb/main/database.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
-#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -42,21 +41,17 @@ namespace irs {
 
 ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
                      TrackedAllocator<> alloc, WriteTier tier)
-  : _tracker{tracker}, _db{&db}, _tier{tier}, _alloc{alloc} {}
-
-ColWriter::~ColWriter() {
-  if (_out && !_committed) {
-    Rollback();
-  }
+  : _db{&db},
+    _tier{tier},
+    _alloc{alloc},
+    _write_ctx{db.GetBufferManager(), _out} {
+  _out.Prepare(tracker);
 }
 
-void ColWriter::EnsureOut() {
-  if (_out) {
-    return;
+ColWriter::~ColWriter() {
+  if (_out.Opened()) {
+    Rollback();
   }
-  _out = format_utils::PrepareOutput(_tracker, kColFile, _alloc);
-  _write_ctx =
-    MakeTrackedUnique<WriteContext>(_alloc, _db->GetBufferManager(), *_out);
 }
 
 void ColWriter::SetFieldOptions(
@@ -76,9 +71,6 @@ ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
     SDB_ASSERT(existing);
     SDB_ASSERT(existing->Type() == type && existing->Options() == options);
     return *existing;
-  }
-  if (!_deferred) {
-    EnsureOut();
   }
   _by_id.emplace(id, _columns.size());
   auto& writer = _columns.emplace_back(std::in_place, *this, id,
@@ -111,8 +103,7 @@ ColumnMeta ColWriter::Close(std::optional<ColumnWriter>& writer) {
 
 void ColWriter::Rollback() noexcept {
   _reader.reset();
-  _write_ctx.reset();
-  _out.reset();
+  _out.Reset();
 }
 
 containers::Fixed<StagedColumn> ColWriter::Snapshot(
@@ -153,13 +144,13 @@ bool ColWriter::Commit(uint64_t target_row,
   if (_committed) {
     return true;
   }
-  if (_columns.empty() && !_out) {
-    _reader = MakeTrackedShared<const SegmentColumns>(_alloc, *_db, nullptr,
-                                                      ColFooter{});
+  const TrackedAllocator<> account{_alloc.Budget().Account()};
+  if (_columns.empty()) {
+    _reader = MakeTrackedShared<SegmentReader>(account, account, *_db, nullptr,
+                                               SegmentMeta{account});
     _committed = true;
     return true;
   }
-  EnsureOut();
   auto columns = MakeArray<ColumnMeta>(_arena, _columns.size(),
                                        [](size_t) { return ColumnMeta{}; });
   for (size_t i = 0; i != _columns.size(); ++i) {
@@ -171,30 +162,15 @@ bool ColWriter::Commit(uint64_t target_row,
   auto row_groups =
     _row_group_starts.empty() ? size_t{0} : _row_group_starts.size() - 1;
   SDB_IF_FAILURE("irs::ColWriterOmitsRowGroupStarts") { row_groups = 0; }
-  const ColFooter footer{
-    .columns = columns,
-    .row_group_starts = {_row_group_starts.data(), row_groups},
-  };
-  const auto footer_len = format_utils::WriteFooter(
-    *_out, _alloc, [&](duckdb::BinarySerializer& out) {
-      out.WriteOptionalList(
-        kColFieldColumns, "columns", footer.columns.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteObject([&](duckdb::BinarySerializer& obj) {
-            SerializeColumnMeta(obj, footer.columns[i]);
-          });
-        });
-      out.WriteOptionalList(
-        kColFieldRowGroupStarts, "row_group_starts",
-        footer.row_group_starts.size(),
-        [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-          list.WriteElement(footer.row_group_starts[i]);
-        });
-    });
-  auto file = format_utils::CloseOutput(*_out, _tracker, kColFile, footer_len);
-  _out.reset();
-  _reader = MakeTrackedShared<const SegmentColumns>(_alloc, *_db,
-                                                    std::move(file), footer);
+  const auto starts = _arena.Span<uint64_t>(row_groups);
+  absl::c_copy(std::span{_row_group_starts}.first(row_groups), starts.begin());
+  SegmentMeta meta{account};
+  meta.arena = std::move(_arena);
+  meta.columns = std::move(columns);
+  meta.row_group_starts = starts;
+  auto file = _out.Opened() ? _out.Close() : nullptr;
+  _reader = MakeTrackedShared<SegmentReader>(account, account, *_db,
+                                             std::move(file), std::move(meta));
   _committed = true;
   return true;
 }

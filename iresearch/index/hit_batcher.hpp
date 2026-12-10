@@ -32,8 +32,8 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -62,7 +62,7 @@ class HitBatcher {
                     ColFilterStateCache* states = nullptr,
                     std::span<const ColFilterSpec> filters = {});
 
-  void CollectBlocks(const irs::SegmentColumns& columns, uint64_t first,
+  void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last,
                      irs::TrackedVector<duckdb::FileRange>& out) const;
 
@@ -171,7 +171,7 @@ class HitBatcher {
   irs::TrackedAllocator<> _alloc;
 
   std::optional<irs::ReadContext> _ctx;
-  const irs::SegmentColumns* _col_reader = nullptr;
+  const irs::SegmentReader* _col_reader = nullptr;
   irs::ArenaAllocator _arena{_alloc.Budget()};
   irs::containers::Fixed<Column> _column_store;
   std::span<Column> _columns;

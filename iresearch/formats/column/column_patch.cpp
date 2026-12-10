@@ -655,7 +655,14 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
                                    uint64_t rows, ArenaAllocator& arena)
-  : ColumnReader{arena, id, type, NullBlocks(type, rows, arena), nullptr, {}} {
+  : NullColumnReader{arena, id, type, NullBlocks(type, rows, arena)} {}
+
+NullColumnReader::NullColumnReader(ArenaAllocator& arena, field_id id,
+                                   const duckdb::LogicalType& type,
+                                   BlockMetas&& blocks)
+  : ColumnReader{arena,   id, type, std::span<const ColumnBlockMeta>{blocks},
+                 nullptr, {}},
+    _blocks{std::move(blocks)} {
   _in_memory = true;
 }
 
@@ -701,9 +708,16 @@ bool NullColumnReader::FetchPoint(PointReader&, uint64_t, duckdb::Vector& out,
 PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch,
   ArenaAllocator& arena)
+  : PatchedColumnReader{base, PatchedBlocks(base, *patch, arena),
+                        std::move(patch), arena} {}
+
+PatchedColumnReader::PatchedColumnReader(
+  const ColumnReader& base, BlockMetas&& blocks,
+  std::shared_ptr<const ColumnPatch> patch, ArenaAllocator& arena)
   : ColumnReader{arena,       base.Id(),
-                 base.Type(), PatchedBlocks(base, *patch, arena),
+                 base.Type(), std::span<const ColumnBlockMeta>{blocks},
                  nullptr,     {}},
+    _blocks{std::move(blocks)},
     _patch{std::move(patch)} {
   _patch_base = &base;
   _validity_view = base.Validity();
@@ -715,9 +729,9 @@ PatchedColumnReader::PatchedColumnReader(
     stats.Merge(_patch->Stats(), duckdb::StatsMergeType::EXPAND_BOUNDS);
     _stats = stats.ToUnique();
   }
-  _distinct = SharedDistinct(base);
+  _distinct = base.Distinct();
   _array_size = base.ArraySize();
-  _file_id = base.FileId();
+  _cache_id = base.CacheId();
   _in_memory = base.InMemory();
 }
 

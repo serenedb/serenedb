@@ -37,9 +37,11 @@
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -84,7 +86,7 @@ class ColWriter final {
   ColumnWriter& OpenColumn(field_id id, duckdb::LogicalType type,
                            ColumnWriterOptions options);
 
-  std::shared_ptr<const SegmentColumns> TakeReader() noexcept {
+  std::shared_ptr<SegmentReader> TakeReader() noexcept {
     return std::move(_reader);
   }
 
@@ -93,24 +95,20 @@ class ColWriter final {
 
   void Rollback() noexcept;
 
-  WriteContext& WriteCtx() const noexcept { return *_write_ctx; }
-  duckdb::WriteStream& Out() const noexcept { return *_out; }
+  WriteContext& WriteCtx() noexcept { return _write_ctx; }
   duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
   static ColumnMeta Close(std::optional<ColumnWriter>& writer);
 
-  void EnsureOut();
-
-  FileTracker& _tracker;
   duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
   TrackedAllocator<> _alloc;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  std::shared_ptr<const SegmentColumns> _reader;
-  TrackedUniquePtr<WriteContext> _write_ctx;
-  ArenaAllocator _arena{_alloc.Budget()};
+  format_utils::LazyOutput _out{kColFile, _alloc};
+  std::shared_ptr<SegmentReader> _reader;
+  WriteContext _write_ctx;
+  ArenaAllocator _arena{_alloc.Budget().Account()};
   containers::StableVector<std::optional<ColumnWriter>> _columns{_alloc};
   containers::TrackedFlatHashMap<field_id, size_t> _by_id{_alloc};
   TrackedVector<uint64_t> _row_group_starts{_alloc};

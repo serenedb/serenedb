@@ -37,7 +37,7 @@ namespace irs {
 class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
  public:
   ExactVectorQuery(QueryMemory& memory, const SegmentView& segment,
-                   const ColumnReader& column, const SegmentColumns& columns,
+                   const ColumnReader& column, const SegmentReader& columns,
                    std::span<const float> query, VectorMetric metric,
                    score_t boost, VectorPrefilter prefilter,
                    AnnExactCodes codes = {},
@@ -58,7 +58,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
   }
 
   const ColumnReader& Column() const noexcept { return *_column; }
-  const SegmentColumns& Columns() const noexcept { return *_columns; }
+  const SegmentReader& Columns() const noexcept { return *_columns; }
   std::span<const float> Query() const noexcept { return _query; }
   VectorMetric Metric() const noexcept { return _metric; }
   const QueryBuilder* Inner() const noexcept { return _prefilter.inner.get(); }
@@ -78,7 +78,7 @@ class ExactVectorQuery : public QueryBuilderImpl<ExactVectorQuery> {
 
  private:
   const ColumnReader* _column;
-  const SegmentColumns* _columns;
+  const SegmentReader* _columns;
   VectorPrefilter _prefilter;
   AnnExactCodes _codes;
   std::span<float> _query;

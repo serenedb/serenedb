@@ -24,13 +24,11 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <span>
 #include <utility>
 
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::term_dict {
@@ -140,15 +138,15 @@ void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
   if (meta.docs_count == 0) {
     return;
   }
-  RecordOutput record;
-  _pw.Encode(record, meta);
   auto& head = _meta.fields.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
   head.term_count = 1;
   head.doc_count = meta.docs_count;
-  head.record = ArenaString(*_meta.arena, record.View());
+  RecordOutput record{head.record};
+  _pw.Encode(record, meta);
+  head.record.size = record.Size();
 }
 
 void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
@@ -383,9 +381,9 @@ void FieldWriter::EndField(field_id id, const FieldProperties& props,
   head.width = _width;
   head.min = ArenaString(*_meta.arena, Min());
   if (_terms == 1) {
-    RecordOutput record;
+    RecordOutput record{head.record};
     _pw.Encode(record, _single);
-    head.record = ArenaString(*_meta.arena, record.View());
+    head.record.size = record.Size();
     return;
   }
   head.fsst_table = ArenaString(*_meta.arena, _encoder.FsstTable());
@@ -446,28 +444,21 @@ void FieldWriter::end() {
   Cut();
   _pw.End();
   if (!_meta.fields.empty()) {
-    auto& out = Out();
-    const auto blocks_end = out.Position();
+    const auto blocks_end = _out ? _out->Position() : 0;
     const auto separators = Slice(_separators);
     uint32_t ordinal = 0;
     size_t gated = 0;
-    auto allocator = DuckAllocator(_alloc);
-    duckdb::MemoryStream section{allocator};
     const auto write_index = [&](FieldHead& head) {
       const OrdinalPrefix prefix{ordinal++, _ordinal_bytes};
       const uint32_t blocks = head.last_block - head.first_block + 1;
       if (blocks == 1) {
         return;
       }
-      section.Rewind();
-      auto keys = ArenaAllocator{_scratch.Account()};
-      DictSections ungated{.draft = TrieDraft{keys}};
+      DictSections ungated{.draft = TrieDraft{_scratch}};
       auto& sections =
         GatesTerms(head.member, head.width) ? _sections[gated++] : ungated;
-      DictIndex{head, prefix.View(), blocks, separators, sections, keys}.Write(
-        section);
-      head.index = ArenaString(
-        *_meta.arena, bytes_view{section.GetData(), section.GetPosition()});
+      head.index = BuildTrie(head, prefix.View(), blocks, separators,
+                             std::move(sections), *_meta.arena);
     };
     for (auto& head : _meta.fields) {
       if (head.term_count == 1) {

@@ -28,8 +28,8 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
+#include "iresearch/index/segment_reader.hpp"
 
 namespace irs::term_dict {
 namespace {

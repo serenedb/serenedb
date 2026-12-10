@@ -61,10 +61,9 @@ class SegmentAllDocs final : public lead::Node {
 const SegmentView& SegmentView::Empty() {
   static const Segment kSegment{
     0, 0, 0,
-    MakeTrackedShared<const SegmentColumns>(GlobalAccount(),
-                                            DuckDBEngine::Instance().instance(),
-                                            nullptr, ColFooter{}),
-    MakeTrackedShared<const SegmentIndex>(GlobalAccount(), GlobalAccount())};
+    MakeTrackedShared<const SegmentReader>(
+      GlobalAccount(), GlobalAccount(), DuckDBEngine::Instance().instance(),
+      nullptr, SegmentMeta{GlobalAccount()})};
   static const SegmentView kView{kSegment, nullptr, nullptr, 0};
   return kView;
 }

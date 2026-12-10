@@ -811,7 +811,7 @@ void HnswQuery::ScanColumn(PlanMemory& memory, HnswSearchScratch& s) const {
   SDB_ASSERT(_inner);
   const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
   const auto account = memory.Account();
-  detail::RawVectorReader reader{*_exact, _segment.Base().Columns(), _d,
+  detail::RawVectorReader reader{*_exact, _segment.Base().Reader(), _d,
                                  account};
   reader.SetQuery(_query, _metric);
   const auto docs =

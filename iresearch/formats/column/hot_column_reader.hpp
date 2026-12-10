@@ -140,9 +140,16 @@ class HotColumnReader final : public ColumnReader {
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
                 duckdb::idx_t out_offset, bool share_strings) const;
+  void AdoptDistinct(
+    TrackedUniquePtr<duckdb::DistinctStatistics> distinct) noexcept {
+    _owned_distinct = std::move(distinct);
+    _distinct = _owned_distinct.get();
+  }
 
+  BlockMetas _blocks;
   containers::Fixed<WriteChunk> _chunks;
   std::span<const uint64_t> _starts;
+  TrackedUniquePtr<duckdb::DistinctStatistics> _owned_distinct;
 };
 
 }  // namespace irs

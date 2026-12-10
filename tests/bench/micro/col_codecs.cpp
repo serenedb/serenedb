@@ -37,14 +37,18 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "test_alloc.hpp"
@@ -160,14 +164,14 @@ std::string MakeSegDirectory(Corpus corpus, size_t arm) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::SegmentColumns> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
   uint64_t bytes = 0;
 };
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
-               uint64_t rows) {
+               uint64_t rows, std::optional<irs::SegmentMeta>* meta = nullptr) {
   irs::ColWriter w{CsDb(), tracker, TestAlloc(), irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
@@ -189,6 +193,18 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
   for (const auto& block : reader->Column(kField)->DataBlocks()) {
     bytes += block.byte_size;
   }
+  if (meta) {
+    auto buffers = irs::DuckAllocator(TestAlloc());
+    meta->emplace(
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker,
+                              [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              },
+                              TestAlloc(), buffers)),
+                            TestAlloc()));
+  }
   return bytes;
 }
 
@@ -201,10 +217,14 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
-    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
-    slot->reader = std::make_unique<irs::SegmentColumns>(
-      CsDb(), fs, root, kSeg, tracker.Files()[irs::KindIndex(irs::kColFile)],
-      duckdb::MappedFileAccess::RANDOM);
+    std::optional<irs::SegmentMeta> meta;
+    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
+    slot->reader = std::make_unique<irs::SegmentReader>(
+      TestAlloc(), CsDb(),
+      irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile),
+                                   duckdb::MappedFileAccess::RANDOM),
+      std::move(*meta));
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {
       std::fprintf(stderr, "col_codecs: column missing\n");

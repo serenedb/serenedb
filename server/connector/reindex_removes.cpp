@@ -29,7 +29,7 @@
 #include <duckdb/storage/statistics/numeric_stats.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -226,7 +226,7 @@ class SegmentRemoves {
       return;
     }
     irs::LocalBudget budget{irs::GlobalAccount()};
-    irs::ReadContext ctx{segment.Base().Columns(),
+    irs::ReadContext ctx{segment.Base().Reader(),
                          irs::TrackedAllocator<>{budget}};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
@@ -353,7 +353,7 @@ irs::DocRemovalBuilder ResolveRemoves(
   if (deletes.Empty()) {
     return removal;
   }
-  snapshot.OpenColumns();
+  snapshot.Open();
   const auto segments = snapshot.Segments();
   for (uint32_t index = 0; index != segments.size(); ++index) {
     SegmentRemoves{deletes, index, removal}.Resolve(segments[index]);

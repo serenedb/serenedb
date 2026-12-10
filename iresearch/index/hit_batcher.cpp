@@ -29,7 +29,7 @@
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 
@@ -86,7 +86,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_cache_end = 0;
   _prefetched_begin = 1;
   _prefetched_end = 0;
-  _col_reader = &segment.Base().Columns();
+  _col_reader = &segment.Base().Reader();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {
@@ -173,7 +173,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 }
 
 void HitBatcher::CollectBlocks(
-  const irs::SegmentColumns& columns, uint64_t first, uint64_t last,
+  const irs::SegmentReader& columns, uint64_t first, uint64_t last,
   irs::TrackedVector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
     if (const auto* column = columns.Column(id)) {

@@ -1,6 +1,7 @@
 ---
 title: Inverted Index over Views
 sidebar_label: Indexing Views
+description: "Build an inverted index over a view of files or attached tables. Learn how rows are identified, which columns are read live, and how REINDEX refreshes it."
 sidebar_position: 10
 split: headings
 ---

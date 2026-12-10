@@ -1,5 +1,7 @@
 ---
-title: Prepared Statements
+title: "Prepared Statements: PREPARE, EXECUTE and DEALLOCATE"
+sidebar_label: Prepared Statements
+description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See what makes it build a fresh plan, and list it in pg_prepared_statements."
 sidebar_position: 16
 split: headings
 ---

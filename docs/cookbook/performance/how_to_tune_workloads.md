@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/how-to-tune-workloads
 - /docs/guides/performance/how_to_tune_workloads
 - /docs/preview/guides/performance/how_to_tune_workloads
 - /docs/stable/guides/performance/how_to_tune_workloads
-title: Tuning Workloads
+title: "Tuning Workloads: threads, spilling and remote files"
+sidebar_label: Tuning Workloads
+description: "Tune SereneDB workloads: set threads for parallel queries, run larger-than-memory queries with spilling to disk, and read less from remote files."
 split: page
 ---
 

@@ -4737,7 +4737,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
     idx.BlocksOut().Write<irs::byte_type>(42);
     ASSERT_EQ(irs::kIdxFile, tracker.Kinds());
     ASSERT_EQ(0, tracker.Bytes());
-    idx.Commit({}, {});
+    ASSERT_TRUE(idx.Commit({}, {}).file);
   }
   const auto files = FileNamesOf("seg", tracker.Kinds());
   ASSERT_EQ(std::vector<std::string>{irs::FileName("seg", irs::kIdxFormatExt)},
@@ -4746,7 +4746,7 @@ TEST_P(DirectoryTestCase, file_tracker) {
   ASSERT_EQ(
     dir.Open(files.front(), duckdb::MappedFileAccess::NORMAL)->GetSize(),
     tracker.Bytes());
-  ASSERT_GT(tracker.Bytes(), 1);
+  ASSERT_EQ(1, tracker.Bytes());
 
   tracker.Remove();
   ASSERT_EQ(0, tracker.Kinds());

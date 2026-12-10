@@ -334,7 +334,7 @@ const irs::ColumnReader& StoredColumn(const irs::SegmentView& segment,
 
 class BlobScanner {
  public:
-  BlobScanner(const irs::SegmentColumns& store, const irs::ColumnReader& column,
+  BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column,
               irs::TrackedAllocator<> alloc)
     : _ctx{store, alloc}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
@@ -369,14 +369,14 @@ class EntryFetcher {
  public:
   EntryFetcher(const irs::SegmentView& segment, const Layout& layout,
                Content content, irs::TrackedAllocator<> alloc)
-    : _path{segment.Base().Columns(), StoredColumn(segment, layout.path.stored),
+    : _path{segment.Base().Reader(), StoredColumn(segment, layout.path.stored),
             alloc},
-      _title{segment.Base().Columns(),
+      _title{segment.Base().Reader(),
              StoredColumn(segment, layout.title.stored), alloc},
-      _breadcrumb{segment.Base().Columns(),
+      _breadcrumb{segment.Base().Reader(),
                   StoredColumn(segment, layout.breadcrumb.stored), alloc} {
     if (content == Content::Include) {
-      _content.emplace(segment.Base().Columns(),
+      _content.emplace(segment.Base().Reader(),
                        StoredColumn(segment, layout.content.stored), alloc);
     }
   }
@@ -441,7 +441,7 @@ class ObjectFetcher {
   static Columns Open(const irs::SegmentView& segment,
                       const ObjectLayout& layout, irs::TrackedAllocator<> alloc,
                       std::index_sequence<I...>) {
-    return {BlobScanner{segment.Base().Columns(),
+    return {BlobScanner{segment.Base().Reader(),
                         StoredColumn(segment, layout.stored[I]), alloc}...};
   }
 

@@ -233,16 +233,15 @@ ColumnReader::Owned HotColumnReader::Make(duckdb::DatabaseInstance& db,
                                           StagedColumn&& column,
                                           HotChunkStats* stats,
                                           ArenaAllocator& arena) {
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  TrackedUniquePtr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
-    distinct = duckdb::shared_ptr<duckdb::DistinctStatistics>{
-      MakeTrackedShared<duckdb::DistinctStatistics>(arena.Account())};
+    distinct = MakeTrackedUnique<duckdb::DistinctStatistics>(arena.Account());
     for (const auto& chunk : column.chunks) {
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
   auto reader = Build(db, std::move(column), stats, arena);
-  reader->_distinct = std::move(distinct);
+  reader->AdoptDistinct(std::move(distinct));
   return reader;
 }
 
@@ -296,12 +295,11 @@ ColumnReader::Owned HotColumnReader::Concat(
       }
     }
   };
-  duckdb::shared_ptr<duckdb::DistinctStatistics> merged;
+  TrackedUniquePtr<duckdb::DistinctStatistics> merged;
   auto buffers = DuckAllocator(alloc);
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
-    merged = duckdb::shared_ptr<duckdb::DistinctStatistics>{
-      MakeTrackedShared<duckdb::DistinctStatistics>(alloc)};
+    merged = MakeTrackedUnique<duckdb::DistinctStatistics>(alloc);
   }
   for (const auto& part : parts) {
     if (!part.column) {
@@ -369,7 +367,7 @@ ColumnReader::Owned HotColumnReader::Concat(
                         .chunks = MoveToArena(arena, chunks),
                       },
                       &stats, arena);
-  reader->_distinct = std::move(merged);
+  reader->AdoptDistinct(std::move(merged));
   return reader;
 }
 
@@ -440,8 +438,9 @@ HotColumnReader::HotColumnReader(ArenaAllocator& arena, field_id id,
                                  containers::Fixed<WriteChunk> chunks,
                                  Children&& children)
   : ColumnReader{arena,           id,
-                 std::move(type), std::move(blocks),
+                 std::move(type), std::span<const ColumnBlockMeta>{blocks},
                  nullptr,         std::move(children)},
+    _blocks{std::move(blocks)},
     _chunks{std::move(chunks)} {
   _in_memory = true;
   const std::span<uint64_t> starts = arena.Span<uint64_t>(_chunks.size() + 1);

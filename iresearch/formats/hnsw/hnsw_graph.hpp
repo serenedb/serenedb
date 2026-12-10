@@ -39,7 +39,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/arena_allocator.hpp"

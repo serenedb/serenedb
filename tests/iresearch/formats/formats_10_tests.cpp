@@ -27,13 +27,13 @@
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/writer.hpp>
 #include <iresearch/formats/posting_meta.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -749,7 +749,7 @@ TEST_P(Format10TestCase, ires336) {
     fw.prepare(flush_state, 1);
     fw.write(irs::StringLayout::kStrings, term_reader);
     fw.end();
-    idx.Commit({}, {});
+    dir->Seal(segment_name, idx.Commit({}, {}).meta);
   }
 
   const auto index = dir->OpenIndex(segment_name);

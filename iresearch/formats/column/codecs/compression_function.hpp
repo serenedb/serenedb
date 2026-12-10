@@ -76,7 +76,7 @@ struct SegmentScanState {
 };
 
 struct SharedScanState {
-  uint64_t file_id = 0;
+  uint64_t cache_id = 0;
   uint64_t offset = 0;
   uint64_t size = 0;
   std::shared_ptr<const SegmentScanState> decoded;

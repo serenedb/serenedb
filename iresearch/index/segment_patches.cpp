@@ -30,7 +30,7 @@ SegmentPatches::Overlay::Overlay(TrackedAllocator<> alloc,
                                  std::span<const FieldPatch> fields,
                                  const Segment& segment)
   : arena{alloc.Budget()}, columns{alloc}, by_field{alloc} {
-  const auto& base = segment.Columns();
+  const auto& base = segment.Reader();
   if (!fields.empty()) {
     nulls = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};
     patched = containers::Fixed<ColumnReader::Owned>{arena, fields.size()};

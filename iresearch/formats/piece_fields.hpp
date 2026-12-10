@@ -38,7 +38,7 @@
 
 namespace irs {
 
-class SegmentIndex;
+class SegmentReader;
 
 class PieceTermReader final : public TermReader {
  public:
@@ -48,7 +48,7 @@ class PieceTermReader final : public TermReader {
     PostingMeta meta;
   };
 
-  PieceTermReader(const SegmentIndex& owner, FieldMeta meta, uint32_t width,
+  PieceTermReader(const SegmentReader& owner, FieldMeta meta, uint32_t width,
                   TrackedScratchVector<byte_type>&& terms,
                   TrackedVector<Entry>&& entries, uint64_t docs,
                   uint64_t total_freq);
@@ -104,7 +104,7 @@ class PieceTermReader final : public TermReader {
  private:
   bytes_view Terms() const noexcept;
 
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   TrackedScratchVector<byte_type> _terms;
   TrackedVector<Entry> _entries;
@@ -114,7 +114,7 @@ class PieceTermReader final : public TermReader {
 
 class PieceFieldWriter final : public FieldSink {
  public:
-  PieceFieldWriter(SegmentIndex& fields, bool compaction,
+  PieceFieldWriter(SegmentReader& fields, bool compaction,
                    TrackedAllocator<> alloc);
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
@@ -133,7 +133,7 @@ class PieceFieldWriter final : public FieldSink {
   void EndSlot(field_id id, DictRef dict, const PostingMeta& posting);
 
   PostingsWriter _pw;
-  SegmentIndex* _fields;
+  SegmentReader* _fields;
   TrackedScratchVector<byte_type> _terms;
   TrackedVector<PieceTermReader::Entry> _entries;
   const bool _compaction;

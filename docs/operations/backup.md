@@ -1,5 +1,6 @@
 ---
 title: Backup and restore
+description: "Take a backup of a running SereneDB server with pg_backup_start and pg_backup_stop, then restore it. Volume snapshots and pgBackRest work too."
 split: headings
 ---
 

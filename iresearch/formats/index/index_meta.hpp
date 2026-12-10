@@ -24,24 +24,12 @@
 #include <duckdb/common/file_system.hpp>
 #include <duckdb/common/serializer/serialization_traits.hpp>
 #include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <memory>
-#include <optional>
-#include <span>
 #include <string_view>
-#include <utility>
 
-#include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/index/column_info.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_features.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/arena_allocator.hpp"
-#include "iresearch/utils/bytes_utils.hpp"  // bstring
 #include "iresearch/utils/compression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/type_limits.hpp"  // field_limits
 
 namespace irs {
 
@@ -49,7 +37,6 @@ struct HnswHeader {
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
   VectorQuantization quant = VectorQuantization::None;
-  uint32_t ef_construction = 0;
   uint32_t record_size = 0;
   uint64_t rows = 0;
   bool rotated = false;
@@ -65,17 +52,13 @@ struct HnswGraphFrames {
 
 struct HnswMeta {
   uint64_t offset = 0;
+  uint64_t size = 0;
   HnswHeader header;
   HnswGraphFrames graph_compression;
 };
 
 inline constexpr std::string_view kIdxFormatExt = "idx";
 
-inline constexpr duckdb::field_id_t kIdxFieldHnsw = 2;
-inline constexpr duckdb::field_id_t kIdxFieldTerms = 3;
-inline constexpr duckdb::field_id_t kIdxFieldNorms = 4;
-
-inline constexpr duckdb::field_id_t kHnswMetaGraphCompression = 10;
 inline constexpr duckdb::field_id_t kHnswGraphLevels = 0;
 inline constexpr duckdb::field_id_t kHnswGraphBase = 1;
 inline constexpr duckdb::field_id_t kHnswGraphUpper = 2;
@@ -85,29 +68,15 @@ struct HnswEntry {
   HnswMeta meta;
 };
 
-struct IdxFooter {
-  explicit IdxFooter(TrackedAllocator<> alloc)
-    : hnsw{TrackedAllocator<>{alloc.Budget().Account()}},
-      frame_sizes{TrackedAllocator<>{alloc.Budget().Account()},
-                  compression::kSizeChunks} {}
-
-  TrackedVector<HnswEntry> hnsw;
-  std::optional<term_dict::TermsMeta> terms;
-  std::span<const NormColumnSpec> norms;
-  ArenaAllocator frame_sizes;
+struct IvfEntry {
+  field_id id;
+  IvfMeta meta;
 };
 
 struct PostingsInputs {
   duckdb::shared_ptr<duckdb::InputFile> doc;
   duckdb::shared_ptr<duckdb::InputFile> pos;
   duckdb::shared_ptr<duckdb::InputFile> pay;
-};
-
-struct IndexInputs {
-  duckdb::shared_ptr<duckdb::InputFile> file;
-  IdxFooter footer;
-  PostingsInputs postings;
-  WrittenNorms norms;
 };
 
 }  // namespace irs

@@ -1,5 +1,6 @@
 ---
 title: Fuzzy Search
+description: "Fuzzy search in SQL that tolerates typos: match terms within a Levenshtein edit distance with ts_levenshtein, or by n-gram similarity with ts_ngram."
 sidebar_position: 8
 split: page
 ---

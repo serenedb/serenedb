@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/arena_allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/tracked.hpp"
@@ -47,7 +47,7 @@ inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
 
 inline bool FetchSparse(std::optional<ColumnReader::PointReader>& point,
                         TrackedAllocator<> alloc,
-                        const SegmentColumns& col_reader,
+                        const SegmentReader& col_reader,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
                         duckdb::Vector& out, duckdb::idx_t at) {

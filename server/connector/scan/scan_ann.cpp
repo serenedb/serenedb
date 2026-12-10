@@ -50,7 +50,7 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
       return nullptr;
     }
     reader = irs::MakeTrackedOwned<irs::detail::RawVectorReader>(
-      alloc, *column, sub.Base().Columns(),
+      alloc, *column, sub.Base().Reader(),
       static_cast<uint32_t>(vs.query_vector.size()), alloc);
     reader->SetQuery(vs.query_vector, vs.metric);
   }

@@ -30,12 +30,12 @@
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
@@ -143,7 +143,7 @@ class IvfWriter final {
   void Flush(IndexWriter& index);
 
   const BasicTermReader* ClusterReader(ReadContext& ctx,
-                                       const SegmentColumns& col_reader);
+                                       const SegmentReader& col_reader);
 
  private:
   struct Result {

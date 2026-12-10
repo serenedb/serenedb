@@ -43,6 +43,7 @@ Search is a first-class citizen of the query engine. All search functionality is
 
 ## Links
 
+* [Documentation](https://serenedb.com/docs) for installation, guides and the SQL reference.
 * [Official website](https://www.serenedb.com) for a quick high-level overview of SereneDB.
 * [Blog](https://www.serenedb.com/blog) for technical articles, project announcements and event updates.
 * [Slack](https://www.serenedb.com/slack) and [Telegram](https://telegram.me/serenedb) for real-time discussion and support.

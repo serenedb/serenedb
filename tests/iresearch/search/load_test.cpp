@@ -707,7 +707,7 @@ std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
     }
 
     irs::tests::VisitBlobColumn(
-      segment.Base().Columns(), *column,
+      segment.Base().Reader(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc - irs::doc_limits::min();
         EXPECT_LT(idx, id_map.size()) << "doc_id out of range";

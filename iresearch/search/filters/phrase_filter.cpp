@@ -32,8 +32,8 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"

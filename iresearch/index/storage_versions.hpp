@@ -18,28 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/segment_directory.hpp"
+#pragma once
 
-#include <utility>
+#include <absl/functional/function_ref.h>
 
-#include "iresearch/index/file_names.hpp"
+#include <duckdb_versions/storage_version.hpp>
+#include <string>
 
 namespace irs {
 
-SegmentFileHold::SegmentFileHold(
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t number,
-  uint8_t kinds)
-  : _directory{std::move(directory)}, _number{number}, _kinds{kinds} {
-  if (const auto& released = _directory->Released()) {
-    released->Acquire();
-  }
-}
+struct StorageVersions {
+  duckdb::StorageVersion written = duckdb::StorageVersion::SDB_LATEST;
+  duckdb::StorageVersion oldest = duckdb::SDB_VERSION_LOWER;
+  duckdb::StorageVersion newest = duckdb::SDB_VERSION_UPPER;
+};
 
-SegmentFileHold::~SegmentFileHold() {
-  if (const auto& released = _directory->Released()) {
-    released->Release(
-      containers::OwnedString{GlobalAccount(), FileName(_number)}, _kinds);
-  }
-}
+StorageVersions& BuildVersions();
+void CheckStorageVersion(absl::FunctionRef<std::string()> what,
+                         duckdb::StorageVersion version);
 
 }  // namespace irs

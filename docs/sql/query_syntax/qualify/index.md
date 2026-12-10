@@ -1,5 +1,6 @@
 ---
 title: QUALIFY
+description: "Filter rows by the result of a window function with QUALIFY, such as the top two rows per group, without a subquery or a WITH clause."
 sidebar_position: 12
 split: headings
 ---

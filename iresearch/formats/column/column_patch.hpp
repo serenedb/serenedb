@@ -184,6 +184,12 @@ class NullColumnReader final : public ColumnReader {
 
  protected:
   void NewOutputVector(ScanState&) const final {}
+
+ private:
+  NullColumnReader(ArenaAllocator& arena, field_id id,
+                   const duckdb::LogicalType& type, BlockMetas&& blocks);
+
+  BlockMetas _blocks;
 };
 
 class PatchedColumnReader final : public ColumnReader {
@@ -230,10 +236,15 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
+  PatchedColumnReader(const ColumnReader& base, BlockMetas&& blocks,
+                      std::shared_ptr<const ColumnPatch> patch,
+                      ArenaAllocator& arena);
+
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
+  BlockMetas _blocks;
   std::shared_ptr<const ColumnPatch> _patch;
 };
 

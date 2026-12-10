@@ -42,7 +42,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -1359,7 +1359,6 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .d = _d,
     .metric = _info.metric,
     .quant = _info.quant.kind,
-    .ef_construction = _info.ef_construction,
     .record_size = _record_size,
     .rows = _rows,
     .rotated = static_cast<bool>(_rotation),
@@ -1392,6 +1391,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
 
   index.AddHnsw(_info.index_id, HnswMeta{
                                   .offset = offset,
+                                  .size = out.Position() - offset,
                                   .header = header,
                                   .graph_compression = std::move(graph),
                                 });

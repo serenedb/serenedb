@@ -41,7 +41,6 @@ class BlockStore {
   void Open(const duckdb::InputFile* in);
   void Bind(const TermsMeta& terms);
 
-  bool Opened() const noexcept { return _in; }
   bool Mapped() const noexcept { return _base; }
   const duckdb::InputFile& Input() const noexcept { return *_in; }
   const byte_type* Base() const noexcept { return _base; }

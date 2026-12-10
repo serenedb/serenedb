@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/log.hpp"
 
 namespace irs {
@@ -152,6 +153,14 @@ FileTracker::~FileTracker() {
   if (_released) {
     _released->Release(std::move(_name), _kinds);
   }
+}
+
+SegmentFiles FileTracker::Written(uint64_t id) const noexcept {
+  SegmentFiles files{.id = id};
+  ForEachSetBit(_kinds, [&](uint32_t bit) {
+    files.Add(static_cast<uint8_t>(1U << bit), id, _files[bit]);
+  });
+  return files;
 }
 
 void FileTracker::Remove() noexcept {

@@ -1,5 +1,7 @@
 ---
-title: Order Preservation
+title: "Order Preservation: when queries keep insertion order"
+sidebar_label: Order Preservation
+description: "Learn which clauses and file readers keep row order when preserve_insertion_order is true, and which may reorder rows. Use ORDER BY when order matters."
 split: page
 ---
 

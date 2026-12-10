@@ -34,7 +34,7 @@ namespace irs::term_dict {
 
 class SingleTermReader final : public TermReader {
  public:
-  SingleTermReader(SegmentIndex& owner, const FieldHead& head);
+  SingleTermReader(SegmentReader& owner, const FieldHead& head);
 
   SeekTermIterator::ptr iterator(ArenaAllocator& arena) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
@@ -78,7 +78,7 @@ class SingleTermReader final : public TermReader {
   const PostingMeta& SingleMeta() const noexcept { return _single; }
 
  private:
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   PostingMeta _single;
   duckdb::string_t _term;

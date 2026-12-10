@@ -42,7 +42,7 @@
 namespace irs {
 
 class ReadContext;
-class SegmentColumns;
+class SegmentReader;
 
 inline constexpr size_t kCentroidTermWidth = 4;
 

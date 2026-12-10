@@ -509,7 +509,7 @@ struct DictionaryScan final : SegmentScanState {
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(SegmentCacheKey<DecodedDictionary>(
-                              cache_slot.file_id, cache_slot.file_offset),
+                              cache_slot.cache_id, cache_slot.file_offset),
                             duckdb::shared_ptr<DecodedDictionary>{
                               MakeTrackedShared<DecodedDictionary>(
                                 GlobalAccount(), entries.dictionary, bytes)});

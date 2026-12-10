@@ -33,7 +33,7 @@ void RerankExactDistances(PlanMemory& memory, const SegmentView& segment,
                           std::span<const float> query, VectorMetric metric,
                           std::span<ScoreDoc> hits) {
   const auto account = memory.Account();
-  detail::RawVectorReader reader{vector_column, segment.Base().Columns(), d,
+  detail::RawVectorReader reader{vector_column, segment.Base().Reader(), d,
                                  account};
   reader.SetQuery(query, metric);
   const auto doc_buf =

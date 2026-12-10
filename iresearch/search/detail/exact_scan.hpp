@@ -165,7 +165,7 @@ class ExactScanner {
   };
 
   struct Validity {
-    Validity(const SegmentColumns& columns, const ColumnReader& column,
+    Validity(const SegmentReader& columns, const ColumnReader& column,
              TrackedAllocator<> alloc)
       : reader{columns, column, alloc, true} {}
 

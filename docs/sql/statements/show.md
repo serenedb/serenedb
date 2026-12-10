@@ -1,5 +1,6 @@
 ---
 title: SHOW
+description: "List tables, schemas and databases with SHOW. Read the value of one setting with SHOW followed by its name, or of every setting with SHOW ALL."
 split: headings
 ---
 

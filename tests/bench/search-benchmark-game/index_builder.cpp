@@ -76,13 +76,14 @@ void IndexBuilder::Compact(const irs::CompactionPolicy& policy) {
 }
 
 void IndexBuilder::WriteSegmentList() {
-  std::string text;
-  for (const auto& segment : _dir.Read()) {
+  const auto reader = _dir.Read();
+  std::vector<const irs::Segment*> segments;
+  for (const auto& segment : reader) {
     SDB_ASSERT(!segment.HasDeletes());
-    irs::AppendSegmentList(text, segment.Base());
+    segments.push_back(&segment.Base());
   }
   irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
-                  text, true);
+                  irs::WriteSegmentList(segments), true);
 }
 
 void Batch::Add(std::string_view id, std::string_view text) {

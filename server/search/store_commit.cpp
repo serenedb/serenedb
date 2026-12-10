@@ -29,9 +29,9 @@
 #include <duckdb/common/fault_points.hpp>
 #include <duckdb/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -199,11 +199,12 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
     rows.InitializeScanChunk(duckdb::Allocator::DefaultAllocator(), chunks[c]);
     rows.FetchChunk(c, chunks[c]);
   }
-  auto segment_columns = std::make_shared<const irs::SegmentColumns>(
-    db, [&](irs::ArenaAllocator& arena) {
-      return irs::SegmentColumns::Readers{
-        arena, columns.size(), [&](irs::ColumnReader::Owned& reader, size_t i) {
-          reader = irs::HotColumnReader::Make(
+  auto reader = irs::MakeTrackedShared<const irs::SegmentReader>(
+    irs::GlobalAccount(), irs::GlobalAccount(), db,
+    [&](irs::ArenaAllocator& arena) {
+      return irs::SegmentReader::Readers{
+        arena, columns.size(), [&](irs::ColumnReader::Owned& column, size_t i) {
+          column = irs::HotColumnReader::Make(
             db,
             irs::StagedColumn{
               .id = columns[i],
@@ -220,9 +221,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
     });
   return irs::MakeTrackedShared<const irs::Segment>(
     irs::GlobalAccount(), id, static_cast<irs::doc_id_t>(rows.Count()), 0,
-    std::move(segment_columns),
-    irs::MakeTrackedShared<const irs::SegmentIndex>(irs::GlobalAccount(),
-                                                    irs::GlobalAccount()));
+    std::move(reader));
 }
 
 using Mapped = irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder>;
@@ -747,10 +746,10 @@ std::shared_ptr<StoreVersion> Store::SameEntries() const {
                                               *Head().state);
 }
 
-irs::WrittenSegment Store::OpenSegment(const LoggedSegment& segment) const {
+irs::WrittenSegment Store::OpenSegment(const irs::SegmentEntry& segment) const {
   irs::WrittenSegment opened;
   opened.segment = irs::MakeTrackedShared<const irs::Segment>(
-    irs::GlobalAccount(), _segments, segment.rows, segment.files);
+    irs::GlobalAccount(), _segments, segment);
   return opened;
 }
 
@@ -1047,14 +1046,14 @@ StoreDelta Store::CommitDelta(const StoreCommit& commit,
   irs::containers::FlatHashSet<uint64_t> dead;
   for (const auto& [segment, deleted] : commit.segments) {
     const auto id = segment->Id();
-    const auto rows = segment->Docs();
     own.insert(id);
     if (const auto it = deletes.find(id);
-        it != deletes.end() && DeletesAll(deleted.get(), *it->second, rows)) {
+        it != deletes.end() &&
+        DeletesAll(deleted.get(), *it->second, segment->Docs())) {
       dead.insert(id);
       continue;
     }
-    delta.add.push_back({.files = segment->Files(), .rows = rows});
+    delta.add.push_back(segment->Entry());
   }
   if (commit.piece.segment) {
     SDB_ASSERT(rows.chunks != 0);
@@ -1340,8 +1339,7 @@ Store::Replacement Store::PrepareReplace(
     if (entry->piece || Dead(*entry)) {
       continue;
     }
-    delta.add.push_back(
-      {.files = entry->segment->Files(), .rows = entry->Docs()});
+    delta.add.push_back(entry->segment->Entry());
     SegmentDelta changes{.segment = entry->Id()};
     if (entry->deleted && !entry->deleted->Empty()) {
       changes.deleted = entry->deleted;

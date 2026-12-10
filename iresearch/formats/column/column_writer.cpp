@@ -165,8 +165,8 @@ struct SharedBlock {
 
 void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
                   uint64_t tuple_count, std::string_view bytes,
-                  SharedBlock shared, duckdb::WriteStream& blocks,
-                  BlockRow& sink, TrackedAllocator<> alloc) {
+                  SharedBlock shared, WriteContext& ctx, BlockRow& sink,
+                  TrackedAllocator<> alloc) {
   if (tuple_count == 0) {
     return;
   }
@@ -177,7 +177,7 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
   };
   if (!bytes.empty()) {
     SDB_ASSERT(bytes.size() <= std::numeric_limits<uint32_t>::max());
-    m.file_offset = AppendAligned(blocks, bytes);
+    m.file_offset = AppendAligned(ctx.Out(), bytes);
     m.byte_size = bytes.size();
     m.shared_offset = shared.offset;
     m.shared_size = shared.size;
@@ -362,7 +362,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
       shared.assign(shared_bytes.begin(), shared_bytes.end());
     }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
-                 shared_bytes.empty() ? SharedBlock{} : staged, ctx.Out(), sink,
+                 shared_bytes.empty() ? SharedBlock{} : staged, ctx, sink,
                  get_allocator());
   };
   codecs::ColumnDataCheckpointData data{
@@ -921,9 +921,10 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     .tuple_count = block.tuple_count,
     .codec = block.codec,
   };
-  auto& out = WriteCtx().Out();
+  auto& ctx = WriteCtx();
   if (block.shared_size != 0) {
     if (_shared_source != &source || _shared_from != block.shared_offset) {
+      auto& out = ctx.Out();
       _shared_to = AlignedPosition(out);
       WriteBytes(source, block.shared_offset, block.shared_size, out);
       _shared_source = &source;
@@ -933,6 +934,7 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     m.shared_size = block.shared_size;
   }
   if (block.byte_size != 0) {
+    auto& out = ctx.Out();
     m.file_offset = AlignedPosition(out);
     m.byte_size = block.byte_size;
     WriteBytes(source, block.file_offset, block.byte_size, out);

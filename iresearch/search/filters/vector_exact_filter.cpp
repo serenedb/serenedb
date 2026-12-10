@@ -20,9 +20,9 @@
 
 #include "iresearch/search/filters/vector_exact_filter.hpp"
 
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/search/queries/vector_exact_query.hpp"
@@ -53,7 +53,7 @@ QueryBuilder::ptr PrepareExactVectors(
     threshold = RadiusThreshold(metric, radius);
   }
   auto built = MakeArenaUnique<ExactVectorQuery>(
-    ctx.memory, ctx.memory, segment, *column, segment.Base().Columns(), query,
+    ctx.memory, ctx.memory, segment, *column, segment.Base().Reader(), query,
     metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive);

@@ -35,10 +35,11 @@
 #include <filesystem>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
@@ -50,6 +51,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "test_alloc.hpp"
@@ -270,16 +272,22 @@ class TermsReader final : public irs::BasicTermReader {
   mutable TermsIterator _it;
 };
 
-irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
-                            Ladder ladder, bool ranges, uint64_t rows) {
-  irs::LocalBudget budget{TestAccount()};
+constexpr uint64_t kSegment = 1;
+
+struct WrittenIndex {
+  irs::SegmentFiles files;
+  irs::SegmentMeta index;
+};
+
+WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
+                   bool ranges, uint64_t rows) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, root, "segment"};
+  irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = rows,
-    .alloc = irs::TrackedAllocator<>{budget},
+    .alloc = TestAlloc(),
   };
   irs::IndexWriter idx{tracker, state.alloc};
   irs::term_dict::FieldWriter writer{false, state.alloc};
@@ -288,8 +296,11 @@ irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit({}, {});
-  return tracker.Files();
+  auto index = idx.Commit({}, {});
+  return {
+    .files = tracker.Written(kSegment),
+    .index = std::move(index.meta),
+  };
 }
 
 std::string MemoryRoot() {
@@ -411,9 +422,8 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::SegmentFileSizes files{};
   irs::HnswBases hnsw{TestAccount()};
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::unique_ptr<irs::SegmentReader> fields;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
   std::string error;
@@ -525,11 +535,21 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  data.files = Write(data.root, data.terms, data.ladder, true, data.rows);
+  const auto written =
+    Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    TestAccount(), db, fs, data.root, "segment", data.files, data.hnsw);
+  auto buffers = irs::DuckAllocator(TestAlloc());
+  auto meta =
+    irs::ParseSegmentBody(db, written.files,
+                          irs::format_utils::View(irs::format_utils::Serialized(
+                            [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentIndex(out, written.index);
+                            },
+                            buffers)),
+                          TestAlloc());
+  data.fields = std::make_unique<irs::SegmentReader>(
+    TestAlloc(), db, fs, data.root, written.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }

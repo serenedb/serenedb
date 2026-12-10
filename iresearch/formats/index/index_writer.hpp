@@ -37,12 +37,14 @@
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/stable_vector.hpp"
 #include "iresearch/utils/parallel_for.hpp"
@@ -65,15 +67,17 @@ class IndexWriter final {
 
   duckdb::WriteStream& BlocksOut();
 
-  void AddIvf(field_id id, term_dict::IvfHead ivf);
+#ifndef IRESEARCH_NO_VECTOR
+  void AddIvf(field_id id, const IvfMeta& meta);
 
-  void AddHnsw(field_id id, HnswMeta meta);
+  void AddHnsw(field_id id, HnswMeta&& meta);
+#endif
 
-  ArenaAllocator& FrameSizes() noexcept { return _footer.frame_sizes; }
+  ArenaAllocator& FrameSizes() noexcept { return _meta.arena; }
 
-  void SetTerms(term_dict::TermsMeta terms) noexcept;
+  void SetTerms(term_dict::TermsMeta&& terms);
 
-  bool BuildVectors(const SegmentColumns& columns,
+  bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,
                     std::span<const MergeSource> donors, HnswBases& bases,
                     const Workers& workers, absl::FunctionRef<bool()> progress);
@@ -85,13 +89,11 @@ class IndexWriter final {
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
-  void EnsureOut();
   bool Empty() const noexcept;
 
-  FileTracker& _tracker;
   TrackedAllocator<> _alloc;
-  std::unique_ptr<duckdb::BufferedFileWriter> _out;
-  IdxFooter _footer{_alloc};
+  format_utils::LazyOutput _out{kIdxFile, _alloc};
+  SegmentMeta _meta{_alloc};
 #ifndef IRESEARCH_NO_VECTOR
   containers::StableVector<IvfWriter> _ivf{_alloc};
   containers::StableVector<HnswWriter> _hnsw{_alloc};

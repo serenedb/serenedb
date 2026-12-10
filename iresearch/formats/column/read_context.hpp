@@ -38,12 +38,12 @@
 
 namespace irs {
 
-class SegmentColumns;
+class SegmentReader;
 
 class ReadContext final : public BlockManager {
  public:
   ReadContext(duckdb::DatabaseInstance& db, TrackedAllocator<> alloc);
-  ReadContext(const SegmentColumns& reader, TrackedAllocator<> alloc,
+  ReadContext(const SegmentReader& reader, TrackedAllocator<> alloc,
               bool random_access = false);
   ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file,
               TrackedAllocator<> alloc);
@@ -54,7 +54,7 @@ class ReadContext final : public BlockManager {
   ReadContext(ReadContext&&) = delete;
   ReadContext& operator=(ReadContext&&) = delete;
 
-  void Reset(const SegmentColumns& reader);
+  void Reset(const SegmentReader& reader);
 
   const duckdb::InputFile* File() const noexcept { return _in.File().get(); }
   bool RandomAccess() const noexcept { return _random_access; }
@@ -70,7 +70,7 @@ class ReadContext final : public BlockManager {
             duckdb::idx_t size);
 
   struct CacheSlot {
-    uint64_t file_id = 0;
+    uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
     duckdb::ObjectCache* cache = nullptr;

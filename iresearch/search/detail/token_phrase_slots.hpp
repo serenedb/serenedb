@@ -33,8 +33,8 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/token_phrase.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
@@ -85,7 +85,7 @@ inline AnchorFreqs::ptr MakeAnchorFreqs(PlanMemory& memory,
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count, PlanMemory& memory)
-    : _col_reader{&query.Segment().Base().Columns()},
+    : _col_reader{&query.Segment().Base().Reader()},
       _ctx{*_col_reader, memory.Account()},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
@@ -119,7 +119,7 @@ class PhraseRows {
   }
 
  private:
-  const SegmentColumns* _col_reader;
+  const SegmentReader* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;

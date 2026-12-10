@@ -28,23 +28,6 @@ BoundParameterExpression::BoundParameterExpression(bound_parameter_map_t &global
 	this->parameter_data = std::move(parameter_data);
 }
 
-void BoundParameterExpression::Invalidate(Expression &expr) {
-	if (expr.GetExpressionType() != ExpressionType::VALUE_PARAMETER) {
-		throw InternalException("BoundParameterExpression::Invalidate requires a parameter as input");
-	}
-	auto &bound_parameter = expr.Cast<BoundParameterExpression>();
-	bound_parameter.return_type = LogicalTypeId::SQLNULL;
-	bound_parameter.parameter_data->return_type = LogicalTypeId::INVALID;
-}
-
-void BoundParameterExpression::InvalidateRecursive(Expression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::VALUE_PARAMETER) {
-		Invalidate(expr);
-		return;
-	}
-	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { InvalidateRecursive(child); });
-}
-
 bool BoundParameterExpression::IsScalar() const {
 	return true;
 }

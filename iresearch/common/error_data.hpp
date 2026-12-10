@@ -42,7 +42,6 @@ public:
 		return raw_message;
 	}
 	DUCKDB_API void Merge(const ErrorData &other);
-	DUCKDB_API bool operator==(const ErrorData &other) const;
 
 	//! Returns true, if this error data contains an exception, else false.
 	inline bool HasError() const {

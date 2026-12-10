@@ -63,8 +63,6 @@ public:
 	DatabaseInstance &GetDatabase() const {
 		return db;
 	}
-	//! Read [nr_bytes] bytes and sets [nr_bytes] to the actually read bytes.
-	DUCKDB_API FileBufferHandleGroup Read(idx_t &nr_bytes);
 	//! Get some properties of the file
 	DUCKDB_API string GetPath() const;
 	DUCKDB_API idx_t GetFileSize();

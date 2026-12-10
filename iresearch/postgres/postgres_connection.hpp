@@ -62,8 +62,6 @@ public:
 
 	PostgresVersion GetPostgresVersion(ClientContext &context);
 
-	vector<IndexInfo> GetIndexInfo(const string &table_name);
-
 	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
 	                 const string &schema_name, const string &table_name, const vector<string> &column_names);
 	void CopyData(data_ptr_t buffer, idx_t size);

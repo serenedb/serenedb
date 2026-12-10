@@ -15,46 +15,7 @@
 
 namespace duckdb {
 
-string MermaidTreeRenderer::ToString(const LogicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string MermaidTreeRenderer::ToString(const PhysicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string MermaidTreeRenderer::ToString(const ProfilingNode &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string MermaidTreeRenderer::ToString(const Pipeline &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-void MermaidTreeRenderer::Render(const LogicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void MermaidTreeRenderer::Render(const PhysicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
 void MermaidTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void MermaidTreeRenderer::Render(const Pipeline &op, BaseTreeRenderer &ss) {
 	auto tree = RenderTree::CreateRenderTree(op);
 	ToStream(*tree, ss);
 }

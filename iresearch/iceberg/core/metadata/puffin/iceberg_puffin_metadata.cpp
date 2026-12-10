@@ -213,11 +213,4 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, Fi
 	return result;
 }
 
-IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, const string &path,
-                                                              optional<int64_t> expected_file_size,
-                                                              optional<int64_t> expected_footer_size) {
-	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ);
-	return ReadFooter(fs, *handle, path, std::move(expected_file_size), std::move(expected_footer_size));
-}
-
 } // namespace duckdb

@@ -110,10 +110,6 @@ public:
 	//! check them. Used for types registered through the untyped bind_logical_type_function_t API.
 	DUCKDB_API static TypeConstructor Unchecked(Identifier name, bind_logical_type_function_t bind);
 
-	bool Equal(const TypeConstructor &other) const {
-		return signature.Equal(other.GetSignature());
-	}
-
 	bind_logical_type_function_t GetBindFunction() const {
 		return bind_function;
 	}

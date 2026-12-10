@@ -83,6 +83,7 @@
 #include "iresearch/formats/field_ids.hpp"
 #include "parquet_types.h"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -948,7 +949,7 @@ static unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, Copy
 	                                                            ParquetScanFunction::GetMultiFileSettings());
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterParquetExtension(ExtensionLoader &loader) {
 	auto &db_instance = loader.GetDatabaseInstance();
 	auto &fs = db_instance.GetFileSystem();
 	fs.RegisterCompressionFilesystem(make_uniq<ZStdFileSystem>());
@@ -1050,10 +1051,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(parquet, loader) { // NOLINT
-	duckdb::LoadInternal(loader);
-}
-}

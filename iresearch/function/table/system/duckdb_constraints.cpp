@@ -12,6 +12,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 
 namespace duckdb {
 

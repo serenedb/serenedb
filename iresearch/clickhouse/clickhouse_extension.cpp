@@ -13,6 +13,7 @@
 #include "iresearch/clickhouse/clickhouse_storage.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_connection_pool.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_optimizer.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 using namespace duckdb;
 
@@ -50,7 +51,7 @@ static void SetClickHouseConnectionCache(ClientContext &context, SetScope scope,
 	ClickHouseConnection::SetConnectionCache(BooleanValue::Get(parameter));
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void duckdb::RegisterClickhouseScannerExtension(ExtensionLoader &loader) {
 	ClickHouseScanFunction clickhouse_fun;
 	loader.RegisterFunction(clickhouse_fun);
 
@@ -158,11 +159,4 @@ static void LoadInternal(ExtensionLoader &loader) {
 
 	// Rebind-on-stale-schema recovery (registers ClickHouseExtensionState per connection).
 	ExtensionCallback::Register(config, make_shared_ptr<ClickHouseExtensionCallback>());
-}
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(clickhouse_scanner, loader) {
-	LoadInternal(loader);
-}
 }

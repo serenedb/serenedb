@@ -8,6 +8,7 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/parser/role_spec.hpp"
 
 namespace duckdb {
 

@@ -9,6 +9,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ static const DefaultMacro JSON_MACROS[] = {
      "(x TIMESTAMPTZ_NS, format) AS strftime(x, format);"},
     {nullptr, nullptr, nullptr}};
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterJsonExtension(ExtensionLoader &loader) {
 	// JSON settings
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 	config.AddExtensionOption(
@@ -97,10 +98,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(json, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

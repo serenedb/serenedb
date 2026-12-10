@@ -73,30 +73,18 @@ public:
 	//! Tokenize an error message, returning the raw tokens together with their locations
 	static vector<SimplifiedToken> TokenizeError(std::string_view error_msg);
 
-	//! Returns true if the given text matches a keyword of the parser
-	static KeywordCategory IsKeyword(std::string_view text);
 	//! Returns a list of all keywords in the parser
 	static vector<ParserKeyword> KeywordList();
-	// Returns the Keyword category
-	static KeywordCategory ToKeywordCategory(std::string_view text);
 	//! Parses a list of expressions (i.e. the list found in a SELECT clause)
 	DUCKDB_API vector<unique_ptr<ParsedExpression>> ParseExpressionList(std::string_view select_list);
 	//! Parses exactly one expression, throwing an InternalException otherwise
 	DUCKDB_API unique_ptr<ParsedExpression> ParseSingleExpression(std::string_view expression);
 	//! Parses a single SELECT statement into its node
 	DUCKDB_API unique_ptr<QueryNode> ParseSelectNode(std::string_view query);
-	//! Parses a list of GROUP BY expressions
-	GroupByNode ParseGroupByList(std::string_view group_by);
 	//! Parses a list as found in an ORDER BY expression (i.e. including optional ASCENDING/DESCENDING modifiers)
 	vector<OrderByNode> ParseOrderList(std::string_view select_list);
-	//! Parses an update list (i.e. the list found in the SET clause of an UPDATE statement)
-	void ParseUpdateList(std::string_view update_list, vector<Identifier> &update_columns,
-	                     vector<unique_ptr<ParsedExpression>> &expressions);
-	//! Parses a VALUES list (i.e. the list of expressions after a VALUES clause)
-	vector<vector<unique_ptr<ParsedExpression>>> ParseValuesList(std::string_view value_list);
 	//! Parses a column list (i.e. as found in a CREATE TABLE statement)
 	ColumnList ParseColumnList(std::string_view column_list);
-	ColumnDefinition ParseColumnDefinition(std::string_view column_definition);
 
 	static std::string_view StripUnicodeSpaces(std::string_view query_str, vector<char> &new_query);
 

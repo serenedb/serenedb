@@ -310,10 +310,6 @@ void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
 	metrics[IcebergSnapshotMetricType::TOTAL_FILES_SIZE] = total_files_size;
 }
 
-const metrics_map_t &IcebergSnapshotMetrics::GetMetrics() const {
-	return metrics;
-}
-
 case_insensitive_map_t<string> IcebergSnapshotMetrics::ToString() const {
 	case_insensitive_map_t<string> result;
 	for (auto &entry : metrics) {

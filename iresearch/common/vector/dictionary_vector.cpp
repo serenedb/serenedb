@@ -17,18 +17,6 @@ DictionaryBuffer::DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_cou
     : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
       sel_vector(std::move(data)), entry(std::move(entry_p)) {
 }
-DictionaryBuffer::DictionaryBuffer(const SelectionVector &sel, idx_t sel_count_p)
-    : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
-      sel_vector(sel) {
-}
-DictionaryBuffer::DictionaryBuffer(buffer_ptr<SelectionData> data, idx_t sel_count_p)
-    : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
-      sel_vector(std::move(data)) {
-}
-DictionaryBuffer::DictionaryBuffer(idx_t count)
-    : VectorBuffer(VectorType::DICTIONARY_VECTOR, VectorBufferType::DICTIONARY_BUFFER, count_t(count)),
-      sel_vector(count) {
-}
 
 idx_t DictionaryBuffer::GetDataSize(const LogicalType &type, idx_t count) const {
 	// just forward to child node

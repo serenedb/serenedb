@@ -37,7 +37,6 @@
 #ifndef R_NULLCHECK_H
 #define R_NULLCHECK_H
 
-int nullCheck(int nColumn);
 void nullSet(ds_key_t *pDest, int nStream);
 
 #endif

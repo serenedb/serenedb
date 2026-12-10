@@ -78,7 +78,6 @@ public:
 	DUCKDB_API void Move(ArenaAllocator &allocator);
 
 	DUCKDB_API ArenaChunk *GetHead();
-	DUCKDB_API ArenaChunk *GetTail();
 
 	DUCKDB_API bool IsEmpty() const;
 	//! Get the total *used* size (not cached)

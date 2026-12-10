@@ -59,7 +59,6 @@ public:
 	virtual vector<ColumnBinding> GetColumnBindings();
 	virtual TableIndex GetRootIndex();
 	static string ColumnBindingsToString(const vector<ColumnBinding> &bindings);
-	void PrintColumnBindings();
 	static vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx, idx_t column_count);
 	static vector<LogicalType> MapTypes(const vector<LogicalType> &types,
 	                                    const vector<ProjectionIndex> &projection_map);
@@ -83,7 +82,6 @@ public:
 	virtual InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const;
 	virtual string ToString(optional_ptr<ClientContext> context = nullptr,
 	                        const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
-	DUCKDB_API void Print();
 	//! Debug method: verify that the integrity of expressions & child nodes are maintained
 	virtual void Verify(ClientContext &context);
 

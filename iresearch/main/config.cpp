@@ -190,14 +190,6 @@ void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	}
 }
 
-void DBConfig::SetOptionsByName(const identifier_map_t<Value> &values) {
-	for (auto &kv : values) {
-		auto &name = kv.first;
-		auto &value = kv.second;
-		SetOptionByName(name, value);
-	}
-}
-
 void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
 	Value input = value.DefaultCastAs(ParseLogicalType(option.parameter_type));
 	if (option.default_value) {
@@ -353,10 +345,6 @@ LogicalType DBConfig::ParseLogicalType(const string &type) {
 		                        type);
 	}
 	return type_id;
-}
-
-bool DBConfig::HasExtensionOption(const Identifier &name) const {
-	return user_settings.HasExtensionOption(name);
 }
 
 bool DBConfig::TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const {
@@ -629,19 +617,6 @@ optional_idx DBConfig::ParseMemoryLimitSlurm(const string &arg) {
 		return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
 	}
 	return actual_limit;
-}
-
-// Right now we only really care about access mode when comparing DBConfigs
-bool DBConfigOptions::operator==(const DBConfigOptions &other) const {
-	return other.access_mode == access_mode && other.user_options == user_options;
-}
-
-bool DBConfig::operator==(const DBConfig &other) {
-	return other.options == options;
-}
-
-bool DBConfig::operator!=(const DBConfig &other) {
-	return !(other.options == options);
 }
 
 OrderType DBConfig::ResolveOrder(ClientContext &context, OrderType order_type) const {

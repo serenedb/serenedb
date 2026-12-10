@@ -33,7 +33,6 @@ public:
 	const LogicalType &GetColumnTypeFromFieldId(idx_t field_id) const;
 
 	bool Equals(const IcebergTableSchema &other) const;
-	void GetColumnNamesAndTypes(vector<string> &names, vector<LogicalType> &types) const;
 	void GetFieldIdValues(child_list_t<Value> &values) const;
 	Value GetFieldIds() const;
 

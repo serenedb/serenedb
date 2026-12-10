@@ -1,6 +1,7 @@
 #include "iresearch/common/page_residency.hpp"
 
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/pair.hpp"
 
 #include <algorithm>
 #include <utility>

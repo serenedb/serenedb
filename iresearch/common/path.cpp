@@ -3,6 +3,7 @@
 #include "iresearch/common/algorithm.hpp" // avoid MSVC warning on find_if_not
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/helper.hpp"
 
 namespace duckdb {
 

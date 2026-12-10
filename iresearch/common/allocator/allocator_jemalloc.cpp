@@ -15,17 +15,7 @@
 #error "jemalloc support is only available on 64-bit Linux with DUCKDB_ENABLE_JEMALLOC enabled"
 #endif
 
-extern "C" {
-
-unsigned duckdb_malloc_ncpus() {
-#ifdef DUCKDB_NO_THREADS
-	return 1;
-#else
-	unsigned concurrency = duckdb::NumericCast<unsigned>(std::thread::hardware_concurrency());
-	return std::max(concurrency, 1u);
-#endif
-}
-}
+extern "C" {}
 
 namespace duckdb {
 

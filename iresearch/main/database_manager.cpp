@@ -13,6 +13,8 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/transaction/transaction_manager.hpp"
 
 namespace duckdb {
 
@@ -27,10 +29,6 @@ DatabaseManager::DatabaseManager(DatabaseInstance &db)
 DatabaseManager::~DatabaseManager() {
 }
 
-DatabaseManager &DatabaseManager::Get(AttachedDatabase &db) {
-	return DatabaseManager::Get(db.GetDatabase());
-}
-
 idx_t DatabaseManager::NextSystemOid(idx_t count) {
 	auto oid = next_system_oid.fetch_add(count, std::memory_order_relaxed);
 	D_ASSERT(oid + count <= FIRST_OID);
@@ -40,13 +38,6 @@ idx_t DatabaseManager::NextSystemOid(idx_t count) {
 void DatabaseManager::InitializeSystemCatalog() {
 	// The SYSTEM_DATABASE has no persistent storage.
 	system->Initialize();
-}
-
-void DatabaseManager::FinalizeStartup() {
-	auto dbs = GetDatabases();
-	for (auto &db : dbs) {
-		db->FinalizeLoad(nullptr);
-	}
 }
 
 optional_ptr<AttachedDatabase> DatabaseManager::GetDatabase(ClientContext &context, const Identifier &name) {
@@ -227,19 +218,6 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 void DatabaseManager::AddPendingTeardown(unique_ptr<ResourceDeleter> deleter) {
 	lock_guard<mutex> guard(pending_teardowns_lock);
 	pending_teardowns.push_back(std::move(deleter));
-}
-
-void DatabaseManager::DrainPendingTeardowns() {
-	vector<unique_ptr<ResourceDeleter>> to_run;
-	{
-		lock_guard<mutex> guard(pending_teardowns_lock);
-		to_run = std::move(pending_teardowns);
-		pending_teardowns.clear();
-	}
-	// Best-effort: the statement that owned these resources is gone, so a failure can only be logged.
-	for (auto &deleter : to_run) {
-		deleter->TryDelete();
-	}
 }
 
 void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const string &resource_name) {

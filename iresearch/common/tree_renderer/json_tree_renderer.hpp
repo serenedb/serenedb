@@ -27,15 +27,7 @@ public:
 	}
 
 public:
-	string ToString(const LogicalOperator &op);
-	string ToString(const PhysicalOperator &op);
-	string ToString(const ProfilingNode &op);
-	string ToString(const Pipeline &op);
-
-	void Render(const LogicalOperator &op, BaseTreeRenderer &ss);
-	void Render(const PhysicalOperator &op, BaseTreeRenderer &ss);
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;
-	void Render(const Pipeline &op, BaseTreeRenderer &ss);
 
 	void ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) override;
 

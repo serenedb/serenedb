@@ -110,17 +110,12 @@ public:
 
 	virtual void Verify(Catalog &catalog);
 
-	void Serialize(Serializer &serializer) const;
-	static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
 public:
 	void SetChild(unique_ptr<CatalogEntry> child);
 	unique_ptr<CatalogEntry> TakeChild();
 	bool HasChild() const;
 	bool HasParent() const;
 	CatalogEntry &Child();
-	CatalogEntry &Parent();
-	const CatalogEntry &Parent() const;
 
 public:
 	template <class TARGET>

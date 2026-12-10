@@ -345,15 +345,6 @@ dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<
 	return result;
 }
 
-dtime_t Time::FromString(const string &str, bool strict, optional_ptr<int32_t> nanos) {
-	return Time::FromCString(str.c_str(), str.size(), strict, nanos);
-}
-
-string Time::ToString(dtime_t time) {
-	char buffer[TimeToStringCast::MAX_LENGTH];
-	return string(buffer, TimeToStringCast::Write(time, buffer));
-}
-
 idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
 	if (!seconds) {
 		offset_secs -= offset_secs % Interval::SECS_PER_MINUTE;

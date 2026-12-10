@@ -33,9 +33,6 @@ public:
 	void ClearFilters();
 	const vector<unique_ptr<TableFilter>> &GetMultiColumnFilters() const;
 
-	bool Equals(TableFilterSet &other);
-	static bool Equals(TableFilterSet *left, TableFilterSet *right);
-
 	unique_ptr<TableFilterSet> Copy() const;
 
 	void Serialize(Serializer &serializer) const;

@@ -27,6 +27,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/transaction/transaction_context.hpp"
+#include "iresearch/parser/sql_statement.hpp"
 
 namespace duckdb {
 
@@ -378,20 +379,6 @@ QueryResultState ClientContext::ExecuteTaskInternal(ClientContextLock &lock, Bas
 	} // LCOV_EXCL_STOP
 }
 
-QueryResultState ClientContext::PollInternal(ClientContextLock &lock, BaseQueryResult &result) {
-	D_ASSERT(active_query);
-	D_ASSERT(active_query->IsOpenResult(result));
-	try {
-		auto state = active_query->executor->Poll();
-		UpdateProgressInternal(state);
-		return state;
-	} catch (std::exception &ex) {
-		return FailQueryInternal(lock, result, ErrorData(ex));
-	} catch (...) { // LCOV_EXCL_START
-		return FailQueryInternal(lock, result, ErrorData("Unhandled exception in PollInternal"));
-	} // LCOV_EXCL_STOP
-}
-
 void ClientContext::UpdateProgressInternal(QueryResultState state) {
 	if (!active_query->progress_bar || !active_query->progress_bar->PrintEnabled()) {
 		return;
@@ -446,13 +433,6 @@ bool ClientContext::IsActiveResult(ClientContextLock &lock, BaseQueryResult &res
 		return false;
 	}
 	return active_query->IsOpenResult(result);
-}
-
-bool ClientContext::ExecutionIsFinished() {
-	if (!active_query || !active_query->executor) {
-		return false;
-	}
-	return active_query->executor->ExecutionIsFinished();
 }
 
 } // namespace duckdb

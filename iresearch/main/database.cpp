@@ -20,7 +20,6 @@
 #include "iresearch/main/external_resource_type_registry.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/database_path_and_type.hpp"
-#include "iresearch/main/db_instance_cache.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/result_set_manager.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
@@ -47,6 +46,9 @@
 
 #ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/main/connection.hpp"
+#include "iresearch/main/settings.hpp"
 #endif
 
 namespace duckdb {
@@ -63,16 +65,6 @@ DBConfig::DBConfig() {
 	secret_manager = make_uniq<SecretManager>();
 	http_transport_manager = HTTPTransportManager::Create(make_shared_ptr<HTTPUtil>());
 	callback_manager = make_uniq<ExtensionCallbackManager>();
-}
-
-DBConfig::DBConfig(bool read_only) : DBConfig::DBConfig() {
-	if (read_only) {
-		options.access_mode = AccessMode::READ_ONLY;
-	}
-}
-
-DBConfig::DBConfig(const identifier_map_t<Value> &config_dict, bool read_only) : DBConfig::DBConfig(read_only) {
-	SetOptionsByName(config_dict);
 }
 
 DBConfig::~DBConfig() {
@@ -112,15 +104,9 @@ DatabaseInstance::~DatabaseInstance() {
 	// flush allocations and disable the background thread
 	config.block_allocator->FlushAll();
 	Allocator::SetBackgroundThreads(false);
-	// after all destruction is complete clear the cache entry
-	config.db_cache_entry.reset();
 }
 
 DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {
-	return *context.db;
-}
-
-const DatabaseInstance &DatabaseInstance::GetDatabase(const ClientContext &context) {
 	return *context.db;
 }
 
@@ -149,10 +135,6 @@ Catalog &Catalog::GetSystemCatalog(DatabaseInstance &db) {
 	return db.GetDatabaseManager().GetSystemCatalog();
 }
 
-Catalog &Catalog::GetCatalog(AttachedDatabase &db) {
-	return db.GetCatalog();
-}
-
 FileSystem &FileSystem::GetFileSystem(DatabaseInstance &db) {
 	return db.GetFileSystem();
 }
@@ -161,20 +143,12 @@ FileSystem &FileSystem::GetLocal(DatabaseInstance &db) {
 	return db.GetLocalFileSystem();
 }
 
-FileSystem &FileSystem::Get(AttachedDatabase &db) {
-	return FileSystem::GetFileSystem(db.GetDatabase());
-}
-
 DBConfig &DBConfig::GetConfig(DatabaseInstance &db) {
 	return db.config;
 }
 
 ClientConfig &ClientConfig::GetConfig(ClientContext &context) {
 	return context.config;
-}
-
-DBConfig &DBConfig::Get(AttachedDatabase &db) {
-	return DBConfig::GetConfig(db.GetDatabase());
 }
 
 const DBConfig &DBConfig::GetConfig(const DatabaseInstance &db) {
@@ -226,19 +200,6 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 	RefuseDuckDBDatabase(info.path);
 }
 
-void DatabaseInstance::CreateMainDatabase() {
-	AttachInfo info;
-	info.name = AttachedDatabase::ExtractDatabaseName(*this, config.options.database_path);
-	info.path = config.options.database_path;
-
-	Connection con(*this);
-	con.BeginTransaction();
-	AttachOptions options(config.options);
-	options.is_main_database = true;
-	db_manager->AttachDatabase(*con.context, info, options);
-	con.Commit();
-}
-
 void DatabaseInstance::CheckUnrecognizedOptions() {
 	if (config.options.unrecognized_options.empty()) {
 		return;
@@ -248,25 +209,6 @@ void DatabaseInstance::CheckUnrecognizedOptions() {
 		options.push_back(entry.first);
 	}
 	throw InvalidInputException("The following options were not recognized: " + StringUtil::Join(options, ", "));
-}
-
-void DatabaseInstance::Initialize(const char *database_path, DBConfig *user_config) {
-	InitializeInstance(database_path, user_config);
-	if (!db_manager->HasAttachedDatabase()) {
-		CreateMainDatabase();
-	}
-	// The main database is the default; a storage extension may have attached it during startup instead.
-	optional_ptr<AttachedDatabase> main_database;
-	for (auto &attached : db_manager->GetDatabases()) {
-		if (attached->IsSystem()) {
-			continue;
-		}
-		if (!main_database || attached->oid < main_database->oid) {
-			main_database = attached.get();
-		}
-	}
-	db_manager->SetDefaultDatabase(main_database->GetName());
-	StartScheduler();
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
@@ -338,14 +280,6 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	CheckUnrecognizedOptions();
 }
 
-DuckDB::DuckDB(const char *path, DBConfig *new_config) : instance(make_shared_ptr<DatabaseInstance>()) {
-	instance->Initialize(path, new_config);
-	instance->db_manager->FinalizeStartup();
-}
-
-DuckDB::DuckDB(const string &path, DBConfig *config) : DuckDB(path.c_str(), config) {
-}
-
 shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
 	auto instance = make_shared_ptr<DatabaseInstance>();
 	instance->InitializeEmpty(config);
@@ -363,10 +297,6 @@ SecretManager &DatabaseInstance::GetSecretManager() {
 }
 
 BufferManager &DatabaseInstance::GetBufferManager() {
-	return *buffer_manager;
-}
-
-const BufferManager &DatabaseInstance::GetBufferManager() const {
 	return *buffer_manager;
 }
 
@@ -700,20 +630,12 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-FileSystem &DuckDB::GetFileSystem() {
-	return instance->GetFileSystem();
-}
-
 Allocator &Allocator::Get(ClientContext &context) {
 	return Allocator::Get(*context.db);
 }
 
 Allocator &Allocator::Get(DatabaseInstance &db) {
 	return *db.config.allocator;
-}
-
-Allocator &Allocator::Get(AttachedDatabase &db) {
-	return Allocator::Get(db.GetDatabase());
 }
 
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
@@ -799,7 +721,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		                                                 config.options.allocator_bulk_deallocation_flush_threshold,
 		                                                 config.options.external_file_cache_min_memory);
 	}
-	config.db_cache_entry = std::move(new_config.db_cache_entry);
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;
 	config.create_secret_storage = new_config.create_secret_storage;
@@ -813,14 +734,6 @@ DBConfig &DBConfig::GetConfig(ClientContext &context) {
 
 const DBConfig &DBConfig::GetConfig(const ClientContext &context) {
 	return context.db->config;
-}
-
-idx_t DatabaseInstance::NumberOfThreads() {
-	return scheduler->NumberOfThreads();
-}
-
-idx_t DuckDB::NumberOfThreads() {
-	return instance->NumberOfThreads();
 }
 
 SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key, Value &result) const {

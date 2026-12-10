@@ -107,86 +107,24 @@ const char *tpch_env_config(const char *var, const char *dflt) {
 /*
  * return the answer to a yes/no question as a boolean
  */
-long yes_no(char *prompt) {
-	char reply[128];
-	(void)prompt;
-#ifdef WIN32
-/* Disable warning about conditional expression is constant */
-#pragma warning(disable : 4127)
-#endif
-
-	while (1) {
-#ifdef WIN32
-#pragma warning(default : 4127)
-#endif
-		printf("%s [Y/N]: ", prompt);
-		fgets(reply, 128, stdin);
-		switch (*reply) {
-		case 'y':
-		case 'Y':
-			return (1);
-		case 'n':
-		case 'N':
-			return (0);
-		default:
-			printf("Please answer 'yes' or 'no'.\n");
-		}
-	}
-}
 
 /*
  * generate a random string with length randomly selected in [min, max]
  * and using the characters in alphanum (currently includes a space
  * and comma)
  */
-void tpch_a_rnd(int min, int max, seed_t *seed, char *dest) {
-	DSS_HUGE i, len, char_int;
-
-	RANDOM(len, min, max, seed);
-	for (i = 0; i < len; i++) {
-		if (i % 5 == 0)
-			RANDOM(char_int, 0, MAX_LONG, seed);
-		*(dest + i) = alpha_num[char_int & 077];
-		char_int >>= 6;
-	}
-	*(dest + len) = '\0';
-	return;
-}
 
 /*
  * embed a randomly selected member of distribution d in alpha-numeric
  * noise of a length rendomly selected between min and max at a random
  * position
  */
-void e_str(distribution *d, int min, int max, seed_t *seed, char *dest) {
-	char strtmp[MAXAGG_LEN + 1];
-	DSS_HUGE loc;
-	int len;
-
-	tpch_a_rnd(min, max, seed, dest);
-	pick_str(d, seed, strtmp);
-	len = (int)strlen(strtmp);
-	RANDOM(loc, 0, ((int)strlen(dest) - 1 - len), seed);
-	memcpy(dest + loc, strtmp, sizeof(char) * len);
-
-	return;
-}
 
 /*
  * return the string associate with the LSB of a uniformly selected
  * long in [1, max] where max is determined by the distribution
  * being queried
  */
-int pick_str(distribution *s, seed_t *seed, char *target) {
-	long i = 0;
-	DSS_HUGE j;
-
-	RANDOM(j, 1, s->list[s->count - 1].weight, seed);
-	while (s->list[i].weight < j)
-		i++;
-	strcpy(target, s->list[i].text);
-	return (i);
-}
 
 /*
  * unjulian (long date) -- return(date - STARTDATE)
@@ -200,37 +138,6 @@ long unjulian(long date) {
 	res += date % 1000 - 1;
 
 	return (res);
-}
-
-long julian(long date) {
-	long offset;
-	long result;
-	long yr;
-	long yend;
-
-	offset = date - STARTDATE;
-	result = STARTDATE;
-
-#ifdef WIN32
-/* Disable warning about conditional expression is constant */
-#pragma warning(disable : 4127)
-#endif
-
-	while (1) {
-#ifdef WIN32
-#pragma warning(default : 4127)
-#endif
-		yr = result / 1000;
-		yend = yr * 1000 + 365 + LEAP(yr);
-		if (result + offset > yend) /* overflow into next year */
-		{
-			offset -= yend - result + 1;
-			result += 1000;
-			continue;
-		} else
-			break;
-	}
-	return (result + offset);
 }
 
 #include "iresearch/tpch/dbgen/dists_dss.h"
@@ -311,22 +218,6 @@ void read_dist(const char *path, const char *name, distribution *target) {
  * agg_str(set, count) build an aggregated string from count unique
  * selections taken from set
  */
-void agg_str(distribution *set, long count, seed_t *seed, char *dest, DBGenContext *ctx) {
-	distribution *d;
-	int i;
-
-	d = set;
-	*dest = '\0';
-
-	permute_dist(d, (int)count, seed, ctx);
-	for (i = 0; i < count; i++) {
-		strcat(dest, DIST_MEMBER(set, ctx->permute[i]));
-		strcat(dest, " ");
-	}
-	*(dest + (int)strlen(dest) - 1) = '\0';
-
-	return;
-}
 
 long dssncasecmp(const char *s1, const char *s2, int n) {
 	for (; n > 0; ++s1, ++s2, --n)
@@ -400,21 +291,6 @@ int getopt(int ac, char **av, char *opt) {
 	}
 }
 #endif /* STDLIB_HAS_GETOPT */
-
-char **mk_ascdate(void) {
-	char **m;
-	dss_time_t t;
-	DSS_HUGE i;
-
-	m = (char **)malloc((size_t)(TOTDATE * sizeof(char *)));
-	MALLOC_CHECK(m);
-	for (i = 0; i < TOTDATE; i++) {
-		mk_time(i + 1, &t);
-		m[i] = strdup(t.alpha);
-	}
-
-	return (m);
-}
 
 /*
  * set_state() -- initialize the RNG so that

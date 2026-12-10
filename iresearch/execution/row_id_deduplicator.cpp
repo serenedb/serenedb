@@ -42,18 +42,6 @@ idx_t RowIdDeduplicator::Register(DataChunk &input, idx_t row_id_start, optional
 	return Register(row_id_chunk, sel);
 }
 
-idx_t RowIdDeduplicator::Register(const Vector &row_ids, idx_t count, optional_ptr<SelectionVector> sel) {
-	if (row_id_types.size() != 1 || row_ids.GetType() != row_id_types[0]) {
-		throw InternalException("Single row ID vector does not match the deduplicator types");
-	}
-	if (count > row_ids.size()) {
-		throw InternalException("Row ID count exceeds vector size");
-	}
-	row_id_chunk.data[0].Reference(row_ids);
-	row_id_chunk.SetCardinalityUnsafe(count);
-	return Register(row_id_chunk, sel);
-}
-
 idx_t RowIdDeduplicator::Register(DataChunk &row_ids, optional_ptr<SelectionVector> sel) {
 	auto count = row_ids.size();
 	if (count == 0) {

@@ -14,7 +14,6 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/storage/storage_lock.hpp"
 
 namespace duckdb {
 

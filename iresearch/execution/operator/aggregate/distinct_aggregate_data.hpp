@@ -35,7 +35,6 @@ public:
 public:
 	static unique_ptr<DistinctAggregateCollectionInfo> Create(vector<unique_ptr<Expression>> &aggregates);
 	const unsafe_vector<idx_t> &Indices() const;
-	bool AnyDistinct() const;
 
 private:
 	//! Returns the amount of tables that are occupied

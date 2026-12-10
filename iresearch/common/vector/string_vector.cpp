@@ -19,15 +19,6 @@ void VectorScatterWriter<string_t>::InitializeHeap() {
 	heap = StringVector::GetStringHeap(vector);
 }
 
-VectorStringBuffer::VectorStringBuffer() : StandardVectorBuffer(capacity_t(0), sizeof(string_t)) {
-	buffer_type = VectorBufferType::STRING_BUFFER;
-}
-
-VectorStringBuffer::VectorStringBuffer(Allocator &allocator)
-    : StandardVectorBuffer(allocator, capacity_t(0), sizeof(string_t)), heap(AllocateHeap(allocator)) {
-	buffer_type = VectorBufferType::STRING_BUFFER;
-}
-
 VectorStringBuffer::VectorStringBuffer(Allocator &allocator, capacity_t capacity)
     : StandardVectorBuffer(allocator, capacity, sizeof(string_t)) {
 	buffer_type = VectorBufferType::STRING_BUFFER;
@@ -39,11 +30,6 @@ VectorStringBuffer::VectorStringBuffer(capacity_t capacity) : StandardVectorBuff
 
 VectorStringBuffer::VectorStringBuffer(data_ptr_t data_ptr_p, count_t count)
     : StandardVectorBuffer(data_ptr_p, count, sizeof(string_t)) {
-	buffer_type = VectorBufferType::STRING_BUFFER;
-}
-
-VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count)
-    : StandardVectorBuffer(std::move(data_p), count, sizeof(string_t)), heap(AllocateHeap()) {
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
 
@@ -234,10 +220,6 @@ string_t StringVector::EmptyString(Vector &vector, idx_t len) {
 
 void StringVector::AddAuxiliaryData(Vector &vector, unique_ptr<AuxiliaryDataHolder> data) {
 	vector.AddAuxiliaryData(std::move(data));
-}
-
-void StringVector::AddHandle(Vector &vector, BufferHandle handle) {
-	AddAuxiliaryData(vector, make_uniq<PinnedBufferHolder>(std::move(handle)));
 }
 
 void StringVector::AddHeapReference(Vector &vector, const Vector &other) {

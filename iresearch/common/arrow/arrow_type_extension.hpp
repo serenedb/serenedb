@@ -91,8 +91,6 @@ public:
 
 	shared_ptr<ArrowTypeExtensionData> GetTypeExtension() const;
 
-	LogicalTypeId GetLogicalTypeId() const;
-
 	LogicalType GetLogicalType() const;
 
 	bool HasType() const;
@@ -120,7 +118,6 @@ struct HashArrowTypeExtension {
 };
 
 struct TypeInfo {
-	TypeInfo();
 	explicit TypeInfo(const LogicalType &type);
 	explicit TypeInfo(string alias);
 	string alias;

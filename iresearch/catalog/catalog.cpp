@@ -261,18 +261,9 @@ optional_ptr<CatalogEntry> Catalog::CreateTableFunction(CatalogTransaction trans
 	return CreateTableFunction(transaction, schema, info);
 }
 
-optional_ptr<CatalogEntry> Catalog::CreateTableFunction(ClientContext &context, CreateTableFunctionInfo &info) {
-	return CreateTableFunction(GetCatalogTransaction(context), info);
-}
-
 optional_ptr<CatalogEntry> Catalog::CreateTableFunction(CatalogTransaction transaction, SchemaCatalogEntry &schema,
                                                         CreateTableFunctionInfo &info) {
 	return schema.CreateTableFunction(transaction, info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateTableFunction(ClientContext &context,
-                                                        optional_ptr<CreateTableFunctionInfo> info) {
-	return CreateTableFunction(context, *info);
 }
 
 //===--------------------------------------------------------------------===//
@@ -281,10 +272,6 @@ optional_ptr<CatalogEntry> Catalog::CreateTableFunction(ClientContext &context,
 optional_ptr<CatalogEntry> Catalog::CreateCopyFunction(CatalogTransaction transaction, CreateCopyFunctionInfo &info) {
 	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
 	return CreateCopyFunction(transaction, schema, info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateCopyFunction(ClientContext &context, CreateCopyFunctionInfo &info) {
-	return CreateCopyFunction(GetCatalogTransaction(context), info);
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateCopyFunction(CatalogTransaction transaction, SchemaCatalogEntry &schema,
@@ -299,10 +286,6 @@ optional_ptr<CatalogEntry> Catalog::CreatePragmaFunction(CatalogTransaction tran
                                                          CreatePragmaFunctionInfo &info) {
 	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
 	return CreatePragmaFunction(transaction, schema, info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreatePragmaFunction(ClientContext &context, CreatePragmaFunctionInfo &info) {
-	return CreatePragmaFunction(GetCatalogTransaction(context), info);
 }
 
 optional_ptr<CatalogEntry> Catalog::CreatePragmaFunction(CatalogTransaction transaction, SchemaCatalogEntry &schema,
@@ -327,21 +310,12 @@ optional_ptr<CatalogEntry> Catalog::CreateFunction(CatalogTransaction transactio
 	return schema.CreateFunction(transaction, info);
 }
 
-optional_ptr<CatalogEntry> Catalog::AddFunction(ClientContext &context, CreateFunctionInfo &info) {
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	return CreateFunction(context, info);
-}
-
 //===--------------------------------------------------------------------===//
 // Collation
 //===--------------------------------------------------------------------===//
 optional_ptr<CatalogEntry> Catalog::CreateCollation(CatalogTransaction transaction, CreateCollationInfo &info) {
 	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
 	return CreateCollation(transaction, schema, info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateCollation(ClientContext &context, CreateCollationInfo &info) {
-	return CreateCollation(GetCatalogTransaction(context), info);
 }
 
 optional_ptr<CatalogEntry> Catalog::CreateCollation(CatalogTransaction transaction, SchemaCatalogEntry &schema,
@@ -352,33 +326,10 @@ optional_ptr<CatalogEntry> Catalog::CreateCollation(CatalogTransaction transacti
 //===--------------------------------------------------------------------===//
 // Coordinate System
 //===--------------------------------------------------------------------===//
-optional_ptr<CatalogEntry> Catalog::CreateCoordinateSystem(CatalogTransaction transaction,
-                                                           CreateCoordinateSystemInfo &info) {
-	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
-	return CreateCoordinateSystem(transaction, schema, info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateCoordinateSystem(ClientContext &context, CreateCoordinateSystemInfo &info) {
-	return CreateCoordinateSystem(GetCatalogTransaction(context), info);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateCoordinateSystem(CatalogTransaction transaction, SchemaCatalogEntry &schema,
-                                                           CreateCoordinateSystemInfo &info) {
-	return schema.CreateCoordinateSystem(transaction, info);
-}
 
 //===--------------------------------------------------------------------===//
 // Index
 //===--------------------------------------------------------------------===//
-optional_ptr<CatalogEntry> Catalog::CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info) {
-	auto &schema = GetEntrySchema(transaction, info.GetQualifiedName());
-	auto &relation = *schema.GetEntry(transaction, CatalogType::TABLE_ENTRY, info.table);
-	return schema.CreateIndex(transaction, info, relation);
-}
-
-optional_ptr<CatalogEntry> Catalog::CreateIndex(ClientContext &context, CreateIndexInfo &info) {
-	return CreateIndex(GetCatalogTransaction(context), info);
-}
 
 unique_ptr<LogicalOperator> Catalog::BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
                                                      unique_ptr<LogicalOperator> plan) {
@@ -542,22 +493,9 @@ void Catalog::DropEntry(ClientContext &context, DropInfo &info) {
 	lookup.schema->DropEntry(context, info);
 }
 
-SchemaCatalogEntry &Catalog::GetSchema(NoCheckTag, ClientContext &context, const Identifier &schema) {
-	return GetSchema(NoCheck, GetCatalogTransaction(context), schema);
-}
-
 SchemaCatalogEntry &Catalog::GetSchema(NoCheckTag, CatalogTransaction transaction, const Identifier &schema) {
 	EntryLookupInfo schema_lookup(CatalogType::SCHEMA_ENTRY, QualifiedName(schema));
 	return GetSchema(transaction, schema_lookup);
-}
-
-SchemaCatalogEntry &Catalog::GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup) {
-	return *GetSchema(NoCheck, context, schema_lookup, OnEntryNotFound::THROW_EXCEPTION);
-}
-
-SchemaCatalogEntry &Catalog::GetSchema(NoCheckTag, ClientContext &context, const Identifier &catalog_name,
-                                       const Identifier &schema) {
-	return *GetSchema(context, catalog_name, schema, OnEntryNotFound::THROW_EXCEPTION);
 }
 
 optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &context, const Identifier &schema,
@@ -584,90 +522,10 @@ optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &c
 	return FindSchema(retriever, schema_lookup, if_not_found).schema;
 }
 
-static bool TryParseSchemaPath(const string &schema_arg, vector<Identifier> &result) {
-	try {
-		result = QualifiedName::ParseComponents(schema_arg);
-	} catch (ParserException &) {
-		return false;
-	}
-	if (schema_arg.empty() || schema_arg.back() == '.') {
-		result.emplace_back();
-	}
-	return true;
-}
-
-static string EmptyComponentError(const string &schema_arg) {
-	return StringUtil::Format(
-	    "Failed to parse schema path \"%s\" - schema paths cannot contain empty components. Schema names that "
-	    "contain a '.' or a '\"' must be double-quoted (e.g. '\"my.schema\"')",
-	    schema_arg);
-}
-
 struct SchemaPathCandidateList {
 	vector<vector<Identifier>> candidates;
 	string parse_error;
 };
-
-static SchemaPathCandidateList SchemaPathCandidates(Catalog &catalog, const string &schema_arg) {
-	SchemaPathCandidateList result;
-	vector<Identifier> literal_path;
-	literal_path.emplace_back(schema_arg);
-	vector<Identifier> nested_path;
-	if (!catalog.SupportsNestedSchemas() || !TryParseSchemaPath(schema_arg, nested_path)) {
-		result.candidates.push_back(std::move(literal_path));
-		return result;
-	}
-	if (std::any_of(nested_path.begin(), nested_path.end(), [](const Identifier &part) { return part.empty(); })) {
-		result.parse_error = EmptyComponentError(schema_arg);
-		result.candidates.push_back(std::move(literal_path));
-		return result;
-	}
-	bool is_literal = nested_path.size() == 1 && nested_path[0].GetIdentifierName() == schema_arg;
-	result.candidates.push_back(std::move(nested_path));
-	if (!is_literal) {
-		result.candidates.push_back(std::move(literal_path));
-	}
-	return result;
-}
-
-QualifiedName Catalog::ResolveEntryName(ClientContext &context, const string &schema_arg, const string &entry_name,
-                                        CatalogType entry_type, optional_ptr<BoundAtClause> at_clause) {
-	Identifier name(entry_name);
-	if (schema_arg.empty()) {
-		return QualifiedName(GetName(), Identifier(), std::move(name));
-	}
-	auto candidates = SchemaPathCandidates(*this, schema_arg);
-	if (candidates.candidates.size() > 1 || !candidates.parse_error.empty()) {
-		for (auto &candidate : candidates.candidates) {
-			auto qualified_name = QualifiedName::FromCatalogSchema(GetName(), candidate, name);
-			EntryLookupInfo lookup(entry_type, qualified_name, at_clause, QueryErrorContext());
-			CatalogEntryRetriever retriever(NoCheck, context);
-			if (LookupEntry(retriever, lookup, OnEntryNotFound::RETURN_NULL).entry) {
-				return qualified_name;
-			}
-		}
-		if (!candidates.parse_error.empty()) {
-			throw InvalidInputException("%s", candidates.parse_error);
-		}
-	}
-	return QualifiedName::FromCatalogSchema(GetName(), candidates.candidates[0], name);
-}
-
-SchemaCatalogEntry &Catalog::ResolveSchema(ClientContext &context, const string &schema_arg) {
-	auto candidates = SchemaPathCandidates(*this, schema_arg);
-	if (candidates.candidates.size() > 1 || !candidates.parse_error.empty()) {
-		for (auto &candidate : candidates.candidates) {
-			auto entry = Catalog::GetSchema(context, GetName(), candidate, OnEntryNotFound::RETURN_NULL);
-			if (entry) {
-				return *entry;
-			}
-		}
-		if (!candidates.parse_error.empty()) {
-			throw InvalidInputException("%s", candidates.parse_error);
-		}
-	}
-	return *Catalog::GetSchema(context, GetName(), candidates.candidates[0], OnEntryNotFound::THROW_EXCEPTION);
-}
 
 optional_ptr<SchemaCatalogEntry>
 Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,

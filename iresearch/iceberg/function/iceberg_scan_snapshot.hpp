@@ -28,10 +28,4 @@ struct IcebergBoundSnapshot {
 	string metadata_location;
 };
 
-//! The bound snapshot of an iceberg_scan, from the table function's info, or
-//! unset when `function` is not an iceberg_scan.  Depends only on core DuckDB
-//! types, so a caller needs no Iceberg headers.
-optional<IcebergBoundSnapshot> IcebergScanGetSnapshot(const TableFunction &function);
-optional<IcebergBoundSnapshot> IcebergScanGetSnapshot(optional_ptr<const TableFunctionInfo> function_info);
-
 } // namespace duckdb

@@ -68,12 +68,7 @@ typedef struct DS_ADDR_T {
 #define DS_ADDR_GMT_OFFSET   11
 
 int mk_address(ds_addr_t *pDest, int nColumn);
-int mk_streetnumber(int nTable, int *dest);
-int mk_suitenumber(int nTable, char *dest);
-int mk_streetname(int nTable, char *dest);
-int mk_city(int nTable, char **dest);
 int city_hash(int nTable, char *name);
-int mk_zipcode(int nTable, char *dest, int nRegion, char *city);
 // void printAddressPart(FILE *fp, ds_addr_t *pAddr, int nAddressPart);
 void resetCountCount(void);
 

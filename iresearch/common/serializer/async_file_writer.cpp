@@ -117,21 +117,9 @@ void AsyncFileWriter::BatchGuard::Abandon() {
 	writer_ref.LeaveBatch();
 }
 
-idx_t AsyncFileWriter::GetFileSize() {
-	return GetTotalWritten();
-}
-
 idx_t AsyncFileWriter::GetPhysicalFileSize() {
 	WaitAll();
 	return handle->GetFileSize();
-}
-
-FileCompressionType AsyncFileWriter::GetFileCompressionType() {
-	return handle->GetFileCompressionType();
-}
-
-idx_t AsyncFileWriter::GetTotalWritten() const {
-	return total_written;
 }
 
 void AsyncFileWriter::Overflow(const_data_ptr_t buffer, idx_t write_size) {
@@ -301,14 +289,6 @@ AsyncFileWriter::BatchGuard AsyncFileWriter::StartBatch() {
 	return BatchGuard(*this);
 }
 
-void AsyncFileWriter::SchedulePendingWrites(SchedulePolicy policy) {
-	if (!write_queue->IsAsync()) {
-		return;
-	}
-	SealCopiedBuffer(ScheduleMode::DEFER);
-	write_queue->SchedulePendingWrites(policy);
-}
-
 void AsyncFileWriter::BeginBatch() {
 	write_queue->BeginBatch();
 }
@@ -369,10 +349,6 @@ void AsyncFileWriter::RethrowError() const {
 	if (first_error) {
 		std::rethrow_exception(first_error);
 	}
-}
-
-void AsyncFileWriter::Flush() {
-	WaitAll();
 }
 
 void AsyncFileWriter::ApplyBackpressure() {
@@ -486,11 +462,6 @@ void AsyncFileWriter::AbortWrite() {
 	}
 }
 
-void AsyncFileWriter::Sync() {
-	WaitAll();
-	handle->Sync();
-}
-
 void AsyncFileWriter::Overwrite(const_data_ptr_t buffer, idx_t size, idx_t offset) {
 	WaitAll();
 	const auto position = handle->CanSeek() ? handle->SeekPosition() : total_written;
@@ -503,16 +474,6 @@ void AsyncFileWriter::Overwrite(const_data_ptr_t buffer, idx_t size, idx_t offse
 bool AsyncFileWriter::OverwritesInPlace() {
 	return handle->OnDiskFile() && handle->GetType() == FileType::FILE_TYPE_REGULAR &&
 	       handle->GetFileSize() == total_written;
-}
-
-void AsyncFileWriter::Truncate(idx_t size) {
-	WaitAll();
-	handle->Truncate(NumericCast<int64_t>(size));
-	total_written = size;
-	write_queue->ResetNextOffset(total_written);
-	if (handle->CanSeek() && handle->SeekPosition() != size) {
-		handle->Seek(size);
-	}
 }
 
 } // namespace duckdb

@@ -234,22 +234,6 @@ idx_t HTTPClientPool::ReservedClients() const {
 	return reserved_clients;
 }
 
-idx_t HTTPClientPool::IdleClients() const {
-	idx_t result = 0;
-	for (auto &entry : client_buckets) {
-		result += entry.second.idle_clients.size();
-	}
-	return result;
-}
-
-idx_t HTTPClientPool::BucketCount() const {
-	return client_buckets.size();
-}
-
-idx_t HTTPClientPool::AdmissionWaiters() const {
-	return admission_waiters.size();
-}
-
 bool HTTPClientPool::IsEmpty() const {
 	return reserved_clients == 0 && client_buckets.empty() && non_empty_buckets.empty() && admission_waiters.empty();
 }

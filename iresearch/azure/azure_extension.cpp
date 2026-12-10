@@ -2,10 +2,11 @@
 #include "iresearch/azure/azure_blob_filesystem.hpp"
 #include "iresearch/azure/azure_dfs_filesystem.hpp"
 #include "iresearch/azure/azure_secret.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterAzureExtension(ExtensionLoader &loader) {
 	// Load filesystem
 	auto &instance = loader.GetDatabaseInstance();
 	auto &fs = instance.GetFileSystem();
@@ -78,10 +79,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(azure, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

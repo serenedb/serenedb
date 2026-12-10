@@ -66,17 +66,6 @@ struct AssertRefSnapshotId : public IcebergTableRequirement {
 	int64_t snapshot_id;
 };
 
-//! The table's last assigned column id (a.k.a last_column_id) must match the requirement's `last-assigned-field-id`
-struct AssertLastAssignedFieldIdRequirement : public IcebergTableRequirement {
-	static constexpr const IcebergTableRequirementType TYPE =
-	    IcebergTableRequirementType::ASSERT_LAST_ASSIGNED_FIELD_ID;
-
-	explicit AssertLastAssignedFieldIdRequirement(int32_t last_assigned_field_id);
-	void CreateRequirement(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state);
-
-	int32_t last_assigned_field_id;
-};
-
 struct AssertLastAssignedPartitionIdRequirement : public IcebergTableRequirement {
 	static constexpr const IcebergTableRequirementType TYPE =
 	    IcebergTableRequirementType::ASSERT_LAST_ASSIGNED_PARTITION_ID;
@@ -85,15 +74,6 @@ struct AssertLastAssignedPartitionIdRequirement : public IcebergTableRequirement
 	void CreateRequirement(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state);
 
 	int32_t last_assigned_partition_id;
-};
-
-struct AssertDefaultSpecIdRequirement : public IcebergTableRequirement {
-	static constexpr const IcebergTableRequirementType TYPE = IcebergTableRequirementType::ASSERT_DEFAULT_SPEC_ID;
-
-	explicit AssertDefaultSpecIdRequirement(int32_t default_spec_id);
-	void CreateRequirement(DatabaseInstance &db, ClientContext &context, IcebergCommitState &commit_state);
-
-	int32_t default_spec_id;
 };
 
 struct AssignUUIDUpdate : public IcebergTableUpdate {

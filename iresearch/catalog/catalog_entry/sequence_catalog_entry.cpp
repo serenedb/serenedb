@@ -414,46 +414,6 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 	return value;
 }
 
-int64_t SequenceCatalogEntry::NextValues(idx_t count) {
-	if (count == 0) {
-		throw InternalException("SequenceCatalogEntry::NextValues requires a positive count");
-	}
-	lock_guard<mutex> seqlock(state->lock);
-	ThrowIfSuperseded();
-	auto &data = state->data;
-	if (!data.cycle) {
-		auto reserved = LogAhead(data, count);
-		if (reserved.usage_count - data.usage_count == count) {
-			const auto base = data.counter;
-			data.counter = reserved.counter;
-			data.usage_count = reserved.usage_count;
-			data.last_value = reserved.last_value;
-			return base;
-		}
-	}
-	auto counter = data.counter;
-	int64_t result = counter;
-	for (idx_t i = 0; i < count; i++) {
-		result = counter;
-		if (!data.cycle) {
-			int64_t next;
-			const bool overflow = !TryAddOperator::Operation(result, data.increment, next);
-			if (result < data.min_value || (overflow && data.increment < 0)) {
-				throw SequenceException::LimitReached(name, false, data.min_value);
-			}
-			if (result > data.max_value || overflow) {
-				throw SequenceException::LimitReached(name, true, data.max_value);
-			}
-		}
-		counter = data.Successor(result);
-	}
-	auto base = data.counter;
-	data.counter = counter;
-	data.last_value = result;
-	data.usage_count += count;
-	return base;
-}
-
 void SequenceCatalogEntry::ReplayValue(uint64_t v_usage_count, int64_t v_counter, optional<int64_t> last_value) {
 	auto &data = state->data;
 	if (v_usage_count > data.usage_count) {

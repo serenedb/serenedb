@@ -216,8 +216,6 @@ public:
 	}
 
 	vector<string> ToString(bool snake_case) const;
-	//! Add a type given its snake_case name
-	DUCKDB_API bool TryAdd(const string &type_name);
 
 	uint8_t sets[VERT_TYPES];
 };
@@ -347,7 +345,6 @@ struct GeometryStats {
 	DUCKDB_API static const GeometryExtent &GetExtent(const BaseStatistics &stats);
 	DUCKDB_API static GeometryTypeSet &GetTypes(BaseStatistics &stats);
 	DUCKDB_API static const GeometryTypeSet &GetTypes(const BaseStatistics &stats);
-	DUCKDB_API static GeometryStatsFlags &GetFlags(BaseStatistics &stats);
 	DUCKDB_API static const GeometryStatsFlags &GetFlags(const BaseStatistics &stats);
 
 	static GeometryStatsData &GetDataUnsafe(BaseStatistics &stats);

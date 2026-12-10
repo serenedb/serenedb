@@ -422,14 +422,6 @@ void ShellState::Print(PrintOutput output, const string &str) {
 	Print(output, str.c_str(), str.size());
 }
 
-void ShellState::Print(PrintOutput output, duckdb::string_t str) {
-	Print(output, str.GetData(), str.GetSize());
-}
-
-void ShellState::Print(const char *str, idx_t len) {
-	Print(PrintOutput::STDOUT, str, len);
-}
-
 void ShellState::Print(const string &str) {
 	Print(PrintOutput::STDOUT, str.c_str(), str.size());
 }
@@ -457,12 +449,6 @@ ShellState::ShellState() : seenInterrupt(0), program_name("duckdb") {
 }
 
 ShellState::~ShellState() {
-}
-
-void ShellState::Destroy() {
-	db.reset();
-	conn.reset();
-	last_result.reset();
 }
 
 bool ShellState::IsSpace(char c) {
@@ -882,13 +868,6 @@ void ShellState::ClearInterrupt() {
 
 string ShellState::GetSchemaLine(const string &str, const string &tail) {
 	return str + tail;
-}
-
-string ShellState::GetSchemaLineN(const string &str, idx_t n, const string &tail) {
-	if (str.size() > n) {
-		return GetSchemaLine(str.substr(0, n), tail);
-	}
-	return GetSchemaLine(str, tail);
 }
 
 void ShellState::SetBinaryMode() {

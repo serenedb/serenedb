@@ -67,20 +67,6 @@ char *weekday_names[8] = {NULL, "Sunday", "Monday", "Tuesday", "Wednesday", "Thu
  * Side Effects:
  * TODO: None
  */
-date_t *mk_date(void) {
-	date_t *res;
-
-	res = (date_t *)malloc(sizeof(struct DATE_T));
-	MALLOC_CHECK(res);
-
-	res->flags = 0;
-	res->year = 0;
-	res->month = 0;
-	res->day = 0;
-	res->julian = 0;
-
-	return (res);
-}
 /*
  * Routine: strtotime(char *str)
  * Purpose: convert a string from the time to the number of seconds since
@@ -89,27 +75,6 @@ date_t *mk_date(void) {
  * Side Effects:
  * TODO: None
  */
-int strtotime(char *str) {
-	int hour, min, sec, res;
-
-	if (sscanf(str, "%d:%d:%d", &hour, &min, &sec) != 3) {
-		if (sscanf(str, "%d:%d", &hour, &min) != 2) {
-			INTERNAL("Invalid time format");
-		}
-		sec = 0;
-	}
-
-	if (hour > 23 || hour < 0)
-		INTERNAL("Invalid time format");
-	if (min > 59 || min < 0)
-		INTERNAL("Invalid time format");
-	if (sec > 59 || sec < 0)
-		INTERNAL("Invalid time format");
-
-	res = hour * 3600 + min * 60 + sec;
-
-	return (res);
-}
 
 /*
  * Routine: jtodt(int src, date_t *dest)
@@ -225,23 +190,6 @@ int strtodt(date_t *dest, char *s) {
  * Side Effects:
  * TODO: 20000110 Need to handle more than Y4MD-
  */
-char *dttostr(date_t *d) {
-	static thread_local char *res;
-	static thread_local int init = 0;
-
-	if (!init) {
-		res = (char *)malloc(sizeof(char) * 11);
-		MALLOC_CHECK(res);
-		init = 1;
-	}
-
-	if (d == NULL)
-		return (NULL);
-
-	sprintf(res, "%4d-%02d-%02d", d->year, d->month, d->day);
-
-	return (res);
-}
 
 /*
  * Routine: date_init
@@ -257,11 +205,6 @@ char *dttostr(date_t *d) {
  * Side Effects:
  * TODO: None
  */
-int date_init(void) {
-	printf("date_init is not yet complete\n");
-	exit(1);
-	return (0);
-}
 
 /*
  * Routine: date_t_op(int op, date_t *operand1, date_t *operand2)
@@ -366,12 +309,6 @@ int date_t_op(date_t *dest, int op, date_t *d1, date_t *d2) {
  * Side Effects:
  * TODO: None
  */
-int itodt(date_t *dest, int src) {
-
-	dest->julian = src;
-
-	return (0);
-}
 
 /*
  * Routine: set_dow(date *d)
@@ -484,15 +421,6 @@ int day_number(date_t *d) {
  * Side Effects:
  * TODO: None
  */
-int getDateWeightFromJulian(int jDay, int nDistribution) {
-	date_t dTemp;
-	int nDay;
-
-	jtodt(&dTemp, jDay);
-	nDay = day_number(&dTemp);
-
-	return (dist_weight(NULL, "calendar", nDay, nDistribution + is_leap(dTemp.year)));
-}
 
 /*
  * Routine: date_part(date_t *, int part)
@@ -508,54 +436,3 @@ int getDateWeightFromJulian(int jDay, int nDistribution) {
  * Side Effects:
  * TODO: None
  */
-int date_part(date_t *d, int part) {
-	switch (part) {
-	case 1:
-		return (d->year);
-	case 2:
-		return (d->month);
-	case 3:
-		return (d->day);
-	default:
-		INTERNAL("Invalid call to date_part()");
-		return (-1);
-	}
-}
-
-#ifdef TEST
-main() {
-	date_t *d;
-	int ret;
-
-	d = mk_date();
-	strtodt(d, "1776-07-04");
-	ret = set_dow(d);
-	printf("set_dow(\"1776-07-04\"): wanted 4 got %d\n", ret);
-	if (ret != 4) {
-		exit(1);
-	}
-	strtodt(d, "2000-01-01");
-	ret = set_dow(d);
-	printf("set_dow(\"2000-01-01\"): wanted 6 got %d\n", ret);
-	if (ret != 6) {
-		exit(1);
-	}
-
-	strtodt(d, "1970-01-01");
-	if ((ret = dttoj(d)) != 2440588) {
-		printf("dttoj returned %d\n", ret);
-		exit(1);
-	}
-
-	d->year = 1;
-	d->month = 11;
-	d->date = 11;
-	jtodt(d, 2440588);
-	if ((d->year != 1970) || (d->month != 1) || (d->date != 1)) {
-		printf("jtodt failed got: ");
-		printf("%4d-%02d-%02d", d->year, d->month, d->date);
-		exit(1);
-	}
-	return (0);
-}
-#endif /* TEST */

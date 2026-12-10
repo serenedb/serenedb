@@ -101,7 +101,6 @@ public:
 	static void SetPrompt(const char *continuation, const char *continuationSelected, const char *scrollUpPrompt,
 	                      const char *scrollDownPrompt);
 	static size_t ComputeRenderWidth(const char *buf, size_t len);
-	static int GetRenderPosition(const char *buf, size_t len, int max_width, int *n);
 
 	int GetPromptWidth() const;
 	void HandleTerminalResize();
@@ -186,7 +185,6 @@ public:
 	static bool Write(int fd, const char *data, idx_t size);
 
 public:
-	static void LogTokens(const vector<highlightToken> &tokens);
 #ifdef LINENOISE_LOGGING
 	// Logging
 	template <typename... Args>

@@ -132,8 +132,6 @@ public:
 	string GetColumnName() const;
 	//! Convert the Expression to a String
 	virtual string ToString() const = 0;
-	//! Print the expression to stdout
-	void Print() const;
 
 	//! Returns true if this expression is equal to another expression
 	virtual bool Equals(const BaseExpression &other) const;

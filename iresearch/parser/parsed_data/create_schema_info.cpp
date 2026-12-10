@@ -31,19 +31,6 @@ bool CreateSchemaInfo::IsNested() const {
 	return GetQualifiedName().Path().size() > 3;
 }
 
-bool CreateSchemaInfo::ShouldReplaceOnConflict() const {
-	switch (on_conflict) {
-	case OnCreateConflict::ERROR_ON_CONFLICT:
-		throw CatalogException::EntryAlreadyExists(CatalogType::SCHEMA_ENTRY, SchemaName());
-	case OnCreateConflict::IGNORE_ON_CONFLICT:
-		return false;
-	case OnCreateConflict::REPLACE_ON_CONFLICT:
-		return true;
-	default:
-		throw InternalException("Unsupported OnCreateConflict for CreateSchema");
-	}
-}
-
 unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
 	auto result = make_uniq<CreateSchemaInfo>();
 	CopyProperties(*result);

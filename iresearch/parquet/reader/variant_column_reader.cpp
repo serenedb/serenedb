@@ -83,14 +83,6 @@ VariantColumnReader::VariantColumnReader(ClientContext &context, const ParquetRe
     : VariantColumnReader(context, reader, schema, std::move(child_readers_p), {}) {
 }
 
-ColumnReader &VariantColumnReader::GetChildReader(idx_t child_idx) {
-	if (!child_readers[child_idx]) {
-		throw InternalException("VariantColumnReader::GetChildReader(%d) - but this child reader is not set",
-		                        child_idx);
-	}
-	return *child_readers[child_idx].get();
-}
-
 void VariantColumnReader::InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
                                          const ArenaSpan<ColumnChunk> &columns, ThriftFileTransport &transport_p) {
 	for (auto &child : child_readers) {

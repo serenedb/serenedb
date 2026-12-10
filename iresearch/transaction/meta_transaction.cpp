@@ -52,11 +52,6 @@ Transaction &Transaction::Get(ClientContext &context, AttachedDatabase &db) {
 	return meta_transaction.GetTransaction(db);
 }
 
-optional_ptr<Transaction> Transaction::TryGet(ClientContext &context, AttachedDatabase &db) {
-	auto &meta_transaction = MetaTransaction::Get(context);
-	return meta_transaction.TryGetTransaction(db);
-}
-
 #ifdef DEBUG
 static void VerifyAllTransactionsUnique(AttachedDatabase &db, vector<reference<AttachedDatabase>> &all_transactions) {
 	for (auto &tx : all_transactions) {
@@ -112,22 +107,6 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	UseDatabase(shared_db);
 
 	return new_transaction;
-}
-
-void MetaTransaction::RemoveTransaction(AttachedDatabase &db) {
-	auto entry = transactions.find(db);
-	if (entry == transactions.end()) {
-		throw InternalException("MetaTransaction::RemoveTransaction called but meta transaction did not have a "
-		                        "transaction for this database");
-	}
-	transactions.erase(entry);
-	for (idx_t i = 0; i < all_transactions.size(); i++) {
-		auto &db_entry = all_transactions[i];
-		if (RefersToSameObject(db_entry.get(), db)) {
-			all_transactions.erase_at(i);
-			break;
-		}
-	}
 }
 
 void MetaTransaction::SetReadOnly() {
@@ -251,21 +230,6 @@ optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Iden
 		return entry->second.get();
 	}
 	return nullptr;
-}
-
-shared_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabaseOwning(const Identifier &name) {
-	lock_guard<mutex> guard(referenced_database_lock);
-	for (auto &entry : referenced_databases) {
-		if (entry.first.get().name == name) {
-			return entry.second;
-		}
-	}
-	return nullptr;
-}
-
-bool MetaTransaction::ReferencesDatabase(AttachedDatabase &database) {
-	lock_guard<mutex> guard(referenced_database_lock);
-	return referenced_databases.contains(database);
 }
 
 void MetaTransaction::DetachDatabase(AttachedDatabase &database) {

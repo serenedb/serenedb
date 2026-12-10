@@ -14,18 +14,6 @@ namespace duckdb {
 TypedKwarg::TypedKwarg(Identifier name_p, LogicalType type_p) : name(std::move(name_p)), type(std::move(type_p)) {
 }
 
-bool TypedKwarg::operator==(const TypedKwarg &other) const {
-	return name == other.name && aliases == other.aliases && type == other.type;
-}
-
-bool TypedKwarg::operator!=(const TypedKwarg &other) const {
-	return !(*this == other);
-}
-
-string TypedKwarg::ToString() const {
-	return StringUtil::Format("%s %s", SQLIdentifier(name), type.ToString());
-}
-
 TypedKwargs &TypedKwargs::Add(Identifier name, LogicalType type) {
 	options.emplace_back(std::move(name), std::move(type));
 	return *this;
@@ -89,33 +77,12 @@ vector<Identifier> TypedKwargs::GetNames() const {
 	return result;
 }
 
-bool TypedKwargs::operator==(const TypedKwargs &other) const {
-	return options == other.options;
-}
-
-bool TypedKwargs::operator!=(const TypedKwargs &other) const {
-	return !(*this == other);
-}
-
-hash_t TypedKwargs::Hash() const {
-	hash_t hash = duckdb::Hash(options.size());
-	for (auto &option : options) {
-		hash = CombineHash(hash, IdentifierHashFunction()(option.name));
-		hash = CombineHash(hash, option.type.Hash());
-	}
-	return hash;
-}
-
 bool FunctionProperties::operator==(const FunctionProperties &rhs) const {
 	return stability == rhs.stability && null_handling == rhs.null_handling && errors == rhs.errors &&
 	       collation_handling == rhs.collation_handling && capture_argument_aliases == rhs.capture_argument_aliases &&
 	       requires_expression_names == rhs.requires_expression_names &&
 	       requires_ordered_execution == rhs.requires_ordered_execution && parallel_unsafe == rhs.parallel_unsafe &&
 	       lazy_arguments == rhs.lazy_arguments;
-}
-
-bool FunctionProperties::operator!=(const FunctionProperties &rhs) const {
-	return !(*this == rhs);
 }
 
 FunctionData::~FunctionData() {
@@ -281,18 +248,6 @@ LogicalType FunctionSignature::LambdaSourceType() {
 	return LogicalType(LogicalTypeId::VARCHAR).WithAlias("lambda");
 }
 
-hash_t FunctionSignature::Hash() const {
-	hash_t hash = return_type.Hash();
-	for (auto &param : parameters) {
-		hash = duckdb::CombineHash(hash, param.GetType().Hash());
-		hash = duckdb::CombineHash(hash, duckdb::Hash(static_cast<uint8_t>(param.GetKind())));
-	}
-	if (typed_kwargs) {
-		hash = duckdb::CombineHash(hash, typed_kwargs->Hash());
-	}
-	return hash;
-}
-
 void FunctionSignature::FillNamedDefaults(ClientContext &context, named_argument_map_t &named_parameters) const {
 	// keyword-only parameters are slots, bound in the order they are declared - the arguments "**kwargs" receives
 	// follow them in the order they were passed
@@ -407,10 +362,6 @@ void FunctionSignature::Verify() const {
 	}
 }
 
-hash_t SimpleFunction::Hash() const {
-	return signature.Hash();
-}
-
 string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
                               const vector<LogicalType> &arguments,
                               const vector<pair<Identifier, LogicalType>> &named_arguments,
@@ -453,73 +404,9 @@ hash_t BoundSimpleFunction::Hash() const {
 	return hash;
 }
 
-idx_t BoundSimpleFunction::GetStandardArgumentCount(const FunctionSignature &signature) const {
-	return positional_arguments - GetVarArgsCount(signature);
-}
-
-idx_t BoundSimpleFunction::GetVarArgsCount(const FunctionSignature &signature) const {
-	const auto standard_count = signature.GetPositionalParameterCount();
-	return positional_arguments > standard_count ? positional_arguments - standard_count : 0;
-}
-
-idx_t BoundSimpleFunction::GetKeywordOnlyArgumentCount(const FunctionSignature &signature) const {
-	return named_arguments.size() - GetKwargsCount(signature);
-}
-
-idx_t BoundSimpleFunction::GetKwargsCount(const FunctionSignature &signature) const {
-	idx_t result = 0;
-	for (auto &name : named_arguments) {
-		if (!signature.GetParameterIndexByName(name).IsValid()) {
-			result++;
-		}
-	}
-	return result;
-}
-
-FunctionParameterKind BoundSimpleFunction::GetArgumentParameterKind(const FunctionSignature &signature,
-                                                                    idx_t argument_index) const {
-	if (argument_index >= positional_arguments + named_arguments.size()) {
-		throw InternalException("%s: Argument index %llu is out of range", GetName(), argument_index);
-	}
-	if (argument_index < signature.GetPositionalParameterCount()) {
-		return signature.GetParameter(argument_index).GetKind();
-	}
-	if (argument_index < positional_arguments) {
-		return FunctionParameterKind::VAR_POSITIONAL;
-	}
-	auto &name = named_arguments[argument_index - positional_arguments];
-	return signature.GetParameterIndexByName(name).IsValid() ? FunctionParameterKind::KEYWORD_ONLY
-	                                                         : FunctionParameterKind::VAR_KEYWORD;
-}
-
 string BoundSimpleFunction::ToString() const {
 	return Function::CallToString(GetCatalogName(), GetSchemaName(), GetName(), arguments, LogicalTypeId::INVALID,
 	                              return_type);
-}
-
-bool FunctionParameter::operator==(const FunctionParameter &other) const {
-	return type == other.type && name == other.name && kind == other.kind;
-}
-
-bool FunctionParameter::operator!=(const FunctionParameter &other) const {
-	return !(*this == other);
-}
-
-//! Whether two signatures declare the same options - compared by content, as each registration builds its own
-static bool OptionSchemasEqual(optional_ptr<const TypedKwargs> lhs, optional_ptr<const TypedKwargs> rhs) {
-	if (!lhs || !rhs) {
-		return !lhs && !rhs;
-	}
-	return *lhs == *rhs;
-}
-
-bool FunctionSignature::operator==(const FunctionSignature &other) const {
-	return parameters == other.parameters && return_type == other.return_type &&
-	       OptionSchemasEqual(GetTypedKwargs(), other.GetTypedKwargs());
-}
-
-bool FunctionSignature::operator!=(const FunctionSignature &other) const {
-	return !(*this == other);
 }
 
 bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
@@ -574,22 +461,6 @@ bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
 	return true;
 }
 
-bool FunctionSignature::Equal(const FunctionSignature &other) const {
-	if (parameters.size() != other.parameters.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < parameters.size(); i++) {
-		if (parameters[i].GetType() != other.parameters[i].GetType() ||
-		    parameters[i].GetKind() != other.parameters[i].GetKind()) {
-			return false;
-		}
-	}
-	if (return_type != other.return_type) {
-		return false;
-	}
-	return OptionSchemasEqual(GetTypedKwargs(), other.GetTypedKwargs());
-}
-
 //----------------------------------------------------------------------------------------------------------------------
 // Bind Function Input
 //----------------------------------------------------------------------------------------------------------------------
@@ -630,14 +501,6 @@ Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 	return value;
 }
 
-Value BindFunctionInput::GetConstant(const Identifier &name, bool accept_null) const {
-	const auto arg_idx = GetArgumentIndex(name);
-	if (!arg_idx.IsValid()) {
-		throw InternalException("Function %s does not have a parameter named %s", function.GetName(), name);
-	}
-	return GetConstant(arg_idx.GetIndex(), accept_null);
-}
-
 optional<Value> BindFunctionInput::TryGetConstant(idx_t arg_idx) const {
 	if (arg_idx >= arguments.size()) {
 		return {};
@@ -655,29 +518,6 @@ optional<Value> BindFunctionInput::TryGetConstant(idx_t arg_idx) const {
 		return {};
 	}
 	return result;
-}
-
-optional<Value> BindFunctionInput::TryGetConstant(const Identifier &name) const {
-	const auto arg_idx = GetArgumentIndex(name);
-	if (arg_idx.IsValid()) {
-		return TryGetConstant(arg_idx.GetIndex());
-	}
-	return {};
-}
-
-optional_idx BindFunctionInput::GetArgumentIndex(const Identifier &name) const {
-	if (!argument_names) {
-		throw InternalException("Function %s was bound without argument names, cannot look up argument %s by name",
-		                        function.GetName(), name);
-	}
-	// The binder resolves every argument to a slot and reports its name: the signature parameter name for standard
-	// and keyword-only parameters, or the name the caller used for "**kwargs".
-	for (idx_t arg_idx = 0; arg_idx < argument_names->size(); arg_idx++) {
-		if ((*argument_names)[arg_idx] == name) {
-			return optional_idx(arg_idx);
-		}
-	}
-	return optional_idx();
 }
 
 } // namespace duckdb

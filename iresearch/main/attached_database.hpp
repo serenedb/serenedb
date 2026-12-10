@@ -37,8 +37,6 @@ enum class AttachVisibility { SHOWN, HIDDEN };
 //! AttachOptions holds information about a database we plan to attach. These options are generalized, i.e.,
 //! they have to apply to any database type.
 struct AttachOptions {
-	//! Constructor for databases we attach outside of the ATTACH DATABASE statement.
-	explicit AttachOptions(const DBConfigOptions &options);
 	//! Constructor for databases we attach when using ATTACH DATABASE.
 	AttachOptions(const unordered_map<string, Value> &options, const AccessMode default_access_mode);
 
@@ -133,7 +131,6 @@ public:
 	bool OpenedReadOnly() const {
 		return opened_read_only;
 	}
-	bool IsInitialDatabase() const;
 	void SetInitialDatabase();
 	void SetAccessMode(AccessMode access_mode);
 	void OnDetach(ClientContext &context);

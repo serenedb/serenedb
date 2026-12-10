@@ -563,15 +563,6 @@ bool HTTPClient::CanReuse(const HTTPParams &) const {
 	return false;
 }
 
-bool HTTPUtil::IsHTTPProtocol(const string &url) {
-	return StringUtil::StartsWith(url, "http://");
-}
-void HTTPUtil::BumpToSecureProtocol(string &url) {
-	if (IsHTTPProtocol(url)) {
-		url = "https://" + url.substr(7);
-	}
-}
-
 string HTTPUtil::CreateSignatureV4(EncryptionUtil &encryption_util, const SignatureV4Params &sig_params) {
 	hash_bytes canonical_request_hash;
 	hash_str canonical_request_hash_str;

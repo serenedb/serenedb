@@ -308,7 +308,6 @@ public:
 
 public:
 	void ChangeMemoryUsage(BlockLock &l, int64_t delta);
-	void ConvertToPersistent(BlockLock &l, BlockHandle &new_block, unique_ptr<FileBuffer> new_buffer);
 	//! Returns whether the block can be unloaded.
 	//! The state here can change if the block lock is held.
 	//! However, this method does not hold the block lock.

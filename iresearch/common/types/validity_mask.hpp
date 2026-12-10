@@ -56,11 +56,7 @@ public:
 
 using validity_t = uint64_t;
 
-struct ValidityData : TemplatedValidityData<validity_t> {
-public:
-	DUCKDB_API explicit ValidityData(idx_t count);
-	DUCKDB_API ValidityData(const ValidityMask &original, idx_t count);
-};
+using ValidityData = TemplatedValidityData<validity_t>;
 
 //! Type used for validity masks
 template <typename V>
@@ -393,16 +389,10 @@ public:
 	DUCKDB_API void Slice(const ValidityMask &other, idx_t source_offset, idx_t count);
 	DUCKDB_API void CopySel(const ValidityMask &other, const SelectionVector &sel, idx_t source_offset,
 	                        idx_t target_offset, idx_t count);
-	DUCKDB_API void CopyRange(const ValidityMask &other, idx_t count);
 	DUCKDB_API void Combine(const ValidityMask &other, idx_t count);
 	DUCKDB_API void Combine(const Vector &other, idx_t count);
-	DUCKDB_API string ToString(idx_t count) const;
-	DUCKDB_API string ToString() const;
 
 	DUCKDB_API static bool IsAligned(idx_t count);
-
-	void Write(WriteStream &writer, idx_t count);
-	void Read(ReadStream &reader, idx_t count);
 };
 
 //===--------------------------------------------------------------------===//

@@ -504,13 +504,6 @@ void Binder::NormalizeFilterStarExpressions(SelectNode &statement) {
 	}
 }
 
-Identifier Binder::GetExpressionName(const ParsedExpression &expr) {
-	if (!expr.GetAlias().empty()) {
-		return expr.GetAlias();
-	}
-	return expr.GetName();
-}
-
 static void InlineLateralAliases(unique_ptr<Expression> &expr, const BoundSelectNode &node) {
 	if (!node.lateral_index.IsValid()) {
 		return;

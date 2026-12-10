@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-SingleJoinRelation::SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent)
-    : op(op), parent(parent) {
-}
-
 SingleJoinRelation::SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, RelationStats stats)
     : op(op), parent(parent), stats(std::move(stats)) {
 }
@@ -1182,23 +1178,6 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 }
 
 // LCOV_EXCL_START
-
-void RelationManager::PrintRelationStats() {
-#ifdef DEBUG
-	string to_print;
-	for (idx_t i = 0; i < relations.size(); i++) {
-		auto &relation = relations.at(i);
-		auto &stats = relation->stats;
-		for (auto &column : stats.columns) {
-			to_print = column.name + " has estimated distinct count " + to_string(column.distinct_count.distinct_count);
-			Printer::Print(to_print);
-		}
-		to_print = stats.table_name + " has estimated cardinality " + to_string(stats.cardinality);
-		to_print += " and relation id " + to_string(i) + "\n";
-		Printer::Print(to_print);
-	}
-#endif
-}
 
 // LCOV_EXCL_STOP
 

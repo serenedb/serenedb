@@ -75,11 +75,6 @@ public:
 		return BindFunction(name, functions, regular_args, {}, error);
 	}
 
-	DUCKDB_API optional_idx BindFunction(const Identifier &name, const ScalarFunctionSet &functions,
-	                                     const vector<unique_ptr<Expression>> &regular_args,
-	                                     const vector<pair<Identifier, unique_ptr<Expression>>> &keyword_args,
-	                                     ErrorData &error);
-
 	//! Bind an aggregate function from the set of functions and input arguments. Returns the index of the chosen
 	//! function, returns optional_idx() and sets error if none could be found
 	DUCKDB_API optional_idx BindFunction(const Identifier &name, const AggregateFunctionSet &functions,
@@ -89,11 +84,6 @@ public:
 	                                     const vector<LogicalType> &regular_args, ErrorData &error) {
 		return BindFunction(name, functions, regular_args, {}, error);
 	}
-
-	DUCKDB_API optional_idx BindFunction(const Identifier &name, const AggregateFunctionSet &functions,
-	                                     const vector<unique_ptr<Expression>> &regular_args,
-	                                     const vector<pair<Identifier, unique_ptr<Expression>>> &keyword_args,
-	                                     ErrorData &error);
 
 	//! Bind an aggregate function from the set of functions and input arguments. Returns the index of the chosen
 	//! function, returns optional_idx() and sets error if none could be found
@@ -186,12 +176,6 @@ public:
 	                                                     bool is_operator = false,
 	                                                     optional_ptr<Binder> binder = nullptr);
 
-	DUCKDB_API unique_ptr<Expression> BindScalarFunction(const ScalarFunction &function,
-	                                                     vector<unique_ptr<Expression>> children,
-	                                                     vector<pair<Identifier, unique_ptr<Expression>>> keyword_args,
-	                                                     bool is_operator = false,
-	                                                     optional_ptr<Binder> binder = nullptr);
-
 	DUCKDB_API unique_ptr<BoundAggregateExpression>
 	BindAggregateFunction(shared_ptr<const AggregateFunction> function, vector<unique_ptr<Expression>> children,
 	                      unique_ptr<Expression> filter = nullptr,
@@ -205,11 +189,6 @@ public:
 
 	DUCKDB_API unique_ptr<BoundAggregateExpression>
 	BindAggregateFunction(shared_ptr<const AggregateFunction> function, vector<unique_ptr<Expression>> children,
-	                      vector<pair<Identifier, unique_ptr<Expression>>> keyword_args, unique_ptr<Expression> filter,
-	                      AggregateType aggr_type);
-
-	DUCKDB_API unique_ptr<BoundAggregateExpression>
-	BindAggregateFunction(const AggregateFunction &function, vector<unique_ptr<Expression>> children,
 	                      vector<pair<Identifier, unique_ptr<Expression>>> keyword_args, unique_ptr<Expression> filter,
 	                      AggregateType aggr_type);
 
@@ -243,17 +222,6 @@ public:
 	BindWindowFunction(shared_ptr<const WindowFunction> function, vector<unique_ptr<Expression>> children,
 	                   vector<pair<Identifier, unique_ptr<Expression>>> keyword_args, vector<LogicalType> &order_types,
 	                   vector<LogicalType> &arg_order_types);
-
-	//! Bind a function that does not come from a function set - the function is copied into a definition of its own
-	DUCKDB_API unique_ptr<BoundWindowExpression>
-	BindWindowFunction(const WindowFunction &function, vector<unique_ptr<Expression>> children,
-	                   vector<pair<Identifier, unique_ptr<Expression>>> keyword_args, vector<LogicalType> &order_types,
-	                   vector<LogicalType> &arg_order_types);
-
-	DUCKDB_API unique_ptr<BoundWindowExpression> BindWindowFunction(shared_ptr<const WindowFunction> function,
-	                                                                vector<unique_ptr<Expression>> children,
-	                                                                vector<LogicalType> &order_types,
-	                                                                vector<LogicalType> &arg_order_types);
 
 	DUCKDB_API unique_ptr<BoundWindowExpression> BindWindowFunction(const WindowFunction &function,
 	                                                                vector<unique_ptr<Expression>> children,

@@ -82,12 +82,8 @@ public:
 	DUCKDB_API const vector<Identifier> &GetNames() const;
 	//! Returns the mapping of parameter identifier to parameter index
 	DUCKDB_API const identifier_map_t<idx_t> &GetNamedParameterMap() const;
-	//! Returns the number of parameters of the prepared statement
-	DUCKDB_API idx_t GetParameterCount() const;
 	//! Try to get the expected type of the parameter with the given identifier
 	DUCKDB_API bool TryGetParameterType(std::string_view identifier, LogicalType &result) const;
-	//! Returns the map of parameter index to the expected type of parameter
-	DUCKDB_API case_insensitive_map_t<LogicalType> GetExpectedParameterTypes() const;
 
 	//! Non-blocking. Submits the prepared statement with the given arguments and returns its handle
 	template <typename... ARGS>

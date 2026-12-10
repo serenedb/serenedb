@@ -209,16 +209,6 @@ void CatalogSearchPath::SetDefaultPaths(vector<CatalogSearchEntry> new_defaults)
 	default_paths = std::move(new_defaults);
 }
 
-void CatalogSearchPath::RefreshSetPaths() {
-	SetPathsInternal(set_paths);
-	context.BumpBindingGeneration();
-}
-
-void CatalogSearchPath::RestoreSetPaths(vector<CatalogSearchEntry> paths) {
-	SetPathsInternal(std::move(paths));
-	context.BumpBindingGeneration();
-}
-
 string CatalogSearchPath::GetSetName(CatalogSetPathType set_type) {
 	switch (set_type) {
 	case CatalogSetPathType::SET_SCHEMA:
@@ -410,22 +400,6 @@ string CatalogSearchPath::SettingValue() const {
 		shown.emplace_back(Identifier(), entry.GetSchema());
 	}
 	return CatalogSearchEntry::ListToString(shown);
-}
-
-Identifier CatalogSearchPath::GetDefaultSchema(const Identifier &catalog) const {
-	for (auto &path : paths) {
-		if (path.GetCatalog() == TEMP_CATALOG) {
-			continue;
-		}
-		if (path.GetCatalog() == catalog) {
-			auto resolved = ResolveSchema(context, path);
-			if (resolved.empty()) {
-				continue;
-			}
-			return Identifier(std::move(resolved));
-		}
-	}
-	return DEFAULT_SCHEMA;
 }
 
 optional<Identifier> CatalogSearchPath::GetDefaultSchema(ClientContext &context_p, const Identifier &catalog) const {

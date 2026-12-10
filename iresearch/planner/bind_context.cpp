@@ -258,56 +258,6 @@ unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const BindingAli
 	return std::move(result);
 }
 
-unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const Identifier &table_name,
-                                                                const Identifier &column_name,
-                                                                ColumnBindType bind_type) {
-	string schema_name;
-	return CreateColumnReference(Identifier(schema_name), table_name, column_name, bind_type);
-}
-
-unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const Identifier &catalog_name,
-                                                                const Identifier &schema_name,
-                                                                const Identifier &table_name,
-                                                                const Identifier &column_name,
-                                                                ColumnBindType bind_type) {
-	ErrorData error;
-	vector<Identifier> names;
-	if (!catalog_name.empty()) {
-		names.push_back(catalog_name);
-	}
-	if (!schema_name.empty()) {
-		names.push_back(schema_name);
-	}
-	names.push_back(table_name);
-	names.push_back(column_name);
-
-	BindingAlias alias {catalog_name, schema_name, table_name};
-	auto result = make_uniq<ColumnRefExpression>(names);
-	auto binding = GetBinding(alias, column_name, error);
-	if (!binding) {
-		return std::move(result);
-	}
-	auto column_index = binding->GetBindingIndex(column_name);
-	if (bind_type == ColumnBindType::EXPAND_GENERATED_COLUMNS && ColumnIsVirtualGenerated(*binding, column_index)) {
-		return ExpandGeneratedColumn(binding->Cast<TableBinding>(), column_name);
-	}
-	auto &registered_name = binding->GetRegisteredColumnName(column_name);
-	if (registered_name.GetIdentifierName() != column_name.GetIdentifierName()) {
-		// because of case insensitivity in the binder we rename the column to the original name
-		// as it appears in the binding itself
-		result->SetAlias(registered_name);
-	}
-	return std::move(result);
-}
-
-unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const Identifier &schema_name,
-                                                                const Identifier &table_name,
-                                                                const Identifier &column_name,
-                                                                ColumnBindType bind_type) {
-	Identifier catalog_name;
-	return CreateColumnReference(catalog_name, schema_name, table_name, column_name, bind_type);
-}
-
 string GetCandidateAlias(const BindingAlias &main_alias, const BindingAlias &new_alias) {
 	string candidate;
 	if (!main_alias.GetCatalog().empty() && !new_alias.GetCatalog().empty()) {
@@ -810,14 +760,6 @@ TableBinding &BindContext::AddBaseTable(TableIndex index, const Identifier &alia
 		virtual_columns = entry.GetVirtualColumns();
 	}
 	return AddBaseTable(index, alias, names, types, bound_column_ids, entry, std::move(virtual_columns));
-}
-
-void BindContext::AddBaseTable(TableIndex index, const Identifier &alias, const vector<Identifier> &names,
-                               const vector<LogicalType> &types, vector<ColumnIndex> &bound_column_ids,
-                               const Identifier &table_name) {
-	virtual_column_map_t virtual_columns;
-	AddBinding(make_uniq<TableBinding>(BindingAlias(alias.empty() ? table_name : alias), types, names, bound_column_ids,
-	                                   nullptr, index, std::move(virtual_columns)));
 }
 
 void BindContext::AddTableFunction(TableIndex index, const Identifier &alias, const vector<Identifier> &names,

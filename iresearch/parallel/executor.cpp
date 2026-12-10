@@ -226,12 +226,6 @@ void Executor::AddRecursiveCTE(PhysicalOperator &rec_cte) {
 	recursive_ctes.push_back(rec_cte);
 }
 
-void Executor::ReschedulePipelines(const vector<shared_ptr<MetaPipeline>> &pipelines_p,
-                                   vector<shared_ptr<Event>> &events_p) {
-	ScheduleEventData event_data(pipelines_p, events_p, false);
-	ScheduleEventsInternal(event_data);
-}
-
 bool Executor::NextExecutor() {
 	if (root_pipeline_idx >= root_pipelines.size()) {
 		return false;
@@ -274,11 +268,6 @@ void Executor::Initialize(unique_ptr<PhysicalOperator> physical_plan_p) {
 	Reset();
 	owned_plan = std::move(physical_plan_p);
 	InitializeInternal(*owned_plan);
-}
-
-void Executor::Initialize(PhysicalOperator &plan) {
-	Reset();
-	InitializeInternal(plan);
 }
 
 void Executor::InitializeInternal(PhysicalOperator &plan) {
@@ -602,20 +591,6 @@ QueryResultState Executor::ExecuteTask(std::function<void()> on_reschedule_arg) 
 				task.reset();
 			}
 			return QueryResultState::NOT_READY;
-		}
-		FailExecution();
-	}
-	return FinishExecution();
-}
-
-QueryResultState Executor::Poll() {
-	D_ASSERT(execution_result != QueryResultState::NO_TASKS_AVAILABLE);
-	if (execution_result != QueryResultState::NOT_READY && ExecutionIsFinished()) {
-		return execution_result;
-	}
-	if (completed_pipelines < total_pipelines) {
-		if (!HasError()) {
-			return IdleState();
 		}
 		FailExecution();
 	}

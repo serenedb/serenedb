@@ -38,10 +38,6 @@ bool StringColumnReader::IsValid(const char *str_data, uint32_t str_len, const b
 	return Utf8Proc::IsValid(str_data, str_len);
 }
 
-bool StringColumnReader::IsValid(const string &str, bool is_varchar) {
-	return IsValid(str.c_str(), str.size(), is_varchar);
-}
-
 string_t StringColumnReader::VerifyString(const char *str_data, uint32_t str_len, const bool is_varchar) const {
 	if (!is_varchar) {
 		return string_t(str_data, str_len);

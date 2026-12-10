@@ -92,8 +92,6 @@ public:
 	//! Lend the calling thread to production: settle draining, wake parked producers and run at most one
 	//! task slice. Reports whether a unit is poppable. Never waits
 	QueryResultState Participate(ClientContextLock &context_lock, QueryResult &result);
-	//! Reports whether a unit is poppable, else where execution stands. Runs no task, never waits
-	QueryResultState Poll(ClientContextLock &context_lock, QueryResult &result);
 	virtual unique_ptr<ResultUnit> Scan() = 0;
 	virtual void UnblockSinks() = 0;
 	shared_ptr<ClientContext> GetContext() {

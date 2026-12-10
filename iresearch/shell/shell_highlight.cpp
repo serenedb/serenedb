@@ -621,13 +621,6 @@ static const HighlightColorInfo highlight_color_info[] = {{"black", 0, 0x00, 0x0
                                                           {"grey93", 255, 0xEE, 0xEE, 0xEE},
                                                           {nullptr, 0, 0, 0, 0}};
 
-bool ShellHighlight::IsExtendedColor(PrintColor color) {
-	if (color == PrintColor::STANDARD) {
-		return false;
-	}
-	return color >= PrintColor::STANDARD_COLOR_COUNT;
-}
-
 optional_ptr<const HighlightColorInfo> ShellHighlight::GetColorInfo(PrintColor color) {
 	if (color == PrintColor::STANDARD) {
 		return nullptr;

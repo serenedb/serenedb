@@ -103,21 +103,6 @@ void NthElement(DSS_HUGE N, DSS_HUGE *StartSeed) {
 }
 
 /* updates 'seed' using the tpch_a_rnd algorithm */
-void fake_tpch_a_rnd(int min, int max, seed_t *seed) {
-	DSS_HUGE len;
-	DSS_HUGE itcount;
-
-	RANDOM(len, min, max, seed);
-	if (len % 5L == 0)
-		itcount = len / 5;
-	else
-		itcount = len / 5 + 1L;
-	NthElement(itcount, &seed->usage);
-#ifdef RNG_TEST
-	seed->nCalls += itcount;
-#endif
-	return;
-}
 
 long sd_part(int child, DSS_HUGE skip_count, DBGenContext *ctx) {
 	(void)child;

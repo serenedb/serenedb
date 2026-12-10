@@ -853,10 +853,6 @@ void Collator::BuildFastPath() {
 	                  !settings.backward_secondary;
 }
 
-bool Collator::HasCollation(const string &collation) {
-	return FindCollation(StringUtil::Lower(collation)) != nullptr;
-}
-
 vector<string> Collator::GetCollations() {
 	vector<string> result;
 	for (uint32_t i = 0; i < collation_count; i++) {

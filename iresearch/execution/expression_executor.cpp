@@ -59,9 +59,6 @@ ExpressionExecutor::ExpressionExecutor(const vector<unique_ptr<Expression>> &exp
 	}
 }
 
-ExpressionExecutor::ExpressionExecutor() : context(nullptr) {
-}
-
 bool ExpressionExecutor::HasContext() {
 	return GetContextPtr();
 }
@@ -120,15 +117,6 @@ void ExpressionExecutor::Execute(DataChunk *input, DataChunk &result) {
 	}
 	result.SetChildCardinality(input ? input->size() : 1);
 	result.Verify(GetContextPtr());
-}
-
-void ExpressionExecutor::Execute(ClientContext &context_p, DataChunk &input, DataChunk &result) {
-	D_ASSERT(!context && !parent);
-	context = &context_p;
-	absl::Cleanup reset = [this]() noexcept {
-		context = nullptr;
-	};
-	Execute(&input, result);
 }
 
 void ExpressionExecutor::ExecuteExpression(DataChunk &input, Vector &result) {

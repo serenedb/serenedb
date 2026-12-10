@@ -21,8 +21,6 @@ public:
 	static bool ListEquals(const vector<unique_ptr<ParsedExpression>> &a,
 	                       const vector<unique_ptr<ParsedExpression>> &b);
 	static bool ListEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b);
-	//! SetEquals: check if two sets of expressions are equal (order is not important)
-	static bool SetEquals(const vector<unique_ptr<ParsedExpression>> &a, const vector<unique_ptr<ParsedExpression>> &b);
 	static bool SetEquals(const vector<unique_ptr<Expression>> &a, const vector<unique_ptr<Expression>> &b);
 
 private:

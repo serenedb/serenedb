@@ -15,12 +15,6 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-TupleDataBlock::TupleDataBlock(BufferManager &buffer_manager, MemoryTag tag, idx_t capacity_p)
-    : capacity(capacity_p), size(0) {
-	auto buffer_handle = buffer_manager.Allocate(tag, capacity, false);
-	handle = buffer_handle.GetBlockHandle();
-}
-
 TupleDataBlock::TupleDataBlock(shared_ptr<BlockHandle> handle_p, idx_t capacity_p)
     : handle(std::move(handle_p)), capacity(capacity_p), size(0) {
 }
@@ -29,13 +23,6 @@ TupleDataBlock::TupleDataBlock(TupleDataBlock &&other) noexcept : capacity(0), s
 	std::swap(handle, other.handle);
 	std::swap(capacity, other.capacity);
 	std::swap(size, other.size);
-}
-
-TupleDataBlock &TupleDataBlock::operator=(TupleDataBlock &&other) noexcept {
-	std::swap(handle, other.handle);
-	std::swap(capacity, other.capacity);
-	std::swap(size, other.size);
-	return *this;
 }
 
 TupleDataAllocator::TupleDataAllocator(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr_p,
@@ -105,10 +92,6 @@ Allocator &TupleDataAllocator::GetAllocator() {
 
 ArenaAllocator &TupleDataAllocator::GetStlAllocator() {
 	return *stl_allocator;
-}
-
-shared_ptr<TupleDataLayout> TupleDataAllocator::GetLayoutPtr() const {
-	return layout_ptr;
 }
 
 const TupleDataLayout &TupleDataAllocator::GetLayout() const {

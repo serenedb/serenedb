@@ -45,14 +45,6 @@ void BufferedFileWriter::ChecksumWindow() {
 	checksummed_until = write_pos;
 }
 
-idx_t BufferedFileWriter::GetFileSize() {
-	return NumericCast<idx_t>(fs.GetFileSize(*handle)) + WindowSize();
-}
-
-idx_t BufferedFileWriter::GetTotalWritten() const {
-	return Position();
-}
-
 void BufferedFileWriter::Overflow(const_data_ptr_t source, idx_t write_size) {
 	D_ASSERT(write_size > WindowRoom());
 	if (!writer) {
@@ -119,10 +111,6 @@ void BufferedFileWriter::Close() {
 	writer->Close();
 	writer.reset();
 	handle = nullptr;
-}
-
-void BufferedFileWriter::SyncHandle() {
-	handle->Sync();
 }
 
 void BufferedFileWriter::Sync() {

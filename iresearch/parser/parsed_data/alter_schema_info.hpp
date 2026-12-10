@@ -30,8 +30,6 @@ public:
 	AlterSchemaType alter_schema_type;
 
 public:
-	//! The name of the schema being altered
-	const Identifier &SchemaName() const;
 	//! The catalog the schema lives in (empty if the path carries no catalog component)
 	const Identifier &SchemaCatalog() const;
 	//! The full schema path (parent schemas followed by the altered schema), excluding the catalog

@@ -52,9 +52,6 @@ char *linenoise(const char *prompt) {
  * the linenoise returned buffer is freed with the same allocator it was
  * created with. Useful when the main program is using an alternative
  * allocator. */
-void linenoiseFree(void *ptr) {
-	free(ptr);
-}
 
 /* ================================ History ================================= */
 
@@ -169,10 +166,6 @@ void linenoiseCompletionMenu(linenoiseCompletions *lc) {
 
 size_t linenoiseComputeRenderWidth(const char *buf, size_t len) {
 	return Linenoise::ComputeRenderWidth(buf, len);
-}
-
-int linenoiseGetRenderPosition(const char *buf, size_t len, int max_width, int *n) {
-	return Linenoise::GetRenderPosition(buf, len, max_width, n);
 }
 
 void linenoiseClearScreen(void) {

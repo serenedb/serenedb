@@ -113,11 +113,6 @@ public:
 	DUCKDB_API static timestamp_t FromEpochMicroSeconds(int64_t micros);
 	//! Convert the epoch (in nanoseconds) to a timestamp
 	DUCKDB_API static timestamp_t FromEpochNanoSecondsPossiblyInfinite(int64_t nanos);
-	DUCKDB_API static timestamp_t FromEpochNanoSeconds(int64_t nanos);
-
-	//! Construct ns timestamps from various epoch units
-	DUCKDB_API static timestamp_ns_t TimestampNsFromEpochMicros(int64_t micros);
-	DUCKDB_API static timestamp_ns_t TimestampNsFromEpochMillis(int64_t millis);
 
 	//! Try convert a timestamp to epoch (in nanoseconds)
 	DUCKDB_API static bool TryGetEpochNanoSeconds(timestamp_t timestamp, int64_t &result);
@@ -127,18 +122,12 @@ public:
 	DUCKDB_API static int64_t GetEpochMs(timestamp_t timestamp);
 	//! Convert a timestamp to epoch (in microseconds)
 	DUCKDB_API static int64_t GetEpochMicroSeconds(timestamp_t timestamp);
-	//! Convert a timestamp to epoch (in nanoseconds)
-	DUCKDB_API static int64_t GetEpochNanoSeconds(timestamp_t timestamp);
 	DUCKDB_API static int64_t GetEpochNanoSeconds(timestamp_ns_t timestamp);
-	//! Convert a timestamp to a rounded epoch at a given resolution.
-	DUCKDB_API static int64_t GetEpochRounded(timestamp_t timestamp, const int64_t power_of_ten);
 	//! Convert a timestamp to a Julian Day
 	DUCKDB_API static double GetJulianDay(timestamp_t timestamp);
 
 	//! Decompose a timestamp into its components
 	DUCKDB_API static TimestampComponents GetComponents(timestamp_t timestamp);
-	DUCKDB_API static time_t ToTimeT(timestamp_t);
-	DUCKDB_API static timestamp_t FromTimeT(time_t);
 
 	DUCKDB_API static bool TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
 	                                         bool strict = true);

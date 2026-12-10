@@ -985,17 +985,6 @@ void CardinalityEstimator::AddRelationNamesToRelationStats(vector<RelationStats>
 #endif
 }
 
-void CardinalityEstimator::PrintRelationStats() {
-	for (auto &total_domain : state->relation_set_stats) {
-		string domain = "Following columns have the same distinct count: ";
-		for (auto &column_name : total_domain.column_names) {
-			domain += column_name + ", ";
-		}
-		domain += "\n TOTAL DOMAIN = " + to_string(total_domain.domain_estimate.GetDistinctCount());
-		Printer::Print(domain);
-	}
-}
-
 // LCOV_EXCL_STOP
 
 } // namespace duckdb

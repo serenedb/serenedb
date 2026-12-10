@@ -83,10 +83,6 @@ bool Exception::InvalidatesDatabase(ExceptionType exception_type) {
 	}
 }
 
-string Exception::GetStackTrace(idx_t max_depth) {
-	return StackTrace::GetStackTrace(max_depth);
-}
-
 string Exception::ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 #ifdef DEBUG
 	// Verify that we have the required amount of values for the message
@@ -227,20 +223,11 @@ void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<str
 	}
 }
 
-InvalidTypeException::InvalidTypeException(PhysicalType type, std::string_view msg)
-    : Exception(ExceptionType::INVALID_TYPE, absl::StrCat("Invalid Type [", TypeIdToString(type), "]: ", msg)) {
-}
-
 InvalidTypeException::InvalidTypeException(const LogicalType &type, std::string_view msg)
     : Exception(ExceptionType::INVALID_TYPE, absl::StrCat("Invalid Type [", type.ToString(), "]: ", msg)) {
 }
 
 InvalidTypeException::InvalidTypeException(std::string_view msg) : Exception(ExceptionType::INVALID_TYPE, msg) {
-}
-
-TypeMismatchException::TypeMismatchException(const PhysicalType type_1, const PhysicalType type_2, std::string_view msg)
-    : Exception(ExceptionType::MISMATCH_TYPE, absl::StrCat("Type ", TypeIdToString(type_1), " does not match with ",
-                                                           TypeIdToString(type_2), ". ", msg)) {
 }
 
 TypeMismatchException::TypeMismatchException(const LogicalType &type_1, const LogicalType &type_2, std::string_view msg)
@@ -251,9 +238,6 @@ TypeMismatchException::TypeMismatchException(QueryLocation error_location, const
                                              const LogicalType &type_2, std::string_view msg)
     : Exception(Exception::InitializeExtraInfo(error_location), ExceptionType::MISMATCH_TYPE,
                 absl::StrCat("Type ", type_1.ToString(), " does not match with ", type_2.ToString(), ". ", msg)) {
-}
-
-TypeMismatchException::TypeMismatchException(std::string_view msg) : Exception(ExceptionType::MISMATCH_TYPE, msg) {
 }
 
 TransactionException::TransactionException(std::string_view msg) : Exception(ExceptionType::TRANSACTION, msg) {
@@ -273,32 +257,11 @@ OutOfRangeException::OutOfRangeException(std::string_view msg) : Exception(Excep
 ObjectSizeException::ObjectSizeException(std::string_view msg) : Exception(ExceptionType::OBJECT_SIZE, msg) {
 }
 
-OutOfRangeException::OutOfRangeException(const int64_t value, const PhysicalType orig_type, const PhysicalType new_type)
-    : Exception(ExceptionType::OUT_OF_RANGE, "Type " + TypeIdToString(orig_type) + " with value " +
-                                                 to_string((intmax_t)value) +
-                                                 " can't be cast because the value is out of range "
-                                                 "for the destination type " +
-                                                 TypeIdToString(new_type)) {
-}
-
 OutOfRangeException::OutOfRangeException(const double value, const PhysicalType orig_type, const PhysicalType new_type)
     : Exception(ExceptionType::OUT_OF_RANGE, "Type " + TypeIdToString(orig_type) + " with value " + to_string(value) +
                                                  " can't be cast because the value is out of range "
                                                  "for the destination type " +
                                                  TypeIdToString(new_type)) {
-}
-
-OutOfRangeException::OutOfRangeException(const hugeint_t value, const PhysicalType orig_type,
-                                         const PhysicalType new_type)
-    : Exception(ExceptionType::OUT_OF_RANGE, "Type " + TypeIdToString(orig_type) + " with value " + value.ToString() +
-                                                 " can't be cast because the value is out of range "
-                                                 "for the destination type " +
-                                                 TypeIdToString(new_type)) {
-}
-
-OutOfRangeException::OutOfRangeException(const PhysicalType var_type, const idx_t length)
-    : Exception(ExceptionType::OUT_OF_RANGE,
-                "The value is too long to fit into type " + TypeIdToString(var_type) + "(" + to_string(length) + ")") {
 }
 
 ConnectionException::ConnectionException(std::string_view msg) : Exception(ExceptionType::CONNECTION, msg) {
@@ -318,9 +281,6 @@ SyntaxException::SyntaxException(const unordered_map<string, string> &extra_info
     : Exception(extra_info, ExceptionType::SYNTAX, msg) {
 }
 
-ExecutorException::ExecutorException(std::string_view msg) : Exception(ExceptionType::EXECUTOR, msg) {
-}
-
 ConstraintException::ConstraintException(std::string_view msg) : Exception(ExceptionType::CONSTRAINT, msg) {
 }
 
@@ -338,17 +298,11 @@ DataCorruptionException::DataCorruptionException(std::string_view msg)
     : Exception(ExceptionType::DATA_CORRUPTION, msg) {
 }
 
-ResourceInUseException::ResourceInUseException(std::string_view msg) : Exception(ExceptionType::RESOURCE_IN_USE, msg) {
-}
-
 NotImplementedException::NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {
 }
 
 SerializationException::SerializationException(std::string_view msg) : Exception(ExceptionType::SERIALIZATION, msg) {
-}
-
-SequenceException::SequenceException(std::string_view msg) : Exception(ExceptionType::SEQUENCE, msg) {
 }
 
 SequenceException::SequenceException(const unordered_map<string, string> &extra_info, std::string_view msg)

@@ -83,8 +83,6 @@ struct VectorOperations {
 	static void NotDistinctFrom(const Vector &left, const Vector &right, Vector &result);
 	// result := comparator(A, B) with nulls being maximal (NULLS LAST), returns -1/0/1 as int8_t
 	static void DistinctComparator(const Vector &left, const Vector &right, Vector &result);
-	// result := comparator(A, B) with nulls being minimal (NULLS FIRST), returns -1/0/1 as int8_t
-	static void DistinctComparatorNullsFirst(const Vector &left, const Vector &right, Vector &result);
 	// DistinctComparator/NullsFirst variants that fill exactly count rows (for select paths with SelectionVector)
 	static void DistinctComparatorFill(const Vector &left, const Vector &right, Vector &result, idx_t count);
 	static void DistinctComparatorNullsFirstFill(const Vector &left, const Vector &right, Vector &result, idx_t count);
@@ -142,18 +140,6 @@ struct VectorOperations {
 	                                    optional_ptr<const SelectionVector> sel, idx_t count,
 	                                    optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel,
 	                                    optional_ptr<ValidityMask> null_mask = nullptr);
-	// true := A > B with nulls being minimal
-	static idx_t DistinctGreaterThanNullsFirst(const Vector &left, const Vector &right,
-	                                           optional_ptr<const SelectionVector> sel, idx_t count,
-	                                           optional_ptr<SelectionVector> true_sel,
-	                                           optional_ptr<SelectionVector> false_sel,
-	                                           optional_ptr<ValidityMask> null_mask = nullptr);
-	// true := A < B with nulls being minimal
-	static idx_t DistinctLessThanNullsFirst(const Vector &left, const Vector &right,
-	                                        optional_ptr<const SelectionVector> sel, idx_t count,
-	                                        optional_ptr<SelectionVector> true_sel,
-	                                        optional_ptr<SelectionVector> false_sel,
-	                                        optional_ptr<ValidityMask> null_mask = nullptr);
 
 	//===--------------------------------------------------------------------===//
 	// Hash functions
@@ -168,13 +154,10 @@ struct VectorOperations {
 	// FIXME: this "count" needs to go
 	static void CombineHash(Vector &hashes, const Vector &input, idx_t count);
 	static void CombineHash(Vector &hashes, const Vector &input, const SelectionVector &rsel, idx_t count);
-	//! Convenience overload without explicit count - count is derived from the input vectors (with mismatch check)
-	static void CombineHash(Vector &hashes, const Vector &input);
 
 	//===--------------------------------------------------------------------===//
 	// Generate functions
 	//===--------------------------------------------------------------------===//
-	static void GenerateSequence(Vector &result, idx_t count, int64_t start = 0, int64_t increment = 1);
 	static void GenerateSequence(Vector &result, idx_t count, const SelectionVector &sel, int64_t start = 0,
 	                             int64_t increment = 1);
 	//===--------------------------------------------------------------------===//
@@ -206,9 +189,6 @@ struct VectorOperations {
 	// Copy the data of <source> to the target location, setting null values to
 	// NullValue<T>. Used to store data without separate NULL mask.
 	static void WriteToStorage(const Vector &source, data_ptr_t target);
-	// Reads the data of <source> to the target vector, setting the nullmask
-	// for any NullValue<T> of source. Used to go back from storage to a proper vector
-	static void ReadFromStorage(data_ptr_t source, idx_t count, Vector &result);
 
 	//===--------------------------------------------------------------------===//
 	// Deprecated overloads (count parameter removed - use count-free versions)
@@ -350,14 +330,6 @@ struct VectorOperations {
 			                        left.size());
 		}
 		DistinctComparator(left, right, result);
-	}
-	[[deprecated("count parameter is deprecated; call DistinctComparatorNullsFirst without count instead")]] static void
-	DistinctComparatorNullsFirst(const Vector &left, const Vector &right, Vector &result, idx_t count) {
-		if (count != left.size()) {
-			throw InternalException("DistinctComparatorNullsFirst: count (%llu) does not match vector size (%llu)",
-			                        count, left.size());
-		}
-		DistinctComparatorNullsFirst(left, right, result);
 	}
 	[[deprecated("count parameter is deprecated; call WriteToStorage without count instead")]] static void
 	WriteToStorage(const Vector &source, idx_t count, data_ptr_t target) {

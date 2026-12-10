@@ -220,10 +220,6 @@ static idx_t CaseConvert(const char *input_data, idx_t input_length, char *resul
 	}
 }
 
-idx_t LowerLength(const char *input_data, idx_t input_length) {
-	return GetResultLength<false>(input_data, input_length);
-}
-
 idx_t LowerCase(const char *input_data, idx_t input_length, char *result_data, idx_t result_capacity) {
 	return CaseConvert<false>(input_data, input_length, result_data, result_capacity);
 }

@@ -41,16 +41,6 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 	return std::move(result);
 }
 
-optional_idx CreateTableInfo::FindNotNullConstraint(LogicalIndex column) const {
-	for (idx_t constraint_idx = 0; constraint_idx < constraints.size(); constraint_idx++) {
-		auto &constraint = *constraints[constraint_idx];
-		if (constraint.type == ConstraintType::NOT_NULL && constraint.Cast<NotNullConstraint>().index == column) {
-			return constraint_idx;
-		}
-	}
-	return optional_idx();
-}
-
 string CreateTableInfo::ExtraOptionsToString() const {
 	string ret;
 	if (!partition_keys.empty()) {

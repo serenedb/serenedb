@@ -164,11 +164,6 @@ void KeyValueSecretReader::Initialize(const char **secret_types, idx_t secret_ty
 	}
 }
 
-KeyValueSecretReader::KeyValueSecretReader(const KeyValueSecret &secret_p, FileOpener &opener_p) : secret(secret_p) {
-	db = opener_p.TryGetDatabase();
-	context = opener_p.TryGetClientContext();
-}
-
 KeyValueSecretReader::KeyValueSecretReader(FileOpener &opener_p, optional_ptr<FileOpenerInfo> info,
                                            const char **secret_types, idx_t secret_types_len) {
 	db = opener_p.TryGetDatabase();
@@ -203,50 +198,6 @@ SettingLookupResult KeyValueSecretReader::TryGetSecretKeyOrSetting(const Identif
 		db->TryGetCurrentSetting(setting_name, result);
 	}
 	return SettingLookupResult();
-}
-
-Value KeyValueSecretReader::GetSecretKey(const Identifier &secret_key) {
-	Value result;
-	if (TryGetSecretKey(secret_key, result)) {
-		return result;
-	}
-	ThrowNotFoundError(secret_key);
-}
-
-Value KeyValueSecretReader::GetSecretKeyOrSetting(const Identifier &secret_key, const Identifier &setting_name) {
-	Value result;
-	if (TryGetSecretKeyOrSetting(secret_key, setting_name, result)) {
-		return result;
-	}
-	ThrowNotFoundError(secret_key, setting_name);
-}
-
-void KeyValueSecretReader::ThrowNotFoundError(const Identifier &secret_key) {
-	string base_message = "Failed to fetch required secret key %s from secret";
-
-	if (!secret) {
-		string secret_scope = path;
-		string secret_scope_hint_message = secret_scope.empty() ? "." : " for '" + secret_scope + "'.";
-		throw InvalidConfigurationException(base_message + ", because no secret was found%s", secret_key,
-		                                    secret_scope_hint_message);
-	}
-
-	throw InvalidConfigurationException(base_message + " %s.", secret_key, secret->GetName());
-}
-
-void KeyValueSecretReader::ThrowNotFoundError(const Identifier &secret_key, const Identifier &setting_name) {
-	string base_message = "Failed to fetch a parameter from either the secret key %s or the setting %s";
-
-	if (!secret) {
-		string secret_scope = path;
-		string secret_scope_hint_message = secret_scope.empty() ? "." : " for '" + secret_scope + "'.";
-		throw InvalidConfigurationException(base_message + ": no secret was found%s", secret_key, setting_name,
-		                                    secret_scope_hint_message);
-	}
-
-	throw InvalidConfigurationException(base_message +
-	                                        ": secret %s did not contain the key, also the setting was not found.",
-	                                    secret_key, setting_name, secret->GetName());
 }
 
 bool CreateSecretFunctionSet::ProviderExists(const Identifier &provider_name) {

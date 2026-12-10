@@ -160,15 +160,12 @@ public:
 
 	//! Returns the STRUCT_EXTRACT operator expression
 	unique_ptr<ParsedExpression> CreateStructExtract(unique_ptr<ParsedExpression> base, const Identifier &field_name);
-	//! Returns a STRUCT_PACK function expression
-	unique_ptr<ParsedExpression> CreateStructPack(ColumnRefExpression &col_ref);
 
 	BindResult BindQualifiedColumnName(ColumnRefExpression &colref, const Identifier &table_name);
 
 	//! Entry point for qualifying the column references of the expression
 	static void QualifyColumnNames(Binder &binder, unique_ptr<ParsedExpression> &expr,
 	                               optional_ptr<ColumnAliasBinder> alias_binder = nullptr);
-	static void QualifyColumnNames(ExpressionBinder &binder, unique_ptr<ParsedExpression> &expr);
 	static void QualifyColumnNames(HavingBinder &having_binder, unique_ptr<ParsedExpression> &expr);
 
 	static void VerifyLambdaSyntax(ClientContext &context, LambdaSyntaxType syntax_type);
@@ -331,7 +328,6 @@ protected:
 	                              LambdaExpression &lambda_expr, idx_t lambda_expr_idx,
 	                              vector<unique_ptr<Expression>> bound_children,
 	                              vector<LogicalType> function_child_types, idx_t depth);
-	idx_t SharedMacroArguments() const;
 	bool IsArgumentReference(const ColumnRefExpression &col_ref);
 	BindResult BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position);
 	virtual BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth);

@@ -18,8 +18,6 @@ public:
 	//! The bytes of the file read at once
 	static constexpr idx_t BUFFER_SIZE = 64ULL * 1024;
 
-	BufferedFileReader(FileSystem &fs, const char *path, FileLockType lock_type = FileLockType::READ_LOCK,
-	                   optional_ptr<FileOpener> opener = nullptr);
 	BufferedFileReader(FileSystem &fs, unique_ptr<FileHandle> handle);
 	//! The stream's window points into its buffer
 	BufferedFileReader(const BufferedFileReader &) = delete;
@@ -30,15 +28,10 @@ public:
 	unique_ptr<FileHandle> handle;
 
 public:
-	//! Returns true if the reader has finished reading the entire file
-	bool Finished();
-
 	idx_t FileSize() {
 		return file_size;
 	}
 
-	//! Resets reading - beginning at position 0
-	void Reset();
 	void Seek(uint64_t location);
 	uint64_t CurrentOffset();
 

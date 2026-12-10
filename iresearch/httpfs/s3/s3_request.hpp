@@ -69,7 +69,6 @@ struct S3RequestQuery {
 public:
 	const string &WireQuery() const;
 	const string &CanonicalQuery() const;
-	bool HasParameter(const string &name) const;
 
 private:
 	vector<pair<string, string>> parameters;

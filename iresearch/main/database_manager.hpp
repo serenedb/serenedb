@@ -45,7 +45,6 @@ public:
 public:
 	static DatabaseManager &Get(DatabaseInstance &db);
 	static DatabaseManager &Get(ClientContext &db);
-	static DatabaseManager &Get(AttachedDatabase &db);
 
 	DatabaseInstance &GetInstance() {
 		return db;
@@ -55,8 +54,6 @@ public:
 	bool CaseSensitiveNames() const {
 		return case_sensitive_names;
 	}
-	//! Finalize starting up the system
-	void FinalizeStartup();
 	//! Get an attached database by its name
 	optional_ptr<AttachedDatabase> GetDatabase(ClientContext &context, const Identifier &name);
 	shared_ptr<AttachedDatabase> GetDatabase(const Identifier &name);
@@ -71,8 +68,6 @@ public:
 	//! Queue the teardown of an external resource from a context that cannot run SQL (e.g. transaction
 	//! rollback, under the transaction lock).
 	void AddPendingTeardown(unique_ptr<ResourceDeleter> deleter);
-	//! Run queued teardowns, best-effort. Called once no transaction locks are held.
-	void DrainPendingTeardowns();
 	//! Detach every attachment borrowing the named resource, once it has been destroyed. Best-effort:
 	//! DETACH may refuse (the default database) and DESTROY goes through regardless. Scans rather than
 	//! keeping a refcount -- the attachment list cannot drift, and this follows a network round-trip.

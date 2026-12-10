@@ -124,25 +124,6 @@ err_msg_t Errors[MAX_ERROR + 2] = {{
  * Side Effects:
  * TODO: None
  */
-void ProcessErrorCode(int nErrorCode, char *szRoutineName, char *szParam, int nParam) {
-	switch (nErrorCode) {
-	case QERR_NO_FILE:
-		ReportError(QERR_NO_FILE, szParam, 1);
-		break;
-	case QERR_SYNTAX:
-	case QERR_RANGE_ERROR:
-	case QERR_NON_UNIQUE:
-	case QERR_BAD_NAME:
-	case QERR_DEFINE_OVERFLOW:
-	case QERR_INVALID_TAG:
-	case QERR_READ_FAILED:
-	case QERR_NO_MEMORY:
-	case QERR_LINE_TOO_LONG:
-		ReportError(nErrorCode, szRoutineName, 1);
-		break;
-	}
-	return;
-}
 
 /*
  * Routine:
@@ -215,9 +196,3 @@ int ReportErrorNoLine(int nError, const char *msg, int bExit) {
  * Side Effects:
  * TODO: None
  */
-void SetErrorGlobals(char *szFileName, int *nLineNumber) {
-	FN = szFileName;
-	LN = nLineNumber;
-
-	return;
-}

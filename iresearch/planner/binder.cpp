@@ -98,8 +98,6 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 		return Bind(statement.Cast<DeleteStatement>());
 	case StatementType::UPDATE_STATEMENT:
 		return Bind(statement.Cast<UpdateStatement>());
-	case StatementType::RELATION_STATEMENT:
-		return Bind(statement.Cast<RelationStatement>());
 	case StatementType::CREATE_STATEMENT:
 		return Bind(statement.Cast<CreateStatement>());
 	case StatementType::DROP_STATEMENT:
@@ -180,9 +178,6 @@ BoundStatement Binder::Bind(TableRef &ref) {
 		break;
 	case TableReferenceType::SHOW_REF:
 		result = Bind(ref.Cast<ShowRef>());
-		break;
-	case TableReferenceType::DELIM_GET:
-		result = Bind(ref.Cast<DelimGetRef>());
 		break;
 	case TableReferenceType::MATCH_RECOGNIZE:
 		result = Bind(ref.Cast<MatchRecognizeRef>());
@@ -480,14 +475,6 @@ void Binder::AddReplacementScan(const Identifier &table_name, unique_ptr<TableRe
 	} else {
 		// A replacement scan by this name was previously registered, we can just use it
 	}
-}
-
-const unordered_set<string> &Binder::GetTableNames() {
-	return global_binder_state->table_names;
-}
-
-identifier_map_t<unique_ptr<TableRef>> &Binder::GetReplacementScans() {
-	return global_binder_state->replacement_scans;
 }
 
 // FIXME: this is extremely naive

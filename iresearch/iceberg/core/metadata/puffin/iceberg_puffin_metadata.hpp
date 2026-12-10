@@ -42,9 +42,6 @@ public:
 	static IcebergPuffinFileFooterResult ReadFooter(FileSystem &fs, FileHandle &handle, const string &path,
 	                                                optional<int64_t> expected_file_size = optional<int64_t>(),
 	                                                optional<int64_t> expected_footer_size = optional<int64_t>());
-	static IcebergPuffinFileFooterResult ReadFooter(FileSystem &fs, const string &path,
-	                                                optional<int64_t> expected_file_size = optional<int64_t>(),
-	                                                optional<int64_t> expected_footer_size = optional<int64_t>());
 };
 
 } // namespace duckdb

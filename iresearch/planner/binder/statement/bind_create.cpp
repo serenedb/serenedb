@@ -70,6 +70,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -86,7 +86,6 @@ public:
 	void Reset();
 	void ResetPreserveLastBlock();
 
-	void Initialize(ColumnDataAllocator &other);
 	void InitializeChunkState(ChunkManagementState &state, ChunkMetaData &meta_data);
 	void InitializeChunkState(ChunkManagementState &state, const vector<uint32_t> &sorted_block_ids);
 	data_ptr_t GetDataPointer(ChunkManagementState &state, uint32_t block_id, uint32_t offset);

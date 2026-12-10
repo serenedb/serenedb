@@ -21,7 +21,6 @@ public:
 	JoinRelationSet(unsafe_unique_array<RelationIndex> relations, idx_t count);
 
 public:
-	string ToString() const;
 	bool Empty() const;
 	static bool IsSubset(const JoinRelationSet &super, const JoinRelationSet &sub);
 	static bool Intersects(const JoinRelationSet &left, const JoinRelationSet &right);
@@ -53,8 +52,6 @@ public:
 	JoinRelationSet &GetJoinRelation(unsafe_unique_array<RelationIndex> relations, idx_t count);
 	//! Union two sets of relations together and create a new relation set
 	JoinRelationSet &Union(JoinRelationSet &left, JoinRelationSet &right);
-	string ToString() const;
-	void Print();
 
 private:
 	JoinRelationTreeNode root;

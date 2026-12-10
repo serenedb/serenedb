@@ -4,11 +4,6 @@
 
 namespace duckdb {
 
-bool HTTPStateCounters::IsEmpty() const {
-	return head_count == 0 && get_count == 0 && put_count == 0 && post_count == 0 && delete_count == 0 &&
-	       options_count == 0 && patch_count == 0 && total_bytes_received == 0 && total_bytes_sent == 0;
-}
-
 unique_ptr<CachedFileHandle> CachedFile::TryGetHandle() {
 	annotated_lock_guard<annotated_mutex> guard(lock);
 	if (!cached_data) {
@@ -191,10 +186,6 @@ HTTPStateCounters HTTPState::GetCounters() const {
 	result.total_bytes_received = total_bytes_received.load();
 	result.total_bytes_sent = total_bytes_sent.load();
 	return result;
-}
-
-bool HTTPState::IsEmpty() const {
-	return GetCounters().IsEmpty();
 }
 
 shared_ptr<HTTPState> HTTPState::TryGetState(ClientContext &context) {

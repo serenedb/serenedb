@@ -195,12 +195,6 @@ void tpcds_append_information::AppendIntegerDecimal(int32_t value) {
 	AppendDecimal(static_cast<int64_t>(value) * 100);
 }
 
-void tpcds_append_information::AppendBoolean(int32_t value) {
-	D_ASSERT(ActiveAppendType() == TPCDSAppendType::BOOLEAN);
-	auto &vector = NextColumn();
-	duckdb::FlatVector::GetDataMutable<bool>(vector)[active_row] = value != 0;
-}
-
 void tpcds_append_information::AppendDate(duckdb::date_t value) {
 	D_ASSERT(ActiveAppendType() == TPCDSAppendType::DATE);
 	auto &vector = NextColumn();
@@ -271,15 +265,6 @@ void append_integer(append_info info, int32_t value, int nColumn) {
 		append_info->AppendNull();
 	} else {
 		append_info->AppendInteger(value);
-	}
-}
-
-void append_boolean(append_info info, int32_t value, int nColumn) {
-	auto append_info = (tpcds_append_information *)info;
-	if (append_info->IsNull(nColumn)) {
-		append_info->AppendNull();
-	} else {
-		append_info->AppendBoolean(value);
 	}
 }
 

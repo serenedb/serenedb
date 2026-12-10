@@ -99,10 +99,6 @@ const InsertionOrderPreservingMap<string> &ColumnDefinition::Tags() const {
 	return tags;
 }
 
-void ColumnDefinition::SetTags(InsertionOrderPreservingMap<string> new_tags) {
-	this->tags = std::move(new_tags);
-}
-
 const duckdb::CompressionType &ColumnDefinition::CompressionType() const {
 	return compression_type;
 }
@@ -193,15 +189,6 @@ string ColumnDefinition::ToSQLString() const {
 // Generated Columns (VIRTUAL)
 //===--------------------------------------------------------------------===//
 
-static void VerifyColumnRefs(const ParsedExpression &expr) {
-	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(expr, [&](const ColumnRefExpression &column_ref) {
-		if (column_ref.IsQualified()) {
-			throw ParserException(
-			    "Qualified (tbl.name) column references are not allowed inside of generated column expressions");
-		}
-	});
-}
-
 static void InnerGetListOfDependencies(ParsedExpression &expr, vector<string> &dependencies) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto columnref = expr.Cast<ColumnRefExpression>();
@@ -227,23 +214,6 @@ Identifier ColumnDefinition::GetName() const {
 
 LogicalType ColumnDefinition::GetType() const {
 	return type;
-}
-
-void ColumnDefinition::SetGeneratedExpression(unique_ptr<ParsedExpression> new_expr, TableColumnType col_type) {
-	category = col_type;
-
-	if (new_expr->HasSubquery()) {
-		throw ParserException("Expression of generated column %s contains a subquery, which isn't allowed", name);
-	}
-
-	VerifyColumnRefs(*new_expr);
-	if (type.id() == LogicalTypeId::ANY) {
-		expression = std::move(new_expr);
-		return;
-	}
-	// Always wrap the expression in a cast, that way we can always update the cast when we change the type
-	// Except if the type is LogicalType::ANY (no type specified)
-	expression = make_uniq_base<ParsedExpression, CastExpression>(type, std::move(new_expr));
 }
 
 void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType &type) {

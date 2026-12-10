@@ -151,20 +151,6 @@ int mk_companyname(char *dest, int nTable, int nCompany) {
  * TODO: 20011230 JMS set_locale() is just a placeholder; do we need geographic
  *coords?
  */
-int set_locale(int nRegion, decimal_t *longitude, decimal_t *latitude) {
-	static thread_local int init = 0;
-	static thread_local decimal_t dZero;
-
-	if (!init) {
-		strtodec(&dZero, "0.00");
-		init = 1;
-	}
-
-	memcpy(longitude, &dZero, sizeof(decimal_t));
-	memcpy(latitude, &dZero, sizeof(decimal_t));
-
-	return (0);
-}
 
 /*
  * Routine:
@@ -209,12 +195,6 @@ void bitmap_to_dist(void *pDest, const char *distname, ds_key_t *modulus, int vs
  * Side Effects:
  * TODO: None
  */
-void dist_to_bitmap(int *pDest, const char *szDistName, int nValue, int nWeight, int nStream) {
-	*pDest *= distsize(szDistName);
-	*pDest += pick_distribution(NULL, szDistName, nValue, nWeight, nStream);
-
-	return;
-}
 
 /*
  * Routine: void random_to_bitmap(int *pDest, int nDist, int nMin, int nMax, int
@@ -229,12 +209,6 @@ void dist_to_bitmap(int *pDest, const char *szDistName, int nValue, int nWeight,
  * Side Effects:
  * TODO: None
  */
-void random_to_bitmap(int *pDest, int nDist, int nMin, int nMax, int nMean, int nStream) {
-	*pDest *= nMax;
-	*pDest += genrand_integer(NULL, nDist, nMin, nMax, nMean, nStream);
-
-	return;
-}
 
 /*
  * Routine: mk_word()
@@ -379,23 +353,3 @@ int SetScaleIndex(const char *szName, const char *szValue) {
  * Side Effects:
  * TODO: None
  */
-void setUpdateDateRange(int nTable, date_t *pMinDate, date_t *pMaxDate) {
-	static thread_local int nUpdateNumber;
-
-	if (!InitConstants::setUpdateDateRange_init) {
-		nUpdateNumber = get_int("UPDATE");
-		InitConstants::setUpdateDateRange_init = 1;
-	}
-
-	switch (nTable) /* no per-table changes at the moment; but could be */
-	{
-	default:
-		strtodt(pMinDate, WAREHOUSE_LOAD_DATE);
-		pMinDate->julian += UPDATE_INTERVAL * (nUpdateNumber - 1);
-		jtodt(pMinDate, pMinDate->julian);
-		jtodt(pMaxDate, pMinDate->julian + UPDATE_INTERVAL);
-		break;
-	}
-
-	return;
-}

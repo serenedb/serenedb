@@ -199,8 +199,6 @@ public:
 	Value constant;
 	atomic<idx_t> version = {0};
 
-	unique_ptr<Expression> ToExpression(const Expression &column) const;
-
 	void SetValue(Value val);
 	void Reset();
 };

@@ -3,6 +3,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
 
 namespace duckdb {
 

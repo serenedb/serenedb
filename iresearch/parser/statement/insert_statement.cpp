@@ -73,8 +73,4 @@ unique_ptr<SQLStatement> InsertStatement::Copy() const {
 	return unique_ptr<InsertStatement>(new InsertStatement(*this));
 }
 
-optional_ptr<ExpressionListRef> InsertStatement::GetValuesList() const {
-	return node->GetValuesList();
-}
-
 } // namespace duckdb

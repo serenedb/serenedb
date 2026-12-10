@@ -21,6 +21,7 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/planner/collation_binding.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 #include <memory>
 #include <string.h>
@@ -1112,7 +1113,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 //----------------------------------------------------------------------------------------------------------------------
 // EXTENSION ENTRY
 //----------------------------------------------------------------------------------------------------------------------
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterInetExtension(ExtensionLoader &loader) {
 	auto inet_type = make_inet_type();
 	loader.RegisterType("INET", inet_type);
 	auto cidr_type = make_cidr_type();
@@ -1202,10 +1203,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(inet, loader) { // NOLINT
-	duckdb::LoadInternal(loader);
-}
-}

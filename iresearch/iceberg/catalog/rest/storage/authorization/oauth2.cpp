@@ -42,10 +42,6 @@ static const case_insensitive_map_t<LogicalType> &IcebergSecretOptions() {
 
 } // namespace
 
-OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db)
-    : IcebergAuthorization(db, IcebergAuthorizationType::OAUTH2) {
-}
-
 OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db, unique_ptr<const OAuth2Credentials> credentials,
                                          const string &uri, const string &scope, const string &default_region)
     : IcebergAuthorization(db, IcebergAuthorizationType::OAUTH2), uri(uri), scope(scope),
@@ -221,12 +217,6 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 }
 
 } // namespace
-
-string OAuth2Authorization::GetToken(ClientContext &context, const OAuth2Credentials &credentials, const string &uri,
-                                     const string &scope) {
-	auto token_response = FetchOAuth2TokenResponse(context, credentials, uri, scope);
-	return token_response.access_token;
-}
 
 unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedDatabase &db, ClientContext &context,
                                                                        IcebergAttachOptions &input) {

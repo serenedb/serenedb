@@ -23,11 +23,6 @@
 
 namespace duckdb {
 
-SecretCatalogEntry::SecretCatalogEntry(unique_ptr<SecretEntry> secret_p, Catalog &catalog)
-    : InCatalogEntry(CatalogType::SECRET_ENTRY, catalog, secret_p->secret->GetName()), secret(std::move(secret_p)) {
-	internal = true;
-}
-
 SecretCatalogEntry::SecretCatalogEntry(unique_ptr<const BaseSecret> secret_p, Catalog &catalog)
     : InCatalogEntry(CatalogType::SECRET_ENTRY, catalog, secret_p->GetName()) {
 	internal = true;
@@ -143,13 +138,6 @@ void SecretManager::RegisterSecretType(SecretType &type) {
 void SecretManager::RegisterSecretFunction(CreateSecretFunction function, OnCreateConflict on_conflict) {
 	unique_lock<mutex> lck(manager_lock);
 	RegisterSecretFunctionInternal(std::move(function), on_conflict);
-}
-
-unique_ptr<SecretEntry> SecretManager::RegisterSecret(CatalogTransaction transaction,
-                                                      unique_ptr<const BaseSecret> secret, OnCreateConflict on_conflict,
-                                                      SecretPersistType persist_type, const string &storage) {
-	InitializeSecrets(transaction);
-	return RegisterSecretInternal(transaction, std::move(secret), on_conflict, persist_type, Identifier(storage));
 }
 
 unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction transaction,
@@ -464,10 +452,6 @@ void SecretManager::DropSecretByName(CatalogTransaction transaction, const Ident
 	} else {
 		matches[0].get().DropSecretByName(Identifier(name), on_entry_not_found, &transaction);
 	}
-}
-
-SecretType SecretManager::LookupType(const string &type) {
-	return LookupTypeInternal(Identifier(type));
 }
 
 void SecretManager::RegisterSecretTypeInternal(SecretType &type) {

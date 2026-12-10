@@ -107,8 +107,6 @@ public:
 	ArrowArrayStream arrow_array_stream;
 
 public:
-	void GetSchema(ArrowSchemaWrapper &schema);
-
 	virtual shared_ptr<ArrowArrayWrapper> GetNextChunk();
 
 	const char *GetError();

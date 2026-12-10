@@ -53,16 +53,6 @@ void CatalogEntryRetriever::Adopt(const EntryLookupInfo &lookup_info, CatalogEnt
 	ReturnAndCallback(&entry);
 }
 
-LogicalType CatalogEntryRetriever::GetType(AclMode use, const QualifiedName &name, OnEntryNotFound on_entry_not_found) {
-	EntryLookupInfo lookup_info(CatalogType::TYPE_ENTRY, name);
-	auto result = GetEntry(use, lookup_info, on_entry_not_found);
-	if (!result) {
-		return LogicalType::INVALID;
-	}
-	auto &type_entry = result->Cast<TypeCatalogEntry>();
-	return type_entry.user_type;
-}
-
 optional_ptr<SchemaCatalogEntry> CatalogEntryRetriever::GetSchema(AclMode use, const EntryLookupInfo &schema_lookup_p,
                                                                   OnEntryNotFound on_entry_not_found) {
 	EntryLookupInfo schema_lookup(schema_lookup_p, at_clause);

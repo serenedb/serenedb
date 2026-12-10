@@ -9,6 +9,7 @@
 #include "iresearch/tpcds/dsdgen/dsdgen.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -294,7 +295,7 @@ static string PragmaTpcdsQuery(ClientContext &context, const FunctionParameters 
 	return tpcds::DSDGenWrapper::GetQuery(index, sf_entry->second.GetValue<double>());
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterTpcdsExtension(ExtensionLoader &loader) {
 	TableFunction dsdgen_func("dsdgen", {}, DsdgenFunction, DsdgenBind, DsdgenInit);
 	dsdgen_func.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("sf", LogicalType::DOUBLE)
@@ -336,9 +337,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-DUCKDB_CPP_EXTENSION_ENTRY(tpcds, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

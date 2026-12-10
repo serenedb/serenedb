@@ -88,7 +88,6 @@ public:
 	void RemoveManifestEntry(const IcebergManifestEntry &manifest_entry);
 	bool HasTotalFilesSize() const;
 	void SetTotalFilesSize(int64_t total_files_size);
-	const metrics_map_t &GetMetrics() const;
 	case_insensitive_map_t<string> ToString() const;
 
 private:

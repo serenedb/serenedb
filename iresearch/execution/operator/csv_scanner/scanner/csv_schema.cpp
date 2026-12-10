@@ -138,18 +138,6 @@ bool CSVSchema::Empty() const {
 	return columns.empty();
 }
 
-bool CSVSchema::MatchColumns(const CSVSchema &other) const {
-	return other.columns.size() == columns.size() || empty || other.empty;
-}
-
-string CSVSchema::GetPath() const {
-	return file_path;
-}
-
-idx_t CSVSchema::GetColumnCount() const {
-	return columns.size();
-}
-
 idx_t CSVSchema::GetRowsRead() const {
 	return rows_read;
 }

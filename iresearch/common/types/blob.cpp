@@ -103,11 +103,6 @@ bool Blob::TryGetBlobSize(string_t str, idx_t &str_len, CastParameters &paramete
 	return false;
 }
 
-idx_t Blob::GetBlobSize(string_t str) {
-	CastParameters parameters;
-	return GetBlobSize(str, parameters);
-}
-
 idx_t Blob::GetBlobSize(string_t str, CastParameters &parameters) {
 	idx_t str_len;
 	auto result = Blob::TryGetBlobSize(str, str_len, parameters);

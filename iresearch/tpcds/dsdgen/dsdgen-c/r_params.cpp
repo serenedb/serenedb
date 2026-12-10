@@ -82,7 +82,6 @@ struct ParamCache {
 
 int read_file(const char *param_name, const char *option);
 int fnd_param(const char *name);
-void print_params(void);
 
 /*
  * Routine:  load_params()
@@ -99,18 +98,6 @@ void print_params(void);
  * TODO:
  * 20010621 JMS shared memory not yet implemented
  */
-void load_params() {
-	/*
-	    int i=0;
-	    while (options[i].name != NULL)
-	    {
-	        load_param(i, GetSharedMemoryParam(options[i].index));
-	        i++;
-	    }
-	    SetSharedMemoryStat(STAT_ROWCOUNT, get_int("STEP"), 0);
-	*/
-	return;
-}
 
 /*
  * Routine:  set_flag(int f)
@@ -126,16 +113,6 @@ void load_params() {
  * Side Effects:
  * TODO: None
  */
-void set_flg(const char *flag) {
-	int nParam;
-
-	init_params();
-	nParam = fnd_param(flag);
-	if (nParam >= 0)
-		strcpy(params[options[nParam].index], "Y");
-
-	return;
-}
 
 /*
  * Routine: clr_flg(f)
@@ -151,15 +128,6 @@ void set_flg(const char *flag) {
  * Side Effects:
  * TODO: None
  */
-void clr_flg(const char *flag) {
-	int nParam;
-
-	init_params();
-	nParam = fnd_param(flag);
-	if (nParam >= 0)
-		strcpy(params[options[nParam].index], "N");
-	return;
-}
 
 /*
  * Routine: is_set(int f)
@@ -412,47 +380,6 @@ static void print_options(struct OPTION_T *o, int bShowOptional) {
  * Side Effects:
  * TODO: None
  */
-int save_file(const char *path) {
-	int i, w_adjust;
-	FILE *ofp;
-	time_t timestamp;
-
-	init_params();
-	time(&timestamp);
-
-	if ((ofp = fopen(path, "w")) == NULL)
-		return (-1);
-
-	fprintf(ofp, "--\n-- %s Benchmark Parameter File\n-- Created: %s", get_str("PROG"), ctime(&timestamp));
-	fprintf(ofp, "--\n-- Each entry is of the form: '<parameter> = <value> -- "
-	             "optional comment'\n");
-	fprintf(ofp, "-- Refer to benchmark documentation for more details\n--\n");
-
-	for (i = 0; options[i].name != NULL; i++) {
-		if (options[i].flags & OPT_HIDE) /* hidden option */
-			continue;
-		if (strlen(params[options[i].index]) == 0)
-			continue;
-
-		fprintf(ofp, "%s = ", options[i].name);
-		w_adjust = strlen(options[i].name) + 3;
-		if (options[i].flags & OPT_STR) {
-			fprintf(ofp, "\"%s\"", params[options[i].index]);
-			w_adjust += 2;
-		} else
-			fprintf(ofp, "%s", params[options[i].index]);
-		w_adjust += strlen(params[options[i].index]) + 3;
-		w_adjust = 60 - w_adjust;
-		fprintf(ofp, "%*s-- %s", w_adjust, " ", options[i].usage);
-		if (options[i].flags & OPT_NOP)
-			fprintf(ofp, " NOT IMPLEMENTED");
-		fprintf(ofp, "\n");
-	}
-
-	fclose(ofp);
-
-	return (0);
-}
 
 /*
  * Routine: usage(char *param_name, char *msg)
@@ -597,34 +524,6 @@ int set_option(const char *name, const char *param) {
  * Side Effects:
  * TODO: 20000309 need to return integer to allow processing of left-over args
  */
-int process_options(int count, const char **vector) {
-	int option_num = 1, res = 1;
-
-	init_params();
-
-	while (option_num < count) {
-		if (*vector[option_num] == OPTION_START) {
-			if (option_num == (count - 1))
-				res = set_option(vector[option_num] + 1, NULL);
-			else
-				res = set_option(vector[option_num] + 1, vector[option_num + 1]);
-		}
-
-		if (res < 0) {
-			printf("ERROR: option '%s' or its argument unknown.\n", (vector[option_num] + 1));
-			usage(NULL, NULL);
-			exit(1);
-		} else
-			option_num += res;
-	}
-
-#ifdef JMS
-	if (is_set("VERBOSE"))
-		print_params();
-#endif
-
-	return (option_num);
-}
 
 /*
  * Routine: read_file(char *param_name, char *fname)
@@ -704,29 +603,6 @@ int read_file(const char *param_name, const char *optarg) {
  * Side Effects:
  * TODO: None
  */
-void print_params(void) {
-	int i;
-
-	init_params();
-
-	for (i = 0; options[i].name != NULL; i++)
-		if (options[i].name != NULL) {
-			printf("%s = ", options[i].name);
-			switch (options[i].flags & TYPE_MASK) {
-			case OPT_INT:
-				printf("%d\n", get_int((char *)options[i].name));
-				break;
-			case OPT_STR:
-				printf("%s\n", get_str((char *)options[i].name));
-				break;
-			case OPT_FLG:
-				printf("%c\n", is_set((char *)options[i].name) ? 'Y' : 'N');
-				break;
-			}
-		}
-
-	return;
-}
 
 /*
  * Routine: fnd_param(char *name, int *type, char *value)
@@ -771,11 +647,6 @@ int fnd_param(const char *name) {
  * Side Effects:
  * TODO: None
  */
-char *GetParamName(int nParam) {
-	init_params();
-
-	return (char *)(options[nParam].name);
-}
 
 /*
  * Routine:  GetParamValue(int nParam)
@@ -791,11 +662,6 @@ char *GetParamName(int nParam) {
  * Side Effects:
  * TODO: None
  */
-char *GetParamValue(int nParam) {
-	init_params();
-
-	return (params[options[nParam].index]);
-}
 
 /*
  * Routine:  load_param(char *szValue, int nParam)
@@ -811,16 +677,6 @@ char *GetParamValue(int nParam) {
  * Side Effects:
  * TODO: None
  */
-int load_param(int nParam, const char *szValue) {
-	init_params();
-
-	if (options[nParam].flags & OPT_SET) /* already set from the command line */
-		return (0);
-	else
-		strcpy(params[options[nParam].index], szValue);
-
-	return (0);
-}
 
 /*
  * Routine:  IsIntParam(char *szValue, int nParam)
@@ -836,14 +692,6 @@ int load_param(int nParam, const char *szValue) {
  * Side Effects:
  * TODO: None
  */
-int IsIntParam(const char *szParam) {
-	int nParam;
-
-	if ((nParam = fnd_param(szParam)) == -1)
-		return (nParam);
-
-	return ((options[nParam].flags & OPT_INT) ? 1 : 0);
-}
 
 /*
  * Routine:  IsStrParam(char *szValue, int nParam)
@@ -859,27 +707,3 @@ int IsIntParam(const char *szParam) {
  * Side Effects:
  * TODO: None
  */
-int IsStrParam(const char *szParam) {
-	int nParam;
-
-	if ((nParam = fnd_param(szParam)) == -1)
-		return (nParam);
-
-	return ((options[nParam].flags & OPT_STR) ? 1 : 0);
-}
-
-#ifdef TEST
-
-main() {
-	init_params();
-	set_int("SCALE", "7");
-	set_flg("VERBOSE");
-	set_str("DISTRIBUTIONS", "'some file name'");
-	print_params();
-	set_int("s", "8");
-	clr_flg("VERBOSE");
-	printf("DIST is %s\n", get_str("DISTRIBUTIONS"));
-	print_params();
-	usage(NULL, NULL);
-}
-#endif /* TEST_PARAMS */

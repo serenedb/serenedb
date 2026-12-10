@@ -106,13 +106,6 @@ long next_random(int stream) {
  * Side Effects:
  * TODO: None
  */
-double next_random_float(int stream) {
-	long res;
-
-	res = next_random(stream);
-
-	return ((double)res / (double)MAXINT);
-}
 
 /*
  * Routine: skip_random(int stream, int skip_count)
@@ -299,15 +292,6 @@ int genrand_decimal(decimal_t *dest, int dist, decimal_t *min, decimal_t *max, d
  * Side Effects:
  * TODO: None
  */
-int RNGReset(int tbl) {
-	int i;
-
-	for (i = 0; Streams[i].nColumn != -1; i++)
-		if (Streams[i].nTable == tbl)
-			Streams[i].nSeed = Streams[i].nInitialSeed;
-
-	return (0);
-}
 
 /* WARNING!  This routine assumes the existence of 64-bit                 */
 
@@ -341,30 +325,6 @@ static HUGE_TYPE Modulus = 2147483647; /* trick you use to get 64 bit int */
 */
 
 /* Nth Element of sequence starting with StartSeed */
-void DSNthElementNthElement(HUGE_TYPE N, int nStream) {
-	HUGE_TYPE Z;
-	HUGE_TYPE Mult;
-
-	Mult = Multiplier;
-	Z = (HUGE_TYPE)Streams[nStream].nInitialSeed;
-	while (N > 0) {
-		if (N % 2 != 0) /* testing for oddness, this seems portable */
-		{
-#ifdef JMS
-			Streams[nStream].nTotal += 1;
-#endif
-			Z = (Mult * Z) % Modulus;
-		}
-		N = N / 2; /* integer division, truncates */
-		Mult = (Mult * Mult) % Modulus;
-#ifdef JMS
-		Streams[nStream].nTotal += 2;
-#endif
-	}
-	Streams[nStream].nSeed = (long)Z;
-
-	return;
-}
 
 /*
  * Routine:
@@ -380,14 +340,6 @@ void DSNthElementNthElement(HUGE_TYPE N, int nStream) {
  * Side Effects:
  * TODO: None
  */
-int dump_seeds_ds(int tbl) {
-	int i;
-
-	for (i = 0; Streams[i].nColumn != -1; i++)
-		if (Streams[i].nTable == tbl)
-			printf("%04d\t%09d\t%09ld\n", i, Streams[i].nUsed, Streams[i].nSeed);
-	return (0);
-}
 
 /*
  * Routine: gen_charset(char *set, int min, int max)
@@ -552,15 +504,6 @@ void init_rand(void) {
 	return;
 }
 
-void resetSeeds(int nTable) {
-	int i;
-
-	for (i = 0; i < MAX_COLUMN; i++)
-		if (Streams[i].nTable == nTable)
-			Streams[i].nSeed = Streams[i].nInitialSeed;
-	return;
-}
-
 /*
  * Routine:
  * Purpose:
@@ -604,15 +547,6 @@ void genrand_email(char *pEmail, char *pFirst, char *pLast, int nColumn) {
  * Side Effects:
  * TODO: None
  */
-void genrand_ipaddr(char *pDest, int nColumn) {
-	int arQuads[4], i;
-
-	for (i = 0; i < 4; i++)
-		genrand_integer(&arQuads[i], DIST_UNIFORM, 1, 255, 0, nColumn);
-	sprintf(pDest, "%03d.%03d.%03d.%03d", arQuads[0], arQuads[1], arQuads[2], arQuads[3]);
-
-	return;
-}
 
 /*
  * Routine:
@@ -656,11 +590,3 @@ int setSeed(int nStream, int nValue) {
 
 	return (nRetValue);
 }
-
-#ifdef TEST
-main() {
-	printf("r_genrand:No test routine has been defined for this module\n");
-
-	exit(0);
-}
-#endif /* TEST */

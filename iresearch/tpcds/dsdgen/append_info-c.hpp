@@ -70,7 +70,6 @@ struct tpcds_append_information {
 	void AppendKey(int64_t value);
 	void AppendInteger(int32_t value);
 	void AppendIntegerDecimal(int32_t value);
-	void AppendBoolean(int32_t value);
 	void AppendDate(duckdb::date_t value);
 	void AppendDecimal(int64_t value);
 };

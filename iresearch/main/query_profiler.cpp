@@ -23,6 +23,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 #include <utility>
 
@@ -61,14 +62,6 @@ QueryProfileResult &QueryProfileResult::AppendObject() {
 	D_ASSERT(kind == QueryProfileResultKind::LIST);
 	auto child = make_uniq<QueryProfileResult>();
 	child->kind = QueryProfileResultKind::OBJECT;
-	auto &ref = *child;
-	children.push_back(std::move(child));
-	return ref;
-}
-
-QueryProfileResult &QueryProfileResult::AppendList() {
-	auto child = make_uniq<QueryProfileResult>();
-	child->kind = QueryProfileResultKind::LIST;
 	auto &ref = *child;
 	children.push_back(std::move(child));
 	return ref;
@@ -288,13 +281,6 @@ void QueryProfiler::TrackTotalMemoryAllocated(const idx_t amount) {
 	query_metrics.UpdateTotalMemoryAllocated(amount);
 }
 
-void QueryProfiler::SetMetric(std::string_view key, Value new_value) {
-	if (!IsEnabled()) {
-		return;
-	}
-	metrics->SetMetric(key, std::move(new_value));
-}
-
 bool QueryProfiler::MetricIsTracked(std::string_view key) const {
 	if (!IsEnabled() || !metrics) {
 		return false;
@@ -316,11 +302,6 @@ MetricsTimer QueryProfiler::StartTimerInternal(std::string key) {
 
 string QueryProfiler::ToString(const ProfilerPrintFormat &format) const {
 	auto renderer = GetRenderer(format);
-	return RenderProfilerOutput(renderer.get());
-}
-
-string QueryProfiler::ToString(const string &profiler_format_name) const {
-	auto renderer = CreateProfiler(profiler_format_name);
 	return RenderProfilerOutput(renderer.get());
 }
 
@@ -623,18 +604,6 @@ static string RenderTiming(double timing) {
 	return timing_s + "s";
 }
 
-string QueryProfiler::QueryTreeToString() const {
-	StringTreeRenderer ss;
-	RenderQueryTree(ss);
-	return ss.str();
-}
-
-void QueryProfiler::QueryTreeToStream(std::ostream &ss) const {
-	StringTreeRenderer renderer;
-	RenderQueryTree(renderer);
-	ss << renderer.str();
-}
-
 void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 	lock_guard<mutex> guard(lock);
 
@@ -843,11 +812,6 @@ void QueryProfiler::ToLogInternal() const {
 	metrics->WriteMetricsToLog(context);
 }
 
-void QueryProfiler::ToLog() const {
-	lock_guard<mutex> guard(lock);
-	ToLogInternal();
-}
-
 static void OperatorToResultTree(const GatheredMetrics &settings, ProfilingNode &node, QueryProfileResult &result) {
 	auto operator_metrics = node.GetOperatorMetrics().GetMetrics(settings);
 	for (auto &entry : operator_metrics) {
@@ -875,14 +839,6 @@ unique_ptr<QueryProfileResult> QueryProfiler::ToResultTree() const {
 		OperatorToResultTree(*metrics, *root, op_node);
 	}
 	return result;
-}
-
-QueryProfileResult &QueryProfiler::GetResult() {
-	lock_guard<mutex> guard(lock);
-	if (!result_tree) {
-		result_tree = ToResultTree();
-	}
-	return *result_tree;
 }
 
 bool QueryProfiler::HasRoot() const {
@@ -963,12 +919,6 @@ void QueryProfiler::Render(const ProfilingNode &node, BaseTreeRenderer &ss) cons
 	TextTreeRenderer renderer;
 	renderer.Configure(ClientConfig::GetConfig(context).profiling_renderer_settings);
 	renderer.Render(node, ss);
-}
-
-void QueryProfiler::Print() {
-	// print the framed text query tree directly through the renderer's print sink
-	auto renderer = CreateProfiler("query_tree");
-	PrintProfilerOutput(renderer.get());
 }
 
 static void ApplyFinalExtraInfo(ProfilingNode &node) {

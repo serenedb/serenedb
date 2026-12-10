@@ -25,8 +25,6 @@ public:
 
 	//! Registers the trailing row-ID columns in input, starting at row_id_start.
 	idx_t Register(DataChunk &input, idx_t row_id_start, optional_ptr<SelectionVector> sel = nullptr);
-	//! Registers the first count entries of a single-column row-ID vector.
-	idx_t Register(const Vector &row_ids, idx_t count, optional_ptr<SelectionVector> sel = nullptr);
 
 private:
 	idx_t Register(DataChunk &row_ids, optional_ptr<SelectionVector> sel);

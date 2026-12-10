@@ -61,13 +61,10 @@ struct ReadCSVData : public BaseCSVData {
 	shared_ptr<CSVBufferManager> buffer_manager;
 	//! The CSV schema, in case there is a unified schema that all files must read
 	CSVSchema csv_schema;
-
-	void FinalizeRead(ClientContext &context);
 };
 
 struct SerializedCSVReaderOptions {
 	SerializedCSVReaderOptions() = default;
-	SerializedCSVReaderOptions(CSVReaderOptions options, MultiFileOptions file_options);
 	SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<string> &multi_byte_delimiter);
 
 	CSVReaderOptions options;

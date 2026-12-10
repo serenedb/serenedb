@@ -111,7 +111,6 @@ struct RegexpReplaceBindData : public RegexpBaseBindData {
 };
 
 struct RegexpExtractBindData : public RegexpBaseBindData {
-	RegexpExtractBindData();
 	RegexpExtractBindData(duckdb_re2::RE2::Options options, string constant_string, bool constant_pattern,
 	                      int8_t group_index, bool no_match_returns_input = false);
 

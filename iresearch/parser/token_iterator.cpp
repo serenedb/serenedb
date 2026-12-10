@@ -45,13 +45,6 @@ idx_t TokenIterator::EndOffset() const {
 	return last_token.offset + last_token.text.size();
 }
 
-const MatcherToken &TokenIterator::Previous() const {
-	if (position == 0) {
-		throw InternalException("TokenIterator has no previous token");
-	}
-	return GetToken(position - 1);
-}
-
 void TokenIterator::ThrowIndexOutOfRange(idx_t index) const {
 	throw InternalException("Token index %llu is out of range (size %llu)", index, token_count);
 }

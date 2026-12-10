@@ -27,22 +27,6 @@ bool SpatialSettings::AlwaysXY(ClientContext &context, bool &is_set) {
 	return false;
 }
 
-double SpatialSettings::RTreeIndexScanRatio(ClientContext &context) {
-	Value value;
-	if (context.TryGetCurrentSetting(RTREE_INDEX_SCAN_RATIO, value) && !value.IsNull()) {
-		return value.GetValue<double>();
-	}
-	return RTREE_INDEX_SCAN_RATIO_DEFAULT;
-}
-
-idx_t SpatialSettings::RTreeIndexScanMinRows(ClientContext &context) {
-	Value value;
-	if (context.TryGetCurrentSetting(RTREE_INDEX_SCAN_MIN_ROWS, value) && !value.IsNull()) {
-		return value.GetValue<idx_t>();
-	}
-	return RTREE_INDEX_SCAN_MIN_ROWS_DEFAULT;
-}
-
 void SpatialSettings::Register(ExtensionLoader &loader) {
 
 	auto &db = loader.GetDatabaseInstance();

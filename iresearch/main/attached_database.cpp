@@ -13,15 +13,13 @@
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
+#include "iresearch/catalog/catalog.hpp"
 
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
 // Attach Options
 //===--------------------------------------------------------------------===//
-AttachOptions::AttachOptions(const DBConfigOptions &options)
-    : access_mode(options.access_mode), db_type(options.database_type) {
-}
 
 //! The spellings of the access mode option, and whether `true` means read-only for each.
 static const case_insensitive_map_view_t<bool> ACCESS_MODE_OPTIONS = {
@@ -246,10 +244,6 @@ Catalog &AttachedDatabase::ParentCatalog() {
 
 const Catalog &AttachedDatabase::ParentCatalog() const {
 	return *parent_catalog;
-}
-
-bool AttachedDatabase::IsInitialDatabase() const {
-	return is_initial_database;
 }
 
 void AttachedDatabase::SetInitialDatabase() {

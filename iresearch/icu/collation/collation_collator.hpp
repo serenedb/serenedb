@@ -86,8 +86,6 @@ public:
 	//! root collation when the locale is unknown
 	explicit Collator(const string &collation);
 
-	//! Whether a collation with this name exists
-	static bool HasCollation(const string &collation);
 	//! The names of all collations, in sorted order
 	static vector<string> GetCollations();
 

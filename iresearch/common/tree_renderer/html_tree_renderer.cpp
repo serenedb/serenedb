@@ -11,46 +11,7 @@
 
 namespace duckdb {
 
-string HTMLTreeRenderer::ToString(const LogicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string HTMLTreeRenderer::ToString(const PhysicalOperator &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string HTMLTreeRenderer::ToString(const ProfilingNode &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-string HTMLTreeRenderer::ToString(const Pipeline &op) {
-	StringTreeRenderer ss;
-	Render(op, ss);
-	return ss.str();
-}
-
-void HTMLTreeRenderer::Render(const LogicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void HTMLTreeRenderer::Render(const PhysicalOperator &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
 void HTMLTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
-	auto tree = RenderTree::CreateRenderTree(op);
-	ToStream(*tree, ss);
-}
-
-void HTMLTreeRenderer::Render(const Pipeline &op, BaseTreeRenderer &ss) {
 	auto tree = RenderTree::CreateRenderTree(op);
 	ToStream(*tree, ss);
 }

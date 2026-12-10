@@ -13,10 +13,6 @@ IpcArrayStream::IpcArrayStream(IPCStreamReader &borrowed_reader, std::function<v
     : reader(&borrowed_reader), next(std::move(next)) {
 }
 
-IPCStreamReader &IpcArrayStream::Reader() const {
-	return *reader;
-}
-
 void IpcArrayStream::ToArrayStream(ArrowArrayStream *stream) {
 	auto private_data =
 	    owned_reader ? new IpcArrayStream(std::move(owned_reader)) : new IpcArrayStream(*reader, std::move(next));

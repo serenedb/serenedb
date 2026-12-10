@@ -244,10 +244,6 @@ idx_t PiecedRowSource::Read(char *out, idx_t count, idx_t offset) const {
 	return cursor.Read(out, count, offset);
 }
 
-const vector<PieceSpan> &PiecedRowSource::Pieces() const {
-	return pieces;
-}
-
 idx_t PiecedRowSource::PieceIndex(idx_t offset) const {
 	auto piece = std::upper_bound(pieces.begin(), pieces.end(), offset,
 	                              [](idx_t value, const PieceSpan &span) { return value < span.output_offset; });

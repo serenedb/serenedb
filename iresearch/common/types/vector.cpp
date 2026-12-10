@@ -78,22 +78,6 @@ Vector::Vector(const Value &value, count_t count) : type(value.type()) {
 Vector::Vector(Vector &&other) noexcept : type(std::move(other.type)), buffer(std::move(other.buffer)) {
 }
 
-void Vector::CheckCapacity(idx_t capacity) const {
-	if (!buffer) {
-		// no buffer - we accept any capacity
-		return;
-	}
-	if (GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		// constant vectors can fit any
-		return;
-	}
-	idx_t buffer_capacity = buffer->Capacity();
-	if (capacity > buffer_capacity) {
-		throw InternalException("Vector::CheckCapacity - capacity %d exceeds buffer capacity %d", capacity,
-		                        buffer_capacity);
-	}
-}
-
 Vector Vector::Ref(const Vector &other) {
 	return Vector(other, VectorConstructorAction::REFERENCE_VECTOR);
 }
@@ -109,11 +93,6 @@ void Vector::Reference(const Vector &other) {
 	}
 	D_ASSERT(other.GetType() == GetType());
 	ConstReference(other);
-}
-
-void Vector::ReferenceAndSetType(const Vector &other) {
-	type = other.GetType();
-	Reference(other);
 }
 
 void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
@@ -320,10 +299,6 @@ void Vector::Reserve(idx_t to_reserve_p) {
 	buffer->Reserve(reserve_size, VectorAppendMode::ALLOW_RESIZE);
 }
 
-void Vector::Resize(idx_t, idx_t to_reserve_p) {
-	Reserve(to_reserve_p);
-}
-
 void Vector::Append(const Value &value, VectorAppendMode append_mode) {
 	buffer->AppendValue(GetType(), value, append_mode);
 }
@@ -372,8 +347,6 @@ string VectorTypeToString(VectorType type) {
 	switch (type) {
 	case VectorType::FLAT_VECTOR:
 		return "FLAT";
-	case VectorType::FSST_VECTOR:
-		return "FSST";
 	case VectorType::SEQUENCE_VECTOR:
 		return "SEQUENCE";
 	case VectorType::DICTIONARY_VECTOR:
@@ -387,24 +360,12 @@ string VectorTypeToString(VectorType type) {
 	}
 }
 
-string Vector::ToString(idx_t) const {
-	return ToString();
-}
-
-void Vector::Print(idx_t) const {
-	Print();
-}
-
 idx_t Vector::GetDataSize() const {
 	return GetDataSize(size());
 }
 
 idx_t Vector::GetDataSize(idx_t count) const {
 	return Buffer().GetDataSize(type, count);
-}
-
-idx_t Vector::GetAllocationSize(idx_t cardinality) const {
-	return GetDataSize();
 }
 
 idx_t Vector::GetAllocationSize() const {
@@ -423,9 +384,6 @@ string Vector::ToString() const {
 	return retval;
 }
 
-void Vector::Print() const {
-	Printer::Print(ToString());
-}
 // LCOV_EXCL_STOP
 
 void Vector::Flatten(idx_t count) const {

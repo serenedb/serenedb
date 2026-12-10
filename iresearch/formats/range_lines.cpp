@@ -1,4 +1,5 @@
 #include "iresearch/formats/range_lines.hpp"
+#include "iresearch/common/helper.hpp"
 
 namespace duckdb {
 

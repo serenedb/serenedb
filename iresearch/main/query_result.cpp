@@ -65,10 +65,6 @@ ErrorData &BaseQueryResult::GetErrorObject() {
 	return error;
 }
 
-const ErrorData &BaseQueryResult::GetErrorObject() const {
-	return error;
-}
-
 idx_t BaseQueryResult::ColumnCount() const {
 	return types.size();
 }
@@ -187,14 +183,6 @@ void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 	}
 }
 
-bool QueryResult::IsOpen() {
-	if (HasError() || !context) {
-		return false;
-	}
-	auto lock = LockContext();
-	return IsOpenInternal(*lock);
-}
-
 QueryResultState QueryResult::Cancelled() {
 	if (!HasError()) {
 		SetError(ErrorData(ExceptionType::INTERRUPT,
@@ -204,36 +192,10 @@ QueryResultState QueryResult::Cancelled() {
 	return QueryResultState::EXECUTION_ERROR;
 }
 
-QueryResultState QueryResult::Poll() {
-	if (HasError()) {
-		return QueryResultState::EXECUTION_ERROR;
-	}
-	if (IsCollected() || !context) {
-		// The result was collected, or the query already ended: keep reporting the terminal state
-		return QueryResultState::FINISHED;
-	}
-	auto lock = LockContext();
-	if (!IsOpenInternal(*lock)) {
-		return Cancelled();
-	}
-	return context->PollInternal(*lock, *this);
-}
-
 QueryResultState QueryResult::ExecuteTask(std::function<void()> on_reschedule_arg) {
 	auto lock = LockContext();
 	CheckExecutableInternal(*lock);
 	return context->ExecuteTaskInternal(*lock, *this, std::move(on_reschedule_arg));
-}
-
-void QueryResult::WaitForTask() {
-	if (!context) {
-		return;
-	}
-	auto lock = LockContext();
-	if (!IsOpenInternal(*lock)) {
-		return;
-	}
-	context->WaitForTask(*lock, *this);
 }
 
 void QueryResult::Close() {
@@ -289,14 +251,6 @@ void QueryResult::ThrowFormatMismatch(const char *expected) const {
 	                            Format().Name(), expected);
 }
 
-const ResultFormatGlobalState &QueryResult::CheckedFormatState(const char *expected) const {
-	if (!StringUtil::Equals(Format().Name(), expected)) {
-		ThrowFormatMismatch(expected);
-	}
-	D_ASSERT(format_state);
-	return *format_state;
-}
-
 void QueryResult::PrepareCollected(const char *expected) {
 	Complete();
 	if (HasError()) {
@@ -314,19 +268,6 @@ void QueryResult::PrepareCollected(const char *expected) {
 //===--------------------------------------------------------------------===//
 // Retention
 //===--------------------------------------------------------------------===//
-void QueryResult::Materialize() {
-	if (IsCollected() || HasError() || !context) {
-		return;
-	}
-	auto lock = LockContext();
-	if (!IsOpenInternal(*lock)) {
-		Cancelled();
-		context.reset();
-		return;
-	}
-	D_ASSERT(buffer);
-	buffer->Decide(ResultLifetime::RETAINED);
-}
 
 void QueryResult::Complete() {
 	if (IsCollected() || HasError() || !context) {
@@ -422,117 +363,5 @@ unique_ptr<DataChunk> QueryResult::FetchRaw() {
 //===--------------------------------------------------------------------===//
 // Rendering
 //===--------------------------------------------------------------------===//
-string QueryResult::ToString() {
-	if (HasError()) {
-		return GetError() + "\n";
-	}
-	string result = HeaderToString();
-	if (!Format().Is<ChunkFormat>()) {
-		return result + "[ Rows: " + to_string(RowCount()) + "]\n\n";
-	}
-	auto &coll = Collection();
-	result += "[ Rows: " + to_string(coll.Count()) + "]\n";
-	for (auto &row : coll.Rows()) {
-		for (idx_t col_idx = 0; col_idx < coll.ColumnCount(); col_idx++) {
-			if (col_idx > 0) {
-				result += "\t";
-			}
-			auto val = row.GetValue(col_idx);
-			result += val.IsNull() ? "NULL" : StringUtil::Replace(val.ToString(), string("\0", 1), "\\0");
-		}
-		result += "\n";
-	}
-	result += "\n";
-	return result;
-}
-
-string QueryResult::ToBox(BoxRendererContext &context_p, const BoxRendererConfig &config) {
-	if (HasError()) {
-		return GetError() + "\n";
-	}
-	if (!Format().Is<ChunkFormat>()) {
-		return HeaderToString() + "[ Rows: " + to_string(RowCount()) + "]\n\n";
-	}
-	BoxRenderer renderer(config);
-	ColumnDataCollectionWrapper wrapper(Collection());
-	return renderer.ToString(context_p, IdentifiersToStrings(GetNames()), wrapper);
-}
-
-bool QueryResult::Equals(QueryResult &other, bool compare_names) { // LCOV_EXCL_START
-	// first compare the success state of the results
-	if (HasError() != other.HasError()) {
-		return false;
-	}
-	if (HasError()) {
-		return GetErrorObject() == other.GetErrorObject();
-	}
-	if (!Format().Is<ChunkFormat>() || !other.Format().Is<ChunkFormat>()) {
-		throw InvalidInputException("Query results can only be compared in the chunk format");
-	}
-	// compare names
-	if (compare_names && GetNames() != other.GetNames()) {
-		return false;
-	}
-	// compare types
-	if (GetTypes() != other.GetTypes()) {
-		return false;
-	}
-	// now compare the actual values
-	// fetch chunks
-	unique_ptr<DataChunk> lchunk, rchunk;
-	idx_t lindex = 0, rindex = 0;
-	while (true) {
-		if (!lchunk || lindex == lchunk->size()) {
-			lchunk = Fetch();
-			lindex = 0;
-		}
-		if (!rchunk || rindex == rchunk->size()) {
-			rchunk = other.Fetch();
-			rindex = 0;
-		}
-		if (!lchunk && !rchunk) {
-			return true;
-		}
-		if (!lchunk || !rchunk) {
-			return false;
-		}
-		if (lchunk->size() == 0 && rchunk->size() == 0) {
-			return true;
-		}
-		D_ASSERT(lchunk->ColumnCount() == rchunk->ColumnCount());
-		for (; lindex < lchunk->size() && rindex < rchunk->size(); lindex++, rindex++) {
-			for (idx_t col = 0; col < rchunk->ColumnCount(); col++) {
-				auto lvalue = lchunk->GetValue(col, lindex);
-				auto rvalue = rchunk->GetValue(col, rindex);
-				if (lvalue.IsNull() && rvalue.IsNull()) {
-					continue;
-				}
-				if (lvalue.IsNull() != rvalue.IsNull()) {
-					return false;
-				}
-				if (lvalue != rvalue) {
-					return false;
-				}
-			}
-		}
-	}
-} // LCOV_EXCL_STOP
-
-void QueryResult::Print() {
-	Printer::Print(ToString());
-}
-
-string QueryResult::HeaderToString() {
-	string result;
-	for (auto &name : GetNames()) {
-		result += name + "\t";
-	}
-	result += "\n";
-	for (auto &type : GetTypes()) {
-		result += type.ToString() + "\t";
-	}
-	result += "\n";
-	return result;
-}
 
 } // namespace duckdb

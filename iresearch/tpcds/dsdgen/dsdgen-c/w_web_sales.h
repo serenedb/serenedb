@@ -78,4 +78,3 @@ struct W_WEB_SALES_TBL {
 #define WS_MAX_SHIP_DELAY  120
 
 int mk_w_web_sales(void *info_arr, ds_key_t kIndex);
-int vld_web_sales(int nTable, ds_key_t kRow, int *Permutation);

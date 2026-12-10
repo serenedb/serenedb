@@ -16,10 +16,6 @@
 
 namespace duckdb {
 
-void BaseExpression::Print() const {
-	Printer::Print(ToString());
-}
-
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
 // Caller uses "?column?" as fallback when strength is 0.

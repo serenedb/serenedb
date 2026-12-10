@@ -1242,17 +1242,6 @@ ParquetOptions::ParquetOptions(ClientContext &context) {
 	context.TryGetCurrentSetting("debug_delta_only_variant_encoding_enabled", variant_legacy_encoding);
 }
 
-MultiFileColumnDefinition ParquetColumnDefinition::ToMultiFileColumnDefinition() const {
-	MultiFileColumnDefinition result(name, type);
-	result.identifier = identifier;
-	result.default_expression = ConstantExpression::FromValue(default_value);
-	result.children.reserve(children.size());
-	for (auto &child : children) {
-		result.children.emplace_back(child.ToMultiFileColumnDefinition());
-	}
-	return result;
-}
-
 ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, ParquetOptions parquet_options_p,
                              shared_ptr<ParquetFileMetadataCache> metadata_p,
                              unordered_map<idx_t, ParquetReaderProjectionExpression> projection_expressions_p)

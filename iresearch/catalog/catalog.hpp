@@ -145,8 +145,6 @@ public:
 	//! Gets the specified Catalog from the database if it exists
 	DUCKDB_API static optional_ptr<Catalog> GetCatalogEntry(CatalogEntryRetriever &retriever,
 	                                                        const Identifier &catalog_name);
-	//! Get the specific Catalog from the AttachedDatabase
-	DUCKDB_API static Catalog &GetCatalog(AttachedDatabase &db);
 	DUCKDB_API static Catalog &GetDDLCatalog(ClientContext &context, CatalogType type, const Identifier &catalog_name);
 
 	DUCKDB_API AttachedDatabase &GetAttached();
@@ -206,18 +204,12 @@ public:
 	//! Create a table function in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTableFunction(CatalogTransaction transaction,
 	                                                          CreateTableFunctionInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreateTableFunction(ClientContext &context, CreateTableFunctionInfo &info);
-	// Kept for backwards compatibility
-	DUCKDB_API optional_ptr<CatalogEntry> CreateTableFunction(ClientContext &context,
-	                                                          optional_ptr<CreateTableFunctionInfo> info);
 	//! Create a copy function in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreateCopyFunction(CatalogTransaction transaction,
 	                                                         CreateCopyFunctionInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreateCopyFunction(ClientContext &context, CreateCopyFunctionInfo &info);
 	//! Create a pragma function in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreatePragmaFunction(CatalogTransaction transaction,
 	                                                           CreatePragmaFunctionInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreatePragmaFunction(ClientContext &context, CreatePragmaFunctionInfo &info);
 	//! Create a scalar or aggregate function in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreateFunction(CatalogTransaction transaction, CreateFunctionInfo &info);
 	DUCKDB_API optional_ptr<CatalogEntry> CreateFunction(ClientContext &context, CreateFunctionInfo &info);
@@ -253,15 +245,6 @@ public:
 	DUCKDB_API optional_ptr<CatalogEntry> CreateType(ClientContext &context, CreateTypeInfo &info);
 	//! Creates a collation in the catalog
 	DUCKDB_API optional_ptr<CatalogEntry> CreateCollation(CatalogTransaction transaction, CreateCollationInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreateCollation(ClientContext &context, CreateCollationInfo &info);
-	//! Creates a coordinate system in the catalog
-	DUCKDB_API optional_ptr<CatalogEntry> CreateCoordinateSystem(CatalogTransaction transaction,
-	                                                             CreateCoordinateSystemInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreateCoordinateSystem(ClientContext &context,
-	                                                             CreateCoordinateSystemInfo &info);
-	//! Creates an index in the catalog
-	DUCKDB_API optional_ptr<CatalogEntry> CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info);
-	DUCKDB_API optional_ptr<CatalogEntry> CreateIndex(ClientContext &context, CreateIndexInfo &info);
 
 	//! Creates a table in the catalog.
 	DUCKDB_API optional_ptr<CatalogEntry> CreateTable(CatalogTransaction transaction, SchemaCatalogEntry &schema,
@@ -290,10 +273,6 @@ public:
 	//! Creates a collation in the catalog
 	DUCKDB_API static optional_ptr<CatalogEntry> CreateCollation(CatalogTransaction transaction,
 	                                                             SchemaCatalogEntry &schema, CreateCollationInfo &info);
-	//! Creates a coordinate system in the catalog
-	DUCKDB_API static optional_ptr<CatalogEntry> CreateCoordinateSystem(CatalogTransaction transaction,
-	                                                                    SchemaCatalogEntry &schema,
-	                                                                    CreateCoordinateSystemInfo &info);
 
 	//! Drops an entry from the catalog
 	DUCKDB_API void DropEntry(ClientContext &context, DropInfo &info);
@@ -309,19 +288,7 @@ public:
 	virtual bool SupportsNestedSchemas() const {
 		return false;
 	}
-	//! Resolve a string schema argument, preferring an existing nested entry over a literal dotted schema.
-	DUCKDB_API QualifiedName ResolveEntryName(ClientContext &context, const string &schema_arg,
-	                                          const string &entry_name, CatalogType type = CatalogType::TABLE_ENTRY,
-	                                          optional_ptr<BoundAtClause> at_clause = nullptr);
-	//! Resolve a string schema argument, with the same literal-name fallback as ResolveEntryName.
-	DUCKDB_API SchemaCatalogEntry &ResolveSchema(ClientContext &context, const string &schema_arg);
 
-	//! Returns the schema object with the specified name, or throws an exception if it does not exist
-	DUCKDB_API SchemaCatalogEntry &GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup);
-	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] SchemaCatalogEntry &
-	GetSchema(ClientContext &context, const EntryLookupInfo &schema_lookup) {
-		return GetSchema(NoCheck, context, schema_lookup);
-	}
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] optional_ptr<SchemaCatalogEntry>
@@ -331,11 +298,6 @@ public:
 	//! Overloadable method for giving warnings on ambiguous naming id.tab due to a database and schema with name id
 	DUCKDB_API virtual bool CheckAmbiguousCatalogOrSchema(ClientContext &context, const Identifier &schema);
 
-	DUCKDB_API SchemaCatalogEntry &GetSchema(NoCheckTag, ClientContext &context, const Identifier &schema);
-	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] SchemaCatalogEntry &
-	GetSchema(ClientContext &context, const Identifier &schema) {
-		return GetSchema(NoCheck, context, schema);
-	}
 	DUCKDB_API SchemaCatalogEntry &GetSchema(NoCheckTag, CatalogTransaction transaction, const Identifier &schema);
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] SchemaCatalogEntry &
 	GetSchema(CatalogTransaction transaction, const Identifier &schema) {
@@ -375,12 +337,6 @@ public:
 	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] SchemaCatalogEntry &
 	GetEntrySchema(CatalogTransaction transaction, const QualifiedName &name) {
 		return GetEntrySchema(NoCheck, transaction, name);
-	}
-	DUCKDB_API static SchemaCatalogEntry &GetSchema(NoCheckTag, ClientContext &context, const Identifier &catalog_name,
-	                                                const Identifier &schema);
-	[[deprecated("Pass NoCheck, or look the name up through a CatalogEntryRetriever")]] static SchemaCatalogEntry &
-	GetSchema(ClientContext &context, const Identifier &catalog_name, const Identifier &schema) {
-		return GetSchema(NoCheck, context, catalog_name, schema);
 	}
 	DUCKDB_API static optional_ptr<SchemaCatalogEntry> GetSchema(NoCheckTag, ClientContext &context,
 	                                                             const Identifier &catalog_name,
@@ -508,9 +464,6 @@ public:
 	GetEntry(ClientContext &context, CatalogType catalog_type, const Identifier &schema_name, const Identifier &name) {
 		return GetEntry(NoCheck, context, catalog_type, schema_name, name);
 	}
-
-	//! Append a scalar or aggregate function to the catalog
-	DUCKDB_API optional_ptr<CatalogEntry> AddFunction(ClientContext &context, CreateFunctionInfo &info);
 
 	//! Alter an existing entry in the catalog.
 	DUCKDB_API virtual void Alter(CatalogTransaction transaction, AlterInfo &info);

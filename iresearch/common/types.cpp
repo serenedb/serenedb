@@ -249,16 +249,6 @@ LogicalType::LogicalType(LogicalType &&other) noexcept : type_info_(other.type_i
 	other.type_info_ = *TryGetBuiltinTypeInfo(type_info_.get().id);
 }
 
-const LogicalTypeInfo &LogicalType::ReleaseTypeInfo() && {
-	auto &result = type_info_.get();
-	type_info_ = *TryGetBuiltinTypeInfo(result.id);
-	return result;
-}
-
-LogicalType LogicalType::AdoptTypeInfo(const LogicalTypeInfo &type_info) {
-	return LogicalType(type_info);
-}
-
 LogicalType LogicalType::CreateImmortal(LogicalTypeId id, unique_ptr<LogicalTypeInfo> type_info) {
 	type_info->immortal = true;
 	return LogicalType(id, std::move(type_info));

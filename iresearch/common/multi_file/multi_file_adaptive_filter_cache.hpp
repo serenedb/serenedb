@@ -21,10 +21,6 @@ class TableFilterSet;
 //! Per-thread cache for learned AdaptiveFilter order.
 class MultiFileAdaptiveFilterCache {
 public:
-	void InitializeAdaptiveFilter(const TableFilterSet &filters,
-	                              const vector<MultiFileGlobalIndex> &filter_global_indices, shared_ptr<Logger> logger,
-	                              const string &file_path);
-
 	AdaptiveFilter &InitializeAdaptiveFilter(ClientContext &context, const BaseFileReader &reader);
 	AdaptiveFilter &Prepare(const BaseFileReader &reader);
 	void Announce(shared_ptr<Logger> logger);

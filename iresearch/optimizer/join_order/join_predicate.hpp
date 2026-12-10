@@ -43,7 +43,6 @@ public:
 	JoinPredicateClass GetPredicateClass() const;
 	JoinType GetJoinType() const;
 	ExpressionType GetComparisonType() const;
-	JoinRelationSet &GetSet() const;
 	JoinRelationSet &GetLeftSet() const;
 	JoinRelationSet &GetRightSet() const;
 	optional_ptr<JoinRelationSet> GetLeftSetOptional() const;
@@ -108,7 +107,6 @@ public:
 	                                ColumnBinding second_binding);
 
 	const vector<reference<JoinPredicate>> &GetPredicates() const;
-	const vector<reference<JoinPredicate>> &GetEqualityJoinPredicates() const;
 	const vector<reference<JoinPredicate>> &GetSelectivityPredicates() const;
 	const vector<reference<JoinPredicate>> &GetGraphPredicates() const;
 	const vector<JoinEqualityClass> &GetEqualityClasses() const;

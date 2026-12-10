@@ -21,10 +21,6 @@ public:
 
 	DUCKDB_API explicit ConversionException(const unordered_map<string, string> &extra_info, const string &msg);
 
-	DUCKDB_API ConversionException(const PhysicalType orig_type, const PhysicalType new_type);
-
-	DUCKDB_API ConversionException(const LogicalType &orig_type, const LogicalType &new_type);
-
 	template <typename... ARGS>
 	explicit ConversionException(const string &msg, ARGS &&...params)
 	    : ConversionException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {

@@ -48,9 +48,6 @@ public:
 	};
 
 public:
-	string ToString() const;
-	void Print();
-
 	//! Returns a connection if there is an edge that connects these two sets, or nullptr otherwise
 	const vector<reference<NeighborInfo>> GetConnections(JoinRelationSet &node, JoinRelationSet &other) const;
 	//! Enumerate the neighbors of a specific node that do not belong to any of the exclusion_set. Note that if a

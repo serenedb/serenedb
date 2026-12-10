@@ -14,7 +14,6 @@
 namespace duckdb {
 
 struct CreateWindowFunctionInfo : public CreateFunctionInfo {
-	explicit CreateWindowFunctionInfo(WindowFunction function);
 	explicit CreateWindowFunctionInfo(WindowFunctionSet set);
 
 	WindowFunctionSet functions;

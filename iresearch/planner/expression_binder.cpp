@@ -27,10 +27,6 @@ ExpressionBinder::ExpressionBinder(Binder &binder, ClientContext &context) : bin
 ExpressionBinder::~ExpressionBinder() {
 }
 
-idx_t ExpressionBinder::SharedMacroArguments() const {
-	return binder.global_binder_state->shared_macro_arguments;
-}
-
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 	if (col_ref.IsMacroArgument()) {
 		return true;

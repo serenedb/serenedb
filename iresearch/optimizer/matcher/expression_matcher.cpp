@@ -52,14 +52,6 @@ bool FoldableConstantMatcher::CanMatch(ExpressionClass expression_class, Express
 	return expression_class != ExpressionClass::BOUND_LAMBDA && !Expression::IsNeverFoldable(expression_class);
 }
 
-bool ExpressionEqualityMatcher::Match(Expression &expr, vector<reference<Expression>> &bindings) {
-	if (!expr.Equals(expression)) {
-		return false;
-	}
-	bindings.push_back(expr);
-	return true;
-}
-
 bool CaseExpressionMatcher::Match(Expression &expr_p, vector<reference<Expression>> &bindings) {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;

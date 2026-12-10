@@ -77,15 +77,7 @@ TransactionException ErrorManager::InvalidatedTransaction(ClientContext &context
 	return TransactionException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION));
 }
 
-void ErrorManager::AddCustomError(ErrorType type, string new_error) {
-	custom_errors.insert(make_pair(type, std::move(new_error)));
-}
-
 ErrorManager &ErrorManager::Get(ClientContext &context) {
-	return *DBConfig::GetConfig(context).error_manager;
-}
-
-ErrorManager &ErrorManager::Get(DatabaseInstance &context) {
 	return *DBConfig::GetConfig(context).error_manager;
 }
 

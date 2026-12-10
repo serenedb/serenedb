@@ -64,14 +64,10 @@ public:
 	//! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if requested.
 	DUCKDB_API static string EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos,
 	                                             bool is_negative, bool is_zero, bool should_round_up);
-	//! Converts a char to a Digit
-	DUCKDB_API static int CharToDigit(char c);
 	//! Converts a Digit to a char
 	DUCKDB_API static char DigitToChar(int digit);
 	//! Function to convert a string_t into a vector of bytes
 	DUCKDB_API static void GetByteArray(vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob);
-	//! Function to create a BIGNUM blob from a byte array containing the absolute value, plus an is_negative bool
-	DUCKDB_API static string FromByteArray(uint8_t *data, idx_t size, bool is_negative);
 	//! Function to convert BIGNUM blob to a VARCHAR
 	DUCKDB_API static string BignumToVarchar(const bignum_t &blob);
 	//! Function to convert Varchar to BIGNUM blob

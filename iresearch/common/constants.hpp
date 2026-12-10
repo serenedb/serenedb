@@ -35,7 +35,6 @@ using std::move;
 #define TEMP_CATALOG    "temp"
 #define IN_MEMORY_PATH  ":memory:"
 
-DUCKDB_API bool IsInvalidSchema(const string &str);
 DUCKDB_API bool IsInvalidCatalog(const string &str);
 
 //! Special value used to signify the ROW ID of a table
@@ -51,8 +50,6 @@ DUCKDB_API extern const column_t COLUMN_IDENTIFIER_XMAX;
 DUCKDB_API extern const column_t COLUMN_IDENTIFIER_CMIN;
 DUCKDB_API extern const column_t COLUMN_IDENTIFIER_CMAX;
 DUCKDB_API extern const column_t VIRTUAL_COLUMN_START;
-DUCKDB_API bool IsRowIdColumnId(column_t column_id);
-DUCKDB_API bool IsRowNumberColumnId(column_t column_id);
 DUCKDB_API bool IsVirtualColumn(column_t column_id);
 
 //! The maximum row identifier used in tables

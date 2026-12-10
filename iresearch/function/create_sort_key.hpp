@@ -74,7 +74,6 @@ struct DecodeSortKeyFun {
 	static constexpr const char *Example = "decode_sort_key(sort_key, 'A INTEGER', 'DESC')";
 	static constexpr const char *Categories = "";
 
-	static ScalarFunction GetFunction();
 	//! Binds decode_sort_key from bound column types, bypassing the VARCHAR column definitions the SQL form parses
 	static unique_ptr<Expression> Bind(unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
 	                                   vector<OrderModifiers> modifiers);

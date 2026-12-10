@@ -410,15 +410,6 @@ void ExtractPivotAggregates(BoundStatement &node, vector<unique_ptr<Expression>>
 	}
 }
 
-string GetPivotAggregateName(const PivotValueElement &pivot_value, const string &aggr_name, idx_t aggregate_count) {
-	auto name = pivot_value.name;
-	if (aggregate_count > 1 || !aggr_name.empty()) {
-		// if there are multiple aggregates specified we add the name of the aggregate as well
-		name += "_" + aggr_name;
-	}
-	return name;
-}
-
 BoundStatement Binder::BindBoundPivot(PivotRef &ref) {
 	// bind the child table in a child binder
 	BoundPivotRef result;

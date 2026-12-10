@@ -1,6 +1,7 @@
 #include "iresearch/common/string_format.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/limits.hpp"
 #include "fmt/format.h"
 #include "utf8proc_wrapper.hpp"
 

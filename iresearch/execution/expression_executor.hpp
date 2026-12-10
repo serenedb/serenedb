@@ -56,7 +56,6 @@ public:
 
 	//! Execute the set of expressions with the given input chunk and store the result in the output chunk
 	DUCKDB_API void Execute(DataChunk *input, DataChunk &result);
-	DUCKDB_API void Execute(ClientContext &context, DataChunk &input, DataChunk &result);
 	inline void Execute(DataChunk &input, DataChunk &result) {
 		Execute(&input, result);
 	}
@@ -179,8 +178,6 @@ private:
 	DebugVectorVerification debug_vector_verification = DebugVectorVerification::NONE;
 
 private:
-	// it is possible to create an expression executor without a ClientContext - but it should be avoided
-	DUCKDB_API ExpressionExecutor();
 	DUCKDB_API explicit ExpressionExecutor(const vector<unique_ptr<Expression>> &exprs);
 
 	ExpressionState *RootState(idx_t expr_idx);

@@ -56,7 +56,6 @@ public:
 	static constexpr const IcebergAuthorizationType TYPE = IcebergAuthorizationType::OAUTH2;
 
 public:
-	OAuth2Authorization(AttachedDatabase &db);
 	OAuth2Authorization(AttachedDatabase &db, unique_ptr<const OAuth2Credentials> credentials, const string &uri,
 	                    const string &scope, const string &default_region = "");
 
@@ -66,8 +65,6 @@ public:
 	unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
 	                                 const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
 	                                 const string &data = "") override DUCKDB_EXCLUDES(token_mutex);
-	static string GetToken(ClientContext &context, const OAuth2Credentials &credentials, const string &uri,
-	                       const string &scope);
 	static void SetCatalogSecretParameters(CreateSecretFunction &function);
 	static unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);
 

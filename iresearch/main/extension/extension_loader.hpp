@@ -43,15 +43,12 @@ public:
 public:
 	//! Explicitly sets, creates and registers all functions in this dedicated extension schema
 	DUCKDB_API void UseDedicatedSchemaForExtension(const Identifier &extension_schema_name);
-	//! Explicitly sets, creates and registers all functions in the registered extension schema
-	DUCKDB_API void UseDedicatedSchemaForExtension();
 	//! Creates a schema in the catalog with the extension name
 	DUCKDB_API void CreateSchema(const Identifier &extension_schema_name) const;
 	//! Adds the created extension schema to the search path
 	DUCKDB_API void AddSchemaToSearchPath(const Identifier &schema_name) const;
 	//! Sets the default extension schema for this extension
 	DUCKDB_API void UseDefaultSchema(const Identifier &name = DEFAULT_SCHEMA);
-	DUCKDB_API static void RefreshSearchPath(ClientContext &context);
 	DUCKDB_API const Identifier &GetRegisteredExtensionName() const {
 		return loader_info.extension_name;
 	}
@@ -67,9 +64,6 @@ public:
 	DUCKDB_API void RegisterFunction(AggregateFunctionSet function);
 	DUCKDB_API void RegisterFunction(CreateAggregateFunctionInfo info);
 
-	//! Register a new aggregate function - merge overloads if the function already exists
-	DUCKDB_API void RegisterFunction(WindowFunction function);
-	DUCKDB_API void RegisterFunction(WindowFunctionSet function);
 	DUCKDB_API void RegisterFunction(CreateWindowFunctionInfo info);
 
 	//! Register a new table function - merge overloads if the function already exists
@@ -94,9 +88,6 @@ public:
 	//! Register a new collation
 	DUCKDB_API void RegisterCollation(CreateCollationInfo &info);
 
-	//! Register a new coordinate system
-	DUCKDB_API void RegisterCoordinateSystem(CreateCoordinateSystemInfo &info);
-
 	//! Returns a reference to the function in the catalog - throws an exception if it does not exist
 	DUCKDB_API ScalarFunctionCatalogEntry &GetFunction(const Identifier &name);
 	DUCKDB_API TableFunctionCatalogEntry &GetTableFunction(const Identifier &name);
@@ -108,14 +99,11 @@ public:
 	//! Add a function overload
 	DUCKDB_API void AddFunctionOverload(ScalarFunction function);
 	DUCKDB_API void AddFunctionOverload(ScalarFunctionSet function);
-	DUCKDB_API void AddFunctionOverload(TableFunctionSet function);
 	DUCKDB_API void AddFunctionOverload(AggregateFunction function);
 
 	//! Registers a new type
 	DUCKDB_API void RegisterType(string type_name, LogicalType type,
 	                             bind_logical_type_function_t bind_function = nullptr);
-	//! Registers a new type together with the constructors that bind its type modifiers
-	DUCKDB_API void RegisterType(string type_name, LogicalType type, TypeConstructorSet constructors);
 
 	//! Registers a new secret type
 	DUCKDB_API void RegisterSecretType(SecretType secret_type);
@@ -141,13 +129,3 @@ private:
 };
 
 } // namespace duckdb
-
-//! Helper macro to define the entrypoint for a C++ extension
-//! Usage:
-//!
-//!		DUCKDB_CPP_EXTENSION_ENTRY(my_extension, loader) {
-//!			loader.RegisterFunction(...);
-//!		}
-//!
-#define DUCKDB_CPP_EXTENSION_ENTRY(EXTENSION_NAME, LOADER_NAME)                                                        \
-	DUCKDB_EXTENSION_API void EXTENSION_NAME##_duckdb_cpp_init(duckdb::ExtensionLoader &LOADER_NAME)

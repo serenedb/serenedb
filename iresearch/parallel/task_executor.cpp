@@ -1,6 +1,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_notifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 

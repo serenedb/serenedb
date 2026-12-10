@@ -65,7 +65,6 @@ public:
 public:
 	idx_t ChildCount() const;
 	const ArrowType &GetChild(idx_t index) const;
-	const vector<shared_ptr<ArrowType>> &GetChildren() const;
 
 private:
 	vector<shared_ptr<ArrowType>> children;

@@ -358,9 +358,5 @@ template <>
 bool Uhugeint::TryConvert(float value, uhugeint_t &result);
 template <>
 bool Uhugeint::TryConvert(double value, uhugeint_t &result);
-template <>
-bool Uhugeint::TryConvert(long double value, uhugeint_t &result);
-template <>
-bool Uhugeint::TryConvert(const char *value, uhugeint_t &result);
 
 } // namespace duckdb

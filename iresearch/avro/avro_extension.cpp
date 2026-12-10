@@ -5,10 +5,11 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/avro/read_avro.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterAvroExtension(ExtensionLoader &loader) {
 	loader.RegisterFunction(ReadAvro::GetFunctionSet());
 	TableFunctionSet single_file_set("read_single_avro_file");
 	single_file_set.AddFunction(ReadAvro::GetSingleFileFunction());
@@ -19,10 +20,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(avro, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

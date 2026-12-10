@@ -259,7 +259,6 @@ public:
 //! store it - see ParquetOptionsSerialization::legacy_schema
 struct ParquetColumnDefinition {
 public:
-	MultiFileColumnDefinition ToMultiFileColumnDefinition() const;
 	bool operator==(const ParquetColumnDefinition &other) const {
 		return field_id == other.field_id && name == other.name && type == other.type &&
 		       default_value == other.default_value && identifier == other.identifier && children == other.children;

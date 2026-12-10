@@ -57,8 +57,6 @@ public:
 	//! to nothing (skip with `continue`) or when the input is exhausted (Peek would return false).
 	//! Self-locking variant for callers that do not hold the context lock.
 	DUCKDB_API unique_ptr<SQLStatement> GetStatement();
-	//! Same, for callers that already hold the context lock.
-	DUCKDB_API unique_ptr<SQLStatement> GetStatementWithLock(ClientContextLock &lock);
 	//! Pull the next statement and attach its parser timing to the per-statement query profiler.
 	DUCKDB_API unique_ptr<SQLStatement> GetStatementForExecution();
 	//! Same, for callers that already hold the context lock.

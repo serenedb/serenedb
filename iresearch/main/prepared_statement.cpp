@@ -72,10 +72,6 @@ const identifier_map_t<idx_t> &PreparedStatement::GetNamedParameterMap() const {
 	return info.named_param_map;
 }
 
-idx_t PreparedStatement::GetParameterCount() const {
-	return info.named_param_map.size();
-}
-
 bool PreparedStatement::TryGetParameterType(std::string_view identifier, LogicalType &result) const {
 	auto entry = info.parameter_types.find(identifier);
 	if (entry == info.parameter_types.end()) {
@@ -83,14 +79,6 @@ bool PreparedStatement::TryGetParameterType(std::string_view identifier, Logical
 	}
 	result = entry->second;
 	return true;
-}
-
-case_insensitive_map_t<LogicalType> PreparedStatement::GetExpectedParameterTypes() const {
-	case_insensitive_map_t<LogicalType> expected_types(info.parameter_types.size());
-	for (auto &entry : info.parameter_types) {
-		expected_types[entry.first.GetIdentifierName()] = entry.second;
-	}
-	return expected_types;
 }
 
 unique_ptr<SQLStatement>

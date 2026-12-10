@@ -419,21 +419,8 @@ void ManifestPartitions::Create(const IcebergTableMetadata &metadata, const Iceb
 	}
 }
 
-vector<IcebergManifestListEntry> &IcebergManifestList::GetManifestFilesMutable() {
-	return manifest_entries;
-}
-
 const vector<IcebergManifestListEntry> &IcebergManifestList::GetManifestFilesConst() const {
 	return manifest_entries;
-}
-
-idx_t IcebergManifestList::GetManifestListEntriesCount() const {
-	return manifest_entries.size();
-}
-
-void IcebergManifestList::AddToManifestEntries(vector<IcebergManifestListEntry> &manifest_list_entries) {
-	manifest_entries.insert(manifest_entries.begin(), std::make_move_iterator(manifest_list_entries.begin()),
-	                        std::make_move_iterator(manifest_list_entries.end()));
 }
 
 vector<IcebergManifestListEntry> IcebergManifestList::GetManifestListEntries() {
@@ -768,10 +755,6 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 }
 
 } // namespace manifest_list
-
-Value IcebergManifestList::FieldSummaryFieldIds() {
-	return manifest_list::FieldSummaryFieldIds();
-}
 
 void IcebergManifestList::LoadManifestFiles(const IcebergSnapshotScanInfo &snapshot_info,
                                             const IcebergTableMetadata &metadata, ClientContext &context,

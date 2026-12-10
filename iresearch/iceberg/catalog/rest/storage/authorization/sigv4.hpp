@@ -16,7 +16,6 @@ public:
 
 public:
 	SIGV4Authorization(AttachedDatabase &db);
-	SIGV4Authorization(AttachedDatabase &db, const string &secret);
 
 public:
 	static unique_ptr<IcebergAuthorization> FromAttachOptions(AttachedDatabase &db, IcebergAttachOptions &input);

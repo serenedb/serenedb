@@ -180,10 +180,6 @@ bool RowRunAvx512Supported() {
 }
 #endif
 
-void RowLexer::UsePortableRuns(bool portable) {
-	portable_runs.store(portable, std::memory_order_relaxed);
-}
-
 RowDialect RowDialect::DuckDB(const CsvGrammar &grammar) {
 	RowDialect result;
 	result.delimiter = grammar.delimiter[0];

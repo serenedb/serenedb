@@ -34,10 +34,6 @@ public:
 	TupleDataChunkState &GetChunkState();
 	//! Get the array holding the row locations
 	data_ptr_t *GetRowLocations();
-	//! Get the array holding the heap locations
-	data_ptr_t *GetHeapLocations();
-	//! Get the array holding the heap sizes
-	idx_t *GetHeapSizes();
 
 private:
 	//! Initializes the row locations (and heap locations/sizes if init_heap is true) at the current scan indices

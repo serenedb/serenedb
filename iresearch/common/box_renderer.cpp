@@ -75,34 +75,6 @@ const LogicalType &BaseResultRenderer::GetValueType() {
 	return column_types[column_idx.GetIndex()];
 }
 
-void StringResultRenderer::RenderLayout(const string &text) {
-	result += text;
-}
-
-void StringResultRenderer::RenderColumnName(const string &text) {
-	result += text;
-}
-
-void StringResultRenderer::RenderType(const string &text) {
-	result += text;
-}
-
-void StringResultRenderer::RenderValue(const string &text, const LogicalType &type) {
-	result += text;
-}
-
-void StringResultRenderer::RenderNull(const string &text, const LogicalType &type) {
-	result += text;
-}
-
-void StringResultRenderer::RenderFooter(const string &text) {
-	result += text;
-}
-
-const string &StringResultRenderer::str() {
-	return result;
-}
-
 //===--------------------------------------------------------------------===//
 // Box Renderer Implementation
 //===--------------------------------------------------------------------===//
@@ -2329,27 +2301,9 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 BoxRenderer::BoxRenderer(BoxRendererConfig config_p) : config(std::move(config_p)) {
 }
 
-string BoxRenderer::ToString(BoxRendererContext &context, const vector<string> &names,
-                             const ColumnDataCollectionRenderInterface &result) {
-	StringResultRenderer ss;
-	Render(context, names, result, ss);
-	return ss.str();
-}
-
-void BoxRenderer::Print(BoxRendererContext &context, const vector<string> &names,
-                        const ColumnDataCollectionRenderInterface &result) {
-	Printer::Print(ToString(context, names, result));
-}
-
 unique_ptr<BoxRendererState> BoxRenderer::Prepare(BoxRendererContext &context, const vector<string> &names,
                                                   const ColumnDataCollectionRenderInterface &result) {
 	return make_uniq<BoxRendererImplementation>(config, context, names, result);
-}
-
-void BoxRenderer::Render(BoxRendererContext &context, const vector<string> &names,
-                         const ColumnDataCollectionRenderInterface &result, BaseResultRenderer &ss) {
-	auto state = Prepare(context, names, result);
-	state->Render(ss);
 }
 
 } // namespace duckdb

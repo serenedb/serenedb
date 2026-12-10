@@ -271,9 +271,6 @@ public:
 
 class KeyValueSecretReader {
 public:
-	//! Manually pass in a secret reference
-	KeyValueSecretReader(const KeyValueSecret &secret_p, FileOpener &opener_p);
-
 	//! Initializes the KeyValueSecretReader by fetching the secret automatically
 	KeyValueSecretReader(FileOpener &opener_p, optional_ptr<FileOpenerInfo> info, const char **secret_types,
 	                     idx_t secret_types_len);
@@ -294,10 +291,6 @@ public:
 	//! Lookup a KeyValueSecret value or a setting
 	SettingLookupResult TryGetSecretKeyOrSetting(const Identifier &secret_key, const Identifier &setting_name,
 	                                             Value &result);
-	//! Lookup a KeyValueSecret value or a setting, throws InvalidInputException on not found
-	Value GetSecretKey(const Identifier &secret_key);
-	//! Lookup a KeyValueSecret value or a setting, throws InvalidInputException on not found
-	Value GetSecretKeyOrSetting(const Identifier &secret_key, const Identifier &setting_name);
 
 	//! Templating around TryGetSecretKey
 	template <class TYPE>
@@ -337,9 +330,6 @@ public:
 
 protected:
 	void Initialize(const char **secret_types, idx_t secret_types_len);
-
-	[[noreturn]] void ThrowNotFoundError(const Identifier &secret_key);
-	[[noreturn]] void ThrowNotFoundError(const Identifier &secret_key, const Identifier &setting_name);
 
 	//! Fetching the secret
 	optional_ptr<const KeyValueSecret> secret;

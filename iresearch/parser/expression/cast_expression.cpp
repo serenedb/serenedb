@@ -22,11 +22,6 @@ CastExpression::CastExpression(const LogicalType &target, unique_ptr<ParsedExpre
 CastExpression::CastExpression() : ParsedExpression(ExpressionType::OPERATOR_CAST, ExpressionClass::CAST) {
 }
 
-void CastExpression::SetTargetType(unique_ptr<TypeExpression> target) {
-	D_ASSERT(target);
-	cast_type = std::move(target);
-}
-
 string CastExpression::ToString() const {
 	return ToString<CastExpression, ParsedExpression>(*this);
 }

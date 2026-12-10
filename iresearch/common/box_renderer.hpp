@@ -54,21 +54,6 @@ private:
 	optional_idx column_idx;
 };
 
-class StringResultRenderer : public BaseResultRenderer {
-public:
-	void RenderLayout(const string &text) override;
-	void RenderColumnName(const string &text) override;
-	void RenderType(const string &text) override;
-	void RenderValue(const string &text, const LogicalType &type) override;
-	void RenderNull(const string &text, const LogicalType &type) override;
-	void RenderFooter(const string &text) override;
-
-	const string &str(); // NOLINT: mimic string stream
-
-private:
-	string result;
-};
-
 enum class LargeNumberRendering {
 	NONE = 0,   // render all numbers as-is
 	FOOTER = 1, // if there is a single row, adds a second footer row with a readable summarization of large numbers
@@ -153,14 +138,8 @@ class BoxRenderer {
 public:
 	explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig());
 
-	string ToString(BoxRendererContext &context, const vector<string> &names,
-	                const ColumnDataCollectionRenderInterface &op);
-
 	unique_ptr<BoxRendererState> Prepare(BoxRendererContext &context, const vector<string> &names,
 	                                     const ColumnDataCollectionRenderInterface &op);
-	void Render(BoxRendererContext &context, const vector<string> &names, const ColumnDataCollectionRenderInterface &op,
-	            BaseResultRenderer &ss);
-	void Print(BoxRendererContext &context, const vector<string> &names, const ColumnDataCollectionRenderInterface &op);
 
 	static string TryFormatLargeNumber(const string &numeric, char decimal_sep);
 	static string TruncateValue(std::string_view value, idx_t column_width, idx_t &pos, idx_t &current_render_width);

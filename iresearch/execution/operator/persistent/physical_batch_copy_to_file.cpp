@@ -18,6 +18,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 
 #include <algorithm>
 

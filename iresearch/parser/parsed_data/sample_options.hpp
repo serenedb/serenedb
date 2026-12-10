@@ -17,9 +17,6 @@ namespace duckdb {
 // maintain that
 enum class SampleMethod : uint8_t { SYSTEM_SAMPLE = 0, BERNOULLI_SAMPLE = 1, RESERVOIR_SAMPLE = 2, INVALID = 255 };
 
-// **DEPRECATED**: Use EnumUtil directly instead.
-string SampleMethodToString(SampleMethod method);
-
 class SampleOptions {
 public:
 	// 1 billion rows should be enough.

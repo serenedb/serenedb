@@ -44,7 +44,6 @@ public:
 	void Commit();
 	void Rollback(optional_ptr<ErrorData>);
 	void ClearTransaction();
-	void SetAutocheckpointError(ErrorData error);
 
 	void SetAutoCommit(bool value);
 	bool IsAutoCommit() const {

@@ -125,10 +125,6 @@ void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type,
 	}
 }
 
-void LogManager::FlushCachedLogEntries(DataChunk &chunk, const RegisteredLoggingContext &context) {
-	throw NotImplementedException("FlushCachedLogEntries");
-}
-
 void LogManager::SetConfig(DatabaseInstance &db, const LogConfig &config_p) {
 	unique_lock<mutex> lck(lock);
 
@@ -266,9 +262,6 @@ LogConfig LogManager::GetConfig() {
 optional_ptr<const LogType> LogManager::LookupLogType(const string &type) {
 	unique_lock<mutex> lck(lock);
 	return LookupLogTypeInternal(type);
-}
-
-DUCKDB_API void RegisterDefaultLogTypes() {
 }
 
 optional_ptr<const LogType> LogManager::LookupLogTypeInternal(const string &type) {

@@ -128,7 +128,6 @@ public:
 
 	//! Helper functions needed to merge two reservoirs while respecting weights of sampled rows
 	std::pair<double, idx_t> PopFromWeightQueue();
-	double GetMinWeightThreshold();
 	idx_t GetPriorityQueueSize();
 
 public:
@@ -157,8 +156,6 @@ public:
 	DataChunk chunk;
 	void Serialize(Serializer &serializer) const;
 	static unique_ptr<ReservoirChunk> Deserialize(Deserializer &deserializer);
-
-	unique_ptr<ReservoirChunk> Copy() const;
 };
 
 struct SelectionVectorHelper {
@@ -186,8 +183,6 @@ public:
 	ReservoirSample(Allocator &allocator, idx_t sample_count, int64_t seed = 1);
 	explicit ReservoirSample(idx_t sample_count, unique_ptr<ReservoirChunk> = nullptr);
 
-	//! methods used to help with serializing and deserializing
-	void EvictOverBudgetSamples();
 	void ExpandSerializedSample();
 
 	SamplingState GetSamplingState() const;
@@ -211,10 +206,6 @@ public:
 	idx_t FillReservoir(DataChunk &chunk);
 	//! Add a chunk of data to the sample
 	void AddToReservoir(DataChunk &input) override;
-	//! Merge two Reservoir Samples. Other must be a reservoir sample
-	void Merge(unique_ptr<BlockingSample> other);
-
-	void ShuffleSel(SelectionVector &sel, idx_t range, idx_t size) const;
 
 	//! Update the sample by pushing new sample rows to the end of the sample_chunk.
 	//! The new sample rows are the tuples rows resulting from applying sel to other
@@ -236,8 +227,6 @@ public:
 	void Finalize() override;
 	void Verify();
 
-	idx_t GetSampleCount();
-
 	// map is [index in input chunk] -> [index in sample chunk]. Both are zero-based
 	// [index in sample chunk] is incremented by 1
 	// index in input chunk have random values, however, they are increasing.
@@ -251,16 +240,8 @@ public:
 	static unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
 
 private:
-	// when we serialize, we may have collected too many samples since we fill a standard vector size, then
-	// truncate if the table is still <=204800 values. The problem is, in our weights, we store indexes into
-	// the selection vector. If throw away values at selection vector index i = 5 , we need to update all indexes
-	// i > 5. Otherwise we will have indexes in the weights that are greater than the length of our sample.
-	void NormalizeWeights();
-
 	SelectionVectorHelper GetReplacementIndexesSlow(const idx_t sample_chunk_offset, const idx_t chunk_length);
 	SelectionVectorHelper GetReplacementIndexesFast(const idx_t sample_chunk_offset, const idx_t chunk_length);
-	void SimpleMerge(ReservoirSample &other);
-	void WeightedMerge(ReservoirSample &other_sample);
 
 	// Helper methods for Shrink().
 	// Shrink has different logic depending on if the Reservoir sample is still in
@@ -288,7 +269,6 @@ public:
 	static constexpr const SampleType TYPE = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
 
 	ReservoirSamplePercentage(Allocator &allocator, double percentage, int64_t seed = -1);
-	ReservoirSamplePercentage(double percentage, int64_t seed, idx_t reservoir_sample_size);
 	explicit ReservoirSamplePercentage(double percentage, int64_t seed = -1);
 
 	//! Add a chunk of data to the sample

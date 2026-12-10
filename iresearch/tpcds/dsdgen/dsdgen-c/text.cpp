@@ -150,35 +150,3 @@ char *gen_text(char *dest, int min, int max, int stream) {
 
 	return (dest);
 }
-
-#ifdef TEST
-#define DECLARER
-#include "r_driver.h"
-#include "iresearch/tpcds/dsdgen/dsdgen-c/r_params.h"
-
-typedef struct {
-	char *name;
-} tdef;
-/* tdef tdefs[] = {NULL}; */
-
-option_t options[] = {
-
-    {"DISTRIBUTIONS", OPT_STR, 0, NULL, NULL, "tester_dist.idx"}, NULL};
-
-char *params[2];
-
-main() {
-	char test_dest[201];
-	int i;
-
-	init_params();
-
-	for (i = 0; i < 100; i++) {
-		gen_text(test_dest, 100, 200, 1);
-		printf("%s\n", test_dest);
-		test_dest[0] = '\0';
-	}
-
-	return (0);
-}
-#endif

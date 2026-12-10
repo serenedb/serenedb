@@ -63,9 +63,6 @@ bool LogicalDependencyEquality::operator()(const LogicalDependency &a, const Log
 	return true;
 }
 
-LogicalDependency::LogicalDependency() : entry(), catalog() {
-}
-
 LogicalDependency::LogicalDependency(CatalogEntry &entry) {
 	this->entry.schema_path = GetSchemaPath(entry);
 	this->entry.name = entry.name;
@@ -79,11 +76,6 @@ LogicalDependency::LogicalDependency(optional_ptr<Catalog> catalog_p, CatalogEnt
 	if (catalog_p) {
 		catalog = catalog_p->GetName();
 	}
-}
-
-bool LogicalDependency::Refers(const CatalogEntry &target) const {
-	D_ASSERT(oid && target.oid);
-	return oid == target.oid;
 }
 
 void LogicalDependencyList::AddDependency(CatalogEntry &entry) {

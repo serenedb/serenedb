@@ -229,12 +229,4 @@ bool PreparedStatementData::TryGetType(const Identifier &identifier, LogicalType
 	return true;
 }
 
-LogicalType PreparedStatementData::GetType(const Identifier &identifier) {
-	LogicalType result;
-	if (!TryGetType(identifier, result)) {
-		throw BinderException("Could not find parameter identified with: %s", identifier);
-	}
-	return result;
-}
-
 } // namespace duckdb

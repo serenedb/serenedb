@@ -40,9 +40,6 @@ hash_t ArrowExtensionMetadata::GetHash() const {
 	return CombineHash(h_extension, CombineHash(h_vendor, h_type));
 }
 
-TypeInfo::TypeInfo() : type() {
-}
-
 TypeInfo::TypeInfo(const LogicalType &type_p) : alias(type_p.GetAlias()), type(type_p.id()) {
 }
 
@@ -144,10 +141,6 @@ unique_ptr<ArrowType> ArrowTypeExtension::GetType(ClientContext &context, const 
 
 shared_ptr<ArrowTypeExtensionData> ArrowTypeExtension::GetTypeExtension() const {
 	return type_extension;
-}
-
-LogicalTypeId ArrowTypeExtension::GetLogicalTypeId() const {
-	return type_extension->GetDuckDBType().id();
 }
 
 LogicalType ArrowTypeExtension::GetLogicalType() const {

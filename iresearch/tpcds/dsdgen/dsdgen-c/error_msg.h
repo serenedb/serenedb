@@ -97,4 +97,3 @@ typedef struct ERR_MSG_T {
 
 int ReportError(int nError, const char *arg, int bExit);
 int ReportErrorNoLine(int nError, const char *arg, int bExit);
-void SetErrorGlobals(char *szFileName, int *pnLineNumber);

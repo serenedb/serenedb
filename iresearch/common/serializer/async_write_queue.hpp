@@ -98,8 +98,6 @@ public:
 	DUCKDB_API bool HasError();
 	//! Submit one owned positional request to the configured sync/async write path.
 	DUCKDB_API void Submit(AsyncWriteRequest request);
-	//! Return queued/in-flight bytes that have not reached the target yet.
-	DUCKDB_API idx_t PendingBytes();
 	//! Execute one queued task owned by this queue, or yield if the tasks are already running.
 	DUCKDB_API void WorkOnPendingTask();
 	//! Wait until all submitted writes have reached the target.
@@ -230,11 +228,6 @@ public:
 	DUCKDB_API bool IsAsync() const;
 	//! Return whether the async task executor has captured an error.
 	DUCKDB_API bool HasError();
-	//! Add an owned positional payload to the configured sync/async write path.
-	DUCKDB_API void RegisterWrite(unique_ptr<AsyncWritePayload> payload, idx_t offset,
-	                              ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-	//! Add one positional request to the configured sync/async write path.
-	DUCKDB_API void RegisterWrite(AsyncWriteRequest request, ScheduleMode schedule_mode = ScheduleMode::ALLOW);
 	//! Schedule as many drain requests as the pending queue allows.
 	DUCKDB_API void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
 	//! Help drain async writes when pending bytes exceed the current memory budget.
@@ -270,8 +263,6 @@ private:
 	void AddExternalPendingBytes(idx_t bytes, bool update_memory = true);
 	//! Stop tracking wrapper-held bytes that will never become positional requests.
 	void DiscardExternalPendingBytes(idx_t bytes) noexcept;
-	//! Add one request to the managed queue. Caller may mark bytes already tracked as external.
-	void RegisterWriteInternal(AsyncWriteRequest request, idx_t accounted_external_bytes, ScheduleMode schedule_mode);
 	//! Schedule drain requests from already registered pending writes.
 	void SchedulePendingWritesInternal(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
 	//! Grow the TemporaryMemoryState reservation coarsely; it is released only when the queue closes.

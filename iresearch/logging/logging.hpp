@@ -42,8 +42,6 @@ struct LogConfig {
 
 	LogConfig();
 
-	DUCKDB_API bool IsConsistent() const;
-
 	bool enabled;
 	LogMode mode;
 	LogLevel level;

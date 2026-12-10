@@ -86,11 +86,6 @@ public:
 
 	DUCKDB_API virtual void Flush() = 0;
 
-	// Get the Logger to write log messages to. In decreasing order of preference(!) so the ThreadContext getter is the
-	// most preferred way of fetching the logger and the DatabaseInstance getter the least preferred. This has to do
-	// both with logging performance and level of detail of logging context that is provided.
-	DUCKDB_API static Logger &Get(const ThreadContext &thread_context);
-	DUCKDB_API static Logger &Get(const ExecutionContext &execution_context);
 	DUCKDB_API static Logger &Get(const ClientContext &client_context);
 	DUCKDB_API static Logger &Get(const FileOpener &opener);
 	DUCKDB_API static Logger &Get(const DatabaseInstance &db);
@@ -145,34 +140,9 @@ protected:
 	atomic<idx_t> context_id;
 };
 
-// Non Thread-safe logger
-// - will cache log entries locally
-class ThreadLocalLogger : public Logger {
-public:
-	explicit ThreadLocalLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager);
-	explicit ThreadLocalLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager);
-
-	// Main Logger API
-	bool ShouldLog(std::string_view log_type, LogLevel log_level) override;
-	void WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view message) override;
-	void Flush() override;
-
-	bool IsThreadSafe() override {
-		return false;
-	}
-	const LogConfig &GetConfig() const override {
-		return config;
-	}
-
-protected:
-	const LogConfig config;
-	const RegisteredLoggingContext context;
-};
-
 // Thread-safe Logger with mutable log settings
 class MutableLogger : public Logger {
 public:
-	explicit MutableLogger(LogConfig &config_p, LoggingContext &context_p, LogManager &manager);
 	explicit MutableLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager);
 
 	// Main Logger API

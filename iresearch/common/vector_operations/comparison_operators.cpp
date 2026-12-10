@@ -1086,9 +1086,4 @@ void VectorOperations::DistinctComparatorNullsFirstFill(const Vector &left, cons
 	}
 }
 
-void VectorOperations::DistinctComparatorNullsFirst(const Vector &left, const Vector &right, Vector &result) {
-	const auto count = GetComparisonCount(left, right, "DistinctComparatorNullsFirst");
-	DistinctComparatorNullsFirstFill(left, right, result, count);
-}
-
 } // namespace duckdb

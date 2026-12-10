@@ -32,7 +32,6 @@ public:
 		}
 		return *catalog_table;
 	}
-	const IcebergTable &GetInfo() const;
 	IcebergTable &GetOrCreateTransactionInfo(IcebergTransaction &transaction);
 
 public:
@@ -89,7 +88,6 @@ public:
 	void DoViewDeletes(ClientContext &context);
 	void InvalidateViewEntry(const string &view_key);
 	void ReferenceTable(shared_ptr<IcebergTable> table);
-	IcebergCatalog &GetCatalog();
 	void DoMultiTableCommitUpdates(IcebergTransactionAlterUpdate &alter_update, ClientContext &context);
 	void DoSingleTableCommitUpdates(IcebergTransactionAlterUpdate &alter_update, ClientContext &context);
 	optional_ptr<IcebergTransactionTableState> GetLatestTableState(const string &table_key);
@@ -112,7 +110,6 @@ public:
 private:
 	bool HasTableUpdate() const;
 	IcebergTransactionAlterUpdate *GetAlterUpdate();
-	const IcebergTransactionAlterUpdate *GetAlterUpdate() const;
 	bool CanUseMultiTableCommit(const IcebergTransactionAlterUpdate &alter_update) const;
 	void VerifyAlterUpdateAtomicity(const IcebergTransactionAlterUpdate &alter_update) const;
 	void CleanupMetadataFiles(ClientContext &context, const vector<string> &paths);

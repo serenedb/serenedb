@@ -42,15 +42,6 @@ MetricsManager &MetricsManager::Get(DatabaseInstance &db) {
 	return db.GetMetricsManager();
 }
 
-idx_t MetricsManager::GetMetricCount() const {
-	lock_guard<mutex> guard(registered_metrics_lock);
-	idx_t count = sizeof(internal_metrics) / sizeof(MetricDescriptor) - 1;
-	count += static_cast<idx_t>(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN) -
-	         static_cast<idx_t>(OptimizerType::EXPRESSION_REWRITER) + 1;
-	count += registered_metrics.size();
-	return count;
-}
-
 vector<MetricInfo> MetricsManager::GetAllMetrics() const {
 	lock_guard<mutex> guard(registered_metrics_lock);
 	vector<MetricInfo> result;

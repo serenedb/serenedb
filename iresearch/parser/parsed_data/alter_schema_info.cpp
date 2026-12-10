@@ -23,10 +23,6 @@ CatalogType AlterSchemaInfo::GetCatalogType() const {
 	return CatalogType::SCHEMA_ENTRY;
 }
 
-const Identifier &AlterSchemaInfo::SchemaName() const {
-	return GetQualifiedName().Schema();
-}
-
 const Identifier &AlterSchemaInfo::SchemaCatalog() const {
 	return GetQualifiedName().Catalog();
 }

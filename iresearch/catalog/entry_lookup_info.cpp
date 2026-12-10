@@ -15,11 +15,6 @@ EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, Identifier name_p, 
     : EntryLookupInfo(catalog_type_p, QualifiedName(std::move(name_p)), error_context_p) {
 }
 
-EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, Identifier name_p, optional_ptr<BoundAtClause> at_clause_p,
-                                 QueryErrorContext error_context_p)
-    : EntryLookupInfo(catalog_type_p, QualifiedName(std::move(name_p)), at_clause_p, error_context_p) {
-}
-
 EntryLookupInfo::EntryLookupInfo(const EntryLookupInfo &parent, QualifiedName name_p)
     : EntryLookupInfo(parent, std::move(name_p), parent.argument_count) {
 }

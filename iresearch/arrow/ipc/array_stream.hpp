@@ -24,8 +24,6 @@ public:
 	//! batches instead of the reader
 	explicit IpcArrayStream(IPCStreamReader &borrowed_reader, std::function<void(ArrowArray *)> next = nullptr);
 
-	IPCStreamReader &Reader() const;
-
 	void ToArrayStream(ArrowArrayStream *stream);
 
 private:

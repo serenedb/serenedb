@@ -60,10 +60,6 @@ bool EvalSingle(BoostPredicate pred, const BoostSingle &lhs, const BoostSingle &
 
 } // namespace
 
-bool EvalPredicate(BoostPredicate pred, const BoostSingle &lhs, const BoostSingle &rhs) {
-	return EvalSingle(pred, lhs, rhs);
-}
-
 bool EvalPredicate(BoostPredicate pred, const BoostGeometry &lhs, const BoostGeometry &rhs) {
 	if (!lhs.IsCollection() && !rhs.IsCollection()) {
 		return EvalSingle(pred, lhs.Single(), rhs.Single());

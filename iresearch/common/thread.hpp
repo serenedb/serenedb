@@ -31,9 +31,7 @@ class ClientContext;
 
 struct ThreadUtil {
 	static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
-	static void SleepMicroSeconds(idx_t micros);
 	static thread_id GetThreadId();
-	static string GetThreadIdString();
 };
 
 } // namespace duckdb

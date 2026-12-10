@@ -128,8 +128,6 @@ struct ICUDateFunc {
 	static timestamp_tz_t Add(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
 	//! Subtracts the interval from the timestamp using the calendar
 	static timestamp_tz_t Sub(TZCalendar &calendar, timestamp_tz_t timestamp, interval_t interval);
-	//! Subtracts the latter timestamp from the former timestamp using the calendar
-	static interval_t Sub(TZCalendar &calendar, timestamp_tz_t end_date, timestamp_tz_t start_date);
 	//! Pulls out the bin values from the timestamp assuming it is an instant,
 	//! constructs an ICU timestamp, and then converts that back to a DuckDB instant
 	//! Adding offset doesn't really work around DST because the bin values are ambiguous

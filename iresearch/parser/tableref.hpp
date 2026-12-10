@@ -43,7 +43,6 @@ public:
 public:
 	//! Convert the object to a string
 	virtual string ToString() const = 0;
-	void Print();
 
 	virtual bool Equals(const TableRef &other) const;
 	static bool Equals(const unique_ptr<TableRef> &left, const unique_ptr<TableRef> &right);
@@ -74,7 +73,6 @@ public:
 	}
 
 protected:
-	string BaseToString(string result) const;
 	string BaseToString(string result, const vector<Identifier> &column_name_alias) const;
 	string AliasToString(const vector<Identifier> &column_name_alias) const;
 	string SampleToString() const;

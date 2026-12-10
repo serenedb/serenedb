@@ -9,6 +9,7 @@
 #include "iresearch/logging/log_manager.hpp"
 #ifdef OVERRIDE_ENCRYPTION_UTILS
 #include "iresearch/httpfs/crypto.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 #elif defined(EMSCRIPTEN)
 #include "mbedtls_wrapper.hpp"
 #endif // OVERRIDE_ENCRYPTION_UTILS
@@ -57,15 +58,8 @@ struct HTTPFSExtensionLoader {
 	}
 };
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterHttpfsExtension(ExtensionLoader &loader) {
 	HTTPFSExtensionLoader::Load(loader);
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(httpfs, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

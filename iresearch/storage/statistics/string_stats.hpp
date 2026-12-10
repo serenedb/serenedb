@@ -97,21 +97,11 @@ struct StringStats {
 	//! Construct string stats from a constant
 	DUCKDB_API static void FromConstant(BaseStatistics &stats, string_t input);
 
-	DUCKDB_API static void MergeInConstant(BaseStatistics &stats, string_t input);
-
-	[[deprecated("StringStats::Update is deprecated. Use StringStats::MergeInConstant for non-performance-sensitive "
-	             "code, or StatsWriter<string_t> instead")]] DUCKDB_API static void
-	Update(BaseStatistics &stats, const string_t &value);
-
 	DUCKDB_API static StringStatsType GetMinType(const BaseStatistics &stats);
 	DUCKDB_API static StringStatsType GetMaxType(const BaseStatistics &stats);
 
-	//! Resets the max string length so HasMaxStringLength() is false
-	DUCKDB_API static void ResetMaxStringLength(BaseStatistics &stats);
 	//! Sets the max string length
 	DUCKDB_API static void SetMaxStringLength(BaseStatistics &stats, uint32_t length);
-	//! FIXME: make this part of Set on statistics
-	DUCKDB_API static void SetContainsUnicode(BaseStatistics &stats);
 
 	DUCKDB_API static void Serialize(const BaseStatistics &stats, Serializer &serializer);
 	DUCKDB_API static void Deserialize(Deserializer &deserializer, BaseStatistics &base);
@@ -127,12 +117,6 @@ struct StringStats {
 	                                                     StringStatsType max_type, ExpressionType comparison_type,
 	                                                     string_t constant);
 
-	[[deprecated("StringStats::SetMin without specifying StringStatsType is deprecated - specify either "
-	             "StringStatsType::TRUNCATED_STATS or StringStatsType::EXACT_STATS")]] DUCKDB_API static void
-	SetMin(BaseStatistics &stats, const string_t &value);
-	[[deprecated("StringStats::SetMax without specifying StringStatsType is deprecated - specify either "
-	             "StringStatsType::TRUNCATED_STATS or StringStatsType::EXACT_STATS")]] DUCKDB_API static void
-	SetMax(BaseStatistics &stats, const string_t &value);
 	DUCKDB_API static void SetMin(BaseStatistics &stats, const string_t &value, StringStatsType type);
 	DUCKDB_API static void SetMax(BaseStatistics &stats, const string_t &value, StringStatsType type);
 	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other,

@@ -65,15 +65,6 @@ void ColumnDependencyManager::AddGeneratedColumn(LogicalIndex index, const vecto
 	}
 }
 
-bool ColumnDependencyManager::IsDependencyOf(LogicalIndex gcol, LogicalIndex col) const {
-	auto entry = dependents_map.find(gcol);
-	if (entry == dependents_map.end()) {
-		return false;
-	}
-	auto &list = entry->second;
-	return list.count(col);
-}
-
 bool ColumnDependencyManager::HasDependencies(LogicalIndex index) const {
 	auto entry = dependents_map.find(index);
 	if (entry == dependents_map.end()) {
@@ -82,24 +73,12 @@ bool ColumnDependencyManager::HasDependencies(LogicalIndex index) const {
 	return true;
 }
 
-const logical_index_set_t &ColumnDependencyManager::GetDependencies(LogicalIndex index) const {
-	auto entry = dependents_map.find(index);
-	D_ASSERT(entry != dependents_map.end());
-	return entry->second;
-}
-
 bool ColumnDependencyManager::HasDependents(LogicalIndex index) const {
 	auto entry = dependencies_map.find(index);
 	if (entry == dependencies_map.end()) {
 		return false;
 	}
 	return true;
-}
-
-const logical_index_set_t &ColumnDependencyManager::GetDependents(LogicalIndex index) const {
-	auto entry = dependencies_map.find(index);
-	D_ASSERT(entry != dependencies_map.end());
-	return entry->second;
 }
 
 stack<LogicalIndex> ColumnDependencyManager::GetBindOrder(const ColumnList &columns) {

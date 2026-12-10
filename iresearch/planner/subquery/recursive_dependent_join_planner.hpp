@@ -13,6 +13,7 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/common/reference_map.hpp"
 
 namespace duckdb {
 

@@ -2,15 +2,6 @@
 
 namespace duckdb {
 
-CreateAggregateFunctionInfo::CreateAggregateFunctionInfo(AggregateFunction function)
-    : CreateFunctionInfo(CatalogType::AGGREGATE_FUNCTION_ENTRY), functions(function.name) {
-	SetFunctionName(function.name);
-	function.GetSignature().Verify();
-	required_capability = function.required_capability;
-	functions.AddFunction(std::move(function));
-	internal = true;
-}
-
 CreateAggregateFunctionInfo::CreateAggregateFunctionInfo(AggregateFunctionSet set)
     : CreateFunctionInfo(CatalogType::AGGREGATE_FUNCTION_ENTRY), functions(std::move(set)) {
 	SetFunctionName(functions.name);

@@ -231,9 +231,6 @@ std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str);
 // Extract tables
 std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str);
 
-// Extract headings for TOC
-std::vector<MarkdownSection> ExtractHeadings(std::string_view markdown_str, int32_t max_level = 6);
-
 //===--------------------------------------------------------------------===//
 // Utility Functions
 //===--------------------------------------------------------------------===//
@@ -257,9 +254,6 @@ inline bool NextLine(std::string_view text, size_t &position, std::string_view &
 //             separator - the separator between titles (default " > ")
 std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_view section_id,
                                std::string_view separator = " > ");
-
-// Validate internal links
-bool ValidateInternalLink(std::string_view markdown_str, std::string_view link_target);
 
 // Normalize Markdown content
 std::string NormalizeMarkdown(std::string_view markdown_str);

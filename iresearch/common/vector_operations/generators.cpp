@@ -28,28 +28,6 @@ static void TemplatedGenerateSequence(Vector &result, idx_t count, int64_t start
 	}
 }
 
-void VectorOperations::GenerateSequence(Vector &result, idx_t count, int64_t start, int64_t increment) {
-	if (!result.GetType().IsNumeric()) {
-		throw InvalidTypeException(result.GetType(), "Can only generate sequences for numeric values!");
-	}
-	switch (result.GetType().InternalType()) {
-	case PhysicalType::INT8:
-		TemplatedGenerateSequence<int8_t>(result, count, start, increment);
-		break;
-	case PhysicalType::INT16:
-		TemplatedGenerateSequence<int16_t>(result, count, start, increment);
-		break;
-	case PhysicalType::INT32:
-		TemplatedGenerateSequence<int32_t>(result, count, start, increment);
-		break;
-	case PhysicalType::INT64:
-		TemplatedGenerateSequence<int64_t>(result, count, start, increment);
-		break;
-	default:
-		throw NotImplementedException("Unimplemented type for generate sequence");
-	}
-}
-
 template <class T>
 void TemplatedGenerateSequence(Vector &result, idx_t count, const SelectionVector &sel, int64_t start,
                                int64_t increment) {

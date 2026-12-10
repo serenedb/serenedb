@@ -118,11 +118,6 @@ const Vector &ShreddedVector::GetUnshreddedVector(const Vector &vec) {
 	return StructVector::GetEntries(vec.GetBufferRef()->Cast<ShreddedVectorBuffer>().GetChild())[0];
 }
 
-Vector &ShreddedVector::GetUnshreddedVector(Vector &vec) {
-	VerifyShreddedVector(vec);
-	return StructVector::GetEntries(vec.BufferMutable().Cast<ShreddedVectorBuffer>().GetChild())[0];
-}
-
 const Vector &ShreddedVector::GetShreddedVector(const Vector &vec) {
 	VerifyShreddedVector(vec);
 	return StructVector::GetEntries(vec.GetBufferRef()->Cast<ShreddedVectorBuffer>().GetChild())[1];
@@ -131,24 +126,6 @@ const Vector &ShreddedVector::GetShreddedVector(const Vector &vec) {
 Vector &ShreddedVector::GetShreddedVector(Vector &vec) {
 	VerifyShreddedVector(vec);
 	return StructVector::GetEntries(vec.BufferMutable().Cast<ShreddedVectorBuffer>().GetChild())[1];
-}
-
-void ShreddedVector::Unshred(const Vector &vec, idx_t count) {
-	Vector unshredded_vector(LogicalType::VARIANT(), MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
-	auto &shredded_buffer = vec.GetBufferRef()->Cast<ShreddedVectorBuffer>();
-	VariantUtils::UnshredVariantData(shredded_buffer.GetChild(), unshredded_vector, count);
-	vec.ConstReference(unshredded_vector);
-}
-
-void ShreddedVector::Unshred(const Vector &vec, const SelectionVector &sel, idx_t count) {
-	VerifyShreddedVector(vec);
-	// slice the underlying shredded buffer
-	auto &shredded_buffer = vec.GetBufferRef()->Cast<ShreddedVectorBuffer>();
-	Vector sliced_shredded_buffer(shredded_buffer.GetChild(), sel, count);
-	// unshred the vector
-	Vector unshredded_vector(LogicalType::VARIANT());
-	VariantUtils::UnshredVariantData(sliced_shredded_buffer, unshredded_vector, count);
-	vec.ConstReference(unshredded_vector);
 }
 
 bool ShreddedVector::IsFullyShredded(const Vector &vec) {

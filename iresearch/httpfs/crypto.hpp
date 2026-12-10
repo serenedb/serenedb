@@ -11,7 +11,7 @@ typedef struct evp_cipher_st EVP_CIPHER;
 
 namespace duckdb {
 
-class DUCKDB_EXTENSION_API AESStateSSL : public EncryptionState {
+class AESStateSSL : public EncryptionState {
 
 public:
 	explicit AESStateSSL(unique_ptr<EncryptionStateMetadata> metadata);
@@ -40,7 +40,7 @@ private:
 
 extern "C" {
 
-class DUCKDB_EXTENSION_API AESStateSSLFactory : public duckdb::EncryptionUtil {
+class AESStateSSLFactory : public duckdb::EncryptionUtil {
 public:
 	explicit AESStateSSLFactory();
 	~AESStateSSLFactory() override;

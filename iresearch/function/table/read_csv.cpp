@@ -30,10 +30,6 @@
 
 namespace duckdb {
 
-SerializedCSVReaderOptions::SerializedCSVReaderOptions(CSVReaderOptions options_p, MultiFileOptions file_options_p)
-    : options(std::move(options_p)), file_options(std::move(file_options_p)) {
-}
-
 SerializedCSVReaderOptions::SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter,
                                                        const CSVOption<string> &multi_byte_delimiter)
     : options(single_byte_delimiter, multi_byte_delimiter) {
@@ -45,10 +41,6 @@ unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo &file, const CSVRe
 }
 
 ReadCSVData::ReadCSVData() {
-}
-
-void ReadCSVData::FinalizeRead(ClientContext &context) {
-	BaseCSVData::Finalize();
 }
 
 void ReadCSVTableFunction::ReadCSVAddNamedParameters(TableFunction &table_function) {

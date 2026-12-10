@@ -37,11 +37,7 @@ struct ValueOperations {
 	static bool DistinctFrom(const Value &left, const Value &right);
 	// A > B, NULLs last
 	static bool DistinctGreaterThan(const Value &left, const Value &right);
-	// A >= B, NULLs last
-	static bool DistinctGreaterThanEquals(const Value &left, const Value &right);
 	// A < B, NULLs last
 	static bool DistinctLessThan(const Value &left, const Value &right);
-	// A <= B, NULLs last
-	static bool DistinctLessThanEquals(const Value &left, const Value &right);
 };
 } // namespace duckdb

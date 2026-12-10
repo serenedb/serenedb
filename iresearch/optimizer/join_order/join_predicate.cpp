@@ -93,10 +93,6 @@ ExpressionType JoinPredicate::GetComparisonType() const {
 	return comparison_type;
 }
 
-JoinRelationSet &JoinPredicate::GetSet() const {
-	return filter.get().set;
-}
-
 JoinRelationSet &JoinPredicate::GetLeftSet() const {
 	D_ASSERT(filter.get().left_set);
 	return *filter.get().left_set;
@@ -231,10 +227,6 @@ void JoinPredicateModel::AddDirectEqualityPairClass(JoinRelationSet &pair, idx_t
 
 const vector<reference<JoinPredicate>> &JoinPredicateModel::GetPredicates() const {
 	return all_predicates;
-}
-
-const vector<reference<JoinPredicate>> &JoinPredicateModel::GetEqualityJoinPredicates() const {
-	return equality_join_predicates;
 }
 
 const vector<reference<JoinPredicate>> &JoinPredicateModel::GetSelectivityPredicates() const {

@@ -14,6 +14,8 @@
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/common/type_visitor.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

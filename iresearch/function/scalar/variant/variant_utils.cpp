@@ -122,27 +122,6 @@ void VariantUtils::FindChildValues(const UnifiedVariantVectorData &variant, cons
 	}
 }
 
-vector<uint32_t> VariantUtils::ValueIsNull(const UnifiedVariantVectorData &variant, const SelectionVector &sel,
-                                           idx_t count, optional_idx row) {
-	vector<uint32_t> res;
-	res.reserve(count);
-	for (idx_t i = 0; i < count; i++) {
-		auto row_index = row.IsValid() ? row.GetIndex() : i;
-
-		if (!variant.RowIsValid(row_index)) {
-			res.push_back(static_cast<uint32_t>(i));
-			continue;
-		}
-
-		//! Get the index into 'values'
-		auto type_id = variant.GetTypeId(row_index, sel[i]);
-		if (type_id == VariantLogicalType::VARIANT_NULL) {
-			res.push_back(static_cast<uint32_t>(i));
-		}
-	}
-	return res;
-}
-
 VariantNestedDataCollectionResult
 VariantUtils::CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
                                 const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
@@ -182,36 +161,6 @@ VariantUtils::CollectNestedData(const UnifiedVariantVectorData &variant, Variant
 		return VariantNestedDataCollectionResult(wrong_type);
 	}
 	return VariantNestedDataCollectionResult();
-}
-
-void VariantUtils::TraversePath(const UnifiedVariantVectorData &variant, const vector<VariantPathComponent> &components,
-                                const idx_t count, array_ptr<VariantNestedData> nested_data, ValidityMask &validity,
-                                VariantPathSelection &path_selection) {
-	for (idx_t i = 0; i < components.size(); i++) {
-		auto &component = components[i];
-		auto &input_indices = path_selection.Input(i);
-		auto &output_indices = path_selection.Output(i);
-
-		if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-			throw InternalException("Path indexes are not supported for this function");
-		}
-
-		(void)VariantUtils::CollectNestedData(variant, VariantLogicalType::OBJECT, input_indices, count, optional_idx(),
-		                                      0, nested_data, validity);
-
-		ValidityMask lookup_validity(count);
-		VariantUtils::FindChildValues(variant, component, nullptr, output_indices, lookup_validity, nested_data,
-		                              validity, count);
-
-		for (idx_t j = 0; j < count; j++) {
-			if (!validity.RowIsValid(j)) {
-				continue;
-			}
-			if (lookup_validity.CanHaveNull() && !lookup_validity.RowIsValid(j)) {
-				validity.SetInvalid(j);
-			}
-		}
-	}
 }
 
 Value VariantUtils::ConvertVariantToValue(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_idx) {
@@ -256,142 +205,6 @@ void VariantUtils::FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<u
 			entry = sorted_idx;
 		}
 	}
-}
-
-bool VariantUtils::Verify(const Vector &variant, const SelectionVector &sel_p, idx_t count) {
-	RecursiveUnifiedVectorFormat format;
-	Vector::RecursiveToUnifiedFormat(variant, format);
-
-	//! keys
-	auto &keys = UnifiedVariantVector::GetKeys(format);
-	auto keys_data = keys.GetData<list_entry_t>(keys);
-
-	//! keys_entry
-	auto &keys_entry = UnifiedVariantVector::GetKeysEntry(format);
-	auto keys_entry_data = keys_entry.GetData<string_t>(keys_entry);
-	D_ASSERT(keys_entry.validity.CannotHaveNull());
-
-	//! children
-	auto &children = UnifiedVariantVector::GetChildren(format);
-	auto children_data = children.GetData<list_entry_t>(children);
-
-	//! children.key_id
-	auto &key_id = UnifiedVariantVector::GetChildrenKeysIndex(format);
-	auto key_id_data = key_id.GetData<uint32_t>(key_id);
-
-	//! children.value_id
-	auto &value_id = UnifiedVariantVector::GetChildrenValuesIndex(format);
-	auto value_id_data = value_id.GetData<uint32_t>(value_id);
-
-	//! values
-	auto &values = UnifiedVariantVector::GetValues(format);
-	auto values_data = values.GetData<list_entry_t>(values);
-
-	//! values.type_id
-	auto &type_id = UnifiedVariantVector::GetValuesTypeId(format);
-	auto type_id_data = type_id.GetData<uint8_t>(type_id);
-
-	//! values.byte_offset
-	auto &byte_offset = UnifiedVariantVector::GetValuesByteOffset(format);
-	auto byte_offset_data = byte_offset.GetData<uint32_t>(byte_offset);
-
-	//! data
-	auto &data = UnifiedVariantVector::GetData(format);
-	auto data_data = data.GetData<string_t>(data);
-
-	for (idx_t i = 0; i < count; i++) {
-		auto mapped_row = sel_p.get_index(i);
-		auto index = format.unified.sel->get_index(mapped_row);
-
-		if (!format.unified.validity.RowIsValid(index)) {
-			continue;
-		}
-
-		auto keys_index = keys.sel->get_index(mapped_row);
-		auto children_index = children.sel->get_index(mapped_row);
-		auto values_index = values.sel->get_index(mapped_row);
-		auto data_index = data.sel->get_index(mapped_row);
-
-		D_ASSERT(keys.validity.RowIsValid(keys_index));
-		D_ASSERT(children.validity.RowIsValid(children_index));
-		D_ASSERT(values.validity.RowIsValid(values_index));
-		D_ASSERT(data.validity.RowIsValid(data_index));
-
-		auto keys_list_entry = keys_data[keys_index];
-		auto children_list_entry = children_data[children_index];
-		auto values_list_entry = values_data[values_index];
-		auto &blob = data_data[data_index];
-
-		//! verify keys
-		for (idx_t j = 0; j < keys_list_entry.length; j++) {
-			auto keys_entry_index = keys_entry.sel->get_index(j + keys_list_entry.offset);
-			D_ASSERT(keys_entry.validity.RowIsValid(keys_entry_index));
-			keys_entry_data[keys_entry_index].Verify();
-		}
-		//! verify children
-		for (idx_t j = 0; j < children_list_entry.length; j++) {
-			auto key_id_index = key_id.sel->get_index(j + children_list_entry.offset);
-			if (key_id.validity.RowIsValid(key_id_index)) {
-				auto children_key_id = key_id_data[key_id_index];
-				D_ASSERT(children_key_id < keys_list_entry.length);
-				(void)children_key_id;
-			}
-
-			auto value_id_index = value_id.sel->get_index(j + children_list_entry.offset);
-			D_ASSERT(value_id.validity.RowIsValid(value_id_index));
-			auto children_value_id = value_id_data[value_id_index];
-			D_ASSERT(children_value_id < values_list_entry.length);
-			(void)children_value_id;
-		}
-
-		//! verify values
-		for (idx_t j = 0; j < values_list_entry.length; j++) {
-			auto type_id_index = type_id.sel->get_index(j + values_list_entry.offset);
-			D_ASSERT(type_id.validity.RowIsValid(type_id_index));
-			auto value_type_id = type_id_data[type_id_index];
-			D_ASSERT(value_type_id < static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE));
-
-			auto byte_offset_index = byte_offset.sel->get_index(j + values_list_entry.offset);
-			D_ASSERT(byte_offset.validity.RowIsValid(byte_offset_index));
-			auto value_byte_offset = byte_offset_data[byte_offset_index];
-			D_ASSERT(value_byte_offset <= blob.GetSize());
-
-			if (j == 0) {
-				//! If the root value is NULL, the row itself should be NULL, not use VARIANT_NULL for the value
-				D_ASSERT(value_type_id != static_cast<uint8_t>(VariantLogicalType::VARIANT_NULL));
-			}
-
-			auto blob_data = const_data_ptr_cast(blob.GetData()) + value_byte_offset;
-			switch (static_cast<VariantLogicalType>(value_type_id)) {
-			case VariantLogicalType::OBJECT:
-			case VariantLogicalType::ARRAY: {
-				auto length = VarintDecode<uint32_t>(blob_data);
-				if (!length) {
-					break;
-				}
-				auto children_start_index = VarintDecode<uint32_t>(blob_data);
-				D_ASSERT(children_start_index + length <= children_list_entry.length);
-
-				//! Verify the validity of array/object key_ids
-				for (idx_t child_idx = 0; child_idx < length; child_idx++) {
-					auto child_key_id_index =
-					    key_id.sel->get_index(children_list_entry.offset + children_start_index + child_idx);
-					if (value_type_id == static_cast<uint8_t>(VariantLogicalType::OBJECT)) {
-						D_ASSERT(key_id.validity.RowIsValid(child_key_id_index));
-					} else {
-						D_ASSERT(!key_id.validity.RowIsValid(child_key_id_index));
-					}
-					(void)child_key_id_index;
-				}
-				break;
-			}
-			default:
-				break;
-			}
-		}
-	}
-
-	return true;
 }
 
 LogicalType VariantUtils::ShreddedType(const LogicalType &logical_type) {

@@ -78,11 +78,6 @@ JSONStructureNode::~JSONStructureNode() {
 	}
 }
 
-JSONStructureNode &JSONStructureNode::operator=(JSONStructureNode &&other) noexcept {
-	SwapJSONStructureNode(*this, other);
-	return *this;
-}
-
 JSONStructureDescription &JSONStructureNode::GetOrCreateDescription(const LogicalTypeId type) {
 	if (descriptions.empty()) {
 		// Empty, just put this type in there
@@ -502,11 +497,6 @@ static void SwapJSONStructureDescription(JSONStructureDescription &a, JSONStruct
 
 JSONStructureDescription::JSONStructureDescription(JSONStructureDescription &&other) noexcept {
 	SwapJSONStructureDescription(*this, other);
-}
-
-JSONStructureDescription &JSONStructureDescription::operator=(JSONStructureDescription &&other) noexcept {
-	SwapJSONStructureDescription(*this, other);
-	return *this;
 }
 
 JSONStructureNode &JSONStructureDescription::GetOrCreateChild() {

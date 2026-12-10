@@ -16,18 +16,6 @@ ParsedGrammar::ParsedGrammar(ParsedGrammar &&other) noexcept
 	string_heap.Move(other.string_heap);
 }
 
-ParsedGrammar &ParsedGrammar::operator=(ParsedGrammar &&other) noexcept {
-	if (this != &other) {
-		rules.clear();
-		terminal_rule_override_callbacks.clear();
-		string_heap.Destroy();
-		string_heap.Move(other.string_heap);
-		rules = std::move(other.rules);
-		terminal_rule_override_callbacks = std::move(other.terminal_rule_override_callbacks);
-	}
-	return *this;
-}
-
 ParsedGrammar ParsedGrammar::Parse(const string &grammar) {
 	PEGParser parser;
 	parser.ParseRules(grammar.c_str());

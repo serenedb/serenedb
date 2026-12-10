@@ -20,9 +20,7 @@ public:
 
 public:
 	int64_t AddSchema(const string &schema_name);
-	void DropSchema(const string &schema_name);
 	int64_t AddTable(const string &table_uuid);
-	void DropTable(const string &table_uuid);
 	int64_t AddDataFile(const string &table_uuid);
 	void DeleteDataFile(const string &table_uuid);
 	int64_t AddDeleteFile(const string &table_uuid);

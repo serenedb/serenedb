@@ -5,7 +5,6 @@ add_library_unity(
   cte_node.cpp
   select_node.cpp
   set_operation_node.cpp
-  statement_node.cpp
   update_query_node.cpp
   delete_query_node.cpp
   insert_query_node.cpp

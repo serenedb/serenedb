@@ -12,12 +12,6 @@
 
 namespace duckdb {
 
-ValidityData::ValidityData(idx_t count) : TemplatedValidityData(count) {
-}
-ValidityData::ValidityData(const ValidityMask &original, idx_t count)
-    : TemplatedValidityData(original.GetData(), count) {
-}
-
 void ValidityMask::Combine(const Vector &other, idx_t count) {
 	if (other.GetVectorType() == VectorType::FLAT_VECTOR) {
 		// combine validity masks directly
@@ -73,19 +67,6 @@ void ValidityMask::Combine(const ValidityMask &other, idx_t count) {
 	}
 }
 
-// LCOV_EXCL_START
-string ValidityMask::ToString(idx_t count) const {
-	string result = "Validity Mask (" + to_string(count) + ") [";
-	for (idx_t i = 0; i < count; i++) {
-		result += RowIsValid(i) ? "." : "X";
-	}
-	result += "]";
-	return result;
-}
-
-string ValidityMask::ToString() const {
-	return ValidityMask::ToString(capacity);
-}
 // LCOV_EXCL_STOP
 
 void ValidityMask::Resize(idx_t new_size) {
@@ -130,10 +111,6 @@ void ValidityMask::Slice(const ValidityMask &other, idx_t source_offset, idx_t c
 
 bool ValidityMask::IsAligned(idx_t count) {
 	return count % BITS_PER_VALUE == 0;
-}
-
-void ValidityMask::CopyRange(const ValidityMask &other, idx_t count) {
-	CopySel(other, *FlatVector::IncrementalSelectionVector(), 0, 0, count);
 }
 
 void ValidityMask::CopySel(const ValidityMask &other, const SelectionVector &sel, idx_t source_offset,
@@ -261,74 +238,6 @@ void ValidityMask::SliceInPlace(const ValidityMask &other, idx_t target_offset, 
 		auto &tgt = target_validity[tgt_bit / BITS_PER_VALUE];
 		tgt = (tgt & ~(n_mask << tgt_shift)) | ((bits & n_mask) << tgt_shift);
 		done += n;
-	}
-}
-
-enum class ValiditySerialization : uint8_t { BITMASK = 0, VALID_VALUES = 1, INVALID_VALUES = 2 };
-
-void ValidityMask::Write(WriteStream &writer, idx_t count) {
-	auto valid_values = CountValid(count);
-	auto invalid_values = count - valid_values;
-	auto bitmask_bytes = ValidityMask::ValidityMaskSize(count);
-	auto need_u32 = count >= NumericLimits<uint16_t>::Maximum();
-	auto bytes_per_value = need_u32 ? sizeof(uint32_t) : sizeof(uint16_t);
-	auto valid_value_size = bytes_per_value * valid_values + sizeof(uint32_t);
-	auto invalid_value_size = bytes_per_value * invalid_values + sizeof(uint32_t);
-	if (valid_value_size < bitmask_bytes || invalid_value_size < bitmask_bytes) {
-		auto serialize_valid = valid_value_size < invalid_value_size;
-		// serialize (in)valid value indexes as [COUNT][V0][V1][...][VN]
-		auto flag = serialize_valid ? ValiditySerialization::VALID_VALUES : ValiditySerialization::INVALID_VALUES;
-		writer.Write(flag);
-		writer.Write<uint32_t>(NumericCast<uint32_t>(MinValue(valid_values, invalid_values)));
-		for (idx_t i = 0; i < count; i++) {
-			if (RowIsValid(i) == serialize_valid) {
-				if (need_u32) {
-					writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(i));
-				} else {
-					writer.Write<uint16_t>(UnsafeNumericCast<uint16_t>(i));
-				}
-			}
-		}
-	} else {
-		// serialize the entire bitmask
-		writer.Write(ValiditySerialization::BITMASK);
-		writer.WriteData(const_data_ptr_cast(GetData()), bitmask_bytes);
-	}
-}
-
-void ValidityMask::Read(ReadStream &reader, idx_t count) {
-	Initialize(count);
-	// deserialize the storage type
-	auto flag = reader.Read<ValiditySerialization>();
-	switch (flag) {
-	case ValiditySerialization::BITMASK:
-		// deserialize the bitmask
-		reader.ReadData(data_ptr_cast(GetData()), ValidityMask::ValidityMaskSize(count));
-		return;
-	case ValiditySerialization::VALID_VALUES:
-	case ValiditySerialization::INVALID_VALUES:
-		break;
-	default:
-		throw DataCorruptionException("Corrupted validity mask: unrecognized serialization type %u",
-		                              static_cast<uint8_t>(flag));
-	}
-	auto is_u32 = count >= NumericLimits<uint16_t>::Maximum();
-	auto is_valid = flag == ValiditySerialization::VALID_VALUES;
-	idx_t serialize_count = reader.Read<uint32_t>();
-	if (serialize_count > count) {
-		throw DataCorruptionException("Corrupted validity mask: entry count %llu exceeds the mask size of %llu",
-		                              serialize_count, count);
-	}
-	if (is_valid) {
-		SetAllInvalid(count);
-	}
-	for (idx_t i = 0; i < serialize_count; i++) {
-		idx_t index = is_u32 ? reader.Read<uint32_t>() : reader.Read<uint16_t>();
-		if (index >= count) {
-			throw DataCorruptionException("Corrupted validity mask: index %llu exceeds the mask size of %llu", index,
-			                              count);
-		}
-		Set(index, is_valid);
 	}
 }
 

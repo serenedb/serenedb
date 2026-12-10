@@ -1372,14 +1372,6 @@ unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, double s
 	return make_uniq<TPCHDBGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
 }
 
-void DBGenWrapper::LoadTPCHData(ClientContext &context, double flt_scale, const Identifier &catalog_name,
-                                const Identifier &schema, string suffix, int children, int current_step) {
-	auto generator = CreateDBGenGenerator(context, flt_scale, catalog_name, schema, std::move(suffix), children,
-	                                      current_step);
-	while (!generator->GenerateNext()) {
-	}
-}
-
 string DBGenWrapper::GetQuery(int query) {
 	if (query <= 0 || query > TPCH_QUERIES_COUNT) {
 		throw SyntaxException("Out of range TPC-H query number %d", query);

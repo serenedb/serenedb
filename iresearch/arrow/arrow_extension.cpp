@@ -6,12 +6,11 @@
 #include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
 #include "iresearch/arrow/write_arrow_stream.hpp"
 #include "iresearch/arrow/writer/to_arrow_ipc.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
-namespace {
-
-void LoadInternal(ExtensionLoader &loader) {
+void RegisterArrowExtension(ExtensionLoader &loader) {
 	ext_arrow::RegisterReadArrowStream(loader);
 	ext_arrow::RegisterArrowKvMetadata(loader);
 	ext_arrow::RegisterArrowStreamCopyFunction(loader);
@@ -19,12 +18,4 @@ void LoadInternal(ExtensionLoader &loader) {
 	ext_arrow::ToArrowIPCFunction::RegisterToIPCFunction(loader);
 }
 
-} // namespace
-
 } // namespace duckdb
-
-extern "C" {
-DUCKDB_CPP_EXTENSION_ENTRY(arrow, loader) {
-	duckdb::LoadInternal(loader);
-}
-}

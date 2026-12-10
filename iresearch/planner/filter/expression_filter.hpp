@@ -62,8 +62,6 @@ public:
 	static FilterPropagateResult CheckExpressionStatistics(const Expression &expr, const BaseStatistics &stats);
 	static FilterPropagateResult CheckExpressionStatistics(optional_ptr<ClientContext> context_p,
 	                                                       const Expression &expr, const BaseStatistics &stats);
-	static FilterPropagateResult CheckExpressionStatistics(const Expression &expr,
-	                                                       array_ptr<const BaseStatistics> input_stats);
 	static FilterPropagateResult CheckExpressionStatistics(optional_ptr<ClientContext> context_p,
 	                                                       const Expression &expr,
 	                                                       array_ptr<const BaseStatistics> input_stats);
@@ -86,9 +84,6 @@ public:
 	static bool IsRootOptionalFilter(const TableFilter &filter);
 	//! Check if the root of a table filter tree is a non-selectivity optional filter wrapper
 	static bool IsRootNonSelectivityOptionalFilter(const TableFilter &filter);
-	//! If this is an optional/selectivity-optional wrapper around a root dynamic filter,
-	//! return the shared dynamic filter state.
-	static shared_ptr<DynamicFilterData> GetRootOptionalDynamicFilterData(const TableFilter &filter);
 	//! Dynamic filter data under optional wrappers or ANDs
 	static shared_ptr<DynamicFilterData> GetOptionalDynamicFilterData(const TableFilter &filter);
 
@@ -100,7 +95,6 @@ public:
 	FilterPropagateResult CheckStatistics(const BaseStatistics &stats, TableFilterState &state) const;
 
 	string ToString(const string &column_name) const;
-	string DebugToString() const;
 	bool Equals(const ExpressionFilter &other) const;
 	unique_ptr<ExpressionFilter> Copy() const;
 	unique_ptr<Expression> ToExpression(const Expression &column) const override;

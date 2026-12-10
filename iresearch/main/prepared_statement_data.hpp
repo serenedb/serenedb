@@ -59,8 +59,6 @@ public:
 	void PopulateMissingParameterValues(ClientContext &context, identifier_map_t<BoundParameterData> &values) const;
 	//! Bind a set of values to the prepared statement data
 	DUCKDB_API void Bind(ClientContext &context, const identifier_map_t<BoundParameterData> &values);
-	//! Get the expected SQL Type of the bound parameter
-	DUCKDB_API LogicalType GetType(const Identifier &identifier);
 	//! Try to get the expected SQL Type of the bound parameter
 	DUCKDB_API bool TryGetType(const Identifier &identifier, LogicalType &result);
 };

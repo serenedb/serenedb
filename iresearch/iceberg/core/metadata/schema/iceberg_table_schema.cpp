@@ -211,16 +211,6 @@ const LogicalType &IcebergTableSchema::GetColumnTypeFromFieldId(idx_t field_id) 
 	return GetColumnByFieldId(field_id).type;
 }
 
-void IcebergTableSchema::GetColumnNamesAndTypes(vector<string> &names, vector<LogicalType> &types) const {
-	names.reserve(columns.size());
-	types.reserve(columns.size());
-	for (auto &column_p : columns) {
-		auto &column = *column_p;
-		names.push_back(column.name);
-		types.push_back(column.type);
-	}
-}
-
 void IcebergTableSchema::GetFieldIdValues(child_list_t<Value> &values) const {
 	for (auto &column : columns) {
 		values.emplace_back(column->name, GetFieldIdValue(*column));

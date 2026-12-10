@@ -206,11 +206,6 @@ void CSVErrorHandler::Insert(idx_t boundary_idx, idx_t rows) {
 	lines.Add(boundary_idx, rows);
 }
 
-void CSVErrorHandler::NewMaxLineSize(idx_t scan_line_size) {
-	lock_guard<mutex> parallel_lock(main_mutex);
-	max_line_length = std::max(scan_line_size, max_line_length);
-}
-
 bool CSVErrorHandler::AnyErrors() {
 	lock_guard<mutex> parallel_lock(main_mutex);
 	return !errors.empty();
@@ -346,16 +341,6 @@ void CSVErrorHandler::FillRejectsTable(InternalAppender &errors_appender, const 
 			errors_appender.EndRow();
 		}
 	}
-}
-
-idx_t CSVErrorHandler::GetMaxLineLength() {
-	lock_guard<mutex> parallel_lock(main_mutex);
-	return max_line_length;
-}
-
-void CSVErrorHandler::DontPrintErrorLine() {
-	lock_guard<mutex> parallel_lock(main_mutex);
-	print_line = false;
 }
 
 void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {
@@ -705,10 +690,6 @@ bool CSVErrorHandler::CanGetLine(idx_t boundary_index) {
 	return lines.Known(boundary_index);
 }
 
-idx_t CSVErrorHandler::GetLine(const LinesPerBoundary &error_info) {
-	lock_guard<mutex> parallel_lock(main_mutex);
-	return GetLineInternal(error_info);
-}
 idx_t CSVErrorHandler::GetLineInternal(const LinesPerBoundary &error_info) {
 	return lines.Line(error_info.boundary_idx, error_info.lines_in_batch);
 }

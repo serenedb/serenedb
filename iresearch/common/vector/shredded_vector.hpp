@@ -57,16 +57,10 @@ struct ShreddedVector {
 	}
 	//! Get the underlying vector holding the unshredded data
 	DUCKDB_API static const Vector &GetUnshreddedVector(const Vector &vec);
-	//! Get the underlying vector holding the unshredded data
-	DUCKDB_API static Vector &GetUnshreddedVector(Vector &vec);
 	//! Get the underlying vector holding the shredded data
 	DUCKDB_API static const Vector &GetShreddedVector(const Vector &vec);
 	//! Get the underlying vector holding the shredded data
 	DUCKDB_API static Vector &GetShreddedVector(Vector &vec);
-
-	//! Unshred a shredded vector
-	DUCKDB_API static void Unshred(const Vector &vec, idx_t count);
-	DUCKDB_API static void Unshred(const Vector &vec, const SelectionVector &sel, idx_t count);
 
 	//! Returns whether or not the vector is fully shredded
 	DUCKDB_API static bool IsFullyShredded(const Vector &vec);

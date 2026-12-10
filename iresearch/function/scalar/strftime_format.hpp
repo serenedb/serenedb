@@ -157,7 +157,6 @@ public:
 		timestamp_ns_t ToTimestampNS();
 
 		bool TryToDate(date_t &result);
-		bool TryToTime(dtime_t &result);
 		bool TryToTimestamp(timestamp_t &result);
 		bool TryToTimestampNS(timestamp_ns_t &result);
 
@@ -168,7 +167,6 @@ public:
 	bool operator!=(const StrpTimeFormat &other) const {
 		return format_specifier != other.format_specifier;
 	}
-	DUCKDB_API static ParseResult Parse(const string &format, const string &text);
 	DUCKDB_API static bool TryParse(const string &format, const string &text, ParseResult &result);
 
 	DUCKDB_API bool Parse(string_t str, ParseResult &result, bool strict = false) const;
@@ -177,10 +175,8 @@ public:
 
 	DUCKDB_API bool TryParseDate(const char *data, size_t size, date_t &result) const;
 	DUCKDB_API bool TryParseTimestamp(const char *data, size_t size, timestamp_t &result) const;
-	DUCKDB_API bool TryParseTimestampNS(const char *data, size_t size, timestamp_ns_t &result) const;
 
 	DUCKDB_API bool TryParseDate(string_t str, date_t &result, string &error_message) const;
-	DUCKDB_API bool TryParseTime(string_t str, dtime_t &result, string &error_message) const;
 	DUCKDB_API bool TryParseTimestamp(string_t str, timestamp_t &result, string &error_message) const;
 	DUCKDB_API bool TryParseTimestampNS(string_t str, timestamp_ns_t &result, string &error_message) const;
 

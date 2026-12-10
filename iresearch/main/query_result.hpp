@@ -61,7 +61,6 @@ public:
 	DUCKDB_API const ExceptionType &GetErrorType() const;
 	DUCKDB_API const std::string &GetError() const;
 	DUCKDB_API ErrorData &GetErrorObject();
-	DUCKDB_API const ErrorData &GetErrorObject() const;
 
 private:
 	//! The type of the statement that created this result
@@ -143,18 +142,11 @@ public:
 	}
 
 public:
-	//! Returns the query's current state. Does not participate in execution.
-	DUCKDB_API QueryResultState Poll();
 	//! Executes a single task of the query on the calling thread. Decides nothing: READY means the engine is
 	//! waiting for the retention decision, and every further call returns READY, running nothing, until a
 	//! stream is opened or a retained-side call (Materialize, Complete, Collection, ...) is made.
 	DUCKDB_API QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
-	//! Blocks until a task is runnable or the engine is waiting on the caller. Runs no task.
-	DUCKDB_API void WaitForTask();
 	DUCKDB_API const ResultFormat &Format() const;
-	//! Non-blocking. Tells the engine to fully materialize the result. Call Collection(), Fetch[Raw](), or
-	//! ExecuteTask() to execute tasks, or (if multithreaded) Poll until the result is complete.
-	DUCKDB_API void Materialize();
 	//! Blocking. Tells the engine to fully materialize the result. Participates in execution of the query.
 	DUCKDB_API void Complete();
 	template <class FORMAT = ChunkFormat>
@@ -180,8 +172,6 @@ public:
 	//! Ends the query if it is still open. Idempotent.
 	DUCKDB_API void Close();
 	DUCKDB_API unique_ptr<QueryResult> TakeCollectorResult();
-	//! Whether this result is still the connection's open result.
-	DUCKDB_API bool IsOpen();
 
 	//! Returns the name of the column for the given index
 	DUCKDB_API const Identifier &ColumnName(idx_t index) const;
@@ -203,15 +193,6 @@ public:
 	//! Fetches a DataChunk from the query result. The vectors are not normalized and hence any vector types can be
 	//! returned. Will materialize the full result into a CDC if it hadn't yet. Chunk format only
 	DUCKDB_API unique_ptr<DataChunk> FetchRaw();
-	//! Converts the QueryResult to a string
-	DUCKDB_API string ToString();
-	//! Converts the QueryResult to a box-rendered string
-	DUCKDB_API string ToBox(BoxRendererContext &context, const BoxRendererConfig &config);
-	//! Prints the QueryResult to the console
-	DUCKDB_API void Print();
-	//! Returns true if the two results are identical; false otherwise. Note that this method is destructive; it calls
-	//! Fetch() until both results are exhausted. The data in the results will be lost.
-	DUCKDB_API bool Equals(QueryResult &other, bool compare_names = true);
 
 	bool TryFetchOrError(unique_ptr<DataChunk> &result, ErrorData &error) {
 		try {
@@ -256,7 +237,6 @@ private:
 	//! Takes the rows only: the handle already holds the format and state its buffer settled at submission
 	void AdoptCollected(QueryResult &produced);
 	DUCKDB_API void PrepareCollected(const char *expected);
-	DUCKDB_API const ResultFormatGlobalState &CheckedFormatState(const char *expected) const;
 	[[noreturn]] void ThrowFormatMismatch(const char *expected) const;
 
 private:
@@ -361,9 +341,6 @@ public:
 	iterator end() { // NOLINT: match stl API
 		return QueryResultIterator(nullptr);
 	}
-
-protected:
-	DUCKDB_API string HeaderToString();
 
 private:
 	QueryResult(const QueryResult &) = delete;

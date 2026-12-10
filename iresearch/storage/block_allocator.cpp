@@ -245,10 +245,6 @@ BlockAllocator &BlockAllocator::Get(DatabaseInstance &db) {
 	return *db.config.block_allocator;
 }
 
-BlockAllocator &BlockAllocator::Get(AttachedDatabase &db) {
-	return Get(db.GetDatabase());
-}
-
 void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 	lock_guard<mutex> guard(physical_memory_lock);
 

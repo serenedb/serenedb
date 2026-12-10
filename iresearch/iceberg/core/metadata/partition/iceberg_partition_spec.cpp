@@ -115,15 +115,6 @@ optional_ptr<const IcebergPartitionSpecField> IcebergPartitionSpec::TryGetFieldB
 	return nullptr;
 }
 
-const IcebergPartitionSpecField &IcebergPartitionSpec::GetFieldBySourceId(idx_t source_id) const {
-	auto res = TryGetFieldBySourceId(source_id);
-	if (!res) {
-		throw InvalidConfigurationException("Field with source_id %d doesn't exist in this partition spec (id %d)",
-		                                    source_id, spec_id);
-	}
-	return *res;
-}
-
 JSONMutableValue IcebergPartitionSpec::FieldsToJSON(JSONWriter &writer) const {
 	auto fields_array = writer.CreateArray();
 	for (auto &field : fields) {

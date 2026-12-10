@@ -27,7 +27,6 @@ enum class TableReferenceType : uint8_t {
 	PIVOT = 9,            // pivot statement
 	SHOW_REF = 10,        // SHOW statement
 	COLUMN_DATA = 11,     // column data collection
-	DELIM_GET = 12,       // Delim get ref
 	BOUND_TABLE_REF = 13, // Bound table ref
 	MATCH_RECOGNIZE = 14  // MATCH_RECOGNIZE
 };

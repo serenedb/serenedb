@@ -65,8 +65,6 @@ public:
 
 public:
 	DUCKDB_API ColumnDataCollection &Get();
-	//! Hands the collection over; the instance holds nothing afterward
-	DUCKDB_API unique_ptr<ColumnDataCollection> Take();
 	//! The next chunk, scanned with DISALLOW_ZERO_COPY; null at the end and forever after. Never changes
 	//! the stored data
 	DUCKDB_API unique_ptr<DataChunk> FetchRaw();

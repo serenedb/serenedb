@@ -33,7 +33,6 @@
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/tableref/delimgetref.hpp"
 #include "iresearch/parser/tokens.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/bound_statement.hpp"
@@ -369,9 +368,6 @@ public:
 	//! table-function passthrough.
 	static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(LogicalOperator &op);
 
-	static vector<unique_ptr<BoundConstraint>> BindConstraints(ClientContext &context,
-	                                                           const vector<unique_ptr<Constraint>> &constraints,
-	                                                           const Identifier &table_name, const ColumnList &columns);
 	vector<unique_ptr<BoundConstraint>> BindConstraints(const vector<unique_ptr<Constraint>> &constraints,
 	                                                    const Identifier &table_name, const ColumnList &columns);
 	vector<unique_ptr<BoundConstraint>> BindConstraints(const TableCatalogEntry &table);
@@ -567,8 +563,6 @@ public:
 	BindingMode GetBindingMode();
 	void AddTableName(string table_name);
 	void AddReplacementScan(const Identifier &table_name, unique_ptr<TableRef> replacement);
-	const unordered_set<string> &GetTableNames();
-	identifier_map_t<unique_ptr<TableRef>> &GetReplacementScans();
 	CatalogEntryRetriever &EntryRetriever() {
 		return entry_retriever;
 	}
@@ -599,7 +593,6 @@ public:
 	void BindDefaultValue(const ColumnDefinition &column, vector<unique_ptr<Expression>> &bound_defaults,
 	                      const SchemaCatalogEntry &schema);
 	unique_ptr<ParsedExpression> GetSQLValueFunction(const Identifier &column_name);
-	Identifier GetExpressionName(const ParsedExpression &expr);
 
 private:
 	//! The parent binder (if any)
@@ -670,7 +663,6 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
-	BoundStatement Bind(RelationStatement &stmt);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);
@@ -727,7 +719,6 @@ private:
 	BoundStatement BindNode(SetOperationNode &node);
 	BoundStatement BindNode(RecursiveCTENode &node);
 	BoundStatement BindNode(QueryNode &node);
-	BoundStatement BindNode(StatementNode &node);
 	BoundStatement BindNode(InsertQueryNode &node);
 	vector<const_reference<TriggerCatalogEntry>> FiringTriggers(TableCatalogEntry &table, TriggerTiming timing,
 	                                                            TriggerEventType event_type, TriggerForEach for_each);
@@ -773,7 +764,6 @@ private:
 	BoundStatement Bind(SubqueryRef &ref);
 	BoundStatement Bind(TableFunctionRef &ref);
 	BoundStatement Bind(EmptyTableRef &ref);
-	BoundStatement Bind(DelimGetRef &ref);
 	BoundStatement Bind(ExpressionListRef &ref);
 	BoundStatement Bind(ColumnDataRef &ref);
 	BoundStatement Bind(PivotRef &expr);
@@ -795,7 +785,6 @@ private:
 	                                 vector<pair<Identifier, unique_ptr<Expression>>> &named_arguments,
 	                                 BoundStatement &subquery, bool &table_in_out, ErrorData &error);
 	void BindTableInTableOutFunction(vector<unique_ptr<ParsedExpression>> &expressions, BoundStatement &subquery);
-	BoundStatement BindTableFunction(TableFunction &function, vector<Value> parameters);
 	BoundStatement BindTableFunctionInternal(BoundTableFunction &table_function, const TableFunctionRef &ref,
 	                                         vector<Value> parameters, named_argument_map_t named_parameters,
 	                                         vector<LogicalType> input_table_types,

@@ -105,12 +105,4 @@ const CompiledGrammar &CompiledGrammar::Passthrough() {
 	return grammar;
 }
 
-optional_ptr<const CompiledGrammarRule> CompiledGrammar::GetRule(const string &rule_name) const {
-	auto entry = rules.find(rule_name);
-	if (entry == rules.end()) {
-		return nullptr;
-	}
-	return *entry->second;
-}
-
 } // namespace duckdb

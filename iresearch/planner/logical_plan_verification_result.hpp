@@ -81,7 +81,6 @@ struct LogicalPlanVerificationConstructIdentity {
 	Function(LogicalPlanVerificationFunctionIdentity identity);
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity
 	SourceFunction(LogicalPlanVerificationFunctionIdentity identity);
-	DUCKDB_API static LogicalPlanVerificationConstructIdentity LogicalTypeValue(LogicalType type);
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity BindingTypeMismatch(LogicalType expected_type,
 	                                                                               LogicalType actual_type);
 	DUCKDB_API static LogicalPlanVerificationConstructIdentity Extension(string identifier);

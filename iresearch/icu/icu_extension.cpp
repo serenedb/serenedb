@@ -27,6 +27,7 @@
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/icu/datetime/timezone.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 #include <cassert>
 
@@ -487,7 +488,7 @@ static bool IsTimeZoneName(std::string_view name) {
 	return true;
 }
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterIcuExtension(ExtensionLoader &loader) {
 	// iterate over all the collations
 	for (auto &collation : collation::Collator::GetCollations()) {
 		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
@@ -546,10 +547,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-
-DUCKDB_CPP_EXTENSION_ENTRY(icu, loader) { // NOLINT
-	duckdb::LoadInternal(loader);
-}
-}

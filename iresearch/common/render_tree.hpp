@@ -71,7 +71,6 @@ public:
 public:
 	optional_ptr<RenderTreeNode> GetNode(idx_t x, idx_t y);
 	void SetNode(idx_t x, idx_t y, unique_ptr<RenderTreeNode> node);
-	bool HasNode(idx_t x, idx_t y);
 	void SanitizeKeyNames();
 
 private:

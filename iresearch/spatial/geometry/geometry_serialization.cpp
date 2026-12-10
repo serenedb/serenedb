@@ -306,12 +306,4 @@ uint32_t Serde::TryGetBounds(const string_t &blob, Box2D<float> &bbox) {
 	return count;
 }
 
-bool Serde::TryGetBounds(const Value &value, Box2D<float> &bbox) {
-	if (value.IsNull()) {
-		return false;
-	}
-	const auto &blob = StringValue::Get(value);
-	return TryGetBounds(string_t(blob.data(), static_cast<uint32_t>(blob.size())), bbox) != 0;
-}
-
 } // namespace duckdb

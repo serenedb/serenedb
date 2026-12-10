@@ -8,11 +8,6 @@
 
 namespace duckdb {
 
-string TableRef::BaseToString(string result) const {
-	vector<Identifier> column_name_alias;
-	return BaseToString(std::move(result), column_name_alias);
-}
-
 string TableRef::AliasToString(const vector<Identifier> &column_name_alias) const {
 	string result;
 	if (!alias.empty()) {
@@ -61,10 +56,6 @@ void TableRef::CopyProperties(TableRef &target) const {
 	target.query_location = query_location;
 	target.sample = sample ? sample->Copy() : nullptr;
 	target.external_dependency = external_dependency;
-}
-
-void TableRef::Print() {
-	Printer::Print(ToString());
 }
 
 bool TableRef::Equals(const unique_ptr<TableRef> &left, const unique_ptr<TableRef> &right) {

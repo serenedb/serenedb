@@ -21,8 +21,6 @@ namespace duckdb {
 //! type.
 class Time {
 public:
-	//! Convert a string in the format "hh:mm:ss" to a time object
-	DUCKDB_API static dtime_t FromString(const string &str, bool strict = false, optional_ptr<int32_t> nanos = nullptr);
 	DUCKDB_API static dtime_t FromCString(const char *buf, idx_t len, bool strict = false,
 	                                      optional_ptr<int32_t> nanos = nullptr);
 	DUCKDB_API static bool TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict = false,
@@ -39,8 +37,6 @@ public:
 	DUCKDB_API static bool TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time);
 	DUCKDB_API static idx_t FieldsEnd(const char *buf, idx_t len);
 
-	//! Convert a time object to a string in the format "hh:mm:ss"
-	DUCKDB_API static string ToString(dtime_t time);
 	//! Convert a UTC offset to ±HH[:MM]
 	DUCKDB_API static string ToUTCOffset(int hour_offset, int minute_offset);
 	static constexpr idx_t UTC_OFFSET_MAX_LENGTH = 1 + 2 + 1 + 2 + 1 + 2;

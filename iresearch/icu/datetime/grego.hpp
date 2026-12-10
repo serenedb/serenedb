@@ -104,8 +104,6 @@ struct Grego {
 		const auto dow = int32_t((int64_t(julian) + 1) % 7);
 		return dow + (dow < 0 ? 8 : 1);
 	}
-	//! The ordinal of the day of week within its month: 1, 2, 3, 4 or -1 for the last one
-	static int32_t DayOfWeekInMonth(int32_t year, int32_t month, int32_t dom);
 
 	//! Converts a Julian day to milliseconds since 1970-01-01
 	static int64_t JulianDayToMillis(int32_t julian) {

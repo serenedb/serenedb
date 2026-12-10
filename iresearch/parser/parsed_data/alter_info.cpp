@@ -46,14 +46,4 @@ bool AlterInfo::IsAddUniqueConstraint() const {
 	return constraint_info.constraint->type == ConstraintType::UNIQUE;
 }
 
-bool AlterInfo::IsAddPrimaryKey() const {
-	if (!IsAddUniqueConstraint()) {
-		return false;
-	}
-
-	auto &table_info = Cast<AlterTableInfo>();
-	auto &constraint_info = table_info.Cast<AddConstraintInfo>();
-	return constraint_info.constraint->Cast<UniqueConstraint>().IsPrimaryKey();
-}
-
 } // namespace duckdb

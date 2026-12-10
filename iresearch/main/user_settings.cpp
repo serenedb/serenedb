@@ -100,11 +100,6 @@ SettingLookupResult GlobalUserSettings::TryGetSetting(idx_t setting_index, Value
 	return SettingLookupResult();
 }
 
-bool GlobalUserSettings::HasExtensionOption(const Identifier &name) const {
-	lock_guard<mutex> l(lock);
-	return extension_parameters.find(name) != extension_parameters.end();
-}
-
 idx_t GlobalUserSettings::AddExtensionOption(const Identifier &name, ExtensionOption extension_option) {
 	lock_guard<mutex> l(lock);
 	const auto new_option = extension_parameters.emplace(make_pair(name, std::move(extension_option)));

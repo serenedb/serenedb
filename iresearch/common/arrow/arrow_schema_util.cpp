@@ -103,11 +103,6 @@ void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out) {
 	}
 }
 
-void ArrowSchemaMoveTo(ArrowSchema &source, ArrowSchema &out) {
-	out = source;
-	source.release = nullptr;
-}
-
 ArrowMetadataPairs ArrowMetadataRead(const char *metadata) {
 	ArrowMetadataPairs pairs;
 	if (!metadata) {

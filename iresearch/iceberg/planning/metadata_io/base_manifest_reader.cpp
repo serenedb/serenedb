@@ -21,10 +21,6 @@ void BaseManifestReader::InitializeInternal() {
 	initialized = true;
 }
 
-const IcebergAvroScanInfo &BaseManifestReader::GetScanInfo() const {
-	return *scan.scan_info;
-}
-
 void BaseManifestReader::ScanInternal() {
 	if (!initialized) {
 		InitializeInternal();

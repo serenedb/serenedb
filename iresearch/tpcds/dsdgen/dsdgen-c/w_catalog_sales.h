@@ -64,5 +64,4 @@ struct W_CATALOG_SALES_TBL {
 };
 
 int mk_w_catalog_sales(void *info_arr, ds_key_t index);
-int vld_w_catalog_sales(int nTable, ds_key_t kRow, int *Permutation);
 #endif

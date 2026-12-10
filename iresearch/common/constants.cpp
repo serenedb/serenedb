@@ -55,20 +55,8 @@ uint64_t PreviousPowerOfTwo(uint64_t v) {
 	return NextPowerOfTwo((v / 2) + 1);
 }
 
-bool IsInvalidSchema(const string &str) {
-	return str.empty();
-}
-
 bool IsInvalidCatalog(const string &str) {
 	return str.empty();
-}
-
-bool IsRowIdColumnId(column_t column_id) {
-	return column_id == COLUMN_IDENTIFIER_ROW_ID;
-}
-
-bool IsRowNumberColumnId(column_t column_id) {
-	return column_id == COLUMN_IDENTIFIER_ROW_NUMBER;
 }
 
 bool IsVirtualColumn(column_t column_id) {

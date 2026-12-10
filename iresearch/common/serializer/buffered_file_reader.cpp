@@ -7,14 +7,6 @@
 
 namespace duckdb {
 
-BufferedFileReader::BufferedFileReader(FileSystem &fs, const char *path, FileLockType lock_type,
-                                       optional_ptr<FileOpener> opener)
-    : fs(fs), data(make_unsafe_uniq_array_uninitialized<data_t>(BUFFER_SIZE)), total_read(0) {
-	SetReadWindow(data.get(), 0);
-	handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | lock_type, opener.get());
-	file_size = NumericCast<idx_t>(fs.GetFileSize(*handle));
-}
-
 BufferedFileReader::BufferedFileReader(FileSystem &fs, unique_ptr<FileHandle> handle_p)
     : fs(fs), data(make_unsafe_uniq_array_uninitialized<data_t>(BUFFER_SIZE)), handle(std::move(handle_p)),
       total_read(0) {
@@ -49,20 +41,10 @@ void BufferedFileReader::Underflow(QueryContext context, data_ptr_t target_buffe
 	}
 }
 
-bool BufferedFileReader::Finished() {
-	return CurrentOffset() == file_size;
-}
-
 void BufferedFileReader::Seek(uint64_t location) {
 	D_ASSERT(location <= file_size);
 	handle->Seek(location);
 	total_read = location;
-	SetReadWindow(data.get(), 0);
-}
-
-void BufferedFileReader::Reset() {
-	handle->Reset();
-	total_read = 0;
 	SetReadWindow(data.get(), 0);
 }
 

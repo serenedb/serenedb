@@ -42,13 +42,6 @@ StructColumnReader::StructColumnReader(const ParquetReader &reader, const Parque
 	}
 }
 
-ColumnReader &StructColumnReader::GetChildReader(idx_t child_idx) {
-	if (!child_readers[child_idx]) {
-		throw InternalException("StructColumnReader::GetChildReader(%d) - but this child reader is not set", child_idx);
-	}
-	return *child_readers[child_idx].get();
-}
-
 void StructColumnReader::InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
                                         const ArenaSpan<ColumnChunk> &columns, ThriftFileTransport &transport_p) {
 	for (auto &child : child_readers) {

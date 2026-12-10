@@ -47,16 +47,11 @@ public:
 	DUCKDB_API void Close();
 	//! Flush all changes and fsync the file to disk
 	DUCKDB_API void Sync();
-	//! Fsync the file handle without flushing the buffer
-	DUCKDB_API void SyncHandle();
 	//! Flush the buffer to the file (without sync)
 	DUCKDB_API void Flush();
-	//! Returns the current size of the file
-	DUCKDB_API idx_t GetFileSize();
 	//! Truncate the size to a previous size (given that size <= GetFileSize())
 	DUCKDB_API void Truncate(idx_t size);
 
-	DUCKDB_API idx_t GetTotalWritten() const;
 	//! The CRC32C of the bytes written since the last call, of a stream that keeps it
 	DUCKDB_API uint32_t Checksum();
 

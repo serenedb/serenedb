@@ -380,8 +380,6 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 //===--------------------------------------------------------------------===//
 // Regexp Extract
 //===--------------------------------------------------------------------===//
-RegexpExtractBindData::RegexpExtractBindData() {
-}
 
 RegexpExtractBindData::RegexpExtractBindData(duckdb_re2::RE2::Options options, string constant_string_p,
                                              bool constant_pattern, int8_t group_index, bool no_match_returns_input)

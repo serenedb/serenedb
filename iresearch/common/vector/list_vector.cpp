@@ -35,14 +35,6 @@ VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p, count_t count
 	child = make_uniq<Vector>(Vector::Ref(parent.GetChild()));
 }
 
-VectorListBuffer::VectorListBuffer(AllocatedData allocated_data_p, count_t count, VectorListBuffer &parent)
-    : StandardVectorBuffer(std::move(allocated_data_p), count, sizeof(list_entry_t)) {
-	buffer_type = VectorBufferType::LIST_BUFFER;
-	auto &parent_child = parent.GetChildMutable();
-	child = std::move(parent_child);
-	parent_child = make_uniq<Vector>(Vector::Ref(*child));
-}
-
 void VectorListBuffer::Reserve(idx_t to_reserve) {
 	child->Reserve(to_reserve);
 }
@@ -354,23 +346,6 @@ void ListVector::Append(Vector &target, const Vector &source, const SelectionVec
 	target_buffer.AppendToChild(source, sel, source_size);
 }
 
-void ListVector::PushBack(Vector &target, const Value &insert) {
-	auto &target_buffer = target.BufferMutable().Cast<VectorListBuffer>();
-	target_buffer.PushBack(insert);
-}
-
-idx_t ListVector::GetConsecutiveChildList(const Vector &list, Vector &result, idx_t offset, idx_t count) {
-	auto info = ListVector::GetConsecutiveChildListInfo(list, offset, count);
-	if (info.needs_slicing) {
-		SelectionVector sel(info.child_list_info.length);
-		ListVector::GetConsecutiveChildSelVector(list, sel, offset, count);
-
-		result.Slice(sel, info.child_list_info.length);
-		result.Flatten();
-	}
-	return info.child_list_info.length;
-}
-
 idx_t ListVector::GetTotalEntryCount(const Vector &list) {
 	idx_t total_count = 0;
 	for (auto entry : list.ValidValues<list_entry_t>()) {
@@ -456,10 +431,6 @@ void ListVector::GetConsecutiveChildSelVector(const Vector &list, SelectionVecto
 
 const Vector &VectorIteratorGetListChild(const Vector &vector) {
 	return ListVector::GetChild(vector);
-}
-
-idx_t VectorIteratorGetListSize(const Vector &vector) {
-	return ListVector::GetListSize(vector);
 }
 
 Vector &VectorWriterGetListChild(Vector &vector) {

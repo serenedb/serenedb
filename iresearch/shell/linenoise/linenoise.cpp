@@ -437,28 +437,6 @@ int Linenoise::GetPromptWidth() const {
 	return int(ComputeRenderWidth(prompt, strlen(prompt)));
 }
 
-int Linenoise::GetRenderPosition(const char *buf, size_t len, int max_width, int *n) {
-	if (duckdb::Utf8Proc::IsValid(buf, len)) {
-		// utf8 in prompt, get render width
-		size_t cpos = 0;
-		size_t render_width = 0;
-		while (cpos < len) {
-			size_t char_render_width = duckdb::Utf8Proc::RenderWidth(buf, len, cpos);
-			if (int(render_width + char_render_width) > max_width) {
-				*n = render_width;
-				return cpos;
-			}
-			cpos = duckdb::Utf8Proc::NextGraphemeCluster(buf, len, cpos);
-			render_width += char_render_width;
-		}
-		*n = render_width;
-		return len;
-	} else {
-		// invalid utf8, return -1
-		return -1;
-	}
-}
-
 bool Linenoise::IsNewline(char c) {
 	return c == '\r' || c == '\n';
 }
@@ -1936,49 +1914,6 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 	fflush(lndebug_fp);
 }
 #endif
-
-void Linenoise::LogTokens(const vector<highlightToken> &tokens) {
-#ifdef LINENOISE_LOGGING
-	for (auto &token : tokens) {
-		const char *token_type_name = "";
-		switch (token.type) {
-		case tokenType::TOKEN_IDENTIFIER:
-			token_type_name = "IDENTIFIER";
-			break;
-		case tokenType::TOKEN_NUMERIC_CONSTANT:
-			token_type_name = "NUMERIC_CONSTANT";
-			break;
-		case tokenType::TOKEN_STRING_CONSTANT:
-			token_type_name = "STRING_CONSTANT";
-			break;
-		case tokenType::TOKEN_OPERATOR:
-			token_type_name = "OPERATOR";
-			break;
-		case tokenType::TOKEN_KEYWORD:
-			token_type_name = "KEYWORD";
-			break;
-		case tokenType::TOKEN_COMMENT:
-			token_type_name = "COMMENT";
-			break;
-		case tokenType::TOKEN_CONTINUATION:
-			token_type_name = "CONTINUATION";
-			break;
-		case tokenType::TOKEN_CONTINUATION_SELECTED:
-			token_type_name = "CONTINUATION_SELECTED";
-			break;
-		case tokenType::TOKEN_BRACKET:
-			token_type_name = "BRACKET";
-			break;
-		case tokenType::TOKEN_ERROR:
-			token_type_name = "ERROR";
-			break;
-		default:
-			break;
-		}
-		Linenoise::Log("Token at position %d with type %s\n", token.start, token_type_name);
-	}
-#endif
-}
 
 #ifdef LINENOISE_EDITOR
 // .edit functionality - code adopted from psql

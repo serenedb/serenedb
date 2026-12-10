@@ -25,12 +25,9 @@ struct StringHeapHolder : AuxiliaryDataHolder {
 
 class VectorStringBuffer : public StandardVectorBuffer {
 public:
-	VectorStringBuffer();
-	explicit VectorStringBuffer(Allocator &allocator);
 	VectorStringBuffer(Allocator &allocator, capacity_t capacity);
 	explicit VectorStringBuffer(capacity_t capacity);
 	explicit VectorStringBuffer(data_ptr_t data_ptr_p, count_t count);
-	explicit VectorStringBuffer(AllocatedData &&data_p, count_t count);
 	VectorStringBuffer(AllocatedData &&data_p, count_t count, const VectorStringBuffer &other);
 
 public:
@@ -102,8 +99,6 @@ struct StringVector {
 	DUCKDB_API static ArenaAllocator &GetStringAllocator(Vector &vector);
 	//! Returns a reference to the string heap
 	DUCKDB_API static StringHeap &GetStringHeap(Vector &vector);
-	//! Adds a reference to a handle that stores strings of this vector
-	DUCKDB_API static void AddHandle(Vector &vector, BufferHandle handle);
 	//! Add a reference from this vector to the string heap of the provided vector
 	DUCKDB_API static void AddHeapReference(Vector &vector, const Vector &other);
 	//! Add a reference from this vector to the auxiliary data

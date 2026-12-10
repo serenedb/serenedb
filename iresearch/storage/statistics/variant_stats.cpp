@@ -92,15 +92,6 @@ void VariantStats::SetUnshreddedStats(BaseStatistics &stats, const BaseStatistic
 	stats.child_stats[0].Copy(new_stats);
 }
 
-void VariantStats::SetUnshreddedStats(BaseStatistics &stats, unique_ptr<BaseStatistics> new_stats) {
-	AssertVariant(stats);
-	if (!new_stats) {
-		CreateUnshreddedStats(stats);
-	} else {
-		SetUnshreddedStats(stats, *new_stats);
-	}
-}
-
 void VariantStats::MarkAsNotShredded(BaseStatistics &stats) {
 	D_ASSERT(!IsShredded(stats));
 	auto &data = GetDataUnsafe(stats);
@@ -333,12 +324,6 @@ void VariantStats::SetShreddedStats(BaseStatistics &stats, const BaseStatistics 
 		data.shredding_state = VariantStatsShreddingState::SHREDDED;
 	}
 	stats.child_stats[1].Copy(new_stats);
-}
-
-void VariantStats::SetShreddedStats(BaseStatistics &stats, unique_ptr<BaseStatistics> new_stats) {
-	AssertVariant(stats);
-	D_ASSERT(new_stats);
-	SetShreddedStats(stats, *new_stats);
 }
 
 //===--------------------------------------------------------------------===//

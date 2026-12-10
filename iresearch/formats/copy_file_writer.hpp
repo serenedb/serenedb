@@ -62,8 +62,6 @@ public:
 	                                     unique_ptr<PieceCompressor> &compressor) const;
 	void WriteRows(unique_ptr<CompressedPiece> rows);
 	void WriteRows(vector<unique_ptr<AsyncWritePayload>> rows);
-	void WriteRows(const_data_ptr_t data, idx_t size);
-	void WriteRows(const_data_ptr_t data, idx_t size, unique_ptr<PieceCompressor> &rows_compressor);
 	Batch StartBatch() {
 		return Batch(*this);
 	}

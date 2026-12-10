@@ -33,7 +33,6 @@ struct JoinOrderExtraction {
 //! Represents a single relation and any metadata accompanying that relation
 struct SingleJoinRelation {
 public:
-	SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent);
 	SingleJoinRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, RelationStats stats);
 
 public:
@@ -73,8 +72,6 @@ public:
 	const vector<RelationStats> GetRelationStats();
 	//! A mapping of base table index -> index into relations array (relation number)
 	unordered_map<TableIndex, RelationIndex> relation_mapping;
-
-	void PrintRelationStats();
 
 private:
 	optional_ptr<JoinRelationSet> GetJoinRelations(column_binding_set_t &column_bindings,

@@ -24,7 +24,6 @@ DUCKDB_API const vector<Vector> &VectorIteratorGetStructEntries(const Vector &ve
 //! requiring list_vector.hpp to be complete in this header.
 //! Defined in list_vector.cpp.
 DUCKDB_API const Vector &VectorIteratorGetListChild(const Vector &vector);
-DUCKDB_API idx_t VectorIteratorGetListSize(const Vector &vector);
 
 class VectorValidityIterator {
 public:

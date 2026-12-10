@@ -82,7 +82,6 @@ public:
 	DUCKDB_API static idx_t QueryAsyncThreads(ClientContext &context);
 	DUCKDB_API static TaskSchedulerType QueryAsyncPool(ClientContext &context);
 
-	idx_t GetNumberOfTasks() const;
 	idx_t GetTaskCountForProducer(ProducerToken &token) const;
 
 	//! Schedule a task to be executed by the task scheduler in the given pool
@@ -103,13 +102,6 @@ public:
 	//! Run tasks forever until "marker" is set to false, "marker" must remain valid until the thread is joined
 	void ExecuteForever(atomic<bool> *marker);
 	void ExecuteSpare(atomic<bool> *marker);
-	//! Run tasks until `marker` is set to false, `max_tasks` have been completed, or until there are no more tasks
-	//! available. Returns the number of tasks that were completed.
-	idx_t ExecuteTasks(atomic<bool> *marker, idx_t max_tasks);
-	//! Run tasks until `max_tasks` have been completed, or until there are no more tasks available
-	void ExecuteTasks(idx_t max_tasks);
-	//! Send signals to n threads, signalling for them to wake up and attempt to execute a task
-	void Signal(idx_t n);
 	DUCKDB_API static bool ShouldYield();
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();

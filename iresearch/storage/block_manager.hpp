@@ -43,8 +43,6 @@ public:
 	//! Read the content of the block from disk
 	virtual void ReadBlocks(QueryContext context, FileBuffer &buffer, block_id_t start_block, idx_t block_count) = 0;
 
-	//! Register a block with the given block id in the base file
-	shared_ptr<BlockHandle> RegisterBlock(block_id_t block_id);
 	//! Register a block of a given allocation size instead of the block manager's nominal one
 	shared_ptr<BlockHandle> RegisterBlock(block_id_t block_id, idx_t block_alloc_size);
 

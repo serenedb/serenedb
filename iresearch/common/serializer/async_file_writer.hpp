@@ -67,8 +67,6 @@ public:
 
 	//! Delay async task scheduling while the returned guard is alive.
 	DUCKDB_API BatchGuard StartBatch();
-	//! Flush this WriteStream by waiting until all registered writes have reached the file handle.
-	DUCKDB_API void Flush();
 	//! Wait until all registered writes have reached the file handle, and rethrow any async write error.
 	DUCKDB_API void WaitAll();
 	//! Help drain async writes when pending bytes exceed the current memory budget. No-op while a batch is open.
@@ -77,21 +75,11 @@ public:
 	DUCKDB_API void Close();
 	//! Discard pending writes, wait for running writes, and abandon the incomplete file write.
 	DUCKDB_API void AbortWrite();
-	//! Wait for all writes, then fsync the file handle.
-	DUCKDB_API void Sync();
-	//! Wait for all writes, then truncate the file to the requested logical size.
-	DUCKDB_API void Truncate(idx_t size);
 	DUCKDB_API void Overwrite(const_data_ptr_t buffer, idx_t size, idx_t offset);
 	DUCKDB_API bool OverwritesInPlace();
 
-	//! Return the logical file size, including writes that have been registered but not drained yet.
-	DUCKDB_API idx_t GetFileSize();
 	//! Wait for registered writes, then return the current size reported by the file handle.
 	DUCKDB_API idx_t GetPhysicalFileSize();
-	//! Return the compression type resolved when the file handle was opened.
-	DUCKDB_API FileCompressionType GetFileCompressionType();
-	//! Return the logical number of bytes written, including writes that are still pending.
-	DUCKDB_API idx_t GetTotalWritten() const;
 
 private:
 	enum class FileWritePublicationState : uint8_t {
@@ -125,8 +113,6 @@ private:
 	void WriteDataInternal(unique_ptr<AsyncWriteBuffer> buffer);
 	//! Move any staged copied bytes into the pending write queue.
 	void SealCopiedBuffer(ScheduleMode schedule_mode = ScheduleMode::ALLOW);
-	//! Seal copied bytes, then schedule as many drain tasks as the pending queue allows.
-	void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
 	//! Enter a registration batch, delaying async draining until the batch is left.
 	void BeginBatch();
 	//! Leave a registration batch without scheduling, blocking, or throwing.

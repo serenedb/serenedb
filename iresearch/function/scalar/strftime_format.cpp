@@ -1427,20 +1427,6 @@ bool StrpTimeFormat::Parse(string_t str, ParseResult &result, bool strict) const
 	return Parse(data, size, result, strict);
 }
 
-StrpTimeFormat::ParseResult StrpTimeFormat::Parse(const string &format_string, const string &text) {
-	StrpTimeFormat format;
-	format.format_specifier = format_string;
-	string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
-	if (!error.empty()) {
-		throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
-	}
-	StrpTimeFormat::ParseResult result;
-	if (!format.Parse(text, result)) {
-		throw InvalidInputException("Failed to parse string \"%s\" with format specifier \"%s\"", text, format_string);
-	}
-	return result;
-}
-
 bool StrpTimeFormat::TryParse(const string &format_string, const string &text, ParseResult &result) {
 	StrpTimeFormat format;
 	format.format_specifier = format_string;
@@ -1487,14 +1473,6 @@ int64_t StrpTimeFormat::ParseResult::ToTimeNS() {
 	int hh, mm, ss;
 	StrfTimeSplitOffset(data[7], hh, mm, ss);
 	return Time::ToNanoTime(data[3] - hh, data[4] - mm, data[5] - ss, data[6]);
-}
-
-bool StrpTimeFormat::ParseResult::TryToTime(dtime_t &result) {
-	if (data[7]) {
-		return false;
-	}
-	result = Time::FromTime(data[3], data[4], data[5], GetMicros());
-	return true;
 }
 
 timestamp_t StrpTimeFormat::ParseResult::ToTimestamp() {
@@ -1597,15 +1575,6 @@ bool StrpTimeFormat::TryParseDate(const char *data, size_t size, date_t &result)
 	return parse_result.TryToDate(result);
 }
 
-bool StrpTimeFormat::TryParseTime(string_t input, dtime_t &result, string &error_message) const {
-	ParseResult parse_result;
-	if (!Parse(input, parse_result)) {
-		error_message = parse_result.FormatError(input, format_specifier);
-		return false;
-	}
-	return ConvertedOrError(parse_result.TryToTime(result), input, format_specifier, "time", error_message);
-}
-
 bool StrpTimeFormat::TryParseTimestamp(string_t input, timestamp_t &result, string &error_message) const {
 	ParseResult parse_result;
 	if (!Parse(input, parse_result)) {
@@ -1630,14 +1599,6 @@ bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t &result,
 		return false;
 	}
 	return ConvertedOrError(parse_result.TryToTimestampNS(result), input, format_specifier, "timestamp", error_message);
-}
-
-bool StrpTimeFormat::TryParseTimestampNS(const char *data, size_t size, timestamp_ns_t &result) const {
-	ParseResult parse_result;
-	if (!Parse(data, size, parse_result)) {
-		return false;
-	}
-	return parse_result.TryToTimestampNS(result);
 }
 
 } // namespace duckdb

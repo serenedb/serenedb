@@ -84,7 +84,6 @@ enum class BoostPredicate : uint8_t {
 	WITHIN_PROPERLY,
 };
 
-bool EvalPredicate(BoostPredicate pred, const BoostSingle &lhs, const BoostSingle &rhs);
 bool EvalPredicate(BoostPredicate pred, const BoostGeometry &lhs, const BoostGeometry &rhs);
 
 } // namespace duckdb

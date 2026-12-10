@@ -11,9 +11,6 @@ add_library(
   genrand.cpp
   init.cpp
   join.cpp
-  list.cpp
-  load.cpp
-  misc.cpp
   nulls.cpp
   parallel.cpp
   permute.cpp
@@ -23,7 +20,6 @@ add_library(
   scaling.cpp
   scd.cpp
   sparse.cpp
-  StringBuffer.cpp
   tdef_functions.cpp
   tdefs.cpp
   text.cpp

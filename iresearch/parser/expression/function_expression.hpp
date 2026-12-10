@@ -58,8 +58,6 @@ public:
 		return !expression && !other.expression;
 	}
 
-	hash_t Hash() const;
-
 	string ToString() const {
 		if (name.empty()) {
 			return expression->ToString();

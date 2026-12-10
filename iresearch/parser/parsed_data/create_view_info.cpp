@@ -81,35 +81,6 @@ unique_ptr<CreateViewInfo> CreateViewInfo::FromSelect(Parser &parser, unique_ptr
 	return info;
 }
 
-unique_ptr<CreateViewInfo> CreateViewInfo::FromCreateView(ClientContext &context, SchemaCatalogEntry &schema,
-                                                          const string &sql) {
-	D_ASSERT(!sql.empty());
-
-	// parse the SQL statement
-	Parser parser(context);
-	parser.ParseQuery(sql);
-
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::CREATE_STATEMENT) {
-		throw BinderException(
-		    "Failed to create view from SQL string - \"%s\" - statement did not contain a single CREATE VIEW statement",
-		    sql);
-	}
-	auto &create_statement = parser.statements[0]->Cast<CreateStatement>();
-	if (create_statement.info->type != CatalogType::VIEW_ENTRY) {
-		throw BinderException(
-		    "Failed to create view from SQL string - \"%s\" - view did not contain a CREATE VIEW statement", sql);
-	}
-
-	auto result = unique_ptr_cast<CreateInfo, CreateViewInfo>(std::move(create_statement.info));
-	result->SetQualifiedName(
-	    QualifiedName(schema.ParentCatalog().GetName(), schema.name, result->GetQualifiedName().Name()));
-
-	auto view_binder = Binder::CreateBinder(context);
-	view_binder->BindCreateViewInfo(*result);
-
-	return result;
-}
-
 vector<Value> CreateViewInfo::GetColumnCommentsList() const {
 	if (column_comments_map.empty()) {
 		return vector<Value>();

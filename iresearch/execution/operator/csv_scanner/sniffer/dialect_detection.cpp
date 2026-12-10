@@ -94,13 +94,6 @@ void Rejoin(CsvColumnCounter &candidate, const ErrorData &error, const shared_pt
 
 } // namespace
 
-bool IsQuoteDefault(char quote) {
-	if (quote == '\"' || quote == '\'' || quote == '\0') {
-		return true;
-	}
-	return false;
-}
-
 vector<string> DialectCandidates::GetDefaultDelimiter() {
 	return {",", "|", ";", "\t"};
 }

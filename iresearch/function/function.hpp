@@ -152,9 +152,6 @@ public:
 
 	string ToString() const;
 
-	bool operator==(const FunctionParameter &other) const;
-	bool operator!=(const FunctionParameter &other) const;
-
 	auto GetName() const -> const Identifier & {
 		return name;
 	}
@@ -213,11 +210,6 @@ public:
 	vector<Identifier> aliases;
 	//! The type a passed value is cast to - ANY passes it through as-is, for the function to check
 	LogicalType type;
-
-public:
-	DUCKDB_API bool operator==(const TypedKwarg &other) const;
-	DUCKDB_API bool operator!=(const TypedKwarg &other) const;
-	DUCKDB_API string ToString() const;
 };
 
 //! The "options" a function receives through its "**kwargs" parameter
@@ -240,10 +232,6 @@ public:
 	DUCKDB_API const vector<TypedKwarg> &GetOptions() const;
 	//! Every name and alias the schema declares
 	DUCKDB_API vector<Identifier> GetNames() const;
-
-	DUCKDB_API bool operator==(const TypedKwargs &other) const;
-	DUCKDB_API bool operator!=(const TypedKwargs &other) const;
-	DUCKDB_API hash_t Hash() const;
 
 	//! Adding does not check the names - this does, once the schema is complete
 	//! @throws InvalidInputException if a name or an alias is declared twice
@@ -268,10 +256,6 @@ public:
 
 	string ToString() const;
 
-	bool operator==(const FunctionSignature &other) const;
-	bool operator!=(const FunctionSignature &other) const;
-
-	bool Equal(const FunctionSignature &other) const;
 	//! Whether both declare the same overload. As in C++ and Postgres, the types identify an overload, and a call that
 	//! matches two distinct ones is reported as ambiguous when it is made. They are the same when:
 	//! - the parameters a caller can pass by position match in order, by type - whatever their names, and whether
@@ -415,8 +399,6 @@ public:
 
 	DUCKDB_API void Verify() const;
 
-	hash_t Hash() const;
-
 	bool IsTypeScoped() const {
 		return type_scoped;
 	}
@@ -515,7 +497,6 @@ public:
 	RoleCapability required_capability = RoleCapability::None;
 
 	DUCKDB_API string ToString() const;
-	DUCKDB_API hash_t Hash() const;
 
 	FunctionSignature &GetSignature() {
 		return signature;
@@ -598,7 +579,6 @@ public:
 	}
 
 	bool operator==(const FunctionProperties &rhs) const;
-	bool operator!=(const FunctionProperties &rhs) const;
 
 public:
 	FunctionStability stability = FunctionStability::CONSISTENT;
@@ -681,17 +661,6 @@ public:
 		named_arguments = std::move(named_arguments_p);
 	}
 
-	//! The arguments are laid out as [standard | *args | keyword-only | **kwargs], these need the signature of the
-	//! function to tell them apart
-	DUCKDB_API auto GetStandardArgumentCount(const FunctionSignature &signature) const -> idx_t;
-	DUCKDB_API auto GetVarArgsCount(const FunctionSignature &signature) const -> idx_t;
-	DUCKDB_API auto GetKeywordOnlyArgumentCount(const FunctionSignature &signature) const -> idx_t;
-	DUCKDB_API auto GetKwargsCount(const FunctionSignature &signature) const -> idx_t;
-
-protected:
-	DUCKDB_API auto GetArgumentParameterKind(const FunctionSignature &signature, idx_t argument_index) const
-	    -> FunctionParameterKind;
-
 public:
 	auto GetReturnType() const -> const LogicalType & {
 		return return_type;
@@ -729,14 +698,10 @@ public:
 	//! Throws ParameterNotResolvedException if unresolved, and BinderException for non-constant arguments.
 	//! When 'accept_null' is false, also throws if the (constant) value is NULL.
 	DUCKDB_API Value GetConstant(idx_t arg_idx, bool accept_null = true) const;
-	DUCKDB_API Value GetConstant(const Identifier &name, bool accept_null = true) const;
 
 	//! Shorthand for GetConstant(<arg>, false)
 	DUCKDB_API Value GetNonNullConstant(idx_t index) const {
 		return GetConstant(index, false);
-	}
-	DUCKDB_API Value GetNonNullConstant(const Identifier &name) const {
-		return GetConstant(name, false);
 	}
 
 	//! Try to get the constant value of an argument.
@@ -746,12 +711,9 @@ public:
 	//! - was not found when looking up by name
 	//! Use this when a non-constant argument should fall back to the runtime value instead of being an error.
 	DUCKDB_API optional<Value> TryGetConstant(idx_t arg_idx) const;
-	DUCKDB_API optional<Value> TryGetConstant(const Identifier &name) const;
 
 private:
 	unique_ptr<Expression> CastToParameter(idx_t arg_idx) const;
-	//! Resolve a named argument to its position, or an empty optional_idx if no argument with that name was provided.
-	optional_idx GetArgumentIndex(const Identifier &name) const;
 
 private:
 	ClientContext &context;

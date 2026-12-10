@@ -97,13 +97,9 @@ struct CountFunctionBase {
 	static AggregateFunction GetFunction();
 };
 
-struct FirstFunctionGetter {
-	static AggregateFunction GetFunction(const LogicalType &type);
-};
+struct FirstFunctionGetter {};
 
-struct LastFunctionGetter {
-	static AggregateFunction GetFunction(const LogicalType &type);
-};
+struct LastFunctionGetter {};
 
 struct MinFunction {
 	static AggregateFunction GetFunction();

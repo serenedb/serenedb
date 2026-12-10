@@ -32,7 +32,6 @@ public:
 	idx_t PackratSlotCount() const {
 		return allocator.PackratSlotCount();
 	}
-	optional_ptr<const CompiledGrammarRule> GetRule(const string &rule_name) const;
 
 public:
 	static const CompiledGrammar &Get(const ClientContext &context);

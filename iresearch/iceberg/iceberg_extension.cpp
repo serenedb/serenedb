@@ -30,6 +30,7 @@
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
 #include "iresearch/planner/planner_extension.hpp"
 #include "iresearch/iceberg/planning/iceberg_planner.hpp"
+#include "iresearch/main/builtin_extensions.hpp"
 
 namespace duckdb {
 
@@ -82,7 +83,7 @@ public:
 	}
 };
 
-static void LoadInternal(ExtensionLoader &loader) {
+void RegisterIcebergExtension(ExtensionLoader &loader) {
 	auto &instance = loader.GetDatabaseInstance();
 	auto &config = DBConfig::GetConfig(instance);
 
@@ -178,9 +179,3 @@ static void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace duckdb
-
-extern "C" {
-DUCKDB_CPP_EXTENSION_ENTRY(iceberg, loader) {
-	LoadInternal(loader);
-}
-}

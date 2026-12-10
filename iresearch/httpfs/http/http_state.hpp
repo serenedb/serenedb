@@ -228,8 +228,6 @@ struct HTTPStateCounters {
 	//! Transferred bytes
 	idx_t total_bytes_received = 0;
 	idx_t total_bytes_sent = 0;
-
-	bool IsEmpty() const;
 };
 
 class HTTPState : public ClientContextState {
@@ -241,7 +239,6 @@ public:
 	void RecordBytesReceived(idx_t byte_count);
 	void RecordBytesSent(idx_t byte_count);
 	HTTPStateCounters GetCounters() const;
-	bool IsEmpty() const;
 
 	//! Per-path state shared by HTTP file handles
 	shared_ptr<HTTPFileState> GetFileState(const string &path);

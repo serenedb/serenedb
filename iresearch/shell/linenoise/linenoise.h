@@ -71,7 +71,6 @@ void linenoiseSelectCompletion(linenoiseCompletions *, size_t index);
 void linenoiseCompletionMenu(linenoiseCompletions *);
 
 char *linenoise(const char *prompt);
-void linenoiseFree(void *ptr);
 int linenoiseHistoryAdd(const char *line);
 int linenoiseHistorySetMaxLen(int len);
 int linenoiseHistorySave(const char *filename);
@@ -81,7 +80,6 @@ void linenoiseSetMultiLine(int ml);
 void linenoiseSetErrorRendering(int enabled);
 void linenoiseSetCompletionRendering(int enabled);
 size_t linenoiseComputeRenderWidth(const char *buf, size_t len);
-int linenoiseGetRenderPosition(const char *buf, size_t len, int max_width, int *n);
 void linenoiseSetPrompt(const char *continuation, const char *continuationSelected, const char *scrollUp,
                         const char *scrollDown);
 int linenoiseGetTerminalColorMode();

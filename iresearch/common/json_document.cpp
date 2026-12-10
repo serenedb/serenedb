@@ -775,7 +775,6 @@ JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator &allocator)
 
 JSONTreeParser::~JSONTreeParser() = default;
 JSONTreeParser::JSONTreeParser(JSONTreeParser &&other) noexcept = default;
-JSONTreeParser &JSONTreeParser::operator=(JSONTreeParser &&other) noexcept = default;
 
 void JSONTreeParser::SetFlags(JSONReadFlags flags_p) {
 	flags = flags_p;
@@ -2998,15 +2997,6 @@ bool JSONTreeParser::Validate(const char *data, idx_t len, idx_t readable, JSONP
 	return root.IsValid();
 }
 
-const JSONNode *JSONTreeParser::Parse(const char *data, idx_t len) {
-	JSONParseError error;
-	auto root = Parse(data, len, error);
-	if (!root) {
-		throw InvalidInputException("Malformed JSON at byte %llu of input: %s", error.position, error.message);
-	}
-	return root;
-}
-
 JSONStringWriter::JSONStringWriter(JSONWriteFlags flags_p)
     : flags(flags_p), pretty(HasFlag(flags_p, JSONWriteFlags::PRETTY)) {
 }
@@ -3510,45 +3500,6 @@ std::string_view JSONBuilder::Key(std::string_view key) {
 	return std::string_view(CopyString(key), key.size());
 }
 
-JSONBuildValue *JSONBuilder::Copy(const JSONNode &node) {
-	switch (node.type) {
-	case JSONValueType::JSON_NULL:
-		return Null();
-	case JSONValueType::BOOLEAN:
-		return Boolean(node.boolean);
-	case JSONValueType::UNSIGNED_INTEGER:
-		return UnsignedInteger(node.unsigned_integer);
-	case JSONValueType::SIGNED_INTEGER:
-		return SignedInteger(node.signed_integer);
-	case JSONValueType::DOUBLE:
-		return Double(node.real);
-	case JSONValueType::STRING:
-		return String(node.GetString());
-	case JSONValueType::RAW:
-		return Raw(node.GetString());
-	case JSONValueType::ARRAY: {
-		auto result = Array();
-		auto element = node.First();
-		for (uint32_t i = 0; i < node.size; i++) {
-			Append(*result, Copy(*element));
-			element = element->Next();
-		}
-		return result;
-	}
-	case JSONValueType::OBJECT: {
-		auto result = Object();
-		auto member = node.First();
-		for (uint32_t i = 0; i < node.size; i++) {
-			Add(*result, Key(member->GetString()), Copy(*(member + 1)));
-			member = (member + 1)->Next();
-		}
-		return result;
-	}
-	default:
-		throw InternalException("Cannot copy an invalid JSON value");
-	}
-}
-
 JSONBuildValue *JSONBuilder::Copy(const JSONBuildValue &value) {
 	switch (value.type) {
 	case JSONValueType::JSON_NULL:
@@ -3620,10 +3571,6 @@ bool JSONValue::IsInteger() const {
 	return node && node->IsInteger();
 }
 
-bool JSONValue::IsNumber() const {
-	return node && node->IsNumber();
-}
-
 string JSONValue::GetString() const {
 	if (!node || (node->type != JSONValueType::STRING && node->type != JSONValueType::RAW)) {
 		return string();
@@ -3645,10 +3592,6 @@ int64_t JSONValue::GetSignedInteger() const {
 
 double JSONValue::GetDouble() const {
 	return node->real;
-}
-
-double JSONValue::GetNumber() const {
-	return node ? node->GetNumber() : 0;
 }
 
 JSONValue JSONValue::GetMember(std::string_view key) const {
@@ -3689,7 +3632,6 @@ string JSONValue::ToString(JSONWriteFlags flags) const {
 JSONDocument::JSONDocument() = default;
 JSONDocument::~JSONDocument() = default;
 JSONDocument::JSONDocument(JSONDocument &&other) noexcept = default;
-JSONDocument &JSONDocument::operator=(JSONDocument &&other) noexcept = default;
 
 unique_ptr<JSONDocument> JSONDocument::TryParse(const char *data, idx_t len, JSONParseError &error,
                                                 JSONReadFlags flags) {
@@ -3721,15 +3663,8 @@ string JSONDocument::ToString(JSONWriteFlags flags) const {
 	return GetRoot().ToString(flags);
 }
 
-JSONMutableValue::JSONMutableValue() : builder(nullptr), value(nullptr) {
-}
-
 JSONMutableValue::JSONMutableValue(JSONBuilder *builder_p, JSONBuildValue *value_p)
     : builder(builder_p), value(value_p) {
-}
-
-bool JSONMutableValue::IsValid() const {
-	return value != nullptr;
 }
 
 static JSONBuildValue *Unattached(JSONBuilder &builder, JSONBuildValue *value) {
@@ -3766,7 +3701,6 @@ JSONWriter::JSONWriter() : state(make_uniq<State>()) {
 
 JSONWriter::~JSONWriter() = default;
 JSONWriter::JSONWriter(JSONWriter &&other) noexcept = default;
-JSONWriter &JSONWriter::operator=(JSONWriter &&other) noexcept = default;
 
 JSONMutableValue JSONWriter::Wrap(JSONBuildValue *value) {
 	return JSONMutableValue(&state->builder, value);
@@ -3802,13 +3736,6 @@ JSONMutableValue JSONWriter::CreateSignedInteger(int64_t value) {
 
 JSONMutableValue JSONWriter::CreateDouble(double value) {
 	return Wrap(state->builder.Double(value));
-}
-
-JSONMutableValue JSONWriter::CreateCopy(const JSONValue &value) {
-	if (!value.IsValid()) {
-		return CreateNull();
-	}
-	return Wrap(state->builder.Copy(*value.GetNode()));
 }
 
 void JSONWriter::SetRoot(JSONMutableValue value) {

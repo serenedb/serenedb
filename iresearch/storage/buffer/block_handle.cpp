@@ -137,31 +137,6 @@ void BlockMemory::ChangeMemoryUsage(BlockLock &l, int64_t delta) {
 	GetMemoryCharge().Resize(GetMemoryUsage());
 }
 
-void BlockMemory::ConvertToPersistent(BlockLock &l, BlockHandle &new_block, unique_ptr<FileBuffer> new_buffer) {
-	VerifyMutex(l);
-
-	auto &new_block_memory = new_block.GetMemory();
-	D_ASSERT(GetMemoryTag() == memory_charge.tag);
-	if (GetMemoryTag() != new_block_memory.GetMemoryTag()) {
-		const auto memory_charge_size = memory_charge.size;
-		memory_charge.Resize(0);
-		memory_charge.tag = new_block_memory.tag;
-		memory_charge.Resize(memory_charge_size);
-	}
-
-	// Move the old block memory to the new block memory.
-	new_block_memory.GetBuffer() = std::move(new_buffer);
-	new_block_memory.SetState(BlockState::BLOCK_LOADED);
-	new_block_memory.memory_usage = memory_usage.load();
-	new_block_memory.memory_charge = std::move(memory_charge);
-
-	// Clear the buffered data of this block.
-	buffer_manager.GetBufferPool().RemoveBlock(*this);
-	buffer.reset();
-	SetState(BlockState::BLOCK_UNLOADED);
-	memory_usage = 0;
-}
-
 void BlockMemory::SetEvictionQueueIndex(const idx_t index) {
 	// The index can only be set once.
 	D_ASSERT(eviction_queue_idx == DConstants::INVALID_INDEX);

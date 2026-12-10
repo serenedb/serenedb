@@ -1652,14 +1652,6 @@ void CTERefPruner::VisitOperator(LogicalOperator &op) {
 	VisitOperatorExpressions(op);
 }
 
-void BaseColumnPruner::SetMode(BaseColumnPrunerMode mode) {
-	this->mode = mode;
-}
-
-BaseColumnPrunerMode BaseColumnPruner::GetMode() const {
-	return mode;
-}
-
 bool BaseColumnPruner::HandleStructExtract(unique_ptr<Expression> &expr_p,
                                            optional_ptr<BoundColumnRefExpression> &colref,
                                            reference<ColumnIndex> &path_ref,

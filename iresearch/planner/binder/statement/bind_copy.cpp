@@ -866,6 +866,19 @@ string ExtractFormat(const string &file_path) {
 	}
 	return format.substr(dot_pos + 1);
 }
+
+constexpr const char *DATA_FILE_FORMATS[] = {"arrow",    "arrows", "avro",    "fgb",   "geojson",
+                                             "geojsonl", "gpkg",   "json",    "jsonl", "markdown",
+                                             "md",       "ndjson", "parquet", "shp",   "xlsx"};
+
+bool IsDataFileFormat(const string &format) {
+	for (auto name : DATA_FILE_FORMATS) {
+		if (format == name) {
+			return true;
+		}
+	}
+	return false;
+}
 } // namespace
 
 void Binder::BindCopyOptions(CopyInfo &info) {
@@ -962,8 +975,9 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 
 	// Let's first bind our format
 	// lookup the format in the catalog
-	auto on_entry_do =
-	    stmt.info->is_format_auto_detected ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
+	auto on_entry_do = stmt.info->is_format_auto_detected && !IsDataFileFormat(stmt.info->format)
+	                       ? OnEntryNotFound::RETURN_NULL
+	                       : OnEntryNotFound::THROW_EXCEPTION;
 	CatalogEntryRetriever entry_retriever {context};
 	auto &catalog = Catalog::GetSystemCatalog(context);
 	auto entry = catalog

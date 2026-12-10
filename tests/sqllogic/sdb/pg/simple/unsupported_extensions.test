@@ -44,12 +44,18 @@ EXPLAIN LOAD inet;
 db error: ERROR: syntax error at or near "LOAD"
 
 
-statement error Type with name load does not exist!
+statement error
 LOAD 'spatial';
+----
+db error: ERROR: Type with name load does not exist!
+Did you mean "<slt:ignore>"?
 
 
-statement error Table with name load does not exist!
+statement error
 LOAD;
+----
+db error: ERROR: Table with name load does not exist!
+Did you mean "<slt:ignore>"?
 
 
 statement error

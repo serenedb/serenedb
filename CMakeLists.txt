@@ -127,7 +127,7 @@ option(
 
 option(
     SDB_BENCH_MICRO
-    "link the micro benchmarks under tests/bench/micro into serenedb as serenedb bench-micro"
+    "link the micro benchmarks and the search benchmark game tools into serenedb as serenedb bench-micro, search-benchmark-game-build and search-benchmark-game-query"
     OFF
 )
 
@@ -710,7 +710,9 @@ endif()
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)
     add_subdirectory(server)
-    add_subdirectory(examples/iresearch EXCLUDE_FROM_ALL)
+endif()
+if(SDB_GTEST)
+    add_subdirectory(examples/iresearch)
 endif()
 add_subdirectory(tests)
 foreach(dir IN LISTS SDB_EXTERNAL_DIRS)

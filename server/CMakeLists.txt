@@ -58,7 +58,11 @@ if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)
 endif()
-foreach(alias serened search-benchmark-game-build search-benchmark-game-query)
+set(aliases serened)
+if(SDB_BENCH_MICRO)
+    list(APPEND aliases search-benchmark-game-build search-benchmark-game-query)
+endif()
+foreach(alias IN LISTS aliases)
     add_custom_command(
         TARGET serenedb
         POST_BUILD

@@ -21,9 +21,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <iresearch/utils/command.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
-#include "app/command.h"
 #include "app/embedded.h"
 #include "engine_context.h"
 #include "gtest_command.h"

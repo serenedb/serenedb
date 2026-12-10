@@ -32,7 +32,7 @@
 namespace sdb::app {
 namespace {
 
-using Commands = Registry<Command>;
+using Commands = irs::Registry<irs::Command>;
 
 std::string Usage() {
   return absl::StrCat(

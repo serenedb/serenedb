@@ -20,7 +20,7 @@
 
 #include "commands.h"
 
-#include "app/command.h"
+#include <iresearch/utils/command.hpp>
 
 namespace {
 

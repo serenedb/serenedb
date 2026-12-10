@@ -42,12 +42,12 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/utils/attributes.hpp>
+#include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <vector>
 
-#include "app/command.h"
 #include "app/embedded.h"
 #include "gtest_command.h"
 #include "index/doc_generator.hpp"
@@ -257,7 +257,7 @@ bool IsLoadTest(std::string_view file) {
          std::string_view::npos;
 }
 
-int RunIresearchTests(int argc, char* argv[], const char* command,
+int RunIResearchTests(int argc, char* argv[], const char* command,
                       bool (*mine)(std::string_view file)) {
   // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
   // duckdb::LogManager into the shim during Initialize(). Tear it down
@@ -306,7 +306,7 @@ int RunIresearchTests(int argc, char* argv[], const char* command,
 }
 
 int RunUnitTests(int argc, char* argv[]) {
-  return RunIresearchTests(
+  return RunIResearchTests(
     argc, argv, "iresearch-test", [](std::string_view file) {
       return file.find("tests/iresearch/") != std::string_view::npos &&
              !IsLoadTest(file);
@@ -314,10 +314,10 @@ int RunUnitTests(int argc, char* argv[]) {
 }
 
 int RunLoadTests(int argc, char* argv[]) {
-  return RunIresearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
+  return RunIResearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
 }
 
-SDB_COMMAND kIresearchTest{"iresearch-test", &RunUnitTests};
-SDB_COMMAND kIresearchLoadTest{"iresearch-load-test", &RunLoadTests};
+SDB_COMMAND kIResearchTest{"iresearch-test", &RunUnitTests};
+SDB_COMMAND kIResearchLoadTest{"iresearch-load-test", &RunLoadTests};
 
 }  // namespace

@@ -20,12 +20,11 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/utils/registry.hpp>
 #include <string_view>
 #include <vector>
 
-#include "server/utils/registry.h"
-
-namespace sdb {
+namespace irs {
 namespace {
 
 struct Color {
@@ -56,4 +55,4 @@ TEST(Registry, ANameRegisteredTwiceStopsTheProcess) {
 }
 
 }  // namespace
-}  // namespace sdb
+}  // namespace irs

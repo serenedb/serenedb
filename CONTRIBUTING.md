@@ -76,10 +76,10 @@ Every binary links most of the server statically, so debug info dominates its si
 - **ccache**: one build of a preset takes about 2 GB of cache (measured: `clangd` 2.2 GB, `perf` 1.7 GB), so ccache's default `max_size` of 5 GB keeps about two builds. Give it about 10 GB per preset you build, `ccache --max-size=30G` for three, so switching branches still hits.
 - **Thin archives**: static libraries (except on macOS) only reference their objects instead of holding copies, so they cannot be moved or installed without the build directory -- nothing in the build does that.
 
-The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it: `serened` is `serenedb server`, and `search-benchmark-game-build` and `search-benchmark-game-query` are the search benchmark game's tools.
+The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
 
 - With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
-- With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)).
+- With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
 - The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
 
 ### The search-benchmark-game build

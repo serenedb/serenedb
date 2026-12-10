@@ -36,21 +36,18 @@ if(SDB_GTEST)
     add_subdirectory(server)
 endif()
 
-if(NOT TARGET serenedb)
+if(NOT TARGET serenedb OR NOT (SDB_GTEST OR SDB_BENCH_MICRO))
     return()
 endif()
 
-set(objects
-    search-benchmark-game-commands
-    search-benchmark-game-tools
-    search-benchmark-common
-    iresearch-test-writer
-)
-if(SDB_GTEST OR SDB_BENCH_MICRO)
-    list(APPEND objects iresearch-test-engine)
-endif()
+set(objects search-benchmark-common iresearch-test-writer iresearch-test-engine)
 if(SDB_BENCH_MICRO)
-    list(APPEND objects serenedb-bench-micro)
+    list(
+        APPEND objects
+        serenedb-bench-micro
+        search-benchmark-game-tools
+        search-benchmark-game-commands
+    )
 endif()
 if(SDB_GTEST)
     list(

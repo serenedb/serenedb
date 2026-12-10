@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iresearch/utils/command.hpp>
 #include <string>
 #include <vector>
 
@@ -32,7 +33,6 @@
 #include <unistd.h>
 #endif
 
-#include "app/command.h"
 #include "app/embedded.h"
 #include "bench_module.h"
 #include "test_resources.hpp"

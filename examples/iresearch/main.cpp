@@ -21,9 +21,9 @@
 #include <absl/strings/str_format.h>
 
 #include <cstdio>
+#include <iresearch/utils/command.hpp>
 #include <string_view>
 
-#include "app/command.h"
 #include "examples.h"
 
 namespace {
@@ -56,6 +56,6 @@ int RunExamples(int argc, char** argv) {
   return 1;
 }
 
-SDB_COMMAND kIresearchExamples{"iresearch-examples", &RunExamples};
+SDB_COMMAND kIResearchExamples{"iresearch-examples", &RunExamples};
 
 }  // namespace

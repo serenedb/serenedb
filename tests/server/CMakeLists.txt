@@ -45,7 +45,6 @@ add_library(
     number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    registry_test.cpp
     runtime_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp

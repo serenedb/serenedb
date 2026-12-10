@@ -21,9 +21,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <iresearch/utils/command.hpp>
 #include <string_view>
 
-#include "app/command.h"
 #include "gtest_command.h"
 
 namespace sdb::test {

@@ -7,4 +7,4 @@ add_library(
     segments.cpp
     text_filters.cpp
 )
-target_link_libraries(iresearch-examples PUBLIC iresearch sereneserver)
+target_link_libraries(iresearch-examples PUBLIC iresearch)

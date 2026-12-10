@@ -18,21 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/registry.h"
+#pragma once
 
-#include <absl/strings/str_cat.h>
+#include <string_view>
 
-#include <cstdio>
-#include <cstdlib>
+#include "iresearch/utils/registry.hpp"
 
-namespace sdb {
+namespace irs {
 
-void RegisteredTwice(std::string_view kind, std::string_view name) {
-  std::fputs(
-    absl::StrCat("serenedb: the ", kind, " ", name, " is registered twice\n")
-      .c_str(),
-    stderr);
-  std::abort();
-}
+struct Command {
+  static constexpr std::string_view kKind = "command";
 
-}  // namespace sdb
+  int (*run)(int argc, char* argv[]);
+};
+
+}  // namespace irs
+
+#define SDB_COMMAND const ::irs::Registry<::irs::Command>::Register

@@ -1,5 +1,7 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
@@ -64,6 +66,51 @@ bool ExpressionBarrier::Contains(const Expression &expr) {
 
 bool ExpressionBarrier::Required(const Expression &expr) {
 	return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
+}
+
+bool ExpressionBarrier::IsLeakproof(const Expression &expr) {
+	switch (expr.GetExpressionClass()) {
+	case ExpressionClass::BOUND_COLUMN_REF:
+	case ExpressionClass::BOUND_CONSTANT:
+	case ExpressionClass::BOUND_PARAMETER:
+		return true;
+	case ExpressionClass::BOUND_CONJUNCTION:
+	case ExpressionClass::BOUND_CASE:
+		break;
+	case ExpressionClass::BOUND_OPERATOR:
+		switch (expr.GetExpressionType()) {
+		case ExpressionType::OPERATOR_NOT:
+		case ExpressionType::OPERATOR_IS_NULL:
+		case ExpressionType::OPERATOR_IS_NOT_NULL:
+		case ExpressionType::OPERATOR_COALESCE:
+		case ExpressionType::COMPARE_IN:
+		case ExpressionType::COMPARE_NOT_IN:
+			break;
+		default:
+			return false;
+		}
+		break;
+	case ExpressionClass::BOUND_FUNCTION: {
+		auto &function = expr.Cast<BoundFunctionExpression>();
+		if (BoundCastExpression::IsCast(expr)) {
+			if (BoundCastExpression::CastCanThrow(BoundCastExpression::SourceType(function),
+			                                      BoundCastExpression::TargetType(function),
+			                                      BoundCastExpression::IsTryCast(function))) {
+				return false;
+			}
+		} else if (!BoundComparisonExpression::IsComparison(expr) &&
+		           expr.GetExpressionType() != ExpressionType::COMPARE_BETWEEN && !function.Function().IsLeakproof()) {
+			return false;
+		}
+		break;
+	}
+	default:
+		return false;
+	}
+	bool leakproof = true;
+	ExpressionIterator::EnumerateChildren(
+	    expr, [&](const Expression &child) { leakproof = leakproof && IsLeakproof(child); });
+	return leakproof;
 }
 
 unique_ptr<Expression> ExpressionBarrier::Wrap(unique_ptr<Expression> expr) {

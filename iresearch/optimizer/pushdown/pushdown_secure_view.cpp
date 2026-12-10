@@ -47,7 +47,8 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 		}
 		// the operators inside the view are never shown - report the filter as part of the boundary node instead
 		secure_view.pushed_filters.push_back(expr->ToString());
-		if (ExpressionBarrier::Required(*expr) && !ExpressionBarrier::Contains(*expr)) {
+		if ((ExpressionBarrier::Required(*expr) || !ExpressionBarrier::IsLeakproof(*expr)) &&
+		    !ExpressionBarrier::Contains(*expr)) {
 			expr = ExpressionBarrier::Wrap(std::move(expr));
 		}
 		if (child_pushdown.AddFilter(std::move(expr)) == FilterResult::UNSATISFIABLE) {

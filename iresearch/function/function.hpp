@@ -570,6 +570,13 @@ public:
 		parallel_unsafe = value;
 	}
 
+	auto IsLeakproof() const -> bool {
+		return leakproof;
+	}
+	auto SetLeakproof(bool value) -> void {
+		leakproof = value;
+	}
+
 	// Helpers
 	auto SetFallible() -> void {
 		errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR;
@@ -598,6 +605,9 @@ public:
 	bool requires_ordered_execution = false;
 	bool parallel_unsafe = false;
 	bool lazy_arguments = false;
+	//! Whether an error or other observable effect of this function never reveals its arguments, so that a secure view
+	//! may evaluate it on rows it does not return
+	bool leakproof = false;
 };
 
 class BoundSimpleFunction {

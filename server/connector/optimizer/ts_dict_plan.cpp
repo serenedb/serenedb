@@ -1033,12 +1033,14 @@ bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
 }
 
 duckdb::unique_ptr<duckdb::Expression> NotNullOf(
-  const duckdb::Expression& filter) {
+  duckdb::unique_ptr<duckdb::Expression> filter) {
   duckdb::unique_ptr<duckdb::Expression> column;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    filter, [&](const duckdb::BoundColumnRefExpression& ref) {
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundColumnRefExpression>(
+    filter, [&](duckdb::BoundColumnRefExpression&,
+                duckdb::unique_ptr<duckdb::Expression>& ref) {
       if (!column) {
-        column = ref.Copy();
+        column = std::move(ref);
       }
     });
   SDB_ASSERT(column);
@@ -2221,7 +2223,7 @@ class TsDictFilterClaim {
             exact ? TsDictRoute::HavingFast : TsDictRoute::PostFilter;
           if (!exact && (ContainsTSQueryExpr(*_filters[i]) ||
                          connector::ContainsIndexOnlyPredicate(*_filters[i]))) {
-            _filters[i] = NotNullOf(*_filters[i]);
+            _filters[i] = NotNullOf(std::move(_filters[i]));
           }
           break;
         }

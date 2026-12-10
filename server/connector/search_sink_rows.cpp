@@ -92,7 +92,7 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
                              SearchSinkTable& table, search::Writes& writes) {
   if (_writer.trx) {
     Seal();
-    writes.AddOwnSegments(table.store, std::move(_writer.trx), _flushed,
+    writes.AddOwnSegments(table.store, std::move(*_writer.trx), _flushed,
                           _writer.version);
     return;
   }

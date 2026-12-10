@@ -13,6 +13,12 @@ SELECT unnest([[1,2],[3]], recursive := (SELECT true)) AS u;
 <REGEX>:.*UNNEST (parameter "recursive" must be a constant|- unsupported extra argument).*
 
 
+statement error
+SELECT unnest([[1,2],[3]], recursive := random() > 2) AS u;
+----
+<REGEX>:.*UNNEST parameter "recursive" must be a constant.*
+
+
 statement ok
 CREATE TABLE unco_lists (l INT[][], b BOOLEAN);
 

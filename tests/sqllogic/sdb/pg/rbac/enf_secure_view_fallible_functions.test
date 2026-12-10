@@ -1,7 +1,3 @@
-# A secure view hides row 2. A condition over the view whose function fails on
-# that row's value must run only on the rows the view returns, so each query
-# counts the two visible rows.
-
 statement ok
 DROP ROLE IF EXISTS esvf_reader;
 

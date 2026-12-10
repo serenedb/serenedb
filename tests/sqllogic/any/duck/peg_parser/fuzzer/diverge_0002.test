@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: PEG should reject (currently accepts): Not implemented Error: Verbose vacuum option
+
+statement error ANALYZE VERBOSE is not implemented yet
+ANALYZE VERBOSE

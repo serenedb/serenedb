@@ -28,9 +28,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/swar.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/swar.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <memory>
 #include <span>
 #include <string>

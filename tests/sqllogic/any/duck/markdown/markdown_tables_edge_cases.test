@@ -1,0 +1,354 @@
+show-column-names false
+
+# description: Table extraction edge cases (#21) -- degenerate tables must not crash
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# A table with a header but no data rows made md_extract_tables_json build its
+# `table_data` list with the single-argument Value::LIST overload on an empty
+# vector, which is an assertion failure inside DuckDB:
+#
+#   INTERNAL Error: Value::LIST(values) cannot be used to make an empty list
+#
+# An INTERNAL error is not a catchable user error -- it aborts the query and
+# tells the user to file a DuckDB bug. There was no test for a table with zero
+# data rows, so this shipped.
+# =============================================================================
+
+# Header row only.
+query
+SELECT t.num_columns, t.num_rows, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json('| a | b |' || chr(10) || '|---|---|')) t);
+----
+2	0	{}
+
+# Header row only, single column.
+query
+SELECT t.num_columns, t.num_rows
+FROM (SELECT UNNEST(md_extract_tables_json('| only |' || chr(10) || '|------|')) t);
+----
+1	0
+
+# md_extract_table_rows on the same input still yields just the header cells.
+query
+SELECT len(md_extract_table_rows('| a | b |' || chr(10) || '|---|---|'));
+----
+2
+
+# A data row whose cells are all empty reaches the same empty-list assertion by
+# a different route: the line-scanning parser classifies it as an alignment
+# row (it contains only '|' and spaces), so the table ends up with zero data
+# rows. Whether that row *should* count as data is a separate question -- this
+# assertion is only that the query completes.
+query
+SELECT t.num_columns, t.num_rows >= 0
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) || '|  |  |')) t);
+----
+2	t
+
+# A table with no columns at all is still not a crash.
+query
+SELECT len(md_extract_tables_json('||' || chr(10) || '|-|')) >= 0;
+----
+t
+
+# =============================================================================
+# One parser (#21). md_extract_tables_json / md_extract_table_rows used to go
+# through a hand-rolled pipe-table line scanner while read_markdown_blocks /
+# parse_markdown_to_md_blocks used cmark-gfm's GFM table extension, so the
+# same document could yield different tables depending on which function was
+# called. Both now use cmark. The assertions below pin the cases where that
+# actually changes the answer.
+# =============================================================================
+
+# An escaped pipe is one cell, not two. The old scanner split on every '|'.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x ' || chr(92) || '| z | y |')) t);
+----
+{{"x | z",y}}
+
+# A table inside a fenced code block is code, not a table.
+query
+SELECT len(md_extract_tables_json(
+        '```' || chr(10) || '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x | y |' || chr(10) || '```'));
+----
+0
+
+# A table inside a blockquote IS a table (the old scanner required the line to
+# start with '|', so a '>' prefix hid it entirely).
+query
+SELECT t.headers, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '> | a | b |' || chr(10) || '> |---|---|' || chr(10) || '> | x | y |')) t);
+----
+{a,b}	{{x,y}}
+
+# A table indented up to three spaces is still a table.
+query
+SELECT len(md_extract_tables_json(
+        '   | a | b |' || chr(10) || '   |---|---|' || chr(10) || '   | x | y |'));
+----
+1
+
+# GFM allows a table without leading/trailing pipes.
+query
+SELECT t.headers, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        'a | b' || chr(10) || '--- | ---' || chr(10) || 'x | y')) t);
+----
+{a,b}	{{x,y}}
+
+# No delimiter row -> not a table.
+query
+SELECT len(md_extract_tables_json('| a | b |' || chr(10) || '| x | y |'));
+----
+0
+
+# Delimiter row cell count must match the header row.
+query
+SELECT len(md_extract_tables_json(
+        '| a | b | c |' || chr(10) || '|---|---|' || chr(10) || '| x | y | z |'));
+----
+0
+
+# A row with more cells than the header is truncated to the column count
+# (GFM: "excess cells are ignored"). The old scanner emitted the extra cell.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) || '| x | y | z |')) t);
+----
+{{x,y}}
+
+# A row with fewer cells is padded with empty strings.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b | c |' || chr(10) || '|---|---|---|' || chr(10) || '| x |')) t);
+----
+{{x,"",""}}
+
+# An all-empty data row is a data row, not an alignment row.
+query
+SELECT t.num_rows, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) || '|  |  |')) t);
+----
+1	{{"",""}}
+
+# Entities and backslash escapes are resolved, as cmark resolves them
+# everywhere else in this extension.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| &amp; | ' || chr(92) || '* |')) t);
+----
+{{&,*}}
+
+# line_number comes from cmark's native line tracking, so a table further down
+# the document reports its real line (the old scanner reported 1 for the first
+# table in a document regardless of where it started).
+query
+SELECT t.line_number
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '# Heading' || chr(10) || chr(10) || 'Some text.' || chr(10) || chr(10) ||
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) || '| x | y |')) t);
+----
+5
+
+# Two tables keep distinct line numbers.
+query
+SELECT list(t.line_number ORDER BY t.table_index)
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) || '| 1 |' || chr(10) || chr(10) ||
+        '| b |' || chr(10) || '|---|' || chr(10) || '| 2 |')) t);
+----
+{1,5}
+
+# KNOWN DIVERGENCE (#21 item 4): a GFM table may interrupt a paragraph, and when
+# it does cmark reports the table's start_line as the paragraph's FIRST line
+# rather than the header row's. The error is as large as the paragraph is long:
+# below the header row is line 4 and cmark says 1.
+#
+# Investigated and deliberately not fixed. cmark does not expose the header
+# row's line anywhere: the table_header child node carries the same wrong
+# start_line as the table itself, and in this case the interrupting paragraph
+# node's own start_line/end_line come back as 0, so there is nothing correct to
+# add to. The only derivation available is arithmetic off the first body row
+# (header = first body row - 2, the delimiter being between them), which is a
+# heuristic on a sibling node and has no answer at all for a header-only table
+# -- see the second case below, which has no body row. Re-scanning the source
+# for the header line was ruled out. Asserted as-is so the divergence is visible
+# and cannot widen unnoticed.
+query
+SELECT t.line_number
+FROM (SELECT UNNEST(md_extract_tables_json(
+        'line one' || chr(10) || 'line two' || chr(10) || 'line three' || chr(10) ||
+        '| A | B |' || chr(10) || '|---|---|' || chr(10) || '| 1 | 2 |')) t);
+----
+1
+
+# Header-only interrupting table: no body row exists, so even the arithmetic
+# workaround has nothing to work from. Header row is line 2; cmark says 1.
+query
+SELECT t.line_number
+FROM (SELECT UNNEST(md_extract_tables_json(
+        'Some paragraph text' || chr(10) || '| A | B |' || chr(10) || '|---|---|')) t);
+----
+1
+
+# A table that does NOT interrupt a paragraph is exact -- the divergence is
+# specific to the interrupting case.
+query
+SELECT t.line_number
+FROM (SELECT UNNEST(md_extract_tables_json(
+        'Some paragraph text' || chr(10) || chr(10) ||
+        '| A | B |' || chr(10) || '|---|---|' || chr(10) || '| 1 | 2 |')) t);
+----
+3
+
+# Column alignments from the delimiter row are parsed (internal today -- the
+# public structs do not expose alignment -- but a table with an alignment row
+# must still extract cleanly).
+query
+SELECT t.headers, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b | c |' || chr(10) || '|:--|:-:|--:|' || chr(10) || '| x | y | z |')) t);
+----
+{a,b,c}	{{x,y,z}}
+
+# UTF-8 cells survive intact (#32 regression: trailing multi-byte characters
+# were eaten by StringUtil::Trim). Now asserted through the cmark path, which
+# is the one serving tables.
+query
+SELECT t.headers, t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| naïve | 🎆 |' || chr(10) || '|---|---|' || chr(10) || '| café | é |')) t);
+----
+{naïve,🎆}	{{café,é}}
+
+# =============================================================================
+# URL-bearing inline nodes must survive cell extraction (#21 follow-up).
+#
+# Consolidating onto cmark initially flattened a cell to its plain text, so
+# `| [DuckDB](https://duckdb.org) |` came out as `DuckDB` and the URL was
+# gone -- a silent data loss, and a net regression against v1.5.2 for anyone
+# pulling links out of tables. The inline serialiser now reconstructs markdown
+# for the node types that carry information plain text does not: links and
+# images. Emphasis, code spans and escaped pipes keep whatever cmark gives
+# them.
+#
+# The compatibility bar is the v1.5.2 output for a plain link, reproduced
+# exactly.
+# =============================================================================
+
+# v1.5.2 compatibility: a plain link cell comes back byte for byte.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x | [DuckDB](https://duckdb.org) |')) t);
+----
+{{x,[DuckDB](https://duckdb.org)}}
+
+# The URL is recoverable from the extracted cell, which is the actual point.
+query
+SELECT t.table_data[1][2] LIKE '%https://duckdb.org%'
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| x | [DuckDB](https://duckdb.org) |')) t);
+----
+t
+
+# A titled link keeps its title.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| [D](https://duckdb.org "The Duck") |')) t);
+----
+{{"[D](https://duckdb.org \\"The Duck\\")"}}
+
+# An image cell keeps its src -- same argument as links.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| ![logo](https://duckdb.org/logo.png) |')) t);
+----
+{{![logo](https://duckdb.org/logo.png)}}
+
+# A titled image keeps both.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| ![logo](/l.png "Logo") |')) t);
+----
+{{"![logo](/l.png \\"Logo\\")"}}
+
+# An autolink round trips as an autolink. cmark represents <https://x> as a
+# link whose text equals its URL, which is ambiguous with an explicit
+# [https://x](https://x); the serialiser emits the <url> form for that shape,
+# which is lossless either way and matches how the source is usually written.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| <https://duckdb.org> |')) t);
+----
+{{<https://duckdb.org>}}
+
+# A link nested inside emphasis keeps the URL; the emphasis markers are still
+# dropped (cmark's plain text), as specified.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| **[D](https://duckdb.org)** |')) t);
+----
+{{[D](https://duckdb.org)}}
+
+# Emphasis and code spans without URLs are unchanged: still flattened.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a | b |' || chr(10) || '|---|---|' || chr(10) ||
+        '| **bold** | `code` |')) t);
+----
+{{bold,code}}
+
+# An escaped pipe inside a link label still yields one cell, with the URL.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| a |' || chr(10) || '|---|' || chr(10) ||
+        '| [a ' || chr(92) || '| b](https://x) |')) t);
+----
+{{"[a | b](https://x)"}}
+
+# A relative link, the common case in documentation tables.
+query
+SELECT t.table_data
+FROM (SELECT UNNEST(md_extract_tables_json(
+        '| doc |' || chr(10) || '|---|' || chr(10) || '| [spec](./spec.md) |')) t);
+----
+{{[spec](./spec.md)}}
+
+# md_extract_table_rows exposes the same cell value.
+query
+SELECT r.cell_value
+FROM (SELECT UNNEST(md_extract_table_rows(
+        '| a |' || chr(10) || '|---|' || chr(10) || '| [D](https://duckdb.org) |')) r)
+WHERE r.row_type = 'data';
+----
+[D](https://duckdb.org)

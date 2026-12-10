@@ -21,15 +21,14 @@
 #include "iresearch/index/hit_batcher.hpp"
 
 #include <bit>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -80,7 +79,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
-  _col_reader = &segment.Base().Columns();
+  _prefetched_begin = 1;
+  _prefetched_end = 0;
+  _col_reader = &segment.Base().Reader();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {
@@ -157,7 +158,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentColumns& columns,
+void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
                                std::vector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
@@ -333,7 +334,8 @@ void HitBatcher::CloseGroup() {
 }
 
 void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
-  if (!_prefetch) {
+  if (!_prefetch ||
+      (anchor >= _prefetched_begin && anchor + span <= _prefetched_end)) {
     return;
   }
   const auto* file = _ctx ? _ctx->File() : nullptr;
@@ -341,10 +343,14 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
     return;
   }
   _extents.clear();
+  auto end = std::numeric_limits<uint64_t>::max();
   for (const auto& c : _columns) {
-    c.reader->CollectBlocks(anchor, anchor + span - 1, _extents);
+    end = std::min(
+      end, c.reader->CollectBlocks(anchor, anchor + span - 1, _extents));
   }
   file->Prefetch(_extents);
+  _prefetched_begin = anchor;
+  _prefetched_end = end;
 }
 
 void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {

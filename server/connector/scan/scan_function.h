@@ -24,11 +24,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <duckdb.hpp>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <span>
 #include <vector>
 

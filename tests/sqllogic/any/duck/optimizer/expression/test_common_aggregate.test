@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test common aggregate
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+# however, once we add a null value COUNT(i) is no longer equal to COUNT(*)
+statement ok
+INSERT INTO integers VALUES (NULL)
+
+statement ok
+CREATE TABLE groups(grp INTEGER, aggr1 INTEGER, aggr2 INTEGER, aggr3 INTEGER)
+
+statement ok
+INSERT INTO groups VALUES (1, 1, 2, 3), (1, 2, 4, 6), (2, 1, 2, 3),  (2, 3, 6, 9);
+
+query
+SELECT
+    sum(aggr1)::DOUBLE / count(aggr1)::DOUBLE AS avg_qty,
+    sum(aggr2)::DOUBLE / count(aggr2)::DOUBLE AS avg_price,
+    sum(aggr3)::DOUBLE / count(aggr3)::DOUBLE AS avg_disc
+FROM
+    groups
+GROUP BY
+    grp
+ORDER BY grp;
+----
+1.5	3	4.5
+2	4	6
+
+# This generates a CAE inside a CTE and then projects it outside.
+query
+SELECT
+  name,
+  MAX(SUM(n)) OVER (PARTITION BY name)          AS w1,
+  SUM(n) / MAX(SUM(n)) OVER (PARTITION BY name) AS w2
+FROM (VALUES ('a',1),('a',2),('b',3)) t(name, n)
+GROUP BY name
+ORDER BY ALL;
+----
+a	3	1
+b	3	1

@@ -1,0 +1,82 @@
+show-column-names false
+
+# description: Test escape string capability in PEG parser
+
+query
+SELECT E'it\'s a test' = 'it''s a test';
+----
+t
+
+query
+SELECT e'it\'s a test' = 'it''s a test';
+----
+t
+
+query
+SELECT E'a\'b\'c' = 'a''b''c';
+----
+t
+
+query
+SELECT E'\\' = '\';
+----
+t
+
+query
+SELECT E'\\\\' = '\\';
+----
+t
+
+query
+SELECT e'\033' = chr(27);
+----
+t
+
+query
+SELECT e'\7' = chr(7);
+----
+t
+
+statement error Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
+SELECT e'\xFF' = chr(255);
+
+query
+SELECT e'\x41' = 'A';
+----
+t
+
+query
+SELECT e'\101' = 'A';
+----
+t
+
+query
+SELECT e'\x' = 'x';
+----
+t
+
+query
+SELECT e'\b' = chr(8);
+----
+t
+
+query
+SELECT e'\f' = chr(12);
+----
+t
+
+query
+SELECT e'\n' = chr(10);
+----
+t
+
+query
+SELECT e'\1012' = 'A2';
+----
+t
+
+statement error Null character not permitted in escape string literal
+SELECT e'\400';
+
+statement error Null character not permitted in escape string literal
+SELECT e'\000';

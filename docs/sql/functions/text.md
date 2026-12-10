@@ -1,5 +1,7 @@
 ---
-title: Text Functions
+title: "Text Functions: edit, compare and format strings"
+sidebar_label: Text Functions
+description: "Edit strings with substring, replace and split_part, and compare them by Levenshtein or Jaro-Winkler similarity. Format values with format and printf."
 split: headings
 ---
 

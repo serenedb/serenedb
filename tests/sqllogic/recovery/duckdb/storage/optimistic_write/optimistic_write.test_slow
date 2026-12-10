@@ -1,0 +1,105 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test large appends within individual transactions
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+foreach skip_checkpoint true false
+
+statement ok
+CREATE OR REPLACE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1_000_000)
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement ok
+INSERT INTO test SELECT * FROM range(1_000_000)
+
+query
+SELECT SUM(a) FROM test
+----
+999999000000
+
+endloop
+
+# For smaller block sizes (16KB) the total blocks alternate between a few values in the loop.
+
+statement ok
+CREATE TABLE total_blocks_tbl (total_blocks UBIGINT);
+
+loop i 0 20
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO test SELECT * FROM range(1_000_000);
+
+statement ok
+INSERT INTO test SELECT * FROM range(1_000_000);
+
+statement ok
+ROLLBACK;
+
+statement ok
+CHECKPOINT;
+
+endloop
+
+# Ensure that the blocks don't grow between iterations.
+
+query
+WITH tbl(w) AS (
+	SELECT struct_pack(
+		total_blocks := total_blocks,
+		sum := SUM (total_blocks) OVER (ROWS BETWEEN 0 PRECEDING AND 1 FOLLOWING)
+	 ) AS w
+	FROM total_blocks_tbl
+	LIMIT 19)
+SELECT list_filter(LIST(w), lambda x: x.total_blocks * 2.5 < x.sum) FROM tbl;
+----
+{}
+
+# Ensure that the blocks don't grow 'quietly' between iterations.
+
+query
+WITH tbl(l) AS (
+	SELECT LIST(total_blocks) AS l FROM total_blocks_tbl)
+SELECT list_sum(l) < (list_count(l) * l[3] + 2 * l[3]) FROM tbl;
+----
+t
+
+statement ok
+INSERT INTO test VALUES (42);
+
+statement ok
+CHECKPOINT;

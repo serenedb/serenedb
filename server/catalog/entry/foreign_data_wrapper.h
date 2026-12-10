@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_foreign_data_wrapper_info.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_foreign_data_wrapper_info.hpp>
 
 namespace sdb::catalog {
 

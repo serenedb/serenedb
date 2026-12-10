@@ -1,0 +1,34 @@
+mode skip https://github.com/serenedb/serenedb/issues/3063
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-3776207205136740581-1-cf3d0be5-cf70-453d-ad8f-48fdc412e608.avro') where key = 'sequence-number';
+----
+sequence-number	1
+
+query
+from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-3776207205136740581-1-cf3d0be5-cf70-453d-ad8f-48fdc412e608.avro') where key = 'avro.codec';
+----
+avro.codec	deflate
+
+query
+from read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata.avro');
+----
+1
+
+# the Avro specification defines file metadata as a map of bytes, whose keys are strings: a value that is not valid UTF-8 is returned as is
+query
+select count(*) from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata.avro') where key = 'user.binary' and octet_length(value) > 0;
+----
+1
+
+query
+from read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata_key.avro');
+----
+1
+
+statement error has a metadata key that is not valid UTF-8
+select count(*) from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata_key.avro');

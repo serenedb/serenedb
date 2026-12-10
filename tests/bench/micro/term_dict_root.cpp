@@ -23,16 +23,17 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdlib>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -43,6 +44,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -173,12 +175,15 @@ struct Data {
   std::vector<bstring> seek;
   std::vector<bstring> batches[std::size(kBatchKinds)][std::size(kBatchSizes)];
   std::string root;
-  irs::SegmentFileSizes files{};
+  duckdb::MemoryStream meta;
+  irs::SegmentFiles files;
   irs::HnswBases hnsw;
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::unique_ptr<irs::SegmentReader> fields;
   const irs::TermReader* field = nullptr;
   std::string error;
 };
+
+constexpr uint64_t kSegment = 1;
 
 std::filesystem::path KeysDir() {
   const char* dir = std::getenv("TERM_DICT_ROOT_KEYS");
@@ -193,7 +198,7 @@ void Write(Data& data) {
   data.root = path.string();
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, data.root, "segment"};
+  irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.keys.size(),
@@ -204,15 +209,20 @@ void Write(Data& data) {
   writer.prepare(state, 1);
   writer.write(irs::StringLayout::kStrings, KeysReader{data.keys});
   writer.end();
-  idx.Commit({}, {});
-  data.files = tracker.Files();
+  const auto index = idx.Commit({}, {});
+  data.meta = irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentIndex(out, index.meta);
+  });
+  data.files = tracker.Written(kSegment);
 }
 
 void Open(Data& data) {
   auto& db = irs::DuckDBEngine::Instance().instance();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+  auto meta =
+    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+  data.fields = std::make_unique<irs::SegmentReader>(
+    db, fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
 }
 
@@ -257,7 +267,9 @@ void OpenSegment(benchmark::State& state, const std::string& base) {
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::HnswBases hnsw;
   for (auto _ : state) {
-    irs::SegmentIndex fields{db, fs, data.root, "segment", data.files, hnsw};
+    auto meta = irs::ReadSegment(db, fs, data.root, data.files);
+    irs::SegmentReader fields{db,  fs, data.root, data.files, std::move(meta),
+                              hnsw};
     benchmark::DoNotOptimize(fields.Fields(1).front());
   }
 }
@@ -743,7 +755,7 @@ std::vector<std::string> Bases() {
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   for (const auto& base : Bases()) {
     benchmark::RegisterBenchmark(

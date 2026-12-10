@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test bitpacking with nulls
+
+# simple compression with few values
+statement ok
+CREATE TABLE test (a BOOL);
+
+# 8 runs per Vector
+statement ok
+INSERT INTO test
+SELECT
+  CASE
+    WHEN i % 1000 < 100 THEN true
+    WHEN i % 1000 < 200 THEN false
+    ELSE NULL
+  END
+FROM range(0, 10000) tbl(i);
+
+statement ok
+checkpoint
+
+query
+select count(*) from test WHERE a IS true;
+----
+1000
+
+query
+select count(*) from test WHERE a IS false;
+----
+1000
+
+query
+select count(*) from test WHERE a IS null;
+----
+8000
+
+statement ok
+delete from test;

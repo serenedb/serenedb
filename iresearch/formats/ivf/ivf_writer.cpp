@@ -24,9 +24,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>
@@ -379,18 +379,14 @@ void IvfWriter::Flush(IndexWriter& index) {
     return;
   }
   auto& out = index.BlocksOut();
-  const auto tree_span = _result.data.centroids.Serialize(out);
-  const uint64_t stats_offset = out.Position();
+  auto meta = _result.data.centroids.Serialize(out);
+  meta.stats = out.Position();
   _result.qw->Serialize(out);
-  index.AddIvf(_info.index_id, term_dict::IvfHead{
-                                 .tree = tree_span.offset,
-                                 .stats = stats_offset,
-                                 .root_size = tree_span.root_byte_size,
-                               });
+  index.AddIvf(_info.index_id, meta);
 }
 
 const BasicTermReader* IvfWriter::ClusterReader(
-  ReadContext& ctx, const SegmentColumns& col_reader) {
+  ReadContext& ctx, const SegmentReader& col_reader) {
   if (!_built) {
     return nullptr;
   }

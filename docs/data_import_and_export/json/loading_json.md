@@ -1,5 +1,7 @@
 ---
-title: Loading JSON
+title: "Loading JSON: read_json, parsing rules and COPY"
+sidebar_label: Loading JSON
+description: "Load JSON and NDJSON files with read_json or COPY: set the format and column types, and choose lenient or strict parsing of NaN and trailing commas."
 sidebar_position: 3
 split: headings
 ---

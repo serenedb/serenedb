@@ -1,5 +1,6 @@
 ---
 title: Pagination
+description: "Paginate search results in SQL with LIMIT and OFFSET, or with keyset pagination for load-more lists, and learn why deep OFFSET pages get slow."
 sidebar_position: 25
 split: page
 ---

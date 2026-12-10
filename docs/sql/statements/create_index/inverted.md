@@ -1,6 +1,7 @@
 ---
 title: CREATE INDEX … USING inverted
 sidebar_label: Inverted Indexes
+description: "Build an inverted index for full-text, vector or geospatial search with CREATE INDEX. Pick a dictionary per column, add INCLUDE columns and set index options."
 split: headings
 ---
 

@@ -29,7 +29,7 @@
 
 #include <algorithm>
 #include <charconv>
-#include <duckdb/common/operator/cast_operators.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
 
@@ -109,12 +109,12 @@ void ApplyParam(ListenSpec& spec, std::string_view key, std::string_view value,
       SDB_FATAL(GENERAL, "'proxy_from' is not valid on a unix endpoint '", url,
                 "'");
     }
-    auto block = pg::hba::ParseAddressBlock(PercentDecode(value));
-    if (!block) {
+    auto subnet = pg::hba::ParseSubnet(PercentDecode(value));
+    if (!subnet) {
       SDB_FATAL(GENERAL, "invalid proxy_from in endpoint '", url, "': '", value,
                 "' (an address or a CIDR block)");
     }
-    spec.proxy_from.push_back(*std::move(block));
+    spec.proxy_from.push_back(*std::move(subnet));
   } else {
     own.push_back({.key = std::string{key}, .value = value});
   }

@@ -20,8 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 
@@ -59,8 +60,9 @@ bool Compress(const Codec& codec, ColumnDataCheckpointData& data) {
       })) {
     return false;
   }
-  data.flush(codec, duckdb::BaseStatistics::CreateEmpty(data.type),
-             data.rows.count, {}, {});
+  auto stats = duckdb::BaseStatistics::CreateEmpty(data.type);
+  stats.SetHasNoNullFast();
+  data.flush(codec, std::move(stats), data.rows.count, {}, {});
   return true;
 }
 

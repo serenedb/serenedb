@@ -1,5 +1,6 @@
 ---
 title: JavaScript
+description: "Connect to SereneDB from JavaScript and Node.js with the pg package (node-postgres). Install it with npm, run parameterized queries and read rows."
 sidebar_position: 3
 split: page
 ---

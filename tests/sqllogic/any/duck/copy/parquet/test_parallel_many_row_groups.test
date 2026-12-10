@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: Read files that have many row groups internally
+
+# these files are small (1000 entries), but they are intentionally written such that every row has its own row group
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups.parquet') t(i)
+----
+1001	42	1041	541542
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups*') t(i)
+----
+2002	42	1041	1083084
+
+statement ok
+PRAGMA threads=4
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups.parquet') t(i)
+----
+1001	42	1041	541542
+
+query
+SELECT COUNT(*), MIN(i), MAX(i), SUM(i) FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/manyrowgroups*') t(i)
+----
+2002	42	1041	1083084

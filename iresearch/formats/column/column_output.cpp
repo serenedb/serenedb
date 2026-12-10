@@ -20,10 +20,10 @@
 
 #include "iresearch/formats/column/column_output.hpp"
 
-#include <core_functions/scalar/string_functions.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/core_functions/scalar/string_functions.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <limits>
 
 namespace irs {

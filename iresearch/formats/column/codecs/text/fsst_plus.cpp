@@ -23,10 +23,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <limits>
 #include <optional>
 #include <span>

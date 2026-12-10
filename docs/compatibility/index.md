@@ -1,5 +1,6 @@
 ---
 title: Compatibility
+description: "Overview of SereneDB's PostgreSQL compatibility: the wire protocol, the SQL dialect and the pg_catalog system tables, with links to the details."
 sidebar_position: 9
 split: page
 ---

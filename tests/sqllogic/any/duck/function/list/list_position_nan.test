@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Test list_position function with nans
+
+# list position with NaN
+query
+SELECT list_position(['NaN'::DOUBLE], 'NaN'::DOUBLE)
+----
+1
+
+query
+SELECT list_position([NULL, 0, 'NaN'::DOUBLE], 'NaN'::DOUBLE)
+----
+3
+
+query
+SELECT list_contains([NULL, 0, 'NaN'::DOUBLE], 'NaN'::DOUBLE)
+----
+t
+
+query
+SELECT list_position([[[NULL, 42]]], [[NULL, 42]])
+----
+1

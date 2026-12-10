@@ -24,16 +24,16 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/enums/expression_type.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/swar.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/scalar/string_common.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/enums/expression_type.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/swar.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/function/scalar/string_common.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <string_view>
 #include <utility>
 

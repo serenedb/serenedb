@@ -1,5 +1,6 @@
 ---
 title: Enum
+description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order and drop them."
 split: headings
 ---
 

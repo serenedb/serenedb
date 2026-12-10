@@ -23,7 +23,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/radix.hpp>
+#include <iresearch/common/radix.hpp>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"

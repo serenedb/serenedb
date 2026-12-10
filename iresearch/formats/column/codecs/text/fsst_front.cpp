@@ -26,10 +26,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -102,7 +102,8 @@ struct Fsst12 {
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
     auto* slot = shared ? segment.shared_state : nullptr;
-    if (slot && slot->decoded && slot->file_id == segment.cache_slot.file_id &&
+    if (slot && slot->decoded &&
+        slot->cache_id == segment.cache_slot.cache_id &&
         slot->offset == segment.shared_offset &&
         slot->size == segment.shared_size) {
       imported = std::static_pointer_cast<const ImportedTable>(slot->decoded);
@@ -117,7 +118,7 @@ struct Fsst12 {
     imported = fresh;
     if (slot) {
       *slot = {
-        .file_id = segment.cache_slot.file_id,
+        .cache_id = segment.cache_slot.cache_id,
         .offset = segment.shared_offset,
         .size = segment.shared_size,
         .decoded = std::move(fresh),

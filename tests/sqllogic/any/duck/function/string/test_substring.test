@@ -1,0 +1,422 @@
+show-column-names false
+
+control substitution on
+
+# description: Substring test
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 1, 2), ('world', 2, 3), ('b', 1, 1), (NULL, 2, 2)
+
+foreach FUN substring substring_grapheme
+
+# test zero length
+query
+SELECT ${FUN}('🦆ab', 1, 0), ${FUN}('abc', 1, 0)
+----
+(empty)	(empty)
+
+# constant offset/length
+# normal substring
+query rowsort
+SELECT substring(s from 1 for 2) FROM strings
+----
+NULL
+b
+he
+wo
+
+# substring out of range
+query rowsort
+SELECT substring(s from 2 for 2) FROM strings
+----
+(empty)
+NULL
+el
+or
+
+# variable length offset/length
+query rowsort
+SELECT substring(s from off for length) FROM strings
+----
+NULL
+b
+he
+orl
+
+query rowsort
+SELECT substring(s from off for 2) FROM strings
+----
+NULL
+b
+he
+or
+
+query rowsort
+SELECT substring(s from 1 for length) FROM strings
+----
+NULL
+b
+he
+wor
+
+query rowsort
+SELECT substring('hello' from off for length) FROM strings
+----
+el
+ell
+h
+he
+
+# test substrings with constant nulls in different places
+query rowsort
+SELECT substring(NULL from off for length) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring('hello' from NULL for length) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring('hello' from off for NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring(NULL from NULL for length) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring('hello' from NULL for NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring(NULL from off for NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT substring(NULL from NULL for NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# fixed slice
+query rowsort
+SELECT substring(s from -2 for 2) FROM strings
+----
+NULL
+b
+ld
+lo
+
+# zero offset (this is accepted by SQLite)
+query rowsort
+SELECT substring(s from 0 for length) FROM strings
+----
+(empty)
+NULL
+h
+wo
+
+# negative length
+query rowsort
+SELECT ${FUN}(s, 2, -2) FROM strings
+----
+NULL
+b
+h
+w
+
+# negative offset and negative length
+query rowsort
+SELECT ${FUN}(s, -2, -2) FROM strings
+----
+(empty)
+NULL
+el
+or
+
+# length 0
+query rowsort
+SELECT ${FUN}(s, 2, 0) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# no length
+query rowsort
+SELECT ${FUN}(s, 2) FROM strings
+----
+(empty)
+NULL
+ello
+orld
+
+query rowsort
+SELECT ${FUN}(${FUN}(s, 2), 2) FROM strings
+----
+(empty)
+NULL
+llo
+rld
+
+# very large offset and length
+query rowsort
+SELECT ${FUN}(s, 2147483647, 2147483647) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT ${FUN}(s, 2147483647, -2147483648) FROM strings
+----
+NULL
+b
+hello
+world
+
+query rowsort
+SELECT ${FUN}(s, -2147483647, 2147483647) FROM strings
+----
+NULL
+b
+hello
+world
+
+query rowsort
+SELECT ${FUN}(s, -2147483648, -2147483648) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# Issue #2553 - accept BIGINT arguments
+query
+SELECT ${FUN}('abc', INSTR('abc', 'b'));
+----
+bc
+
+# Issue #4978 - substring integer overflow
+query
+SELECT ${FUN}('a', -1)
+----
+a
+
+query
+SELECT ${FUN}('abcd', -1)
+----
+d
+
+query
+SELECT ${FUN}('abcd', -7)
+----
+abcd
+
+# Even tough we accept bigints, we don't allow offsets and lengths larger than 
+# a 32-bit integer, since we need to be able to do the internal resulting string 
+# length calculations within a 64-bit integer to avoid overflows.
+
+statement error
+SELECT ${FUN}(s, 9223372036854775807, -9223372036854775808) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, -9223372036854775808, -9223372036854775808) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, 9223372036854775807, 9223372036854775807) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, -9223372036854775808, 9223372036854775807) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, 0, 9223372036854775807) FROM strings
+----
+<slt:ignore>Substring length outside of supported range (> 4294967295)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, 0, -9223372036854775808) FROM strings
+----
+<slt:ignore>Substring length outside of supported range (< -4294967296)<slt:ignore>
+
+
+# int32_t limits
+statement error
+SELECT ${FUN}(s, 4294967296, 2147483647) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, -4294967297, 2147483647) FROM strings
+----
+<slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, 0, 4294967296) FROM strings
+----
+<slt:ignore>Substring length outside of supported range (> 4294967295)<slt:ignore>
+
+
+statement error
+SELECT ${FUN}(s, 0, -4294967297) FROM strings
+----
+<slt:ignore>Substring length outside of supported range (< -4294967296)<slt:ignore>
+
+
+# very large negative offset with a small positive length: the requested window is
+# entirely before the start of the string, so the result should be empty
+query rowsort
+SELECT ${FUN}(s, -12345678, 12) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT ${FUN}(s, -2147483648, 2) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# same as above, but with a string literal instead of a column reference
+query
+SELECT ${FUN}('abc', -12345678, 12)
+----
+(empty)
+
+endloop
+
+# SUBSTRING with FROM only (no FOR)
+query rowsort
+SELECT substring(s from off) FROM strings
+----
+NULL
+b
+hello
+orld
+
+# SUBSTRING with FOR only (no FROM) - starts at position 1
+query rowsort
+SELECT substring(s for length) FROM strings
+----
+NULL
+b
+he
+wor
+
+query
+SELECT SUBSTRING('hello' FROM 2)
+----
+ello
+
+query
+SELECT SUBSTRING('hello' FOR 3)
+----
+hel
+
+# Strict substring validity includes nullable offset and length arguments
+statement ok
+CREATE TABLE nullable_substring_bounds(v VARCHAR NOT NULL, off BIGINT, len BIGINT);
+
+statement ok
+INSERT INTO nullable_substring_bounds VALUES ('abc', NULL, 1), ('abc', 1, NULL), ('abc', 1, 1);
+
+statement ok
+CHECKPOINT;
+
+foreach FUN substring substring_grapheme
+
+query
+SELECT count(*) FILTER (WHERE ${FUN}(v, off, 1) IS NULL),
+       count(*) FILTER (WHERE ${FUN}(v, 1, len) IS NULL),
+       count(*) FILTER (WHERE ${FUN}(v, off, len) IS NULL)
+FROM nullable_substring_bounds;
+----
+1	1	2
+
+endloop
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+foreach FUN substring substring_grapheme
+
+query
+SELECT count(*) FILTER (WHERE ${FUN}(v, off, 1) IS NULL),
+       count(*) FILTER (WHERE ${FUN}(v, 1, len) IS NULL),
+       count(*) FILTER (WHERE ${FUN}(v, off, len) IS NULL)
+FROM nullable_substring_bounds;
+----
+1	1	2
+
+endloop
+
+statement ok
+SET disabled_optimizers = '';
+
+# substrings longer than the inline size point into the input strings
+statement ok
+CREATE TABLE long_strings AS
+SELECT i, repeat(chr((97 + i % 26)::INTEGER), 20) || i::VARCHAR || 'é' || repeat('z', 15) AS s FROM range(3000) t(i)
+
+query
+SELECT max(substring(s, 5, 30)), min(right(s, 20)), max(left(s, 23)), min(s[2:30]), max(s[-18:]),
+	count(*) FILTER (WHERE substring(s, 2) <> s[2:])
+FROM long_strings
+----
+zzzzzzzzzzzzzzzz987ézzzzzzzzzz	1000ézzzzzzzzzzzzzzz	zzzzzzzzzzzzzzzzzzzz987	aaaaaaaaaaaaaaaaaaa0ézzzzzzzz	j9ézzzzzzzzzzzzzzz	0
+
+query
+SELECT substring(s, 18, 20), left(s, -15), right(s, -10) FROM long_strings ORDER BY i DESC LIMIT 2
+----
+jjj2999ézzzzzzzzzzzz	jjjjjjjjjjjjjjjjjjjj2999é	jjjjjjjjjj2999ézzzzzzzzzzzzzzz
+iii2998ézzzzzzzzzzzz	iiiiiiiiiiiiiiiiiiii2998é	iiiiiiiiii2998ézzzzzzzzzzzzzzz

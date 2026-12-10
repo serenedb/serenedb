@@ -98,10 +98,6 @@ private:
 	bool attempted_to_load_caches = false;
 };
 
-unique_ptr<MultiFileReaderInterface> ParquetMultiFileInfo::CreateInterface(ClientContext &context) {
-	return make_uniq<ParquetMultiFileInfo>();
-}
-
 void ParquetMultiFileInfo::BindReader(ClientContext &context, vector<LogicalType> &return_types,
                                       vector<Identifier> &names, MultiFileBindData &bind_data) {
 	auto &parquet_bind = bind_data.bind_data->Cast<ParquetReadBindData>();

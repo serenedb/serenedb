@@ -1301,11 +1301,6 @@ int32_t FieldCalendar::GetActualMaximumChecked(CalendarField field) {
 	}
 }
 
-int32_t FieldCalendar::GetActualMinimum(CalendarField field) {
-	failed = false;
-	return GetActualMinimumChecked(field);
-}
-
 int32_t FieldCalendar::GetActualMinimumChecked(CalendarField field) {
 	if (failed) {
 		return 0;

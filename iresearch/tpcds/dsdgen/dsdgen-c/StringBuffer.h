@@ -47,9 +47,4 @@ typedef struct STRING_BUFFER_T {
 	char *pText;
 } StringBuffer_t;
 
-StringBuffer_t *InitBuffer(int nSize, int nIncrement);
-int AddBuffer(StringBuffer_t *pBuf, char *pStr);
-int ResetBuffer(StringBuffer_t *pBuf);
-char *GetBuffer(StringBuffer_t *pBuf);
-void FreeBuffer(StringBuffer_t *pBuf);
 #endif

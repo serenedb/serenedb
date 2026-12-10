@@ -38,7 +38,6 @@ public:
 	void LoadCredentials(ClientContext &context) const;
 	void LoadCredentials(ClientContext &context, IRCAPITableCredentials table_credentials) const;
 	optional_ptr<CatalogEntry> GetLatestSchema();
-	idx_t GetIcebergVersion() const;
 	optional_ptr<CatalogEntry> GetSchemaVersion(optional_ptr<BoundAtClause> at);
 	optional_ptr<CatalogEntry> CreateSchemaVersion(const IcebergTableSchema &table_schema);
 	idx_t GetMaxSchemaId();
@@ -66,7 +65,6 @@ public:
 	IRCAPITableCredentials
 	GetVendedCredentials(ClientContext &context,
 	                     const vector<rest_api_objects::StorageCredential> &storage_credentials) const;
-	const string &BaseFilePath() const;
 	bool IsRenamed() const;
 
 	IcebergTransactionData &GetOrCreateTransactionData(IcebergTransaction &transaction);

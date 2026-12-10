@@ -106,19 +106,6 @@ void row_stop_h(int t, DBGenContext *ctx) {
 	}
 }
 
-void dump_seeds(int tbl, seed_t *seeds) {
-	int i;
-
-	for (i = 0; i <= MAX_STREAM; i++)
-		if (seeds[i].table == tbl)
-#ifdef RNG_TEST
-			printf("%d(" HUGE_FORMAT "):\t" HUGE_FORMAT "\n", i, seeds[i].nCalls, seeds[i].value);
-#else
-			printf("%d:\t" HUGE_FORMAT "\n", i, seeds[i].value);
-#endif
-	return;
-}
-
 /******************************************************************
 
    NextRand:  Computes next random integer

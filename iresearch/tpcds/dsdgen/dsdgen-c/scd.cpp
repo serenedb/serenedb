@@ -247,30 +247,6 @@ ds_key_t matchSCDSK(ds_key_t kUnique, ds_key_t jDate, int nTable) {
  * Side Effects:
  * TODO: None
  */
-ds_key_t getSKFromID(ds_key_t kID, int nColumn) {
-	ds_key_t kTemp = -1;
-
-	switch (kID % 3) {
-	case 1: /* single revision */
-		kTemp = kID / 3;
-		kTemp *= 6;
-		kTemp += 1;
-		break;
-	case 2: /* two revisions */
-		kTemp = kID / 3;
-		kTemp *= 6;
-		kTemp += genrand_integer(NULL, DIST_UNIFORM, 2, 3, 0, nColumn);
-		break;
-	case 0: /* three revisions */
-		kTemp = kID / 3;
-		kTemp -= 1;
-		kTemp *= 6;
-		kTemp += genrand_integer(NULL, DIST_UNIFORM, 4, 6, 0, nColumn);
-		break;
-	}
-
-	return (kTemp);
-}
 
 /*
  * Routine: getFirstSK
@@ -286,30 +262,6 @@ ds_key_t getSKFromID(ds_key_t kID, int nColumn) {
  * Side Effects:
  * TODO: None
  */
-ds_key_t getFirstSK(ds_key_t kID) {
-	ds_key_t kTemp = -1;
-
-	switch (kID % 3) {
-	case 1: /* single revision */
-		kTemp = kID / 3;
-		kTemp *= 6;
-		kTemp += 1;
-		break;
-	case 2: /* two revisions */
-		kTemp = kID / 3;
-		kTemp *= 6;
-		kTemp += 2;
-		break;
-	case 0: /* three revisions */
-		kTemp = kID / 3;
-		kTemp -= 1;
-		kTemp *= 6;
-		kTemp += 4;
-		break;
-	}
-
-	return (kTemp);
-}
 
 /*
  * Routine:

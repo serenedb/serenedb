@@ -50,7 +50,6 @@ public:
 	}
 
 public:
-	unique_ptr<HTTPParams> Clone() const;
 	void RefreshTransportReuseDomain();
 	void PrepareTransportReuseDomain();
 	bool CanReuseTransport() const;

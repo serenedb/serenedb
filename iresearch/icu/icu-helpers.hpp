@@ -22,9 +22,6 @@ struct ICUHelpers {
 	static unique_ptr<TimeZone> GetInputTimeZone(string &tz_str, string *error_message = nullptr);
 
 	static TimestampComponents GetComponents(timestamp_tz_t ts, Calendar *calendar);
-	static TimestampComponents GetComponents(timestamp_tz_ns_t ts, Calendar *calendar);
-
-	static timestamp_t ToTimestamp(TimestampComponents data);
 };
 
 } // namespace duckdb

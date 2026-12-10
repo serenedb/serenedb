@@ -79,17 +79,5 @@ int32_t Grego::DayOfWeek(int32_t day) {
 	return (dow == 0) ? 7 : dow;
 }
 
-int32_t Grego::DayOfWeekInMonth(int32_t year, int32_t month, int32_t dom) {
-	auto week_in_month = (dom + 6) / 7;
-	if (week_in_month == 4) {
-		if (dom + 7 > MonthLength(year, month)) {
-			week_in_month = -1;
-		}
-	} else if (week_in_month == 5) {
-		week_in_month = -1;
-	}
-	return week_in_month;
-}
-
 } // namespace datetime
 } // namespace duckdb

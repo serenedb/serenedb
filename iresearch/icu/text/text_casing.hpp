@@ -32,7 +32,6 @@ public:
 	static uint32_t SimpleLower(uint32_t c);
 	static uint32_t SimpleUpper(uint32_t c);
 
-	static bool IsCased(uint32_t c);
 	static bool IsCaseIgnorable(uint32_t c);
 	static bool IsInvariant(CaseMapping mapping, CaseLocale locale, CaseFolding folding, uint32_t c);
 };

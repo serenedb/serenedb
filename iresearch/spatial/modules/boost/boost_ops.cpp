@@ -575,22 +575,6 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry &lhs_geom, cons
 //----------------------------------------------------------------------------------------------------------------------
 // Distance
 //----------------------------------------------------------------------------------------------------------------------
-double Distance(const BoostGeometry &lhs, const BoostGeometry &rhs) {
-	if (lhs.IsCollection() || rhs.IsCollection()) {
-		double best = std::numeric_limits<double>::infinity();
-		for (const auto &a : lhs.Parts()) {
-			for (const auto &b : rhs.Parts()) {
-				best = std::min(best, bg::distance(a, b));
-			}
-		}
-		return best;
-	}
-	return bg::distance(lhs.Single(), rhs.Single());
-}
-
-bool DistanceWithin(const BoostGeometry &lhs, const BoostGeometry &rhs, const double distance) {
-	return Distance(lhs, rhs) <= distance;
-}
 
 namespace {
 
@@ -736,30 +720,6 @@ BoostGeometry PointOnSurface(const BoostGeometry &geom) {
 	return BoostGeometry(BoostSingle {point});
 }
 
-BoostGeometry Reverse(const BoostGeometry &geom) {
-	if (geom.IsCollection()) {
-		std::vector<BoostSingle> parts;
-		parts.reserve(geom.Parts().size());
-		for (const auto &part : geom.Parts()) {
-			parts.push_back(Reverse(BoostGeometry(part)).Single());
-		}
-		return BoostGeometry(std::move(parts));
-	}
-	const auto &single = geom.Single();
-	return boost::variant2::visit(
-	    [](const auto &g) -> BoostGeometry {
-		    using G = std::decay_t<decltype(g)>;
-		    if constexpr (std::is_same_v<G, BoostPoint>) {
-			    return BoostGeometry(BoostSingle {g});
-		    } else {
-			    G out = g;
-			    bg::reverse(out);
-			    return BoostGeometry(BoostSingle {std::move(out)});
-		    }
-	    },
-	    single);
-}
-
 BoostGeometry Boundary(const BoostGeometry &geom) {
 	const auto &single = Only(geom);
 	return boost::variant2::visit(
@@ -818,15 +778,6 @@ BoostGeometry RemoveRepeatedPoints(const BoostGeometry &geom) {
 		    }
 	    },
 	    single);
-}
-
-bool IsEmptyGeometry(const BoostGeometry &geom) {
-	for (const auto &part : geom.Parts()) {
-		if (!boost::variant2::visit([](const auto &g) { return bg::is_empty(g); }, part)) {
-			return false;
-		}
-	}
-	return true;
 }
 
 bool IsValid(const BoostGeometry &geom) {

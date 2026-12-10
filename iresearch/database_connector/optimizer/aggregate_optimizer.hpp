@@ -21,13 +21,6 @@ public:
 		std::string table_scan_name;
 		should_push_aggregate_t should_push_aggregate = nullptr;
 	};
-
-	static Config CreateConfig(duckdb::ClientContext &ctx, const std::string &enabled_option, char identifier_quote,
-	                           query::QuoteEscapeStyle escape_style, std::string table_scan_name,
-	                           should_push_aggregate_t should_push_aggregate = nullptr);
-
-	static void Optimize(const Config &config, duckdb::OptimizerExtensionInput &input,
-	                     duckdb::unique_ptr<duckdb::LogicalOperator> &op);
 };
 
 } // namespace optimizer

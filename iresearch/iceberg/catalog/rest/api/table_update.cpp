@@ -94,20 +94,6 @@ void AssertRefSnapshotId::CreateRequirement(DatabaseInstance &db, ClientContext 
 	req.assert_ref_snapshot_id->snapshot_id = snapshot_id;
 }
 
-AssertLastAssignedFieldIdRequirement::AssertLastAssignedFieldIdRequirement(int32_t last_assigned_field_id)
-    : IcebergTableRequirement(IcebergTableRequirementType::ASSERT_LAST_ASSIGNED_FIELD_ID),
-      last_assigned_field_id(last_assigned_field_id) {
-}
-
-void AssertLastAssignedFieldIdRequirement::CreateRequirement(DatabaseInstance &db, ClientContext &context,
-                                                             IcebergCommitState &commit_state) {
-	commit_state.table_change.requirements.push_back(rest_api_objects::TableRequirement());
-	auto &req = commit_state.table_change.requirements.back();
-	req.assert_last_assigned_field_id = rest_api_objects::AssertLastAssignedFieldId();
-	req.assert_last_assigned_field_id->type = "assert-last-assigned-field-id";
-	req.assert_last_assigned_field_id->last_assigned_field_id = last_assigned_field_id;
-}
-
 AssertLastAssignedPartitionIdRequirement::AssertLastAssignedPartitionIdRequirement(int32_t last_assigned_partition_id)
     : IcebergTableRequirement(IcebergTableRequirementType::ASSERT_LAST_ASSIGNED_PARTITION_ID),
       last_assigned_partition_id(last_assigned_partition_id) {
@@ -120,19 +106,6 @@ void AssertLastAssignedPartitionIdRequirement::CreateRequirement(DatabaseInstanc
 	req.assert_last_assigned_partition_id = rest_api_objects::AssertLastAssignedPartitionId();
 	req.assert_last_assigned_partition_id->type = "assert-last-assigned-partition-id";
 	req.assert_last_assigned_partition_id->last_assigned_partition_id = last_assigned_partition_id;
-}
-
-AssertDefaultSpecIdRequirement::AssertDefaultSpecIdRequirement(int32_t default_spec_id)
-    : IcebergTableRequirement(IcebergTableRequirementType::ASSERT_DEFAULT_SPEC_ID), default_spec_id(default_spec_id) {
-}
-
-void AssertDefaultSpecIdRequirement::CreateRequirement(DatabaseInstance &db, ClientContext &context,
-                                                       IcebergCommitState &commit_state) {
-	commit_state.table_change.requirements.push_back(rest_api_objects::TableRequirement());
-	auto &req = commit_state.table_change.requirements.back();
-	req.assert_default_spec_id = rest_api_objects::AssertDefaultSpecId();
-	req.assert_default_spec_id->type = "assert-default-spec-id";
-	req.assert_default_spec_id->default_spec_id = default_spec_id;
 }
 
 UpgradeFormatVersion::UpgradeFormatVersion(int32_t format_version)

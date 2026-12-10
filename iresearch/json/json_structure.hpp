@@ -30,7 +30,6 @@ public:
 	JSONStructureNode &operator=(const JSONStructureNode &) = delete;
 	//! Enable move constructors
 	JSONStructureNode(JSONStructureNode &&other) noexcept;
-	JSONStructureNode &operator=(JSONStructureNode &&) noexcept;
 	~JSONStructureNode();
 
 	JSONStructureDescription &GetOrCreateDescription(LogicalTypeId type);
@@ -71,7 +70,6 @@ public:
 	JSONStructureDescription &operator=(const JSONStructureDescription &) = delete;
 	//! Enable move constructors
 	JSONStructureDescription(JSONStructureDescription &&other) noexcept;
-	JSONStructureDescription &operator=(JSONStructureDescription &&) noexcept;
 
 	JSONStructureNode &GetOrCreateChild();
 	JSONStructureNode &GetOrCreateChild(const char *key_ptr, size_t key_size);

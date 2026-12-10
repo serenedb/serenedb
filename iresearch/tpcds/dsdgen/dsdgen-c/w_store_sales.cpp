@@ -229,19 +229,3 @@ int mk_w_store_sales(void *info_arr, ds_key_t index) {
  * Side Effects:
  * TODO: None
  */
-int vld_w_store_sales(int nTable, ds_key_t kRow, int *Permutation) {
-	int nLineitem, nMaxLineitem, i;
-
-	row_skip(nTable, kRow - 1);
-	row_skip(STORE_RETURNS, kRow - 1);
-	jDate = skipDays(STORE_SALES, &kNewDateIndex);
-	mk_master(NULL, kRow);
-	genrand_integer(&nMaxLineitem, DIST_UNIFORM, 8, 16, 9, SS_TICKET_NUMBER);
-	genrand_integer(&nLineitem, DIST_UNIFORM, 1, nMaxLineitem, 0, SS_PRICING_QUANTITY);
-	for (i = 1; i < nLineitem; i++) {
-		mk_detail(NULL, 0);
-	}
-	mk_detail(NULL, 1);
-
-	return (0);
-}

@@ -19,6 +19,5 @@ void append_date(append_info info, int64_t value, int nColumn);
 void append_integer(append_info info, int32_t value, int nColumn);
 void append_decimal(append_info info, decimal_t *val, int nColumn);
 void append_integer_decimal(append_info info, int32_t val, int nColumn);
-void append_boolean(append_info info, int32_t val, int nColumn);
 
 #endif

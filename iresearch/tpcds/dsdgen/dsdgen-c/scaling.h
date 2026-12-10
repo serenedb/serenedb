@@ -40,11 +40,6 @@ ds_key_t get_rowcount(int table);
 ds_key_t getIDCount(int nTable);
 int getUpdateID(ds_key_t *pDest, int nTable, int nColumn);
 int getScaleSlot(int nTargetGB);
-int getSkewedJulianDate(int nWeight, int nColumn);
 ds_key_t dateScaling(int nColumn, ds_key_t jDate);
-int getUpdateDate(int nTable, ds_key_t kRowcount);
-void setUpdateDates(void);
-void setUpdateScaling(int nTable);
-ds_key_t getUpdateBase(int nTable);
 
 #endif

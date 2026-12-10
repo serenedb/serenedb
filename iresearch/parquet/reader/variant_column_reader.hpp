@@ -32,8 +32,6 @@ public:
 	vector<unique_ptr<ColumnReader>> child_readers;
 
 public:
-	ColumnReader &GetChildReader(idx_t child_idx);
-
 	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
 	                    ThriftFileTransport &transport_p) override;
 

@@ -227,8 +227,4 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 	}
 }
 
-vector<IndexInfo> PostgresConnection::GetIndexInfo(const string &table_name) {
-	return vector<IndexInfo>();
-}
-
 } // namespace duckdb

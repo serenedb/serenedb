@@ -33,8 +33,6 @@ public:
 		return table->Cast<T>();
 	}
 
-	AttachedCatalog &GetCatalog();
-
 	static AttachedTable Lookup(duckdb::ClientContext &ctx, const std::string &catalog_type,
 	                            const duckdb::QualifiedName &name);
 

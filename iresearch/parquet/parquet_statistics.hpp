@@ -89,7 +89,6 @@ public:
 	void FilterInsert(uint64_t x);
 	bool FilterCheck(uint64_t x);
 	void Shrink(idx_t new_block_count);
-	double OneRatio();
 	ResizeableBuffer *Get();
 
 private:

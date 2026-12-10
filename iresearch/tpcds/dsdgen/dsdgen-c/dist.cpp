@@ -66,14 +66,6 @@
 #include "iresearch/tpcds/dsdgen/dsdgen-c/error_msg.h"
 #include "iresearch/tpcds/dsdgen/dsdgen-c/genrand.h"
 #include "iresearch/tpcds/dsdgen/dsdgen-c/r_params.h"
-#ifdef TEST
-option_t options[] = {{"DISTRIBUTIONS", OPT_STR, 2, "read distributions from file <s>", NULL, "tester_dist.idx"}, NULL};
-
-char params[2];
-struct {
-	char *name;
-} tdefs[] = {NULL};
-#endif
 
 /* NOTE: these need to be in sync with a_dist.h */
 #define D_NAME_LEN 20
@@ -678,37 +670,6 @@ int dist_weight(int *dest, const char *d, int index, int wset) {
  * Side Effects:
  * TODO:
  */
-int DistNameIndex(const char *szDist, int nNameType, const char *szName) {
-	d_idx_t *d_idx;
-	dist_t *dist;
-	int res;
-	char *cp = NULL;
-
-	if ((d_idx = find_dist(szDist)) == NULL)
-		return (-1);
-	dist = d_idx->dist;
-
-	if (dist->names == NULL)
-		return (-1);
-
-	res = 0;
-	cp = dist->names;
-	do {
-		if (strcasecmp(szName, cp) == 0)
-			break;
-		cp += strlen(cp) + 1;
-		res += 1;
-	} while (res < (d_idx->v_width + d_idx->w_width));
-
-	if (res >= 0) {
-		if ((nNameType == VALUE_NAME) && (res < d_idx->v_width))
-			return (res + 1);
-		if ((nNameType == WEIGHT_NAME) && (res > d_idx->v_width))
-			return (res - d_idx->v_width + 1);
-	}
-
-	return (-1);
-}
 
 /*
  * Routine: int distsize(char *name)
@@ -752,32 +713,6 @@ int distsize(const char *name) {
  * TODO:
  */
 
-int IntegrateDist(const char *szDistName, int nPct, int nStartIndex, int nWeightSet) {
-	d_idx_t *pDistIndex;
-	int nGoal, nSize;
-
-	if ((nPct <= 0) || (nPct >= 100))
-		return (QERR_RANGE_ERROR);
-
-	pDistIndex = find_dist(szDistName);
-	if (pDistIndex == NULL)
-		return (QERR_BAD_NAME);
-
-	if (nStartIndex > pDistIndex->length)
-		return (QERR_RANGE_ERROR);
-
-	nGoal = pDistIndex->dist->maximums[nWeightSet];
-	nGoal = nGoal * nPct / 100;
-	nSize = distsize(szDistName);
-
-	while (nGoal >= 0) {
-		nStartIndex++;
-		nGoal -= dist_weight(NULL, szDistName, nStartIndex % nSize, nWeightSet);
-	}
-
-	return (nStartIndex);
-}
-
 /*
  * Routine: int dist_type(char *name, int nValueSet)
  * Purpose: return the type of the n-th value set in a distribution
@@ -792,19 +727,6 @@ int IntegrateDist(const char *szDistName, int nPct, int nStartIndex, int nWeight
  * Side Effects:
  * TODO:
  */
-int dist_type(const char *name, int nValueSet) {
-	d_idx_t *dist;
-
-	dist = find_dist(name);
-
-	if (dist == NULL)
-		return (-1);
-
-	if (nValueSet < 1 || nValueSet > dist->v_width)
-		return (-1);
-
-	return (dist->dist->type_vector[nValueSet - 1]);
-}
 
 /*
  * Routine:
@@ -820,48 +742,6 @@ int dist_type(const char *name, int nValueSet) {
  * Side Effects:
  * TODO: None
  */
-void dump_dist(const char *name) {
-	d_idx_t *pIndex;
-	int i, j;
-	char *pCharVal = NULL;
-	int nVal;
-
-	pIndex = find_dist(name);
-	if (pIndex == NULL)
-		ReportErrorNoLine(QERR_BAD_NAME, name, 1);
-	printf("create %s;\n", pIndex->name);
-	printf("set types = (");
-	for (i = 0; i < pIndex->v_width; i++) {
-		if (i > 0)
-			printf(", ");
-		printf("%s", dist_type(name, i + 1) == 7 ? "int" : "varchar");
-	}
-	printf(");\n");
-	printf("set weights = %d;\n", pIndex->w_width);
-	for (i = 0; i < pIndex->length; i++) {
-		printf("add(");
-		for (j = 0; j < pIndex->v_width; j++) {
-			if (j)
-				printf(", ");
-			if (dist_type(name, j + 1) != 7) {
-				dist_member(&pCharVal, name, i + 1, j + 1);
-				printf("\"%s\"", pCharVal);
-			} else {
-				dist_member(&nVal, name, i + 1, j + 1);
-				printf("%d", nVal);
-			}
-		}
-		printf("; ");
-		for (j = 0; j < pIndex->w_width; j++) {
-			if (j)
-				printf(", ");
-			printf("%d", dist_weight(NULL, name, i + 1, j + 1));
-		}
-		printf(");\n");
-	}
-
-	return;
-}
 
 /*
  * Routine: dist_active(char *szName, int nWeightSet)
@@ -877,17 +757,6 @@ void dump_dist(const char *name) {
  * Side Effects:
  * TODO: None
  */
-int dist_active(const char *szName, int nWeightSet) {
-	int nSize, nResult = 0, i;
-
-	nSize = distsize(szName);
-	for (i = 1; i <= nSize; i++) {
-		if (dist_weight(NULL, szName, i, nWeightSet) != 0)
-			nResult += 1;
-	}
-
-	return (nResult);
-}
 
 /*
  * Routine: DistSizeToShiftWidth(char *szDist)
@@ -902,20 +771,6 @@ int dist_active(const char *szName, int nWeightSet) {
  * Side Effects:
  * TODO: None
  */
-int DistSizeToShiftWidth(const char *szDist, int nWeightSet) {
-	int nBits = 1, nTotal = 2, nMax;
-	d_idx_t *d;
-
-	d = find_dist(szDist);
-	nMax = dist_max(d->dist, nWeightSet);
-
-	while (nTotal < nMax) {
-		nBits += 1;
-		nTotal <<= 1;
-	}
-
-	return (nBits);
-}
 
 /*
  * Routine:
@@ -931,63 +786,6 @@ int DistSizeToShiftWidth(const char *szDist, int nWeightSet) {
  * Side Effects:
  * TODO: None
  */
-int MatchDistWeight(void *dest, const char *szDist, int nWeight, int nWeightSet, int ValueSet) {
-	d_idx_t *d;
-	dist_t *dist;
-	int index = 0, dt, i_res, nRetcode;
-	char *char_val;
-
-	if ((d = find_dist(szDist)) == NULL) {
-		char msg[80];
-		sprintf(msg, "Invalid distribution name '%s'", szDist);
-		INTERNAL(msg);
-	}
-
-	dist = d->dist;
-	nWeight %= dist->maximums[nWeightSet - 1];
-
-	while (nWeight > dist->weight_sets[nWeightSet - 1][index] && index < d->length)
-		index += 1;
-	dt = ValueSet - 1;
-	if (index >= d->length)
-		index = d->length - 1;
-	char_val = dist->strings + dist->value_sets[dt][index];
-
-	switch (dist->type_vector[dt]) {
-	case TKN_VARCHAR:
-		if (dest)
-			*(char **)dest = (char *)char_val;
-		break;
-	case TKN_INT:
-		i_res = atoi(char_val);
-		if (dest)
-			*(int *)dest = i_res;
-		break;
-	case TKN_DATE:
-		if (dest == NULL) {
-			dest = (date_t *)malloc(sizeof(date_t));
-			MALLOC_CHECK(dest);
-		}
-		strtodt(*(date_t **)dest, char_val);
-		break;
-	case TKN_DECIMAL:
-		if (dest == NULL) {
-			dest = (decimal_t *)malloc(sizeof(decimal_t));
-			MALLOC_CHECK(dest);
-		}
-		strtodec(*(decimal_t **)dest, char_val);
-		break;
-	}
-
-	nRetcode = 1;
-	index = 1;
-	while (index < dist->maximums[nWeightSet - 1]) {
-		nRetcode += 1;
-		index *= 2;
-	}
-
-	return (nRetcode);
-}
 
 /*
  * Routine: findDistValue(char *szValue, char *szDistName, int nValueSet)
@@ -1004,55 +802,3 @@ int MatchDistWeight(void *dest, const char *szDist, int nWeight, int nWeightSet,
  * TODO:
  * 20031024 jms this routine needs to handle all data types, not just varchar
  */
-int findDistValue(const char *szValue, const char *szDistName, int ValueSet) {
-	int nRetValue = 1, nDistMax;
-	char szDistValue[128];
-
-	nDistMax = distsize(szDistName);
-
-	for (nRetValue = 1; nRetValue < nDistMax; nRetValue++) {
-		dist_member(&szDistValue, szDistName, nRetValue, ValueSet);
-		if (strcmp(szValue, szDistValue) == 0)
-			break;
-	}
-
-	if (nRetValue <= nDistMax)
-		return (nRetValue);
-	return (-1);
-}
-
-#ifdef TEST
-main() {
-	int i_res;
-	char *c_res;
-	decimal_t dec_res;
-
-	init_params();
-
-	dist_member(&i_res, "test_dist", 1, 1);
-	if (i_res != 10) {
-		printf("dist_member(\"test_dist\", 1, 1): %d != 10\n", i_res);
-		exit(1);
-	}
-	dist_member(&i_res, "test_dist", 1, 2);
-	if (i_res != 60) {
-		printf("dist_member(\"test_dist\", 1, 2): %d != 60\n", i_res);
-		exit(1);
-	}
-	dist_member((void *)&c_res, "test_dist", 1, 3);
-	if (strcmp(c_res, "El Camino")) {
-		printf("dist_member(\"test_dist\", 1, 3): %s != El Camino\n", c_res);
-		exit(1);
-	}
-	dist_member((void *)&dec_res, "test_dist", 1, 4);
-	if (strcmp(dec_res.number, "1") || strcmp(dec_res.fraction, "23")) {
-		printf("dist_member(\"test_dist\", 1, 4): %s.%s != 1.23\n", dec_res.number, dec_res.fraction);
-		exit(1);
-	}
-	dist_weight(&i_res, "test_dist", 2, 2);
-	if (3 != i_res) {
-		printf("dist_weight(\"test_dist\", 2, 2): %d != 3\n", i_res);
-		exit(1);
-	}
-}
-#endif /* TEST */

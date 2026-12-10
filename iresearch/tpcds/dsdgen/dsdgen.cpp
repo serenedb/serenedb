@@ -808,13 +808,6 @@ unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(ClientContext &context, double
 	return make_uniq<TPCDSDSDGenGenerator>(context, sf, catalog, schema, std::move(suffix));
 }
 
-void DSDGenWrapper::DSDGen(double scale, ClientContext &context, const Identifier &catalog_name,
-                           const Identifier &schema, string suffix) {
-	auto generator = CreateDSDGenGenerator(context, scale, catalog_name, schema, std::move(suffix));
-	while (!generator->GenerateNext()) {
-	}
-}
-
 uint32_t DSDGenWrapper::QueriesCount() {
 	return TPCDS_QUERIES_COUNT;
 }

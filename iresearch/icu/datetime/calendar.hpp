@@ -146,8 +146,6 @@ public:
 		return GetLimit(field, LimitType::MAXIMUM);
 	}
 	int32_t GetActualMaximum(CalendarField field) override;
-	//! The smallest value a field can have given the other fields of the current date
-	int32_t GetActualMinimum(CalendarField field);
 
 	int32_t GetFirstDayOfWeek() const {
 		return first_day_of_week;

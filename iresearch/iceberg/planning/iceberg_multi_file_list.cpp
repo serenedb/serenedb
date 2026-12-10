@@ -35,10 +35,6 @@ const IcebergScanPlanner &IcebergMultiFileList::GetScanPlanner() const {
 	return *planner;
 }
 
-IcebergDeleteExecutionState &IcebergMultiFileList::GetDeleteReader() const {
-	return *delete_execution;
-}
-
 void IcebergMultiFileList::SetTable(IcebergTableSchemaVersion &table) {
 	planner->SetTable(table);
 }

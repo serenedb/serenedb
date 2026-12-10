@@ -151,8 +151,6 @@ public:
 	static bool VerifyResponse(ClientContext &context, IcebergCatalog &catalog, IRCEndpointBuilder &url_builder,
 	                           bool execute_head);
 	static bool VerifySchemaExistence(ClientContext &context, IcebergCatalog &catalog, const string &schema);
-	static bool VerifyTableExistence(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-	                                 const string &table);
 	static vector<string> ParseSchemaName(const string &namespace_name);
 	static IcebergLoadTableResult GetTable(ClientContext &context, IcebergCatalog &catalog,
 	                                       const IcebergSchemaEntry &schema, const string &table_name);
@@ -161,8 +159,6 @@ public:
 	                    const string &table_name);
 	static APIResult<unique_ptr<const rest_api_objects::GetNamespaceResponse>>
 	GetNamespace(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema);
-	static IcebergListSchemasResult GetSchemas(ClientContext &context, IcebergCatalog &catalog,
-	                                           const vector<string> &parent);
 	static CommitResult CommitTableUpdate(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,
 	                                      const string &table_name, const string &body);
 	static void CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, const vector<string> &schema,

@@ -97,32 +97,6 @@ IcebergTransactionData::IcebergTransactionData(ClientContext &context, IcebergTr
 	}
 }
 
-int64_t IcebergTransactionData::GetCommitRetryCount() const {
-	static constexpr const int64_t DEFAULT_RETRY_COUNT = 4;
-	auto it = table_info.table_metadata.table_properties.find("commit.retry.num-retries");
-	if (it == table_info.table_metadata.table_properties.end()) {
-		return DEFAULT_RETRY_COUNT;
-	}
-	int64_t result;
-	try {
-		size_t processed = 0;
-		result = std::stoll(it->second, &processed);
-		if (processed != it->second.size()) {
-			throw InvalidInputException(
-			    "Invalid value '%s' for table property 'commit.retry.num-retries': expected an integer", it->second);
-		}
-	} catch (std::exception &) {
-		throw InvalidInputException(
-		    "Invalid value '%s' for table property 'commit.retry.num-retries': expected an integer", it->second);
-	}
-	if (result < 0) {
-		throw InvalidInputException(
-		    "Invalid value '%s' for table property 'commit.retry.num-retries': expected a non-negative integer",
-		    it->second);
-	}
-	return result;
-}
-
 bool IcebergTransactionData::ContainsDelete() const {
 	for (auto &update : updates) {
 		if (update->type != IcebergTableUpdateType::ADD_SNAPSHOT) {
@@ -301,18 +275,8 @@ void IcebergTransactionData::TableAddAssertCreate() {
 	transaction.VerifyAlterUpdateAtomicity(*alter_update);
 }
 
-void IcebergTransactionData::TableAddAssertUUID() {
-	requirements.push_back(make_uniq<AssertTableUUIDRequirement>(table_info.table_metadata.table_uuid));
-}
-
 void IcebergTransactionData::TableAddAssertCurrentSchemaId() {
 	assert_schema_id = true;
-}
-
-void IcebergTransactionData::TableAddAssertLastAssignedFieldId() {
-	D_ASSERT(table_info.table_metadata.HasLastColumnId());
-	requirements.push_back(make_uniq<AssertLastAssignedFieldIdRequirement>(
-	    static_cast<int32_t>(table_info.table_metadata.GetLastColumnId())));
 }
 
 void IcebergTransactionData::TableAddAssertLastAssignedPartitionId() {
@@ -321,10 +285,6 @@ void IcebergTransactionData::TableAddAssertLastAssignedPartitionId() {
 		last_assigned_partition_id = table_info.table_metadata.GetLastPartitionFieldId();
 	}
 	requirements.push_back(make_uniq<AssertLastAssignedPartitionIdRequirement>(last_assigned_partition_id));
-}
-
-void IcebergTransactionData::TableAddAssertDefaultSpecId() {
-	requirements.push_back(make_uniq<AssertDefaultSpecIdRequirement>(table_info.table_metadata.default_spec_id));
 }
 
 void IcebergTransactionData::TableAddUpradeFormatVersion() {

@@ -96,9 +96,6 @@ extern thread_local tdef s_tdefs[];
 */
 
 #define tdefIsFlagSet(t, f) (tdefs[t].flags & f)
-ds_key_t GetRowcountByName(char *szName);
-int GetTableNumber(char *szName);
-char *getTableNameByID(int id);
 int getTableFromColumn(int id);
 int initSpareKeys(int id);
 tdef *getSimpleTdefsByNumber(int nTable);

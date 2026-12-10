@@ -202,16 +202,6 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateFunction(CatalogTransaction
 	throw BinderException("Iceberg databases do not support creating functions");
 }
 
-void ICUnqualifyColumnRef(ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		auto name = std::move(colref.ColumnNamesMutable().back());
-		colref.ColumnNamesMutable() = {std::move(name)};
-		return;
-	}
-	ParsedExpressionIterator::EnumerateChildren(expr, ICUnqualifyColumnRef);
-}
-
 optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,
                                                            TableCatalogEntry &table) {
 	throw NotImplementedException("Create Index");

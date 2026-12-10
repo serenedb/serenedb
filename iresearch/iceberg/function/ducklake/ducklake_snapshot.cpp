@@ -57,20 +57,10 @@ int64_t DuckLakeSnapshot::AddSchema(const string &schema_name) {
 	return catalog_additions++;
 }
 
-void DuckLakeSnapshot::DropSchema(const string &schema_name) {
-	catalog_changes++;
-	dropped_schema.insert(schema_name);
-}
-
 int64_t DuckLakeSnapshot::AddTable(const string &table_uuid) {
 	created_table.insert(table_uuid);
 	catalog_changes++;
 	return catalog_additions++;
-}
-
-void DuckLakeSnapshot::DropTable(const string &table_uuid) {
-	catalog_changes++;
-	dropped_table.insert(table_uuid);
 }
 
 int64_t DuckLakeSnapshot::AddDataFile(const string &table_uuid) {

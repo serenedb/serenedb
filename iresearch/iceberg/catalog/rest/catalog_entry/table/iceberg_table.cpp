@@ -37,10 +37,6 @@
 
 namespace duckdb {
 
-const string &IcebergTable::BaseFilePath() const {
-	return table_metadata.location;
-}
-
 static void ParseGCSConfigOptions(const case_insensitive_map_t<string> &config,
                                   case_insensitive_map_t<Value> &options) {
 	// Parse GCS-specific configuration.
@@ -561,10 +557,6 @@ optional_ptr<CatalogEntry> IcebergTable::GetSchemaVersion(optional_ptr<BoundAtCl
 		schema_id = table_metadata.GetCurrentSchemaId();
 	}
 	return schema_versions[schema_id].get();
-}
-
-idx_t IcebergTable::GetIcebergVersion() const {
-	return table_metadata.iceberg_version;
 }
 
 static void AddHTTPSecretsToOptions(SecretEntry &http_secret_entry, case_insensitive_map_t<Value> &options) {

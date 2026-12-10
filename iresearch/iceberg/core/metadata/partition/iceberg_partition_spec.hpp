@@ -54,7 +54,6 @@ public:
 public:
 	bool IsUnpartitioned() const;
 	bool IsPartitioned() const;
-	const IcebergPartitionSpecField &GetFieldBySourceId(idx_t source_id) const;
 	optional_ptr<const IcebergPartitionSpecField> TryGetFieldBySourceId(idx_t source_id) const;
 	JSONMutableValue ToJSON(JSONWriter &writer) const;
 	string FieldsToJSONString() const;

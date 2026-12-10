@@ -250,24 +250,6 @@ static INET_IPAddress parse_ipv6(const char *data, size_t size) {
 	return result;
 }
 
-// Public function implementations
-INET_IPAddress ipaddress_from_ipv4(int32_t address, uint16_t mask) {
-	INET_IPAddress result;
-	result.type = INET_IP_ADDRESS_V4;
-	result.address.upper = 0;
-	result.address.lower = address;
-	result.mask = mask;
-	return result;
-}
-
-INET_IPAddress ipaddress_from_ipv6(duckdb::uhugeint_t address, uint16_t mask) {
-	INET_IPAddress result;
-	result.type = INET_IP_ADDRESS_V6;
-	result.address = address;
-	result.mask = mask;
-	return result;
-}
-
 INET_IPAddress ipaddress_from_string(const char *data, size_t size) {
 	size_t c = 0;
 

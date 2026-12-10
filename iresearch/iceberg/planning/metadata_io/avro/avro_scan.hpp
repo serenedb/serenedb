@@ -37,7 +37,6 @@ public:
 
 public:
 	void InitializeChunk(DataChunk &chunk) const;
-	bool Finished() const;
 	const vector<column_t> &GetColumnIds() const;
 	idx_t IcebergVersion() const;
 

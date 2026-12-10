@@ -65,16 +65,6 @@ extern table_func_t w_tdef_funcs[];
  * Side Effects:
  * TODO: None
  */
-ds_key_t GetRowcountByName(char *szName) {
-	int nTable = -1;
-
-	nTable = GetTableNumber(szName);
-	if (nTable >= 0)
-		return (get_rowcount(nTable - 1));
-
-	nTable = distsize(szName);
-	return (nTable);
-}
 
 /*
  * Routine: GetTableNumber(char *szName)
@@ -90,18 +80,6 @@ ds_key_t GetRowcountByName(char *szName) {
  * Side Effects:
  * TODO: None
  */
-int GetTableNumber(char *szName) {
-	int i;
-	char *szTable;
-
-	for (i = 1; i <= distsize("rowcounts"); i++) {
-		dist_member(&szTable, "rowcounts", i, 1);
-		if (strcasecmp(szTable, szName) == 0)
-			return (i - 1);
-	}
-
-	return (-1);
-}
 
 /*
  * Routine:
@@ -182,11 +160,6 @@ tdef *getTdefsByNumber(int nTable) {
  * Side Effects:
  * TODO: None
  */
-char *getTableNameByID(int i) {
-	tdef *pT = getSimpleTdefsByNumber(i);
-
-	return (pT->name);
-}
 
 /*
  * Routine:

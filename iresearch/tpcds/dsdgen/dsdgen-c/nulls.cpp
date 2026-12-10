@@ -53,18 +53,6 @@
  * Side Effects:
  * TODO: None
  */
-int nullCheck(int nColumn) {
-	static thread_local int nLastTable = 0;
-	tdef *pTdef;
-	ds_key_t kBitMask = 1;
-
-	nLastTable = getTableFromColumn(nColumn);
-	pTdef = getSimpleTdefsByNumber(nLastTable);
-
-	kBitMask <<= nColumn - pTdef->nFirstColumn;
-
-	return ((pTdef->kNullBitMap & kBitMask) != 0);
-}
 
 /*
 * Routine: nullSet(int *pDest, int nStream)

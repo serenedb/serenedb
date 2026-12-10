@@ -14,6 +14,7 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 
 namespace duckdb {
 

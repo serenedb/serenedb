@@ -227,7 +227,6 @@ public:
 	}
 
 public:
-	vector<IcebergManifestListEntry> &GetManifestFilesMutable();
 	const vector<IcebergManifestListEntry> &GetManifestFilesConst() const;
 	const string &GetPath() const {
 		return path;
@@ -249,14 +248,11 @@ public:
 	void AddExistingManifestFile(IcebergManifestListEntry &&manifest_file) {
 		manifest_entries.push_back(std::move(manifest_file));
 	}
-	idx_t GetManifestListEntriesCount() const;
 
-	void AddToManifestEntries(vector<IcebergManifestListEntry> &manifest_list_entries);
 	vector<IcebergManifestListEntry> GetManifestListEntries();
 
 public:
 	static LogicalType FieldSummaryType();
-	static Value FieldSummaryFieldIds();
 	static void LoadManifestFiles(const IcebergSnapshotScanInfo &snapshot_info, const IcebergTableMetadata &metadata,
 	                              ClientContext &context, vector<IcebergManifestListEntry> &result);
 	static unique_ptr<IcebergManifestList> Load(const string &iceberg_path, const IcebergTableMetadata &metadata,

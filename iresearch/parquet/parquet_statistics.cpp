@@ -1213,24 +1213,6 @@ bool ParquetBloomFilter::FilterCheck(uint64_t x) {
 	return ParquetBloomBlock::BlockCheck(blocks[i], x);
 }
 
-// compiler optimizes this into a single instruction (popcnt)
-static uint8_t PopCnt64(uint64_t n) {
-	uint8_t c = 0;
-	for (; n; ++c) {
-		n &= n - 1;
-	}
-	return c;
-}
-
-double ParquetBloomFilter::OneRatio() {
-	auto bloom_ptr = reinterpret_cast<uint64_t *>(data->ptr);
-	idx_t one_count = 0;
-	for (idx_t b_idx = 0; b_idx < data->len / sizeof(uint64_t); ++b_idx) {
-		one_count += PopCnt64(bloom_ptr[b_idx]);
-	}
-	return LossyNumericCast<double>(one_count) / (LossyNumericCast<double>(data->len) * 8.0);
-}
-
 ResizeableBuffer *ParquetBloomFilter::Get() {
 	return data.get();
 }

@@ -21,7 +21,6 @@ public:
 
 protected:
 	void ScanInternal();
-	const IcebergAvroScanInfo &GetScanInfo() const;
 
 private:
 	void InitializeInternal();

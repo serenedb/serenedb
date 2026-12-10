@@ -78,15 +78,7 @@ int dist_op(void *dest, int op, const char *d_name, int vset, int wset, int stre
 #define dist_max(dist, w)                      dist->maximums[w - 1]
 int dist_weight(int *dest, const char *d, int index, int wset);
 int distsize(const char *szDistname);
-int dist_type(const char *szDistName, int vset);
 d_idx_t *find_dist(const char *name);
-int IntegrateDist(const char *szDistName, int nPct, int nStartIndex, int nWeightSet);
-void dump_dist(const char *szName);
-int dist_active(const char *szName, int nWeightSet);
-int DistNameIndex(const char *szDist, int nNameType, const char *szName);
-int DistSizeToShiftWidth(const char *szDist, int nWeightSet);
-int MatchDistWeight(void *dest, const char *szDist, int nWeight, int nWeightSet, int ValueSet);
-int findDistValue(const char *szValue, const char *szDistName, int ValueSet);
 int di_compare(const void *op1, const void *op2);
 
 #define DIST_UNIFORM     0x0001

@@ -58,7 +58,6 @@ public:
 
 public:
 	static bool IsValid(const char *str_data, uint32_t str_len, bool is_varchar);
-	static bool IsValid(const string &str, bool is_varchar);
 	string_t VerifyString(const char *str_data, uint32_t str_len, bool is_varchar) const;
 	string_t VerifyString(const char *str_data, uint32_t str_len) const;
 

@@ -822,10 +822,6 @@ std::vector<MarkdownSection> ParseSections(std::string_view markdown_str, int32_
 	return ExtractSections(markdown_str, min_level, max_level, include_content, content_mode, max_content_length);
 }
 
-std::vector<MarkdownSection> ExtractHeadings(std::string_view markdown_str, int32_t max_level) {
-	return ParseSections(markdown_str, 1, max_level, false, "minimal", 0);
-}
-
 std::string ExtractSection(std::string_view markdown_str, std::string_view section_id, bool include_subsections) {
 	// Parse sections with content using appropriate mode
 	const std::string mode = include_subsections ? "full" : "minimal";
@@ -2138,23 +2134,6 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 	}
 
 	return result;
-}
-
-bool ValidateInternalLink(std::string_view markdown_str, std::string_view link_target) {
-	if (!StringUtil::StartsWith(link_target, "#")) {
-		return true; // External link, assume valid
-	}
-
-	const std::string_view section_id = link_target.substr(1);
-	auto sections = ExtractHeadings(markdown_str);
-
-	for (const auto &section : sections) {
-		if (section.id == section_id) {
-			return true;
-		}
-	}
-
-	return false;
 }
 
 std::string NormalizeMarkdown(std::string_view markdown_str) {

@@ -67,7 +67,6 @@ static thread_local int arInventoryUpdateDates[6];
 
 static int arScaleVolume[9] = {1, 10, 100, 300, 1000, 3000, 10000, 30000, 100000};
 
-void setUpdateScaling(int table);
 int row_skip(int tbl, ds_key_t count);
 
 /*
@@ -344,115 +343,6 @@ ds_key_t get_rowcount(int table) {
  * Side Effects:
  * TODO: None
  */
-void setUpdateDates(void) {
-	assert(0);
-	int nDay, nUpdate, i;
-	date_t dtTemp;
-
-	nUpdate = get_int("UPDATE");
-	while (nUpdate--) {
-		/* pick two adjacent days in the low density zone */
-		arUpdateDates[0] = getSkewedJulianDate(calendar_low, 0);
-		jtodt(&dtTemp, arUpdateDates[0]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp) + 1, calendar_low);
-		if (nDay)
-			arUpdateDates[1] = arUpdateDates[0] + 1;
-		else
-			arUpdateDates[1] = arUpdateDates[0] - 1;
-
-		/*
-		 * pick the related Thursdays for inventory
-		 * 1. shift first date to the Thursday in the current update week
-		 * 2. move forward/back to get into correct comparability zone
-		 * 3. set next date to next/prior Thursday based on comparability zone
-		 */
-		jtodt(&dtTemp, arUpdateDates[0] + (4 - set_dow(&dtTemp)));
-		dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_low);
-		arInventoryUpdateDates[0] = dtTemp.julian;
-		if (!nDay) {
-			jtodt(&dtTemp, dtTemp.julian - 7);
-			arInventoryUpdateDates[0] = dtTemp.julian;
-			dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_low);
-			if (!nDay)
-				arInventoryUpdateDates[0] += 14;
-		}
-
-		arInventoryUpdateDates[1] = arInventoryUpdateDates[0] + 7;
-		jtodt(&dtTemp, arInventoryUpdateDates[1]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp) + 1, calendar_low);
-		if (!nDay)
-			arInventoryUpdateDates[1] -= 14;
-
-		/* repeat for medium calendar zone */
-		arUpdateDates[2] = getSkewedJulianDate(calendar_medium, 0);
-		jtodt(&dtTemp, arUpdateDates[2]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp) + 1, calendar_medium);
-		if (nDay)
-			arUpdateDates[3] = arUpdateDates[2] + 1;
-		else
-			arUpdateDates[3] = arUpdateDates[2] - 1;
-
-		jtodt(&dtTemp, arUpdateDates[2] + (4 - set_dow(&dtTemp)));
-		dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_medium);
-		arInventoryUpdateDates[2] = dtTemp.julian;
-		if (!nDay) {
-			jtodt(&dtTemp, dtTemp.julian - 7);
-			arInventoryUpdateDates[2] = dtTemp.julian;
-			dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_medium);
-			if (!nDay)
-				arInventoryUpdateDates[2] += 14;
-		}
-
-		arInventoryUpdateDates[3] = arInventoryUpdateDates[2] + 7;
-		jtodt(&dtTemp, arInventoryUpdateDates[3]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_medium);
-		if (!nDay)
-			arInventoryUpdateDates[3] -= 14;
-
-		/* repeat for high calendar zone */
-		arUpdateDates[4] = getSkewedJulianDate(calendar_high, 0);
-		jtodt(&dtTemp, arUpdateDates[4]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp) + 1, calendar_high);
-		if (nDay)
-			arUpdateDates[5] = arUpdateDates[4] + 1;
-		else
-			arUpdateDates[5] = arUpdateDates[4] - 1;
-
-		jtodt(&dtTemp, arUpdateDates[4] + (4 - set_dow(&dtTemp)));
-		dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_high);
-		arInventoryUpdateDates[4] = dtTemp.julian;
-		if (!nDay) {
-			jtodt(&dtTemp, dtTemp.julian - 7);
-			arInventoryUpdateDates[4] = dtTemp.julian;
-			dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_high);
-			if (!nDay)
-				arInventoryUpdateDates[4] += 14;
-		}
-
-		arInventoryUpdateDates[5] = arInventoryUpdateDates[4] + 7;
-		jtodt(&dtTemp, arInventoryUpdateDates[5]);
-		dist_weight(&nDay, "calendar", day_number(&dtTemp), calendar_high);
-		if (!nDay)
-			arInventoryUpdateDates[5] -= 14;
-	}
-
-	//	/*
-	//	 * output the update dates for this update set
-	//	 */
-	//	openDeleteFile(1);
-	//	for (i = 0; i < 6; i += 2)
-	//		print_delete(&arUpdateDates[i]);
-	//
-	//	/*
-	//	 * inventory uses separate dates
-	//	 */
-	//	openDeleteFile(2);
-	//	for (i = 0; i < 6; i += 2)
-	//		print_delete(&arInventoryUpdateDates[i]);
-	//	openDeleteFile(0);
-
-	return;
-}
 
 /*
  * Routine:
@@ -468,24 +358,6 @@ void setUpdateDates(void) {
  * Side Effects:
  * TODO: None
  */
-int getUpdateDate(int nTable, ds_key_t kRowcount) {
-	static thread_local int nIndex = 0, nLastTable = -1;
-
-	if (nLastTable != nTable) {
-		nLastTable = nTable;
-		get_rowcount(nTable);
-		nIndex = 0;
-	}
-
-	for (nIndex = 0; kRowcount > arRowcount[nTable].kDayRowcount[nIndex]; nIndex++)
-		if (nIndex == 5)
-			break;
-
-	if (nTable == S_INVENTORY) {
-		return (arInventoryUpdateDates[nIndex]);
-	} else
-		return (arUpdateDates[nIndex]);
-}
 
 /*
  * Routine: getUpdateID(int nTable, ds_key_t *pDest)
@@ -541,16 +413,6 @@ nColumn); *pDest = (ds_key_t)nTemp;
  * Side Effects:
  * TODO: None
  */
-int getSkewedJulianDate(int nWeight, int nColumn) {
-	int i;
-	date_t Date;
-
-	pick_distribution(&i, "calendar", 1, nWeight, nColumn);
-	genrand_integer(&Date.year, DIST_UNIFORM, YEAR_MINIMUM, YEAR_MAXIMUM, 0, nColumn);
-	dist_member(&Date.day, "calendar", i, 3);
-	dist_member(&Date.month, "calendar", i, 5);
-	return (dttoj(&Date));
-}
 
 /*
  * Routine: initializeOrderUpdate()
@@ -689,9 +551,6 @@ ds_key_t dateScaling(int nTable, ds_key_t jDate) {
  * Side Effects:
  * TODO: None
  */
-ds_key_t getUpdateBase(int nTable) {
-	return (arRowcount[nTable - S_BRAND].kNextInsertValue);
-}
 
 /*
  * Routine:
@@ -707,43 +566,3 @@ ds_key_t getUpdateBase(int nTable) {
  * Side Effects:
  * TODO: None
  */
-void setUpdateScaling(int nTable) {
-	tdef *pTdef;
-	int i, nBaseTable;
-	ds_key_t kNewRowcount = 0;
-
-	pTdef = getSimpleTdefsByNumber(nTable);
-	if (!(pTdef->flags & FL_SOURCE_DDL) || !(pTdef->flags & FL_DATE_BASED) || (pTdef->flags & FL_NOP))
-		return;
-
-	switch (nTable) {
-	case S_PURCHASE:
-		nBaseTable = STORE_SALES;
-		break;
-	case S_CATALOG_ORDER:
-		nBaseTable = CATALOG_SALES;
-		break;
-	case S_WEB_ORDER:
-		nBaseTable = WEB_SALES;
-		break;
-	case S_INVENTORY:
-		nBaseTable = INVENTORY;
-		break;
-	default:
-		fprintf(stderr, "ERROR: Invalid table in setUpdateScaling\n");
-		exit(1);
-		break;
-	}
-
-	arRowcount[nTable].kNextInsertValue = arRowcount[nTable].kBaseRowcount;
-
-	for (i = 0; i < 6; i++) {
-		kNewRowcount += dateScaling(nBaseTable, arUpdateDates[i]);
-		arRowcount[nTable].kDayRowcount[i] = kNewRowcount;
-	}
-
-	arRowcount[nTable].kBaseRowcount = kNewRowcount;
-	arRowcount[nTable].kNextInsertValue += kNewRowcount * (get_int("update") - 1);
-
-	return;
-}

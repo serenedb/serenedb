@@ -214,10 +214,6 @@ unique_ptr<HTTPFSParams> HTTPFSUtil::InitializeRawParameters(HTTPFSUtil &http_ut
 	return HTTPParametersInitializer::Create(http_util, opener, info);
 }
 
-unique_ptr<HTTPParams> HTTPFSParams::Clone() const {
-	return make_uniq<HTTPFSParams>(*this);
-}
-
 static bool IsStrongETag(string etag) {
 	StringUtil::Trim(etag);
 	if (etag.size() < 2 || etag.front() != '"' || etag.back() != '"' || StringUtil::StartsWith(etag, "W/")) {

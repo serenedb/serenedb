@@ -57,5 +57,4 @@ struct W_STORE_SALES_TBL {
 };
 
 int mk_w_store_sales(void *info_arr, ds_key_t kIndex);
-int vld_w_store_sales(int nTable, ds_key_t kRow, int *Permutation);
 #endif

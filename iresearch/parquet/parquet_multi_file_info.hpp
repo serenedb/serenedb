@@ -95,8 +95,6 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
                        DataChunk &output);
 
 struct ParquetMultiFileInfo : MultiFileReaderInterface {
-	static unique_ptr<MultiFileReaderInterface> CreateInterface(ClientContext &context);
-
 	unique_ptr<BaseFileReaderOptions> InitializeOptions(ClientContext &context,
 	                                                    optional_ptr<TableFunctionInfo> info) override;
 	bool ParseCopyOption(ClientContext &context, const Identifier &key, const vector<Value> &values,

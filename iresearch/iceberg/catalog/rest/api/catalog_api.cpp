@@ -152,20 +152,6 @@ bool IRCAPI::VerifySchemaExistence(ClientContext &context, IcebergCatalog &catal
 	return VerifyResponse(context, catalog, url_builder, execute_head);
 }
 
-bool IRCAPI::VerifyTableExistence(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema,
-                                  const string &table) {
-	auto url_builder = catalog.GetBaseUrl();
-	url_builder.AddPrefixComponents(catalog.prefix);
-	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("namespaces"));
-	url_builder.AddPathComponent(
-	    IRCPathComponent::NamespaceComponent(schema.namespace_items, catalog.namespace_separator));
-	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("tables"));
-	url_builder.AddPathComponent(IRCPathComponent::RegularComponent(table));
-	bool execute_head = catalog.supported_urls.find("HEAD /v1/{prefix}/namespaces/{namespace}/tables/{table}") !=
-	                    catalog.supported_urls.end();
-	return VerifyResponse(context, catalog, url_builder, execute_head);
-}
-
 IcebergLoadTableRequest::IcebergLoadTableRequest(vector<string> namespace_items, string table_name)
     : namespace_items(std::move(namespace_items)), table_name(std::move(table_name)) {
 }
@@ -352,11 +338,6 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 	} while (!page_token.empty());
 
 	return all_identifiers;
-}
-
-IcebergListSchemasResult IRCAPI::GetSchemas(ClientContext &context, IcebergCatalog &catalog,
-                                            const vector<string> &parent) {
-	return IcebergListSchemasRequest(parent).Execute(context, catalog);
 }
 
 IcebergListSchemasRequest::IcebergListSchemasRequest(vector<string> parent) : parent(std::move(parent)) {

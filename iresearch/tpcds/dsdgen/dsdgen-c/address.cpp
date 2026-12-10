@@ -154,11 +154,6 @@ int mk_address(ds_addr_t *pAddr, int nColumn) {
  * Side Effects:
  * TODO: 20030422 jms should be replaced if there is no table variation
  */
-int mk_streetnumber(int nTable, int *dest) {
-	genrand_integer(dest, DIST_UNIFORM, 1, 1000, 0, nTable);
-
-	return (0);
-}
 
 /*
  * Routine: mk_suitenumber()
@@ -175,20 +170,6 @@ int mk_streetnumber(int nTable, int *dest) {
  * Side Effects:
  * TODO: 20010615 JMS return code is meaningless
  */
-int mk_suitenumber(int nTable, char *dest) {
-	int i;
-
-	genrand_integer(&i, DIST_UNIFORM, 1, 100, 0, nTable);
-	if (i <= 50) {
-		genrand_integer(&i, DIST_UNIFORM, 1, 1000, 0, nTable);
-		sprintf(dest, "Suite %d", i);
-	} else {
-		genrand_integer(&i, DIST_UNIFORM, 0, 25, 0, nTable);
-		sprintf(dest, "Suite %c", i + 'A');
-	}
-
-	return (0);
-}
 
 /*
  * Routine: mk_streetname()
@@ -205,18 +186,6 @@ int mk_suitenumber(int nTable, char *dest) {
  * Side Effects:
  * TODO: 20010615 JMS return code is meaningless
  */
-int mk_streetname(int nTable, char *dest) {
-	char *pTemp1 = NULL, *pTemp2 = NULL;
-
-	pick_distribution((void *)&pTemp1, "street_names", (int)1, (int)1, nTable);
-	pick_distribution((void *)&pTemp2, "street_names", (int)1, (int)2, nTable);
-	if (strlen(pTemp2))
-		sprintf(dest, "%s %s", pTemp1, pTemp2);
-	else
-		strcpy(dest, pTemp1);
-
-	return (0);
-}
 
 /*
  * Routine: mk_city
@@ -233,11 +202,6 @@ int mk_streetname(int nTable, char *dest) {
  * Side Effects:
  * TODO: 20030423 jms should be replaced if there is no per-table variation
  */
-int mk_city(int nTable, char **dest) {
-	pick_distribution((void *)dest, "cities", (int)1, (int)get_int("_SCALE_INDEX"), 11);
-
-	return (0);
-}
 
 /*
  * Routine: city_hash()
@@ -298,15 +262,3 @@ int city_hash(int nTable, char *name) {
  * Side Effects:
  * TODO: 20010615 JMS return code is meaningless
  */
-int mk_zipcode(int nTable, char *dest, int nRegion, char *city) {
-	char *szZipPrefix = NULL;
-	int nCityCode;
-	int nPlusFour;
-
-	dist_member((void *)&szZipPrefix, "fips_county", nRegion, 5);
-	nCityCode = city_hash(nTable, city);
-	genrand_integer(&nPlusFour, DIST_UNIFORM, 1, 9999, 0, nTable);
-	sprintf(dest, "%s%04d-%04d", szZipPrefix, nCityCode, nPlusFour);
-
-	return (0);
-}

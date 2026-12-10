@@ -43,8 +43,6 @@ extern thread_local char arBKeys[MAX_TABLE][17];
 int setSCDKeys(int nTableID, ds_key_t hgIndex, char *szBKey, ds_key_t *hgBeginDateKey, ds_key_t *hgEndDateKey);
 ds_key_t scd_join(int tbl, int col, ds_key_t jDate);
 ds_key_t matchSCDSK(ds_key_t kUnique, ds_key_t jDate, int nTable);
-ds_key_t getSKFromID(ds_key_t kID, int nColumn);
-ds_key_t getFirstSK(ds_key_t kID);
 /*
  * handle the partial change of a history keeping record
  * TODO: remove the macros in favor of straight fucntion calls

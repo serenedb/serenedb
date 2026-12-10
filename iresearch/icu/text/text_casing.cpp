@@ -435,10 +435,6 @@ uint32_t CaseMap::SimpleUpper(uint32_t c) {
 	return c > 0x10FFFF ? c : c + GetData().Get(c).upper_delta;
 }
 
-bool CaseMap::IsCased(uint32_t c) {
-	return (GetData().Get(c).flags & CASE_CASED) != 0;
-}
-
 bool CaseMap::IsCaseIgnorable(uint32_t c) {
 	return (GetData().Get(c).flags & CASE_IGNORABLE) != 0;
 }

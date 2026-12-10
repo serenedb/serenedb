@@ -39,24 +39,6 @@ TimestampComponents ICUHelpers::GetComponents(timestamp_tz_t ts, Calendar *calen
 	return ts_data;
 }
 
-TimestampComponents ICUHelpers::GetComponents(timestamp_tz_ns_t tsns, Calendar *calendar) {
-	// Get the parts in the given time zone
-	int64_t us = tsns.value / Interval::NANOS_PER_MICRO;
-	int64_t ns = tsns.value % Interval::NANOS_PER_MICRO;
-	if (ns < 0) {
-		ns += Interval::NANOS_PER_MICRO;
-		--us;
-	}
-	auto ts_data = GetComponents(timestamp_tz_t(us), calendar);
-	ts_data.nanosecond = UnsafeNumericCast<int16_t>(ns);
-	return ts_data;
-}
-
-timestamp_t ICUHelpers::ToTimestamp(TimestampComponents data) {
-	date_t date_val = Date::FromDate(data.year, data.month, data.day);
-	dtime_t time_val = Time::FromTime(data.hour, data.minute, data.second, data.microsecond);
-	return Timestamp::FromDatetime(date_val, time_val);
-}
 struct ICUStrptime : public ICUDateFunc {
 	using ParseResult = StrpTimeFormat::ParseResult;
 

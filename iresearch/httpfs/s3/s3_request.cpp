@@ -111,15 +111,6 @@ const S3RequestOperationInfo &S3RequestUtil::GetOperationInfo(S3RequestOperation
 	return OPERATION_INFO[index];
 }
 
-bool S3RequestQuery::HasParameter(const string &name) const {
-	for (const auto &parameter : parameters) {
-		if (parameter.first == name) {
-			return true;
-		}
-	}
-	return false;
-}
-
 struct HTTPFSOwnedS3Headers {
 public:
 	static bool Contains(const string &name, S3ProviderType provider_type) {

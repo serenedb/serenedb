@@ -54,10 +54,6 @@ IcebergTransactionTableState::IcebergTransactionTableState(IcebergTable &&transa
 	}
 }
 
-const IcebergTable &IcebergTransactionTableState::GetInfo() const {
-	return const_cast<IcebergTransactionTableState &>(*this).GetInfo();
-}
-
 IcebergTable &IcebergTransactionTableState::GetOrCreateTransactionInfo(IcebergTransaction &transaction) {
 	if (transaction_table) {
 		return *transaction_table;
@@ -77,10 +73,6 @@ IcebergTransaction::IcebergTransaction(IcebergCatalog &ic_catalog, TransactionMa
 IcebergTransaction::~IcebergTransaction() = default;
 
 void IcebergTransaction::Start() {
-}
-
-IcebergCatalog &IcebergTransaction::GetCatalog() {
-	return catalog;
 }
 
 template <class RESTObject>
@@ -402,10 +394,6 @@ bool IcebergTransaction::HasTableUpdate() const {
 }
 
 IcebergTransactionAlterUpdate *IcebergTransaction::GetAlterUpdate() {
-	return std::get_if<IcebergTransactionAlterUpdate>(&transaction_update);
-}
-
-const IcebergTransactionAlterUpdate *IcebergTransaction::GetAlterUpdate() const {
 	return std::get_if<IcebergTransactionAlterUpdate>(&transaction_update);
 }
 

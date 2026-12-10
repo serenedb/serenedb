@@ -226,16 +226,6 @@ static ds_key_t cp_join(int tbl, int col, ds_key_t jDate) {
  * Side Effects:
  * TODO: None
  */
-ds_key_t getCatalogNumberFromPage(ds_key_t kPageNumber) {
-	static thread_local int nPagePerCatalog;
-
-	if (!InitConstants::getCatalogNumberFromPage_init) {
-		nPagePerCatalog = ((int)get_rowcount(CATALOG_PAGE) / CP_CATALOGS_PER_YEAR) / (YEAR_MAXIMUM - YEAR_MINIMUM + 2);
-		InitConstants::getCatalogNumberFromPage_init = 1;
-	}
-
-	return (kPageNumber / nPagePerCatalog);
-}
 
 /*
  * Routine: web_join(int col, ds_key_t join_key)

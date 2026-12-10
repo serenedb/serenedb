@@ -158,17 +158,6 @@ void ExecuteBinaryGeometryEmptyAsNull(DataChunk &args, ExpressionState &state, V
 }
 
 template <BoostGeometry (*FUNC)(const BoostGeometry &)>
-void ExecuteUnaryGeometryKeepEmpty(DataChunk &args, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &blob) {
-		const auto geom = Deserialize(blob);
-		if (IsEmptyGeometry(geom)) {
-			return StringVector::AddStringOrBlob(result, blob);
-		}
-		return Serialize(result, FUNC(geom));
-	});
-}
-
-template <BoostGeometry (*FUNC)(const BoostGeometry &)>
 void ExecuteUnaryGeometryCollectionAsNull(DataChunk &args, ExpressionState &state, Vector &result) {
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(),
 	                                           [&](const string_t &blob) -> optional<string_t> {

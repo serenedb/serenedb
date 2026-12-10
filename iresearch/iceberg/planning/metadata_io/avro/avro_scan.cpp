@@ -80,10 +80,6 @@ void AvroScan::InitializeChunk(DataChunk &chunk) const {
 	chunk.Initialize(context, return_types, STANDARD_VECTOR_SIZE);
 }
 
-bool AvroScan::Finished() const {
-	return finished;
-}
-
 const vector<column_t> &AvroScan::GetColumnIds() const {
 	return column_ids;
 }

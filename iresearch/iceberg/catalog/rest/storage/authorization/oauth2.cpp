@@ -222,12 +222,6 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 
 } // namespace
 
-string OAuth2Authorization::GetToken(ClientContext &context, const OAuth2Credentials &credentials, const string &uri,
-                                     const string &scope) {
-	auto token_response = FetchOAuth2TokenResponse(context, credentials, uri, scope);
-	return token_response.access_token;
-}
-
 unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedDatabase &db, ClientContext &context,
                                                                        IcebergAttachOptions &input) {
 	unordered_map<string, Value> remaining_options;

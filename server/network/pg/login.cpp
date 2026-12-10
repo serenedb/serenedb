@@ -219,63 +219,77 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
       co_return LoginResult{.status = LoginStatus::kNoCertificate};
     }
   }
+  const auto verdict = [](bool ok) {
+    return ok ? LoginStatus::kOk : LoginStatus::kFailed;
+  };
   const auto mapped = [&](std::string_view identity) {
-    return !identity.empty() &&
-           hba::CheckUserMap(rule.map, user, identity, IsRoleMember);
+    return verdict(!identity.empty() &&
+                   hba::CheckUserMap(rule.map, user, identity, IsRoleMember));
   };
   std::string authn_id;
-  std::optional<bool> ok;
+  auto status = LoginStatus::kOk;
   switch (method) {
     case Method::Trust:
-      ok = true;
       break;
     case Method::Password:
     case Method::Md5:
     case Method::Scram: {
       const bool expired = ReadRoleLogin(user).password_expired;
-      ok = co_await secrets.Prove(method, expired);
-      if (ok && expired) {
-        ok = false;
+      status = co_await secrets.Prove(method, expired);
+      if (status == LoginStatus::kOk && expired) {
+        status = LoginStatus::kFailed;
       }
       authn_id = user;
       break;
     }
     case Method::Peer:
       authn_id = co_await services.PeerName();
-      ok = mapped(authn_id);
+      status = mapped(authn_id);
       break;
     case Method::Ident:
       authn_id = co_await services.Ident();
-      ok = mapped(authn_id);
+      status = mapped(authn_id);
       break;
-    case Method::Ldap:
-      if (const auto password = co_await secrets.Password(); password) {
-        if (!password->empty()) {
-          authn_id = co_await services.Ldap(rule.ldap, user, *password);
-        }
-        ok = !authn_id.empty();
+    case Method::Ldap: {
+      const auto password = co_await secrets.Password();
+      if (!password) {
+        status = LoginStatus::kAnswered;
+        break;
       }
-      break;
-    case Method::Radius:
-      if (const auto password = co_await secrets.Password(); password) {
-        ok = !password->empty() &&
-             co_await services.Radius(rule.radius, user, *password);
-        authn_id = user;
+      if (!password->empty()) {
+        authn_id = co_await services.Ldap(rule.ldap, user, *password);
       }
+      status = verdict(!authn_id.empty());
       break;
+    }
+    case Method::Radius: {
+      const auto password = co_await secrets.Password();
+      if (!password) {
+        status = LoginStatus::kAnswered;
+        break;
+      }
+      status = verdict(!password->empty() &&
+                       co_await services.Radius(rule.radius, user, *password));
+      authn_id = user;
+      break;
+    }
     case Method::Cert:
-      ok = true;
       authn_id = cert.dn;
       break;
-    case Method::Oauth:
-      if (const auto token = co_await secrets.Token(); token) {
-        authn_id = co_await services.Oauth(rule.oauth, *token);
-        ok = mapped(authn_id);
-        if (!*ok && !co_await secrets.RefuseToken(rule.oauth)) {
-          ok.reset();
-        }
+    case Method::Oauth: {
+      const auto token = co_await secrets.Token();
+      if (!token) {
+        status = LoginStatus::kAnswered;
+        break;
+      }
+      authn_id = co_await services.Oauth(rule.oauth, *token);
+      status = mapped(authn_id);
+      if (status == LoginStatus::kFailed &&
+          !co_await secrets.RefuseToken(rule.oauth)) {
+        status = LoginStatus::kAnswered;
       }
       break;
+    }
     case Method::ImplicitReject:
     case Method::Reject:
     case Method::Gss:
@@ -284,12 +298,13 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
     case Method::Bsd:
       SDB_UNREACHABLE();
   }
-  if (!ok) {
-    co_return LoginResult{.status = LoginStatus::kAnswered};
+  if (status == LoginStatus::kOk &&
+      rule.clientcert == hba::ClientCert::VerifyFull &&
+      !CertificateMatches(rule, cert, user)) {
+    status = LoginStatus::kFailed;
   }
-  if (!*ok || (rule.clientcert == hba::ClientCert::VerifyFull &&
-               !CertificateMatches(rule, cert, user))) {
-    co_return LoginResult{.status = LoginStatus::kFailed};
+  if (status != LoginStatus::kOk) {
+    co_return LoginResult{.status = status};
   }
   co_return LoginResult{
     .status = LoginStatus::kOk,

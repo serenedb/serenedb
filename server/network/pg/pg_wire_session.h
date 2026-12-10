@@ -313,12 +313,11 @@ class PgWireSession
   bool AuthFailed(hba::Method method);
   yaclib::Task<bool> ReadAuthMessage(uint32_t max_length, std::string_view what,
                                      std::string& out);
-  yaclib::Task<std::optional<bool>> AuthenticateMd5(std::string stored_md5);
-  yaclib::Task<std::optional<bool>> AuthenticateScram(ScramVerifier verifier,
-                                                      bool doomed);
+  yaclib::Task<LoginStatus> AuthenticateMd5(std::string stored_md5);
+  yaclib::Task<LoginStatus> AuthenticateScram(ScramVerifier verifier,
+                                              bool doomed);
   yaclib::Task<std::optional<std::string>> Password() final;
-  yaclib::Task<std::optional<bool>> Prove(hba::Method method,
-                                          bool doomed) final;
+  yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed) final;
   yaclib::Task<std::optional<std::string>> Token() final;
   yaclib::Task<bool> RefuseToken(const hba::OauthOptions& options) final;
   yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,

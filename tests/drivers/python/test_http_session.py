@@ -11,13 +11,12 @@ from spec_loader import conn_kwargs
 
 HOST = os.environ.get("SDB_DRV_HOST", "localhost")
 PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
-USER = os.environ.get("SDB_DRV_USER", "postgres")
+SUPERUSER_NAME = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
 
-SUPERUSER_AUTH = (
-    "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
-SUPERUSER_NAME = USER
+SUPERUSER_AUTH = "Basic " + base64.b64encode(
+    f"{SUPERUSER_NAME}:{PASSWORD}".encode()
+).decode()
 
 ROLE = "drv_http_session_role"
 ROLE_PASSWORD = "drv-http-session-pw"

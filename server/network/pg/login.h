@@ -83,8 +83,7 @@ class LoginSecrets {
  public:
   virtual ~LoginSecrets() = default;
   virtual yaclib::Task<std::optional<std::string>> Password() = 0;
-  virtual yaclib::Task<std::optional<bool>> Prove(hba::Method method,
-                                                  bool doomed) = 0;
+  virtual yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed) = 0;
   virtual yaclib::Task<std::optional<std::string>> Token() = 0;
   virtual yaclib::Task<bool> RefuseToken(const hba::OauthOptions& options) = 0;
 };

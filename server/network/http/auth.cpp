@@ -53,6 +53,14 @@ AuthResult LocalOnly(const pg::LoginPeer& peer) {
            : AuthResult{.status = HttpStatus::Unauthorized};
 }
 
+bool PasswordMatches(const Credential& stored, pg::hba::Method method,
+                     std::string_view user, std::string_view password) {
+  if (method == pg::hba::Method::Scram) {
+    return stored.scram && VerifyCleartextAgainstScram(*stored.scram, password);
+  }
+  return VerifyCleartext(stored, user, password);
+}
+
 class HeaderSecrets final : public pg::LoginSecrets {
  public:
   HeaderSecrets(const CredentialProvider& credentials, std::string_view user,
@@ -63,16 +71,11 @@ class HeaderSecrets final : public pg::LoginSecrets {
     co_return std::string{_password};
   }
 
-  yaclib::Task<std::optional<bool>> Prove(pg::hba::Method method, bool) final {
+  yaclib::Task<pg::LoginStatus> Prove(pg::hba::Method method, bool) final {
     const auto credential = _credentials.LookupCredential(_user);
-    if (!credential) {
-      co_return false;
-    }
-    if (method == pg::hba::Method::Scram) {
-      co_return credential->scram&& VerifyCleartextAgainstScram(
-        *credential->scram, _password);
-    }
-    co_return VerifyCleartext(*credential, _user, _password);
+    const bool ok =
+      credential && PasswordMatches(*credential, method, _user, _password);
+    co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
   }
 
   yaclib::Task<std::optional<std::string>> Token() final {

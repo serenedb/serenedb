@@ -1499,10 +1499,9 @@ class WideReader {
     const auto least = absl::MakeUint128(_header.base_high, _header.base_low);
     const auto most =
       WideKey(duckdb::NumericStats::GetMaxUnsafe<W>(segment.stats));
-    SDB_ASSERT(least <= most);
     const auto same_high =
       absl::Uint128High64(least) == absl::Uint128High64(most);
-    if (!same_high && (least < kLeast || most > kMost)) {
+    if (most < least || (!same_high && (least < kLeast || most > kMost))) {
       return;
     }
     _extends = true;

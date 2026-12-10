@@ -156,6 +156,13 @@ Value AcrossInt64Edge(int64_t upper, uint64_t g) {
     duckdb::hugeint_t{upper, (uint64_t{1} << 63) - 32 + g % 64});
 }
 
+Value BelowInt64AcrossLowWord(uint64_t g) {
+  const auto step = g % 64;
+  return Value::HUGEINT(step < 32
+                          ? duckdb::hugeint_t{-2, uint64_t{0} - 32 + step}
+                          : duckdb::hugeint_t{-1, step - 32});
+}
+
 Value OffsetFrom(int64_t first, uint64_t g) {
   return Value::HUGEINT(
     duckdb::hugeint_t{first + static_cast<int64_t>(g % 64)});
@@ -723,6 +730,9 @@ TEST_F(ColCodecPathsTest, BitpackingReadsEveryIntegerTypeInEveryMode) {
       Check({name("offsets across the int64 minimum"), type,
              COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return AcrossInt64Edge(-1, g); }});
+      Check({name("offsets across the low word below the int64 range"), type,
+             COMPRESSION_BITPACKING, Periodic,
+             [&](uint64_t g) { return BelowInt64AcrossLowWord(g); }});
       Check({name("offsets below zero"), type, COMPRESSION_BITPACKING, Periodic,
              [&](uint64_t g) { return OffsetFrom(-64, g); }});
       Check({name("offsets from zero"), type, COMPRESSION_BITPACKING, Periodic,

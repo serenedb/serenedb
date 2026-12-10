@@ -26,7 +26,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/serializer/serialization_traits.hpp>
+#include <iresearch/common/serializer/serialization_traits.hpp>
 #include <string>
 #include <vector>
 

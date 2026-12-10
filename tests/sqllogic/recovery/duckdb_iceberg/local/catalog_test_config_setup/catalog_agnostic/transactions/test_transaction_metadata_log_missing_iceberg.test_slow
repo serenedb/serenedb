@@ -1,0 +1,139 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Strict metadata-log reconstruction explains how to accept latest state when history is unavailable
+
+# A newly-created table has no prior metadata file to place in metadata-log.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_missing;
+
+# Snapshot isolation is enabled by default.
+query
+select current_setting('iceberg_use_metadata_log');
+----
+on
+
+# Metadata older than transaction start needs no metadata-log.
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_missing (a integer);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing;
+----
+0
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.metadata_log_missing;
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_missing (a integer);
+
+connection con2
+statement ok
+commit
+
+# con1 needs a table version from before creation, but the current metadata has
+# no metadata-log from which that version could be reconstructed.
+connection con1
+statement error
+select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing;
+----
+<REGEX>:.*iceberg_use_metadata_log is enabled.*does not contain a metadata-log.*Set iceberg_use_metadata_log = false.*accept the latest table state.*
+
+
+connection con1
+statement ok
+rollback
+
+# A log that starts after the transaction is equally unusable. Creating a
+# snapshot adds the creation metadata to metadata-log, but that entry is still
+# newer than con5's start.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_too_new;
+
+connection con5
+statement ok
+begin
+
+connection con6
+statement ok
+begin
+
+connection con6
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_too_new (a integer);
+
+connection con6
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_too_new values (1);
+
+connection con6
+statement ok
+commit
+
+connection con5
+statement error
+select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_too_new;
+----
+<slt:ignore>Cannot reconstruct table 'default.metadata_log_too_new' at the transaction start because iceberg_use_metadata_log is enabled, but the table metadata does not contain a metadata-log. Set iceberg_use_metadata_log = false to accept the latest table state resolved by this transaction instead<slt:ignore>
+
+
+connection con5
+statement ok
+rollback
+
+# Disabling strict reconstruction opts into accepting the complete state that
+# is latest when the transaction first resolves the table.
+statement ok
+set iceberg_use_metadata_log = false;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_missing_fallback;
+
+connection con3
+statement ok
+begin
+
+connection con4
+statement ok
+begin
+
+connection con4
+statement ok
+create table my_datalake.default_${__DATABASE__}.metadata_log_missing_fallback (a integer);
+
+connection con4
+statement ok
+commit
+
+connection con3
+query
+select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing_fallback;
+----
+0
+
+connection con3
+statement ok
+rollback

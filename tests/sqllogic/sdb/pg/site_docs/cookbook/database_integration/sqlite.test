@@ -9,7 +9,8 @@
 query error
 SELECT * FROM sqlite_scan('test.db', 'tbl_name');
 ----
-db error: ERROR: Table Function with name "sqlite_scan" does not exist in SereneDB (DuckDB provides it in its sqlite_scanner extension). If you need it, tell us in https://github.com/serenedb/serenedb/issues/887.
+db error: ERROR: Table Function with name sqlite_scan does not exist!
+Did you mean "parquet_scan"?
 
 
 # DOCS_TEST: example_004
@@ -23,5 +24,4 @@ db error: ERROR: Table Function with name "sqlite_scan" does not exist in Serene
 statement error
 ATTACH 'db101.db' AS db101 (TYPE sqlite);
 ----
-db error: ERROR: LOAD is not supported by SereneDB: extensions are compiled into the server binary and cannot be loaded at runtime.
-If you need the "sqlite_scanner" extension, tell us in https://github.com/serenedb/serenedb/issues/887.
+db error: ERROR: Unrecognized storage type "sqlite"

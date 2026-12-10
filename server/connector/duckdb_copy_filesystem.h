@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstddef>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <string_view>
 
 #include "server/utils/message_buffer.h"

@@ -1,0 +1,74 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	id INTEGER,
+	col BOOLEAN,
+	col2 VARCHAR
+) WITH (
+	'format-version'='3'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl values
+	(1, true, NULL),
+	(2, NULL, NULL),
+	(3, false, NULL);
+
+# explicit default
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
+	VALUES
+		(1, true, 'test'),
+		(4, true, 'hello world')
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by id
+----
+1	t	test
+2	NULL	NULL
+3	f	NULL
+4	t	hello world
+
+# column list
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
+	VALUES
+		(2, false, 'amsterdam'),
+		(5, false, 'rotterdam')
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl order by id
+----
+1	t	test
+2	f	amsterdam
+3	f	NULL
+4	t	hello world
+5	f	rotterdam

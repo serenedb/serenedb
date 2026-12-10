@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: Test FIRST with non-inlined strings
+
+statement ok
+CREATE TABLE tbl(a INTEGER, b VARCHAR)
+
+statement ok
+INSERT INTO tbl VALUES (1, NULL), (2, 'thisisalongstring'), (3, 'thisisalsoalongstring')
+
+# non-grouped aggregate
+query
+SELECT FIRST(b) FROM tbl WHERE a=2
+----
+thisisalongstring
+
+# Check if arbitraty alias works like FIRST
+query
+SELECT ARBITRARY(b) FROM tbl WHERE a=2
+----
+thisisalongstring
+
+query
+SELECT FIRST(b) FROM tbl WHERE a=1
+----
+NULL
+
+query
+SELECT FIRST(b) FROM tbl WHERE a=1 GROUP BY a
+----
+NULL
+
+query
+SELECT FIRST(b) FROM tbl WHERE a=0
+----
+NULL
+
+query
+SELECT FIRST(b) FROM tbl WHERE a=0 GROUP BY b
+----
+
+# grouped aggregate
+query
+SELECT a, FIRST(b) FROM tbl GROUP BY a ORDER BY a
+----
+1	NULL
+2	thisisalongstring
+3	thisisalsoalongstring
+
+query
+SELECT FIRST(i) FROM (VALUES (NULL::INT32)) tbl(i)
+----
+NULL

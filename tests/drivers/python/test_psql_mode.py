@@ -597,7 +597,7 @@ def test_psql_help_has_all_sections() -> None:
                    "Connection options:"]:
         assert header in r.stdout, f"missing section: {header}"
     # database options listed under their own section now (no tail)
-    assert "storage-version" in r.stdout
+    assert "--safe" in r.stdout
     # footer
     assert "Report bugs at" in r.stdout
     assert "serenedb.com" in r.stdout or "github.com/serenedb" in r.stdout
@@ -1395,7 +1395,7 @@ def _select_first_table(terminal: _Terminal) -> None:
 
 
 def _two_tables(terminal: _Terminal) -> None:
-    terminal.send("ATTACH ':memory:' AS nd;\r", until="AS nd;")
+    terminal.send("CREATE DATABASE nd;\r", until="DATABASE nd;")
     terminal.send("USE nd;\r", until="USE nd;")
     terminal.send("CREATE TABLE narrow_alpha (alpha_col INTEGER);\r",
                   until="narrow_alpha (alpha_col INTEGER);")

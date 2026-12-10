@@ -1,0 +1,35 @@
+mode skip https://github.com/serenedb/serenedb/issues/3032
+show-column-names false
+
+# description: Test division operator precedence
+
+# division operator precedence
+query
+SELECT 6 * 1 / 2
+----
+3
+
+query
+SELECT 6 * 1 // 2
+----
+3
+
+query
+SELECT (6 * 1) // 2
+----
+3
+
+query
+SELECT 6 * (1 // 2)
+----
+0
+
+query
+SELECT 6 + 1 / 2
+----
+6.5
+
+query
+SELECT 6 + 1 // 2
+----
+6

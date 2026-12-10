@@ -21,7 +21,7 @@
 #pragma once
 
 #include <array>
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
 #include <string_view>
 
 #include "otel/model.h"

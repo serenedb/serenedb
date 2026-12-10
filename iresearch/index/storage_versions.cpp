@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <string>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"

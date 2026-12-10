@@ -1,0 +1,43 @@
+# description: Test ALTER TABLE ALTER TYPE and dependencies
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# prepare a statement that depends on test
+statement ok
+PREPARE v1 AS SELECT * FROM test
+
+# we can run the statement
+query rowsort
+EXECUTE v1
+----
+i	j
+1	1
+2	2
+
+# now change the type of "i" to varchar
+statement ok
+ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR
+
+statement error cached plan must not change result type
+EXECUTE v1
+
+statement ok
+ALTER TABLE test ALTER i TYPE INTEGER USING i::INTEGER
+
+# do the same, but this time the prepared statement depends on the type
+statement ok
+PREPARE v2 AS SELECT i+$1 FROM test
+
+query rowsort
+EXECUTE v2(1)
+----
+?column?
+2
+3
+
+statement ok
+ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR

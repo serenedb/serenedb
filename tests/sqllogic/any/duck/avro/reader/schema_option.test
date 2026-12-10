@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro maps a file onto the columns of the schema option by name, also under a Top-N, which then reads the rows instead of looking them up
+
+query
+SELECT id, label FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_null.avro', schema=map {
+	'id': {name: 'id', type: 'BIGINT', default_value: NULL},
+	'word': {name: 'label', type: 'VARCHAR', default_value: NULL}
+}) ORDER BY id DESC LIMIT 2
+----
+2999	row-02999xxxxxxxxx
+2998	row-02998xxxxxxxx
+
+query
+SELECT count(*), sum(id) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_null.avro', schema=map {
+	'id': {name: 'id', type: 'BIGINT', default_value: NULL}
+})
+----
+3000	4498500

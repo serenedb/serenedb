@@ -418,7 +418,9 @@ template<typename T>
 
 template<typename T, int64_t kGap, int64_t kScale>
 T ShiftToWire(T value, std::string_view type) {
-  constexpr int64_t kLow = std::numeric_limits<T>::min() / kScale + kGap;
+  constexpr int64_t kLow = kScale == 1
+                             ? std::numeric_limits<T>::min() + 1 + kGap
+                             : std::numeric_limits<T>::min() / kScale + kGap;
   constexpr int64_t kHigh = kScale == 1
                               ? std::numeric_limits<T>::max() - 1
                               : std::numeric_limits<T>::max() / kScale + kGap;

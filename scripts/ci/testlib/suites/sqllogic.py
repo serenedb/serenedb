@@ -24,6 +24,10 @@ PART_SECONDS = 10.0
 MAX_PARTS = 64
 RECOVERY_RETRY = {"RETRY_ATTEMPTS": "60", "BACKOFF_DURATION": "500ms"}
 RETRY = re.compile(r"^(?:statement|query|system)\s.*\sretry\s+(\S+)\s+backoff\s+(\S+)\s*$", re.M)
+SERVER_WIDE = re.compile(r"^\s*(?:create\s+(?:or\s+replace\s+)?(?:persistent\s+|temporary\s+)?secret"
+                         r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global)\b",
+                         re.I | re.M)
+OWN_SERVER_MEM_GB = 1.0
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
@@ -245,6 +249,10 @@ def retry_seconds(path, env):
     return seconds
 
 
+def changes_the_server(path):
+    return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
+
+
 def unit_timeout(args, timeout, path, env=None):
     return timeout + retry_seconds(path, env or {}) if args.override else timeout
 
@@ -278,6 +286,7 @@ def sqllogic_units(ctx, args, skips):
         if args.biglake and "svc:biglake" not in fixtures:
             continue
         own = file_skip(path)
+        alone = not args.server and changes_the_server(path)
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
             skip = own or skipped(skips, uid)
@@ -291,8 +300,9 @@ def sqllogic_units(ctx, args, skips):
                 cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
                 if inference:
                     timeout = max(timeout, INFERENCE_TIMEOUT)
-                units.append(Unit(uid, "sqllogic", _sqllogic_run(ctx, args, rel, engine), cpus=cpus,
-                                  mem_gb=0.3, fixtures=pool + fixtures, shared=shared, cost=cost,
+                units.append(Unit(uid, "sqllogic", _sqllogic_run(ctx, args, rel, engine, alone=alone),
+                                  cpus=cpus, mem_gb=OWN_SERVER_MEM_GB if alone else 0.3,
+                                  fixtures=pool + fixtures, shared=() if alone else shared, cost=cost,
                                   timeout=timeout, group=f"sqllogic:{rel}"))
                 continue
             parts = corpus_parts(ctx, args, cost)
@@ -415,12 +425,12 @@ def _shared_run(ctx, args, rel, engine, fixture, label, part=None):
     return run
 
 
-def _sqllogic_run(ctx, args, rel, engine, part=None):
+def _sqllogic_run(ctx, args, rel, engine, part=None, alone=False):
     private = _private_run(ctx, args, rel, engine, part)
     shared = _shared_run(ctx, args, rel, engine, "servers", "serenedb", part)
 
     def run(r):
-        if r.alone and not args.server:
+        if (alone or r.alone) and not args.server:
             return private(r)
         return shared(r)
 

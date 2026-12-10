@@ -292,6 +292,26 @@ def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_pa
     assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
 
 
+def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    for name, text in (("session.test", "statement ok\nSET threads = 1\n"),
+                       ("bootstrap.test", "statement ok\n${ICEBERG_BOOTSTRAP}\n"),
+                       ("named.test", "statement ok\nCREATE OR REPLACE PERSISTENT SECRET s (TYPE s3)\n"),
+                       ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
+                       ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
+                       ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("reset.test", "statement ok\nRESET GLOBAL threads\n")):
+        (base / name).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
+    assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+
+
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
     (base / "sdb").mkdir(parents=True)

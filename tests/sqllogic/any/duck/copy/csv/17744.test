@@ -2,6 +2,9 @@ show-column-names false
 
 control substitution on
 
+statement ok
+SET SESSION preserve_insertion_order = true
+
 # description: Test for issue #17744
 
 statement ok

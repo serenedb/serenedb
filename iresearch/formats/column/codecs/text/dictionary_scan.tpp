@@ -277,11 +277,13 @@ class FilterVerdicts {
   }
 
   idx_t KeepAccepted(const duckdb::SelectionVector& codes,
-                     duckdb::SelectionVector& rows, idx_t count) const {
+                     duckdb::SelectionVector& rows, idx_t count,
+                     idx_t span) const {
+    const bool every_row = count == span;
     if (_ranged) {
       SDB_ASSERT(_matches != 0);
       return KeepIf(
-        codes, rows, count,
+        codes, rows, count, every_row,
         InRange{.lo = _range.lo, .span = _range.hi - _range.lo - 1});
     }
     if (!_lazy && _verdicts.size() <= kBitEntries) {
@@ -290,11 +292,12 @@ class FilterVerdicts {
         [&]<bool kNarrow>() IRS_FORCE_INLINE {
           using Word = std::conditional_t<kNarrow, uint32_t, uint64_t>;
           return KeepIf(
-            codes, rows, count,
+            codes, rows, count, every_row,
             InBits<Word>{.bits = static_cast<Word>(_accepted_bits)});
         });
     }
-    return KeepIf(codes, rows, count, InVerdicts{.verdicts = _verdicts.data()});
+    return KeepIf(codes, rows, count, every_row,
+                  InVerdicts{.verdicts = _verdicts.data()});
   }
 
  private:
@@ -349,14 +352,15 @@ class FilterVerdicts {
   template<typename Accepted>
   IRS_FORCE_INLINE static idx_t KeepIf(const duckdb::SelectionVector& codes,
                                        duckdb::SelectionVector& rows,
-                                       idx_t count, Accepted accepted) {
+                                       idx_t count, bool every_row,
+                                       Accepted accepted) {
     const std::span<duckdb::sel_t> listed{rows.data(), count};
-    SDB_ASSERT(absl::c_adjacent_find(listed, std::greater_equal{}) ==
-               listed.end());
+    SDB_ASSERT(every_row || absl::c_adjacent_find(
+                              listed, std::greater_equal{}) == listed.end());
     const auto* code_of = codes.data();
     auto* kept_rows = listed.data();
     idx_t kept = 0;
-    if (count == 0 || kept_rows[count - 1] != count - 1) {
+    if (!every_row && (count == 0 || kept_rows[count - 1] != count - 1)) {
       for (idx_t i = 0; i < count; ++i) {
         const auto row = kept_rows[i];
         kept_rows[kept] = row;
@@ -833,7 +837,7 @@ struct DictionaryScan final : SegmentScanState {
     if (verdicts.Lazy()) {
       FilterTouchedEntries(codes, vector_count, sel, sel_count, filter_state);
     } else if (verdicts.Matches() != dict_count) {
-      sel_count = verdicts.KeepAccepted(codes, sel, sel_count);
+      sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }
     if (!full && (room || dense) && verdicts.Matches() * 4 >= dict_count) {
       EnsureDictionary();
@@ -900,7 +904,7 @@ struct DictionaryScan final : SegmentScanState {
                                              pending.size(), kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
-    count = verdicts.KeepAccepted(codes, rows, count);
+    count = verdicts.KeepAccepted(codes, rows, count, span);
     if (verdicts.MostlyFiltered(entries.header.entry_count)) {
       FilterEveryEntry(filter_state);
     }

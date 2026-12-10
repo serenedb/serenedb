@@ -834,14 +834,15 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                duckdb::Vector& out) const {
   SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE);
   NewOutputVector(s);
+  if (hits == span) {
+    SkipTo(s, anchor);
+    ColumnReader::Scan(s, out, span);
+    return;
+  }
   if (FetchSparse(s, anchor, sel, hits, out, 0)) {
     return;
   }
   SkipTo(s, anchor);
-  if (hits == span) {
-    ColumnReader::Scan(s, out, span);
-    return;
-  }
   if (anchor < _row_count &&
       ScatterWins(_segments[Locate(anchor, s.window).block], _type, hits,
                   span)) {
@@ -991,8 +992,9 @@ IRS_NO_INLINE duckdb::idx_t ColumnReader::FilterBlocks(
   NullCheckKind null_check, duckdb::Vector& result) const {
   auto& piece = column_internal::Allocated(s.piece);
   auto& rows = column_internal::Allocated(s.window_sel);
+  const bool every_row = sel_count == span;
   for (duckdb::idx_t i = 0; i < sel_count; ++i) {
-    rows.set_index(i, sel.get_index(i));
+    rows.set_index(i, every_row ? i : sel.get_index(i));
   }
   ResetAllValid(result, span);
   const uint64_t end = anchor + span;
@@ -1072,9 +1074,10 @@ duckdb::idx_t ColumnReader::FilterBlock(
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     }
     const bool want_valid = null_check == NullCheckKind::IsNotNull;
+    const bool every_row = sel_count == span;
     duckdb::idx_t kept = 0;
     for (duckdb::idx_t k = 0; k < sel_count; ++k) {
-      const auto idx = sel.get_index(k);
+      const auto idx = every_row ? k : sel.get_index(k);
       if (mask.RowIsValid(idx) == want_valid) {
         sel.set_index(kept++, idx);
       }

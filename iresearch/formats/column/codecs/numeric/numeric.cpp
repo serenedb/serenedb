@@ -1725,9 +1725,10 @@ class WideDictionaryReader {
     }
     const auto* codes = ReadCodes(row, count);
     auto* out = duckdb::FlatVector::GetDataMutable<W>(result);
+    const bool every_row = sel_count == count;
     idx_t kept = 0;
     for (idx_t i = 0; i < sel_count; ++i) {
-      const auto at = sel.get_index(i);
+      const auto at = every_row ? i : sel.get_index(i);
       const auto code = codes[at];
       if (_verdicts[code] != 0) {
         out[at] = duckdb::Load<W>(_entries + size_t{code} * sizeof(W));

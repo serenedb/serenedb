@@ -170,6 +170,15 @@ add_subdirectory(icu)
 target_link_libraries(duckdb_static PUBLIC icu_extension)
 
 if(IRESEARCH_BENCH)
+    add_library(
+        json_serializer
+        STATIC
+        json/json_common.cpp
+        json/json_serializer.cpp
+        json/json_deserializer.cpp
+    )
+    target_link_libraries(json_serializer PUBLIC duckdb_static)
+    target_link_libraries(iresearch PUBLIC json_serializer)
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR

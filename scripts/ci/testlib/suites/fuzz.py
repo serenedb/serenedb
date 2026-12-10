@@ -259,11 +259,11 @@ def iresearch_load_units(ctx, args, skips):
     uid = "iresearch-load:LoadTest"
     if not ctx.build.gtests or skipped(skips, uid):
         return []
-    binary = gtest.required_binary(ctx.build.bin("iresearch-load-tests"), "iresearch-load-tests")
+    binary = gtest.required_binary(ctx)
     cost, timeout = plan(ctx, uid, 600.0)
 
     def run(r):
-        res = r.exec([binary, "--gtest_filter=LoadTest*",
+        res = r.exec([binary, "iresearch-load-test", "--gtest_filter=LoadTest*",
                       f"--ires_resource_dir={ctx.root / 'resources' / 'tests' / 'iresearch'}",
                       f"--gtest_output=xml:{r.dir / 'report.xml'}"],
                      env={"MALLOC_ARENA_MAX": "1"}, cwd=ctx.build.dir / "bin")

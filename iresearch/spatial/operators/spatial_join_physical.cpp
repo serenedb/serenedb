@@ -8,6 +8,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
@@ -1219,7 +1220,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 					const auto match_source_idx = lstate.match_sel.get_index(i);
 					const auto data_ptr = lstate.build_side_pointers[match_source_idx] + tuple_size;
 					// Set the match column to true
-					Store<bool>(true, data_ptr);
+					StoreRacy(*reinterpret_cast<bool *>(data_ptr), true);
 				}
 			}
 

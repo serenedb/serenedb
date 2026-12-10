@@ -27,12 +27,12 @@
 #include <iresearch/catalog/catalog_entry/collate_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/struct_field_remap.hpp>
 #include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>

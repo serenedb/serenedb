@@ -94,14 +94,12 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING_CALLBACK(ArrowOutputVersionSetting),
     DUCKDB_SETTING(AsofLoopJoinThresholdSetting),
     DUCKDB_SETTING_CALLBACK(AsyncThreadsSetting),
-    DUCKDB_SETTING(AutoCheckpointSkipWalThresholdSetting),
     DUCKDB_SETTING(AutoinstallExtensionRepositorySetting),
     DUCKDB_SETTING(AutoinstallKnownExtensionsSetting),
     DUCKDB_SETTING(AutoloadKnownExtensionsSetting),
     DUCKDB_GLOBAL(BlockAllocatorMemorySetting),
     DUCKDB_SETTING(CacheLocalFilesSetting),
     DUCKDB_SETTING(CatalogErrorMaxSchemasSetting),
-    DUCKDB_GLOBAL(CheckpointThresholdSetting),
     DUCKDB_SETTING(CopyCsvHeaderDefaultSetting),
     DUCKDB_SETTING(CsvSniffRowsPerFileSetting),
     DUCKDB_SETTING_CALLBACK(CurrentTransactionInvalidationPolicySetting),
@@ -109,29 +107,21 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_GLOBAL(CustomUserAgentSetting),
     DUCKDB_SETTING(DebugAsofIejoinSetting),
     DUCKDB_SETTING_CALLBACK(DebugCheckpointAbortSetting),
-    DUCKDB_SETTING(DebugCheckpointScanSleepMsSetting),
-    DUCKDB_SETTING(DebugCheckpointSleepMsSetting),
     DUCKDB_GLOBAL(DebugDeltaOnlyVariantEncodingEnabledSetting),
     DUCKDB_SETTING(DebugDisableOptimizerSetting),
     DUCKDB_SETTING(EnableCachingOperatorsSetting),
-    DUCKDB_SETTING_CALLBACK(ForceBitpackingModeSetting),
     DUCKDB_SETTING(DebugForceCommitFailureSetting),
-    DUCKDB_SETTING(DebugForceCommitRevertFailureSetting),
     DUCKDB_SETTING(DebugForceExternalSetting),
-    DUCKDB_SETTING(DebugForceFetchRowSetting),
     DUCKDB_GLOBAL(ForceMbedtlsUnsafeSetting),
     DUCKDB_SETTING(DebugForceNoCrossProductSetting),
     DUCKDB_SETTING(ForceUpdateToDelAndInsertSetting),
     DUCKDB_GLOBAL(ForceVariantShredding),
-    DUCKDB_SETTING(DebugForceWalFsyncFailureSetting),
     DUCKDB_SETTING(DebugLocalFileSystemDelayMsSetting),
     DUCKDB_GLOBAL(DebugOrderVerificationSetting),
     DUCKDB_SETTING_CALLBACK(DebugPhysicalTableScanExecutionStrategySetting),
-    DUCKDB_SETTING(DebugSkipCheckpointOnCommitSetting),
     DUCKDB_GLOBAL(DebugVerificationModeSetting),
     DUCKDB_SETTING(DebugVerificationProjectionSetting),
     DUCKDB_SETTING(DebugVerifyAggregateStateExportSetting),
-    DUCKDB_SETTING(DebugVerifyBlocksSetting),
     DUCKDB_SETTING(DebugVerifyColumnBindingsSetting),
     DUCKDB_SETTING_CALLBACK(DebugVerifyProgressSetting),
     DUCKDB_SETTING(DebugVerifyProgressIgnoreSetting),
@@ -139,7 +129,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING_CALLBACK(DebugVerifyStatementSetting),
     DUCKDB_SETTING(DebugVerifyStatsSetting),
     DUCKDB_SETTING_CALLBACK(DebugVerifyVectorSetting),
-    DUCKDB_SETTING(DebugWalFsyncSleepMsSetting),
     DUCKDB_SETTING_CALLBACK(DebugWindowModeSetting),
     DUCKDB_SETTING_CALLBACK(DefaultBlockSizeSetting),
     DUCKDB_SETTING_CALLBACK(DefaultCollationSetting),
@@ -161,11 +150,9 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING(DynamicOrFilterThresholdSetting),
     DUCKDB_SETTING_CALLBACK(EnableExternalAccessSetting),
     DUCKDB_SETTING_CALLBACK(EnableExternalFileCacheSetting),
-    DUCKDB_SETTING(EnableFSSTVectorsSetting),
     DUCKDB_SETTING(EnableHTTPMetadataCacheSetting),
     DUCKDB_GLOBAL(EnableLogging),
     DUCKDB_SETTING(EnableMacroDependenciesSetting),
-    DUCKDB_SETTING(EnableOptimisticWriteSetting),
     DUCKDB_SETTING(EnableOptimizerSetting),
     DUCKDB_LOCAL(EnableProfilingSetting),
     DUCKDB_LOCAL(EnableProgressBarSetting),
@@ -189,11 +176,8 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING_CALLBACK(ExternalThreadsSetting),
     DUCKDB_SETTING(FileSearchPathSetting),
     DUCKDB_SETTING_CALLBACK(FilterReorderSetting),
-    DUCKDB_SETTING_CALLBACK(ForceColumnMetadataReuseSetting),
     DUCKDB_SETTING_CALLBACK(ForceCompressionSetting),
-    DUCKDB_SETTING_CALLBACK(ForceDictFsstModeSetting),
     DUCKDB_SETTING_CALLBACK(FsyncModeSetting),
-    DUCKDB_SETTING(GeometryMinimumShreddingSize),
     DUCKDB_SETTING_CALLBACK(HomeDirectorySetting),
     DUCKDB_GLOBAL(HTTPClientPoolCapacitySetting),
     DUCKDB_GLOBAL(HTTPProxySetting),
@@ -202,9 +186,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING(IeeeFloatingPointOpsSetting),
     DUCKDB_SETTING(IgnoreUnknownCrsSetting),
     DUCKDB_SETTING(ImmediateTransactionModeSetting),
-    DUCKDB_SETTING(IndexScanMaxCountSetting),
-    DUCKDB_SETTING_CALLBACK(IndexScanPercentageSetting),
-    DUCKDB_SETTING_CALLBACK(InitialColumnSegmentSizeSetting),
     DUCKDB_SETTING(IntegerDivisionSetting),
     DUCKDB_SETTING_CALLBACK(IntegerOverflowSetting),
     DUCKDB_SETTING_CALLBACK(LambdaSyntaxSetting),
@@ -221,7 +202,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_GLOBAL(MaxMemorySetting),
     DUCKDB_LOCAL(MaxStreamingBufferSizeSetting),
     DUCKDB_GLOBAL(MaxTempDirectorySizeSetting),
-    DUCKDB_SETTING(MaxVacuumTasksSetting),
     DUCKDB_SETTING(MergeJoinThresholdSetting),
     DUCKDB_SETTING(NestedLoopJoinThresholdSetting),
     DUCKDB_SETTING_CALLBACK(OldImplicitCastingSetting),
@@ -258,19 +238,14 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_GLOBAL_LOCAL(ThreadsSetting),
     DUCKDB_LOCAL(TrackedMetricsSetting),
     DUCKDB_LOCAL(TransactionIsolationSetting),
-    DUCKDB_SETTING_CALLBACK(VacuumRebuildIndexesSetting),
     DUCKDB_SETTING_CALLBACK(ValidateExternalFileCacheSetting),
     DUCKDB_SETTING(VariantMinimumShreddingSizeSetting),
     DUCKDB_SETTING_CALLBACK(WarningsAsErrorsSetting),
-    DUCKDB_SETTING(WriteBufferRowGroupCountSetting),
-    DUCKDB_GLOBAL(WriteBufferRowGroupMemoryLimitSetting),
-    DUCKDB_SETTING(ZstdMinStringLengthSetting),
     FINAL_SETTING};
 
 static const ConfigurationAlias setting_aliases[] = {
     DUCKDB_SETTING_ALIAS("__delta_only_variant_encoding_enabled", DebugDeltaOnlyVariantEncodingEnabledSetting),
     DUCKDB_SETTING_ALIAS("enable_caching_operators", EnableCachingOperatorsSetting),
-    DUCKDB_SETTING_ALIAS("force_bitpacking_mode", ForceBitpackingModeSetting),
     DUCKDB_SETTING_ALIAS("force_mbedtls_unsafe", ForceMbedtlsUnsafeSetting),
     DUCKDB_SETTING_ALIAS("force_update_to_del_and_insert", ForceUpdateToDelAndInsertSetting),
     DUCKDB_SETTING_ALIAS("force_variant_shredding", ForceVariantShredding),
@@ -278,7 +253,6 @@ static const ConfigurationAlias setting_aliases[] = {
     DUCKDB_SETTING_ALIAS("null_order", DefaultNullOrderSetting),
     DUCKDB_SETTING_ALIAS("profile_output", ProfilingOutputSetting),
     DUCKDB_SETTING_ALIAS("streaming_buffer_size", MaxStreamingBufferSizeSetting),
-    DUCKDB_SETTING_ALIAS("wal_autocheckpoint", CheckpointThresholdSetting),
     DUCKDB_SETTING_ALIAS("worker_threads", ThreadsSetting),
     FINAL_ALIAS};
 
@@ -757,6 +731,16 @@ idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
 	return available_memory;
 }
 
+void DBConfig::SetDisabledCompressionMethods(const vector<CompressionType> &methods) {
+	lock_guard<mutex> guard(disabled_compression_lock);
+	disabled_compression_methods = methods;
+}
+
+vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
+	lock_guard<mutex> guard(disabled_compression_lock);
+	return disabled_compression_methods;
+}
+
 idx_t DBConfig::ParseMemoryLimit(const string &arg) {
 	if (arg[0] == '-' || arg == "null" || arg == "none") {
 		// infinite
@@ -1044,10 +1028,6 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 	}
 	D_ASSERT(StringUtil::EndsWith(prefix, "/"));
 	return true;
-}
-
-SerializationOptions::SerializationOptions(AttachedDatabase &db) {
-	storage_compatibility = StorageCompatibility::FromDatabase(db);
 }
 
 void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {

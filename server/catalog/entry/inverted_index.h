@@ -23,7 +23,6 @@
 #include <array>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/types.hpp>

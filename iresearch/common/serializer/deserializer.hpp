@@ -19,8 +19,6 @@
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
-#include "iresearch/storage/table/per_column_metadata_blocks.hpp"
-#include "iresearch/storage/table/per_column_metadata_blocks.hpp"
 
 namespace duckdb {
 
@@ -621,12 +619,6 @@ private:
 	inline typename std::enable_if<std::is_same<T, optional_idx>::value, T>::type Read(this auto &self) {
 		auto idx = self.ReadUnsignedInt64();
 		return idx == DConstants::INVALID_INDEX ? optional_idx() : optional_idx(idx);
-	}
-
-	// Deserialize a ProjectionIndex
-	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, PerColumnMetadataBlock>::value, T>::type Read(this auto &self) {
-		return PerColumnMetadataBlock::Unpack(self.ReadUnsignedInt64());
 	}
 
 public:

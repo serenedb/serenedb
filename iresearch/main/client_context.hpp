@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/atomic.hpp"

@@ -27,7 +27,6 @@
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
-#include <iresearch/catalog/dependency_manager.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/exception.hpp>
@@ -611,8 +610,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
   ScanOwned(transaction, [&](duckdb::CatalogEntry& entry) {
     const auto name = [&] {
       return duckdb::QualifiedName::FromCatalogSchema(
-        GetName(), duckdb::DependencyManager::GetSchemaPath(transaction, entry),
-        entry.name);
+        GetName(), duckdb::GetSchemaPath(transaction, entry), entry.name);
     };
     const auto revoke = [&](duckdb::idx_t role, duckdb::idx_t overload,
                             const duckdb::Permissions& permissions) {
@@ -715,8 +713,7 @@ void SereneDBCatalog::DropOwned(duckdb::CatalogTransaction transaction,
     auto& drop = drops.emplace_back();
     drop.type = entry.get().type;
     drop.SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
-      GetName(),
-      duckdb::DependencyManager::GetSchemaPath(transaction, entry.get()),
+      GetName(), duckdb::GetSchemaPath(transaction, entry.get()),
       entry.get().name));
     drop.cascade = true;
     drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
@@ -1044,15 +1041,14 @@ duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
   return {};
 }
 
-bool SereneDBCatalog::VerifyColumnCompression(
-  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::StorageManager>,
-  const duckdb::CreateTableInfo&, const duckdb::ColumnDefinition& column,
+void SereneDBCatalog::VerifyColumnCompression(
+  duckdb::ClientContext&, const duckdb::CreateTableInfo&,
+  const duckdb::ColumnDefinition& column,
   const duckdb::LogicalType& type) const {
   const auto compression = column.CompressionType();
   CheckColumnCodec(column.Name().GetIdentifierName(), compression,
                    duckdb::CompressionTypeToString(compression),
                    column.CompressionLevel(), type);
-  return true;
 }
 
 std::shared_ptr<const CatalogSnapshot> CatalogSnapshots::Get(

@@ -22,10 +22,7 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/duck_schema_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_set.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 

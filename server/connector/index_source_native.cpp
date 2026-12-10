@@ -29,8 +29,8 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/execution_context.hpp>
+#include <iresearch/formats/column/filter_selection.hpp>
 #include <iresearch/parallel/thread_context.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -342,8 +342,8 @@ void NativeIndexSource::SelectFileKeys(duckdb::ClientContext& context,
   }
   duckdb::SelectionVector sel;
   duckdb::idx_t approved = selected;
-  duckdb::ColumnSegment::FilterSelection(
-    sel, numbers, *_row_number->filter_state, selected, approved);
+  irs::FilterSelection(sel, numbers, *_row_number->filter_state, selected,
+                       approved);
   for (duckdb::idx_t k = 0; k < approved; ++k) {
     const auto position = sel.get_index(k);
     _selected[k] = _selected[position];

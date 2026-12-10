@@ -15,7 +15,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 #include <absl/algorithm/container.h>
 

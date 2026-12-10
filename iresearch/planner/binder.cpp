@@ -34,7 +34,6 @@
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/query_node/list.hpp"
 #include "iresearch/planner/tableref/list.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
 #include <absl/algorithm/container.h>
@@ -513,7 +512,7 @@ void VerifyNotExcluded(const ParsedExpression &root_expr) {
 
 void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns) {
 	// Build a mapping from storage column index to scan chunk index for RETURNING.
-	// This allows PhysicalDelete to pass columns through from the scan instead of
+	// This allows the delete to pass columns through from the scan instead of
 	// fetching them by row ID. Generated columns will be computed by the RETURNING projection.
 	auto &column_ids = get.GetColumnIds();
 	auto &columns = table.GetColumns();
@@ -575,71 +574,6 @@ void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &ge
 	vector<idx_t> scan_return_columns;
 	BindDeleteReturningColumns(table, get, scan_return_columns);
 	ConvertScanToProjectionMapping(table, scan_return_columns, return_columns, projection_expressions, target_binding);
-}
-
-void Binder::BindDeleteIndexColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns) {
-	// Build a mapping from storage column index to scan chunk index for delete index tracking.
-	// This is a sparse mapping - only indexed columns have valid indices.
-	// Used when DELETE has no RETURNING but the table has unique or foreign key indexes.
-	auto &storage = table.GetStorage();
-	auto &info = storage.GetDataTableInfo();
-	auto &indexes = info->GetIndexes();
-
-	// Collect column IDs from unique and foreign key indexes
-	auto indexed_column_ids = indexes.GetDeleteIndexColumns();
-
-	if (indexed_column_ids.empty()) {
-		return;
-	}
-
-	auto &column_ids = get.GetColumnIds();
-	auto &columns = table.GetColumns();
-	auto physical_count = columns.PhysicalColumnCount();
-
-	// Initialize the mapping with INVALID_INDEX
-	return_columns.resize(physical_count, DConstants::INVALID_INDEX);
-
-	// First, map columns already in the scan to their storage indices
-	for (idx_t chunk_idx = 0; chunk_idx < column_ids.size(); chunk_idx++) {
-		auto &col_id = column_ids[chunk_idx];
-		if (col_id.IsVirtualColumn()) {
-			continue;
-		}
-		auto logical_idx = col_id.GetPrimaryIndex();
-		auto &col = columns.GetColumn(LogicalIndex(logical_idx));
-		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
-			auto storage_idx = col.StorageOid();
-			// Only map if this column is in a unique or foreign key index
-			if (indexed_column_ids.count(storage_idx)) {
-				return_columns[storage_idx] = chunk_idx;
-			}
-		}
-	}
-
-	// Add any missing indexed columns to the scan
-	for (auto col_idx : indexed_column_ids) {
-		if (return_columns[col_idx] == DConstants::INVALID_INDEX) {
-			return_columns[col_idx] = column_ids.size();
-			// Find the logical index for this storage index
-			for (auto &col : columns.Physical()) {
-				if (col.StorageOid() == col_idx) {
-					get.AddColumnId(col.Logical().index);
-					break;
-				}
-			}
-		}
-	}
-}
-
-void Binder::BindDeleteIndexColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns,
-                                    vector<unique_ptr<Expression>> &projection_expressions,
-                                    LogicalOperator &target_binding) {
-	vector<idx_t> scan_return_columns;
-	BindDeleteIndexColumns(table, get, scan_return_columns);
-	if (!scan_return_columns.empty()) {
-		ConvertScanToProjectionMapping(table, scan_return_columns, return_columns, projection_expressions,
-		                               target_binding);
-	}
 }
 
 BoundStatement Binder::BindReturning(QueryNode &node, vector<unique_ptr<ParsedExpression>> returning_list,

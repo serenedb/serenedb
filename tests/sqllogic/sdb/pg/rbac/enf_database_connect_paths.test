@@ -137,13 +137,6 @@ db error: ERROR: Table with name "edcp_other_<slt:ignore>.public.edcp_missing" d
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
-SELECT * FROM seq_scan(['edcp_other_${__DATABASE__}', 'public', 'edcp_missing']);
-----
-db error: ERROR: Catalog "edcp_other_<slt:ignore>" does not exist!
-
-
-connection c_ved user=edcp_vedernikoff password=edcp_pw
-statement error
 CREATE TABLE edcp_other_${__DATABASE__}.edcp_missing_schema.edcp_made (a integer);
 ----
 db error: ERROR: Schema with name edcp_other_<slt:ignore> does not exist!

@@ -26,11 +26,11 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -93,12 +93,10 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count) {
-    return duckdb::ColumnSegment::FilterSelection(sel, values, filter_state,
-                                                  count, sel_count);
+    return FilterSelection(sel, values, filter_state, count, sel_count);
   }
   duckdb::SelectionVector every_row;
-  duckdb::ColumnSegment::FilterSelection(every_row, values, filter_state, count,
-                                         sel_count);
+  FilterSelection(every_row, values, filter_state, count, sel_count);
   if (sel_count != count) {
     sel.Initialize(every_row);
   }

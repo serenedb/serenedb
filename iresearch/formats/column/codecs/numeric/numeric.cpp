@@ -40,7 +40,6 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -59,6 +58,7 @@
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
@@ -1028,8 +1028,8 @@ bool FilterRuns(ScanState<R>& scan, uint64_t start, idx_t count,
   }
   duckdb::SelectionVector accepted;
   idx_t accepted_count = runs.count;
-  duckdb::ColumnSegment::FilterSelection(accepted, batch.vector, filter_state,
-                                         runs.count, accepted_count);
+  FilterSelection(accepted, batch.vector, filter_state, runs.count,
+                  accepted_count);
   auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
   auto* picked = sel.data();
   SDB_ASSERT(picked != accepted.data());
@@ -1089,8 +1089,8 @@ IRS_NO_INLINE void CountMatchingEntries(
     scan.frames.Entries(first, batch_count, batch.values);
     duckdb::SelectionVector accepted;
     idx_t accepted_count = batch_count;
-    duckdb::ColumnSegment::FilterSelection(accepted, batch.vector, filter_state,
-                                           batch_count, accepted_count);
+    FilterSelection(accepted, batch.vector, filter_state, batch_count,
+                    accepted_count);
     matches.count += static_cast<uint32_t>(accepted_count);
     if (matches.count != 0 && matches.count != first + batch_count) {
       break;
@@ -1716,9 +1716,8 @@ class WideDictionaryReader {
       _verdicts.assign(_count, 0);
       duckdb::SelectionVector accepted;
       idx_t accepted_count = _count;
-      duckdb::ColumnSegment::FilterSelection(
-        accepted, Dictionary(result.GetType())->data, filter_state, _count,
-        accepted_count);
+      FilterSelection(accepted, Dictionary(result.GetType())->data,
+                      filter_state, _count, accepted_count);
       for (idx_t i = 0; i < accepted_count; ++i) {
         _verdicts[accepted.get_index(i)] = 1;
       }

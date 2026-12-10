@@ -37,9 +37,7 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "iresearch/storage/write_ahead_log.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
 namespace duckdb {
@@ -89,7 +87,6 @@ template class unique_ptr<JoinRef>;
 template class unique_ptr<SubqueryRef>;
 template class unique_ptr<TableFunctionRef>;
 template class unique_ptr<Pipeline>;
-template class unique_ptr<RowGroup>;
 template class unique_ptr<ColumnDataCollection>;
 template class unique_ptr<PartitionedColumnData>;
 template class unique_ptr<VacuumInfo>;
@@ -137,7 +134,6 @@ template class unique_ptr<LogicalJoin>;
 template class unique_ptr<LogicalComparisonJoin>;
 template class unique_ptr<FilterInfo>;
 template class unique_ptr<SingleJoinRelation>;
-template class unique_ptr<CatalogSet>;
 template class unique_ptr<Binder>;
 template class unique_ptr<PrivateAllocatorData>;
 template class unique_ptr<BaseStatistics>;
@@ -146,7 +142,6 @@ template class shared_ptr<Relation>;
 template class shared_ptr<Event>;
 template class shared_ptr<Pipeline>;
 template class shared_ptr<MetaPipeline>;
-template class shared_ptr<RowGroupCollection>;
 template class shared_ptr<ColumnDataAllocator>;
 template class shared_ptr<PreparedStatementData>;
 template class weak_ptr<Pipeline>;

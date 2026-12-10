@@ -29,7 +29,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
-#include "iresearch/storage/table/per_column_metadata_blocks.hpp"
 
 namespace duckdb {
 inline constexpr field_id_t SERENEDB_FIELD_ID_BASE = 16384;
@@ -40,15 +39,12 @@ constexpr bool IsSereneDBEnumValue(T value) {
 	constexpr bool extended = std::is_same_v<T, AlterTableType> || std::is_same_v<T, AlterType> ||
 	                          std::is_same_v<T, AlterSchemaType> || std::is_same_v<T, AlterSequenceType> ||
 	                          std::is_same_v<T, AlterScalarFunctionType> || std::is_same_v<T, CatalogType> ||
-	                          std::is_same_v<T, TableColumnType> || std::is_same_v<T, WALType>;
+	                          std::is_same_v<T, TableColumnType>;
 	return extended && static_cast<uint8_t>(value) >= SERENEDB_ENUM_VALUE_BASE;
 }
 
 class SerializationOptions {
 public:
-	SerializationOptions() = default;
-	explicit SerializationOptions(AttachedDatabase &db);
-
 	bool serialize_enum_as_string = false;
 	bool serialize_default_values = false;
 	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
@@ -533,9 +529,6 @@ public:
 	}
 	void WriteValue(this auto &self, optional_idx value) {
 		self.WriteValue(value.IsValid() ? value.GetIndex() : DConstants::INVALID_INDEX);
-	}
-	void WriteValue(this auto &self, PerColumnMetadataBlock value) {
-		self.WriteValue(value.GetPacked());
 	}
 };
 

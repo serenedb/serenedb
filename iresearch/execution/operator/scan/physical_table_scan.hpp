@@ -14,7 +14,6 @@
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/common/extra_operator_info.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"

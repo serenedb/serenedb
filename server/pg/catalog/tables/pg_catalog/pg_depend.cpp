@@ -28,7 +28,6 @@
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/dependency.hpp>
-#include <iresearch/catalog/dependency_manager.hpp>
 #include <iresearch/parser/constraints/list.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>

@@ -3,11 +3,34 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/dependency/dependency_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
+#include "iresearch/catalog/privileges.hpp"
 
 namespace duckdb {
+
+vector<Identifier> GetSchemaPath(const CatalogEntry &entry) {
+	if (entry.type == CatalogType::SCHEMA_ENTRY) {
+		return entry.Cast<SchemaCatalogEntry>().GetParentSchemaPath();
+	}
+	if (IsCatalogLevel(entry.type) || entry.type == CatalogType::REPLICATION_ORIGIN_ENTRY) {
+		return vector<Identifier>();
+	}
+	return entry.ParentSchemaPath();
+}
+
+vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry) {
+	if (entry.type == CatalogType::SCHEMA_ENTRY) {
+		return entry.Cast<SchemaCatalogEntry>().GetParentSchemaPath(transaction);
+	}
+	if (IsCatalogLevel(entry.type) || entry.type == CatalogType::REPLICATION_ORIGIN_ENTRY) {
+		return vector<Identifier>();
+	}
+	return entry.ParentSchemaPath(transaction);
+}
+
+bool CanDepend(Catalog &dependent, Catalog &subject) {
+	return &dependent == &subject || (dependent.CrossCatalogDependencies() && subject.CrossCatalogDependencies());
+}
 
 uint64_t LogicalDependencyHashFunction::operator()(const LogicalDependency &a) const {
 	auto &name = a.entry.name;
@@ -44,18 +67,11 @@ LogicalDependency::LogicalDependency() : entry(), catalog() {
 }
 
 LogicalDependency::LogicalDependency(CatalogEntry &entry) {
-	catalog = Identifier::InvalidCatalog();
-	if (entry.type == CatalogType::DEPENDENCY_ENTRY) {
-		auto &dependency_entry = entry.Cast<DependencyEntry>();
-
-		this->entry = dependency_entry.EntryInfo();
-	} else {
-		this->entry.schema_path = DependencyManager::GetSchemaPath(entry);
-		this->entry.name = entry.name;
-		this->entry.type = entry.type;
-		catalog = entry.ParentCatalog().GetName();
-		oid = entry.oid;
-	}
+	this->entry.schema_path = GetSchemaPath(entry);
+	this->entry.name = entry.name;
+	this->entry.type = entry.type;
+	catalog = entry.ParentCatalog().GetName();
+	oid = entry.oid;
 }
 
 LogicalDependency::LogicalDependency(optional_ptr<Catalog> catalog_p, CatalogEntryInfo entry_p, Identifier catalog_str)

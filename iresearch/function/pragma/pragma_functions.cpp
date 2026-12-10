@@ -10,7 +10,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include <cctype>
@@ -55,10 +54,6 @@ static void PragmaEnableForceParallelism(ClientContext &context, const FunctionP
 	ClientConfig::GetConfig(context).verify_parallelism = true;
 }
 
-static void PragmaForceCheckpoint(ClientContext &context, const FunctionParameters &parameters) {
-	DBConfig::GetConfig(context).options.force_checkpoint = true;
-}
-
 static void PragmaDisableForceParallelism(ClientContext &context, const FunctionParameters &parameters) {
 	ClientConfig::GetConfig(context).verify_parallelism = false;
 }
@@ -86,10 +81,6 @@ void PragmaFunctions::RegisterFunction(BuiltinFunctions &set) {
 
 	set.AddFunction(PragmaFunction::PragmaStatement("enable_optimizer", PragmaEnableOptimizer));
 	set.AddFunction(PragmaFunction::PragmaStatement("disable_optimizer", PragmaDisableOptimizer));
-
-	auto force_checkpoint = PragmaFunction::PragmaStatement("force_checkpoint", PragmaForceCheckpoint);
-	force_checkpoint.required_capability = RoleCapability::Checkpoint;
-	set.AddFunction(force_checkpoint);
 
 	set.AddFunction(PragmaFunction::PragmaStatement("enable_progress_bar", PragmaEnableProgressBar));
 	set.AddFunction(PragmaFunction::PragmaStatement("disable_progress_bar", PragmaDisableProgressBar));

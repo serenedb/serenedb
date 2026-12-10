@@ -38,7 +38,6 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
-#include "iresearch/storage/table/column_segment.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_file_metadata_cache.hpp"

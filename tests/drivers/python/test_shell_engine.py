@@ -135,6 +135,13 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
         ".web to open it in a browser") == 1, output
 
 
+def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
+    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "postgres.public" in output, output
+    assert "postgres.s" in output, output
+    assert "$user" not in output, output
+
+
 @pytest.mark.parametrize("shape", ["server", "cli"])
 def test_explain_analyze_for_a_browser_prints_no_hint(tmp_path: Path, shape: str) -> None:
     opener = tmp_path / "bin" / "xdg-open"

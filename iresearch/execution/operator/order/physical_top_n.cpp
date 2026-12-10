@@ -8,7 +8,6 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 #include "pdqsort.h"
 

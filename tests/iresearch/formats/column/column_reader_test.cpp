@@ -92,6 +92,7 @@
 #include "hook_file_system.hpp"
 #include "index_dir.hpp"
 #include "scripted_file_system.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 #ifdef SERENEDB_HAVE_JEMALLOC
@@ -105,7 +106,7 @@ using enum duckdb::CompressionType;
 class ColumnReaderTest : public ::testing::Test {
  protected:
   duckdb::DatabaseInstance& Db() { return *_db.instance; }
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::unique_ptr<const irs::SegmentReader> OpenNorms(

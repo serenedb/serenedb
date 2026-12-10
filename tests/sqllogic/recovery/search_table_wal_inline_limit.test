@@ -20,12 +20,6 @@ statement ok
 SET threads = 1;
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
-
-statement ok
-SET GLOBAL debug_skip_checkpoint_on_commit = true;
-
-statement ok
 BEGIN;
 
 statement ok

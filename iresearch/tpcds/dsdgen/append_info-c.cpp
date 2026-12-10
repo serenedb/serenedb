@@ -7,9 +7,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 #include "iresearch/tpcds/dsdgen/dsdgen-c/porting.h"
 
 #include <cstring>
@@ -20,26 +18,9 @@
 using namespace tpcds;
 
 tpcds_append_information::tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry *table,
-                                                   TPCDSAppendMode mode, duckdb::idx_t flush_count,
-                                                   duckdb::OptimisticWritePartialManagers partial_manager_type)
+                                                   duckdb::idx_t flush_count)
     : context(context_p), types(table->GetTypes()) {
-	if (mode == TPCDSAppendMode::APPENDER) {
-		appender = duckdb::make_uniq<duckdb::InternalAppender>(context_p, *table, flush_count);
-	} else {
-		table_entry = table->TryGetDuckTableEntry();
-		if (!table_entry) {
-			throw duckdb::InvalidInputException("dsdgen is only supported for DuckDB database files");
-		}
-		optimistic_writer = duckdb::make_uniq<duckdb::OptimisticDataWriter>(context_p, table_entry->GetStorage());
-		auto collection = optimistic_writer->CreateCollection(table_entry->GetStorage(), types, partial_manager_type);
-		auto &row_collection = *collection->collection;
-		row_collection.InitializeEmpty();
-		// the transaction id keeps the rows invisible to other transactions until the commit
-		row_collection.InitializeAppend(duckdb::DuckTransaction::Get(context, table_entry->catalog), append_state);
-		optimistic_collection_index =
-		    table_entry->GetStorage().CreateOptimisticCollection(context, std::move(collection));
-		optimistic_collection = table_entry->GetStorage().GetOptimisticCollection(context, optimistic_collection_index);
-	}
+	appender = duckdb::make_uniq<duckdb::InternalAppender>(context_p, *table, flush_count);
 	append_types.reserve(types.size());
 	decimal_scales.reserve(types.size());
 	for (auto &type : types) {
@@ -86,20 +67,6 @@ tpcds_append_information::tpcds_append_information(duckdb::ClientContext &contex
 	chunk.Initialize(context, types);
 }
 
-tpcds_append_information::~tpcds_append_information() {
-	if (optimistic_writer) {
-		optimistic_writer->Rollback();
-	}
-}
-
-void tpcds_append_information::ResetOptimisticCollection() {
-	D_ASSERT(table_entry);
-	D_ASSERT(optimistic_collection_index.IsValid());
-	table_entry->GetStorage().ResetOptimisticCollection(context, optimistic_collection_index);
-	optimistic_collection_index = duckdb::PhysicalIndex(duckdb::DConstants::INVALID_INDEX);
-	optimistic_collection = nullptr;
-}
-
 append_info *append_info_get(void *info_list, int table_id) {
 	auto &append_vector = *((duckdb::vector<duckdb::unique_ptr<tpcds_append_information>> *)info_list);
 	return (append_info *)append_vector[table_id].get();
@@ -113,7 +80,7 @@ bool tpcds_append_information::IsNull(int nColumn) {
 }
 
 void tpcds_append_information::BeginRow() {
-	D_ASSERT(appender || optimistic_collection);
+	D_ASSERT(appender);
 	D_ASSERT(active_row == duckdb::DConstants::INVALID_INDEX);
 	if (row >= STANDARD_VECTOR_SIZE) {
 		FlushChunk();
@@ -135,85 +102,10 @@ void tpcds_append_information::FlushChunk() {
 	}
 	D_ASSERT(active_row == duckdb::DConstants::INVALID_INDEX);
 	chunk.SetChildCardinality(row);
-	if (appender) {
-		appender->AppendDataChunk(chunk);
-	} else {
-		D_ASSERT(optimistic_writer);
-		D_ASSERT(optimistic_collection);
-		auto &row_collection = *optimistic_collection->collection;
-		auto flushed_row_group_idx = row_collection.Append(chunk, append_state);
-		if (flushed_row_group_idx.IsValid()) {
-			optimistic_writer->WriteNewRowGroup(*optimistic_collection, flushed_row_group_idx.GetIndex());
-		}
-	}
+	appender->AppendDataChunk(chunk);
 	chunk.Reset();
 	row = 0;
 	active_col = 0;
-}
-
-void tpcds_append_information::FinalizeOptimisticAppend() {
-	D_ASSERT(optimistic_collection);
-	if (finalized) {
-		return;
-	}
-	FlushChunk();
-	auto &row_collection = *optimistic_collection->collection;
-	row_collection.FinalizeAppend(append_state.transaction, append_state);
-	finalized = true;
-}
-
-void tpcds_append_information::PrepareOptimisticWriteToDisk() {
-	if (!optimistic_collection) {
-		return;
-	}
-	D_ASSERT(table_entry);
-	D_ASSERT(optimistic_writer);
-	FinalizeOptimisticAppend();
-	auto &storage = table_entry->GetStorage();
-	auto &row_collection = *optimistic_collection->collection;
-	if (row_collection.GetTotalRows() >= storage.GetRowGroupSize()) {
-		optimistic_writer->WriteUnflushedRowGroups(*optimistic_collection);
-		optimistic_writer->FinalFlush();
-	}
-}
-
-void tpcds_append_information::FlushOptimistic() {
-	D_ASSERT(table_entry);
-	D_ASSERT(optimistic_writer);
-	D_ASSERT(optimistic_collection);
-	FinalizeOptimisticAppend();
-
-	auto &row_collection = *optimistic_collection->collection;
-	auto append_count = row_collection.GetTotalRows();
-	if (append_count == 0) {
-		ResetOptimisticCollection();
-		optimistic_writer.reset();
-		finalized = false;
-		return;
-	}
-
-	auto &table = *table_entry;
-	auto &storage = table.GetStorage();
-	if (append_count < storage.GetRowGroupSize()) {
-		auto binder = duckdb::Binder::CreateBinder(context);
-		auto bound_constraints = binder->BindConstraints(table);
-		duckdb::LocalAppendState local_append_state;
-		storage.InitializeLocalAppend(local_append_state, table, context, bound_constraints);
-		auto &transaction = duckdb::DuckTransaction::Get(context, table.catalog);
-		for (auto &insert_chunk : row_collection.Chunks(transaction)) {
-			storage.LocalAppend(local_append_state, context, insert_chunk, false);
-		}
-		storage.FinalizeLocalAppend(local_append_state);
-		ResetOptimisticCollection();
-	} else {
-		optimistic_writer->WriteUnflushedRowGroups(*optimistic_collection);
-		storage.LocalMerge(context, table, *optimistic_collection);
-		auto &storage_writer = storage.GetOptimisticWriter(context);
-		storage_writer.Merge(*optimistic_writer);
-		ResetOptimisticCollection();
-	}
-	optimistic_writer.reset();
-	finalized = false;
 }
 
 void tpcds_append_information::Close() {
@@ -221,8 +113,6 @@ void tpcds_append_information::Close() {
 	if (appender) {
 		appender->Close();
 		appender.reset();
-	} else if (optimistic_collection) {
-		FlushOptimistic();
 	}
 }
 

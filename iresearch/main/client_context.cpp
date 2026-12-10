@@ -53,7 +53,6 @@
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/common/enums/current_transaction_state.hpp"
 #include "iresearch/planner/statement_preprocessor.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/transaction/transaction_context.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"

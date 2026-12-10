@@ -10,9 +10,7 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 #include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/common/string.hpp"
 #include "iresearch/common/queue.hpp"
@@ -26,8 +24,6 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
-#include "iresearch/storage/data_table.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
 
 #include <absl/algorithm/container.h>
@@ -46,50 +42,11 @@ static void CreateColumnDependencyManager(BoundCreateTableInfo &info) {
 	}
 }
 
-static void VerifyCompressionType(ClientContext &context, optional_ptr<StorageManager> storage_manager,
-                                  DBConfig &config, BoundCreateTableInfo &info) {
+static void VerifyCompressionType(ClientContext &context, BoundCreateTableInfo &info) {
 	auto &base = info.base->Cast<CreateTableInfo>();
 	auto &catalog = info.schema.ParentCatalog();
 	for (auto &col : base.columns.Logical()) {
-		auto compression_type = col.CompressionType();
-		if (catalog.VerifyColumnCompression(context, storage_manager, base, col, col.GetType())) {
-			continue;
-		}
-		auto compression_availability_result = CompressionTypeIsAvailable(compression_type, storage_manager);
-		if (!compression_availability_result.IsAvailable()) {
-			if (compression_availability_result.IsDeprecated()) {
-				throw BinderException(
-				    "Can't compress using user-provided compression type '%s', that type is deprecated "
-				    "and only has decompress support",
-				    CompressionTypeToString(compression_type));
-			} else {
-				throw BinderException(
-				    "Can't compress using user-provided compression type '%s', that type is not available yet",
-				    CompressionTypeToString(compression_type));
-			}
-		}
-		auto logical_type = col.GetType();
-		if (logical_type.id() == LogicalTypeId::UNBOUND && logical_type.HasAlias()) {
-			// Resolve user type if possible
-			const auto type_entry = Catalog::GetEntry<TypeCatalogEntry>(
-			    context,
-			    QualifiedName(Identifier::InvalidCatalog(), Identifier::InvalidSchema(),
-			                  Identifier(logical_type.GetAlias())),
-			    OnEntryNotFound::RETURN_NULL);
-			if (type_entry) {
-				logical_type = type_entry->user_type;
-			}
-		}
-		auto physical_type = logical_type.InternalType();
-		if (compression_type == CompressionType::COMPRESSION_AUTO) {
-			continue;
-		}
-		auto compression_method = config.TryGetCompressionFunction(compression_type, physical_type);
-		if (!compression_method) {
-			throw BinderException("Can't compress column %s with type '%s' (physical: %s) using compression type '%s'",
-			                      col.Name(), logical_type.ToString(), EnumUtil::ToString(physical_type),
-			                      CompressionTypeToString(compression_type));
-		}
+		catalog.VerifyColumnCompression(context, base, col, col.GetType());
 	}
 }
 
@@ -276,7 +233,6 @@ static void VerifyNotTemporary(const TableExpressionName &use, const Catalog &ho
 static QualifiedName FullName(CatalogEntry &entry, const Catalog &home) {
 	auto &catalog = entry.ParentCatalog();
 	if (catalog.IsSystemCatalog()) {
-		D_ASSERT(!catalog.IsDuckCatalog());
 		// the system catalog serves its entries as a schema of every database
 		return QualifiedName(home.GetName(), *catalog.GetDefaultSchema(), entry.name);
 	}
@@ -572,21 +528,6 @@ unique_ptr<BoundConstraint> BindCheckConstraint(Binder &binder, const Constraint
 	// Bind the constraint and reset the original expression.
 	bound_check.expression = check_binder.Bind(check_copy);
 	return std::move(bound_constraint);
-}
-
-void Binder::VerifyConstraintCheckModeStorageVersion(const Constraint &constraint, Catalog &catalog, bool temporary) {
-	if (constraint.type != ConstraintType::UNIQUE || temporary || !catalog.IsDuckCatalog() || catalog.InMemory()) {
-		return;
-	}
-	auto &unique = constraint.Cast<UniqueConstraint>();
-	if (unique.check_mode == ConstraintCheckMode::DEFAULT) {
-		return;
-	}
-	if (StorageManager::Get(catalog).GetStorageVersion() < StorageVersion::V2_0_0) {
-		throw BinderException(
-		    "Explicit constraint check mode is only supported for storage versions v2.0.0 and higher.\n"
-		    "Use an in-memory database, or ATTACH with (STORAGE_VERSION 'v2.0.0')");
-	}
 }
 
 unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
@@ -1090,16 +1031,6 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 		RequireReferences(entry_retriever, pk_table_entry_ptr, fk);
 		FindForeignKeyIndexes(pk_table_entry_ptr.GetColumns(), fk.pk_columns, fk.info.pk_keys);
 		CheckForeignKeyTypes(pk_table_entry_ptr.GetColumns(), create_info.columns, fk);
-		if (pk_table_entry_ptr.IsDuckTable()) {
-			auto &storage = pk_table_entry_ptr.GetStorage();
-
-			if (!storage.HasForeignKeyIndex(fk.info.pk_keys, ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE)) {
-				auto fk_column_names = StringUtil::Join(fk.pk_columns, ",");
-				throw BinderException("Failed to create foreign key on %s(%s): no UNIQUE or PRIMARY KEY constraint "
-				                      "present on these columns",
-				                      pk_table_entry_ptr.name, fk_column_names);
-			}
-		}
 
 		D_ASSERT(fk.info.pk_keys.size() == fk.info.fk_keys.size());
 		D_ASSERT(fk.info.pk_keys.size() == fk.pk_columns.size());
@@ -1236,10 +1167,6 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 	dependencies.AddDependency(schema);
 	auto &catalog = schema.ParentCatalog();
 	base.columns.SetCaseSensitive(catalog.IsCaseSensitive());
-	optional_ptr<StorageManager> storage_manager;
-	if (catalog.IsDuckCatalog() && !catalog.InMemory()) {
-		storage_manager = StorageManager::Get(catalog);
-	}
 
 	vector<unique_ptr<BoundConstraint>> bound_constraints;
 	if (base.query) {
@@ -1298,7 +1225,7 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 
 	} else {
 		SetCatalogLookupCallback([&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
-			if (!DependencyManager::CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
+			if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
 				return;
 			}
 
@@ -1318,7 +1245,6 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 		auto type_binder = Binder::CreateBinder(context, *this);
 		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
 		const bool column_types_are_dependencies = catalog.Compatibility() == SqlCompatibility::POSTGRES;
-		auto dependency_manager = catalog.GetDependencyManager();
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			auto &column = base.columns.GetColumnMutable(PhysicalIndex(i));
 			result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
@@ -1330,19 +1256,14 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 				if (previous.entry.type != CatalogType::TYPE_ENTRY || !NamesUserType(column.Type(), previous.oid)) {
 					continue;
 				}
-				auto current = previous;
-				if (dependency_manager && previous.catalog == catalog.GetName()) {
-					current = dependency_manager->WithCurrentNames(catalog.GetCatalogTransaction(context), previous);
-				}
 				EntryLookupInfo lookup(
 				    CatalogType::TYPE_ENTRY,
-				    QualifiedName::FromCatalogSchema(current.catalog, current.entry.schema_path, current.entry.name));
+				    QualifiedName::FromCatalogSchema(previous.catalog, previous.entry.schema_path, previous.entry.name));
 				type_binder->EntryRetriever().GetEntry(AclMode::NoRights, lookup, OnEntryNotFound::RETURN_NULL);
 			}
 		}
 
-		auto &config = DBConfig::Get(catalog.GetAttached());
-		VerifyCompressionType(context, storage_manager, config, *result);
+		VerifyCompressionType(context, *result);
 		CreateColumnDependencyManager(*result);
 		if (bind_mode != AlterBindMode::SKIP_BINDING) {
 			// bind the generated column expressions
@@ -1359,9 +1280,6 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 		}
 		auto constraint_binder = CreateTableBinder(context, schema, this);
 		bound_constraints = constraint_binder->BindNewConstraints(*result);
-		for (auto &constraint : base.constraints) {
-			VerifyConstraintCheckModeStorageVersion(*constraint, catalog, base.temporary);
-		}
 		if (bind_mode != AlterBindMode::SKIP_BINDING) {
 			BindSerialSequences(context, schema, *result);
 			for (auto &column : base.columns.Physical()) {
@@ -1378,10 +1296,6 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 		if (TypeVisitor::Contains(column.Type(), LogicalTypeId::TYPE)) {
 			throw InvalidInputException("A table cannot be created with a 'TYPE' column");
 		}
-	}
-
-	if (base.columns.PhysicalColumnCount() == 0 && schema.catalog.IsDuckCatalog()) {
-		throw BinderException("Creating a table without physical (non-generated) columns is not supported");
 	}
 
 #ifdef DEBUG

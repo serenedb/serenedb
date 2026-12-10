@@ -111,7 +111,6 @@ postgres_scan
 postgres_scan_pushdown
 pragma_collations
 pragma_database_size
-pragma_metadata_info
 pragma_platform
 pragma_show
 pragma_storage_info
@@ -167,7 +166,6 @@ sdb_constraints
 sdb_coordinate_systems
 sdb_databases
 sdb_deferred_catalog
-sdb_dependencies
 sdb_eviction_queues
 sdb_external_file_cache
 sdb_external_resource_types
@@ -190,7 +188,6 @@ sdb_secrets
 sdb_sequences
 sdb_settings
 sdb_stack_trace
-sdb_table_sample
 sdb_tables
 sdb_temporary_files
 sdb_triggers
@@ -199,7 +196,6 @@ sdb_vacuum
 sdb_variables
 sdb_views
 search
-seq_scan
 set_iceberg_schema_properties
 set_iceberg_table_properties
 shapefile_meta

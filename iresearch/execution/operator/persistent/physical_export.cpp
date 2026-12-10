@@ -20,8 +20,6 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/transaction/transaction.hpp"
-#include "iresearch/catalog/duck_catalog.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -445,9 +443,6 @@ void PhysicalExport::ExtractEntries(ClientContext &context, vector<reference<Sch
 				result.macros.push_back(entry);
 			}
 		});
-		if (catalog.IsDuckCatalog()) {
-			continue;
-		}
 		schema.Scan(context, CatalogType::TOKENIZER_ENTRY, [&](CatalogEntry &entry) {
 			if (!entry.internal) {
 				result.tokenizers.push_back(entry);

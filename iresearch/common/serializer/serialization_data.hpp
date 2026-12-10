@@ -20,7 +20,6 @@ namespace duckdb {
 class ClientContext;
 class Catalog;
 class DatabaseInstance;
-class CompressionInfo;
 class Expression;
 using const_expression_list_t = vector<reference<const Expression>>;
 enum class ExpressionType : uint8_t;
@@ -30,16 +29,6 @@ struct SerializationData {
 		virtual ~CustomData() = default;
 	};
 
-	// Out-of-line so the special members touching stack<const_reference<CompressionInfo>> are only instantiated where
-	// the type is complete (serialization_data.cpp); other TUs may reach this header with CompressionInfo
-	// forward-declared.
-	SerializationData();
-	SerializationData(const SerializationData &);
-	SerializationData(SerializationData &&) noexcept;
-	SerializationData &operator=(const SerializationData &);
-	SerializationData &operator=(SerializationData &&) noexcept;
-	~SerializationData();
-
 	stack<reference<ClientContext>> contexts;
 	stack<reference<DatabaseInstance>> databases;
 	stack<reference<Catalog>> catalogs;
@@ -47,7 +36,6 @@ struct SerializationData {
 	stack<reference<bound_parameter_map_t>> parameter_data;
 	stack<const_reference<LogicalType>> types;
 	stack<const_reference<const_expression_list_t>> function_children;
-	stack<const_reference<CompressionInfo>> compression_infos;
 	duckdb::unordered_map<std::string, duckdb::stack<duckdb::reference<CustomData>>> customs;
 
 	template <class T>
@@ -279,23 +267,6 @@ template <>
 inline void SerializationData::Unset<const LogicalType>() {
 	AssertNotEmpty(types);
 	types.pop();
-}
-
-template <>
-inline void SerializationData::Set(const CompressionInfo &compression_info) {
-	compression_infos.emplace(compression_info);
-}
-
-template <>
-inline const CompressionInfo &SerializationData::Get() {
-	AssertNotEmpty(compression_infos);
-	return compression_infos.top();
-}
-
-template <>
-inline void SerializationData::Unset<const CompressionInfo>() {
-	AssertNotEmpty(compression_infos);
-	compression_infos.pop();
 }
 
 } // namespace duckdb

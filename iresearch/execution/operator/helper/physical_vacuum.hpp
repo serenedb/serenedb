@@ -8,10 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
 namespace duckdb {
 
@@ -21,12 +19,9 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::VACUUM;
 
 public:
-	PhysicalVacuum(PhysicalPlan &physical_plan, unique_ptr<VacuumInfo> info, optional_ptr<TableCatalogEntry> table,
-	               unordered_map<idx_t, idx_t> column_id_map, idx_t estimated_cardinality);
+	PhysicalVacuum(PhysicalPlan &physical_plan, unique_ptr<VacuumInfo> info, idx_t estimated_cardinality);
 
 	unique_ptr<VacuumInfo> info;
-	optional_ptr<TableCatalogEntry> table;
-	unordered_map<idx_t, idx_t> column_id_map;
 
 public:
 	// Source interface
@@ -35,24 +30,6 @@ public:
 
 	bool IsSource() const override {
 		return true;
-	}
-
-public:
-	// Sink interface
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-
-	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
-	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
-	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
-	                          OperatorSinkFinalizeInput &input) const override;
-
-	bool IsSink() const override {
-		return table.get() != nullptr;
-	}
-
-	bool ParallelSink() const override {
-		return IsSink();
 	}
 };
 

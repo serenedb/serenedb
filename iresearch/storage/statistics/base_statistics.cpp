@@ -1,7 +1,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/function/compression/compression.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
@@ -141,6 +140,28 @@ bool BaseStatistics::CanHaveNoNull() const {
 	return has_no_null;
 }
 
+static bool IsConstantType(const PhysicalType physical_type) {
+	switch (physical_type) {
+	case PhysicalType::BIT:
+	case PhysicalType::BOOL:
+	case PhysicalType::INT8:
+	case PhysicalType::INT16:
+	case PhysicalType::INT32:
+	case PhysicalType::INT64:
+	case PhysicalType::UINT8:
+	case PhysicalType::UINT16:
+	case PhysicalType::UINT32:
+	case PhysicalType::UINT64:
+	case PhysicalType::INT128:
+	case PhysicalType::UINT128:
+	case PhysicalType::FLOAT:
+	case PhysicalType::DOUBLE:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool BaseStatistics::IsConstant() const {
 	if (type.id() == LogicalTypeId::VALIDITY) {
 		// validity mask
@@ -154,7 +175,7 @@ bool BaseStatistics::IsConstant() const {
 	}
 	switch (GetStatsType()) {
 	case StatisticsType::NUMERIC_STATS:
-		return ConstantFun::TypeIsSupported(type.InternalType()) && NumericStats::IsConstant(*this);
+		return IsConstantType(type.InternalType()) && NumericStats::IsConstant(*this);
 	default:
 		break;
 	}

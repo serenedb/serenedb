@@ -337,7 +337,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
                   entry.name.GetIdentifierName(), "\""));
       }
     };
-  duckdb::IndexBinder index_binder(binder, context, &table, info.get());
+  duckdb::IndexBinder index_binder(binder, context);
   index_binder.SetCatalogLookupCallback(lookup_callback);
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(info->expressions.size());
@@ -361,7 +361,7 @@ duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("partial unique indexes are not supported on a table"));
     }
-    duckdb::IndexBinder where_binder(binder, context, &table, info.get());
+    duckdb::IndexBinder where_binder(binder, context);
     where_binder.target_type = duckdb::LogicalType::BOOLEAN;
     where_binder.SetCatalogLookupCallback(lookup_callback);
     auto where_copy = info->where_clause->Copy();

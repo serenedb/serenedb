@@ -45,13 +45,6 @@ void ArrowOutputVersionSetting::OnSet(SettingCallbackInfo &info, Value &paramete
 }
 
 //===----------------------------------------------------------------------===//
-// Checkpoint Threshold
-//===----------------------------------------------------------------------===//
-void CheckpointThresholdSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.checkpoint_wal_size = DBConfigOptions().checkpoint_wal_size;
-}
-
-//===----------------------------------------------------------------------===//
 // Custom User Agent
 //===----------------------------------------------------------------------===//
 Value CustomUserAgentSetting::GetSetting(const ClientContext &context) {
@@ -67,16 +60,6 @@ void DebugCheckpointAbortSetting::OnSet(SettingCallbackInfo &info, Value &parame
 		throw InvalidInputException("debug_checkpoint_abort setting cannot be NULL");
 	}
 	EnumUtil::FromString<CheckpointAbort>(StringValue::Get(parameter));
-}
-
-//===----------------------------------------------------------------------===//
-// Force Bitpacking Mode
-//===----------------------------------------------------------------------===//
-void ForceBitpackingModeSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("debug_force_bitpacking_mode setting cannot be NULL");
-	}
-	EnumUtil::FromString<BitpackingMode>(StringValue::Get(parameter));
 }
 
 //===----------------------------------------------------------------------===//

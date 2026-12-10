@@ -9,9 +9,12 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry.hpp"
-#include "iresearch/catalog/catalog_set.hpp"
+#include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/catalog/schema_info.hpp"
+#include "iresearch/catalog/similar_catalog_entry.hpp"
+#include "iresearch/common/mutex.hpp"
+#include "iresearch/transaction/transaction.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -141,8 +144,6 @@ public:
 	//! Lookup an entry in the schema
 	DUCKDB_API virtual optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction,
 	                                                          const EntryLookupInfo &lookup_info) = 0;
-	DUCKDB_API virtual CatalogSet::EntryLookup LookupEntryDetailed(CatalogTransaction transaction,
-	                                                               const EntryLookupInfo &lookup_info);
 	DUCKDB_API virtual SimilarCatalogEntry GetSimilarEntry(CatalogTransaction transaction,
 	                                                       const EntryLookupInfo &lookup_info);
 

@@ -447,15 +447,6 @@ query
 PRAGMA disabled_compression_methods = 'fsst,rle';
 ----
 
-# DOCS_TEST: example_058
-
-# DOCS_TEST_BODY
-
-query
-PRAGMA force_checkpoint;
-----
-Success
-
 # DOCS_TEST: example_061
 
 # DOCS_TEST_BODY

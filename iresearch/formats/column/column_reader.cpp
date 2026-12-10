@@ -42,7 +42,6 @@
 #include <iresearch/storage/statistics/array_stats.hpp>
 #include <iresearch/storage/statistics/list_stats.hpp>
 #include <iresearch/storage/statistics/struct_stats.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <limits>
 #include <memory>
 #include <span>

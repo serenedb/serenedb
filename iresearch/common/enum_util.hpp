@@ -30,14 +30,6 @@ struct EnumUtil {
     static string ToString(T value) { return string(ToChars<T>(value)); }
 };
 
-enum class ARTConflictType : uint8_t;
-
-enum class ARTScanNodeResult : uint8_t;
-
-enum class ARTScanProgress : uint8_t;
-
-enum class ARTSearchResult : uint8_t;
-
 enum class AccessMode : uint8_t;
 
 enum class AclMode : uint64_t;
@@ -116,13 +108,9 @@ enum class BinderType : uint8_t;
 
 enum class BindingMode : uint8_t;
 
-enum class BitpackingMode : uint8_t;
-
 enum class BlockIteratorStateType : int8_t;
 
 enum class BlockState : uint8_t;
-
-enum class BufferedIndexReplay : uint8_t;
 
 enum class CAPIResultSetType : uint8_t;
 
@@ -142,8 +130,6 @@ enum class CatalogType : uint8_t;
 
 enum class CheckpointAbort : uint8_t;
 
-enum class ChunkInfoType : uint8_t;
-
 enum class ClientInterruptState : uint8_t;
 
 enum class ColumnDataAllocatorType : uint8_t;
@@ -152,17 +138,11 @@ enum class ColumnDataScanProperties : uint8_t;
 
 enum class ColumnIndexType : uint8_t;
 
-enum class ColumnSegmentType : uint8_t;
-
 enum class CompressedMaterializationDirection : uint8_t;
 
 enum class CompressedMaterializationType : uint8_t;
 
 enum class CompressionType : uint8_t;
-
-enum class CompressionValidity : uint8_t;
-
-enum class ConflictManagerMode : uint8_t;
 
 enum class ConstraintCheckMode : uint8_t;
 
@@ -216,17 +196,11 @@ enum class DefaultOrderByNullType : uint8_t;
 
 enum class DeferredRuntimeFilterType : uint8_t;
 
-enum class DeleteIdState : uint8_t;
-
-enum class DependencyEntryType : uint8_t;
-
 enum class DeprecatedIndexType : uint8_t;
 
 enum class DestroyBufferUpon : uint8_t;
 
 enum class DialectCompatibilityMode : uint8_t;
-
-enum class DictFSSTMode : uint8_t;
 
 enum class DiscardTarget : uint8_t;
 
@@ -270,8 +244,6 @@ enum class ExternalResourceOperation : uint8_t;
 
 enum class ExtraDropInfoType : uint8_t;
 
-enum class ExtraPersistentColumnDataType : uint8_t;
-
 enum class FileBufferType : uint8_t;
 
 enum class FileClaim : uint8_t;
@@ -308,8 +280,6 @@ enum class FunctionParameterKind : uint8_t;
 
 enum class FunctionStability : uint8_t;
 
-enum class GateStatus : uint8_t;
-
 enum class GeometryStorageType : uint8_t;
 
 enum class GeometryType : uint8_t;
@@ -326,13 +296,7 @@ enum class HTTPTransportReusePolicy : uint8_t;
 
 enum class IdentifierCaseMode : uint8_t;
 
-enum class IndexAppendMode : uint8_t;
-
-enum class IndexBindState : uint8_t;
-
 enum class IndexConstraintType : uint8_t;
-
-enum class IndexDeltaType : uint8_t;
 
 enum class InsertColumnOrder : uint8_t;
 
@@ -400,8 +364,6 @@ enum class LogicalTypeId : uint8_t;
 
 enum class LogicalTypeInfoType : uint8_t;
 
-enum class LookupResultType : uint8_t;
-
 enum class MacroType : uint8_t;
 
 enum class MapInvalidReason : uint8_t;
@@ -435,8 +397,6 @@ enum class MultiFileDecodeResult : uint8_t;
 enum class MultiFileFileState : uint8_t;
 
 enum class MultiFileJobState : uint8_t;
-
-enum class NType : uint8_t;
 
 enum class NewLineIdentifier : uint8_t;
 
@@ -574,8 +534,6 @@ enum class RoleSpecType : uint8_t;
 
 enum class RoleUse : uint8_t;
 
-enum class RowGroupAppendMode : uint8_t;
-
 enum class RowIdHandling : uint8_t;
 
 enum class RowQuoting : uint8_t;
@@ -597,8 +555,6 @@ enum class SecretDisplayType : uint8_t;
 enum class SecretPersistType : uint8_t;
 
 enum class SecretSerializationType : uint8_t;
-
-enum class SegmentTreeVerifyMode : uint8_t;
 
 enum class SelectivityOptionalFilterType : uint8_t;
 
@@ -720,15 +676,11 @@ enum class TupleDataPinProperties : uint8_t;
 
 enum class TupleDataValidityType : uint8_t;
 
-enum class UndoFlags : uint32_t;
-
 enum class UnionInvalidReason : uint8_t;
 
 enum class Utf8Checked : uint8_t;
 
 enum class Utf8Validation : uint8_t;
-
-enum class VacuumIndexStrategy : uint8_t;
 
 enum class ValueRendering : uint8_t;
 
@@ -744,19 +696,11 @@ enum class VariantStatsShreddingState : uint8_t;
 
 enum class VectorBufferType : uint8_t;
 
-enum class VectorPrepareState : uint8_t;
-
 enum class VectorType : uint8_t;
-
-enum class VerifyExistenceType : uint8_t;
-
-enum class VersionCompressionResult : uint8_t;
 
 enum class VertexType : uint8_t;
 
 enum class ViewSecurityType : uint8_t;
-
-enum class WALType : uint8_t;
 
 enum class WindowAggregationMode : uint32_t;
 
@@ -766,18 +710,6 @@ enum class WindowExcludeMode : uint8_t;
 
 enum class WindowMergeSortStage : uint8_t;
 
-
-template<>
-const char* EnumUtil::ToChars<ARTConflictType>(ARTConflictType value);
-
-template<>
-const char* EnumUtil::ToChars<ARTScanNodeResult>(ARTScanNodeResult value);
-
-template<>
-const char* EnumUtil::ToChars<ARTScanProgress>(ARTScanProgress value);
-
-template<>
-const char* EnumUtil::ToChars<ARTSearchResult>(ARTSearchResult value);
 
 template<>
 const char* EnumUtil::ToChars<AccessMode>(AccessMode value);
@@ -897,16 +829,10 @@ template<>
 const char* EnumUtil::ToChars<BindingMode>(BindingMode value);
 
 template<>
-const char* EnumUtil::ToChars<BitpackingMode>(BitpackingMode value);
-
-template<>
 const char* EnumUtil::ToChars<BlockIteratorStateType>(BlockIteratorStateType value);
 
 template<>
 const char* EnumUtil::ToChars<BlockState>(BlockState value);
-
-template<>
-const char* EnumUtil::ToChars<BufferedIndexReplay>(BufferedIndexReplay value);
 
 template<>
 const char* EnumUtil::ToChars<CAPIResultSetType>(CAPIResultSetType value);
@@ -936,9 +862,6 @@ template<>
 const char* EnumUtil::ToChars<CheckpointAbort>(CheckpointAbort value);
 
 template<>
-const char* EnumUtil::ToChars<ChunkInfoType>(ChunkInfoType value);
-
-template<>
 const char* EnumUtil::ToChars<ClientInterruptState>(ClientInterruptState value);
 
 template<>
@@ -951,9 +874,6 @@ template<>
 const char* EnumUtil::ToChars<ColumnIndexType>(ColumnIndexType value);
 
 template<>
-const char* EnumUtil::ToChars<ColumnSegmentType>(ColumnSegmentType value);
-
-template<>
 const char* EnumUtil::ToChars<CompressedMaterializationDirection>(CompressedMaterializationDirection value);
 
 template<>
@@ -961,12 +881,6 @@ const char* EnumUtil::ToChars<CompressedMaterializationType>(CompressedMateriali
 
 template<>
 const char* EnumUtil::ToChars<CompressionType>(CompressionType value);
-
-template<>
-const char* EnumUtil::ToChars<CompressionValidity>(CompressionValidity value);
-
-template<>
-const char* EnumUtil::ToChars<ConflictManagerMode>(ConflictManagerMode value);
 
 template<>
 const char* EnumUtil::ToChars<ConstraintCheckMode>(ConstraintCheckMode value);
@@ -1047,12 +961,6 @@ template<>
 const char* EnumUtil::ToChars<DeferredRuntimeFilterType>(DeferredRuntimeFilterType value);
 
 template<>
-const char* EnumUtil::ToChars<DeleteIdState>(DeleteIdState value);
-
-template<>
-const char* EnumUtil::ToChars<DependencyEntryType>(DependencyEntryType value);
-
-template<>
 const char* EnumUtil::ToChars<DeprecatedIndexType>(DeprecatedIndexType value);
 
 template<>
@@ -1060,9 +968,6 @@ const char* EnumUtil::ToChars<DestroyBufferUpon>(DestroyBufferUpon value);
 
 template<>
 const char* EnumUtil::ToChars<DialectCompatibilityMode>(DialectCompatibilityMode value);
-
-template<>
-const char* EnumUtil::ToChars<DictFSSTMode>(DictFSSTMode value);
 
 template<>
 const char* EnumUtil::ToChars<DiscardTarget>(DiscardTarget value);
@@ -1128,9 +1033,6 @@ template<>
 const char* EnumUtil::ToChars<ExtraDropInfoType>(ExtraDropInfoType value);
 
 template<>
-const char* EnumUtil::ToChars<ExtraPersistentColumnDataType>(ExtraPersistentColumnDataType value);
-
-template<>
 const char* EnumUtil::ToChars<FileBufferType>(FileBufferType value);
 
 template<>
@@ -1185,9 +1087,6 @@ template<>
 const char* EnumUtil::ToChars<FunctionStability>(FunctionStability value);
 
 template<>
-const char* EnumUtil::ToChars<GateStatus>(GateStatus value);
-
-template<>
 const char* EnumUtil::ToChars<GeometryStorageType>(GeometryStorageType value);
 
 template<>
@@ -1212,16 +1111,7 @@ template<>
 const char* EnumUtil::ToChars<IdentifierCaseMode>(IdentifierCaseMode value);
 
 template<>
-const char* EnumUtil::ToChars<IndexAppendMode>(IndexAppendMode value);
-
-template<>
-const char* EnumUtil::ToChars<IndexBindState>(IndexBindState value);
-
-template<>
 const char* EnumUtil::ToChars<IndexConstraintType>(IndexConstraintType value);
-
-template<>
-const char* EnumUtil::ToChars<IndexDeltaType>(IndexDeltaType value);
 
 template<>
 const char* EnumUtil::ToChars<InsertColumnOrder>(InsertColumnOrder value);
@@ -1323,9 +1213,6 @@ template<>
 const char* EnumUtil::ToChars<LogicalTypeInfoType>(LogicalTypeInfoType value);
 
 template<>
-const char* EnumUtil::ToChars<LookupResultType>(LookupResultType value);
-
-template<>
 const char* EnumUtil::ToChars<MacroType>(MacroType value);
 
 template<>
@@ -1375,9 +1262,6 @@ const char* EnumUtil::ToChars<MultiFileFileState>(MultiFileFileState value);
 
 template<>
 const char* EnumUtil::ToChars<MultiFileJobState>(MultiFileJobState value);
-
-template<>
-const char* EnumUtil::ToChars<NType>(NType value);
 
 template<>
 const char* EnumUtil::ToChars<NewLineIdentifier>(NewLineIdentifier value);
@@ -1584,9 +1468,6 @@ template<>
 const char* EnumUtil::ToChars<RoleUse>(RoleUse value);
 
 template<>
-const char* EnumUtil::ToChars<RowGroupAppendMode>(RowGroupAppendMode value);
-
-template<>
 const char* EnumUtil::ToChars<RowIdHandling>(RowIdHandling value);
 
 template<>
@@ -1618,9 +1499,6 @@ const char* EnumUtil::ToChars<SecretPersistType>(SecretPersistType value);
 
 template<>
 const char* EnumUtil::ToChars<SecretSerializationType>(SecretSerializationType value);
-
-template<>
-const char* EnumUtil::ToChars<SegmentTreeVerifyMode>(SegmentTreeVerifyMode value);
 
 template<>
 const char* EnumUtil::ToChars<SelectivityOptionalFilterType>(SelectivityOptionalFilterType value);
@@ -1803,9 +1681,6 @@ template<>
 const char* EnumUtil::ToChars<TupleDataValidityType>(TupleDataValidityType value);
 
 template<>
-const char* EnumUtil::ToChars<UndoFlags>(UndoFlags value);
-
-template<>
 const char* EnumUtil::ToChars<UnionInvalidReason>(UnionInvalidReason value);
 
 template<>
@@ -1813,9 +1688,6 @@ const char* EnumUtil::ToChars<Utf8Checked>(Utf8Checked value);
 
 template<>
 const char* EnumUtil::ToChars<Utf8Validation>(Utf8Validation value);
-
-template<>
-const char* EnumUtil::ToChars<VacuumIndexStrategy>(VacuumIndexStrategy value);
 
 template<>
 const char* EnumUtil::ToChars<ValueRendering>(ValueRendering value);
@@ -1839,25 +1711,13 @@ template<>
 const char* EnumUtil::ToChars<VectorBufferType>(VectorBufferType value);
 
 template<>
-const char* EnumUtil::ToChars<VectorPrepareState>(VectorPrepareState value);
-
-template<>
 const char* EnumUtil::ToChars<VectorType>(VectorType value);
-
-template<>
-const char* EnumUtil::ToChars<VerifyExistenceType>(VerifyExistenceType value);
-
-template<>
-const char* EnumUtil::ToChars<VersionCompressionResult>(VersionCompressionResult value);
 
 template<>
 const char* EnumUtil::ToChars<VertexType>(VertexType value);
 
 template<>
 const char* EnumUtil::ToChars<ViewSecurityType>(ViewSecurityType value);
-
-template<>
-const char* EnumUtil::ToChars<WALType>(WALType value);
 
 template<>
 const char* EnumUtil::ToChars<WindowAggregationMode>(WindowAggregationMode value);
@@ -1871,18 +1731,6 @@ const char* EnumUtil::ToChars<WindowExcludeMode>(WindowExcludeMode value);
 template<>
 const char* EnumUtil::ToChars<WindowMergeSortStage>(WindowMergeSortStage value);
 
-
-template<>
-ARTConflictType EnumUtil::FromString<ARTConflictType>(std::string_view value);
-
-template<>
-ARTScanNodeResult EnumUtil::FromString<ARTScanNodeResult>(std::string_view value);
-
-template<>
-ARTScanProgress EnumUtil::FromString<ARTScanProgress>(std::string_view value);
-
-template<>
-ARTSearchResult EnumUtil::FromString<ARTSearchResult>(std::string_view value);
 
 template<>
 AccessMode EnumUtil::FromString<AccessMode>(std::string_view value);
@@ -2002,16 +1850,10 @@ template<>
 BindingMode EnumUtil::FromString<BindingMode>(std::string_view value);
 
 template<>
-BitpackingMode EnumUtil::FromString<BitpackingMode>(std::string_view value);
-
-template<>
 BlockIteratorStateType EnumUtil::FromString<BlockIteratorStateType>(std::string_view value);
 
 template<>
 BlockState EnumUtil::FromString<BlockState>(std::string_view value);
-
-template<>
-BufferedIndexReplay EnumUtil::FromString<BufferedIndexReplay>(std::string_view value);
 
 template<>
 CAPIResultSetType EnumUtil::FromString<CAPIResultSetType>(std::string_view value);
@@ -2041,9 +1883,6 @@ template<>
 CheckpointAbort EnumUtil::FromString<CheckpointAbort>(std::string_view value);
 
 template<>
-ChunkInfoType EnumUtil::FromString<ChunkInfoType>(std::string_view value);
-
-template<>
 ClientInterruptState EnumUtil::FromString<ClientInterruptState>(std::string_view value);
 
 template<>
@@ -2056,9 +1895,6 @@ template<>
 ColumnIndexType EnumUtil::FromString<ColumnIndexType>(std::string_view value);
 
 template<>
-ColumnSegmentType EnumUtil::FromString<ColumnSegmentType>(std::string_view value);
-
-template<>
 CompressedMaterializationDirection EnumUtil::FromString<CompressedMaterializationDirection>(std::string_view value);
 
 template<>
@@ -2066,12 +1902,6 @@ CompressedMaterializationType EnumUtil::FromString<CompressedMaterializationType
 
 template<>
 CompressionType EnumUtil::FromString<CompressionType>(std::string_view value);
-
-template<>
-CompressionValidity EnumUtil::FromString<CompressionValidity>(std::string_view value);
-
-template<>
-ConflictManagerMode EnumUtil::FromString<ConflictManagerMode>(std::string_view value);
 
 template<>
 ConstraintCheckMode EnumUtil::FromString<ConstraintCheckMode>(std::string_view value);
@@ -2152,12 +1982,6 @@ template<>
 DeferredRuntimeFilterType EnumUtil::FromString<DeferredRuntimeFilterType>(std::string_view value);
 
 template<>
-DeleteIdState EnumUtil::FromString<DeleteIdState>(std::string_view value);
-
-template<>
-DependencyEntryType EnumUtil::FromString<DependencyEntryType>(std::string_view value);
-
-template<>
 DeprecatedIndexType EnumUtil::FromString<DeprecatedIndexType>(std::string_view value);
 
 template<>
@@ -2165,9 +1989,6 @@ DestroyBufferUpon EnumUtil::FromString<DestroyBufferUpon>(std::string_view value
 
 template<>
 DialectCompatibilityMode EnumUtil::FromString<DialectCompatibilityMode>(std::string_view value);
-
-template<>
-DictFSSTMode EnumUtil::FromString<DictFSSTMode>(std::string_view value);
 
 template<>
 DiscardTarget EnumUtil::FromString<DiscardTarget>(std::string_view value);
@@ -2233,9 +2054,6 @@ template<>
 ExtraDropInfoType EnumUtil::FromString<ExtraDropInfoType>(std::string_view value);
 
 template<>
-ExtraPersistentColumnDataType EnumUtil::FromString<ExtraPersistentColumnDataType>(std::string_view value);
-
-template<>
 FileBufferType EnumUtil::FromString<FileBufferType>(std::string_view value);
 
 template<>
@@ -2290,9 +2108,6 @@ template<>
 FunctionStability EnumUtil::FromString<FunctionStability>(std::string_view value);
 
 template<>
-GateStatus EnumUtil::FromString<GateStatus>(std::string_view value);
-
-template<>
 GeometryStorageType EnumUtil::FromString<GeometryStorageType>(std::string_view value);
 
 template<>
@@ -2317,16 +2132,7 @@ template<>
 IdentifierCaseMode EnumUtil::FromString<IdentifierCaseMode>(std::string_view value);
 
 template<>
-IndexAppendMode EnumUtil::FromString<IndexAppendMode>(std::string_view value);
-
-template<>
-IndexBindState EnumUtil::FromString<IndexBindState>(std::string_view value);
-
-template<>
 IndexConstraintType EnumUtil::FromString<IndexConstraintType>(std::string_view value);
-
-template<>
-IndexDeltaType EnumUtil::FromString<IndexDeltaType>(std::string_view value);
 
 template<>
 InsertColumnOrder EnumUtil::FromString<InsertColumnOrder>(std::string_view value);
@@ -2428,9 +2234,6 @@ template<>
 LogicalTypeInfoType EnumUtil::FromString<LogicalTypeInfoType>(std::string_view value);
 
 template<>
-LookupResultType EnumUtil::FromString<LookupResultType>(std::string_view value);
-
-template<>
 MacroType EnumUtil::FromString<MacroType>(std::string_view value);
 
 template<>
@@ -2480,9 +2283,6 @@ MultiFileFileState EnumUtil::FromString<MultiFileFileState>(std::string_view val
 
 template<>
 MultiFileJobState EnumUtil::FromString<MultiFileJobState>(std::string_view value);
-
-template<>
-NType EnumUtil::FromString<NType>(std::string_view value);
 
 template<>
 NewLineIdentifier EnumUtil::FromString<NewLineIdentifier>(std::string_view value);
@@ -2689,9 +2489,6 @@ template<>
 RoleUse EnumUtil::FromString<RoleUse>(std::string_view value);
 
 template<>
-RowGroupAppendMode EnumUtil::FromString<RowGroupAppendMode>(std::string_view value);
-
-template<>
 RowIdHandling EnumUtil::FromString<RowIdHandling>(std::string_view value);
 
 template<>
@@ -2723,9 +2520,6 @@ SecretPersistType EnumUtil::FromString<SecretPersistType>(std::string_view value
 
 template<>
 SecretSerializationType EnumUtil::FromString<SecretSerializationType>(std::string_view value);
-
-template<>
-SegmentTreeVerifyMode EnumUtil::FromString<SegmentTreeVerifyMode>(std::string_view value);
 
 template<>
 SelectivityOptionalFilterType EnumUtil::FromString<SelectivityOptionalFilterType>(std::string_view value);
@@ -2908,9 +2702,6 @@ template<>
 TupleDataValidityType EnumUtil::FromString<TupleDataValidityType>(std::string_view value);
 
 template<>
-UndoFlags EnumUtil::FromString<UndoFlags>(std::string_view value);
-
-template<>
 UnionInvalidReason EnumUtil::FromString<UnionInvalidReason>(std::string_view value);
 
 template<>
@@ -2918,9 +2709,6 @@ Utf8Checked EnumUtil::FromString<Utf8Checked>(std::string_view value);
 
 template<>
 Utf8Validation EnumUtil::FromString<Utf8Validation>(std::string_view value);
-
-template<>
-VacuumIndexStrategy EnumUtil::FromString<VacuumIndexStrategy>(std::string_view value);
 
 template<>
 ValueRendering EnumUtil::FromString<ValueRendering>(std::string_view value);
@@ -2944,25 +2732,13 @@ template<>
 VectorBufferType EnumUtil::FromString<VectorBufferType>(std::string_view value);
 
 template<>
-VectorPrepareState EnumUtil::FromString<VectorPrepareState>(std::string_view value);
-
-template<>
 VectorType EnumUtil::FromString<VectorType>(std::string_view value);
-
-template<>
-VerifyExistenceType EnumUtil::FromString<VerifyExistenceType>(std::string_view value);
-
-template<>
-VersionCompressionResult EnumUtil::FromString<VersionCompressionResult>(std::string_view value);
 
 template<>
 VertexType EnumUtil::FromString<VertexType>(std::string_view value);
 
 template<>
 ViewSecurityType EnumUtil::FromString<ViewSecurityType>(std::string_view value);
-
-template<>
-WALType EnumUtil::FromString<WALType>(std::string_view value);
 
 template<>
 WindowAggregationMode EnumUtil::FromString<WindowAggregationMode>(std::string_view value);

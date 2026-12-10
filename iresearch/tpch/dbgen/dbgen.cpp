@@ -9,17 +9,12 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/storage/data_table.hpp"
-#include "iresearch/storage/optimistic_data_writer.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/table/append_state.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 
 #define DECLARER /* EXTERN references get defined here */
 
@@ -38,20 +33,12 @@ using namespace duckdb;
 
 namespace tpch {
 
-enum class TPCHAppendMode : uint8_t { APPENDER, OPTIMISTIC };
-
 struct tpch_append_information {
 	duckdb::unique_ptr<InternalAppender> appender;
-	unique_ptr<OptimisticDataWriter> optimistic_writer;
-	optional_ptr<OptimisticWriteCollection> optimistic_collection;
-	optional_ptr<DuckTableEntry> table_entry;
-	PhysicalIndex optimistic_collection_index = PhysicalIndex(DConstants::INVALID_INDEX);
-	TableAppendState append_state;
 	DataChunk chunk;
 	idx_t row = 0;
 	idx_t active_row = DConstants::INVALID_INDEX;
 	idx_t active_col = 0;
-	bool finalized = false;
 	//! raw column pointers of the current chunk, so the per-value append path does no bounds or type checks
 	static constexpr idx_t MAX_COLUMNS = 16;
 	Vector *columns[MAX_COLUMNS];
@@ -67,40 +54,10 @@ struct tpch_append_information {
 		}
 	}
 
-	~tpch_append_information() {
-		if (optimistic_writer) {
-			optimistic_writer->Rollback();
-		}
-	}
-
 	void Initialize(ClientContext &context, TableCatalogEntry &table, idx_t flush_count) {
 		appender = make_uniq<InternalAppender>(context, table, flush_count);
 		chunk.Initialize(context, table.GetTypes());
 		RefreshColumnPointers();
-	}
-
-	void InitializeOptimistic(ClientContext &context, DuckTableEntry &table,
-	                          OptimisticWritePartialManagers partial_manager_type) {
-		table_entry = table;
-		optimistic_writer = make_uniq<OptimisticDataWriter>(context, table.GetStorage());
-		auto collection =
-		    optimistic_writer->CreateCollection(table.GetStorage(), table.GetTypes(), partial_manager_type);
-		auto &row_collection = *collection->collection;
-		row_collection.InitializeEmpty();
-		// the transaction id keeps the rows invisible to other transactions until the commit
-		row_collection.InitializeAppend(DuckTransaction::Get(context, table.catalog), append_state);
-		optimistic_collection_index = table.GetStorage().CreateOptimisticCollection(context, std::move(collection));
-		optimistic_collection = table.GetStorage().GetOptimisticCollection(context, optimistic_collection_index);
-		chunk.Initialize(context, table.GetTypes());
-		RefreshColumnPointers();
-	}
-
-	void ResetOptimisticCollection(ClientContext &context) {
-		D_ASSERT(table_entry);
-		D_ASSERT(optimistic_collection_index.IsValid());
-		table_entry->GetStorage().ResetOptimisticCollection(context, optimistic_collection_index);
-		optimistic_collection_index = PhysicalIndex(DConstants::INVALID_INDEX);
-		optimistic_collection = nullptr;
 	}
 
 	void FlushChunk() {
@@ -109,98 +66,22 @@ struct tpch_append_information {
 		}
 		D_ASSERT(active_row == DConstants::INVALID_INDEX);
 		chunk.SetChildCardinality(row);
-		if (appender) {
-			appender->AppendDataChunk(chunk);
-		} else {
-			D_ASSERT(optimistic_collection);
-			auto &row_collection = *optimistic_collection->collection;
-			auto flushed_row_group_idx = row_collection.Append(chunk, append_state);
-			if (flushed_row_group_idx.IsValid()) {
-				optimistic_writer->WriteNewRowGroup(*optimistic_collection, flushed_row_group_idx.GetIndex());
-			}
-		}
+		appender->AppendDataChunk(chunk);
 		chunk.Reset();
 		RefreshColumnPointers();
 		row = 0;
 		active_col = 0;
 	}
 
-	void FlushOptimistic(ClientContext &context) {
-		D_ASSERT(table_entry);
-		D_ASSERT(optimistic_writer);
-		D_ASSERT(optimistic_collection);
-		FinalizeOptimisticAppend();
-
-		auto &row_collection = *optimistic_collection->collection;
-		auto append_count = row_collection.GetTotalRows();
-		if (append_count == 0) {
-			ResetOptimisticCollection(context);
-			optimistic_writer.reset();
-			finalized = false;
-			return;
-		}
-
-		auto &table = *table_entry;
-		auto &storage = table.GetStorage();
-		if (append_count < storage.GetRowGroupSize()) {
-			auto binder = Binder::CreateBinder(context);
-			auto bound_constraints = binder->BindConstraints(table);
-			LocalAppendState local_append_state;
-			storage.InitializeLocalAppend(local_append_state, table, context, bound_constraints);
-			auto &transaction = DuckTransaction::Get(context, table.catalog);
-			for (auto &insert_chunk : row_collection.Chunks(transaction)) {
-				storage.LocalAppend(local_append_state, context, insert_chunk, false);
-			}
-			storage.FinalizeLocalAppend(local_append_state);
-			ResetOptimisticCollection(context);
-		} else {
-			optimistic_writer->WriteUnflushedRowGroups(*optimistic_collection);
-			storage.LocalMerge(context, table, *optimistic_collection);
-			auto &storage_writer = storage.GetOptimisticWriter(context);
-			storage_writer.Merge(*optimistic_writer);
-			ResetOptimisticCollection(context);
-		}
-		optimistic_writer.reset();
-		finalized = false;
-	}
-
-	void Flush(ClientContext &context) {
+	void Flush() {
 		FlushChunk();
-		if (appender) {
-			appender->Flush();
-			appender.reset();
-		} else if (optimistic_collection) {
-			FlushOptimistic(context);
-		}
-	}
-
-	void FinalizeOptimisticAppend() {
-		D_ASSERT(optimistic_collection);
-		if (finalized) {
-			return;
-		}
-		FlushChunk();
-		auto &row_collection = *optimistic_collection->collection;
-		row_collection.FinalizeAppend(append_state.transaction, append_state);
-		finalized = true;
-	}
-
-	void PrepareOptimisticWriteToDisk() {
-		D_ASSERT(table_entry);
-		D_ASSERT(optimistic_writer);
-		D_ASSERT(optimistic_collection);
-		FinalizeOptimisticAppend();
-		auto &storage = table_entry->GetStorage();
-		auto &row_collection = *optimistic_collection->collection;
-		if (row_collection.GetTotalRows() >= storage.GetRowGroupSize()) {
-			optimistic_writer->WriteUnflushedRowGroups(*optimistic_collection);
-			optimistic_writer->FinalFlush();
-		}
+		appender->Flush();
+		appender.reset();
 	}
 };
 
 static void append_begin_row(tpch_append_information &info) {
-	D_ASSERT(info.appender || info.optimistic_collection);
+	D_ASSERT(info.appender);
 	D_ASSERT(info.active_row == DConstants::INVALID_INDEX);
 	if (info.row >= STANDARD_VECTOR_SIZE) {
 		info.FlushChunk();
@@ -991,10 +872,9 @@ static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_
 class TPCHDataAppender {
 public:
 	TPCHDataAppender(ClientContext &context, TPCHDBgenParameters &parameters, DBGenContext base_context,
-	                 TPCHAppendMode append_mode, idx_t flush_count,
-	                 optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
-	    : context(context), parameters(parameters), append_mode(append_mode),
-	      generated_work_counter(generated_work_counter) {
+	                 idx_t flush_count, optional_ptr<atomic<idx_t>> generated_work_counter = nullptr,
+	                 int target_table = -1)
+	    : context(context), parameters(parameters), generated_work_counter(generated_work_counter) {
 		dbgen_ctx = base_context;
 		append_info = duckdb::unique_ptr<tpch_append_information[]>(new tpch_append_information[REGION + 1]);
 		for (size_t i = PART; i <= REGION; i++) {
@@ -1002,24 +882,7 @@ public:
 				continue;
 			}
 			if (parameters.tables[i]) {
-				auto &tbl_catalog = *parameters.tables[i];
-				auto duck_table = tbl_catalog.TryGetDuckTableEntry();
-				if (!duck_table) {
-					throw InvalidInputException("dbgen is only supported for DuckDB database files");
-				}
-				switch (append_mode) {
-				case TPCHAppendMode::APPENDER:
-					append_info[i].Initialize(context, tbl_catalog, flush_count);
-					break;
-				case TPCHAppendMode::OPTIMISTIC: {
-					auto partial_manager_type = i == LINE ? OptimisticWritePartialManagers::GLOBAL
-					                                      : OptimisticWritePartialManagers::PER_COLUMN;
-					append_info[i].InitializeOptimistic(context, *duck_table, partial_manager_type);
-					break;
-				}
-				default:
-					throw InternalException("Unsupported TPC-H append mode");
-				}
+				append_info[i].Initialize(context, *parameters.tables[i], flush_count);
 			}
 		}
 	}
@@ -1069,19 +932,8 @@ public:
 	void Flush() {
 		// flush any incomplete chunks
 		for (idx_t i = PART; i <= REGION; i++) {
-			if (append_info[i].appender || append_info[i].optimistic_collection) {
-				append_info[i].Flush(context);
-			}
-		}
-	}
-
-	void PrepareOptimisticWrites() {
-		if (append_mode != TPCHAppendMode::OPTIMISTIC) {
-			return;
-		}
-		for (idx_t i = PART; i <= REGION; i++) {
-			if (append_info[i].optimistic_collection) {
-				append_info[i].PrepareOptimisticWriteToDisk();
+			if (append_info[i].appender) {
+				append_info[i].Flush();
 			}
 		}
 	}
@@ -1093,7 +945,6 @@ public:
 private:
 	ClientContext &context;
 	TPCHDBgenParameters &parameters;
-	TPCHAppendMode append_mode;
 	optional_ptr<atomic<idx_t>> generated_work_counter;
 	idx_t generated_work = 0;
 	unique_ptr<tpch_append_information[]> append_info;
@@ -1117,7 +968,6 @@ public:
 
 	void ExecuteTask() override {
 		appender.AppendTableData(work_item.table_index, work_item.children, work_item.step);
-		appender.PrepareOptimisticWrites();
 	}
 
 	string TaskType() const override {
@@ -1374,9 +1224,9 @@ private:
 			for (idx_t thr_idx = 0; thr_idx < parallel_thread_count && launched_offset < parallel_work_items.size();
 			     thr_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
-				new_appenders.push_back(make_uniq<TPCHDataAppender>(
-				    context, *parameters, base_context, TPCHAppendMode::OPTIMISTIC,
-				    NumericLimits<int64_t>::Maximum(), &generated_work, work_item.table_index));
+				new_appenders.push_back(make_uniq<TPCHDataAppender>(context, *parameters, base_context,
+				                                                    NumericLimits<int64_t>::Maximum(), &generated_work,
+				                                                    work_item.table_index));
 			}
 			for (auto &appender : new_appenders) {
 				auto task = make_uniq<ParallelTPCHAppendTask>(executor, *appender,
@@ -1401,9 +1251,8 @@ private:
 		if (sequential_appender) {
 			return;
 		}
-		sequential_appender =
-		    make_uniq<TPCHDataAppender>(context, *parameters, base_context, TPCHAppendMode::APPENDER,
-		                                BaseAppender::DEFAULT_FLUSH_COUNT, &generated_work);
+		sequential_appender = make_uniq<TPCHDataAppender>(context, *parameters, base_context,
+		                                                  BaseAppender::DEFAULT_FLUSH_COUNT, &generated_work);
 		sequential_table = 0;
 		sequential_table_started = false;
 	}

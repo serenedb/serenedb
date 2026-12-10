@@ -92,10 +92,6 @@ A statement accepts at most one maintenance option, and a maintenance option can
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_010" />
 
-The `vacuum_rebuild_indexes` setting, which governs index rebuilds in attached DuckDB databases, is fixed at startup and cannot be changed while the server is running:
-
-<SqlLogicTest id="sql/statements/vacuum/index/example_006" />
-
 ## Reclaiming Space
 
 `VACUUM` without options does not reclaim space. `COMPACT_*` rewrites a table's segments without the rows deleted from it.

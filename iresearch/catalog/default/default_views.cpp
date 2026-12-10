@@ -386,7 +386,7 @@ unique_ptr<CreateViewInfo> DefaultViewGenerator::GetDefaultView(const Identifier
 }
 
 bool DefaultViewGenerator::ServesViewsOf(const Identifier &view_schema) const {
-	return (view_schema == DEFAULT_SCHEMA || catalog.IsDuckCatalog()) && ServesDefaults(schema.name, view_schema);
+	return view_schema == DEFAULT_SCHEMA && ServesDefaults(schema.name, view_schema);
 }
 
 unique_ptr<CatalogEntry> DefaultViewGenerator::CreateDefaultEntry(ClientContext &context,

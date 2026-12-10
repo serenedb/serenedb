@@ -11,7 +11,6 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/planner/table_filter.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 namespace duckdb {
 

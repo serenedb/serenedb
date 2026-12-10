@@ -9,7 +9,6 @@ add_library_unity(
   bit.cpp
   blob.cpp
   cast_helpers.cpp
-  conflict_manager.cpp
   data_chunk.cpp
   date.cpp
   decimal.cpp

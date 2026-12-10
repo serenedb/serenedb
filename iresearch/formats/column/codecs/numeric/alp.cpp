@@ -40,7 +40,6 @@
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <limits>
 #include <memory>
 #include <span>

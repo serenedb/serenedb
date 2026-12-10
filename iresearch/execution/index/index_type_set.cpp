@@ -1,12 +1,10 @@
 #include "iresearch/execution/index/index_type.hpp"
 #include "iresearch/execution/index/index_type_set.hpp"
-#include "iresearch/execution/index/art/art.hpp"
+#include "iresearch/common/exception/catalog_exception.hpp"
 
 namespace duckdb {
 
 IndexTypeSet::IndexTypeSet() {
-	// Register the ART index type by default
-	RegisterIndexType(ART::GetARTIndexType());
 }
 
 optional_ptr<IndexType> IndexTypeSet::FindByName(const string &name) {

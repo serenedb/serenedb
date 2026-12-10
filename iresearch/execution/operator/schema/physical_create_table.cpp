@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/storage/data_table.hpp"
 
 namespace duckdb {
 

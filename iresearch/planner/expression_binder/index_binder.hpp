@@ -10,8 +10,6 @@
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/unordered_map.hpp"
-#include "iresearch/execution/index/bound_index.hpp"
-#include "iresearch/execution/index/unbound_index.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -22,14 +20,9 @@ class BoundColumnRefExpression;
 //! The IndexBinder binds indexes and expressions within index statements.
 class IndexBinder : public ExpressionBinder {
 public:
-	IndexBinder(Binder &binder, ClientContext &context, optional_ptr<TableCatalogEntry> table = nullptr,
-	            optional_ptr<CreateIndexInfo> info = nullptr);
+	IndexBinder(Binder &binder, ClientContext &context);
 
-	unique_ptr<BoundIndex> BindIndex(const UnboundIndex &index);
 	unique_ptr<Expression> BindKey(unique_ptr<ParsedExpression> &key);
-	unique_ptr<LogicalOperator> BindCreateIndex(ClientContext &context, unique_ptr<CreateIndexInfo> create_index_info,
-	                                            TableCatalogEntry &table_entry, unique_ptr<LogicalOperator> plan,
-	                                            unique_ptr<AlterTableInfo> alter_table_info);
 
 	static void InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info);
 	//! Deprecated: the schema is derived from the table the index is created on
@@ -39,11 +32,6 @@ protected:
 	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                          bool root_expression = false) override;
 	string UnsupportedAggregateMessage() override;
-
-private:
-	// Only for WAL replay.
-	optional_ptr<TableCatalogEntry> table;
-	optional_ptr<CreateIndexInfo> info;
 };
 
 } // namespace duckdb

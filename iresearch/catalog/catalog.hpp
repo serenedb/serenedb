@@ -34,10 +34,6 @@
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 #include "iresearch/storage/storage_index.hpp"
-#include "iresearch/storage/table/row_group_collection.hpp"
-#include "iresearch/storage/table/table_index_list.hpp"
-#include "iresearch/storage/write_ahead_log.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 
 #include <absl/functional/function_ref.h>
 #include <functional>
@@ -67,12 +63,10 @@ struct CreateIndexInfo;
 struct CreateTypeInfo;
 struct CreateTableInfo;
 struct DatabaseSize;
-struct MetadataBlockInfo;
 
 class AttachedDatabase;
 class ClientContext;
 class QueryContext;
-class StorageManager;
 class Transaction;
 
 class AggregateFunctionCatalogEntry;
@@ -84,9 +78,7 @@ class SequenceCatalogEntry;
 class TableFunctionCatalogEntry;
 class CopyFunctionCatalogEntry;
 class PragmaFunctionCatalogEntry;
-class CatalogSet;
 class DatabaseInstance;
-class DependencyManager;
 
 struct CatalogLookup;
 struct SequenceValue;
@@ -161,10 +153,6 @@ public:
 	DUCKDB_API const AttachedDatabase &GetAttached() const;
 	DUCKDB_API DatabaseInstance &GetDatabase();
 
-	virtual bool IsDuckCatalog() {
-		return false;
-	}
-
 	virtual SqlCompatibility Compatibility() const {
 		return SqlCompatibility::DUCK;
 	}
@@ -181,9 +169,8 @@ public:
 	virtual bool CrossCatalogDependencies() const {
 		return false;
 	}
-	virtual bool VerifyColumnCompression(ClientContext &context, optional_ptr<StorageManager> storage_manager,
-	                                     const CreateTableInfo &info, const ColumnDefinition &column,
-	                                     const LogicalType &type) const;
+	virtual void VerifyColumnCompression(ClientContext &context, const CreateTableInfo &info,
+	                                     const ColumnDefinition &column, const LogicalType &type) const;
 
 	virtual void Initialize(bool load_builtin) = 0;
 	virtual void Initialize(optional_ptr<ClientContext> context, bool load_builtin);
@@ -551,7 +538,6 @@ public:
 	                                                      unique_ptr<AlterTableInfo> alter_info);
 
 	virtual DatabaseSize GetDatabaseSize(ClientContext &context) = 0;
-	virtual vector<MetadataBlockInfo> GetMetadataInfo(ClientContext &context);
 
 	virtual bool InMemory() = 0;
 	virtual string GetDBPath() = 0;
@@ -607,8 +593,6 @@ public:
 	DUCKDB_API Identifier GetDefaultTable() const;
 	DUCKDB_API Identifier GetDefaultTableSchema() const;
 
-	//! Returns the dependency manager of this catalog - if the catalog has any
-	virtual optional_ptr<DependencyManager> GetDependencyManager();
 	virtual void ScanSubjects(CatalogTransaction transaction, CatalogEntry &entry,
 	                          absl::FunctionRef<void(CatalogEntry &)> callback);
 	virtual void ScanIndexes(ClientContext &context, const TableCatalogEntry &table,

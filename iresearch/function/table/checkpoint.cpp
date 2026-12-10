@@ -1,6 +1,5 @@
 #include "iresearch/function/table/range.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/function/function_set.hpp"

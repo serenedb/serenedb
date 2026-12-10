@@ -68,18 +68,6 @@ INSERT INTO points VALUES
 db error: ERROR: Failed to parse geometry: Expected number at offset 12
 
 
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
-
-statement ok
--- Disable shredding for geometry columns
-SET geometry_minimum_shredding_size = -1;
-
-statement ok
--- Always shred geometry columns regardless of row group size
-SET geometry_minimum_shredding_size = 0;
-
 # DOCS_TEST: example_005
 
 statement ok

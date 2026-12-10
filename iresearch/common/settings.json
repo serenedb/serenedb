@@ -172,13 +172,6 @@
         ]
     },
     {
-        "name": "auto_checkpoint_skip_wal_threshold",
-        "description": "The estimated WAL write size at which point we will skip writing to the WAL and only checkpoint. Skipping writing to the WAL means concurrent commits are blocked while the checkpoint is happening.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "100000"
-    },
-    {
         "name": "autoinstall_extension_repository",
         "description": "Overrides the custom endpoint for extension installation on autoloading. Falls back to custom_extension_repository, if not specified.",
         "type": "VARCHAR",
@@ -225,20 +218,6 @@
         "default_scope": "global",
         "default_value": "100",
         "context": "user"
-    },
-    {
-        "name": "checkpoint_threshold",
-        "description": "The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "internal_setting": "checkpoint_wal_size",
-        "custom_implementation": [
-            "set",
-            "get"
-        ],
-        "aliases": [
-            "wal_autocheckpoint"
-        ]
     },
     {
         "name": "copy_csv_header_default",
@@ -301,21 +280,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_checkpoint_scan_sleep_ms",
-        "description": "DEBUG SETTING: time to sleep after a checkpoint has written a table's row groups, before it installs them",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "0"
-    },
-    {
-        "name": "debug_checkpoint_sleep_ms",
-        "description": "Time to sleep before a checkpoint is invoked.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "0",
-        "is_debug": true
-    },
-    {
         "name": "debug_delta_only_variant_encoding_enabled",
         "description": "Enables the Parquet reader to identify a Variant structurally.",
         "type": "BOOLEAN",
@@ -347,18 +311,6 @@
         "struct": "EnableCachingOperatorsSetting"
     },
     {
-        "name": "debug_force_bitpacking_mode",
-        "description": "Forces a specific bitpacking mode.",
-        "type": "ENUM<BitpackingMode>",
-        "scope": "global",
-        "default_value": "AUTO",
-        "is_debug": true,
-        "aliases": [
-            "force_bitpacking_mode"
-        ],
-        "struct": "ForceBitpackingModeSetting"
-    },
-    {
         "name": "debug_force_commit_failure",
         "description": "Force transaction commit to fail after the undo buffer has been committed. Can be used for testing commit error recovery.",
         "type": "BOOLEAN",
@@ -367,24 +319,8 @@
         "is_debug": true
     },
     {
-        "name": "debug_force_commit_revert_failure",
-        "description": "Force RevertCommit to fail while recovering from a commit failure.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
         "name": "debug_force_external",
         "description": "Force out-of-core computation for operators that support it.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_fetch_row",
-        "description": "Force per-row fetching during scans.",
         "type": "BOOLEAN",
         "default_scope": "local",
         "default_value": "false",
@@ -435,14 +371,6 @@
         "struct": "ForceVariantShredding"
     },
     {
-        "name": "debug_force_wal_fsync_failure",
-        "description": "DEBUG SETTING: makes every WAL fsync fail, used for testing durability error handling",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
         "name": "debug_local_file_system_delay_ms",
         "description": "Time to sleep before local file system open/read/write operations.",
         "type": "UBIGINT",
@@ -466,14 +394,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_skip_checkpoint_on_commit",
-        "description": "Skip checkpointing on commit.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
@@ -492,14 +412,6 @@
     {
         "name": "debug_verify_aggregate_state_export",
         "description": "Enable verification of aggregate state export.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_blocks",
-        "description": "Verify block metadata during checkpointing.",
         "type": "BOOLEAN",
         "default_scope": "global",
         "default_value": "false",
@@ -559,14 +471,6 @@
         "type": "ENUM<DebugVectorVerification>",
         "default_scope": "global",
         "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_wal_fsync_sleep_ms",
-        "description": "DEBUG SETTING: time to sleep during each WAL fsync, emulating high-latency durable storage",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "0",
         "is_debug": true
     },
     {
@@ -767,14 +671,6 @@
         ]
     },
     {
-        "name": "enable_fsst_vectors",
-        "description": "Allow scans on FSST compressed segments to emit compressed vectors to utilize late decompression.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "struct": "EnableFSSTVectorsSetting"
-    },
-    {
         "name": "enable_http_metadata_cache",
         "description": "Whether or not the global http metadata is used to cache HTTP metadata.",
         "type": "BOOLEAN",
@@ -796,13 +692,6 @@
         "type": "BOOLEAN",
         "default_scope": "global",
         "default_value": "false"
-    },
-    {
-        "name": "enable_optimistic_write",
-        "description": "Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk appends in memory, e.g. for in-memory benchmarks.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "true"
     },
     {
         "name": "enable_optimizer",
@@ -1018,16 +907,6 @@
         "context": "user"
     },
     {
-        "name": "force_column_metadata_reuse",
-        "description": "Force re-use of row group metadata on a column-level when checkpointing on older storage versions 6 and 7. This breaks storage backward-compatibility with older DuckDB versions.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "force_compression",
         "description": "Forces the usage of a specific compression method.",
         "type": "ENUM<CompressionType>",
@@ -1038,29 +917,11 @@
         ]
     },
     {
-        "name": "force_dict_fsst_mode",
-        "description": "DEBUG SETTING: pins the dict_fsst string compression mode (case-insensitive). 'DEFAULT' follows storage ownership (serenedb-owned -> auto across all modes; native duckdb -> native modes only); 'AUTO' forces auto across all modes; 'AUTO_NATIVE' forces auto across the native modes only (DICTIONARY, DICT_FSST, FSST_ONLY); or pin one mode: 'DICTIONARY', 'DICT_FSST', 'FSST_ONLY', 'DICT_FSST_PLUS', 'FSST_PLUS'",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "DEFAULT",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "fsync_mode",
         "description": "How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.",
         "type": "ENUM<FileSyncMode>",
         "scope": "global",
         "default_value": "STANDARD"
-    },
-    {
-        "name": "geometry_minimum_shredding_size",
-        "description": "Minimum size of a row group to enable GEOMETRY shredding. Set to -1 to disable shredding entirely. Defaults to 1/4th of a row group.",
-        "type": "BIGINT",
-        "scope": "global",
-        "default_value": "30000",
-        "struct": "GeometryMinimumShreddingSize"
     },
     {
         "name": "home_directory",
@@ -1133,35 +994,6 @@
         "default_scope": "global",
         "default_value": "false",
         "context": "user"
-    },
-    {
-        "name": "index_scan_max_count",
-        "description": "The maximum index scan count sets a threshold for index scans. If fewer than MAX(index_scan_max_count, index_scan_percentage * total_row_count) rows match, we perform an index scan instead of a table scan.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": 2048,
-        "context": "user"
-    },
-    {
-        "name": "index_scan_percentage",
-        "description": "The index scan percentage sets a threshold for index scans. If fewer than MAX(index_scan_max_count, index_scan_percentage * total_row_count) rows match, we perform an index scan instead of a table scan.",
-        "type": "DOUBLE",
-        "default_scope": "global",
-        "default_value": "0.001",
-        "on_callbacks": [
-            "set"
-        ],
-        "context": "user"
-    },
-    {
-        "name": "initial_column_segment_size",
-        "description": "The initial memory (in bytes) reserved for the first transient column segment. Must be a power of two. Internally, we subtract the block header size (typically 8 bytes) for segments with or exceeding 1024 bytes. Subsequent segments double in size until reaching the block size.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "2048",
-        "on_callbacks": [
-            "set"
-        ]
     },
     {
         "name": "integer_division",
@@ -1301,13 +1133,6 @@
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true
-    },
-    {
-        "name": "max_vacuum_tasks",
-        "description": "The maximum number of vacuum tasks to schedule during a checkpoint.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "100"
     },
     {
         "name": "merge_join_threshold",
@@ -1631,17 +1456,6 @@
         "context": "user"
     },
     {
-        "name": "vacuum_rebuild_indexes",
-        "description": "Deprecated compatibility setting: maximum table row count for rebuilding bound ART indexes when checkpoint vacuum cannot remap their row IDs. 0 disables the rebuild fallback but does not disable index remapping on v2.0 storage. The 'vacuum_rebuild_indexes' ATTACH option overrides this default per database.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "0",
-        "is_deprecated": true,
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "validate_external_file_cache",
         "description": "The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.",
         "type": "ENUM<CacheValidationMode>",
@@ -1664,26 +1478,5 @@
         "on_callbacks": [
             "set"
         ]
-    },
-    {
-        "name": "write_buffer_row_group_count",
-        "description": "The amount of row groups to buffer in bulk ingestion prior to flushing them together. Reducing this setting can reduce memory consumption.",
-        "type": "UBIGINT",
-        "default_scope": "global",
-        "default_value": "5"
-    },
-    {
-        "name": "write_buffer_row_group_memory_limit",
-        "description": "The maximum data to buffer in row groups (in bytes) to buffer prior to flushing them together. When either this limit is reached, or write_buffer_row_group_count is reached, we flush the data to disk. Defaults to 20% of the memory limit divided by the thread count.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
-        "name": "zstd_min_string_length",
-        "description": "The (average) minimum length at which to enable ZSTD compression, defaults to 4096.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "4096"
     }
 ]

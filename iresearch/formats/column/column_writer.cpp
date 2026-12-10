@@ -35,7 +35,6 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/table/variant_column_data.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -519,7 +518,7 @@ void ColumnWriter::SealVariant(const duckdb::LogicalType& type,
   shredded_chunks.reserve(rows.chunks.size());
   for (auto& c : rows.chunks) {
     auto& shredded_out = shredded_hold.emplace_back(shredded_type, c.count);
-    duckdb::VariantColumnData::ShredVariantData(c.data, shredded_out, c.count);
+    duckdb::VariantShredding::ShredVariantData(c.data, shredded_out, c.count);
     auto& shred_entries = duckdb::StructVector::GetEntries(shredded_out);
     SDB_ASSERT(shred_entries.size() == 2);
     unshredded_chunks.push_back(RefChunk(shred_entries[0], c.count));

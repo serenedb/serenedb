@@ -7,7 +7,6 @@
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/default/default_schemas.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/extension_type_info.hpp"
@@ -329,7 +328,7 @@ void Binder::RequireReplacedOwner(SchemaCatalogEntry &schema, const CreateInfo &
 }
 
 void Binder::RequireUserSchema(const SchemaCatalogEntry &schema, const Identifier &name) {
-	if (schema.internal && (!schema.catalog.IsDuckCatalog() || DefaultSchemaGenerator::IsDefaultSchema(schema.name))) {
+	if (schema.internal) {
 		throw PermissionException::WithDetail("System catalog modifications are currently disallowed.",
 		                                      "permission denied to create \"%s.%s\"", schema.name.GetIdentifierName(),
 		                                      name.GetIdentifierName());

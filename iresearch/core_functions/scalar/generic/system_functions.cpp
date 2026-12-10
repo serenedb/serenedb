@@ -8,10 +8,10 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/transaction/duck_transaction.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/transaction/transaction.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -168,8 +168,8 @@ void InSearchPathFunction(DataChunk &input, ExpressionState &state, Vector &resu
 void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &result) {
 	auto &context = state.GetContext();
 	auto &catalog = Catalog::GetCatalog(context, DatabaseManager::GetDefaultDatabase(context));
-	auto &transaction = DuckTransaction::Get(context, catalog);
-	auto val = Value::UBIGINT(transaction.GetTransactionId() - TRANSACTION_ID_START);
+	auto &transaction = Transaction::Get(context, catalog);
+	auto val = Value::UBIGINT(transaction.GetSnapshotView().transaction_id - TRANSACTION_ID_START);
 	result.Reference(val, count_t(input.size()));
 }
 

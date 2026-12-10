@@ -26,7 +26,6 @@
 #include <cstdint>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/insertion_order_preserving_map.hpp>

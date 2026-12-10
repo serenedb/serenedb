@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/operator/logical_delim_get.hpp"

@@ -29,10 +29,8 @@
 #include <array>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/dependency_manager.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/common/types/interval.hpp>
@@ -48,10 +46,7 @@
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/statement/pragma_statement.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/storage/table/data_table_info.hpp>
-#include <iresearch/storage/table/row_group_collection.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

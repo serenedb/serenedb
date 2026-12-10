@@ -7,7 +7,6 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/storage/data_table.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/tpcds/dsdgen/tpcds_constants.hpp"
 #include "iresearch/tpcds/dsdgen/dsdgen_schema.hpp"
@@ -231,21 +230,6 @@ static bool DSDGenPhysicalTableMatches(int table_id, int physical_table_id) {
 	return physical_table_id == table_id;
 }
 
-static bool IsDSDGenFactTable(int table_id) {
-	switch (table_id) {
-	case CATALOG_RETURNS:
-	case CATALOG_SALES:
-	case INVENTORY:
-	case STORE_RETURNS:
-	case STORE_SALES:
-	case WEB_RETURNS:
-	case WEB_SALES:
-		return true;
-	default:
-		return false;
-	}
-}
-
 template <class T>
 static void CreateTPCDSTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
                              string suffix, bool keys, bool overwrite) {
@@ -304,12 +288,8 @@ struct TPCDSDSDGenParameters {
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
 			auto table_def = GetTDefByNumber(table_id);
 			auto table_name = string(table_def.name) + suffix;
-			auto &table_entry = catalog.GetEntry<TableCatalogEntry>(
+			tables[table_id] = catalog.GetEntry<TableCatalogEntry>(
 			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
-			if (!table_entry.IsDuckTable()) {
-				throw InvalidInputException("dsdgen is only supported for DuckDB database files");
-			}
-			tables[table_id] = table_entry;
 		}
 	}
 
@@ -318,21 +298,16 @@ struct TPCDSDSDGenParameters {
 
 class TPCDSDataAppender {
 public:
-	TPCDSDataAppender(ClientContext &context, TPCDSDSDGenParameters &parameters, double scale,
-	                  TPCDSAppendMode append_mode, idx_t flush_count,
+	TPCDSDataAppender(ClientContext &context, TPCDSDSDGenParameters &parameters, double scale, idx_t flush_count,
 	                  optional_ptr<atomic<idx_t>> generated_work_counter = nullptr, int target_table = -1)
-	    : context(context), parameters(parameters), scale(scale), append_mode(append_mode),
-	      generated_work_counter(generated_work_counter) {
+	    : context(context), parameters(parameters), scale(scale), generated_work_counter(generated_work_counter) {
 		append_info.resize(DBGEN_VERSION);
 		for (auto table_id = CALL_CENTER; table_id < DBGEN_VERSION; table_id++) {
 			if (target_table != -1 && !DSDGenPhysicalTableMatches(target_table, table_id)) {
 				continue;
 			}
 			auto &table_entry = *parameters.tables[table_id];
-			auto partial_manager_type = IsDSDGenFactTable(table_id) ? OptimisticWritePartialManagers::GLOBAL
-			                                                        : OptimisticWritePartialManagers::PER_COLUMN;
-			auto append = make_uniq<tpcds_append_information>(context, &table_entry, append_mode, flush_count,
-			                                                  partial_manager_type);
+			auto append = make_uniq<tpcds_append_information>(context, &table_entry, flush_count);
 			append->table_def = GetTDefByNumber(table_id);
 			append_info[table_id] = std::move(append);
 		}
@@ -362,17 +337,6 @@ public:
 			}
 		}
 		ReportGeneratedWork(work_item.progress_units);
-	}
-
-	void PrepareOptimisticWrites() {
-		if (append_mode != TPCDSAppendMode::OPTIMISTIC) {
-			return;
-		}
-		for (auto &append : append_info) {
-			if (append) {
-				append->PrepareOptimisticWriteToDisk();
-			}
-		}
 	}
 
 	void Flush() {
@@ -424,7 +388,6 @@ private:
 	ClientContext &context;
 	TPCDSDSDGenParameters &parameters;
 	double scale;
-	TPCDSAppendMode append_mode;
 	optional_ptr<atomic<idx_t>> generated_work_counter;
 	idx_t generated_work = 0;
 	duckdb::vector<duckdb::unique_ptr<tpcds_append_information>> append_info;
@@ -448,7 +411,6 @@ public:
 
 	void ExecuteTask() override {
 		appender.AppendTableData(work_item);
-		appender.PrepareOptimisticWrites();
 	}
 
 	string TaskType() const override {
@@ -623,9 +585,9 @@ private:
 			                           launched_offset < parallel_work_items.size();
 			     thread_idx++, launched_offset++) {
 				auto &work_item = parallel_work_items[launched_offset];
-				new_appenders.push_back(make_uniq<TPCDSDataAppender>(
-				    context, *parameters, scale, TPCDSAppendMode::OPTIMISTIC,
-				    NumericLimits<int64_t>::Maximum(), &generated_work, work_item.table_id));
+				new_appenders.push_back(make_uniq<TPCDSDataAppender>(context, *parameters, scale,
+				                                                     NumericLimits<int64_t>::Maximum(),
+				                                                     &generated_work, work_item.table_id));
 			}
 			for (auto &appender : new_appenders) {
 				auto task = make_uniq<ParallelTPCDSAppendTask>(executor, *appender,
@@ -657,12 +619,8 @@ private:
 			auto &table_entry = catalog.GetEntry<TableCatalogEntry>(
 			    context, QualifiedName(catalog.GetName(), schema, Identifier(table_name)));
 
-			if (!table_entry.IsDuckTable()) {
-				throw InvalidInputException("dsdgen is only supported for DuckDB database files");
-			}
-
-			auto append = make_uniq<tpcds_append_information>(context, &table_entry, TPCDSAppendMode::APPENDER,
-			                                                  BaseAppender::DEFAULT_FLUSH_COUNT);
+			auto append =
+			    make_uniq<tpcds_append_information>(context, &table_entry, BaseAppender::DEFAULT_FLUSH_COUNT);
 			append->table_def = table_def;
 			append_info[table_idx] = std::move(append);
 		}

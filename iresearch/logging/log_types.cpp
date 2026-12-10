@@ -8,18 +8,9 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/storage/data_table.hpp"
-#include "iresearch/storage/table/data_table_info.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
-
-static Value LoggableDbName(const AttachedDatabase &db) {
-	if (db.GetVisibility() == AttachVisibility::HIDDEN) {
-		return Value(Utf8Proc::RemoveInvalid(db.name.c_str(), db.name.size()));
-	}
-	return Value(db.name.GetIdentifierName());
-}
 
 constexpr LogLevel DefaultLogType::LEVEL;
 constexpr LogLevel FileSystemLogType::LEVEL;
@@ -27,7 +18,6 @@ constexpr LogLevel QueryLogType::LEVEL;
 constexpr LogLevel HTTPLogType::LEVEL;
 constexpr LogLevel PhysicalOperatorLogType::LEVEL;
 constexpr LogLevel MetricsLogType::LEVEL;
-constexpr LogLevel CheckpointLogType::LEVEL;
 constexpr LogLevel AdaptiveFilterLogType::LEVEL;
 constexpr LogLevel ParquetPrefetchLogType::LEVEL;
 constexpr LogLevel AsyncTaskScheduleLogType::LEVEL;
@@ -214,80 +204,6 @@ string MetricsLogType::ConstructLogMessage(std::string_view metric, const Value 
 	    {"metric", metric},
 	    {"value", value.ToString()},
 	};
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-//===--------------------------------------------------------------------===//
-// CheckpointLogType
-//===--------------------------------------------------------------------===//
-CheckpointLogType::CheckpointLogType() : LogType(NAME, LEVEL, GetLogType()) {
-}
-
-LogicalType CheckpointLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"database", LogicalType::VARCHAR},
-	    {"schema", LogicalType::VARCHAR},
-	    {"table", LogicalType::VARCHAR},
-	    {"type", LogicalType::VARCHAR},
-	    {"info", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
-	};
-	return LogicalType::STRUCT(child_list);
-}
-
-string CheckpointLogType::CreateLog(const AttachedDatabase &db, DataTableInfo &table, const char *op_name,
-                                    vector<Value> map_keys, vector<Value> map_values) {
-	child_list_t<Value> child_list = {
-	    {"database", LoggableDbName(db)},
-	    {"schema", table.GetSchemaName().GetIdentifierName()},
-	    {"table", table.GetTableName().GetIdentifierName()},
-	    {"type", op_name},
-	    {"info", Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(map_keys), std::move(map_values))},
-	};
-
-	return Value::STRUCT(std::move(child_list)).ToString();
-}
-
-string CheckpointLogType::ConstructLogMessage(const AttachedDatabase &db, DataTableInfo &table, idx_t segment_idx,
-                                              idx_t merge_count, idx_t target_count, idx_t merge_rows,
-                                              idx_t row_start) {
-	vector<Value> map_keys = {"segment_idx", "merge_count", "target_count", "merge_rows", "row_start"};
-	vector<Value> map_values = {to_string(segment_idx), to_string(merge_count), to_string(target_count),
-	                            to_string(merge_rows), to_string(row_start)};
-	return CreateLog(db, table, "vacuum", std::move(map_keys), std::move(map_values));
-}
-
-string CheckpointLogType::ConstructLogMessage(const AttachedDatabase &db, DataTableInfo &table, idx_t segment_idx,
-                                              RowGroup &row_group, idx_t row_group_start) {
-	vector<Value> map_keys = {"segment_idx", "start", "count"};
-	vector<Value> map_values = {to_string(segment_idx), to_string(row_group_start), to_string(row_group.count.load())};
-	return CreateLog(db, table, "checkpoint", std::move(map_keys), std::move(map_values));
-}
-
-//===--------------------------------------------------------------------===//
-// TransactionLogType
-//===--------------------------------------------------------------------===//
-constexpr LogLevel TransactionLogType::LEVEL;
-
-TransactionLogType::TransactionLogType() : LogType(NAME, LEVEL, GetLogType()) {
-}
-
-LogicalType TransactionLogType::GetLogType() {
-	child_list_t<LogicalType> child_list = {
-	    {"database", LogicalType::VARCHAR},
-	    {"type", LogicalType::VARCHAR},
-	    {"transaction_id", LogicalType::UBIGINT},
-	};
-	return LogicalType::STRUCT(child_list);
-}
-
-string TransactionLogType::ConstructLogMessage(const AttachedDatabase &db, const char *log_type,
-                                               transaction_t transaction_id) {
-	child_list_t<Value> child_list = {
-	    {"database", LoggableDbName(db)},
-	    {"type", log_type},
-	    {"transaction_id", transaction_id == MAX_TRANSACTION_ID ? Value() : Value::UBIGINT(transaction_id)},
-	};
-
 	return Value::STRUCT(std::move(child_list)).ToString();
 }
 

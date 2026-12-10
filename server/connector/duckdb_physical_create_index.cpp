@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <atomic>
 #include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -52,9 +51,7 @@
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/storage/storage_lock.hpp>
-#include <iresearch/storage/storage_manager.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>

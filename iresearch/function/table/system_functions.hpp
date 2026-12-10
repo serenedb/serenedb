@@ -56,10 +56,6 @@ struct PragmaStorageInfo {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 
-struct PragmaMetadataInfo {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
 struct PragmaVersion {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
@@ -105,10 +101,6 @@ struct DuckDBWhichSecretFun {
 };
 
 struct DuckDBDatabasesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBDependenciesFun {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 
@@ -218,10 +210,6 @@ struct DuckDBSettingsFun {
 };
 
 struct DuckDBTablesFun {
-	static void RegisterFunction(BuiltinFunctions &set);
-};
-
-struct DuckDBTableSample {
 	static void RegisterFunction(BuiltinFunctions &set);
 };
 

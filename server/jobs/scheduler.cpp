@@ -31,7 +31,6 @@
 #include <iresearch/catalog/catalog_entry/database_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/duck_catalog.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>

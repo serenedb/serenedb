@@ -1,10 +1,11 @@
 #include "iresearch/parquet/reader/row_number_column_reader.hpp"
 
 #include "iresearch/parquet/parquet_reader.hpp"
-#include "iresearch/storage/table/row_group.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -13,6 +14,19 @@ class Vector;
 struct ParquetColumnSchema;
 struct SelectionVector;
 struct TableFilterState;
+
+static FilterPropagateResult CheckRowNumberFilter(const TableFilter &filter, TableFilterState &filter_state,
+                                                  idx_t beg_row, idx_t end_row) {
+	if (end_row <= beg_row) {
+		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+	}
+	auto stats = NumericStats::CreateEmpty(LogicalType::ROW_TYPE);
+	stats.SetHasNoNullFast();
+	NumericStats::SetMin(stats, UnsafeNumericCast<row_t>(beg_row));
+	NumericStats::SetMax(stats, UnsafeNumericCast<row_t>(end_row - 1));
+	auto &expr_filter = ExpressionFilter::GetExpressionFilter(filter, "RowNumberColumnReader::Filter");
+	return expr_filter.CheckStatistics(stats, filter_state);
+}
 
 //===--------------------------------------------------------------------===//
 // Row NumberColumn Reader
@@ -36,8 +50,7 @@ void RowNumberColumnReader::Filter(ColumnReaderInput &input, Vector &result, con
 	// check the row id stats if this filter has any chance of passing
 
 	auto &num_values = input.num_values;
-	auto prune_result =
-	    RowGroup::CheckRowIdFilter(filter, filter_state, row_group_offset, row_group_offset + num_values);
+	auto prune_result = CheckRowNumberFilter(filter, filter_state, row_group_offset, row_group_offset + num_values);
 	if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
 		// filter is always false - don't read anything
 		approved_tuple_count = 0;

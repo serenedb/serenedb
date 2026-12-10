@@ -298,27 +298,6 @@ bool RowGroupOrderKeys::IsNull(const RowGroupOrderKey &key, OrderByNullType null
 	return CreateSortKeyHelpers::IsNullSortKey(&first_byte, null_order);
 }
 
-RowGroupReorderer::RowGroupReorderer(const RowGroupOrderOptions &options_p, TransactionData transaction_p)
-    : options(options_p), transaction(transaction_p), offset(0), initialized(false) {
-}
-
-idx_t RowGroupReorderer::ScanRowCount() const {
-	D_ASSERT(initialized);
-	idx_t count = 0;
-	for (auto &row_group : ordered_row_groups) {
-		count += row_group.get().GetNode().count;
-	}
-	return count;
-}
-
-optional_ptr<SegmentNode<RowGroup>> RowGroupReorderer::GetNextRowGroup(SegmentNode<RowGroup> &row_group) {
-	D_ASSERT(RefersToSameObject(ordered_row_groups[offset].get(), row_group));
-	if (offset >= ordered_row_groups.size() - 1) {
-		return nullptr;
-	}
-	return ordered_row_groups[++offset].get();
-}
-
 OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(const OrderByStatistics order_by,
                                                              const OrderType order_type,
                                                              const OrderByNullType null_order,
@@ -432,38 +411,6 @@ vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &opt
 		}
 	}
 	return ordered_row_groups;
-}
-
-optional_ptr<SegmentNode<RowGroup>> RowGroupReorderer::GetRootSegment(RowGroupSegmentTree &row_groups) {
-	if (initialized) {
-		if (ordered_row_groups.empty()) {
-			return nullptr;
-		}
-		return ordered_row_groups[0].get();
-	}
-
-	initialized = true;
-
-	vector<reference<SegmentNode<RowGroup>>> nodes;
-	vector<PartitionOrderStatistics> statistics;
-	for (auto &row_group : row_groups.SegmentNodes()) {
-		nodes.push_back(row_group);
-		auto &node = row_group.GetNode();
-		statistics.push_back({unique_ptr<const BaseStatistics>(node.GetStatistics(options.column_idx)),
-		                      node.MinMaxIsExact(transaction, options.column_idx)});
-	}
-	const auto order = OrderPartitions(options, statistics, [&](idx_t partition) {
-		return nodes[partition].get().GetNode().GetVisibleRowCount(transaction);
-	});
-	for (auto partition : order) {
-		ordered_row_groups.push_back(nodes[partition]);
-	}
-
-	if (ordered_row_groups.empty()) {
-		return nullptr;
-	}
-
-	return ordered_row_groups[0].get();
 }
 
 } // namespace duckdb

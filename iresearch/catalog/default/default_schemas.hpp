@@ -8,17 +8,12 @@
 
 #pragma once
 
-#include "iresearch/catalog/default/default_generator.hpp"
+#include "iresearch/common/identifier.hpp"
 
 namespace duckdb {
 
-class DefaultSchemaGenerator : public DefaultGenerator {
+class DefaultSchemaGenerator {
 public:
-	explicit DefaultSchemaGenerator(Catalog &catalog);
-
-public:
-	unique_ptr<CatalogEntry> CreateDefaultEntry(CatalogTransaction transaction, const Identifier &entry_name) override;
-	vector<Identifier> GetDefaultEntries() override;
 	static bool IsDefaultSchema(const Identifier &input_schema);
 };
 

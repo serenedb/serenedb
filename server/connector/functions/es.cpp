@@ -33,9 +33,6 @@
 #include <cstring>
 #include <exception>
 #include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/duck_index_entry.hpp>
-#include <iresearch/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <iresearch/catalog/catalog_entry/duck_table_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>

@@ -6,13 +6,10 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/date.hpp"
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/parser/column_definition.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/storage/optimistic_data_writer.hpp"
-#include "iresearch/storage/table/append_state.hpp"
 
 #include <memory>
 #include <cstdint>
@@ -43,22 +40,12 @@ enum class TPCDSAppendType : uint8_t {
 	DECIMAL128
 };
 
-enum class TPCDSAppendMode : uint8_t { APPENDER, OPTIMISTIC };
-
 struct tpcds_append_information {
 	tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry *table,
-	                         TPCDSAppendMode mode = TPCDSAppendMode::APPENDER,
-	                         duckdb::idx_t flush_count = duckdb::BaseAppender::DEFAULT_FLUSH_COUNT,
-	                         duckdb::OptimisticWritePartialManagers partial_manager_type =
-	                             duckdb::OptimisticWritePartialManagers::PER_COLUMN);
+	                         duckdb::idx_t flush_count = duckdb::BaseAppender::DEFAULT_FLUSH_COUNT);
 
 	duckdb::ClientContext &context;
 	duckdb::unique_ptr<duckdb::InternalAppender> appender;
-	duckdb::unique_ptr<duckdb::OptimisticDataWriter> optimistic_writer;
-	duckdb::optional_ptr<duckdb::OptimisticWriteCollection> optimistic_collection;
-	duckdb::optional_ptr<duckdb::DuckTableEntry> table_entry;
-	duckdb::PhysicalIndex optimistic_collection_index = duckdb::PhysicalIndex(duckdb::DConstants::INVALID_INDEX);
-	duckdb::TableAppendState append_state;
 	duckdb::DataChunk chunk;
 	duckdb::vector<duckdb::LogicalType> types;
 	duckdb::vector<TPCDSAppendType> append_types;
@@ -66,20 +53,13 @@ struct tpcds_append_information {
 	duckdb::idx_t row = 0;
 	duckdb::idx_t active_row = duckdb::DConstants::INVALID_INDEX;
 	duckdb::idx_t active_col = 0;
-	bool finalized = false;
 
 	tpcds_table_def table_def;
-
-	~tpcds_append_information();
 
 	bool IsNull(int nColumn);
 	void BeginRow();
 	void EndRow();
 	void FlushChunk();
-	void FlushOptimistic();
-	void FinalizeOptimisticAppend();
-	void PrepareOptimisticWriteToDisk();
-	void ResetOptimisticCollection();
 	void Close();
 	duckdb::Vector &NextColumn();
 	TPCDSAppendType ActiveAppendType() const;

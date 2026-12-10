@@ -103,7 +103,6 @@ void BuiltinFunctions::RegisterSQLiteFunctions() {
 	PragmaCollations::RegisterFunction(*this);
 	PragmaTableInfo::RegisterFunction(*this);
 	PragmaStorageInfo::RegisterFunction(*this);
-	PragmaMetadataInfo::RegisterFunction(*this);
 	PragmaDatabaseSize::RegisterFunction(*this);
 	PragmaUserAgent::RegisterFunction(*this);
 
@@ -120,7 +119,6 @@ void BuiltinFunctions::RegisterSQLiteFunctions() {
 	DuckDBLogContextFun::RegisterFunction(*this);
 	DuckDBIndexesFun::RegisterFunction(*this);
 	DuckDBSchemasFun::RegisterFunction(*this);
-	DuckDBDependenciesFun::RegisterFunction(*this);
 	if (ManagesExtensions()) {
 		DuckDBExtensionsFun::RegisterFunction(*this);
 		DuckDBExtensionRepositoriesFun::RegisterFunction(*this);
@@ -145,7 +143,6 @@ void BuiltinFunctions::RegisterSQLiteFunctions() {
 	DuckDBTriggersFun::RegisterFunction(*this);
 	DuckDBSettingsFun::RegisterFunction(*this);
 	DuckDBTablesFun::RegisterFunction(*this);
-	DuckDBTableSample::RegisterFunction(*this);
 	DuckDBTemporaryFilesFun::RegisterFunction(*this);
 	DuckDBTypesFun::RegisterFunction(*this);
 	DuckDBVariablesFun::RegisterFunction(*this);

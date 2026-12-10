@@ -19,7 +19,6 @@ add_library_unity(
   read_file.cpp
   system_functions.cpp
   summary.cpp
-  table_scan.cpp
   unnest.cpp)
 
 set(ALL_OBJECT_FILES

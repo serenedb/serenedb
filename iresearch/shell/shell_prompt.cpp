@@ -298,15 +298,18 @@ string Prompt::HandleSetting(ShellState &state, const PromptComponent &component
 		return string();
 	}
 	auto current_db = duckdb::DatabaseManager::GetDefaultDatabase(context);
-	auto &current_schema = duckdb::ClientData::Get(*con.context).catalog_search_path->GetDefault().GetSchema();
 	if (component.literal == "current_database") {
 		return current_db.GetIdentifierName();
 	}
+	duckdb::Identifier current_schema;
+	context.RunFunctionInTransaction(
+	    [&] { current_schema = duckdb::ClientData::Get(context).catalog_search_path->GetResolvedDefault().GetSchema(); },
+	    false);
 	if (component.literal == "current_schema") {
 		return current_schema.GetIdentifierName();
 	}
 	if (component.literal == "current_database_and_schema") {
-		if (current_schema == "main") {
+		if (current_schema.empty() || current_schema == "main") {
 			return current_db.GetIdentifierName();
 		} else {
 			return current_db + "." + current_schema;

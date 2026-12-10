@@ -10,8 +10,8 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/block_manager.hpp"
+#include "iresearch/storage/database_size.hpp"
 #include "iresearch/storage/storage_info.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 
 namespace duckdb {
 

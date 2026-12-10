@@ -57,29 +57,6 @@ Geometries can also be "empty" (e.g., `POINT EMPTY`, `LINESTRING EMPTY`, `MULTIP
 
 ## Geometry Storage
 
-### Shredding and Compression
-
-The `GEOMETRY` type supports a storage optimization called "shredding", which improves compression for geometry columns where all values share the same geometry type and vertex dimensions.
-
-When a row group qualifies, SereneDB splits the geometry segment within the row group into primitive `STRUCT`, `LIST`, and `DOUBLE` segments that can be compressed independently using lightweight algorithms - far more efficiently than storing variable-size binary blobs.
-
-The shredded layout depends on the geometry type:
-
--   `POINT` - STRUCT(X DOUBLE, Y DOUBLE) (and/or Z, M)
--   `LINESTRING` - STRUCT(X DOUBLE, Y DOUBLE)[]
--   `POLYGON` - STRUCT(X DOUBLE, Y DOUBLE)[][]
--   `MULTIPOINT`, `MULTILINESTRING`, `MULTIPOLYGON` - same as above, with one additional level of list nesting
-
-Row groups are not shredded if they contain `GEOMETRYCOLLECTION`s, any `EMPTY` geometries, or multiple geometry sub-types.
-
-Additionally, row groups are not shredded if they fall below the minimum size threshold (default: ~25% of the maximum row group size, i.e., 30,000 rows).
-
-This threshold is configurable via the `geometry_minimum_shredding_size` setting. Set it to `0` to always shred, or `-1` to disable shredding entirely.
-
-<SqlLogicTest id="sql/data_types/geometry/example_003" />
-
-The primary benefit of shredding is significantly improved compression, but in the future we plan to add ways to expose the shredded representation directly to the execution engine without having to "reassemble" the geometry back into binary again.
-
 ### Geometry Statistics
 
 `GEOMETRY` columns contain geometry-specific statistics that track the bounding box of the geometries in each row group, as well as the set of geometry types and vertex dimensions that are present within the row group.

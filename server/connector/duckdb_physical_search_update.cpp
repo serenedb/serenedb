@@ -28,11 +28,9 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/execution/operator/persistent/physical_update.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -221,13 +219,19 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
   const auto append_returned = [&](duckdb::DataChunk& new_row) {
-    if (_capture_old_rows) {
-      duckdb::PhysicalUpdate::AppendReturnRows(
-        *lstate.returned, lstate.combined, new_row, chunk,
-        new_row.ColumnCount(), _old_row_columns, new_row.size(), nullptr);
-    } else {
+    if (!_capture_old_rows) {
       lstate.returned->Append(new_row);
+      return;
     }
+    auto& combined = lstate.combined;
+    combined.Reset();
+    const auto columns = new_row.ColumnCount();
+    for (duckdb::idx_t i = 0; i < columns; ++i) {
+      combined.data[i].Reference(new_row.data[i]);
+      combined.data[columns + i].Reference(chunk.data[_old_row_columns[i]]);
+    }
+    combined.CheckCardinality(new_row.size());
+    lstate.returned->Append(combined);
   };
   const auto num_rows = chunk.size();
   if (const auto& progress = duckdb::ClientConfig::GetConfig(context.client)
@@ -252,8 +256,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
       row.InitializeEmpty(gstate.table.types);
       row.data[index.index].Reference(chunk.data[it->input]);
       row.SetCardinalityUnsafe(num_rows);
-      duckdb::DataTable::VerifyRowConstraint(context.client, _table,
-                                             *constraint, row);
+      duckdb::TableCatalogEntry::VerifyRowConstraint(context.client, _table,
+                                                     *constraint, row);
     }
     const auto positions =
       chunk.data[gstate.rowid.input_col_idx].Values<int64_t>();
@@ -287,8 +291,8 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   duckdb::DataChunk new_row;
   new_row.InitializeEmpty(gstate.table.types);
   new_row.ReferenceColumns(chunk, gstate.new_row_src);
-  duckdb::DataTable::VerifyRowConstraints(context.client, _table, _constraints,
-                                          new_row);
+  duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, _table,
+                                                  _constraints, new_row);
   lstate.rows.Append(context.client, gstate.table, new_row);
 
   if (lstate.returned) {

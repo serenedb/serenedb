@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 
@@ -56,10 +55,8 @@ unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFu
                                               vector<Identifier> &expected_names, vector<LogicalType> &expected_types,
                                               CopyFormat format, bool end_marker_stripped) {
 	auto options = ParseCopyFormatOptions(format, true, input.info.options);
-	if (!CopyFromKeepsOrder(context, input.table)) {
-		input.tf.get_partition_data = nullptr;
-		input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
-	}
+	input.tf.get_partition_data = nullptr;
+	input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
 	if (!options.foreign.empty() || (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);
@@ -83,10 +80,6 @@ unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFu
 	rules->end_marker_stripped = end_marker_stripped;
 	return TableFunctionMultiFileWrapper::MultiFileBindCopyRules(context, input, expected_names, expected_types,
 	                                                             std::move(rules));
-}
-
-bool CopyFromKeepsOrder(ClientContext &context, TableCatalogEntry &table) {
-	return table.IsDuckTable() && Settings::Get<PreserveInsertionOrderSetting>(context);
 }
 
 } // namespace duckdb

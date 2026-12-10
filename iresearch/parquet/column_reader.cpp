@@ -23,7 +23,7 @@
 #include "iresearch/parquet/reader/uuid_column_reader.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/storage/table/column_segment.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/parquet/decode_utils.hpp"
@@ -929,7 +929,7 @@ void ColumnReader::DirectFilter(ColumnReaderInput &input, Vector &result, const 
 void ColumnReader::ApplyFilter(Vector &v, const TableFilter &filter, TableFilterState &filter_state, idx_t scan_count,
                                SelectionVector &sel, idx_t &approved_tuple_count) {
 	FlatVector::SetSize(v, count_t(scan_count));
-	ColumnSegment::FilterSelection(sel, v, filter_state, scan_count, approved_tuple_count);
+	irs::FilterSelection(sel, v, filter_state, scan_count, approved_tuple_count);
 }
 
 void ColumnReader::Skip(idx_t num_values) {

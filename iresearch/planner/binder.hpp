@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -396,7 +397,6 @@ public:
 	                                           const ColumnList &columns);
 	unique_ptr<BoundConstraint> BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
 	                                                 const ColumnList &columns);
-	static void VerifyConstraintCheckModeStorageVersion(const Constraint &constraint, Catalog &catalog, bool temporary);
 
 	BoundStatement BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry, unique_ptr<AlterInfo> alter_info);
 
@@ -542,7 +542,7 @@ public:
 	                   vector<unique_ptr<Expression>> &projection_expressions,
 	                   bool prioritize_table_when_binding = false);
 
-	void BindVacuumTable(LogicalVacuum &vacuum, unique_ptr<LogicalOperator> &root);
+	void BindVacuumTable(LogicalVacuum &vacuum);
 
 	static void BindSchemaOrCatalog(ClientContext &context, Identifier &catalog, Identifier &schema);
 	static void BindSchemaOrCatalog(ClientContext &context, QualifiedName &qualified_name);
@@ -714,13 +714,6 @@ private:
 	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns,
 	                                vector<unique_ptr<Expression>> &projection_expressions,
 	                                LogicalOperator &target_binding);
-	//! Build a sparse mapping for unique index columns only (for DELETE without RETURNING)
-	//! return_columns[storage_idx] = scan_chunk_idx (only for indexed columns)
-	void BindDeleteIndexColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns);
-	//! Overload for MERGE INTO: builds projection expressions and maps storage_idx -> projection_expr_idx
-	void BindDeleteIndexColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns,
-	                            vector<unique_ptr<Expression>> &projection_expressions,
-	                            LogicalOperator &target_binding);
 	BoundStatement BindReturning(QueryNode &node, vector<unique_ptr<ParsedExpression>> returning_list,
 	                             TableCatalogEntry &table, const RelationChecks &target, const Identifier &alias,
 	                             TableIndex update_table_index, unique_ptr<LogicalOperator> child_operator,
@@ -760,7 +753,7 @@ private:
 	                                           const vector<LogicalType> &col_types, const string &scope_name);
 	BoundStatement BindNode(UpdateQueryNode &node);
 	BoundStatement BindNode(DeleteQueryNode &node);
-	vector<idx_t> BindTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table);
+	void VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table);
 	BoundStatement BindNode(MergeQueryNode &node, bool inserts_checked = false);
 	BoundStatement BindNode(CopyQueryNode &node);
 

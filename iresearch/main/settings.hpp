@@ -226,9 +226,9 @@ struct AllowExtensionRepositoriesSetting {
 	static constexpr const char *Name = "allow_extension_repositories";
 	static constexpr const char *Description =
 	    "Whether custom trusted extension repositories are 'allowed', 'forbidden' (which also distrusts existing "
-	    "repositories) or 'undecided' (the default: blocks adding new repositories, but keeps trusting existing ones). "
-	    "While the database is running the setting can only move from 'undecided' to 'allowed' or 'forbidden', or from "
-	    "'allowed' to 'forbidden'.";
+		"repositories) or 'undecided' (the default: blocks adding new repositories, but keeps trusting existing ones). "
+		"While the database is running the setting can only move from 'undecided' to 'allowed' or 'forbidden', or from "
+		"'allowed' to 'forbidden'.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -389,7 +389,7 @@ struct ArrowLosslessConversionSetting {
 	static constexpr const char *Name = "arrow_lossless_conversion";
 	static constexpr const char *Description =
 	    "Whenever a type does not have a clear native or canonical extension match in Arrow, export the types with a "
-	    "duckdb.type_name extension name.";
+		"duckdb.type_name extension name.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -454,7 +454,7 @@ struct AsyncThreadsSetting {
 	static constexpr const char *Name = "async_threads";
 	static constexpr const char *Description =
 	    "The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU "
-	    "cores, at most 256; 0 runs the I/O on the threads that run the query.";
+		"cores, at most 256; 0 runs the I/O on the threads that run the query.";
 	static constexpr const char *InputType = "BIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -467,29 +467,12 @@ struct AsyncThreadsSetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct AutoCheckpointSkipWalThresholdSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "auto_checkpoint_skip_wal_threshold";
-	static constexpr const char *Description =
-	    "The estimated WAL write size at which point we will skip writing to the WAL and only checkpoint. Skipping "
-	    "writing to the WAL means concurrent commits are blocked while the checkpoint is happening.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "100000";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct AutoinstallExtensionRepositorySetting {
 	using RETURN_TYPE = string;
 	static constexpr const char *Name = "autoinstall_extension_repository";
 	static constexpr const char *Description =
 	    "Overrides the custom endpoint for extension installation on autoloading. Falls back to "
-	    "custom_extension_repository, if not specified.";
+		"custom_extension_repository, if not specified.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -581,22 +564,6 @@ struct CatalogErrorMaxSchemasSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct CheckpointThresholdSetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "checkpoint_threshold";
-	static constexpr const char *Description =
-	    "The WAL size threshold at which to automatically trigger a checkpoint, e.g. 1GB.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static void SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &parameter);
-	static void ResetGlobal(DatabaseInstance *db, DBConfig &config);
-	static Value GetSetting(const ClientContext &context);
-};
-
 struct CopyCsvHeaderDefaultSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "copy_csv_header_default";
@@ -618,7 +585,7 @@ struct CsvSniffRowsPerFileSetting {
 	static constexpr const char *Name = "csv_sniff_rows_per_file";
 	static constexpr const char *Description =
 	    "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and "
-	    "detect its header, from 1 to 2048.";
+		"detect its header, from 1 to 2048.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -709,37 +676,6 @@ struct DebugCheckpointAbortSetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct DebugCheckpointScanSleepMsSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "debug_checkpoint_scan_sleep_ms";
-	static constexpr const char *Description =
-	    "DEBUG SETTING: time to sleep after a checkpoint has written a table's row groups, before it installs them";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "0";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct DebugCheckpointSleepMsSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "debug_checkpoint_sleep_ms";
-	static constexpr const char *Description = "Time to sleep before a checkpoint is invoked.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "0";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct DebugDeltaOnlyVariantEncodingEnabledSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "debug_delta_only_variant_encoding_enabled";
@@ -785,22 +721,6 @@ struct EnableCachingOperatorsSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct ForceBitpackingModeSetting {
-	using RETURN_TYPE = BitpackingMode;
-	static constexpr const char *Name = "debug_force_bitpacking_mode";
-	static constexpr const char *Description = "Forces a specific bitpacking mode.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "AUTO";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct DebugForceCommitFailureSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "debug_force_commit_failure";
@@ -817,40 +737,10 @@ struct DebugForceCommitFailureSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct DebugForceCommitRevertFailureSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_force_commit_revert_failure";
-	static constexpr const char *Description = "Force RevertCommit to fail while recovering from a commit failure.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct DebugForceExternalSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "debug_force_external";
 	static constexpr const char *Description = "Force out-of-core computation for operators that support it.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::LOCAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct DebugForceFetchRowSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_force_fetch_row";
-	static constexpr const char *Description = "Force per-row fetching during scans.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = true;
 	static constexpr bool IsDeprecated = false;
@@ -925,22 +815,6 @@ struct ForceVariantShredding {
 	static Value GetSetting(const ClientContext &context);
 };
 
-struct DebugForceWalFsyncFailureSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_force_wal_fsync_failure";
-	static constexpr const char *Description =
-	    "DEBUG SETTING: makes every WAL fsync fail, used for testing durability error handling";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct DebugLocalFileSystemDelayMsSetting {
 	using RETURN_TYPE = idx_t;
 	static constexpr const char *Name = "debug_local_file_system_delay_ms";
@@ -988,21 +862,6 @@ struct DebugPhysicalTableScanExecutionStrategySetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct DebugSkipCheckpointOnCommitSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_skip_checkpoint_on_commit";
-	static constexpr const char *Description = "Skip checkpointing on commit.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct DebugVerificationModeSetting {
 	using RETURN_TYPE = string;
 	static constexpr const char *Name = "debug_verification_mode";
@@ -1037,21 +896,6 @@ struct DebugVerifyAggregateStateExportSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "debug_verify_aggregate_state_export";
 	static constexpr const char *Description = "Enable verification of aggregate state export.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct DebugVerifyBlocksSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "debug_verify_blocks";
-	static constexpr const char *Description = "Verify block metadata during checkpointing.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = true;
 	static constexpr bool IsDeprecated = false;
@@ -1173,22 +1017,6 @@ struct DebugVerifyVectorSetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct DebugWalFsyncSleepMsSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "debug_wal_fsync_sleep_ms";
-	static constexpr const char *Description =
-	    "DEBUG SETTING: time to sleep during each WAL fsync, emulating high-latency durable storage";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = true;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "0";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct DebugWindowModeSetting {
 	using RETURN_TYPE = WindowAggregationMode;
 	static constexpr const char *Name = "debug_window_mode";
@@ -1290,8 +1118,8 @@ struct DefaultTransactionInvalidationPolicySetting {
 	static constexpr const char *Name = "default_transaction_invalidation_policy";
 	static constexpr const char *Description =
 	    "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and "
-	    "binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a "
-	    "transaction.";
+		"binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a "
+		"transaction.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1374,7 +1202,7 @@ struct DisableDatabaseInvalidationSetting {
 	static constexpr const char *Name = "disable_database_invalidation";
 	static constexpr const char *Description =
 	    "Disables invalidating the database instance when encountering a fatal error. Should be used with great care, "
-	    "as correct behavior cannot be guaranteed after a fatal error.";
+		"as correct behavior cannot be guaranteed after a fatal error.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1471,7 +1299,7 @@ struct DuckDBAPISetting {
 	static constexpr const char *Name = "duckdb_api";
 	static constexpr const char *Description =
 	    "Specifies which client API/binding opened the database connection, e.g. cpp, capi, cli. The value gets folded "
-	    "into the HTTP User-Agent string DuckDB sends on any HTTP request.";
+		"into the HTTP User-Agent string DuckDB sends on any HTTP request.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1505,7 +1333,7 @@ struct EnableExternalAccessSetting {
 	static constexpr const char *Name = "enable_external_access";
 	static constexpr const char *Description =
 	    "Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV "
-	    "readers, pandas replacement scans, etc.";
+		"readers, pandas replacement scans, etc.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1532,22 +1360,6 @@ struct EnableExternalFileCacheSetting {
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct EnableFSSTVectorsSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "enable_fsst_vectors";
-	static constexpr const char *Description =
-	    "Allow scans on FSST compressed segments to emit compressed vectors to utilize late decompression.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
 struct EnableHTTPMetadataCacheSetting {
@@ -1593,23 +1405,6 @@ struct EnableMacroDependenciesSetting {
 	static constexpr bool Rebind = false;
 	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
 	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct EnableOptimisticWriteSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "enable_optimistic_write";
-	static constexpr const char *Description =
-	    "Whether or not to optimistically write large appends to disk before committing. Disable this to keep bulk "
-	    "appends in memory, e.g. for in-memory benchmarks.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "true";
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
@@ -1779,7 +1574,7 @@ struct ExplainOutputFormatSetting {
 	static constexpr const char *Name = "explain_output_format";
 	static constexpr const char *Description =
 	    "Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one "
-	    "row per line of a text or compact plan and one row per plan in other formats)";
+		"row per line of a text or compact plan and one row per plan in other formats)";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1828,8 +1623,8 @@ struct ExtensionRepositoryDirectorySetting {
 	static constexpr const char *Name = "extension_repository_directory";
 	static constexpr const char *Description =
 	    "Set the directory in which trusted extension repositories are stored. This is the trust anchor for "
-	    "user-provided repositories, so while signature checking is enabled (allow_unsigned_extensions=false) it can "
-	    "only be set at startup, not while the database is running.";
+		"user-provided repositories, so while signature checking is enabled (allow_unsigned_extensions=false) it can "
+		"only be set at startup, not while the database is running.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1847,7 +1642,7 @@ struct ExternalFileCacheLocalMaxBlockSizeSetting {
 	static constexpr const char *Name = "external_file_cache_local_max_block_size";
 	static constexpr const char *Description =
 	    "Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is "
-	    "split into, which are fetched in parallel.";
+		"split into, which are fetched in parallel.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1865,7 +1660,7 @@ struct ExternalFileCacheMinMemorySetting {
 	static constexpr const char *Name = "external_file_cache_min_memory";
 	static constexpr const char *Description =
 	    "The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by "
-	    "default 5% of memory_limit; below it, queries spill to the temporary directory first.";
+		"default 5% of memory_limit; below it, queries spill to the temporary directory first.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1899,7 +1694,7 @@ struct ExternalFileCacheRemoteMinBlockSizeSetting {
 	static constexpr const char *Name = "external_file_cache_remote_min_block_size";
 	static constexpr const char *Description =
 	    "Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): "
-	    "reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.";
+		"reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1917,7 +1712,7 @@ struct ExternalFileCacheSpillSetting {
 	static constexpr const char *Name = "external_file_cache_spill";
 	static constexpr const char *Description =
 	    "Whether evicted external file cache blocks of remote files keep a copy in the temporary directory, up to "
-	    "external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.";
+		"external_file_cache_spill_size, so that they are re-read from there rather than re-fetched from the source.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1934,7 +1729,7 @@ struct ExternalFileCacheSpillSizeSetting {
 	static constexpr const char *Name = "external_file_cache_spill_size";
 	static constexpr const char *Description =
 	    "The disk space in the temporary directory that copies of evicted external file cache blocks of remote files "
-	    "may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.";
+		"may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1982,8 +1777,8 @@ struct FilterReorderSetting {
 	static constexpr const char *Name = "filter_reorder";
 	static constexpr const char *Description =
 	    "How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' "
-	    "reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' "
-	    "orders by cost alone";
+		"reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' "
+		"orders by cost alone";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -1992,24 +1787,6 @@ struct FilterReorderSetting {
 	static constexpr SettingAccess Access = {SettingContext::USER, false, false};
 	static constexpr const char *DefaultValue = "fast";
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::LOCAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct ForceColumnMetadataReuseSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "force_column_metadata_reuse";
-	static constexpr const char *Description =
-	    "Force re-use of row group metadata on a column-level when checkpointing on older storage versions 6 and 7. "
-	    "This breaks storage backward-compatibility with older DuckDB versions.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
@@ -2030,32 +1807,12 @@ struct ForceCompressionSetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct ForceDictFsstModeSetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "force_dict_fsst_mode";
-	static constexpr const char *Description =
-	    "DEBUG SETTING: pins the dict_fsst string compression mode (case-insensitive). 'DEFAULT' follows storage "
-	    "ownership (serenedb-owned -> auto across all modes; native duckdb -> native modes only); 'AUTO' forces auto "
-	    "across all modes; 'AUTO_NATIVE' forces auto across the native modes only (DICTIONARY, DICT_FSST, FSST_ONLY); "
-	    "or pin one mode: 'DICTIONARY', 'DICT_FSST', 'FSST_ONLY', 'DICT_FSST_PLUS', 'FSST_PLUS'";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "DEFAULT";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct FsyncModeSetting {
 	using RETURN_TYPE = FileSyncMode;
 	static constexpr const char *Name = "fsync_mode";
 	static constexpr const char *Description =
 	    "How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database "
-	    "corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.";
+		"corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2066,22 +1823,6 @@ struct FsyncModeSetting {
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct GeometryMinimumShreddingSize {
-	using RETURN_TYPE = int64_t;
-	static constexpr const char *Name = "geometry_minimum_shredding_size";
-	static constexpr const char *Description = "Minimum size of a row group to enable GEOMETRY shredding. Set to -1 to "
-	                                           "disable shredding entirely. Defaults to 1/4th of a row group.";
-	static constexpr const char *InputType = "BIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "30000";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
 struct HomeDirectorySetting {
@@ -2209,60 +1950,6 @@ struct ImmediateTransactionModeSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct IndexScanMaxCountSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "index_scan_max_count";
-	static constexpr const char *Description =
-	    "The maximum index scan count sets a threshold for index scans. If fewer than MAX(index_scan_max_count, "
-	    "index_scan_percentage * total_row_count) rows match, we perform an index scan instead of a table scan.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::USER, false, false};
-	static constexpr const char *DefaultValue = "2048";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct IndexScanPercentageSetting {
-	using RETURN_TYPE = double;
-	static constexpr const char *Name = "index_scan_percentage";
-	static constexpr const char *Description =
-	    "The index scan percentage sets a threshold for index scans. If fewer than MAX(index_scan_max_count, "
-	    "index_scan_percentage * total_row_count) rows match, we perform an index scan instead of a table scan.";
-	static constexpr const char *InputType = "DOUBLE";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::USER, false, false};
-	static constexpr const char *DefaultValue = "0.001";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct InitialColumnSegmentSizeSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "initial_column_segment_size";
-	static constexpr const char *Description =
-	    "The initial memory (in bytes) reserved for the first transient column segment. Must be a power of two. "
-	    "Internally, we subtract the block header size (typically 8 bytes) for segments with or exceeding 1024 bytes. "
-	    "Subsequent segments double in size until reaching the block size.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "2048";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct IntegerDivisionSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "integer_division";
@@ -2284,7 +1971,7 @@ struct IntegerOverflowSetting {
 	static constexpr const char *Name = "integer_overflow";
 	static constexpr const char *Description =
 	    "What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP "
-	    "keeps the low bits of the result (two's complement wraparound).";
+		"keeps the low bits of the result (two's complement wraparound).";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2319,8 +2006,8 @@ struct LateMaterializationLookupMaxRowsSetting {
 	static constexpr const char *Name = "late_materialization_lookup_max_rows";
 	static constexpr const char *Description =
 	    "The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their "
-	    "row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then "
-	    "joins on the row ids, up to late_materialization_max_rows.";
+		"row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then "
+		"joins on the row ids, up to late_materialization_max_rows.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2447,8 +2134,8 @@ struct MatchRecognizeMaxStatesSetting {
 	static constexpr const char *Name = "match_recognize_max_states";
 	static constexpr const char *Description =
 	    "The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the "
-	    "pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would "
-	    "take.";
+		"pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would "
+		"take.";
 	static constexpr const char *InputType = "UBIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2495,8 +2182,8 @@ struct MaxStreamingBufferSizeSetting {
 	static constexpr const char *Name = "max_streaming_buffer_size";
 	static constexpr const char *Description =
 	    "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, "
-	    "and each engine thread may hold, beyond the queue, the units it is still building or handing over from its "
-	    "current chunk.";
+		"and each engine thread may hold, beyond the queue, the units it is still building or handing over from its "
+		"current chunk.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2522,21 +2209,6 @@ struct MaxTempDirectorySizeSetting {
 	static void SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &parameter);
 	static void ResetGlobal(DatabaseInstance *db, DBConfig &config);
 	static Value GetSetting(const ClientContext &context);
-};
-
-struct MaxVacuumTasksSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "max_vacuum_tasks";
-	static constexpr const char *Description = "The maximum number of vacuum tasks to schedule during a checkpoint.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "100";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
 struct MergeJoinThresholdSetting {
@@ -2608,7 +2280,7 @@ struct OrderByNonIntegerLiteralSetting {
 	static constexpr const char *Name = "order_by_non_integer_literal";
 	static constexpr const char *Description =
 	    "Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the "
-	    "check to a silent no-op instead of a binder error.";
+		"check to a silent no-op instead of a binder error.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2769,7 +2441,7 @@ struct PreserveInsertionOrderSetting {
 	static constexpr const char *Name = "preserve_insertion_order";
 	static constexpr const char *Description =
 	    "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any "
-	    "results that do not contain ORDER BY clauses.";
+		"results that do not contain ORDER BY clauses.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2850,7 +2522,7 @@ struct ProfilingRendererSettingsSetting {
 	static constexpr const char *Name = "profiling_renderer_settings";
 	static constexpr const char *Description =
 	    "A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not "
-	    "recognized by the active renderer are ignored.";
+		"recognized by the active renderer are ignored.";
 	static constexpr const char *InputType = "MAP(VARCHAR, VARCHAR)";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2917,7 +2589,7 @@ struct ScalarSubqueryErrorOnMultipleRowsSetting {
 	static constexpr const char *Name = "scalar_subquery_error_on_multiple_rows";
 	static constexpr const char *Description =
 	    "Deprecated setting. Throw an error when a scalar subquery returns more than one row. This will become the "
-	    "default behavior. When disabled, an arbitrary row is returned instead.";
+		"default behavior. When disabled, an arbitrary row is returned instead.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -2981,7 +2653,7 @@ struct ShowBehaviorSetting {
 	static constexpr const char *Name = "show_behavior";
 	static constexpr const char *Description =
 	    "Configures how SHOW resolves a bare identifier. 'auto' describes a table if one exists, else it describes a "
-	    "setting (deprecated). 'table' always describes a table, and 'setting' always describes a setting.";
+		"setting (deprecated). 'table' always describes a table, and 'setting' always describes a setting.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -3030,7 +2702,7 @@ struct StorageCompatibilityVersionSetting {
 	static constexpr const char *Name = "storage_compatibility_version";
 	static constexpr const char *Description =
 	    "Sets the DuckDB version for which data is serialized to the DuckDB file during checkpointing. Can differ from "
-	    "the version of the running database.";
+		"the version of the running database.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -3124,31 +2796,12 @@ struct TransactionIsolationSetting {
 	static Value GetSetting(const ClientContext &context);
 };
 
-struct VacuumRebuildIndexesSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "vacuum_rebuild_indexes";
-	static constexpr const char *Description =
-	    "Deprecated compatibility setting: maximum table row count for rebuilding bound ART indexes when checkpoint "
-	    "vacuum cannot remap their row IDs. 0 disables the rebuild fallback but does not disable index remapping on "
-	    "v2.0 storage. The 'vacuum_rebuild_indexes' ATTACH option overrides this default per database.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = true;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "0";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
 struct ValidateExternalFileCacheSetting {
 	using RETURN_TYPE = CacheValidationMode;
 	static constexpr const char *Name = "validate_external_file_cache";
 	static constexpr const char *Description =
 	    "The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only "
-	    "validates remote cache entries. NO_VALIDATION disables cache validation.";
+		"validates remote cache entries. NO_VALIDATION disables cache validation.";
 	static constexpr const char *InputType = "VARCHAR";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -3166,7 +2819,7 @@ struct VariantMinimumShreddingSizeSetting {
 	static constexpr const char *Name = "variant_minimum_shredding_size";
 	static constexpr const char *Description =
 	    "Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. "
-	    "Defaults to 1/4th of the row group size.";
+		"Defaults to 1/4th of the row group size.";
 	static constexpr const char *InputType = "BIGINT";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -3192,56 +2845,6 @@ struct WarningsAsErrorsSetting {
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct WriteBufferRowGroupCountSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "write_buffer_row_group_count";
-	static constexpr const char *Description = "The amount of row groups to buffer in bulk ingestion prior to flushing "
-	                                           "them together. Reducing this setting can reduce memory consumption.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "5";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct WriteBufferRowGroupMemoryLimitSetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "write_buffer_row_group_memory_limit";
-	static constexpr const char *Description =
-	    "The maximum data to buffer in row groups (in bytes) to buffer prior to flushing them together. When either "
-	    "this limit is reached, or write_buffer_row_group_count is reached, we flush the data to disk. Defaults to 20% "
-	    "of the memory limit divided by the thread count.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static void SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &parameter);
-	static void ResetGlobal(DatabaseInstance *db, DBConfig &config);
-	static Value GetSetting(const ClientContext &context);
-};
-
-struct ZstdMinStringLengthSetting {
-	using RETURN_TYPE = idx_t;
-	static constexpr const char *Name = "zstd_min_string_length";
-	static constexpr const char *Description =
-	    "The (average) minimum length at which to enable ZSTD compression, defaults to 4096.";
-	static constexpr const char *InputType = "UBIGINT";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "4096";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
 struct GeneratedSettingInfo {

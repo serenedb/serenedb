@@ -54,7 +54,6 @@ The following metadata functions are available:
 | [`sdb_constraints()`](#sdb_constraints) | Constraints defined on tables |
 | [`sdb_coordinate_systems()`](#sdb_coordinate_systems) | Available coordinate reference systems (CRS) |
 | [`sdb_databases()`](#sdb_databases) | Databases accessible from the current process |
-| [`sdb_dependencies()`](#sdb_dependencies) | Dependencies between database objects |
 | [`sdb_functions()`](#sdb_functions) | Functions and macros |
 | [`sdb_indexes()`](#sdb_indexes) | Secondary indexes |
 | [`sdb_job_runs()`](#sdb_job_runs) | Most recent runs of scheduled jobs |
@@ -172,22 +171,6 @@ Apart from the database associated at startup, the list also includes databases 
 | `type`          | The type indicates the type of RDBMS implemented by the attached database. For SereneDB databases, that value is `serenedb`. | `VARCHAR`               |
 | `readonly`      | Denotes whether the database is read-only.                                                                                 | `BOOLEAN`               |
 | `options`       | The options used in the `ATTACH` statement, as a map of option names to their string values.                               | `MAP(VARCHAR, VARCHAR)` |
-
-## `sdb_dependencies`
-
-The `sdb_dependencies()` function provides metadata about the dependencies available in the SereneDB instance.
-
-<SqlLogicTest id="sql/functions/metadata/example_009" />
-
-| Column        | Description                                                  | Type      |
-| :------------ | :----------------------------------------------------------- | :-------- |
-| `classid`     | Always 0                                                     | `BIGINT`  |
-| `objid`       | The internal id of the object.                               | `BIGINT`  |
-| `objsubid`    | Always 0                                                     | `INTEGER` |
-| `refclassid`  | Always 0                                                     | `BIGINT`  |
-| `refobjid`    | The internal id of the dependent object.                     | `BIGINT`  |
-| `refobjsubid` | Always 0                                                     | `INTEGER` |
-| `deptype`     | The type of dependency. Either regular (n) or automatic (a). | `VARCHAR` |
 
 ## `sdb_functions`
 

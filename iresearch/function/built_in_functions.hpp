@@ -52,7 +52,6 @@ private:
 	}
 
 	// table-producing functions
-	void RegisterTableScanFunctions();
 	void RegisterSQLiteFunctions();
 	void RegisterReadFunctions();
 	void RegisterTableFunctions();

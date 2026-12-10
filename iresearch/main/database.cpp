@@ -13,7 +13,6 @@
 #include "iresearch/execution/operator/helper/physical_set.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/types/type_manager.hpp"
-#include "iresearch/function/compression_function.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/capi/extension_api.hpp"
@@ -35,7 +34,6 @@
 #include "iresearch/planner/extension_callback.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/compression/empty_validity.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/memory_file_system.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -46,7 +44,6 @@
 #include "iresearch/storage/shared_object_cache.hpp"
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "mbedtls_wrapper.hpp"
 
@@ -59,7 +56,6 @@
 namespace duckdb {
 
 DBConfig::DBConfig() {
-	compression_functions = make_uniq<CompressionFunctionSet>();
 	encoding_functions = make_uniq<EncodingFunctionSet>();
 	encoding_functions->Initialize(*this);
 	arrow_extensions = make_uniq<ArrowTypeExtensionSet>();
@@ -208,7 +204,7 @@ ConnectionManager &ConnectionManager::Get(ClientContext &context) {
 	return ConnectionManager::Get(DatabaseInstance::GetDatabase(context));
 }
 
-static void RefuseDuckDBDatabase(const string &path) {
+[[noreturn]] static void RefuseDuckDBDatabase(const string &path) {
 	if (DBConfig::IsInMemoryDatabase(path.c_str())) {
 		throw NotImplementedException("Cannot attach \"%s\": DuckDB in-memory databases are not supported", path);
 	}
@@ -235,10 +231,7 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 			                                         options);
 		}
 	}
-	if (!options.is_main_database) {
-		RefuseDuckDBDatabase(info.path);
-	}
-	return make_shared_ptr<AttachedDatabase>(*this, catalog, info.name, info.path, options);
+	RefuseDuckDBDatabase(info.path);
 }
 
 void DatabaseInstance::CreateMainDatabase() {
@@ -429,7 +422,7 @@ shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
 	auto instance = make_shared_ptr<DatabaseInstance>();
 	instance->InitializeEmpty(config);
 	auto db = make_shared_ptr<DuckDB>(*instance);
-	if (instance->config.options.load_extensions) {
+	if (instance->config.options.load_extensions && instance->config.create_internal_catalog) {
 		ExtensionHelper::LoadAllExtensions(*db);
 	}
 	return db;
@@ -475,6 +468,10 @@ SharedObjectCache &DatabaseInstance::GetSharedObjectCache() {
 
 ObjectCache &DatabaseInstance::GetObjectCache() {
 	return *object_cache;
+}
+
+ObjectCache &ObjectCache::GetObjectCache(ClientContext &context) {
+	return context.db->GetObjectCache();
 }
 
 FileSystem &DatabaseInstance::GetFileSystem() {

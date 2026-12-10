@@ -11,7 +11,6 @@
 
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/dependency/dependency_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/privileges.hpp"
@@ -78,7 +77,6 @@
 #include "iresearch/common/enums/result_lifetime.hpp"
 #include "iresearch/common/enums/result_ordering.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/enums/row_group_append_mode.hpp"
 #include "iresearch/common/enums/row_id_handling.hpp"
 #include "iresearch/common/enums/set_operation_type.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
@@ -94,10 +92,8 @@
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/enums/tuple_data_layout_enums.hpp"
-#include "iresearch/common/enums/undo_flags.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/enums/view_security_type.hpp"
-#include "iresearch/common/enums/wal_type.hpp"
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception_format_value.hpp"
@@ -119,7 +115,6 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
-#include "iresearch/common/types/conflict_manager.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
@@ -134,12 +129,6 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/union_vector.hpp"
 #include "iresearch/execution/adaptive_filter.hpp"
-#include "iresearch/execution/index/art/art.hpp"
-#include "iresearch/execution/index/art/art_scanner.hpp"
-#include "iresearch/execution/index/art/iterator.hpp"
-#include "iresearch/execution/index/art/node.hpp"
-#include "iresearch/execution/index/bound_index.hpp"
-#include "iresearch/execution/index/unbound_index.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_state.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
@@ -164,7 +153,6 @@
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/aggregate_state_serialization.hpp"
 #include "iresearch/function/arg_properties.hpp"
-#include "iresearch/function/compression_function.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/macro_function.hpp"
@@ -182,7 +170,6 @@
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/capi/capi_internal.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/error_manager.hpp"
@@ -259,96 +246,14 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/caching_mode.hpp"
-#include "iresearch/storage/compression/bitpacking.hpp"
-#include "iresearch/storage/compression/dict_fsst/common.hpp"
 #include "iresearch/storage/magic_bytes.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
-#include "iresearch/storage/storage_options.hpp"
-#include "iresearch/storage/table/chunk_info.hpp"
-#include "iresearch/storage/table/column_data.hpp"
-#include "iresearch/storage/table/column_segment.hpp"
-#include "iresearch/storage/table/index_entry.hpp"
-#include "iresearch/storage/table/row_group_collection.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
-#include "iresearch/storage/table/scan_state.hpp"
-#include "iresearch/storage/table/segment_tree.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 
 namespace duckdb {
-
-const StringUtil::EnumStringLiteral *GetARTConflictTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ARTConflictType::NO_CONFLICT), "NO_CONFLICT" },
-		{ static_cast<uint32_t>(ARTConflictType::CONSTRAINT), "CONSTRAINT" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ARTConflictType>(ARTConflictType value) {
-	return StringUtil::EnumToString(GetARTConflictTypeValues(), 2, "ARTConflictType", static_cast<uint32_t>(value));
-}
-
-template<>
-ARTConflictType EnumUtil::FromString<ARTConflictType>(std::string_view value) {
-	return static_cast<ARTConflictType>(StringUtil::StringToEnum(GetARTConflictTypeValues(), 2, "ARTConflictType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetARTScanNodeResultValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ARTScanNodeResult::SCAN_CHILDREN), "SCAN_CHILDREN" },
-		{ static_cast<uint32_t>(ARTScanNodeResult::SKIP), "SKIP" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ARTScanNodeResult>(ARTScanNodeResult value) {
-	return StringUtil::EnumToString(GetARTScanNodeResultValues(), 2, "ARTScanNodeResult", static_cast<uint32_t>(value));
-}
-
-template<>
-ARTScanNodeResult EnumUtil::FromString<ARTScanNodeResult>(std::string_view value) {
-	return static_cast<ARTScanNodeResult>(StringUtil::StringToEnum(GetARTScanNodeResultValues(), 2, "ARTScanNodeResult", value));
-}
-
-const StringUtil::EnumStringLiteral *GetARTScanProgressValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ARTScanProgress::COMPLETED), "COMPLETED" },
-		{ static_cast<uint32_t>(ARTScanProgress::PAUSED), "PAUSED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ARTScanProgress>(ARTScanProgress value) {
-	return StringUtil::EnumToString(GetARTScanProgressValues(), 2, "ARTScanProgress", static_cast<uint32_t>(value));
-}
-
-template<>
-ARTScanProgress EnumUtil::FromString<ARTScanProgress>(std::string_view value) {
-	return static_cast<ARTScanProgress>(StringUtil::StringToEnum(GetARTScanProgressValues(), 2, "ARTScanProgress", value));
-}
-
-const StringUtil::EnumStringLiteral *GetARTSearchResultValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ARTSearchResult::COMPLETED), "COMPLETED" },
-		{ static_cast<uint32_t>(ARTSearchResult::CAPACITY_EXCEEDED), "CAPACITY_EXCEEDED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ARTSearchResult>(ARTSearchResult value) {
-	return StringUtil::EnumToString(GetARTSearchResultValues(), 2, "ARTSearchResult", static_cast<uint32_t>(value));
-}
-
-template<>
-ARTSearchResult EnumUtil::FromString<ARTSearchResult>(std::string_view value) {
-	return static_cast<ARTSearchResult>(StringUtil::StringToEnum(GetARTSearchResultValues(), 2, "ARTSearchResult", value));
-}
 
 const StringUtil::EnumStringLiteral *GetAccessModeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
@@ -1175,28 +1080,6 @@ BindingMode EnumUtil::FromString<BindingMode>(std::string_view value) {
 	return static_cast<BindingMode>(StringUtil::StringToEnum(GetBindingModeValues(), 5, "BindingMode", value));
 }
 
-const StringUtil::EnumStringLiteral *GetBitpackingModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(BitpackingMode::INVALID), "INVALID" },
-		{ static_cast<uint32_t>(BitpackingMode::AUTO), "AUTO" },
-		{ static_cast<uint32_t>(BitpackingMode::CONSTANT), "CONSTANT" },
-		{ static_cast<uint32_t>(BitpackingMode::CONSTANT_DELTA), "CONSTANT_DELTA" },
-		{ static_cast<uint32_t>(BitpackingMode::DELTA_FOR), "DELTA_FOR" },
-		{ static_cast<uint32_t>(BitpackingMode::FOR), "FOR" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<BitpackingMode>(BitpackingMode value) {
-	return StringUtil::EnumToString(GetBitpackingModeValues(), 6, "BitpackingMode", static_cast<uint32_t>(value));
-}
-
-template<>
-BitpackingMode EnumUtil::FromString<BitpackingMode>(std::string_view value) {
-	return static_cast<BitpackingMode>(StringUtil::StringToEnum(GetBitpackingModeValues(), 6, "BitpackingMode", value));
-}
-
 const StringUtil::EnumStringLiteral *GetBlockIteratorStateTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(BlockIteratorStateType::IN_MEMORY), "IN_MEMORY" },
@@ -1231,24 +1114,6 @@ const char* EnumUtil::ToChars<BlockState>(BlockState value) {
 template<>
 BlockState EnumUtil::FromString<BlockState>(std::string_view value) {
 	return static_cast<BlockState>(StringUtil::StringToEnum(GetBlockStateValues(), 2, "BlockState", value));
-}
-
-const StringUtil::EnumStringLiteral *GetBufferedIndexReplayValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(BufferedIndexReplay::INSERT_ENTRY), "INSERT_ENTRY" },
-		{ static_cast<uint32_t>(BufferedIndexReplay::DEL_ENTRY), "DEL_ENTRY" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<BufferedIndexReplay>(BufferedIndexReplay value) {
-	return StringUtil::EnumToString(GetBufferedIndexReplayValues(), 2, "BufferedIndexReplay", static_cast<uint32_t>(value));
-}
-
-template<>
-BufferedIndexReplay EnumUtil::FromString<BufferedIndexReplay>(std::string_view value) {
-	return static_cast<BufferedIndexReplay>(StringUtil::StringToEnum(GetBufferedIndexReplayValues(), 2, "BufferedIndexReplay", value));
 }
 
 const StringUtil::EnumStringLiteral *GetCAPIResultSetTypeValues() {
@@ -1477,25 +1342,6 @@ CheckpointAbort EnumUtil::FromString<CheckpointAbort>(std::string_view value) {
 	return static_cast<CheckpointAbort>(StringUtil::StringToEnum(GetCheckpointAbortValues(), 10, "CheckpointAbort", value));
 }
 
-const StringUtil::EnumStringLiteral *GetChunkInfoTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ChunkInfoType::CONSTANT_INFO), "CONSTANT_INFO" },
-		{ static_cast<uint32_t>(ChunkInfoType::VECTOR_INFO), "VECTOR_INFO" },
-		{ static_cast<uint32_t>(ChunkInfoType::EMPTY_INFO), "EMPTY_INFO" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ChunkInfoType>(ChunkInfoType value) {
-	return StringUtil::EnumToString(GetChunkInfoTypeValues(), 3, "ChunkInfoType", static_cast<uint32_t>(value));
-}
-
-template<>
-ChunkInfoType EnumUtil::FromString<ChunkInfoType>(std::string_view value) {
-	return static_cast<ChunkInfoType>(StringUtil::StringToEnum(GetChunkInfoTypeValues(), 3, "ChunkInfoType", value));
-}
-
 const StringUtil::EnumStringLiteral *GetClientInterruptStateValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(ClientInterruptState::NOT_INTERRUPTED), "NOT_INTERRUPTED" },
@@ -1570,24 +1416,6 @@ const char* EnumUtil::ToChars<ColumnIndexType>(ColumnIndexType value) {
 template<>
 ColumnIndexType EnumUtil::FromString<ColumnIndexType>(std::string_view value) {
 	return static_cast<ColumnIndexType>(StringUtil::StringToEnum(GetColumnIndexTypeValues(), 3, "ColumnIndexType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetColumnSegmentTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ColumnSegmentType::TRANSIENT), "TRANSIENT" },
-		{ static_cast<uint32_t>(ColumnSegmentType::PERSISTENT), "PERSISTENT" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ColumnSegmentType>(ColumnSegmentType value) {
-	return StringUtil::EnumToString(GetColumnSegmentTypeValues(), 2, "ColumnSegmentType", static_cast<uint32_t>(value));
-}
-
-template<>
-ColumnSegmentType EnumUtil::FromString<ColumnSegmentType>(std::string_view value) {
-	return static_cast<ColumnSegmentType>(StringUtil::StringToEnum(GetColumnSegmentTypeValues(), 2, "ColumnSegmentType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetCompressedMaterializationDirectionValues() {
@@ -1673,42 +1501,6 @@ const char* EnumUtil::ToChars<CompressionType>(CompressionType value) {
 template<>
 CompressionType EnumUtil::FromString<CompressionType>(std::string_view value) {
 	return static_cast<CompressionType>(StringUtil::StringToEnum(GetCompressionTypeValues(), 31, "CompressionType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetCompressionValidityValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(CompressionValidity::REQUIRES_VALIDITY), "REQUIRES_VALIDITY" },
-		{ static_cast<uint32_t>(CompressionValidity::NO_VALIDITY_REQUIRED), "NO_VALIDITY_REQUIRED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<CompressionValidity>(CompressionValidity value) {
-	return StringUtil::EnumToString(GetCompressionValidityValues(), 2, "CompressionValidity", static_cast<uint32_t>(value));
-}
-
-template<>
-CompressionValidity EnumUtil::FromString<CompressionValidity>(std::string_view value) {
-	return static_cast<CompressionValidity>(StringUtil::StringToEnum(GetCompressionValidityValues(), 2, "CompressionValidity", value));
-}
-
-const StringUtil::EnumStringLiteral *GetConflictManagerModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ConflictManagerMode::SCAN), "SCAN" },
-		{ static_cast<uint32_t>(ConflictManagerMode::THROW), "THROW" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ConflictManagerMode>(ConflictManagerMode value) {
-	return StringUtil::EnumToString(GetConflictManagerModeValues(), 2, "ConflictManagerMode", static_cast<uint32_t>(value));
-}
-
-template<>
-ConflictManagerMode EnumUtil::FromString<ConflictManagerMode>(std::string_view value) {
-	return static_cast<ConflictManagerMode>(StringUtil::StringToEnum(GetConflictManagerModeValues(), 2, "ConflictManagerMode", value));
 }
 
 const StringUtil::EnumStringLiteral *GetConstraintCheckModeValues() {
@@ -2286,43 +2078,6 @@ DeferredRuntimeFilterType EnumUtil::FromString<DeferredRuntimeFilterType>(std::s
 	return static_cast<DeferredRuntimeFilterType>(StringUtil::StringToEnum(GetDeferredRuntimeFilterTypeValues(), 2, "DeferredRuntimeFilterType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetDeleteIdStateValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(DeleteIdState::CONSTANT), "CONSTANT" },
-		{ static_cast<uint32_t>(DeleteIdState::MASKED), "MASKED" },
-		{ static_cast<uint32_t>(DeleteIdState::ARRAY), "ARRAY" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<DeleteIdState>(DeleteIdState value) {
-	return StringUtil::EnumToString(GetDeleteIdStateValues(), 3, "DeleteIdState", static_cast<uint32_t>(value));
-}
-
-template<>
-DeleteIdState EnumUtil::FromString<DeleteIdState>(std::string_view value) {
-	return static_cast<DeleteIdState>(StringUtil::StringToEnum(GetDeleteIdStateValues(), 3, "DeleteIdState", value));
-}
-
-const StringUtil::EnumStringLiteral *GetDependencyEntryTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(DependencyEntryType::SUBJECT), "SUBJECT" },
-		{ static_cast<uint32_t>(DependencyEntryType::DEPENDENT), "DEPENDENT" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<DependencyEntryType>(DependencyEntryType value) {
-	return StringUtil::EnumToString(GetDependencyEntryTypeValues(), 2, "DependencyEntryType", static_cast<uint32_t>(value));
-}
-
-template<>
-DependencyEntryType EnumUtil::FromString<DependencyEntryType>(std::string_view value) {
-	return static_cast<DependencyEntryType>(StringUtil::StringToEnum(GetDependencyEntryTypeValues(), 2, "DependencyEntryType", value));
-}
-
 const StringUtil::EnumStringLiteral *GetDeprecatedIndexTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(DeprecatedIndexType::INVALID), "INVALID" },
@@ -2378,28 +2133,6 @@ const char* EnumUtil::ToChars<DialectCompatibilityMode>(DialectCompatibilityMode
 template<>
 DialectCompatibilityMode EnumUtil::FromString<DialectCompatibilityMode>(std::string_view value) {
 	return static_cast<DialectCompatibilityMode>(StringUtil::StringToEnum(GetDialectCompatibilityModeValues(), 2, "DialectCompatibilityMode", value));
-}
-
-const StringUtil::EnumStringLiteral *GetDictFSSTModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(DictFSSTMode::DICTIONARY), "DICTIONARY" },
-		{ static_cast<uint32_t>(DictFSSTMode::DICT_FSST), "DICT_FSST" },
-		{ static_cast<uint32_t>(DictFSSTMode::FSST_ONLY), "FSST_ONLY" },
-		{ static_cast<uint32_t>(DictFSSTMode::DICT_FSST_PLUS), "DICT_FSST_PLUS" },
-		{ static_cast<uint32_t>(DictFSSTMode::FSST_PLUS), "FSST_PLUS" },
-		{ static_cast<uint32_t>(DictFSSTMode::COUNT), "COUNT" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<DictFSSTMode>(DictFSSTMode value) {
-	return StringUtil::EnumToString(GetDictFSSTModeValues(), 6, "DictFSSTMode", static_cast<uint32_t>(value));
-}
-
-template<>
-DictFSSTMode EnumUtil::FromString<DictFSSTMode>(std::string_view value) {
-	return static_cast<DictFSSTMode>(StringUtil::StringToEnum(GetDictFSSTModeValues(), 6, "DictFSSTMode", value));
 }
 
 const StringUtil::EnumStringLiteral *GetDiscardTargetValues() {
@@ -2966,25 +2699,6 @@ ExtraDropInfoType EnumUtil::FromString<ExtraDropInfoType>(std::string_view value
 	return static_cast<ExtraDropInfoType>(StringUtil::StringToEnum(GetExtraDropInfoTypeValues(), 4, "ExtraDropInfoType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetExtraPersistentColumnDataTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtraPersistentColumnDataType::INVALID), "INVALID" },
-		{ static_cast<uint32_t>(ExtraPersistentColumnDataType::VARIANT), "VARIANT" },
-		{ static_cast<uint32_t>(ExtraPersistentColumnDataType::GEOMETRY), "GEOMETRY" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtraPersistentColumnDataType>(ExtraPersistentColumnDataType value) {
-	return StringUtil::EnumToString(GetExtraPersistentColumnDataTypeValues(), 3, "ExtraPersistentColumnDataType", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtraPersistentColumnDataType EnumUtil::FromString<ExtraPersistentColumnDataType>(std::string_view value) {
-	return static_cast<ExtraPersistentColumnDataType>(StringUtil::StringToEnum(GetExtraPersistentColumnDataTypeValues(), 3, "ExtraPersistentColumnDataType", value));
-}
-
 const StringUtil::EnumStringLiteral *GetFileBufferTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(FileBufferType::BLOCK), "BLOCK" },
@@ -3335,24 +3049,6 @@ FunctionStability EnumUtil::FromString<FunctionStability>(std::string_view value
 	return static_cast<FunctionStability>(StringUtil::StringToEnum(GetFunctionStabilityValues(), 3, "FunctionStability", value));
 }
 
-const StringUtil::EnumStringLiteral *GetGateStatusValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(GateStatus::GATE_NOT_SET), "GATE_NOT_SET" },
-		{ static_cast<uint32_t>(GateStatus::GATE_SET), "GATE_SET" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<GateStatus>(GateStatus value) {
-	return StringUtil::EnumToString(GetGateStatusValues(), 2, "GateStatus", static_cast<uint32_t>(value));
-}
-
-template<>
-GateStatus EnumUtil::FromString<GateStatus>(std::string_view value) {
-	return static_cast<GateStatus>(StringUtil::StringToEnum(GetGateStatusValues(), 2, "GateStatus", value));
-}
-
 const StringUtil::EnumStringLiteral *GetGeometryStorageTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(GeometryStorageType::SPATIAL), "SPATIAL" },
@@ -3595,45 +3291,6 @@ IdentifierCaseMode EnumUtil::FromString<IdentifierCaseMode>(std::string_view val
 	return static_cast<IdentifierCaseMode>(StringUtil::StringToEnum(GetIdentifierCaseModeValues(), 3, "IdentifierCaseMode", value));
 }
 
-const StringUtil::EnumStringLiteral *GetIndexAppendModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(IndexAppendMode::DEFAULT), "DEFAULT" },
-		{ static_cast<uint32_t>(IndexAppendMode::IGNORE_DUPLICATES), "IGNORE_DUPLICATES" },
-		{ static_cast<uint32_t>(IndexAppendMode::INSERT_DUPLICATES), "INSERT_DUPLICATES" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<IndexAppendMode>(IndexAppendMode value) {
-	return StringUtil::EnumToString(GetIndexAppendModeValues(), 3, "IndexAppendMode", static_cast<uint32_t>(value));
-}
-
-template<>
-IndexAppendMode EnumUtil::FromString<IndexAppendMode>(std::string_view value) {
-	return static_cast<IndexAppendMode>(StringUtil::StringToEnum(GetIndexAppendModeValues(), 3, "IndexAppendMode", value));
-}
-
-const StringUtil::EnumStringLiteral *GetIndexBindStateValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(IndexBindState::UNBOUND), "UNBOUND" },
-		{ static_cast<uint32_t>(IndexBindState::BINDING), "BINDING" },
-		{ static_cast<uint32_t>(IndexBindState::BOUND), "BOUND" },
-		{ static_cast<uint32_t>(IndexBindState::RETIRED), "RETIRED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<IndexBindState>(IndexBindState value) {
-	return StringUtil::EnumToString(GetIndexBindStateValues(), 4, "IndexBindState", static_cast<uint32_t>(value));
-}
-
-template<>
-IndexBindState EnumUtil::FromString<IndexBindState>(std::string_view value) {
-	return static_cast<IndexBindState>(StringUtil::StringToEnum(GetIndexBindStateValues(), 4, "IndexBindState", value));
-}
-
 const StringUtil::EnumStringLiteral *GetIndexConstraintTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(IndexConstraintType::NONE), "NONE" },
@@ -3652,25 +3309,6 @@ const char* EnumUtil::ToChars<IndexConstraintType>(IndexConstraintType value) {
 template<>
 IndexConstraintType EnumUtil::FromString<IndexConstraintType>(std::string_view value) {
 	return static_cast<IndexConstraintType>(StringUtil::StringToEnum(GetIndexConstraintTypeValues(), 4, "IndexConstraintType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetIndexDeltaTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(IndexDeltaType::DELETED_ROWS_IN_USE), "DELETED_ROWS_IN_USE" },
-		{ static_cast<uint32_t>(IndexDeltaType::ADDED_DATA_DURING_CHECKPOINT), "ADDED_DATA_DURING_CHECKPOINT" },
-		{ static_cast<uint32_t>(IndexDeltaType::REMOVED_DATA_DURING_CHECKPOINT), "REMOVED_DATA_DURING_CHECKPOINT" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<IndexDeltaType>(IndexDeltaType value) {
-	return StringUtil::EnumToString(GetIndexDeltaTypeValues(), 3, "IndexDeltaType", static_cast<uint32_t>(value));
-}
-
-template<>
-IndexDeltaType EnumUtil::FromString<IndexDeltaType>(std::string_view value) {
-	return static_cast<IndexDeltaType>(StringUtil::StringToEnum(GetIndexDeltaTypeValues(), 3, "IndexDeltaType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetInsertColumnOrderValues() {
@@ -4482,25 +4120,6 @@ LogicalTypeInfoType EnumUtil::FromString<LogicalTypeInfoType>(std::string_view v
 	return static_cast<LogicalTypeInfoType>(StringUtil::StringToEnum(GetLogicalTypeInfoTypeValues(), 14, "LogicalTypeInfoType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetLookupResultTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(LookupResultType::LOOKUP_MISS), "LOOKUP_MISS" },
-		{ static_cast<uint32_t>(LookupResultType::LOOKUP_HIT), "LOOKUP_HIT" },
-		{ static_cast<uint32_t>(LookupResultType::LOOKUP_NULL), "LOOKUP_NULL" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<LookupResultType>(LookupResultType value) {
-	return StringUtil::EnumToString(GetLookupResultTypeValues(), 3, "LookupResultType", static_cast<uint32_t>(value));
-}
-
-template<>
-LookupResultType EnumUtil::FromString<LookupResultType>(std::string_view value) {
-	return static_cast<LookupResultType>(StringUtil::StringToEnum(GetLookupResultTypeValues(), 3, "LookupResultType", value));
-}
-
 const StringUtil::EnumStringLiteral *GetMacroTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(MacroType::VOID_MACRO), "VOID_MACRO" },
@@ -4854,32 +4473,6 @@ const char* EnumUtil::ToChars<MultiFileJobState>(MultiFileJobState value) {
 template<>
 MultiFileJobState EnumUtil::FromString<MultiFileJobState>(std::string_view value) {
 	return static_cast<MultiFileJobState>(StringUtil::StringToEnum(GetMultiFileJobStateValues(), 4, "MultiFileJobState", value));
-}
-
-const StringUtil::EnumStringLiteral *GetNTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(NType::PREFIX), "PREFIX" },
-		{ static_cast<uint32_t>(NType::LEAF), "LEAF" },
-		{ static_cast<uint32_t>(NType::NODE_4), "NODE_4" },
-		{ static_cast<uint32_t>(NType::NODE_16), "NODE_16" },
-		{ static_cast<uint32_t>(NType::NODE_48), "NODE_48" },
-		{ static_cast<uint32_t>(NType::NODE_256), "NODE_256" },
-		{ static_cast<uint32_t>(NType::LEAF_INLINED), "LEAF_INLINED" },
-		{ static_cast<uint32_t>(NType::NODE_7_LEAF), "NODE_7_LEAF" },
-		{ static_cast<uint32_t>(NType::NODE_15_LEAF), "NODE_15_LEAF" },
-		{ static_cast<uint32_t>(NType::NODE_256_LEAF), "NODE_256_LEAF" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<NType>(NType value) {
-	return StringUtil::EnumToString(GetNTypeValues(), 10, "NType", static_cast<uint32_t>(value));
-}
-
-template<>
-NType EnumUtil::FromString<NType>(std::string_view value) {
-	return static_cast<NType>(StringUtil::StringToEnum(GetNTypeValues(), 10, "NType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetNewLineIdentifierValues() {
@@ -6437,25 +6030,6 @@ RoleUse EnumUtil::FromString<RoleUse>(std::string_view value) {
 	return static_cast<RoleUse>(StringUtil::StringToEnum(GetRoleUseValues(), 4, "RoleUse", value));
 }
 
-const StringUtil::EnumStringLiteral *GetRowGroupAppendModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(RowGroupAppendMode::APPEND_TO_EXISTING), "APPEND_TO_EXISTING" },
-		{ static_cast<uint32_t>(RowGroupAppendMode::SUGGEST_NEW), "SUGGEST_NEW" },
-		{ static_cast<uint32_t>(RowGroupAppendMode::REQUIRE_NEW), "REQUIRE_NEW" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<RowGroupAppendMode>(RowGroupAppendMode value) {
-	return StringUtil::EnumToString(GetRowGroupAppendModeValues(), 3, "RowGroupAppendMode", static_cast<uint32_t>(value));
-}
-
-template<>
-RowGroupAppendMode EnumUtil::FromString<RowGroupAppendMode>(std::string_view value) {
-	return static_cast<RowGroupAppendMode>(StringUtil::StringToEnum(GetRowGroupAppendModeValues(), 3, "RowGroupAppendMode", value));
-}
-
 const StringUtil::EnumStringLiteral *GetRowIdHandlingValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(RowIdHandling::ASSUME_UNIQUE), "ASSUME_UNIQUE" },
@@ -6662,24 +6236,6 @@ const char* EnumUtil::ToChars<SecretSerializationType>(SecretSerializationType v
 template<>
 SecretSerializationType EnumUtil::FromString<SecretSerializationType>(std::string_view value) {
 	return static_cast<SecretSerializationType>(StringUtil::StringToEnum(GetSecretSerializationTypeValues(), 2, "SecretSerializationType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetSegmentTreeVerifyModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(SegmentTreeVerifyMode::CONTIGUOUS), "CONTIGUOUS" },
-		{ static_cast<uint32_t>(SegmentTreeVerifyMode::NON_OVERLAPPING), "NON_OVERLAPPING" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<SegmentTreeVerifyMode>(SegmentTreeVerifyMode value) {
-	return StringUtil::EnumToString(GetSegmentTreeVerifyModeValues(), 2, "SegmentTreeVerifyMode", static_cast<uint32_t>(value));
-}
-
-template<>
-SegmentTreeVerifyMode EnumUtil::FromString<SegmentTreeVerifyMode>(std::string_view value) {
-	return static_cast<SegmentTreeVerifyMode>(StringUtil::StringToEnum(GetSegmentTreeVerifyModeValues(), 2, "SegmentTreeVerifyMode", value));
 }
 
 const StringUtil::EnumStringLiteral *GetSelectivityOptionalFilterTypeValues() {
@@ -7995,29 +7551,6 @@ TupleDataValidityType EnumUtil::FromString<TupleDataValidityType>(std::string_vi
 	return static_cast<TupleDataValidityType>(StringUtil::StringToEnum(GetTupleDataValidityTypeValues(), 2, "TupleDataValidityType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetUndoFlagsValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(UndoFlags::EMPTY_ENTRY), "EMPTY_ENTRY" },
-		{ static_cast<uint32_t>(UndoFlags::CATALOG_ENTRY), "CATALOG_ENTRY" },
-		{ static_cast<uint32_t>(UndoFlags::INSERT_TUPLE), "INSERT_TUPLE" },
-		{ static_cast<uint32_t>(UndoFlags::DELETE_TUPLE), "DELETE_TUPLE" },
-		{ static_cast<uint32_t>(UndoFlags::UPDATE_TUPLE), "UPDATE_TUPLE" },
-		{ static_cast<uint32_t>(UndoFlags::SEQUENCE_VALUE), "SEQUENCE_VALUE" },
-		{ static_cast<uint32_t>(UndoFlags::ATTACHED_DATABASE), "ATTACHED_DATABASE" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<UndoFlags>(UndoFlags value) {
-	return StringUtil::EnumToString(GetUndoFlagsValues(), 7, "UndoFlags", static_cast<uint32_t>(value));
-}
-
-template<>
-UndoFlags EnumUtil::FromString<UndoFlags>(std::string_view value) {
-	return static_cast<UndoFlags>(StringUtil::StringToEnum(GetUndoFlagsValues(), 7, "UndoFlags", value));
-}
-
 const StringUtil::EnumStringLiteral *GetUnionInvalidReasonValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(UnionInvalidReason::VALID), "VALID" },
@@ -8076,26 +7609,6 @@ const char* EnumUtil::ToChars<Utf8Validation>(Utf8Validation value) {
 template<>
 Utf8Validation EnumUtil::FromString<Utf8Validation>(std::string_view value) {
 	return static_cast<Utf8Validation>(StringUtil::StringToEnum(GetUtf8ValidationValues(), 3, "Utf8Validation", value));
-}
-
-const StringUtil::EnumStringLiteral *GetVacuumIndexStrategyValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(VacuumIndexStrategy::KEEP_ROW_IDS), "KEEP_ROW_IDS" },
-		{ static_cast<uint32_t>(VacuumIndexStrategy::NO_INDEXES), "NO_INDEXES" },
-		{ static_cast<uint32_t>(VacuumIndexStrategy::REBUILD), "REBUILD" },
-		{ static_cast<uint32_t>(VacuumIndexStrategy::REMAP), "REMAP" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<VacuumIndexStrategy>(VacuumIndexStrategy value) {
-	return StringUtil::EnumToString(GetVacuumIndexStrategyValues(), 4, "VacuumIndexStrategy", static_cast<uint32_t>(value));
-}
-
-template<>
-VacuumIndexStrategy EnumUtil::FromString<VacuumIndexStrategy>(std::string_view value) {
-	return static_cast<VacuumIndexStrategy>(StringUtil::StringToEnum(GetVacuumIndexStrategyValues(), 4, "VacuumIndexStrategy", value));
 }
 
 const StringUtil::EnumStringLiteral *GetValueRenderingValues() {
@@ -8283,25 +7796,6 @@ VectorBufferType EnumUtil::FromString<VectorBufferType>(std::string_view value) 
 	return static_cast<VectorBufferType>(StringUtil::StringToEnum(GetVectorBufferTypeValues(), 9, "VectorBufferType", value));
 }
 
-const StringUtil::EnumStringLiteral *GetVectorPrepareStateValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(VectorPrepareState::NONE), "NONE" },
-		{ static_cast<uint32_t>(VectorPrepareState::PREPARED), "PREPARED" },
-		{ static_cast<uint32_t>(VectorPrepareState::IO_REGISTERED), "IO_REGISTERED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<VectorPrepareState>(VectorPrepareState value) {
-	return StringUtil::EnumToString(GetVectorPrepareStateValues(), 3, "VectorPrepareState", static_cast<uint32_t>(value));
-}
-
-template<>
-VectorPrepareState EnumUtil::FromString<VectorPrepareState>(std::string_view value) {
-	return static_cast<VectorPrepareState>(StringUtil::StringToEnum(GetVectorPrepareStateValues(), 3, "VectorPrepareState", value));
-}
-
 const StringUtil::EnumStringLiteral *GetVectorTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(VectorType::FLAT_VECTOR), "FLAT_VECTOR" },
@@ -8322,44 +7816,6 @@ const char* EnumUtil::ToChars<VectorType>(VectorType value) {
 template<>
 VectorType EnumUtil::FromString<VectorType>(std::string_view value) {
 	return static_cast<VectorType>(StringUtil::StringToEnum(GetVectorTypeValues(), 6, "VectorType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetVerifyExistenceTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(VerifyExistenceType::APPEND), "APPEND" },
-		{ static_cast<uint32_t>(VerifyExistenceType::APPEND_FK), "APPEND_FK" },
-		{ static_cast<uint32_t>(VerifyExistenceType::DELETE_FK), "DELETE_FK" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<VerifyExistenceType>(VerifyExistenceType value) {
-	return StringUtil::EnumToString(GetVerifyExistenceTypeValues(), 3, "VerifyExistenceType", static_cast<uint32_t>(value));
-}
-
-template<>
-VerifyExistenceType EnumUtil::FromString<VerifyExistenceType>(std::string_view value) {
-	return static_cast<VerifyExistenceType>(StringUtil::StringToEnum(GetVerifyExistenceTypeValues(), 3, "VerifyExistenceType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetVersionCompressionResultValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(VersionCompressionResult::FULLY_COMPRESSED), "FULLY_COMPRESSED" },
-		{ static_cast<uint32_t>(VersionCompressionResult::PENDING), "PENDING" },
-		{ static_cast<uint32_t>(VersionCompressionResult::SETTLED), "SETTLED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<VersionCompressionResult>(VersionCompressionResult value) {
-	return StringUtil::EnumToString(GetVersionCompressionResultValues(), 3, "VersionCompressionResult", static_cast<uint32_t>(value));
-}
-
-template<>
-VersionCompressionResult EnumUtil::FromString<VersionCompressionResult>(std::string_view value) {
-	return static_cast<VersionCompressionResult>(StringUtil::StringToEnum(GetVersionCompressionResultValues(), 3, "VersionCompressionResult", value));
 }
 
 const StringUtil::EnumStringLiteral *GetVertexTypeValues() {
@@ -8398,51 +7854,6 @@ const char* EnumUtil::ToChars<ViewSecurityType>(ViewSecurityType value) {
 template<>
 ViewSecurityType EnumUtil::FromString<ViewSecurityType>(std::string_view value) {
 	return static_cast<ViewSecurityType>(StringUtil::StringToEnum(GetViewSecurityTypeValues(), 2, "ViewSecurityType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetWALTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(WALType::INVALID), "INVALID" },
-		{ static_cast<uint32_t>(WALType::CREATE_TABLE), "CREATE_TABLE" },
-		{ static_cast<uint32_t>(WALType::DROP_TABLE), "DROP_TABLE" },
-		{ static_cast<uint32_t>(WALType::CREATE_SCHEMA), "CREATE_SCHEMA" },
-		{ static_cast<uint32_t>(WALType::DROP_SCHEMA), "DROP_SCHEMA" },
-		{ static_cast<uint32_t>(WALType::CREATE_VIEW), "CREATE_VIEW" },
-		{ static_cast<uint32_t>(WALType::DROP_VIEW), "DROP_VIEW" },
-		{ static_cast<uint32_t>(WALType::CREATE_SEQUENCE), "CREATE_SEQUENCE" },
-		{ static_cast<uint32_t>(WALType::DROP_SEQUENCE), "DROP_SEQUENCE" },
-		{ static_cast<uint32_t>(WALType::SEQUENCE_VALUE), "SEQUENCE_VALUE" },
-		{ static_cast<uint32_t>(WALType::CREATE_MACRO), "CREATE_MACRO" },
-		{ static_cast<uint32_t>(WALType::DROP_MACRO), "DROP_MACRO" },
-		{ static_cast<uint32_t>(WALType::CREATE_TYPE), "CREATE_TYPE" },
-		{ static_cast<uint32_t>(WALType::DROP_TYPE), "DROP_TYPE" },
-		{ static_cast<uint32_t>(WALType::ALTER_INFO), "ALTER_INFO" },
-		{ static_cast<uint32_t>(WALType::CREATE_TABLE_MACRO), "CREATE_TABLE_MACRO" },
-		{ static_cast<uint32_t>(WALType::DROP_TABLE_MACRO), "DROP_TABLE_MACRO" },
-		{ static_cast<uint32_t>(WALType::CREATE_INDEX), "CREATE_INDEX" },
-		{ static_cast<uint32_t>(WALType::DROP_INDEX), "DROP_INDEX" },
-		{ static_cast<uint32_t>(WALType::USE_TABLE), "USE_TABLE" },
-		{ static_cast<uint32_t>(WALType::INSERT_TUPLE), "INSERT_TUPLE" },
-		{ static_cast<uint32_t>(WALType::DELETE_TUPLE), "DELETE_TUPLE" },
-		{ static_cast<uint32_t>(WALType::UPDATE_TUPLE), "UPDATE_TUPLE" },
-		{ static_cast<uint32_t>(WALType::ROW_GROUP_DATA), "ROW_GROUP_DATA" },
-		{ static_cast<uint32_t>(WALType::CREATE_TRIGGER), "CREATE_TRIGGER" },
-		{ static_cast<uint32_t>(WALType::DROP_TRIGGER), "DROP_TRIGGER" },
-		{ static_cast<uint32_t>(WALType::WAL_VERSION), "WAL_VERSION" },
-		{ static_cast<uint32_t>(WALType::CHECKPOINT), "CHECKPOINT" },
-		{ static_cast<uint32_t>(WALType::WAL_FLUSH), "WAL_FLUSH" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<WALType>(WALType value) {
-	return StringUtil::EnumToString(GetWALTypeValues(), 29, "WALType", static_cast<uint32_t>(value));
-}
-
-template<>
-WALType EnumUtil::FromString<WALType>(std::string_view value) {
-	return static_cast<WALType>(StringUtil::StringToEnum(GetWALTypeValues(), 29, "WALType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetWindowAggregationModeValues() {

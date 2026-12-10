@@ -27,7 +27,6 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/storage/compression/bitpacking.hpp"
 #include "iresearch/function/encoding_function.hpp"
 #include "iresearch/main/extension/linked_extension_registry.hpp"
 #include "iresearch/main/setting_info.hpp"
@@ -55,13 +54,11 @@ class DuckDB;
 
 //! An extension linked into the binary, and how to load it into a database.
 class ErrorManager;
-class CompressionFunction;
 class TableFunctionRef;
 class OperatorExtension;
 class StorageExtension;
 class ExtensionCallback;
 class SecretManager;
-class CompressionInfo;
 class EncryptionUtil;
 class HTTPTransportManager;
 class HTTPUtil;
@@ -73,7 +70,6 @@ class DatabaseInstance;
 class SecretStorage;
 class TransactionManager;
 
-struct CompressionFunctionSet;
 struct DatabaseCacheEntry;
 struct DBConfig;
 struct SettingLookupResult;
@@ -102,8 +98,6 @@ struct DBConfigOptions {
 	string database_type;
 	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
 	AccessMode access_mode = AccessMode::AUTOMATIC;
-	//! Checkpoint when WAL reaches this size (default: 16MiB)
-	idx_t checkpoint_wal_size = 1 << 24;
 	//! Whether extensions should be loaded on start-up
 	bool load_extensions = true;
 	//! Where automatic installs go when neither autoinstall_extension_repository nor custom_extension_repository is
@@ -126,8 +120,6 @@ struct DBConfigOptions {
 	bool use_temporary_directory = true;
 	//! Directory to store temporary structures that do not fit in memory
 	string temporary_directory;
-	//! Force checkpoint when CHECKPOINT is called, even if no changes have been made
-	bool force_checkpoint = false;
 	//! Serialize the metadata on checkpoint with compatibility for a given DuckDB version.
 	StorageCompatibility storage_compatibility = StorageCompatibility::DuckDBDefault();
 	//! Initialize the database with the standard set of DuckDB functions
@@ -176,8 +168,6 @@ struct DBConfigOptions {
 	LogConfig log_config = LogConfig();
 	//! Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced)
 	idx_t block_allocator_size = 0;
-	//! Memory limit for the write buffer per row group (optional)
-	optional_idx write_buffer_row_group_memory_limit;
 	//! Whether to print bindings when printing the plan (debug mode only)
 	static bool debug_print_bindings; // NOLINT: debug setting
 	//! The global verification mode
@@ -188,7 +178,6 @@ struct DBConfigOptions {
 
 struct DBConfig {
 	friend class DatabaseInstance;
-	friend class StorageManager;
 
 public:
 	DUCKDB_API DBConfig();
@@ -282,15 +271,6 @@ public:
 
 	DUCKDB_API static idx_t ParseMemoryLimit(const string &arg);
 
-	//! Returns the list of possible compression functions for the physical type.
-	DUCKDB_API vector<reference<const CompressionFunction>>
-	GetCompressionFunctions(const PhysicalType physical_type) const;
-	//! Returns the compression function matching the compression and physical type.
-	//! Throws an error if the function does not exist.
-	DUCKDB_API reference<const CompressionFunction> GetCompressionFunction(CompressionType type,
-	                                                                       const PhysicalType physical_type) const;
-	DUCKDB_API optional_ptr<const CompressionFunction>
-	TryGetCompressionFunction(CompressionType type, const PhysicalType physical_type) const;
 	//! Sets the disabled compression methods
 	DUCKDB_API void SetDisabledCompressionMethods(const vector<CompressionType> &disabled_compression_methods);
 	//! Returns a list of disabled compression methods
@@ -367,7 +347,8 @@ private:
 	mutable mutex config_lock;
 	//! Guards allowed_paths and allowed_directories, which a running instance can extend while files are being opened
 	mutable mutex allowed_paths_lock;
-	unique_ptr<CompressionFunctionSet> compression_functions;
+	mutable mutex disabled_compression_lock;
+	vector<CompressionType> disabled_compression_methods;
 	unique_ptr<EncodingFunctionSet> encoding_functions;
 	unique_ptr<ArrowTypeExtensionSet> arrow_extensions;
 	unique_ptr<TypeManager> type_manager;

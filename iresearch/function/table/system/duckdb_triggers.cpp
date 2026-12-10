@@ -75,8 +75,7 @@ unique_ptr<GlobalTableFunctionState> DuckDBTriggersInit(ClientContext &context, 
 	CatalogEntryRetriever retriever(NoCheck, context);
 	auto schemas = Catalog::GetAllSchemas(retriever, false, [&](AttachedDatabase &database) {
 		auto &catalog = database.GetCatalog();
-		return (catalog.IsDuckCatalog() || catalog.Compatibility() == SqlCompatibility::POSTGRES) &&
-		       (!database_filter || database_filter(database));
+		return catalog.Compatibility() == SqlCompatibility::POSTGRES && (!database_filter || database_filter(database));
 	});
 	for (auto &schema : schemas) {
 		Catalog::ScanListedEntries(retriever, schema.get(), CatalogType::TABLE_ENTRY, [&](CatalogEntry &entry) {

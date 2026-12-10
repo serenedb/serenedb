@@ -21,13 +21,13 @@ Use `SHOW TABLES FROM <database>` to list the tables of another attached databas
 
 ## `SHOW DATABASES`
 
-`SHOW DATABASES` lists every attached database. This includes SereneDB's internal catalogs — the transactional store (`__sdb_store`) and the default in-memory database (`memory`) — alongside your own databases:
+`SHOW DATABASES` lists every attached database:
 
 <SqlLogicTest id="sql/statements/show/example_001" />
 
 ## `SHOW SCHEMAS`
 
-`SHOW SCHEMAS` lists the schemas of every attached database, internal catalogs included:
+`SHOW SCHEMAS` lists the schemas of every attached database:
 
 <SqlLogicTest id="sql/statements/show/example_003" />
 

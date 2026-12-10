@@ -32,10 +32,7 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/storage/data_table.hpp>
 #include <iresearch/storage/database_size.hpp>
-#include <iresearch/storage/table/index_entry.hpp>
-#include <iresearch/storage/table_io_manager.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>

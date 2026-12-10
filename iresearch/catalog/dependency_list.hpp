@@ -21,6 +21,12 @@ class SchemaCatalogEntry;
 struct CatalogTransaction;
 class LogicalDependencyList;
 
+//! The path of (nested) schemas that contain this entry, outermost first (empty for a top-level schema)
+vector<Identifier> GetSchemaPath(const CatalogEntry &entry);
+vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry);
+//! Whether an entry of the dependent catalog can depend on an entry of the subject catalog
+bool CanDepend(Catalog &dependent, Catalog &subject);
+
 //! A minimal representation of a CreateInfo / CatalogEntry
 //! enough to look up the entry inside SchemaCatalogEntry::GetEntry
 struct LogicalDependency {

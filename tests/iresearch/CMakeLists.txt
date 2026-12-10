@@ -85,6 +85,7 @@ add_executable(
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp

@@ -44,6 +44,7 @@
 
 #include "index_dir.hpp"
 #include "memory_output.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 using namespace irs;
@@ -299,7 +300,7 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {
-  duckdb::DuckDB db;
+  duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   dir.Seal("seg", [](duckdb::BinarySerializer& out) {
     out.WriteList(kSegIvf, "ivf", 1,
@@ -469,7 +470,7 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  duckdb::DuckDB db;
+  duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 
@@ -497,7 +498,7 @@ TEST(centroids_builder_test,
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  duckdb::DuckDB db;
+  duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
 

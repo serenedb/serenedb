@@ -18,15 +18,12 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
-#include "iresearch/catalog/duck_catalog.hpp"
-#include "iresearch/catalog/dependency_manager.hpp"
 
 namespace duckdb {
 
 unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_database,
                                                            const Identifier &target_database_name) {
 	auto info = make_uniq<CopyDatabaseInfo>(target_database_name);
-	auto dependency_manager = from_database.GetDependencyManager();
 	auto transaction = from_database.GetCatalogTransaction(context);
 	auto catalog_entries = PhysicalExport::GetNaiveExportOrder(context, from_database);
 	PhysicalExport::OrderEntries(from_database, transaction, catalog_entries);
@@ -68,9 +65,6 @@ unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_databas
 			}
 			auto altered_dep = dep;
 			if (dep.catalog == from_database.GetName()) {
-				if (dependency_manager) {
-					altered_dep = dependency_manager->WithCurrentNames(transaction, dep);
-				}
 				altered_dep.catalog = target_database_name;
 				altered_dep.oid = 0;
 			}

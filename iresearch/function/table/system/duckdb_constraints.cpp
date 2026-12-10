@@ -1,5 +1,4 @@
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/enum_util.hpp"
@@ -12,23 +11,15 @@
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/constraints/bound_check_constraint.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 
 struct ConstraintEntry {
 	ConstraintEntry(ClientContext &context, TableCatalogEntry &table) : table(table) {
-		if (!table.IsDuckTable()) {
-			return;
-		}
-		auto binder = Binder::CreateBinder(context);
-		bound_constraints = binder->BindConstraints(table);
 	}
 
 	TableCatalogEntry &table;
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
 };
 
 struct DuckDBConstraintsData : public GlobalTableFunctionState {

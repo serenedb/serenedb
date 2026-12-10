@@ -1,12 +1,8 @@
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/duck_table_entry.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/catalog/duck_catalog.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/execution/index/art/art.hpp"
-#include "iresearch/function/table/table_scan.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/settings.hpp"
@@ -25,7 +21,6 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/constraints/bound_unique_constraint.hpp"
-#include "iresearch/planner/expression_binder/index_binder.hpp"
 #include "iresearch/planner/operator/logical_create.hpp"
 #include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -34,16 +29,6 @@
 #include <absl/algorithm/container.h>
 
 namespace duckdb {
-
-unique_ptr<LogicalOperator> DuckCatalog::BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
-                                                           unique_ptr<LogicalOperator> plan,
-                                                           unique_ptr<CreateIndexInfo> create_info,
-                                                           unique_ptr<AlterTableInfo> alter_info) {
-	D_ASSERT(plan->type == LogicalOperatorType::LOGICAL_GET);
-	IndexBinder index_binder(binder, binder.context);
-	return index_binder.BindCreateIndex(binder.context, std::move(create_info), table_entry, std::move(plan),
-	                                    std::move(alter_info));
-}
 
 BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry,
                                          unique_ptr<AlterInfo> alter_info) {
@@ -58,7 +43,6 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 
 	auto bound_constraint =
 	    BindUniqueConstraint(*constraint_info.constraint, table_info.GetQualifiedName().Name(), column_list);
-	VerifyConstraintCheckModeStorageVersion(*constraint_info.constraint, table.ParentCatalog(), table.temporary);
 	auto &bound_unique = bound_constraint->Cast<BoundUniqueConstraint>();
 	const auto existing_pk = table.GetPrimaryKey();
 	if (bound_unique.is_primary_key && existing_pk) {
@@ -69,7 +53,7 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	// Create the CreateIndexInfo.
 	auto create_index_info = make_uniq<CreateIndexInfo>();
 	create_index_info->table = table_info.GetQualifiedName().Name();
-	create_index_info->index_type = ART::TYPE_NAME;
+	create_index_info->index_type = "ART";
 	create_index_info->constraint_type = unique_constraint.GetIndexConstraintType();
 
 	for (const auto &physical_index : bound_unique.keys) {
@@ -228,11 +212,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 	auto &properties = GetStatementProperties();
 	// Special handling for ALTER DATABASE - doesn't use schema binding
 	if (info->type == AlterType::ALTER_DATABASE) {
-		if (!Catalog::GetSystemCatalog(context).IsDuckCatalog()) {
-			throw NotImplementedException("renaming a database is not supported");
-		}
-		properties.RegisterDBModify(Catalog::GetSystemCatalog(context), context, DatabaseModificationType::ALTER_TABLE);
-		return nullptr;
+		throw NotImplementedException("renaming a database is not supported");
 	}
 
 	if (info->type == AlterType::ALTER_SCHEMA) {
@@ -260,10 +240,6 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 	if (info->type == AlterType::SET_COMMENT &&
 	    (info->GetCatalogType() == CatalogType::DATABASE_ENTRY || info->GetCatalogType() == CatalogType::ROLE_ENTRY)) {
 		const auto type = info->GetCatalogType();
-		if (Catalog::GetSystemCatalog(context).IsDuckCatalog()) {
-			throw NotImplementedException("Adding comments to %ss is not implemented",
-			                              type == CatalogType::DATABASE_ENTRY ? "database" : "role");
-		}
 		auto &name = info->GetQualifiedName();
 		if (!entry_retriever.GetEntry(AclMode::Own, EntryLookupInfo(type, name),
 		                              type == CatalogType::DATABASE_ENTRY ? OnEntryNotFound::RETURN_NULL

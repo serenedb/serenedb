@@ -33,7 +33,6 @@
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
-#include <iresearch/storage/table/column_segment.hpp>
 #include <optional>
 #include <utility>
 

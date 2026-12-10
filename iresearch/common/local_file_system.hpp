@@ -68,8 +68,7 @@ public:
 	void RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr) override;
 	bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener = nullptr) override;
-	//! Move a file from source path to the target, StorageManager relies on this being an atomic action for ACID
-	//! properties
+	//! Move a file from source path to the target, as an atomic action
 	void MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener = nullptr) override;
 	//! Check if a file exists
 	FileExistence TryFileExists(const string &filename, optional_ptr<FileOpener> opener = nullptr,

@@ -403,75 +403,6 @@ void BoundCreateTableInfo::AddSubDependency(AlterTableType alter, const Identifi
 	subdependency = SubDependency {alter, name};
 }
 
-static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_set_t &names) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		names.insert(expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
-		return;
-	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
-}
-
-static std::string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
-	auto &table = base.GetTableName().GetIdentifierName();
-	switch (constraint.type) {
-	case ConstraintType::UNIQUE: {
-		auto &unique = constraint.Cast<UniqueConstraint>();
-		if (unique.IsPrimaryKey()) {
-			return absl::StrCat(table, "_pkey");
-		}
-		if (unique.HasIndex()) {
-			return absl::StrCat(table, "_", base.columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName(),
-			                    "_key");
-		}
-		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", IdentifierNameFormatter()), "_key");
-	}
-	case ConstraintType::CHECK: {
-		case_insensitive_set_t columns;
-		CollectColumnNames(*constraint.Cast<CheckConstraint>().expression, columns);
-		return columns.size() == 1 ? absl::StrCat(table, "_", *columns.begin(), "_check")
-		                           : absl::StrCat(table, "_check");
-	}
-	case ConstraintType::FOREIGN_KEY:
-		return absl::StrCat(
-		    table, "_",
-		    absl::StrJoin(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_", IdentifierNameFormatter()), "_fkey");
-	case ConstraintType::NOT_NULL:
-		return absl::StrCat(
-		    table, "_",
-		    base.columns.GetColumn(constraint.Cast<NotNullConstraint>().index).Name().GetIdentifierName(),
-		    "_not_null");
-	default:
-		throw InternalException("Unrecognized constraint type in DefaultConstraintName");
-	}
-}
-
-static void NameConstraints(CreateTableInfo &base) {
-	irs::containers::NodeHashSet<std::string> names;
-	for (auto &constraint : base.constraints) {
-		const auto &name = constraint->constraint_name;
-		if (!name.empty() && !names.insert(name).second) {
-			auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", optional_idx());
-			extra_info["type"] = "Constraint";
-			throw CatalogException(extra_info,
-			                       absl::StrCat("constraint \"", name, "\" for relation \"",
-			                                    base.GetTableName().GetIdentifierName(), "\" already exists"));
-		}
-	}
-	for (auto &constraint : base.constraints) {
-		if (!constraint->constraint_name.empty()) {
-			continue;
-		}
-		auto name = DefaultConstraintName(base, *constraint);
-		auto candidate = name;
-		for (idx_t attempt = 1; names.contains(candidate); attempt++) {
-			candidate = absl::StrCat(name, attempt);
-		}
-		names.insert(candidate);
-		constraint->constraint_name = std::move(candidate);
-	}
-}
-
 std::vector<std::unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableInfo &info) {
 	auto &base = info.Base();
 	auto &constraints = base.constraints;
@@ -523,7 +454,7 @@ std::vector<std::unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCr
 			bound_constraints.push_back(std::make_unique<BoundNotNullConstraint>(column_index));
 		}
 		if (info.schema.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			NameConstraints(base);
+			base.NameConstraints();
 		}
 	}
 
@@ -1261,7 +1192,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 		}
 		// bind any constraints
 		if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
-			NameConstraints(base);
+			base.NameConstraints();
 		}
 		BindCreateTableConstraints(*result, entry_retriever, schema);
 

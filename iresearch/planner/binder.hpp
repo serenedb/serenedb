@@ -577,6 +577,7 @@ public:
 	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
 	bool IsInsideSubquery() const;
+	void RefuseRecursiveReferences(const LogicalOperator &subquery) const;
 
 	StatementProperties &GetStatementProperties();
 	static void ReplaceStarExpression(unique_ptr<ParsedExpression> &expr, unique_ptr<ParsedExpression> &replacement);
@@ -612,6 +613,8 @@ private:
 	//! Whether procedure calls are allowed (set by CALL statement binding)
 	bool allow_procedure_call = false;
 	bool cte_barrier = false;
+	TableIndex recursive_working_table;
+	Identifier recursive_query;
 	//! The set of bound views
 	reference_set_t<ViewCatalogEntry> bound_views;
 	//! Used to retrieve CatalogEntry's

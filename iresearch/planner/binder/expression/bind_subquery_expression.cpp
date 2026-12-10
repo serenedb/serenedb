@@ -115,6 +115,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 	subquery_binder->BeginSubqueryBind(binder, *this);
 	auto bound_node = subquery_binder->BindNode(*expr.Subquery()->node);
 	subquery_binder->FinishSubqueryBind();
+	binder.RefuseRecursiveReferences(*bound_node.plan);
 
 	// check the correlated columns of the subquery for correlated columns with depth > 1
 	for (idx_t i = 0; i < subquery_binder->correlated_columns.size(); i++) {

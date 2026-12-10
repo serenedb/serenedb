@@ -269,13 +269,14 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
 TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   constexpr uint32_t d = 4;
   const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
+  CpuIvfBuildBackend cpu;
   const auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::L2Sqr, DeepParams());
+    cpu, data, d, VectorMetric::L2Sqr, DeepParams());
   duckdb::MemoryStream file;
   file.Write<uint8_t>(1);
   const auto meta = builder.Serialize(file);
   const auto empty = CentroidsBuilder::CreateFromSample(
-                       {}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
+                       cpu, {}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
                        .Serialize(file);
   EXPECT_EQ(1, meta.offset);
   ASSERT_LT(0, meta.level);

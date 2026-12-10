@@ -45,12 +45,6 @@ enum class Stop : uint8_t {
   kHandover,
 };
 
-enum class Request : uint8_t {
-  kNone,
-  kReload,
-  kStop,
-};
-
 std::atomic<Stop> gStop = Stop::kRunning;
 std::atomic<Request> gRequest = Request::kNone;
 std::string gServerDirArg;
@@ -60,9 +54,9 @@ std::string gServerDirArg;
 // to it safely. write(2) on an eventfd is async-signal-safe per POSIX,
 // and the 8-byte semantic counter coalesces repeated writes -- a
 // single read() in WaitForShutdown drains them.
-int gWakeWriteFd = -1;
+int gShutdownWriteFd = -1;
 
-int OpenWakeFd() noexcept {
+int OpenShutdownFd() noexcept {
 #ifdef __APPLE__
   int fds[2];
   if (::pipe(fds) < 0) {
@@ -75,7 +69,7 @@ int OpenWakeFd() noexcept {
   ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
   ::fcntl(fds[1], F_SETFL, ::fcntl(fds[1], F_GETFL) | O_NONBLOCK);
-  gWakeWriteFd = fds[1];
+  gShutdownWriteFd = fds[1];
   return fds[0];
 #else
   int fd = ::eventfd(0, EFD_CLOEXEC);
@@ -88,23 +82,23 @@ int OpenWakeFd() noexcept {
     (void)unused;
     ::_exit(EXIT_FAILURE);
   }
-  gWakeWriteFd = fd;
+  gShutdownWriteFd = fd;
   return fd;
 #endif
 }
 
 // Initialized before main() so the signal-handler write is always
 // against a valid fd.
-const int gWakeFd = OpenWakeFd();
+const int gShutdownFd = OpenShutdownFd();
 
-void Wake() noexcept {
+void WakeShutdown() noexcept {
   // Wake any thread blocked in WaitForShutdown. write(2) on an
   // eventfd is async-signal-safe and the 8-byte payload is atomic
   // (the kernel rejects any other length); EINTR is impossible in
   // practice for an 8-byte write that always fits, but loop on it
   // defensively.
   const uint64_t v = 1;
-  while (::write(gWakeWriteFd, &v, sizeof(v)) < 0 && errno == EINTR) {
+  while (::write(gShutdownWriteFd, &v, sizeof(v)) < 0 && errno == EINTR) {
   }
 }
 
@@ -113,23 +107,7 @@ void Send(Request request) noexcept {
   while (pending < request &&
          !gRequest.compare_exchange_weak(pending, request)) {
   }
-  Wake();
-}
-
-Request Receive() {
-  auto request = Request::kNone;
-  while (request == Request::kNone) {
-    uint64_t v = 0;
-    const auto r = ::read(gWakeFd, &v, sizeof(v));
-    if (r < 0 && errno == EINTR) {
-      continue;
-    }
-    if (r != sizeof(v)) {
-      SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
-    }
-    request = gRequest.exchange(Request::kNone);
-  }
-  return request;
+  WakeShutdown();
 }
 
 }  // namespace
@@ -158,10 +136,20 @@ bool HandoverRequested() noexcept {
 
 void RequestReload() noexcept { Send(Request::kReload); }
 
-void WaitForShutdown(absl::FunctionRef<void()> reload) {
-  while (Receive() == Request::kReload) {
-    reload();
+Request WaitForRequest() noexcept {
+  auto request = Request::kNone;
+  while (request == Request::kNone) {
+    uint64_t v = 0;
+    const auto r = ::read(gShutdownFd, &v, sizeof(v));
+    if (r < 0 && errno == EINTR) {
+      continue;
+    }
+    if (r != sizeof(v)) {
+      SDB_FATAL(GENERAL, "read(eventfd) returned ", r, " errno=", errno);
+    }
+    request = gRequest.exchange(Request::kNone);
   }
+  return request;
 }
 
 void SetServerDirArg(std::string_view arg) { gServerDirArg = arg; }

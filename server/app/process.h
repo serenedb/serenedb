@@ -20,12 +20,10 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 namespace sdb::app {
 
 void ParseOptions(int argc, char* argv[]);
 
-void WaitForShutdown(absl::FunctionRef<void()> reload);
+void WaitForShutdown();
 
 }  // namespace sdb::app

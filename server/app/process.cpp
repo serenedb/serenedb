@@ -33,6 +33,7 @@
 #include <string>
 #include <tuple>
 
+#include "network/pg/login.h"
 #include "server/utils/build_info.h"
 #include "server/utils/lifecycle.h"
 
@@ -122,8 +123,14 @@ void ParseOptions(int argc, char* argv[]) {
 #endif
 }
 
-void WaitForShutdown(absl::FunctionRef<void()> reload) {
-  lifecycle::WaitForShutdown(reload);
+void WaitForShutdown() {
+  while (lifecycle::WaitForRequest() == lifecycle::Request::kReload) {
+    SDB_INFO(GENERAL,
+             "received SIGHUP, reloading the client authentication files");
+    for (const auto& error : network::pg::ReloadAuthConfig()) {
+      SDB_WARN(GENERAL, error);
+    }
+  }
   SDB_INFO(GENERAL, "received shutdown signal, beginning shut down sequence");
 #ifdef SDB_FAULT_INJECTION
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");

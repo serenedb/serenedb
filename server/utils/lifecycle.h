@@ -20,12 +20,17 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace sdb::lifecycle {
+
+enum class Request : uint8_t {
+  kNone,
+  kReload,
+  kStop,
+};
 
 bool IsStopping() noexcept;
 
@@ -34,7 +39,7 @@ void BeginHandover() noexcept;
 bool HandoverRequested() noexcept;
 void RequestReload() noexcept;
 
-void WaitForShutdown(absl::FunctionRef<void()> reload);
+Request WaitForRequest() noexcept;
 
 void SetServerDirArg(std::string_view arg);
 

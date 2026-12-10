@@ -174,14 +174,6 @@ void Server::SetupAuth() {
   }
 }
 
-void Server::Reload() {
-  SDB_INFO(GENERAL,
-           "received SIGHUP, reloading the client authentication files");
-  for (const auto& error : network::pg::ReloadAuthConfig()) {
-    SDB_WARN(GENERAL, error);
-  }
-}
-
 void Server::StartListeners() {
   SetupAuth();
   const network::ListenContext context{

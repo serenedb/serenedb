@@ -6,7 +6,7 @@
       "type"
     ],
     "includes": [
-      "duckdb/planner/operator/list.hpp"
+      "iresearch/planner/operator/list.hpp"
     ],
     "members": [
       {
@@ -738,8 +738,8 @@
     "base": "LogicalOperator",
     "enum": "LOGICAL_INSERT",
     "includes": [
-      "duckdb/catalog/catalog_entry/schema_catalog_entry.hpp",
-      "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
+      "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp",
+      "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
     ],
     "members": [
       {
@@ -1200,22 +1200,6 @@
     ]
   },
   {
-    "class": "LogicalLoad",
-    "base": "LogicalOperator",
-    "enum": "LOGICAL_LOAD",
-    "members": [
-      {
-        "id": 200,
-        "name": "info",
-        "type": "LoadInfo*",
-        "base": "ParseInfo"
-      }
-    ],
-    "constructor": [
-      "info"
-    ]
-  },
-  {
     "class": "LogicalAttach",
     "base": "LogicalOperator",
     "enum": "LOGICAL_ATTACH",
@@ -1300,7 +1284,7 @@
     "base": "LogicalOperator",
     "enum": "LOGICAL_EXTERNAL_RESOURCE",
     "includes": [
-      "duckdb/planner/operator/logical_external_resource.hpp"
+      "iresearch/planner/operator/logical_external_resource.hpp"
     ],
     "members": [
       {

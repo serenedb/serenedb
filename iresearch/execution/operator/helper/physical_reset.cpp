@@ -202,10 +202,7 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 			PhysicalSet::SetCustomVariable(context, name, scope, Value(string()));
 			return;
 		}
-		Catalog::AutoloadExtensionByConfigName(context, name);
-		if (!config.TryGetExtensionOption(name, extension_option)) {
-			throw InvalidInputException("Extension parameter %s was not found after autoloading", name);
-		}
+		throw Catalog::UnrecognizedConfigurationError(context, name);
 	}
 	const auto variable_scope = PhysicalSet::GetSettingScope(extension_option, scope);
 	if (check_as) {

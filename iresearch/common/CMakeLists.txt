@@ -71,7 +71,7 @@ add_library_unity(
   string_format.cpp
   message_buffer.cpp
   string_util.cpp
-  enum_util.cpp
+  ${SDB_GENERATED}/common/enum_util.cpp
   storage_compatibility.cpp
   symbols.cpp
   render_tree.cpp

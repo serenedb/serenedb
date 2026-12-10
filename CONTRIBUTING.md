@@ -28,6 +28,7 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Compiler: clang-23 / clang++-23, the same as CI. `sudo scripts/setup_dev_toolchain.sh` installs it from apt.llvm.org on Ubuntu and points `clang`, `clang++`, `lld`, `lldb`, `clangd` and the other LLVM tools at it.
 - Build system: Ninja
 - CMake >= 3.28
+- Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from the specs under `iresearch/` with `scripts/codegen/`.
 
 The toolchain only moves forward.
 

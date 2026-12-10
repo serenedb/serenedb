@@ -7,7 +7,6 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/common/operator/add.hpp"
 
@@ -53,21 +52,10 @@ idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const string &input) {
 }
 
 CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, const Identifier &name) {
-	// Logic is partially duplicated from Catalog::AutoLoadExtensionByCatalogEntry(db, CatalogType::COPY_FUNCTION_ENTRY,
-	// name), but that do not offer enough control
-	auto &db = *context.db;
-	string extension_name = ExtensionHelper::FindExtensionInEntries(name, EXTENSION_COPY_FUNCTIONS);
-	if (!extension_name.empty() && Settings::Get<AutoloadKnownExtensionsSetting>(context) &&
-	    ExtensionHelper::CanAutoloadExtension(db, extension_name)) {
-		// This will either succeed or throw
-		ExtensionHelper::AutoLoadExtension(db, extension_name);
-	}
 	D_ASSERT(!name.empty());
 	auto entry = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, name, OnEntryNotFound::RETURN_NULL);
 	if (!entry) {
-		throw MissingExtensionException(
-		    "Could not load the copy function for \"%s\". Try explicitly loading the \"%s\" extension",
-		    name.GetIdentifierName(), name.GetIdentifierName());
+		throw NotImplementedException("Writing \"%s\" files is not supported", name.GetIdentifierName());
 	}
 	return *entry;
 }

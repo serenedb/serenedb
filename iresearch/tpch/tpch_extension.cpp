@@ -7,7 +7,7 @@
 #include "iresearch/planner/binder.hpp"
 
 #include "iresearch/tpch/dbgen/dbgen.hpp"
-#include "iresearch/tpch/tpch_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -329,38 +329,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	TableFunction tpch_query_answer_func("tpch_answers", {}, TPCHQueryAnswerFunction, TPCHQueryAnswerBind, TPCHInit);
 	loader.RegisterFunction(tpch_query_answer_func);
 }
-
-// LCOV_EXCL_START
-void TpchExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-// LCOV_EXCL_STOP
-
-std::string TpchExtension::GetQuery(int query) {
-	return tpch::DBGenWrapper::GetQuery(query);
-}
-
-std::string TpchExtension::GetQuery(int query, double sf) {
-	return tpch::DBGenWrapper::GetQuery(query, sf);
-}
-
-std::string TpchExtension::GetAnswer(double sf, int query) {
-	return tpch::DBGenWrapper::GetAnswer(sf, query);
-}
-
-// LCOV_EXCL_START
-std::string TpchExtension::Name() {
-	return "tpch";
-}
-
-std::string TpchExtension::Version() const {
-#ifdef EXT_VERSION_TPCH
-	return EXT_VERSION_TPCH;
-#else
-	return "";
-#endif
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 

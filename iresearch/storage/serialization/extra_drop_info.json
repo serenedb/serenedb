@@ -3,7 +3,7 @@
     "class": "ExtraDropInfo",
     "class_type": "info_type",
     "includes": [
-      "duckdb/parser/parsed_data/extra_drop_info.hpp"
+      "iresearch/parser/parsed_data/extra_drop_info.hpp"
     ],
     "members": [
       {
@@ -35,7 +35,7 @@
     "base": "ExtraDropInfo",
     "enum": "TRIGGER_INFO",
     "includes": [
-      "duckdb/parser/tableref.hpp"
+      "iresearch/parser/tableref.hpp"
     ],
     "members": [
       {

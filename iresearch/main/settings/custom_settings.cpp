@@ -19,7 +19,6 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/main/extension_repository_manager.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -29,7 +28,6 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
@@ -183,64 +181,6 @@ void AllocatorFlushThresholdSetting::OnSet(SettingCallbackInfo &info, Value &inp
 }
 
 //===----------------------------------------------------------------------===//
-// Allow Community Extensions
-//===----------------------------------------------------------------------===//
-void AllowCommunityExtensionsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db && input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot change allow_community_extensions setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
-// Allow Extension Repositories
-//===----------------------------------------------------------------------===//
-// Ordering of the access levels, independent of the enum's numeric values: while the database is running the setting
-// can only move to a lower level ('undecided' -> 'allowed' -> 'forbidden')
-static int ExtensionRepositoryAccessLevel(ExtensionRepositoryAccess access) {
-	switch (access) {
-	case ExtensionRepositoryAccess::UNDECIDED:
-		return 2;
-	case ExtensionRepositoryAccess::ALLOWED:
-		return 1;
-	default: // FORBIDDEN
-		return 0;
-	}
-}
-
-void AllowExtensionRepositoriesSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	// validate the value
-	auto new_access = ExtensionRepositoryManager::ParseAccess(StringValue::Get(input));
-	if (!info.db) {
-		// the value is set before the database is running (startup) - any value is allowed
-		return;
-	}
-	// while the database is running the setting can only move down: the 'undecided' default can be decided either way,
-	// 'allowed' can still be forbidden, but a decision cannot be reverted. This makes 'forbidden' a one-way ratchet
-	// within a session
-	auto current_access = ExtensionRepositoryManager::GetAccess(*info.db);
-	if (ExtensionRepositoryAccessLevel(new_access) > ExtensionRepositoryAccessLevel(current_access)) {
-		throw InvalidInputException("allow_extension_repositories can only be changed from 'undecided' to 'allowed' or "
-		                            "'forbidden', or from 'allowed' to 'forbidden', while the database is running");
-	}
-}
-
-void ExtensionRepositoryDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.db) {
-		// set before the database is running (startup) - always allowed
-		return;
-	}
-	// The repository directory is the trust anchor for user-provided repositories: it determines which signing keys
-	// are trusted. While signature checking is enabled it must be fixed at startup, so that a runtime connection
-	// cannot point it at a directory of attacker-controlled keys and thereby bypass the opt-in. When unsigned
-	// extensions are already allowed the signature-trust model is off, so there is nothing to protect
-	if (!Settings::Get<AllowUnsignedExtensionsSetting>(*info.db)) {
-		throw InvalidInputException(
-		    "extension_repository_directory can only be set at startup while signature checking "
-		    "is enabled (allow_unsigned_extensions=false)");
-	}
-}
-
-//===----------------------------------------------------------------------===//
 // Allow Persistent Secrets
 //===----------------------------------------------------------------------===//
 void AllowPersistentSecretsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
@@ -274,15 +214,6 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &inpu
 void DisableDatabaseInvalidationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (info.db || info.context) {
 		throw InvalidInputException("Cannot change disable_database_invalidation setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
-// Allow Unsigned Extensions
-//===----------------------------------------------------------------------===//
-void AllowUnsignedExtensionsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db && input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot change allow_unsigned_extensions setting while database is running");
 	}
 }
 
@@ -875,31 +806,6 @@ void ForceVariantShredding::ResetGlobal(DatabaseInstance *db, DBConfig &config) 
 Value ForceVariantShredding::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 	return Value(config.options.force_variant_shredding.ToString());
-}
-
-//===----------------------------------------------------------------------===//
-// Extension Directory
-//===----------------------------------------------------------------------===//
-void ExtensionDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.extension_directories.clear();
-
-	auto &list = ListValue::GetChildren(input);
-	for (auto &val : list) {
-		config.options.extension_directories.emplace_back(val.GetValue<string>());
-	}
-}
-
-void ExtensionDirectoriesSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.extension_directories = DBConfigOptions().extension_directories;
-}
-
-Value ExtensionDirectoriesSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	vector<Value> extension_directories;
-	for (auto &dir : config.options.extension_directories) {
-		extension_directories.emplace_back(dir);
-	}
-	return Value::LIST(LogicalType::VARCHAR, std::move(extension_directories));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1854,10 +1760,6 @@ void LegacyDisableNullTypeSetting::OnSet(SettingCallbackInfo &info, Value &) {
 
 void ProduceArrowStringViewSetting::OnSet(SettingCallbackInfo &info, Value &) {
 	WarnDeprecatedSetting(info, ProduceArrowStringViewSetting::Name);
-}
-
-void ExtensionDirectorySetting::OnSet(SettingCallbackInfo &info, Value &) {
-	WarnDeprecatedSetting(info, ExtensionDirectorySetting::Name);
 }
 
 void OldImplicitCastingSetting::OnSet(SettingCallbackInfo &info, Value &) {

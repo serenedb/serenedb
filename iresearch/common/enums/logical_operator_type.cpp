@@ -144,16 +144,12 @@ string LogicalOperatorToString(LogicalOperatorType type) {
 		return "SET";
 	case LogicalOperatorType::LOGICAL_RESET:
 		return "RESET";
-	case LogicalOperatorType::LOGICAL_LOAD:
-		return "LOAD";
 	case LogicalOperatorType::LOGICAL_INVALID:
 		break;
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
 		return "CUSTOM_OP";
 	case LogicalOperatorType::LOGICAL_PIVOT:
 		return "PIVOT";
-	case LogicalOperatorType::LOGICAL_UPDATE_EXTENSIONS:
-		return "UPDATE_EXTENSIONS";
 	case LogicalOperatorType::LOGICAL_CONNECT:
 		return "CONNECT";
 	case LogicalOperatorType::LOGICAL_DISCONNECT:

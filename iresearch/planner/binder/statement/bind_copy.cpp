@@ -10,6 +10,7 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/copy_options.hpp"
+#include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -39,9 +40,6 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/common/algorithm.hpp"
 
-#include "iresearch/main/extension_entries.hpp"
-#include "iresearch/main/extension_helper.hpp"
-
 namespace duckdb {
 
 BoundStatement Binder::BindNode(CopyQueryNode &node) {
@@ -52,21 +50,6 @@ BoundStatement Binder::BindNode(CopyQueryNode &node) {
 
 static bool GetBooleanArg(ClientContext &context, const vector<Value> &arg) {
 	return arg.empty() || arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
-}
-
-void IsFormatExtensionKnown(ClientContext &context, const string &format) {
-	for (auto &file_postfixes : EXTENSION_FILE_POSTFIXES) {
-		if (format == file_postfixes.name + 1 &&
-		    !DatabaseInstance::GetDatabase(context).ExtensionIsLoaded(file_postfixes.extension)) {
-			// It's a match, we must throw
-			throw CatalogException(ExtensionHelper::AddExtensionInstallHintToErrorMsg(
-			    context,
-			    StringUtil::Format("Copy Function with name \"%s\" does not exist in SereneDB (DuckDB provides it in "
-			                       "its %s extension).",
-			                       format, file_postfixes.extension),
-			    file_postfixes.extension));
-		}
-	}
 }
 
 identifier_map_t<CopyOption> Binder::GetFullCopyOptionsList(const CopyFunction &function, CopyOptionMode mode) {
@@ -883,6 +866,19 @@ string ExtractFormat(const string &file_path) {
 	}
 	return format.substr(dot_pos + 1);
 }
+
+constexpr const char *DATA_FILE_FORMATS[] = {"arrow",    "arrows", "avro",    "fgb",   "geojson",
+                                             "geojsonl", "gpkg",   "json",    "jsonl", "markdown",
+                                             "md",       "ndjson", "parquet", "shp",   "xlsx"};
+
+bool IsDataFileFormat(const string &format) {
+	for (auto name : DATA_FILE_FORMATS) {
+		if (format == name) {
+			return true;
+		}
+	}
+	return false;
+}
 } // namespace
 
 void Binder::BindCopyOptions(CopyInfo &info) {
@@ -979,8 +975,9 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 
 	// Let's first bind our format
 	// lookup the format in the catalog
-	auto on_entry_do =
-	    stmt.info->is_format_auto_detected ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
+	auto on_entry_do = stmt.info->is_format_auto_detected && !IsDataFileFormat(stmt.info->format)
+	                       ? OnEntryNotFound::RETURN_NULL
+	                       : OnEntryNotFound::THROW_EXCEPTION;
 	CatalogEntryRetriever entry_retriever {context};
 	auto &catalog = Catalog::GetSystemCatalog(context);
 	auto entry = catalog
@@ -992,7 +989,6 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 	                 .entry;
 
 	if (!entry) {
-		IsFormatExtensionKnown(context, stmt.info->format);
 		auto lookup_format = [&](const char *name, OnEntryNotFound if_not_found) {
 			return catalog
 			    .LookupEntry(

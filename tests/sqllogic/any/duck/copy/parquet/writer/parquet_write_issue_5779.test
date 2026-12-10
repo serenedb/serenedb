@@ -2,6 +2,9 @@ show-column-names false
 
 control substitution on
 
+statement ok
+SET SESSION preserve_insertion_order = true
+
 # description: Fix #5779: write subsection of list vector to Parquet
 
 statement ok

@@ -24,7 +24,7 @@ struct TransformResultTypeIdentifier {
 		}                                                                                                              \
 	};
 
-//! A stable per-type name, used to identify transform results across loadable extension boundaries without RTTI.
+//! A stable per-type name, used to identify transform results without RTTI.
 template <class T>
 const char *TransformResultTypeName() {
 	return TransformResultTypeIdentifier<T>::GetName();

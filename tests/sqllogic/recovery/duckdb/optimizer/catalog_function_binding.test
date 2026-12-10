@@ -63,12 +63,15 @@ DROP MACRO prefix
 
 # the rewrites only ever look in the system catalog, so they never trigger extension loading
 
+onlyif duckdb
 statement ok
 SET autoinstall_known_extensions = false
 
+onlyif duckdb
 statement ok
 SET autoload_known_extensions = false
 
+onlyif duckdb
 query
 SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
 ----
@@ -112,14 +115,17 @@ SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
 2	NULL	6
 NULL	NULL	7
 
+onlyif duckdb
 query
 SELECT count(*) FROM duckdb_extensions() WHERE loaded AND extension_name = 'icu'
 ----
 0
 
+onlyif duckdb
 statement ok
 RESET autoload_known_extensions
 
+onlyif duckdb
 statement ok
 RESET autoinstall_known_extensions
 

@@ -2,7 +2,7 @@
 	{
 		"class": "DependencyDependentFlags",
 		"includes": [
-			"duckdb/catalog/dependency.hpp"
+			"iresearch/catalog/dependency.hpp"
 		],
 		"members": [
 			{
@@ -18,7 +18,7 @@
 	{
 		"class": "CatalogEntryInfo",
 		"includes": [
-			"duckdb/catalog/dependency.hpp"
+			"iresearch/catalog/dependency.hpp"
 		],
 		"finalize_deserialization": [
 			"if (result.schema_path.empty() && result.type != CatalogType::SCHEMA_ENTRY && !schema.empty()) {",
@@ -64,8 +64,8 @@
 	{
 		"class": "SubDependency",
 		"includes": [
-			"duckdb/catalog/dependency.hpp",
-			"duckdb/parser/parsed_data/alter_table_info.hpp"
+			"iresearch/catalog/dependency.hpp",
+			"iresearch/parser/parsed_data/alter_table_info.hpp"
 		],
 		"members": [
 			{
@@ -84,7 +84,7 @@
 	{
 		"class": "LogicalDependency",
 		"includes": [
-			"duckdb/catalog/dependency_list.hpp"
+			"iresearch/catalog/dependency_list.hpp"
 		],
 		"members": [
 			{

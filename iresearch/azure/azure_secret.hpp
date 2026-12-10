@@ -1,6 +1,5 @@
 #pragma once
 
-#include "iresearch/azure/azure_extension.hpp"
 #include "iresearch/duckdb.hpp"
 #include <iresearch/main/secret/secret.hpp>
 

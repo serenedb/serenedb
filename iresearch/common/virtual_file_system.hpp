@@ -140,7 +140,7 @@ private:
 		reference<FileSystem> file_system;
 	};
 
-	FileSystem &FindFileSystem(const string &path, optional_ptr<FileOpener> file_opener);
+	FileSystem &FindFileSystem(const string &path);
 	SubSystemMatch FindSubSystem(const string &path);
 	optional_ptr<SubSystem> FindRegistered(const string &name);
 	optional_ptr<SubSystem> FindRemovable(const string &name) DUCKDB_REQUIRES(registry_lock);

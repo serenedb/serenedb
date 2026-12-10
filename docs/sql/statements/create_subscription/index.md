@@ -1,5 +1,6 @@
 ---
 title: CREATE SUBSCRIPTION
+description: "Replicate PostgreSQL tables into SereneDB with CREATE SUBSCRIPTION and logical replication: copy existing rows, then apply every committed change."
 split: headings
 ---
 

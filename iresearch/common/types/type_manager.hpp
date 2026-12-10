@@ -28,10 +28,6 @@ public:
 	static TypeManager &Get(ClientContext &context);
 
 private:
-	//! This has to be a function pointer to avoid the compiler inlining the implementation and
-	//! blowing up the binary size of extensions that include type_manager.hpp
-	LogicalType (*parse_function)(const string &, ClientContext &);
-
 	//! The set of cast functions
 	unique_ptr<CastFunctionSet> cast_functions;
 };

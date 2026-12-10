@@ -122,7 +122,7 @@ IcebergMultiFileList::DynamicFilterPushdown(MultiFileDynamicPushdownInfo &pushdo
 		    ExpressionFilter::GetExpressionFilter(entry.Filter(), "IcebergMultiFileList::DynamicFilterPushdown");
 		auto column_id = column_indexes[entry.GetIndex().GetIndex()];
 		auto previous = planner->Filters().TryGetFilterByColumnIndex(column_id);
-		if (!previous || !IcebergTableFilters::FiltersEqual(filter, *previous)) {
+		if (!previous || !filter.Equals(*previous)) {
 			filters_changed = true;
 		}
 	}

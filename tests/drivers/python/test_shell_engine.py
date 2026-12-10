@@ -193,12 +193,10 @@ def test_a_view_keeps_its_table() -> None:
     assert list(csv.reader(io.StringIO(result.stdout))) == [["views"], ["1"]]
 
 
-def test_extensions_are_never_loaded_on_demand() -> None:
+def test_iceberg_reads_current_metadata() -> None:
     assert _rows(
-        "SELECT current_setting('autoinstall_known_extensions') AS install,"
-        " current_setting('autoload_known_extensions') AS load,"
-        " current_setting('iceberg_use_metadata_log') AS metadata_log;"
-    ) == [["install", "load", "metadata_log"], ["off", "off", "off"]]
+        "SELECT current_setting('iceberg_use_metadata_log') AS metadata_log;"
+    ) == [["metadata_log"], ["off"]]
 
 
 def test_serenedb_functions_and_types() -> None:

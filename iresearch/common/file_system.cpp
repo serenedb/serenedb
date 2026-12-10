@@ -17,7 +17,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -69,8 +68,6 @@ const FileOpenFlags FileFlags::FILE_FLAGS_NULL_IF_EXISTS = FileOpenFlags(FileOpe
 const FileOpenFlags FileFlags::FILE_FLAGS_MULTI_CLIENT_ACCESS =
     FileOpenFlags(FileOpenFlags::FILE_FLAGS_MULTI_CLIENT_ACCESS);
 const FileOpenFlags FileFlags::FILE_FLAGS_DISABLE_LOGGING = FileOpenFlags(FileOpenFlags::FILE_FLAGS_DISABLE_LOGGING);
-const FileOpenFlags FileFlags::FILE_FLAGS_ENABLE_EXTENSION_INSTALL =
-    FileOpenFlags(FileOpenFlags::FILE_FLAGS_ENABLE_EXTENSION_INSTALL);
 
 void FileOpenFlags::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
@@ -1182,14 +1179,10 @@ idx_t FileHandle::GetProgress() {
 }
 
 bool FileSystem::IsRemoteFile(const string &path) {
-	string extension = "";
-	return IsRemoteFile(path, extension);
-}
-
-bool FileSystem::IsRemoteFile(const string &path, string &extension) {
-	for (const auto &entry : EXTENSION_FILE_PREFIXES) {
-		if (StringUtil::StartsWith(path, entry.name)) {
-			extension = entry.extension;
+	static constexpr const char *REMOTE_PREFIXES[] = {"http://", "https://", "s3://",    "s3a://", "s3n://",   "gcs://",
+	                                                  "gs://",   "r2://",    "azure://", "az://",  "abfss://", "hf://"};
+	for (auto prefix : REMOTE_PREFIXES) {
+		if (StringUtil::StartsWith(path, prefix)) {
 			return true;
 		}
 	}

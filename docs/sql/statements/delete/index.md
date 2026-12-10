@@ -1,5 +1,6 @@
 ---
 title: DELETE
+description: "Remove rows from a table with DELETE and a WHERE clause, return the deleted rows with RETURNING, or empty whole tables with TRUNCATE."
 split: headings
 ---
 

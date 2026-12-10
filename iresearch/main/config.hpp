@@ -28,7 +28,6 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/function/encoding_function.hpp"
-#include "iresearch/main/extension/linked_extension_registry.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/execution/index/index_type_set.hpp"
 #include "iresearch/logging/logging.hpp"
@@ -39,7 +38,6 @@
 #include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
-class ExternalExtensionProvider;
 class ArrowTypeExtension;
 struct ArrowExtensionMetadata;
 struct ArrowTypeExtensionSet;
@@ -52,7 +50,6 @@ class CollationBinding;
 class ClientContext;
 class DuckDB;
 
-//! An extension linked into the binary, and how to load it into a database.
 class ErrorManager;
 class TableFunctionRef;
 class OperatorExtension;
@@ -98,12 +95,6 @@ struct DBConfigOptions {
 	string database_type;
 	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
 	AccessMode access_mode = AccessMode::AUTOMATIC;
-	//! Whether extensions should be loaded on start-up
-	bool load_extensions = true;
-	//! Where automatic installs go when neither autoinstall_extension_repository nor custom_extension_repository is
-	//! set; empty means the core repository. The local_extension_repository capability sets it to its build's
-	//! repository
-	string default_autoinstall_repository;
 	//! The maximum memory used by the database system (in bytes). Default: 80% of System available memory
 	idx_t maximum_memory = DConstants::INVALID_INDEX;
 	//! The maximum size of the 'temp_directory' folder when set (in bytes). Default: 90% of available disk space.
@@ -129,7 +120,6 @@ struct DBConfigOptions {
 	string product_name = "DuckDB";
 	string product_version;
 	string product_source_id;
-	bool manage_extensions = true;
 	//! Enable mbedtls explicitly (overrides OpenSSL if available)
 	bool force_mbedtls = false;
 	//! Attached database names compare case-sensitively
@@ -140,8 +130,6 @@ struct DBConfigOptions {
 	LogicalType force_variant_shredding = LogicalType::INVALID;
 	//! Database configuration variable default values;
 	case_insensitive_map_t<Value> set_variable_defaults;
-	//! Additional directories to store extension binaries in
-	vector<string> extension_directories;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
 	//! Debug setting - how to verify ORDER BY results (e.g. by rewriting ORDER BY into create_sort_key)
@@ -288,14 +276,6 @@ public:
 	DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info) const;
 	DUCKDB_API void RegisterArrowExtension(const ArrowTypeExtension &extension) const;
 
-	//! Extensions compiled into the binary that produced this config, published as callables rather
-	//! than as generated code. Code carrying its own copy of DuckDB - a statically built extension -
-	//! cannot see the generated loader, but it can read this; and copying it into a child config
-	//! hands a database the same capability set as the one that created it.
-	//! A vector, not a map: extensions load in registration order, and that order has to be stable
-	//! across runs and platforms.
-	vector<LinkedExtension> linked_extensions;
-
 	bool operator==(const DBConfig &other);
 	bool operator!=(const DBConfig &other);
 
@@ -337,9 +317,6 @@ public:
 
 	void SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util);
 	HTTPUtil &GetHTTPUtil() const;
-	//! Replace how external extensions are installed and loaded, before the database runs queries
-	DUCKDB_API void SetExternalExtensionProvider(const shared_ptr<ExternalExtensionProvider> &new_provider);
-	DUCKDB_API ExternalExtensionProvider &GetExternalExtensionProvider() const;
 	DUCKDB_API HTTPTransportManager &GetHTTPTransportManager();
 	DUCKDB_API const HTTPTransportManager &GetHTTPTransportManager() const;
 
@@ -358,8 +335,6 @@ private:
 	bool is_user_config = true;
 	//! HTTP provider publication and bounded client ownership
 	unique_ptr<HTTPTransportManager> http_transport_manager;
-	//! Installs and loads external extensions; "none" unless a loader library is linked
-	shared_ptr<ExternalExtensionProvider> external_extension_provider;
 };
 
 } // namespace duckdb

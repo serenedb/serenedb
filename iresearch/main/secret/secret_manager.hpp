@@ -184,15 +184,9 @@ private:
 	//! Load a secret storage
 	void LoadSecretStorageInternal(unique_ptr<SecretStorage> storage);
 
-	//! Autoload extension for specific secret type
-	void AutoloadExtensionForType(const Identifier &type);
-	//! Autoload extension for specific secret function
-	void AutoloadExtensionForFunction(const Identifier &type, const Identifier &provider);
-
 	//! Will throw appropriate error message when type not found
 	[[noreturn]] void ThrowTypeNotFoundError(const Identifier &type, const string &secret_path = "");
-	[[noreturn]] void ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider,
-	                                             bool was_default = false);
+	[[noreturn]] void ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider);
 
 	//! Thread-safe accessors for secret_storages
 	vector<reference<SecretStorage>> GetSecretStorages();

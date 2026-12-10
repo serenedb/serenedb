@@ -1,4 +1,4 @@
-#include "iresearch/iceberg/iceberg_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -12,7 +12,6 @@
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_functions.hpp"
 #include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/duckdb.hpp"
 
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
@@ -83,26 +82,8 @@ public:
 	}
 };
 
-static void LoadRequiredExtension(DatabaseInstance &instance, const string &extension_name) {
-	try {
-		ExtensionHelper::AutoLoadExtension(instance, extension_name);
-	} catch (std::exception &ex) {
-		ErrorData error(ex);
-		throw MissingExtensionException("The iceberg extension requires the %s extension, but it could not be "
-		                                "loaded. Try running \"INSTALL %s; LOAD %s;\" first.\nCause: %s",
-		                                extension_name, extension_name, extension_name, error.RawMessage());
-	}
-	if (!instance.ExtensionIsLoaded(extension_name)) {
-		throw MissingExtensionException("The iceberg extension requires the %s extension to be loaded!",
-		                                extension_name);
-	}
-}
-
 static void LoadInternal(ExtensionLoader &loader) {
 	auto &instance = loader.GetDatabaseInstance();
-	LoadRequiredExtension(instance, "parquet");
-	LoadRequiredExtension(instance, "avro");
-
 	auto &config = DBConfig::GetConfig(instance);
 
 	config.AddExtensionOption(VERSION_GUESSING_CONFIG_VARIABLE,
@@ -194,13 +175,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	log_manager.RegisterLogType(make_uniq<IcebergLogType>());
 	StorageExtension::Register(config, "iceberg", make_shared_ptr<IRCStorageExtension>());
 	PlannerExtension::Register(config, IcebergPlanner::Create());
-}
-
-void IcebergExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-string IcebergExtension::Name() {
-	return "iceberg";
 }
 
 } // namespace duckdb

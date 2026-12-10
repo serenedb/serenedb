@@ -69,6 +69,10 @@ target_link_libraries(
 )
 link_libraries(duckdb_deps)
 
+include(Codegen)
+sdb_add_codegen()
+add_dependencies(duckdb_deps sdb_codegen)
+
 add_subdirectory(analysis)
 add_subdirectory(formats)
 add_subdirectory(index)
@@ -166,7 +170,6 @@ add_subdirectory(icu)
 target_link_libraries(duckdb_static PUBLIC icu_extension)
 
 if(IRESEARCH_BENCH)
-    sdb_duckdb_static_extensions(icu)
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR
@@ -212,7 +215,6 @@ add_subdirectory(markdown)
 add_subdirectory(clickhouse)
 add_subdirectory(arrow)
 add_subdirectory(shell)
-sdb_duckdb_static_extensions(${extensions})
 list(TRANSFORM extensions APPEND _extension)
 target_link_libraries(duckdb_static PUBLIC ${extensions})
 

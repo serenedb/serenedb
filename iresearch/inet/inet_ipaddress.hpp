@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/duckdb.h"
+#include "iresearch/common/uhugeint.hpp"
 
 #include <stdint.h>
 
@@ -15,7 +15,7 @@ typedef enum { INET_IP_ADDRESS_INVALID = 0, INET_IP_ADDRESS_V4 = 1, INET_IP_ADDR
 // IPAddress struct
 typedef struct {
 	INET_IPAddressType type;
-	duckdb_uhugeint address;
+	duckdb::uhugeint_t address;
 	uint16_t mask;
 } INET_IPAddress;
 
@@ -31,9 +31,9 @@ size_t ipaddress_to_string(const INET_IPAddress *ip, char *buffer, size_t buffer
 size_t cidr_to_string(const INET_IPAddress *ip, char *buffer, size_t buffer_size);
 bool ipaddress_has_host_bits(const INET_IPAddress *ip);
 
-inline duckdb_uhugeint ipaddress_host_mask(const INET_IPAddress *ip) {
+inline duckdb::uhugeint_t ipaddress_host_mask(const INET_IPAddress *ip) {
 	const uint64_t all = ~uint64_t(0);
-	duckdb_uhugeint host;
+	duckdb::uhugeint_t host;
 	if (ip->type == INET_IP_ADDRESS_V4) {
 		host.upper = 0;
 		host.lower = ip->mask >= IPV4_DEFAULT_MASK ? 0 : UINT32_MAX >> ip->mask;

@@ -23,7 +23,6 @@ public:
 	void Initialize();
 
 	Identifier SystemObjectName(std::string_view name) const;
-	bool ManagesExtensions() const;
 
 public:
 	void AddFunction(AggregateFunctionSet set);
@@ -59,12 +58,8 @@ private:
 	void RegisterSnifferFunction();
 	void RegisterCopyFunctions();
 
-	void RegisterExtensionOverloads();
-
 	// pragmas
 	void RegisterPragmaFunctions();
-
-	void AddExtensionFunction(ScalarFunctionSet set);
 };
 
 } // namespace duckdb

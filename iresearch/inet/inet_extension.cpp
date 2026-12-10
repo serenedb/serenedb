@@ -1,4 +1,4 @@
-#include "iresearch/inet/inet_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
@@ -55,9 +55,9 @@ LogicalType make_cidr_type() {
 //----------------------------------------------------------------------------------------------------------------------
 // CAST FUNCTIONS
 //----------------------------------------------------------------------------------------------------------------------
-static duckdb_uhugeint from_compatible_address(hugeint_t compat_addr, INET_IPAddressType addr_type) {
-	duckdb_uhugeint retval;
-	memcpy(&retval, &compat_addr, sizeof(duckdb_uhugeint));
+static uhugeint_t from_compatible_address(hugeint_t compat_addr, INET_IPAddressType addr_type) {
+	uhugeint_t retval;
+	memcpy(&retval, &compat_addr, sizeof(uhugeint_t));
 	// Only flip the bit for order on IPv6 addresses. It can never be set in IPv4
 	if (addr_type == INET_IP_ADDRESS_V6) {
 		// The top bit is flipped when storing as the signed hugeint so that sorting
@@ -67,7 +67,7 @@ static duckdb_uhugeint from_compatible_address(hugeint_t compat_addr, INET_IPAdd
 	return retval;
 }
 
-static hugeint_t to_compatible_address(duckdb_uhugeint new_addr, INET_IPAddressType addr_type) {
+static hugeint_t to_compatible_address(uhugeint_t new_addr, INET_IPAddressType addr_type) {
 	if (addr_type == INET_IP_ADDRESS_V6) {
 		// Flip the top bit when storing as a signed hugeint_t so that sorting
 		// works correctly.
@@ -603,10 +603,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 
 	INET_T result;
 	auto addr_type = (INET_IPAddressType)lhs.a_val;
-	duckdb_uhugeint compat_in = from_compatible_address(lhs.b_val, addr_type);
-	uhugeint_t address_in;
-	address_in.lower = compat_in.lower;
-	address_in.upper = compat_in.upper;
+	uhugeint_t address_in = from_compatible_address(lhs.b_val, addr_type);
 	uhugeint_t address_out;
 
 	if (rhs > 0) {
@@ -622,11 +619,8 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 		}
 	}
 
-	duckdb_uhugeint compat_out;
-	compat_out.lower = address_out.lower;
-	compat_out.upper = address_out.upper;
 	result.a_val = lhs.a_val;
-	result.b_val = to_compatible_address(compat_out, addr_type);
+	result.b_val = to_compatible_address(address_out, addr_type);
 	result.c_val = lhs.c_val;
 	return result;
 }
@@ -706,7 +700,7 @@ static void OverlapsFunction(DataChunk &args, ExpressionState &state, Vector &re
 	    });
 }
 
-static INET_T WithAddress(const INET_T &input, duckdb_uhugeint address, uint16_t mask) {
+static INET_T WithAddress(const INET_T &input, uhugeint_t address, uint16_t mask) {
 	INET_T result;
 	result.a_val = input.a_val;
 	result.b_val = to_compatible_address(address, static_cast<INET_IPAddressType>(input.a_val));
@@ -739,7 +733,7 @@ static void BitwiseBinaryFunction(DataChunk &args, ExpressionState &state, Vecto
 		    const auto type = static_cast<INET_IPAddressType>(lhs.a_val);
 		    const auto left = from_compatible_address(lhs.b_val, type);
 		    const auto right = from_compatible_address(rhs.b_val, type);
-		    duckdb_uhugeint address;
+		    uhugeint_t address;
 		    address.upper = IS_AND ? left.upper & right.upper : left.upper | right.upper;
 		    address.lower = IS_AND ? left.lower & right.lower : left.lower | right.lower;
 		    return WithAddress(lhs, address, MaxValue(lhs.c_val, rhs.c_val));
@@ -1205,18 +1199,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	loader.RegisterFunction(html_escape);
 	loader.RegisterFunction(
 	    ScalarFunction("html_unescape", {LogicalType::VARCHAR}, LogicalType::VARCHAR, HtmlUnescapeFunction));
-}
-
-void InetExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string InetExtension::Name() {
-	return "inet";
-}
-
-std::string InetExtension::Version() const {
-	return "v1.0.0";
 }
 
 } // namespace duckdb

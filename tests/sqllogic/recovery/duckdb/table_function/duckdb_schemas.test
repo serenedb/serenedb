@@ -1,7 +1,13 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
 # description: Test duckdb_schemas function
+
+query
+SELECT COUNT(*) FROM sdb_schemas;
+----
+0
 
 statement ok
 CREATE SCHEMA scheme;

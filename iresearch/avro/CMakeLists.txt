@@ -1,4 +1,3 @@
-set_extension_version_sources(avro avro_extension.cpp)
 
 set(AVRO_EXTENSION_FILES
     avro_binary.cpp

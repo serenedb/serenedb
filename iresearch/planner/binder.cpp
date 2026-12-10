@@ -120,8 +120,6 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 		return Bind(statement.Cast<ExportStatement>());
 	case StatementType::SET_STATEMENT:
 		return Bind(statement.Cast<SetStatement>());
-	case StatementType::LOAD_STATEMENT:
-		return Bind(statement.Cast<LoadStatement>());
 	case StatementType::PREPARE_STATEMENT:
 		return Bind(statement.Cast<PrepareStatement>());
 	case StatementType::EXECUTE_STATEMENT:
@@ -134,8 +132,6 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 		return Bind(statement.Cast<DetachStatement>());
 	case StatementType::COPY_DATABASE_STATEMENT:
 		return Bind(statement.Cast<CopyDatabaseStatement>());
-	case StatementType::UPDATE_EXTENSIONS_STATEMENT:
-		return Bind(statement.Cast<UpdateExtensionsStatement>());
 	case StatementType::MERGE_INTO_STATEMENT:
 		return Bind(statement.Cast<MergeIntoStatement>());
 	case StatementType::CONNECT_STATEMENT:

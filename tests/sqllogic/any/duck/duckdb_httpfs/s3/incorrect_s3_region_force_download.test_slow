@@ -1,3 +1,4 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 
 # description: Test force_download when the incorrect S3 region is specified

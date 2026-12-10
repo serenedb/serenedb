@@ -73,6 +73,7 @@ add_executable(
     connector/pg_progress_registry_test.cpp
     connector/pg_serialize_array_test.cpp
     connector/pg_serialize_chunk_test.cpp
+    connector/pg_serialize_record_test.cpp
     connector/pgoutput_test.cpp
     connector/reindex_removes_test.cpp
     connector/row_position_deduplicator_test.cpp
@@ -95,7 +96,6 @@ target_link_libraries(
         iresearch-test-object-store
         iresearch-test-writer
 )
-sdb_link_duckdb_extensions(serenedb-tests)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PRIVATE serene_docs_index)

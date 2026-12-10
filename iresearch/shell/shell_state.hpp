@@ -220,8 +220,6 @@ public:
 	char thousand_separator = '\0';
 	//! When to use formatting of large numbers (in DuckBox mode)
 	LargeNumberRendering large_number_rendering = LargeNumberRendering::DEFAULT;
-	//! The command to execute when `-ui` is passed in
-	string ui_command = "CALL start_ui()";
 	//! The command to execute when `-serve` is passed in - `create_secret_if_not_exists` persists the
 	//! token the server picks, so that `-connect` works without any configuration
 	string serve_command = "CALL quack_serve(create_secret_if_not_exists=true{serve_secret|})";

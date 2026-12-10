@@ -22,7 +22,7 @@
 #include "iresearch/icu/icu-timezone.hpp"
 #include "iresearch/icu/icu-zone-transitions.hpp"
 #include "iresearch/optimizer/rule/monotone_predicate.hpp"
-#include "iresearch/icu/icu_extension.hpp"
+#include "iresearch/duckdb.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
@@ -544,24 +544,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	TableFunction cal_names("icu_calendar_names", {}, ICUCalendarFunction, ICUCalendarBind, ICUCalendarInit);
 	loader.RegisterFunction(cal_names);
 }
-
-// LCOV_EXCL_START
-void IcuExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string IcuExtension::Name() {
-	return "icu";
-}
-
-std::string IcuExtension::Version() const {
-#ifdef EXT_VERSION_ICU
-	return EXT_VERSION_ICU;
-#else
-	return "";
-#endif
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 

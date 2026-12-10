@@ -7,8 +7,6 @@
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension_entries.hpp"
-#include "iresearch/main/extension_helper.hpp"
 
 namespace duckdb {
 
@@ -43,16 +41,6 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	if (!bind_data.storage_config.empty()) {
 		log_manager.UpdateLogStorageConfig(*context.db, bind_data.storage_config);
 	}
-}
-
-//! Log types are registered by extensions when they are loaded, so an unknown type may just belong to an extension
-//! that is not loaded yet
-static void TryAutoloadLogTypeExtension(ClientContext &context, const string &log_type) {
-	auto &db = *context.db;
-	if (db.GetLogManager().LookupLogType(log_type)) {
-		return;
-	}
-	ExtensionHelper::TryAutoloadFromEntry(db, Identifier(log_type), EXTENSION_LOG_TYPES);
 }
 
 static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableFunctionBindInput &input,
@@ -135,10 +123,6 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 		} else {
 			throw BinderException("Unexpected type positional parameter to enable_logging");
 		}
-	}
-
-	for (const auto &log_type : result->log_types_to_set) {
-		TryAutoloadLogTypeExtension(context, log_type);
 	}
 
 	return_types.emplace_back(LogicalType::BOOLEAN);

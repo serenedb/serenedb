@@ -20,9 +20,6 @@ unique_ptr<MemoryMappedFile> OpenerFileSystem::MemoryMapFile(const OpenFileInfo 
 	VerifyNoOpener(opener);
 	VerifyCanAccessFile(path.path,
 	                    flags.OpenForWriting() ? RoleCapability::WriteServerFiles : RoleCapability::ReadServerFiles);
-	if (IsDuckDBExtensionName(path.path)) {
-		VerifyCanAccessExtension(path.path, flags);
-	}
 	return GetFileSystem().MemoryMapFile(path, flags, options, GetOpener());
 }
 
@@ -34,9 +31,6 @@ shared_ptr<InputFile> OpenerFileSystem::OpenBlockFile(const string &path) {
 unique_ptr<FileWriter> OpenerFileSystem::OpenFileWriter(const string &path, optional_ptr<FileOpener> opener) {
 	VerifyNoOpener(opener);
 	VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
-	if (IsDuckDBExtensionName(path)) {
-		VerifyCanAccessExtension(path, FileFlags::FILE_FLAGS_WRITE);
-	}
 	return GetFileSystem().OpenFileWriter(path, GetOpener());
 }
 

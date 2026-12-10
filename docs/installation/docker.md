@@ -1,5 +1,7 @@
 ---
-title: Docker
+title: Run with Docker
+sidebar_label: Docker
+description: "Run SereneDB in a Docker container, also on macOS and Windows. Set the postgres password, keep data in a volume and pin a release version."
 sidebar_position: 2
 split: page
 ---

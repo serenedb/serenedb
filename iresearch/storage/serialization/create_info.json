@@ -6,7 +6,7 @@
       "type"
     ],
     "includes": [
-      "duckdb/parser/parsed_data/create_info.hpp"
+      "iresearch/parser/parsed_data/create_info.hpp"
     ],
     "finalize_deserialization": [
       "if (!qualified_name.Path().empty()) {",
@@ -125,7 +125,7 @@
     "base": "CreateInfo",
     "enum": "INDEX_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_index_info.hpp"
+      "iresearch/parser/parsed_data/create_index_info.hpp"
     ],
     "members": [
       {
@@ -219,7 +219,7 @@
     "base": "CreateInfo",
     "enum": "TABLE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_table_info.hpp"
+      "iresearch/parser/parsed_data/create_table_info.hpp"
     ],
     "members": [
       {
@@ -277,7 +277,7 @@
     "base": "CreateInfo",
     "enum": "SCHEMA_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_schema_info.hpp"
+      "iresearch/parser/parsed_data/create_schema_info.hpp"
     ],
     "members": [
       {
@@ -292,7 +292,7 @@
     "base": "CreateInfo",
     "enum": "VIEW_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_view_info.hpp"
+      "iresearch/parser/parsed_data/create_view_info.hpp"
     ],
     "members": [
       {
@@ -392,7 +392,7 @@
     "base": "CreateInfo",
     "enum": "TYPE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_type_info.hpp"
+      "iresearch/parser/parsed_data/create_type_info.hpp"
     ],
     "members": [
       {
@@ -422,7 +422,7 @@
       "TABLE_MACRO_ENTRY"
     ],
     "includes": [
-      "duckdb/parser/parsed_data/create_macro_info.hpp"
+      "iresearch/parser/parsed_data/create_macro_info.hpp"
     ],
     "members": [
       {
@@ -466,7 +466,7 @@
     "base": "CreateInfo",
     "enum": "SEQUENCE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_sequence_info.hpp"
+      "iresearch/parser/parsed_data/create_sequence_info.hpp"
     ],
     "members": [
       {
@@ -549,7 +549,7 @@
     "base": "CreateInfo",
     "enum": "TRIGGER_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_trigger_info.hpp"
+      "iresearch/parser/parsed_data/create_trigger_info.hpp"
     ],
     "members": [
       {
@@ -618,7 +618,7 @@
     "base": "CreateInfo",
     "enum": "ROLE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_role_info.hpp"
+      "iresearch/parser/parsed_data/create_role_info.hpp"
     ],
     "members": [
       {
@@ -669,7 +669,7 @@
     "base": "CreateInfo",
     "enum": "DATABASE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_database_info.hpp"
+      "iresearch/parser/parsed_data/create_database_info.hpp"
     ],
     "members": [
       {
@@ -712,7 +712,7 @@
     "base": "CreateInfo",
     "enum": "FOREIGN_SERVER_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_foreign_server_info.hpp"
+      "iresearch/parser/parsed_data/create_foreign_server_info.hpp"
     ],
     "members": [
       {
@@ -753,7 +753,7 @@
     "base": "CreateInfo",
     "enum": "TABLESPACE_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_tablespace_info.hpp"
+      "iresearch/parser/parsed_data/create_tablespace_info.hpp"
     ],
     "members": [
       {
@@ -779,7 +779,7 @@
     "base": "CreateInfo",
     "enum": "FOREIGN_DATA_WRAPPER_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_foreign_data_wrapper_info.hpp"
+      "iresearch/parser/parsed_data/create_foreign_data_wrapper_info.hpp"
     ],
     "members": [
       {
@@ -800,7 +800,7 @@
     "base": "CreateInfo",
     "enum": "SUBSCRIPTION_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_subscription_info.hpp"
+      "iresearch/parser/parsed_data/create_subscription_info.hpp"
     ],
     "members": [
       {
@@ -918,7 +918,7 @@
     "base": "CreateInfo",
     "enum": "REPLICATION_ORIGIN_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_replication_origin_info.hpp"
+      "iresearch/parser/parsed_data/create_replication_origin_info.hpp"
     ],
     "members": [
       {
@@ -944,7 +944,7 @@
     "base": "CreateInfo",
     "enum": "TOKENIZER_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_tokenizer_info.hpp"
+      "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
     ],
     "members": [
       {
@@ -978,7 +978,7 @@
   {
     "class": "SubscriptionRelation",
     "includes": [
-      "duckdb/parser/parsed_data/create_subscription_info.hpp"
+      "iresearch/parser/parsed_data/create_subscription_info.hpp"
     ],
     "members": [
       {
@@ -1015,7 +1015,7 @@
     "base": "CreateInfo",
     "enum": "JOB_ENTRY",
     "includes": [
-      "duckdb/parser/parsed_data/create_job_info.hpp"
+      "iresearch/parser/parsed_data/create_job_info.hpp"
     ],
     "members": [
       {

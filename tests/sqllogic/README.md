@@ -206,6 +206,8 @@ scripts/convert_duckdb_tests.py update --duckdb <duckdb checkout> --work <scratc
 scripts/convert_duckdb_tests.py report --work <scratch> --root .
 ```
 
+An extension's tests import the same way from its repository's checkout, with `--source <its name>` (`duckdb_httpfs`) and `--duckdb-core <duckdb checkout>`: DuckDB's `src/include/duckdb/main/extension_entries.hpp` tells which extensions DuckDB, the comparison engine, loads itself.
+
 `update` imports a newer upstream commit, or only some files or the files a commit range changed: it places new files, merges each changed file three ways (`git merge-file`: the old upstream version converted, the new one converted, our file) so our edits survive, and lists in `<scratch>/update.json` the conflicts to fix by hand, the files upstream deleted, and the changed files that stay dropped. The same input gives the same output, so the diff of a re-run shows only real changes. A later import checks against the DuckDB release that matches it (`--duckdb-release`).
 
 A dry run takes the steps of `import` one by one (`convert`, `reference --engine pg`, `reference --engine duck`, `place`, `install --root <scratch root> --link-data`), then `check --work <scratch> --build-dir <build>` runs the placed files on serened through `scripts/ci/test.py` (under `sg docker`, as any run of it) before they are in the tree, and `report` lists each failure with its class.

@@ -13,7 +13,6 @@
 
 namespace duckdb {
 
-//! PhysicalLoad represents an extension LOAD operation
 class PhysicalAttach : public PhysicalOperator {
 public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::ATTACH;

@@ -3,7 +3,7 @@ add_library_unity(
   OBJECT
   peg_transformer.cpp
   peg_transformer_factory.cpp
-  transform_generated_trampoline.cpp
+  ${SDB_GENERATED}/parser/peg/transformer/transform_generated_trampoline.cpp
   transform_alter.cpp
   transform_analyze.cpp
   transform_attach.cpp
@@ -43,7 +43,6 @@ add_library_unity(
   transform_expression.cpp
   transform_generic_copy_option.cpp
   transform_insert.cpp
-  transform_load.cpp
   transform_merge_into.cpp
   transform_match_recognize.cpp
   transform_pivot.cpp

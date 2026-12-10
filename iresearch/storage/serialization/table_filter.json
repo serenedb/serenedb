@@ -3,7 +3,7 @@
     "class": "TableFilter",
     "class_type": "filter_type",
     "includes": [
-      "duckdb/planner/table_filter.hpp"
+      "iresearch/planner/table_filter.hpp"
     ],
     "members": [
       {
@@ -17,7 +17,7 @@
     "class": "ExpressionFilter",
     "base": "TableFilter",
     "includes": [
-      "duckdb/planner/filter/expression_filter.hpp"
+      "iresearch/planner/filter/expression_filter.hpp"
     ],
     "enum": "EXPRESSION_FILTER",
     "members": [

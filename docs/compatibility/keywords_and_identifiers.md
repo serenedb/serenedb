@@ -1,5 +1,7 @@
 ---
-title: Keywords and Identifiers
+title: "Keywords and Identifiers: quoting and case sensitivity"
+sidebar_label: Keywords and Identifiers
+description: "How SereneDB treats keywords and identifiers: when to quote a name, how unquoted names fold to lowercase, and which nested keys are case-sensitive."
 split: headings
 ---
 

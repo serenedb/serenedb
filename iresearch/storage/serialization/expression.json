@@ -6,7 +6,7 @@
       "type"
     ],
     "includes": [
-      "duckdb/planner/expression/list.hpp"
+      "iresearch/planner/expression/list.hpp"
     ],
     "members": [
       {

@@ -3,13 +3,11 @@
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
-#include "iresearch/main/extension/external_extension_provider.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -73,187 +71,11 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 	{ nullptr, nullptr }
 
 static const ConfigurationOption internal_options[] = {
-
-    DUCKDB_GLOBAL(AccessModeSetting),
-    DUCKDB_SETTING_CALLBACK(AllocatorBackgroundThreadsSetting),
-    DUCKDB_GLOBAL(AllocatorBulkDeallocationFlushThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(AllocatorFlushThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(AllowCommunityExtensionsSetting),
-    DUCKDB_SETTING_CALLBACK(AllowExtensionRepositoriesSetting),
-    DUCKDB_SETTING(AllowExtensionsMetadataMismatchSetting),
-    DUCKDB_GLOBAL(AllowPersistentSecretsSetting),
-    DUCKDB_SETTING_CALLBACK(AllowUnredactedSecretsSetting),
-    DUCKDB_SETTING_CALLBACK(AllowUnsignedExtensionsSetting),
-    DUCKDB_GLOBAL(AllowedConfigsSetting),
-    DUCKDB_GLOBAL(AllowedDirectoriesSetting),
-    DUCKDB_GLOBAL(AllowedPathsSetting),
-    DUCKDB_SETTING(ApproximateJoinOrderThresholdSetting),
-    DUCKDB_SETTING(ArrowLargeBufferSizeSetting),
-    DUCKDB_SETTING(ArrowLosslessConversionSetting),
-    DUCKDB_SETTING(ArrowOutputListViewSetting),
-    DUCKDB_SETTING_CALLBACK(ArrowOutputVersionSetting),
-    DUCKDB_SETTING(AsofLoopJoinThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(AsyncThreadsSetting),
-    DUCKDB_SETTING(AutoinstallExtensionRepositorySetting),
-    DUCKDB_SETTING(AutoinstallKnownExtensionsSetting),
-    DUCKDB_SETTING(AutoloadKnownExtensionsSetting),
-    DUCKDB_GLOBAL(BlockAllocatorMemorySetting),
-    DUCKDB_SETTING(CacheLocalFilesSetting),
-    DUCKDB_SETTING(CatalogErrorMaxSchemasSetting),
-    DUCKDB_SETTING(CopyCsvHeaderDefaultSetting),
-    DUCKDB_SETTING(CsvSniffRowsPerFileSetting),
-    DUCKDB_SETTING_CALLBACK(CurrentTransactionInvalidationPolicySetting),
-    DUCKDB_SETTING(CustomExtensionRepositorySetting),
-    DUCKDB_GLOBAL(CustomUserAgentSetting),
-    DUCKDB_SETTING(DebugAsofIejoinSetting),
-    DUCKDB_SETTING_CALLBACK(DebugCheckpointAbortSetting),
-    DUCKDB_GLOBAL(DebugDeltaOnlyVariantEncodingEnabledSetting),
-    DUCKDB_SETTING(DebugDisableOptimizerSetting),
-    DUCKDB_SETTING(EnableCachingOperatorsSetting),
-    DUCKDB_SETTING(DebugForceCommitFailureSetting),
-    DUCKDB_SETTING(DebugForceExternalSetting),
-    DUCKDB_GLOBAL(ForceMbedtlsUnsafeSetting),
-    DUCKDB_SETTING(DebugForceNoCrossProductSetting),
-    DUCKDB_SETTING(ForceUpdateToDelAndInsertSetting),
-    DUCKDB_GLOBAL(ForceVariantShredding),
-    DUCKDB_SETTING(DebugLocalFileSystemDelayMsSetting),
-    DUCKDB_GLOBAL(DebugOrderVerificationSetting),
-    DUCKDB_SETTING_CALLBACK(DebugPhysicalTableScanExecutionStrategySetting),
-    DUCKDB_GLOBAL(DebugVerificationModeSetting),
-    DUCKDB_SETTING(DebugVerificationProjectionSetting),
-    DUCKDB_SETTING(DebugVerifyAggregateStateExportSetting),
-    DUCKDB_SETTING(DebugVerifyColumnBindingsSetting),
-    DUCKDB_SETTING_CALLBACK(DebugVerifyProgressSetting),
-    DUCKDB_SETTING(DebugVerifyProgressIgnoreSetting),
-    DUCKDB_SETTING(DebugVerifySerializerSetting),
-    DUCKDB_SETTING_CALLBACK(DebugVerifyStatementSetting),
-    DUCKDB_SETTING(DebugVerifyStatsSetting),
-    DUCKDB_SETTING_CALLBACK(DebugVerifyVectorSetting),
-    DUCKDB_SETTING_CALLBACK(DebugWindowModeSetting),
-    DUCKDB_SETTING_CALLBACK(DefaultBlockSizeSetting),
-    DUCKDB_SETTING_CALLBACK(DefaultCollationSetting),
-    DUCKDB_SETTING_CALLBACK(DefaultNullOrderSetting),
-    DUCKDB_SETTING_CALLBACK(DefaultOrderSetting),
-    DUCKDB_GLOBAL(DefaultSecretStorageSetting),
-    DUCKDB_SETTING_CALLBACK(DefaultTransactionInvalidationPolicySetting),
-    DUCKDB_SETTING_CALLBACK(DefaultTransactionIsolationSetting),
-    DUCKDB_SETTING(DefaultTransactionReadOnlySetting),
-    DUCKDB_SETTING_CALLBACK(DelimJoinAsCteSetting),
-    DUCKDB_SETTING_CALLBACK(DialectCompatibilityModeSetting),
-    DUCKDB_SETTING_CALLBACK(DisableDatabaseInvalidationSetting),
-    DUCKDB_SETTING(DisableTimestamptzCastsSetting),
-    DUCKDB_GLOBAL(DisabledCompressionMethodsSetting),
-    DUCKDB_GLOBAL(DisabledFilesystemsSetting),
-    DUCKDB_GLOBAL(DisabledLogTypes),
-    DUCKDB_GLOBAL_LOCAL(DisabledOptimizersSetting),
-    DUCKDB_SETTING_CALLBACK(DuckDBAPISetting),
-    DUCKDB_SETTING(DynamicOrFilterThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(EnableExternalAccessSetting),
-    DUCKDB_SETTING_CALLBACK(EnableExternalFileCacheSetting),
-    DUCKDB_SETTING(EnableHTTPMetadataCacheSetting),
-    DUCKDB_GLOBAL(EnableLogging),
-    DUCKDB_SETTING(EnableMacroDependenciesSetting),
-    DUCKDB_SETTING(EnableOptimizerSetting),
-    DUCKDB_LOCAL(EnableProfilingSetting),
-    DUCKDB_LOCAL(EnableProgressBarSetting),
-    DUCKDB_LOCAL(EnableProgressBarPrintSetting),
-    DUCKDB_SETTING(EnableViewDependenciesSetting),
-    DUCKDB_GLOBAL(EnabledLogTypes),
-    DUCKDB_SETTING_CALLBACK(ErrorOnDivisionByZeroSetting),
-    DUCKDB_SETTING(ErrorsAsJSONSetting),
-    DUCKDB_SETTING_CALLBACK(ExperimentalMetadataReuseSetting),
-    DUCKDB_SETTING_CALLBACK(ExplainOutputSetting),
-    DUCKDB_SETTING_CALLBACK(ExplainOutputFormatSetting),
-    DUCKDB_GLOBAL(ExtensionDirectoriesSetting),
-    DUCKDB_SETTING_CALLBACK(ExtensionDirectorySetting),
-    DUCKDB_SETTING_CALLBACK(ExtensionRepositoryDirectorySetting),
-    DUCKDB_SETTING_CALLBACK(ExternalFileCacheLocalMaxBlockSizeSetting),
-    DUCKDB_GLOBAL(ExternalFileCacheMinMemorySetting),
-    DUCKDB_SETTING_CALLBACK(ExternalFileCacheRemoteMaxBlockSizeSetting),
-    DUCKDB_SETTING_CALLBACK(ExternalFileCacheRemoteMinBlockSizeSetting),
-    DUCKDB_SETTING(ExternalFileCacheSpillSetting),
-    DUCKDB_GLOBAL(ExternalFileCacheSpillSizeSetting),
-    DUCKDB_SETTING_CALLBACK(ExternalThreadsSetting),
-    DUCKDB_SETTING(FileSearchPathSetting),
-    DUCKDB_SETTING_CALLBACK(FilterReorderSetting),
-    DUCKDB_SETTING_CALLBACK(ForceCompressionSetting),
-    DUCKDB_SETTING_CALLBACK(FsyncModeSetting),
-    DUCKDB_SETTING_CALLBACK(HomeDirectorySetting),
-    DUCKDB_GLOBAL(HTTPClientPoolCapacitySetting),
-    DUCKDB_GLOBAL(HTTPProxySetting),
-    DUCKDB_SETTING(HTTPProxyPasswordSetting),
-    DUCKDB_SETTING(HTTPProxyUsernameSetting),
-    DUCKDB_SETTING(IeeeFloatingPointOpsSetting),
-    DUCKDB_SETTING(IgnoreUnknownCrsSetting),
-    DUCKDB_SETTING(ImmediateTransactionModeSetting),
-    DUCKDB_SETTING(IntegerDivisionSetting),
-    DUCKDB_SETTING_CALLBACK(IntegerOverflowSetting),
-    DUCKDB_SETTING_CALLBACK(LambdaSyntaxSetting),
-    DUCKDB_SETTING(LateMaterializationLookupMaxRowsSetting),
-    DUCKDB_SETTING(LateMaterializationMaxRowsSetting),
-    DUCKDB_SETTING_CALLBACK(LegacyDisableNullTypeSetting),
-    DUCKDB_SETTING(LockConfigurationSetting),
-    DUCKDB_SETTING_CALLBACK(LogQueryPathSetting),
-    DUCKDB_GLOBAL(LoggingLevel),
-    DUCKDB_GLOBAL(LoggingMode),
-    DUCKDB_GLOBAL(LoggingStorage),
-    DUCKDB_SETTING(MatchRecognizeMaxStatesSetting),
-    DUCKDB_SETTING(MaxExecutionTimeSetting),
-    DUCKDB_GLOBAL(MaxMemorySetting),
-    DUCKDB_LOCAL(MaxStreamingBufferSizeSetting),
-    DUCKDB_GLOBAL(MaxTempDirectorySizeSetting),
-    DUCKDB_SETTING(MergeJoinThresholdSetting),
-    DUCKDB_SETTING(NestedLoopJoinThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(OldImplicitCastingSetting),
-    DUCKDB_LOCAL(OperatorMemoryLimitSetting),
-    DUCKDB_SETTING(OrderByNonIntegerLiteralSetting),
-    DUCKDB_SETTING_CALLBACK(OrderedAggregateThresholdSetting),
-    DUCKDB_SETTING(PartitionedWriteFlushThresholdSetting),
-    DUCKDB_SETTING(PartitionedWriteMaxOpenFilesSetting),
-    DUCKDB_SETTING_CALLBACK(PerfectHtThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(PinThreadsSetting),
-    DUCKDB_SETTING(PivotFilterThresholdSetting),
-    DUCKDB_SETTING(PivotLimitSetting),
-    DUCKDB_SETTING(PreferRangeJoinsSetting),
-    DUCKDB_SETTING_CALLBACK(PreserveIdentifierCaseSetting),
-    DUCKDB_SETTING(PreserveInsertionOrderSetting),
-    DUCKDB_SETTING_CALLBACK(ProduceArrowStringViewSetting),
-    DUCKDB_LOCAL(ProfilingCoverageSetting),
-    DUCKDB_LOCAL(ProfilingModeSetting),
-    DUCKDB_LOCAL(ProfilingOutputSetting),
-    DUCKDB_LOCAL(ProfilingRendererSettingsSetting),
-    DUCKDB_LOCAL(ProgressBarTimeSetting),
-    DUCKDB_SETTING_CALLBACK(ReadAheadDepthSetting),
-    DUCKDB_SETTING_CALLBACK(RegexMatchOperatorSemanticsSetting),
-    DUCKDB_SETTING(ScalarSubqueryErrorOnMultipleRowsSetting),
-    DUCKDB_LOCAL(SchemaSetting),
-    DUCKDB_LOCAL(SearchPathSetting),
-    DUCKDB_GLOBAL(SecretDirectorySetting),
-    DUCKDB_SETTING_CALLBACK(ShowBehaviorSetting),
-    DUCKDB_GLOBAL(StandardVectorSizeSetting),
-    DUCKDB_SETTING_CALLBACK(StorageBlockPrefetchSetting),
-    DUCKDB_GLOBAL(StorageCompatibilityVersionSetting),
-    DUCKDB_SETTING_CALLBACK(TableFunctionIdentifierConversionSetting),
-    DUCKDB_GLOBAL(TempDirectorySetting),
-    DUCKDB_GLOBAL_LOCAL(ThreadsSetting),
-    DUCKDB_LOCAL(TrackedMetricsSetting),
-    DUCKDB_LOCAL(TransactionIsolationSetting),
-    DUCKDB_SETTING_CALLBACK(ValidateExternalFileCacheSetting),
-    DUCKDB_SETTING(VariantMinimumShreddingSizeSetting),
-    DUCKDB_SETTING_CALLBACK(WarningsAsErrorsSetting),
+#include "iresearch/main/config_options.gen.inc"
     FINAL_SETTING};
 
 static const ConfigurationAlias setting_aliases[] = {
-    DUCKDB_SETTING_ALIAS("__delta_only_variant_encoding_enabled", DebugDeltaOnlyVariantEncodingEnabledSetting),
-    DUCKDB_SETTING_ALIAS("enable_caching_operators", EnableCachingOperatorsSetting),
-    DUCKDB_SETTING_ALIAS("force_mbedtls_unsafe", ForceMbedtlsUnsafeSetting),
-    DUCKDB_SETTING_ALIAS("force_update_to_del_and_insert", ForceUpdateToDelAndInsertSetting),
-    DUCKDB_SETTING_ALIAS("force_variant_shredding", ForceVariantShredding),
-    DUCKDB_SETTING_ALIAS("memory_limit", MaxMemorySetting),
-    DUCKDB_SETTING_ALIAS("null_order", DefaultNullOrderSetting),
-    DUCKDB_SETTING_ALIAS("profile_output", ProfilingOutputSetting),
-    DUCKDB_SETTING_ALIAS("streaming_buffer_size", MaxStreamingBufferSizeSetting),
-    DUCKDB_SETTING_ALIAS("worker_threads", ThreadsSetting),
+#include "iresearch/main/config_aliases.gen.inc"
     FINAL_ALIAS};
 
 vector<ConfigurationOption> DBConfig::GetOptions() {
@@ -944,13 +766,6 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 		options.allowed_configs.insert(config_name);
 		return;
 	}
-	// Check if the setting belongs to a known extension (even if not yet loaded)
-	auto extension_name = ExtensionHelper::FindExtensionInEntries(config_name, EXTENSION_SETTINGS);
-	if (!extension_name.empty()) {
-		// Accept the setting - the extension may be autoloaded later when the setting is used
-		options.allowed_configs.insert(config_name);
-		return;
-	}
 	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);
 }
 
@@ -1032,17 +847,6 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 
 void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
 	http_transport_manager->SetHTTPUtil(new_http_util);
-}
-
-void DBConfig::SetExternalExtensionProvider(const shared_ptr<ExternalExtensionProvider> &new_provider) {
-	if (!new_provider) {
-		throw InvalidInputException("External extension provider cannot be null");
-	}
-	external_extension_provider = new_provider;
-}
-
-ExternalExtensionProvider &DBConfig::GetExternalExtensionProvider() const {
-	return *external_extension_provider;
 }
 
 HTTPUtil &DBConfig::GetHTTPUtil() const {

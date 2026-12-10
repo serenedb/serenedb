@@ -1,5 +1,6 @@
 ---
 title: Tag Cloud
+description: "Build a tag cloud or trending words list in SQL: rank the words of a text column by how often they occur with ts_dict_freq and keep the top terms."
 sidebar_position: 19
 split: page
 ---

@@ -1,4 +1,5 @@
 show-column-names false
 
+onlyif duckdb
 statement error unterminated string literal
 INSTALL 'CWQqtzCCq9' FROM ''''' 'bj7OGvEqL'

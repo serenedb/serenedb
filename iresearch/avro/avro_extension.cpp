@@ -1,4 +1,4 @@
-#include "iresearch/avro/avro_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/avro/avro_copy.hpp"
 #include "iresearch/avro/avro_metadata.hpp"
@@ -16,21 +16,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	loader.RegisterFunction(AvroMetadata::GetFunction());
 	loader.RegisterFunction(AvroCopyFunction::Create());
 	DBConfig::GetConfig(loader.GetDatabaseInstance()).replacement_scans.emplace_back(ReadAvro::Replacement);
-}
-
-void AvroExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-std::string AvroExtension::Name() {
-	return "avro";
-}
-
-std::string AvroExtension::Version() const {
-#ifdef EXT_VERSION_AVRO
-	return EXT_VERSION_AVRO;
-#else
-	return "";
-#endif
 }
 
 } // namespace duckdb

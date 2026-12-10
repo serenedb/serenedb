@@ -1,4 +1,4 @@
-#include "iresearch/azure/azure_extension.hpp"
+#include "iresearch/duckdb.hpp"
 #include "iresearch/azure/azure_blob_filesystem.hpp"
 #include "iresearch/azure/azure_dfs_filesystem.hpp"
 #include "iresearch/azure/azure_secret.hpp"
@@ -75,13 +75,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	                          Value(nullptr));
 	config.AddExtensionOption("azure_proxy_password", "Http proxy password if needed.", LogicalType::VARCHAR,
 	                          Value(nullptr));
-}
-
-void AzureExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-std::string AzureExtension::Name() {
-	return "azure";
 }
 
 } // namespace duckdb

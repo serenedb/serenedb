@@ -231,7 +231,7 @@ but they are available for new functions that may require them.
 
 To add a new window function, you can now register it with the new window `ExtensionLoader::RegisterFunction` APIs.
 You can register a single `WindowFunction`, a `WindowFunctionSet` or by using a `CreateWindowFunctionInfo` object.
-The existing functions are now generated from `functions.json` files using `scripts/generate_functions.py`.
+The existing functions are generated from `functions.json` files by `scripts/codegen/generate_functions.py`, which the build runs.
 Because the script requires "subclassifications" the window functions have been split into three groups:
 
 * `rows` - Functions that compute row numbers;

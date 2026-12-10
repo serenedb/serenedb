@@ -17,17 +17,14 @@ def test_safe_mode_command(shell, command):
     result.check_stderr('cannot be used in -safe mode')
 
 
-@pytest.mark.parametrize("param", [(".sh ls", 'cannot be used in -safe mode'), ("INSTALL extension", "INSTALL is not supported")])
-def test_safe_mode_dot_command(shell, param):
-    command = param[0]
-    expected_error = param[1]
+def test_safe_mode_dot_command(shell):
     test = (
         ShellTest(shell)
         .statement('.safe_mode')
-        .statement(command)
+        .statement('.sh ls')
     )
     result = test.run()
-    result.check_stderr(expected_error)
+    result.check_stderr('cannot be used in -safe mode')
 
 def test_safe_mode_database_basic(shell):
     test = (
@@ -39,13 +36,7 @@ def test_safe_mode_database_basic(shell):
     result = test.run()
     result.check_stdout("6")
 
-COMPILED_IN = "extensions are compiled into serened: LOAD and INSTALL of one load no code, so safe mode has nothing to refuse"
-
-
-@pytest.mark.parametrize("sql", ["COPY (SELECT 42) TO 'test.csv'",
-                                 pytest.param("LOAD spatial", marks=pytest.mark.skip(reason=COMPILED_IN)),
-                                 pytest.param("INSTALL spatial", marks=pytest.mark.skip(reason=COMPILED_IN)),
-                                 "ATTACH 'file.db' AS file"])
+@pytest.mark.parametrize("sql", ["COPY (SELECT 42) TO 'test.csv'", "ATTACH 'file.db' AS file"])
 def test_safe_mode_query(shell, sql):
     test = (
         ShellTest(shell, ['-safe'])

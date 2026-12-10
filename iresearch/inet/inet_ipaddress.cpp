@@ -10,50 +10,11 @@ static const int32_t HEX_BITSIZE = 4;
 static const int32_t MAX_QUIBBLE_DIGITS = 4;
 static const size_t QUIBBLES_PER_HALF = 4;
 static const uint64_t IPV4_NETWORK_MASK = 0xffffffff;
-static const duckdb_uhugeint IPV6_NETWORK_MASK = {0xffffffffffffffff, 0xffffffffffffffff};
+static const duckdb::uhugeint_t IPV6_NETWORK_MASK = {0xffffffffffffffff, 0xffffffffffffffff};
 
 static const size_t IPV6_QUIBBLE_BITS = 16;
 
 #define INET_IPV6_NUM_QUIBBLE (8)
-
-static duckdb_uhugeint uhugeint_shift_right(duckdb_uhugeint lhs, duckdb_uhugeint rhs) {
-	duckdb_uhugeint result = lhs;
-
-	const uint64_t shift = rhs.lower;
-	if (rhs.upper != 0 || shift >= 128) {
-		result.upper = 0;
-		result.lower = 0;
-		return result;
-	}
-	if (shift == 0) {
-		return result;
-	}
-	if (shift == 64) {
-		result.upper = 0;
-		result.lower = lhs.upper;
-		return result;
-	}
-	if (shift < 64) {
-		result.upper = lhs.upper >> shift;
-		result.lower = (lhs.upper << (64 - shift)) | (lhs.lower >> shift);
-		return result;
-	}
-	if ((128 > shift) && (shift > 64)) {
-		result.upper = 0;
-		result.lower = lhs.upper >> (shift - 64);
-		return result;
-	}
-	result.lower = 0;
-	result.upper = 0;
-	return result;
-}
-
-static duckdb_uhugeint uhugeint_xor(duckdb_uhugeint lhs, duckdb_uhugeint rhs) {
-	duckdb_uhugeint result = lhs;
-	result.upper = lhs.upper ^ rhs.upper;
-	result.lower = lhs.lower ^ rhs.lower;
-	return result;
-}
 
 // Helper functions
 static int is_hex_char(char c) {
@@ -299,7 +260,7 @@ INET_IPAddress ipaddress_from_ipv4(int32_t address, uint16_t mask) {
 	return result;
 }
 
-INET_IPAddress ipaddress_from_ipv6(duckdb_uhugeint address, uint16_t mask) {
+INET_IPAddress ipaddress_from_ipv6(duckdb::uhugeint_t address, uint16_t mask) {
 	INET_IPAddress result;
 	result.type = INET_IP_ADDRESS_V6;
 	result.address = address;
@@ -507,16 +468,14 @@ size_t cidr_to_string(const INET_IPAddress *ip, char *buffer, size_t buffer_size
 }
 
 bool ipaddress_has_host_bits(const INET_IPAddress *ip) {
-	const duckdb_uhugeint host = ipaddress_host_mask(ip);
+	const duckdb::uhugeint_t host = ipaddress_host_mask(ip);
 	return ((ip->address.upper & host.upper) | (ip->address.lower & host.lower)) != 0;
 }
 
 INET_IPAddress ipaddress_netmask(const INET_IPAddress *ip) {
-	duckdb_uhugeint ipv4_mask = {IPV4_NETWORK_MASK, 0};
-	duckdb_uhugeint ip_shift = {ip->mask, 0};
-	duckdb_uhugeint mask = ip->type == INET_IP_ADDRESS_V4 ? ipv4_mask : IPV6_NETWORK_MASK;
-	duckdb_uhugeint shift = uhugeint_shift_right(mask, ip_shift);
-	duckdb_uhugeint netmask = uhugeint_xor(mask, shift);
+	const duckdb::uhugeint_t mask =
+	    ip->type == INET_IP_ADDRESS_V4 ? duckdb::uhugeint_t(IPV4_NETWORK_MASK) : IPV6_NETWORK_MASK;
+	const duckdb::uhugeint_t netmask = mask ^ (mask >> duckdb::uhugeint_t(ip->mask));
 
 	INET_IPAddress result;
 	result.type = ip->type;
@@ -538,9 +497,9 @@ INET_IPAddress ipaddress_network(const INET_IPAddress *ip) {
 INET_IPAddress ipaddress_broadcast(const INET_IPAddress *ip) {
 	INET_IPAddress network = ipaddress_network(ip);
 	INET_IPAddress netmask = ipaddress_netmask(ip);
-	duckdb_uhugeint ipv4_mask = {IPV4_NETWORK_MASK, 0};
-	duckdb_uhugeint full_mask = ip->type == INET_IP_ADDRESS_V4 ? ipv4_mask : IPV6_NETWORK_MASK;
-	duckdb_uhugeint host_mask = uhugeint_xor(full_mask, netmask.address);
+	const duckdb::uhugeint_t full_mask =
+	    ip->type == INET_IP_ADDRESS_V4 ? duckdb::uhugeint_t(IPV4_NETWORK_MASK) : IPV6_NETWORK_MASK;
+	const duckdb::uhugeint_t host_mask = full_mask ^ netmask.address;
 	INET_IPAddress result = {};
 	result.type = ip->type;
 	result.mask = ip->mask;

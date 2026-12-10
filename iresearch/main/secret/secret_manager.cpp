@@ -14,7 +14,6 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"
 #include "iresearch/main/secret/default_secrets.hpp"
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
@@ -223,28 +222,11 @@ unique_ptr<SecretEntry> SecretManager::RegisterSecretInternal(CatalogTransaction
 
 optional_ptr<CreateSecretFunction> SecretManager::LookupFunctionInternal(const Identifier &type,
                                                                          const Identifier &provider) {
-	unique_lock<mutex> lck(manager_lock);
+	lock_guard<mutex> lck(manager_lock);
 	auto lookup = secret_functions.find(type);
-
-	if (lookup != secret_functions.end()) {
-		if (lookup->second.ProviderExists(provider)) {
-			return &lookup->second.GetFunction(provider.GetIdentifierName());
-		}
+	if (lookup != secret_functions.end() && lookup->second.ProviderExists(provider)) {
+		return &lookup->second.GetFunction(provider.GetIdentifierName());
 	}
-
-	// Try autoloading
-	lck.unlock();
-	AutoloadExtensionForFunction(type, provider);
-	lck.lock();
-
-	lookup = secret_functions.find(type);
-
-	if (lookup != secret_functions.end()) {
-		if (lookup->second.ProviderExists(provider)) {
-			return &lookup->second.GetFunction(provider.GetIdentifierName());
-		}
-	}
-
 	return nullptr;
 }
 
@@ -300,7 +282,7 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 	auto function = LookupFunctionInternal(type, provider);
 
 	if (!function) {
-		ThrowProviderNotFoundError(info.type, info.provider, default_provider);
+		ThrowProviderNotFoundError(info.type, info.provider);
 	}
 
 	auto bound_info = info;
@@ -497,24 +479,12 @@ void SecretManager::RegisterSecretTypeInternal(SecretType &type) {
 }
 
 bool SecretManager::TryLookupTypeInternal(const Identifier &type, SecretType &type_out) {
-	unique_lock<mutex> lck(manager_lock);
+	lock_guard<mutex> lck(manager_lock);
 	auto lookup = secret_types.find(type);
 	if (lookup != secret_types.end()) {
 		type_out = lookup->second;
 		return true;
 	}
-
-	// Try autoloading
-	lck.unlock();
-	AutoloadExtensionForType(type);
-	lck.lock();
-
-	lookup = secret_types.find(type);
-	if (lookup != secret_types.end()) {
-		type_out = lookup->second;
-		return true;
-	}
-
 	return false;
 }
 
@@ -660,57 +630,15 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 	}
 }
 
-//! EXTENSION_SECRET_PROVIDERS is keyed on the composite "type/provider" name
-static Identifier SecretProviderKey(const Identifier &type, const Identifier &provider) {
-	return Identifier(type + "/" + provider);
-}
-
-void SecretManager::AutoloadExtensionForType(const Identifier &type) {
-	ExtensionHelper::TryAutoloadFromEntry(*db, type, EXTENSION_SECRET_TYPES);
-}
-
 void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const string &secret_path) {
-	auto entry = ExtensionHelper::FindExtensionInEntries(type, EXTENSION_SECRET_TYPES);
-	string error_message;
-
-	if (!entry.empty() && db && !db->ExtensionIsLoaded(entry)) {
-		error_message = "Secret type '" + type + "' does not exist in SereneDB (DuckDB provides it in its " + entry +
-		                " extension).";
-		error_message = ExtensionHelper::AddExtensionInstallHintToErrorMsg(*db, error_message, entry);
-
-		if (!secret_path.empty()) {
-			error_message += "\n\nAlternatively, ";
-		}
-	} else {
-		error_message = StringUtil::Format("Secret type %s not found", type);
-
-		if (!secret_path.empty()) {
-			error_message += ", ";
-		}
-	}
-
+	auto error_message = StringUtil::Format("Secret type %s not found", type);
 	if (!secret_path.empty()) {
-		error_message += StringUtil::Format("try removing the secret at path '%s'.", secret_path);
+		error_message += StringUtil::Format(", try removing the secret at path '%s'.", secret_path);
 	}
-
 	throw InvalidInputException(error_message);
 }
 
-void SecretManager::AutoloadExtensionForFunction(const Identifier &type, const Identifier &provider) {
-	ExtensionHelper::TryAutoloadFromEntry(*db, SecretProviderKey(type, provider), EXTENSION_SECRET_PROVIDERS);
-}
-
-void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider, bool was_default) {
-	auto entry = ExtensionHelper::FindExtensionInEntries(SecretProviderKey(type, provider), EXTENSION_SECRET_PROVIDERS);
-	if (!entry.empty() && db && !db->ExtensionIsLoaded(entry)) {
-		string error_message = was_default ? "Default secret provider" : "Secret provider";
-		error_message +=
-		    StringUtil::Format(" %s for type %s does not exist in SereneDB (DuckDB provides it in its %s extension).",
-		                       provider, type, entry);
-		error_message = ExtensionHelper::AddExtensionInstallHintToErrorMsg(*db, error_message, entry);
-
-		throw InvalidInputException(error_message);
-	}
+void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider) {
 	throw InvalidInputException("Secret provider %s not found for type %s", provider, type);
 }
 

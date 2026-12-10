@@ -1,4 +1,3 @@
-set_extension_version_sources(tpcds tpcds_extension.cpp)
 
 add_subdirectory(dsdgen)
 

@@ -15,7 +15,6 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/export_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/load_statement.hpp"
 #include "iresearch/parser/statement/logical_plan_statement.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/statement/pragma_statement.hpp"
@@ -25,5 +24,4 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/update_extensions_statement.hpp"
 #include "iresearch/parser/statement/vacuum_statement.hpp"

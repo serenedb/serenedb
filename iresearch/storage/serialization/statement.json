@@ -2,7 +2,7 @@
   {
     "class": "SelectStatement",
     "includes": [
-      "duckdb/parser/statement/select_statement.hpp"
+      "iresearch/parser/statement/select_statement.hpp"
     ],
     "members": [
       {
@@ -20,7 +20,7 @@
   {
     "class": "UpdateSetInfo",
     "includes": [
-      "duckdb/parser/statement/update_statement.hpp"
+      "iresearch/parser/statement/update_statement.hpp"
     ],
     "members": [
       {
@@ -43,7 +43,7 @@
   {
     "class": "OnConflictInfo",
     "includes": [
-      "duckdb/parser/statement/insert_statement.hpp"
+      "iresearch/parser/statement/insert_statement.hpp"
     ],
     "members": [
       {
@@ -71,7 +71,7 @@
   {
     "class": "MergeIntoAction",
     "includes": [
-      "duckdb/parser/statement/merge_into_statement.hpp"
+      "iresearch/parser/statement/merge_into_statement.hpp"
     ],
     "members": [
       {

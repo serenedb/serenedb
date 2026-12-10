@@ -6,12 +6,7 @@ exclude: |
   ^docs/.*|resources/.*|third_party/.*/.*|LICENSE|iresearch/parser/lucene_(parser|lexer)\.(hpp|cpp)|
   ^iresearch/(
     LICENSE\.duckdb|
-    duckdb\.h|
-    duckdb\.hpp|
-    duckdb_extension\.h|
-    duckdb_extension_v2\.h|
-    duckdb_static_extension\.h|
-    duckdb_v2\.h
+    duckdb\.hpp
   )$|
   ^iresearch/(
     arrow|

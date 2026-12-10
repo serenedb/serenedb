@@ -153,9 +153,7 @@ static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Inv
                                                    {ExceptionType::PARAMETER_NOT_RESOLVED, "Parameter Not Resolved"},
                                                    {ExceptionType::PARAMETER_NOT_ALLOWED, "Parameter Not Allowed"},
                                                    {ExceptionType::DEPENDENCY, "Dependency"},
-                                                   {ExceptionType::MISSING_EXTENSION, "Missing Extension"},
                                                    {ExceptionType::HTTP, "HTTP"},
-                                                   {ExceptionType::AUTOLOAD, "Extension Autoloading"},
                                                    {ExceptionType::SEQUENCE, "Sequence"},
                                                    {ExceptionType::INVALID_CONFIGURATION, "Invalid Configuration"},
                                                    {ExceptionType::DATA_CORRUPTION, "Data Corruption"},
@@ -345,17 +343,6 @@ ResourceInUseException::ResourceInUseException(std::string_view msg) : Exception
 
 NotImplementedException::NotImplementedException(const unordered_map<string, string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {
-}
-
-MissingExtensionException::MissingExtensionException(std::string_view msg)
-    : Exception(ExceptionType::MISSING_EXTENSION, msg) {
-}
-
-AutoloadException::AutoloadException(std::string_view extension_name, std::string_view message)
-    : Exception(
-          ExceptionType::AUTOLOAD,
-          StringUtil::Format("An error occurred while trying to automatically install the required extension '%s:\n%s",
-                             extension_name, message)) {
 }
 
 SerializationException::SerializationException(std::string_view msg) : Exception(ExceptionType::SERIALIZATION, msg) {

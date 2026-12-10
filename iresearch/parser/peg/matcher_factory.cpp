@@ -235,21 +235,7 @@ Matcher &MatcherFactory::CreateRootMatcher(const string &root_rule) {
 	AddKeywordOverride(".", KeywordInfo(0, '\0'));
 	AddKeywordOverride("(", KeywordInfo(0, '\0'));
 	// packrat memoized rules
-	//===--------------------------------------------------------------------===//
-	// START GENERATED PACKRAT MEMOIZED RULES
-	//===--------------------------------------------------------------------===//
-	AddPackratMemoizedRule("Expression");
-	AddPackratMemoizedRule("Identifier");
-	AddPackratMemoizedRule("ColId");
-	AddPackratMemoizedRule("CatalogQualification");
-	AddPackratMemoizedRule("SchemaQualification");
-	AddPackratMemoizedRule("ReservedSchemaQualification");
-	AddPackratMemoizedRule("SelectParens");
-	AddPackratMemoizedRule("WithClause");
-	AddPackratMemoizedRule("TableRef");
-	//===--------------------------------------------------------------------===//
-	// END GENERATED PACKRAT MEMOIZED RULES
-	//===--------------------------------------------------------------------===//
+#include "iresearch/parser/peg/matcher_factory_packrat.gen.inc"
 
 	for (auto &entry : terminal_rule_overrides) {
 		AddRuleOverride(entry.first.c_str(), std::move(entry.second));

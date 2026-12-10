@@ -4,7 +4,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/encoding_function.hpp"
-#include "iresearch/main/extension_helper.hpp"
 
 namespace duckdb {
 
@@ -45,22 +44,9 @@ CSVEncoder::CSVEncoder(ClientContext &context_p, const string &encoding_name_to_
 	encoding_name = encoding_name_to_find;
 	auto function = config.GetEncodeFunction(encoding_name);
 	if (!function) {
-		// Maybe we can try to auto-load from our encodings extension, if this somehow fails, we just error.
-		if (Catalog::TryAutoLoad(context_p, "encodings")) {
-			// If it successfully loaded, we can try to get our function again
-			function = config.GetEncodeFunction(encoding_name);
-		}
-	}
-	if (!function) {
-		// If at this point we still do not have a function we throw an error.
 		auto loaded_encodings = config.GetLoadedEncodedFunctions();
 		std::ostringstream error;
 		error << "The CSV Reader does not support the encoding: \"" << encoding_name_to_find << "\"\n";
-		if (!context_p.db->ExtensionIsLoaded("encodings")) {
-			error << "It is possible that the encoding exists in the encodings extension. You can try \"INSTALL "
-			         "encodings; LOAD encodings\""
-			      << "\n";
-		}
 		error << "The currently supported encodings are: " << '\n';
 		for (auto &encoding_function : loaded_encodings) {
 			error << "*  " << encoding_function.get().GetName() << '\n';

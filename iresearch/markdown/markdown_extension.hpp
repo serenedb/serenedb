@@ -7,13 +7,6 @@ namespace duckdb {
 
 const vector<string> markdown_extensions = {"md", "markdown"};
 
-class MarkdownExtension : public Extension {
-public:
-	void Load(ExtensionLoader &loader) override;
-	std::string Name() override;
-	std::string Version() const override;
-};
-
 // Markdown copy function
 CopyFunction GetMarkdownCopyFunction();
 

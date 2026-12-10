@@ -1,5 +1,6 @@
 ---
 title: Phrase and Proximity Search
+description: "Phrase search in SQL with ts_phrase, plus proximity search that allows words in between or out of order with slop, combined with filters and aggregates."
 sidebar_position: 5
 split: page
 ---
@@ -126,4 +127,4 @@ For example, with `basic_dict` (`CASE = 'lower'`, `ACCENT = false`):
 
 - [Case-Sensitivity and Diacritics](./case-sensitivity-and-diacritics.md) — how normalization affects phrase matching
 - [Exact Value Matching](./exact-value-matching.md) — single-token matching
-- [BM25/TFIDF Ranking](./ranking.md) — ordering results by relevance
+- [BM25 vs TF-IDF](./ranking.md) — ordering results by relevance

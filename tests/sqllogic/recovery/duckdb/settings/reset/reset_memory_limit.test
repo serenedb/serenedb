@@ -13,11 +13,11 @@ SET memory_limit='2MB';
 
 # Takes ~8MiB
 statement error
-CREATE TABLE t1 AS SELECT * FROM range(1000000);
+CREATE TABLE t1 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 
 statement ok
 RESET memory_limit;
 
 # After reset, the buffer manager should allow the allocation
 statement ok
-CREATE TABLE t1 AS SELECT * FROM range(1000000);
+CREATE TABLE t1 AS SELECT * FROM range(1000000) ORDER BY range DESC;

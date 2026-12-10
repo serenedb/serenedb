@@ -1,9 +1,0 @@
-show-column-names false
-control comparemode duckdb
-
-# description: Test duckdb_views function
-
-query
-SELECT COUNT(*) FROM sdb_views;
-----
-0

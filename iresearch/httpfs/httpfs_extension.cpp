@@ -1,4 +1,4 @@
-#include "iresearch/httpfs/httpfs_extension.hpp"
+#include "iresearch/duckdb.hpp"
 #include "iresearch/httpfs/http/httpfs_client.hpp"
 #include "iresearch/httpfs/http/http_settings.hpp"
 #include "iresearch/httpfs/create_secret_functions.hpp"
@@ -59,21 +59,6 @@ struct HTTPFSExtensionLoader {
 
 static void LoadInternal(ExtensionLoader &loader) {
 	HTTPFSExtensionLoader::Load(loader);
-}
-
-void HttpfsExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-string HttpfsExtension::Name() {
-	return "httpfs";
-}
-
-string HttpfsExtension::Version() const {
-#ifdef EXT_VERSION_HTTPFS
-	return EXT_VERSION_HTTPFS;
-#else
-	return "";
-#endif
 }
 
 } // namespace duckdb

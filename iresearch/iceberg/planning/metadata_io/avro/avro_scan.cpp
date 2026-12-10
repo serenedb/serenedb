@@ -1,10 +1,8 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/main/database.hpp"
 
-#include "iresearch/iceberg/iceberg_extension.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 #include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_reader.hpp"

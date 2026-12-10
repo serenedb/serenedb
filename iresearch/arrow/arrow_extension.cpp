@@ -1,4 +1,4 @@
-#include "iresearch/arrow/arrow_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/arrow/table_function/arrow_kv_metadata.hpp"
@@ -20,22 +20,6 @@ void LoadInternal(ExtensionLoader &loader) {
 }
 
 } // namespace
-
-void ArrowExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string ArrowExtension::Name() {
-	return "arrow";
-}
-
-std::string ArrowExtension::Version() const {
-#ifdef EXT_VERSION_ARROW
-	return EXT_VERSION_ARROW;
-#else
-	return "";
-#endif
-}
 
 } // namespace duckdb
 

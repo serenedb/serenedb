@@ -1,5 +1,5 @@
 #include "iresearch/main/db_instance_cache.hpp"
-#include "iresearch/main/extension_helper.hpp"
+#include "iresearch/main/database_path_and_type.hpp"
 
 namespace duckdb {
 
@@ -21,7 +21,7 @@ static string GetDBAbsolutePath(const string &database_p, FileSystem &fs) {
 		// this is a memory db, just return it.
 		return database;
 	}
-	if (!ExtensionHelper::ExtractExtensionPrefixFromPath(database).empty()) {
+	if (!DBPathAndType::ExtensionPrefix(database).empty()) {
 		// this database path is handled by a replacement open and is not a file path
 		return database;
 	}

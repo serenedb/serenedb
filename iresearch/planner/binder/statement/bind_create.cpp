@@ -42,6 +42,7 @@
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"

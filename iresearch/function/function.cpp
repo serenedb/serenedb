@@ -275,8 +275,6 @@ void BuiltinFunctions::Initialize() {
 	AddCollation("nocase", LowerFun::GetFunction(), true);
 	AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
 	AddCollation("nfc", NFCNormalizeFun::GetFunction());
-
-	RegisterExtensionOverloads();
 }
 
 LogicalType FunctionSignature::LambdaSourceType() {

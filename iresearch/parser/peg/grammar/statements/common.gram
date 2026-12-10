@@ -4,7 +4,6 @@ TopLevelStatement <- Statement? (';'+ / EndOfInput)
 
 Statement <-
 	ExternalResourceStatement /
-	ExtensionRepositoryStatement /
 	CreateDatabaseStatement /
 	DropDatabaseStatement /
 	CreateTSDictionaryStatement /
@@ -60,9 +59,6 @@ Statement <-
 	DeallocateStatement /
 	DiscardStatement /
 	TruncateStatement /
-	LoadStatement /
-	InstallStatement /
-	UpdateExtensionsStatement /
 	AnalyzeStatement /
 	MergeIntoStatement /
 	ConnectStatement /

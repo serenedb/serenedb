@@ -1,11 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/meta/duckdb_environment
 - /docs/preview/guides/meta/duckdb_environment
 - /docs/stable/guides/meta/duckdb_environment
 - /docs/cookbook/meta/duckdb_environment
 title: SereneDB Environment
+description: "Check the SereneDB version, build and platform from SQL. List the server flags and licenses, and query catalog metadata with the sdb_ table functions."
 split: page
 ---
 

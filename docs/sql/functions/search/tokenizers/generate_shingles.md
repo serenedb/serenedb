@@ -1,5 +1,6 @@
 ---
 title: "generate_shingles"
+description: "Join consecutive words into shingles, word n-grams such as `quick brown`, to index phrases as single terms. Covers phrase search and highlighting."
 split: headings
 ---
 

@@ -2,7 +2,7 @@
   {
     "class": "DistinctStatistics",
     "includes": [
-      "duckdb/storage/statistics/distinct_statistics.hpp"
+      "iresearch/storage/statistics/distinct_statistics.hpp"
     ],
     "members": [
       {

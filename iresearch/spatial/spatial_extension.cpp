@@ -1,5 +1,5 @@
 
-#include "iresearch/spatial/spatial_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include "iresearch/duckdb.hpp"
 #if SPATIAL_USE_RTREE
@@ -60,14 +60,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 #endif
 
 	RegisterSpatialOperatorExtension(loader.GetDatabaseInstance());
-}
-
-void SpatialExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string SpatialExtension::Name() {
-	return "spatial";
 }
 
 } // namespace duckdb

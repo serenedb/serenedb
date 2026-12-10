@@ -119,10 +119,6 @@ void BuiltinFunctions::RegisterSQLiteFunctions() {
 	DuckDBLogContextFun::RegisterFunction(*this);
 	DuckDBIndexesFun::RegisterFunction(*this);
 	DuckDBSchemasFun::RegisterFunction(*this);
-	if (ManagesExtensions()) {
-		DuckDBExtensionsFun::RegisterFunction(*this);
-		DuckDBExtensionRepositoriesFun::RegisterFunction(*this);
-	}
 	RegisterExternalResourceTypeFun::RegisterFunction(*this);
 	CreateExternalResourceFun::RegisterFunction(*this);
 	DestroyExternalResourceFun::RegisterFunction(*this);

@@ -5,6 +5,7 @@ control comparemode duckdb
 
 # description: test postgres hstore scalar functions
 
+onlyif duckdb
 statement ok
 LOAD postgres_scanner;
 

@@ -1,5 +1,7 @@
 ---
-title: Timestamp with Time Zone Functions
+title: "Timestamp with Time Zone Functions: time zones and DST"
+sidebar_label: Timestamp with Time Zone Functions
+description: "Convert between time zones with AT TIME ZONE, truncate or bucket TIMESTAMPTZ values in the current time zone, and add intervals across DST changes."
 split: headings
 ---
 

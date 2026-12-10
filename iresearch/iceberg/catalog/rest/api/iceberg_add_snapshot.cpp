@@ -5,7 +5,6 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/types/uuid.hpp"

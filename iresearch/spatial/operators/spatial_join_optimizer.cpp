@@ -4,6 +4,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 
 #include "iresearch/main/database.hpp"
+#include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"

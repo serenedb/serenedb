@@ -75,8 +75,6 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
     case duckdb::ExceptionType::OUT_OF_MEMORY:
       return ERRCODE_OUT_OF_MEMORY;
     case duckdb::ExceptionType::NOT_IMPLEMENTED:
-    case duckdb::ExceptionType::MISSING_EXTENSION:
-    case duckdb::ExceptionType::AUTOLOAD:
       return ERRCODE_FEATURE_NOT_SUPPORTED;
     case duckdb::ExceptionType::PARAMETER_NOT_RESOLVED:
     case duckdb::ExceptionType::PARAMETER_NOT_ALLOWED:

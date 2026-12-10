@@ -1,10 +1,26 @@
+import io
 import os
-import csv
 import re
-import argparse
-import glob
 
-os.chdir(os.path.dirname(__file__))
+from python_helpers import codegen_args, write_if_changed
+
+args = codegen_args("Generate EnumUtil's string conversions for the enums of DuckDB's sources")
+DUCKDB_DIRS = [
+    "catalog",
+    "common",
+    "execution",
+    "formats",
+    "function",
+    "logging",
+    "main",
+    "optimizer",
+    "original",
+    "parallel",
+    "parser",
+    "planner",
+    "storage",
+    "transaction",
+]
 
 # Dont generate serialization for these enums
 blacklist = [
@@ -96,8 +112,8 @@ blacklist = [
     "Denial",
 ]
 
-enum_util_header_file = os.path.join("..", "src", "include", "duckdb", "common", "enum_util.hpp")
-enum_util_source_file = os.path.join("..", "src", "common", "enum_util.cpp")
+enum_util_header_file = os.path.join(args.out, "iresearch", "common", "enum_util.hpp")
+enum_util_source_file = os.path.join(args.out, "iresearch", "common", "enum_util.cpp")
 
 # Overrides conversions for the following enums:
 overrides = {
@@ -200,14 +216,24 @@ overrides = {
 
 # get all the headers
 hpp_files = []
-for root, dirs, files in os.walk(os.path.join("..", "src")):
-    for file in files:
-        # Dont include the generated header itself recursively
-        if file == "enum_util.hpp":
-            continue
+for directory in DUCKDB_DIRS:
+    for root, dirs, files in os.walk(os.path.join(args.root, "iresearch", directory)):
+        dirs[:] = [d for d in dirs if os.path.join(root, d) != os.path.join(args.root, "iresearch", "storage", "versions")]
+        for file in files:
+            # Dont include the generated header itself recursively
+            if file == "enum_util.hpp":
+                continue
 
-        if file.endswith(".hpp"):
-            hpp_files.append(os.path.join(root, file))
+            if file.endswith(".hpp"):
+                hpp_files.append(os.path.join(root, file))
+
+
+def duckdb_header(path):
+    with open(path, "r") as f:
+        return "namespace duckdb" in f.read()
+
+
+hpp_files = [path for path in hpp_files if duckdb_header(path)]
 
 
 sentinels = {
@@ -230,11 +256,10 @@ for hpp_file in hpp_files:
     with open(hpp_file, "r") as f:
         text = f.read()
         for res in re.finditer(r"enum class (\w*)\s*:\s*(\w*)\s*{((?:\s*[^}])*)}", text, re.MULTILINE):
-            file_path = remove_prefix(os.path.relpath(hpp_file, os.path.join("..", "src")), "include/")
+            file_path = os.path.relpath(hpp_file, args.root)
             enum_name = res.group(1)
 
             if enum_name in blacklist:
-                print(f"Skipping {enum_name} because it is blacklisted")
                 continue
 
             enum_type = res.group(2)
@@ -256,12 +281,7 @@ for hpp_file in hpp_files:
                 strings = [key]
                 if enum_name in overrides and key in overrides[enum_name]:
                     override = overrides[enum_name][key]
-                    if isinstance(override, list):
-                        print(f"Overriding {enum_name}::{key} to one of {override}")
-                        strings = override
-                    else:
-                        print(f"Overriding {enum_name}::{key} to {override}")
-                        strings = [override]
+                    strings = override if isinstance(override, list) else [override]
 
                 if member.group(2):
                     # If the member has a value, make sure it isnt already covered by another member
@@ -269,8 +289,6 @@ for hpp_file in hpp_files:
                     value = remove_prefix(member.group(2).strip(), "=").strip()
                     if value not in enum_values and value not in dict(enum_members):
                         enum_members.append((key, strings))
-                    else:
-                        print(f"Skipping {enum_name}::{key} because it has a duplicate value {value}")
                 else:
                     enum_members.append((key, strings))
 
@@ -295,13 +313,13 @@ header = """//------------------------------------------------------------------
 """
 
 # Write the enum util header
-with open(enum_util_header_file, "w") as f:
+with io.StringIO() as f:
     f.write(header)
 
     f.write('#pragma once\n\n')
     f.write('#include <stdint.h>\n')
     f.write('#include <string_view>\n')
-    f.write('#include "duckdb/common/string.hpp"\n\n')
+    f.write('#include "iresearch/common/string.hpp"\n\n')
 
     f.write("namespace duckdb {\n\n")
 
@@ -336,12 +354,13 @@ with open(enum_util_header_file, "w") as f:
     f.write("\n")
 
     f.write("}\n")
+    write_if_changed(enum_util_header_file, f.getvalue())
 
 
-with open(enum_util_source_file, "w") as f:
+with io.StringIO() as f:
     f.write(header)
 
-    f.write('#include "duckdb/common/enum_util.hpp"\n')
+    f.write('#include "iresearch/common/enum_util.hpp"\n')
 
     # Write the includes
     for enum_path in enum_paths:
@@ -384,3 +403,4 @@ with open(enum_util_source_file, "w") as f:
         f.write("\n}\n\n")
 
     f.write("}\n\n")
+    write_if_changed(enum_util_source_file, f.getvalue())

@@ -153,8 +153,6 @@ string PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "SET_VARIABLE";
 	case PhysicalOperatorType::RESET:
 		return "RESET";
-	case PhysicalOperatorType::LOAD:
-		return "LOAD";
 	case PhysicalOperatorType::INOUT_FUNCTION:
 		return "INOUT_FUNCTION";
 	case PhysicalOperatorType::CREATE_TYPE:
@@ -191,8 +189,6 @@ string PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "VERIFY_VECTOR";
 	case PhysicalOperatorType::SECURE_VIEW:
 		return "SECURE_VIEW";
-	case PhysicalOperatorType::UPDATE_EXTENSIONS:
-		return "UPDATE_EXTENSIONS";
 	case PhysicalOperatorType::CONNECT:
 		return "CONNECT";
 	case PhysicalOperatorType::DISCONNECT:

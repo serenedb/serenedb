@@ -88,11 +88,6 @@ MetadataResult AllowUnredacted(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult AllowUnsigned(ShellState &state, const vector<string> &args) {
-	state.config.SetOptionByName("allow_unsigned_extensions", true);
-	return MetadataResult::SUCCESS;
-}
-
 MetadataResult ShowVersionAndExit(ShellState &state, const vector<string> &args) {
 	printf("SereneDB %s\n", SERENEDB_SHELL_VERSION);
 	return MetadataResult::EXIT;
@@ -240,16 +235,6 @@ MetadataResult PsqlHelpInteractive(ShellState &state, const vector<string> &args
 MetadataResult PsqlHelpInteractiveAll(ShellState &state, const vector<string> &args) {
 	state.DoMetaCommand(".help --all");
 	return MetadataResult::EXIT;
-}
-
-MetadataResult LaunchUI(ShellState &state, const vector<string> &args) {
-	// run the UI command
-	auto rc = state.RunInitialCommand((char *)state.ui_command.c_str(), true);
-	if (rc != 0) {
-		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
-	}
-	return MetadataResult::SUCCESS;
 }
 
 bool ShellState::ExpandCommandParameters(const string &command, string &result) {
@@ -632,9 +617,7 @@ static const CommandLineOption command_line_options[] = {
     {"serve", 0, "[quack[:SECRET]]", SetServeTarget, LaunchServer,
      "serve this database, optionally using a named secret (configurable with .serve_command)", true},
     {"table", 0, "", MarkOutputModeFlag, ToggleOutputMode<"table">, "set output mode to 'table'"},
-    {"ui", 0, "", nullptr, LaunchUI, "launches a web interface using the ui extension (configurable with .ui_command)"},
     {"unredacted", 0, "", AllowUnredacted, nullptr, "allow printing unredacted secrets"},
-    {"unsigned", 0, "", AllowUnsigned, nullptr, "allow loading of unsigned extensions"},
     {"version", 0, "", nullptr, ShowVersionAndExit, "show SereneDB version"},
     {"V", 0, "", nullptr, ShowVersionAndExit, "alias for --version"},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr}};
@@ -859,9 +842,7 @@ static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
 	};
 	PrintPsqlSectionHeader(h, "Database options:");
 	entry("      --safe", "enable safe-mode");
-	entry("      --unsigned", "allow loading of unsigned extensions");
 	entry("      --unredacted", "allow printing unredacted secrets");
-	entry("      --ui", "launch a web UI via the ui extension");
 	state.PrintF("\n");
 }
 

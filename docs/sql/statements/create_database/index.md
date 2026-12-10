@@ -1,5 +1,6 @@
 ---
 title: CREATE DATABASE
+description: "Create a database with CREATE DATABASE, set its owner, storage options and connection limits, and remove it with DROP DATABASE."
 split: headings
 ---
 

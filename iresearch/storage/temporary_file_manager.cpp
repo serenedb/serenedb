@@ -79,7 +79,8 @@ TemporaryFileIndex::TemporaryFileIndex() {
 TemporaryFileIndex::TemporaryFileIndex(TemporaryFileIdentifier identifier_p, idx_t block_index_p,
                                        idx_t block_header_size_p, FileBufferType buffer_type_p, idx_t alloc_size_p)
     : identifier(identifier_p), block_index(block_index_p), block_header_size(block_header_size_p),
-      buffer_type(buffer_type_p), alloc_size(alloc_size_p) {
+      buffer_type(buffer_type_p), alloc_size(alloc_size_p), stored_size(alloc_size_p),
+      written_size(TemporaryBufferSizeToSize(identifier_p.size)) {
 }
 
 bool TemporaryFileIndex::IsValid() const {
@@ -211,22 +212,22 @@ unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContext con
 	auto block_index = index_in_file.block_index.GetIndex();
 	auto block_header_size = index_in_file.block_header_size.GetIndex();
 	D_ASSERT(buffer->GetHeaderSize() == block_header_size);
+	const auto stored_size = index_in_file.stored_size;
+	const auto written_size = index_in_file.written_size;
+	D_ASSERT(stored_size <= buffer->AllocSize());
 	AllocatedData compressed_buffer;
 	data_ptr_t read_buffer;
-	idx_t read_size;
-	bool is_uncompressed = TemporaryBufferSizeToSize(identifier.size) == buffer->AllocSize();
+	bool is_uncompressed = written_size == stored_size;
 	if (is_uncompressed) {
 		// not compressed - read directly into buffer
 		read_buffer = buffer->InternalBuffer();
-		read_size = buffer->AllocSize();
 	} else {
 		// compressed - read into separate compression buffer first
-		compressed_buffer = Allocator::Get(db).Allocate(TemporaryBufferSizeToSize(identifier.size));
+		compressed_buffer = Allocator::Get(db).Allocate(written_size);
 		read_buffer = compressed_buffer.get();
-		read_size = compressed_buffer.GetSize();
 	}
 
-	handle->Read(context, read_buffer, read_size, GetPositionInFile(block_index));
+	handle->Read(context, read_buffer, written_size, GetPositionInFile(block_index));
 
 	if (is_uncompressed) {
 		return buffer;
@@ -246,29 +247,20 @@ unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContext con
 		throw IOException("Corrupt temporary file: failed to decompress block (%s)",
 		                  duckdb_zstd::ZSTD_getErrorName(decompressed_size));
 	}
-	if (decompressed_size != buffer->AllocSize()) {
+	if (decompressed_size != stored_size) {
 		throw IOException("Corrupt temporary file: decompressed block is %llu bytes but expected %llu",
-		                  decompressed_size, buffer->AllocSize());
+		                  decompressed_size, stored_size);
 	}
 	return buffer;
 }
 
-void TemporaryFileHandle::WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer, const idx_t block_index,
+void TemporaryFileHandle::WriteTemporaryBuffer(QueryContext context, FileBuffer &buffer,
+                                               const TemporaryFileIndex &index,
                                                AllocatedData &compressed_buffer) const {
 	D_ASSERT(TemporaryFileManager::FitsGroupedFiles(buffer));
-	bool is_uncompressed = TemporaryBufferSizeToSize(identifier.size) == buffer.AllocSize();
-	data_ptr_t write_buffer;
-	idx_t write_size;
-	if (is_uncompressed) {
-		// write the uncompressed buffer to the file directly
-		write_buffer = buffer.InternalBuffer();
-		write_size = buffer.AllocSize();
-	} else {
-		// write the compressed buffer to the file
-		write_buffer = compressed_buffer.get();
-		write_size = TemporaryBufferSizeToSize(identifier.size);
-	}
-	handle->Write(context, write_buffer, write_size, GetPositionInFile(block_index));
+	bool is_uncompressed = index.written_size == index.stored_size;
+	auto write_buffer = is_uncompressed ? buffer.InternalBuffer() : compressed_buffer.get();
+	handle->Write(context, write_buffer, index.written_size, GetPositionInFile(index.block_index.GetIndex()));
 }
 
 void TemporaryFileHandle::EraseBlockIndex(block_id_t block_index) {
@@ -466,17 +458,28 @@ bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer &buffer) {
 	return size != 0 && size <= DEFAULT_BLOCK_ALLOC_SIZE && size % TEMPORARY_BUFFER_SIZE_GRANULARITY == 0;
 }
 
-idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer) {
+idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer,
+                                                 optional_idx used_size) {
 	D_ASSERT(FitsGroupedFiles(buffer));
 
 	auto header_size = buffer.GetHeaderSize();
 	auto buffer_type = buffer.GetBufferType();
+	auto stored_size = buffer.AllocSize();
+	if (used_size.IsValid()) {
+		memset(buffer.InternalBuffer(), 0, header_size);
+		stored_size = MinValue(header_size + used_size.GetIndex(), stored_size);
+	}
 	const auto adaptivity_idx = TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
 	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];
 
 	const auto time_before = TimePoint::Tick();
 	AllocatedData compressed_buffer;
-	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, compressed_buffer);
+	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, stored_size, compressed_buffer);
+	idx_t written_size = stored_size;
+	if (compression_result.compressed_size != 0) {
+		written_size = used_size.IsValid() ? compression_result.compressed_size
+		                                   : TemporaryBufferSizeToSize(compression_result.size);
+	}
 
 	TemporaryFileIndex index;
 	optional_ptr<TemporaryFileHandle> handle;
@@ -499,6 +502,8 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 			index = new_file.TryGetBlockIndex(header_size, buffer_type, buffer.AllocSize());
 			handle = &new_file;
 		}
+		index.stored_size = stored_size;
+		index.written_size = written_size;
 		D_ASSERT(used_blocks.find(block_id) == used_blocks.end());
 		used_blocks[block_id] = index;
 	}
@@ -506,7 +511,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	D_ASSERT(index.IsValid());
 
 	try {
-		handle->WriteTemporaryBuffer(context, buffer, index.block_index.GetIndex(), compressed_buffer);
+		handle->WriteTemporaryBuffer(context, buffer, index, compressed_buffer);
 	} catch (...) {
 		// the block was registered under the lock above - unregister it again on write failure
 		TemporaryFileManagerLock lock(manager_lock);
@@ -520,33 +525,33 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 
 TemporaryFileManager::CompressionResult
 TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compression_adaptivity, FileBuffer &buffer,
-                                     AllocatedData &compressed_buffer) {
-	const auto uncompressed = SizeToTemporaryBufferSize(buffer.AllocSize());
-	if (buffer.AllocSize() <= TemporaryBufferSizeToSize(MinimumCompressedTemporaryBufferSize())) {
+                                     idx_t size, AllocatedData &compressed_buffer) {
+	const auto uncompressed = RoundUpSizeToTemporaryBufferSize(size);
+	if (size <= TemporaryBufferSizeToSize(MinimumCompressedTemporaryBufferSize())) {
 		// Buffer size is less or equal to the minimum compressed size - no point compressing
-		return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED};
+		return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED, 0};
 	}
 
 	const auto level = compression_adaptivity.GetCompressionLevel();
 	if (level == TemporaryCompressionLevel::UNCOMPRESSED) {
-		return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED};
+		return {uncompressed, TemporaryCompressionLevel::UNCOMPRESSED, 0};
 	}
 
 	const auto compression_level = static_cast<int>(level);
 	D_ASSERT(compression_level >= duckdb_zstd::ZSTD_minCLevel() && compression_level <= duckdb_zstd::ZSTD_maxCLevel());
-	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(buffer.AllocSize());
+	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(size);
 	compressed_buffer = Allocator::Get(db).Allocate(sizeof(idx_t) + zstd_bound);
 	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
-	                                                  buffer.InternalBuffer(), buffer.AllocSize(), compression_level);
+	                                                  buffer.InternalBuffer(), size, compression_level);
 	D_ASSERT(!duckdb_zstd::ZSTD_isError(zstd_size));
 	Store<idx_t>(zstd_size, compressed_buffer.get());
 	const auto compressed_size = sizeof(idx_t) + zstd_size;
 
-	if (compressed_size + TEMPORARY_BUFFER_SIZE_GRANULARITY > buffer.AllocSize()) {
-		return {uncompressed, level}; // Store it uncompressed if compression saves no size class
+	if (compressed_size + TEMPORARY_BUFFER_SIZE_GRANULARITY > TemporaryBufferSizeToSize(uncompressed)) {
+		return {uncompressed, level, 0}; // Store it uncompressed if compression saves no size class
 	}
 
-	return {RoundUpSizeToTemporaryBufferSize(compressed_size), level};
+	return {RoundUpSizeToTemporaryBufferSize(compressed_size), level, compressed_size};
 }
 
 bool TemporaryFileManager::HasTemporaryBuffer(block_id_t block_id) {

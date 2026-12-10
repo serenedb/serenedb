@@ -69,6 +69,10 @@ public:
 	}
 	//! Gets the underlying file buffer. Handle must be valid.
 	DUCKDB_API FileBuffer &GetFileBuffer();
+	BlockMemory &GetMemory() {
+		D_ASSERT(memory);
+		return *memory;
+	}
 	//! Destroys the buffer handle
 	DUCKDB_API void Destroy();
 	//! Another pin of the pinned block, which does not own the block handle. Handle must be valid.

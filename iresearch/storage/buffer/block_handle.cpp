@@ -190,7 +190,7 @@ unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(BlockLock &l, QueryContex
 		};
 		SDB_PARK_ONCE_ON_FAILURE("block_unload_before_temporary_write");
 		if (must_write) {
-			buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(), *GetBuffer());
+			buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(), *GetBuffer(), GetUsedSize());
 			has_temporary_file = true;
 		} else {
 			has_temporary_file =

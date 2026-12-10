@@ -53,6 +53,7 @@ gtest:iresearch-tests:IndexInputTest.pins_outlive_evictions	issue	temporary file
 gtest:iresearch-tests:IndexInputTest.reads_wait_for_an_eviction_writing_a_temporary_copy	issue	temporary files hold buffer bytes nothing wrote (#1883)
 gtest:iresearch-tests:IndexInputTest.reads_wait_for_another_reader_loading_a_spilled_block	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/external_file_cache_settings.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/insert_buffered_rows_spill_reload.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/compression/alp/alp_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)

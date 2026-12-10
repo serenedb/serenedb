@@ -652,13 +652,14 @@ void StandardBufferManager::RequireTemporaryDirectory() {
 }
 
 void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id,
-                                                 FileBuffer &buffer) {
+                                                 FileBuffer &buffer, optional_idx used_size) {
 	// WriteTemporaryBuffer assumes that we never write a buffer below DEFAULT_BLOCK_ALLOC_SIZE.
 	RequireTemporaryDirectory();
 
 	// Append to a few grouped files.
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
-		idx_t eviction_size = temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer);
+		idx_t eviction_size =
+		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
 		evicted_data_per_tag[uint8_t(tag)] += eviction_size;
 		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {
@@ -725,7 +726,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	    temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
 		return false;
 	}
-	WriteTemporaryBuffer(context, tag, block_id, buffer);
+	WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
 	copy_bytes.fetch_add(size, std::memory_order_relaxed);
 	return true;
 }

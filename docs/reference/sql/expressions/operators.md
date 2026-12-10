@@ -40,6 +40,8 @@ Comparisons don't chain. Combine them with `AND`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/chained" />
 
+<a id="combination-casting"></a>
+
 Two values of different types are cast to a common type before they are compared, as described in [Casting](./casting.md#comparisons). This saves writing casts in a query. A string constant takes the type of the other side. So `1 = '1.1'` is `true`, because the text `'1.1'` becomes the integer `1`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/mixed_types" />
@@ -69,6 +71,8 @@ Lists compare element by element, and a list that ends first is the smaller one.
 `a IS DISTINCT FROM b` works like `a <> b`, and `a IS NOT DISTINCT FROM b` like `a = b`. Both treat two `NULL` values as equal and never return `NULL`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/distinct_from" />
+
+<a id="between-and-is-not-null"></a>
 
 ## BETWEEN
 
@@ -129,15 +133,21 @@ A row comparison selects the rows that come after a known key, for example to re
 
 <SqlLogicTest id="reference/sql/expressions/operators/keyset" />
 
+<a id="in-val1-val2--tuple"></a>
+
 ## IN
 
 <RailroadDiagram source={InSyntax} production="rrdiagram" />
 
 `x IN (a, b, ...)` is `true` when `x` equals one of the values. When none matches, it is `NULL` if the values include a `NULL`, and `false` otherwise. A `NULL` value of `x` gives `NULL`.
 
+<a id="not-in"></a>
+
 `x NOT IN (...)` is the same as `NOT (x IN (...))`. So when the values include a `NULL`, `NOT IN` never returns `true`, and `WHERE x NOT IN (...)` keeps no rows:
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_values" />
+
+<a id="in-subquery"></a>
 
 ### IN with a subquery
 
@@ -147,11 +157,16 @@ With a subquery, `IN` tests the values that the subquery returns. The subquery m
 
 A `NULL` among the returned values has the same effect as in a list of values. [Subqueries](../../../sql/expressions/subqueries/index.md) describes the other tests on subqueries.
 
+<a id="in-val1-val2--list"></a>
+
 ### IN with a list value
 
 When the right side is a list value, written in brackets or read from a list column, `IN` tests whether the list contains `x`. `NULL` elements don't count, so the result is `true` or `false`. It is `NULL` only when `x` or the list is `NULL`:
 
 <SqlLogicTest id="reference/sql/expressions/operators/in_list_column" />
+
+<a id="in-map"></a>
+<a id="in-string"></a>
 
 ### IN with a map or text
 
@@ -168,6 +183,9 @@ A `NULL` element gives `NULL` when the other elements don't decide the result. I
 <SqlLogicTest id="reference/sql/expressions/operators/any_all" />
 
 `ANY` and `ALL` also take a subquery in place of the array.
+
+<a id="binary-operators-and-and-or"></a>
+<a id="unary-operator-not"></a>
 
 ## AND, OR and NOT
 

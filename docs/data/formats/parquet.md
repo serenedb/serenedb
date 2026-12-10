@@ -26,7 +26,11 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+<a id="parquet-files"></a>
+
 A Parquet file is binary and columnar, and it stores its own schema and per-column statistics, so a text editor shows nothing useful: you read it with a program that understands the format. With SereneDB that program is a single `SELECT` from `psql` or any Postgres driver. SereneDB reads the file where it is, on local disk, in S3 or over HTTPS, without an import step.
+
+<a id="examples"></a>
 
 Put the file's path where a table name would go:
 
@@ -113,6 +117,8 @@ A list reads the files it names, and a list of globs reads the files of several 
 
 By default, every file must have the columns of the first file. SereneDB matches them by name, drops columns that only later files have, and fails the query when a file lacks one of them.
 
+<a id="use-union_by_name-when-loading-files-with-different-schemas"></a>
+
 When files have different columns, `union_by_name = true` lines them up by name and fills the missing ones with NULL. Here a second file has a `team` column and no `priority`:
 
 <SqlLogicTest id="data/formats/parquet/union_by_name" />
@@ -163,6 +169,8 @@ for row in rows:
 
 Write the file path into the SQL text, as above, and pass values such as `product` as query parameters. The same query works from any language with a Postgres driver and from BI tools such as [DBeaver](../../integrations/sql-clients/dbeaver.md). If your code already reads Parquet with pandas or PyArrow, it keeps working on the same files.
 
+<a id="inserts-and-views"></a>
+
 ## Keep it in place or load it
 
 SereneDB can keep querying the file where it is, or copy its rows into a table. A view keeps the data in the file; a table stores a copy in SereneDB.
@@ -196,6 +204,8 @@ Without the list, a file with a different number of columns fails the `COPY`, an
 <SqlLogicTest id="data/formats/parquet/copy_from_mismatch" />
 
 Of the [read options](#read_parquet-function), `COPY ... FROM` takes `BINARY_AS_STRING`, `FILE_ROW_NUMBER` and `ENCRYPTION_CONFIG`. The others fail with `Unrecognized option`.
+
+<a id="adjusting-the-schema-on-the-fly"></a>
 
 ### Change the schema while loading
 
@@ -279,6 +289,8 @@ The size is a trade-off:
 
 A file should have at least as many row groups as the CPU threads that query it. More row groups than that speed up selective queries and slow down queries that read the whole file, such as aggregations. [Parquet File Sizes](../../cookbook/performance/file_formats.md#parquet-file-sizes) covers how the number and size of files, their codec and their row groups affect speed.
 
+<a id="the-row_groups_per_file-option"></a>
+
 ### Split the output into several files {#enabling-per_thread_output}
 
 These options of `COPY ... TO` write a folder of Parquet files. The target path names the folder:
@@ -354,6 +366,9 @@ psql -h localhost -p 7890 -U postgres \
 
 The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails, because a reader needs the end of a Parquet file before it can read any row. Copy the file to the server and use `COPY ... FROM '<path>'`. See [`STDIN` and `STDOUT`](../../sql/statements/copy/index.md#stdin-and-stdout).
 
+<a id="parameters"></a>
+<a id="supported-features"></a>
+
 ## Read options {#read_parquet-function}
 
 | Function | Description | Aliases |
@@ -379,6 +394,8 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 The columns `filename`, `file_row_number` and `file_index` can also be selected by name without these options. `file_index` is the position of the file among the files read, counted from 0.
 
 SereneDB reads Parquet files written with any of the codecs in [Write options](#tips-for-writing-parquet-files). It also reads the older `LZ4` codec, both in Hadoop's framing and as a plain LZ4 block. Files compressed with LZO are not supported.
+
+<a id="using-the-schema-parameter"></a>
 
 ### Choose the columns with `schema`
 
@@ -429,6 +446,8 @@ Text that is not a valid value of the column's type fails the `COPY`. The error 
 
 <SqlLogicTest id="data/formats/parquet/pg_types_invalid" />
 
+<a id="encryption"></a>
+
 ## Metadata and encryption
 
 [Parquet Metadata](../../data_import_and_export/parquet/metadata.md) covers the functions that read a file's schema, row groups, statistics and key-value metadata. [Parquet Encryption](../../data_import_and_export/parquet/encryption.md) covers writing and reading encrypted files. The Parquet project's [implementation status](https://parquet.apache.org/docs/file-format/implementationstatus/) page lists the features of the format.
@@ -454,6 +473,8 @@ For queries that use some of the columns or filter on a column, usually yes. A P
 ### Do I need Spark to read a Parquet file?
 
 No. A single SQL query in SereneDB reads a Parquet file on disk, in S3 or over HTTPS, from `psql` or any Postgres driver.
+
+<a id="related-pages"></a>
 
 ## See also
 

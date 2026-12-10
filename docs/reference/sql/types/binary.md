@@ -81,6 +81,8 @@ These functions convert between `BYTEA` and text:
 
 <SqlLogicTest id="reference/sql/types/binary/encode" />
 
+<a id="functions"></a>
+
 [Blob functions](../../../sql/functions/blob.md) lists the other functions on `BYTEA` values, such as `octet_length`, `substring` and `sha256`.
 
 ## Sort and compare BYTEA values
@@ -88,6 +90,8 @@ These functions convert between `BYTEA` and text:
 `BYTEA` values compare byte by byte, each byte as a number from 0 to 255. When one value is the start of another, the shorter one sorts first:
 
 <SqlLogicTest id="reference/sql/types/binary/order" />
+
+<a id="creating-a-bitstring"></a>
 
 ## Bit strings
 

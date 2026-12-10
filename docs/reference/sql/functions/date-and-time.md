@@ -14,6 +14,11 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+<a id="date-functions"></a>
+<a id="time-functions"></a>
+<a id="scalar-timestamp-functions"></a>
+<a id="built-in-timestamp-with-time-zone-functions"></a>
+
 Date and time functions return the current date and time, build date and time values from numbers, and take them apart again. Operators add intervals to dates and timestamps and measure the time between two of them.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/overview" />
@@ -202,6 +207,9 @@ Returns the `TIMESTAMPTZ` that many microseconds after 1970-01-01 00:00:00 UTC.
 
 Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00. Same as `make_timestamp_ms(milliseconds)`.
 
+<a id="epochdate"></a>
+<a id="epochinterval"></a>
+
 ### epoch(value) {#epochtimestamp}
 
 Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, and a `TIME` from midnight. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
@@ -210,13 +218,19 @@ Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. 
 
 Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight.
 
+<a id="epoch_ustimestamptz"></a>
+
 ### epoch_us(value) {#epoch_ustimestamp}
 
 Same as `epoch_ms(value)`, in microseconds.
 
+<a id="epoch_nstimestamptz"></a>
+
 ### epoch_ns(value) {#epoch_nstimestamp}
 
 Same as `epoch_ms(value)`, in nanoseconds.
+
+<a id="interval-functions"></a>
 
 ## Build and normalize intervals
 
@@ -338,6 +352,11 @@ Returns the interval with each 24 hours turned into a day and each 30 days into 
 
 Most parts are `BIGINT` whole numbers. `second` drops the fraction of a second, and `millisecond` and `microsecond` count the seconds together with their fraction. `epoch` and `julian` are `DOUBLE` values with a fraction.
 
+<a id="extractpart-from-date"></a>
+<a id="extractpart-from-time"></a>
+<a id="extractpart-from-interval"></a>
+<a id="extractfield-from-timestamptz"></a>
+
 ### extract(part FROM value) {#extractfield-from-timestamp}
 
 Returns one part of the value. The part is a name from [Part names](#part-names), such as `YEAR` in `EXTRACT(YEAR FROM order_date)`. It can also be quoted text, as in `EXTRACT('year' FROM order_date)`.
@@ -348,17 +367,29 @@ Returns one part of the value. The part is a name from [Part names](#part-names)
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_part_list" />
 
+<a id="date_partpart-date"></a>
+<a id="date_partpart-time"></a>
+<a id="date_partpart-interval"></a>
+<a id="date_partpart-timestamptz"></a>
+
 #### date_part(part, value) {#date_partpart-timestamp}
 
 Returns one part of the value: `date_part('year', d)` equals `EXTRACT(YEAR FROM d)`. Also called `datepart`.
+
+<a id="date_partpart--timestamptz"></a>
 
 #### date_part(part_list, value) {#date_partpart--timestamp}
 
 Returns a struct with a field for each part in the list, such as `date_part(['year', 'month'], d)`. The list must be a constant.
 
+<a id="datepartpart-interval"></a>
+
 #### datepart(part, value)
 
 Same as `date_part`.
+
+<a id="part-specifiers-usable-as-date-part-specifiers-and-in-intervals"></a>
+<a id="part-specifiers-only-usable-as-date-part-specifiers"></a>
 
 ### Part names
 
@@ -410,6 +441,8 @@ A part the type doesn't have is an error:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/part_error" />
 
+<a id="date-part-extraction-functions"></a>
+
 ## Part functions
 
 Each part in [Part names](#part-names) has a function that returns it, such as `year(d)` for `date_part('year', d)`. The function takes the same types as the part and returns a `BIGINT`, except `julian`, which returns a `DOUBLE`. The `epoch` function is in [Convert to and from Unix time](#convert-to-and-from-unix-time).
@@ -450,6 +483,8 @@ Returns the day of the year, 1 to 366.
 
 Returns the year divided by 10, rounded down: 202 for 2024.
 
+<a id="centurytimestamp"></a>
+
 #### century(value) {#centurydate}
 
 Returns the century: 21 for the years 2001 to 2100.
@@ -461,6 +496,8 @@ Returns the millennium: 3 for the years 2001 to 3000.
 #### era(value) {#eradate}
 
 Returns 1 for dates AD and 0 for dates BC.
+
+<a id="juliantimestamp"></a>
 
 #### julian(value) {#juliandate}
 
@@ -532,13 +569,20 @@ Returns the seconds with their fraction, in nanoseconds. It takes the same types
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/names" />
 
+<a id="daynametimestamp"></a>
+
 #### dayname(value) {#daynamedate}
 
 Returns the English name of the day of the week as text, such as `Saturday`.
 
+<a id="monthnametimestamp"></a>
+
 #### monthname(value) {#monthnamedate}
 
 Returns the English name of the month as text, such as `February`.
+
+<a id="last_daytimestamp"></a>
+<a id="last_daytimestamptz"></a>
 
 #### last_day(value) {#last_daydate}
 
@@ -580,6 +624,9 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_trunc_types" />
 
+<a id="date_truncpart-date"></a>
+<a id="date_truncpart-timestamptz"></a>
+
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
 Returns the value rounded down to the start of the part. The part is one of the parts from `decade` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
@@ -608,9 +655,15 @@ Buckets count from an origin. By default, buckets of days or smaller units count
 
 Returns the start of the bucket of width `bucket_width` that holds the value. It takes a date, a time of day or a timestamp, and returns the same type. A `TIMESTAMPTZ` is bucketed in UTC.
 
+<a id="time_bucketbucket_width-date-offset"></a>
+<a id="time_bucketbucket_width-timestamptz-offset"></a>
+
 #### time_bucket(bucket_width, value, offset) {#time_bucketbucket_width-timestamp-offset}
 
 Moves the buckets later by the interval `offset`: with a width of 1 day and an offset of 6 hours, each bucket starts at 06:00.
+
+<a id="time_bucketbucket_width-date-origin"></a>
+<a id="time_bucketbucket_width-timestamptz-origin"></a>
 
 #### time_bucket(bucket_width, value, origin) {#time_bucketbucket_width-timestamp-origin}
 
@@ -633,6 +686,9 @@ Buckets a `TIMESTAMPTZ` in the time zone `timezone`, with the buckets starting a
 Returns the start of the bin of width `stride` that holds the `TIMESTAMP` `source`, with the bins counted from the `TIMESTAMP` `origin`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_bin" />
+
+<a id="timestamp-table-functions"></a>
+<a id="timestamp-with-time-zone-table-functions"></a>
 
 ## Generate a series of timestamps
 
@@ -673,6 +729,12 @@ Same as `generate_series(timestamp, timestamp, interval)`, without the stop.
 ### range(timestamptz, timestamptz, interval)
 
 Same as `generate_series(timestamptz, timestamptz, interval)`, without the stop.
+
+<a id="date-operators"></a>
+<a id="time-operators"></a>
+<a id="interval-operators"></a>
+<a id="timestamp-operators"></a>
+<a id="timestamp-with-time-zone-operators"></a>
 
 ## Add and subtract
 
@@ -737,6 +799,10 @@ Returns the `TIMESTAMPTZ` minus the interval, counted in the time zone `timezone
 
 Subtracting two values gives an interval or a count of days. `date_diff` and `date_sub` count a unit of your choice, and `age` gives the years, months and days between two timestamps.
 
+<a id="date_diffpart-starttime-endtime"></a>
+<a id="date_diffpart-starttimestamp-endtimestamp"></a>
+<a id="date_diffpart-starttimestamptz-endtimestamptz"></a>
+
 ### date_diff(part, startdate, enddate)
 
 Returns how many boundaries of the part lie between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is one year. The result is negative when `enddate` is the earlier one. Also called `datediff`.
@@ -757,6 +823,10 @@ For `week`, `date_diff` counts whole weeks of seven days:
 
 Same as `date_diff`.
 
+<a id="date_subpart-starttime-endtime"></a>
+<a id="date_subpart-starttimestamp-endtimestamp"></a>
+<a id="date_subpart-starttimestamptz-endtimestamptz"></a>
+
 ### date_sub(part, startdate, enddate)
 
 Returns how many whole parts fit between `startdate` and `enddate`, as a `BIGINT`: from December 31 to January 1 is zero years. A month counts once `enddate` reaches the day of the month of `startdate`, or the last day of its month. It takes the same parts and values as `date_diff`. Also called `datesub`.
@@ -771,6 +841,8 @@ Same as `date_sub`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/age" />
 
+<a id="agetimestamptz-timestamptz"></a>
+
 #### age(timestamp, timestamp)
 
 Returns the `INTERVAL` from the second timestamp to the first, in whole years, months and days and the time left over. It takes two `TIMESTAMP` or two `TIMESTAMPTZ` values.
@@ -778,6 +850,8 @@ Returns the `INTERVAL` from the second timestamp to the first, in whole years, m
 Two `TIMESTAMPTZ` values are compared in the session time zone. In `America/Los_Angeles`, noon on March 1 to noon on July 1 is 4 months, even though the clocks go forward in between. In UTC, the same two moments are an hour short of 4 months:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/age_time_zone" />
+
+<a id="agetimestamptz"></a>
 
 #### age(timestamp)
 
@@ -787,9 +861,15 @@ Returns the `INTERVAL` from the timestamp to midnight of the current date, the s
 
 Dates, times and intervals compare with the usual operators, such as `<` and `=`. The functions below pick the latest or the earliest value, check whether two periods overlap, and check for infinite values.
 
+<a id="greatestdate-date"></a>
+<a id="greatesttimestamptz-timestamptz"></a>
+
 ### greatest(value, ...) {#greatesttimestamp-timestamp}
 
 Returns the latest of its arguments, leaving out NULLs.
+
+<a id="leastdate-date"></a>
+<a id="leasttimestamptz-timestamptz"></a>
 
 ### least(value, ...) {#leasttimestamp-timestamp}
 
@@ -803,15 +883,23 @@ Returns the earliest of its arguments, leaving out NULLs.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/overlaps" />
 
+<a id="isfinitedate"></a>
+<a id="isfinitetimestamptz"></a>
+
 ### isfinite(value) {#isfinitetimestamp}
 
 Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is finite, and false for `infinity` and `-infinity`.
+
+<a id="isinfdate"></a>
+<a id="isinftimestamptz"></a>
 
 ### isinf(value) {#isinftimestamp}
 
 Returns true when a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ` is `infinity` or `-infinity`. The parts of such a value are NULL.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/infinity" />
+
+<a id="infinities"></a>
 
 ### Infinite values
 
@@ -830,6 +918,10 @@ Functions that need the parts of the value, such as `year`, `dayname` and `date_
 Returns a [`UBIGINT`](../../../sql/data_types/numeric.md) that sorts `TIMETZ` values in the same order as `ORDER BY` on the values themselves. Clients receive it as a `numeric`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/timetz_sort_key" />
+
+<a id="time-zone-aware-timestamp-with-time-zone-functions"></a>
+<a id="time-zone-aware-timestamp-without-time-zone-functions"></a>
+<a id="timestamp-with-time-zone-strings"></a>
 
 ## Time zones
 
@@ -883,6 +975,8 @@ Returns the same moment as a `TIMETZ` with the offset of `zone`. Same as `timetz
 
 Returns the same moment as a `TIMETZ` with the fixed offset `offset`, an `INTERVAL` such as `INTERVAL '3 hours'`. Same as `timetz AT TIME ZONE offset`.
 
+<a id="daylight-saving-time-dst-transitions"></a>
+
 ### Daylight saving time
 
 Adding days, months or years to a `TIMESTAMPTZ` keeps the wall-clock time in the session time zone. Adding hours adds elapsed time. On the day the clocks go forward, a day is 23 hours long:
@@ -909,6 +1003,8 @@ Time zones have names such as `Europe/Berlin` and `America/New_York`. The `pg_ti
 
 [Time zones](../../../sql/data_types/timezones.md) has more on the names and their abbreviations.
 
+<a id="calendars"></a>
+
 ### Calendar
 
 The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian, and every value is shown and formatted in the Gregorian calendar:
@@ -922,6 +1018,9 @@ The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility)
 Text in ISO 8601 form casts to a date or a timestamp without a format, and back:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/cast_text" />
+
+<a id="strftimedate-format"></a>
+<a id="strftimetimestamptz-format"></a>
 
 ### strftime(value, format) {#strftimetimestamp-format}
 

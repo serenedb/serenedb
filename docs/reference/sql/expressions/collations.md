@@ -21,6 +21,8 @@ A collation can also belong to a table column or apply to every query on the ser
 
 Text without a collation compares and sorts fastest, so give text a collation only where a query needs its rules. A collation can make a sort take up to about five times as long, and a comparison ten times as long or more. On text without accents, `nocase`, `noaccent` and `nfc` cost the least. On text with accented letters, `nocase` costs the least, and `noaccent` and `nfc` cost the most.
 
+<a id="using-collations"></a>
+
 ## Collations
 
 | Collation | Description |
@@ -48,6 +50,8 @@ This example compares three pairs of strings with `nocase`, `noaccent` and both:
 `icu_noaccent` ignores accents but tells uppercase and lowercase letters apart. It sorts letters alphabetically, so `apple` comes before `Banana`:
 
 <SqlLogicTest id="reference/sql/expressions/collations/icu_noaccent" />
+
+<a id="locale-collations"></a>
 
 ## Language collations
 
@@ -126,6 +130,8 @@ A join on two columns with different collations fails too. Write the same `COLLA
 `COLLATE "C"` compares the bytes of the column. `COLLATE "default"` takes away the column's collation, so the comparison uses the collation of the other side:
 
 <SqlLogicTest id="reference/sql/expressions/collations/bytes" />
+
+<a id="default-collations"></a>
 
 ## Default collation
 

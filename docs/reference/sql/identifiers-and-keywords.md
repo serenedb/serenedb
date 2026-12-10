@@ -66,6 +66,8 @@ The output column of a subquery matches in any case:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
 
+<a id="disabling-preserving-cases"></a>
+
 ### Keep the case of unquoted names
 
 The `preserve_identifier_case` [setting](../settings.md) decides how unquoted names fold:
@@ -93,6 +95,8 @@ The keys of a `MAP` are case-sensitive, so the key `A` does not find the key `a`
 The field names of a `STRUCT` and the tags of a `UNION` match regardless of case:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/struct_keys" />
+
+<a id="handling-conflicts"></a>
 
 A struct with two fields whose names differ only in case is refused:
 

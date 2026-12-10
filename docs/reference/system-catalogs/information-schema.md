@@ -20,6 +20,9 @@ Create a table and list its columns in order:
 
 The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-columns) explains the type names.
 
+<a id="examples"></a>
+<a id="see-also"></a>
+
 ## Query the views
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.

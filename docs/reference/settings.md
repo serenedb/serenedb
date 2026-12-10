@@ -16,6 +16,8 @@ Settings control how the SereneDB server works, such as how much memory queries 
 
 [All settings](#configuration-reference) lists every setting with its type, scope and default value.
 
+<a id="examples"></a>
+
 ## Change a setting
 
 `SET name = value` changes a setting, and `SET name TO value` does the same. `RESET name` returns it to its default:
@@ -115,6 +117,8 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 <SqlLogicTest id="reference/settings/read_all_settings" />
 
+<a id="resource-management"></a>
+
 ## Memory limit
 
 `max_memory`, also named `memory_limit`, caps the memory the server uses: 80% of the machine's memory by default. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
@@ -189,6 +193,9 @@ The name of the file ends in `.txt` or in the extension of the format, such as `
 
 <SqlLogicTest id="reference/settings/disable_profiling" />
 
+<a id="query-optimization"></a>
+<a id="optimizer"></a>
+
 ## Selectively disabling optimizers
 
 `disabled_optimizers` skips the optimizer rules it names. It helps to debug a plan, and production queries should leave it empty. [`sdb_optimizers()`](../sql/functions/metadata.md#sdb_optimizers) lists the rules, and `RESET` turns them all back on:
@@ -214,6 +221,10 @@ With `ieee_floating_point_ops` on, floating-point math follows IEEE 754. A divis
 <SqlLogicTest id="reference/settings/ieee_floating_point_ops" />
 
 With the deprecated `error_on_division_by_zero` off, a division by zero returns `NULL`.
+
+<a id="collations"></a>
+<a id="default-ordering-for-nulls"></a>
+<a id="ordering-by-non-integer-literals"></a>
 
 ## Sort order and collation
 
@@ -275,6 +286,8 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 <SqlLogicTest id="reference/settings/logging_settings" />
 
+<a id="returning-errors-as-json"></a>
+
 ## Error messages
 
 `errors_as_json` makes [`serenedb shell`](../clients/serened-shell.md) print each error as one JSON object, which a script can parse. Some errors add fields of their own, such as the name that was not found and where the query names it:
@@ -297,6 +310,12 @@ The server looks for the suggestion in at most `catalog_error_max_schemas` schem
 
 <SqlLogicTest id="reference/settings/catalog_error_max_schemas" />
 
+<a id="checkpointing"></a>
+<a id="compression"></a>
+<a id="force-compression"></a>
+<a id="disabled-compression-methods"></a>
+<a id="block-sizes"></a>
+
 ## Compression and block size
 
 `force_compression` makes data written afterwards use one compression method where it can, and `disabled_compression_methods` rules methods out:
@@ -310,6 +329,9 @@ Data is compressed when it is written to disk, and `pragma_storage_info` shows r
 <SqlLogicTest id="reference/settings/block_size" />
 
 A table compresses its text columns in segments of about twice its block size.
+
+<a id="metadata"></a>
+<a id="query-verification-for-development"></a>
 
 ## PRAGMA statements
 
@@ -351,6 +373,9 @@ In a `FROM` clause, the names of the second column return the same rows as their
 
 A superuser is needed for `PRAGMA database_size` and `PRAGMA storage_info`, and for their table functions. The same holds for `PRAGMA add_parquet_key`.
 
+<a id="schema-information"></a>
+<a id="show-databases"></a>
+
 ### Databases
 
 `PRAGMA database_list` lists the databases. `seq` is the oid of a database, and `file` the `segments` folder of its tablespace, which holds its tables:
@@ -360,6 +385,8 @@ A superuser is needed for `PRAGMA database_size` and `PRAGMA storage_info`, and 
 `PRAGMA show_databases` lists their names:
 
 <SqlLogicTest id="reference/settings/pragma_show_databases" />
+
+<a id="table-information"></a>
 
 ### Tables and columns
 
@@ -438,6 +465,10 @@ A superuser is needed for `PRAGMA database_size` and `PRAGMA storage_info`, and 
 | `memory_limit` | `VARCHAR` | The value of `memory_limit`, the same in every row. |
 
 A database whose size cannot be read, such as an attached PostgreSQL database whose server is down, is left out with a warning, and the other databases are still listed.
+
+<a id="information-on-serenedb"></a>
+<a id="platform"></a>
+<a id="user-agent"></a>
 
 ### Version
 
@@ -654,9 +685,11 @@ Server-wide settings of [subscriptions](../sql/statements/create_subscription/in
 | `wal_receiver_timeout` | A subscription whose publisher sends nothing for this long drops the connection and connects again. A number without a unit is milliseconds. `0` turns the timeout off. | `VARCHAR` | `GLOBAL` | `superuser` | `1min` |
 | `wal_retrieve_retry_interval` | How long a failed subscription waits before it connects again. A number without a unit is milliseconds. | `VARCHAR` | `GLOBAL` | `superuser` | `5s` |
 
+<a id="secrets-manager"></a>
+
 ### Security
 
-Authentication, secrets, and what queries may reach outside the server.
+Authentication, [secrets](../sql/statements/create_secret/index.md), and what queries may reach outside the server.
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |

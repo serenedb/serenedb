@@ -23,9 +23,15 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
+<a id="about-json"></a>
+
 JSON is a text format for objects, which hold named values, and for arrays. People can read it and most systems can write it, so it is common for exchanging data, though it stores tables less efficiently than a columnar format such as [Parquet](parquet.md).
 
 SereneDB reads JSON files as tables. It works out how the file is laid out, which keys become columns and what type each column has, so a `SELECT` over the file's path is all it takes. It reads newline-delimited JSON (NDJSON, JSON Lines), arrays of objects and files of concatenated JSON values, and it writes query results back as JSON with `COPY ... TO`.
+
+<a id="examples"></a>
+<a id="loading-json"></a>
+<a id="the-read_json-function"></a>
 
 ## Read a JSON file
 
@@ -88,6 +94,8 @@ Dates and timestamps in another format need `dateformat` and `timestampformat`, 
 
 <SqlLogicTest id="data/formats/json/date_formats" />
 
+<a id="format-newline_delimited"></a>
+
 ## File layouts {#format-settings}
 
 `format` tells SereneDB how the JSON values follow each other in the file. With the default, `auto`, it works this out from the file:
@@ -97,6 +105,8 @@ Dates and timestamps in another format need `dateformat` and `timestampformat`, 
 | `newline_delimited` (or `nd`) | one JSON value per line, as [NDJSON](https://github.com/ndjson/ndjson-spec) defines |
 | `array` | one JSON array, whose elements are the records |
 | `unstructured` | JSON values one after another, each of which may span several lines |
+
+<a id="format-array"></a>
 
 An array of objects, such as this `people.json`, reads like NDJSON:
 
@@ -108,6 +118,8 @@ An array of objects, such as this `people.json`, reads like NDJSON:
 ```
 
 <SqlLogicTest id="data/formats/json/format_array" />
+
+<a id="format-unstructured"></a>
 
 In `people_pretty.json`, each object spans several lines. `auto` finds this layout too, and `format = 'unstructured'` names it:
 
@@ -128,6 +140,8 @@ A `format` that does not match the file fails, and the error suggests another:
 
 <SqlLogicTest id="data/formats/json/format_error" />
 
+<a id="records-options"></a>
+
 `records` decides whether the values are records whose keys become columns. With the default, `auto`, objects are records, and other values, such as arrays or numbers, go into one column named `json`. Here each line is an array:
 
 <SqlLogicTest id="data/formats/json/records_false" />
@@ -135,6 +149,8 @@ A `format` that does not match the file fails, and the error suggests another:
 `records = true` reads each object as a record, as `auto` does, and fails on any other value. `records = false` puts each whole value into the `json` column, objects too. An object then becomes a composite value, whose fields a query reads with a dot:
 
 <SqlLogicTest id="data/formats/json/records_false_objects" />
+
+<a id="functions-for-reading-json-objects"></a>
 
 `read_json_objects` returns each JSON value as it is in the file, in a `json` column of type `json`, and leaves the parsing to the query:
 
@@ -201,6 +217,8 @@ The other columns of a record are converted only when the record passes the filt
 
 <SqlLogicTest id="data/formats/json/filter_skips_values" />
 
+<a id="loading-with-the-copy-statement-using-format-json"></a>
+
 ## Load JSON into a table
 
 `CREATE TABLE ... AS` creates a table with the columns and types SereneDB finds:
@@ -233,6 +251,8 @@ cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 `INSERT INTO ... SELECT` adds the rows of a query to a table, so it can filter or change them on the way:
 
 <SqlLogicTest id="data/formats/json/insert_select" />
+
+<a id="writing-json"></a>
 
 ## Write JSON files
 
@@ -313,6 +333,9 @@ These options shape the features:
 
 A `COPY` whose rows have no `GEOMETRY` column fails with an error that suggests `GEOMETRY_COLUMN NULL`. `read_json` takes `geojson = true` to read other names as GeoJSON, and `geojson = false` to read a `.geojson` file as plain JSON.
 
+<a id="json-data-type"></a>
+<a id="retrieving-json-data"></a>
+
 ## Query JSON values {#indexing}
 
 A column of type `json` holds JSON as it is in the file. `->` takes a key or an array position and returns `json`, and `->>` returns the value as text. Positions in a JSON array count from 0:
@@ -327,9 +350,13 @@ A table column of type `json` holds the same values. Square brackets take a key 
 
 <SqlLogicTest id="data/formats/json/json_column" />
 
+<a id="keys-with-special-characters"></a>
+
 `->` and `->>` take a key as it is written, so a key with characters such as `.` or `[` needs no escaping:
 
 <SqlLogicTest id="data/formats/json/json_special_keys" />
+
+<a id="jsonpath-and-json-pointer-syntax"></a>
 
 A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a JSONPath, such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
 
@@ -337,11 +364,16 @@ A path after `->` matches no key and returns `NULL`. `json_value` finds a value 
 
 A path only looks values up, and a filter expression such as `[?(@ == "duck")]` fails: SQL does the rest. It is best to choose one of the two path syntaxes and use it everywhere in an application.
 
+<a id="equality-comparison"></a>
+
 Comparisons and sorting of `json` values use their text. Values that differ in spacing, number format or key order are not equal, and `9` sorts after `10`:
 
 <SqlLogicTest id="data/formats/json/json_equality" />
 
 [JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../data_import_and_export/json/json_type.md) describes the `json` type.
+
+<a id="parameters"></a>
+<a id="functions-for-reading-json-as-a-table"></a>
 
 ## Read parameters
 

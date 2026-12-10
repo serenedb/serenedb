@@ -11,6 +11,8 @@ split: page
 
 SereneDB speaks the PostgreSQL protocol, so PostgreSQL drivers, SQL clients and tools connect to it as they do to PostgreSQL. These pages show how to connect each of them, and how SereneDB queries other databases.
 
+<a id="programming-languages"></a>
+
 ## Drivers
 
 Each guide shows how to install the driver, connect and run queries. The tested version is the one SereneDB's driver tests run with.
@@ -29,6 +31,8 @@ Each guide shows how to install the driver, connect and run queries. The tested 
 | PHP | PDO_PGSQL | Ubuntu 26.04 package | Full | [PHP](./drivers/php.md) |
 | Ruby | pg | latest | Full | [Ruby](./drivers/ruby.md) |
 | R | RPostgres | 1.4.7 | Full | [R](./drivers/r.md) |
+
+<a id="tools"></a>
 
 ## SQL clients
 
@@ -49,11 +53,16 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 - [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a table once.
 - [ClickHouse](./databases/clickhouse.md): query, join and write ClickHouse tables through a foreign server or `ATTACH`.
 
+<a id="apps"></a>
+<a id="frameworks--integrations"></a>
+
 ## AI tools
 
 - [AI coding agents](./coding-agents.md): give Claude Code, Cursor and other agents the SereneDB docs and a server to run SQL on.
 - [LangChain](./langchain/index.md): `langchain-serenedb`, a vector store for LangChain in Python. It stores embeddings, filters by metadata and combines BM25 with vector retrieval.
 - [Serene Docs Search](./serene-docs-search.mdx): self-hosted full-text, hybrid and AI-assisted search over your documentation.
+
+<a id="elasticsearch-clients"></a>
 
 ## Search and observability tools
 

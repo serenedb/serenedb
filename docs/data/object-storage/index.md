@@ -40,7 +40,11 @@ SereneDB reads and writes files in Amazon S3 and in other storage services with 
 
 The examples on this page use a bucket with two files of orders, `orders/2025-01.parquet` and `orders/2025-02.parquet`, and a `cities.csv` file.
 
+<a id="google-cloud-storage-gcs-and-cloudflare-r2"></a>
+
 [Google Cloud Storage](../../cookbook/network_cloud_storage/gcs_import.md), [Azure Blob Storage](../../configuration/azure_credentials.md) and [files over HTTP](../../cookbook/network_cloud_storage/http_import.md) have pages of their own.
+
+<a id="querying"></a>
 
 ## Read files
 
@@ -131,6 +135,8 @@ Give a secret that endpoint, and a `SCOPE` with the bucket so that other buckets
 
 Then query the bucket like any other, as in `SELECT * FROM 's3://⟨my-bucket⟩--⟨use1-az5⟩--x-s3/⟨file⟩.parquet'`.
 
+<a id="instance-location"></a>
+
 Requests are fastest from a server in the same availability zone as the bucket. AWS maps zone names such as `us-east-1f` to zone IDs differently in each account. The AWS CLI shows the zone ID of a zone name in your account:
 
 ```bash
@@ -152,6 +158,8 @@ aws ec2 describe-availability-zones --output json \
 ```text
 us-east-1f
 ```
+
+<a id="performance"></a>
 
 To compare how fast servers in different places read a bucket, time the same query on each. [`EXPLAIN ANALYZE`](../../cookbook/performance/profiling.md#the-explain-analyze-statement) times the read alone: it runs the query without returning the rows, and shows the time it took and the number of HTTP requests. To time a load into a table, run the query in `CREATE TABLE ... AS`.
 

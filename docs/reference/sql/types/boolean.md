@@ -60,6 +60,8 @@ To also keep the rows where the value is `NULL`, test it with `IS NOT TRUE`:
 
 <SqlLogicTest id="reference/sql/types/boolean/where_is_not_true" />
 
+<a id="conjunctions"></a>
+
 ## AND, OR and NOT
 
 `AND` is `true` when both sides are `true`, and `OR` is `true` when at least one side is. When a side is `NULL`, the result is `NULL`, except when the other side alone decides it: `false AND NULL` is `false`, and `true OR NULL` is `true`.
@@ -71,6 +73,8 @@ To also keep the rows where the value is `NULL`, test it with `IS NOT TRUE`:
 `NOT` turns `true` into `false` and `false` into `true`. `NOT NULL` is `NULL`:
 
 <SqlLogicTest id="reference/sql/types/boolean/not" />
+
+<a id="expressions"></a>
 
 [Operators](../expressions/operators.md#and-or-and-not) covers operands of other types and the order in which operators apply.
 

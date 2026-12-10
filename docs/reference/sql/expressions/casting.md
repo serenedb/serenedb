@@ -92,42 +92,47 @@ A number doesn't cast to a date or a timestamp. Use [`to_timestamp`](../function
 
 <SqlLogicTest id="reference/sql/expressions/casting/unsupported" />
 
+<a id="casting-rules"></a>
+
 ## Casts by type {#casting-operations-matrix}
 
-This table shows which types have a cast between them. Each row is the type of a value, and each column is the type that the value is cast to:
+This table shows which types have a cast between them. Each row is the type of a value:
 
-- `auto`: SereneDB also applies the cast on its own, as an [implicit cast](#implicit-casting).
-- `CAST`: the cast works only when it is written, with `CAST`, `::` or `TRY_CAST`.
-- `-`: the two types have no cast between them.
+- **Implicit** lists the types that SereneDB also casts the value to on its own, as an [implicit cast](#implicit-casting).
+- **Explicit only** lists the types that the value casts to only when the cast is written, with `CAST`, `::` or `TRY_CAST`.
+- A type that neither column lists has no cast from the type of the row.
 
-| From | `BOOLEAN` | `TINYINT` | `SMALLINT` | `INTEGER` | `BIGINT` | `HUGEINT` | `UTINYINT` | `USMALLINT` | `UINTEGER` | `UBIGINT` | `DECIMAL` | `FLOAT` | `DOUBLE` | `DATE` | `TIME` | `TIMESTAMP` | `TIMESTAMPTZ` | `INTERVAL` | `TEXT` | `BLOB` | `BIT` | `UUID` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `BOOLEAN` |   | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | - | - | - | - | - | CAST | - | CAST | - |
-| `TINYINT` | CAST |   | auto | auto | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `SMALLINT` | CAST | CAST |   | auto | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `INTEGER` | CAST | CAST | CAST |   | auto | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `BIGINT` | CAST | CAST | CAST | CAST |   | auto | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `HUGEINT` | CAST | CAST | CAST | CAST | CAST |   | CAST | CAST | CAST | CAST | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `UTINYINT` | CAST | CAST | auto | auto | auto | auto |   | auto | auto | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `USMALLINT` | CAST | CAST | CAST | auto | auto | auto | CAST |   | auto | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `UINTEGER` | CAST | CAST | CAST | CAST | auto | auto | CAST | CAST |   | auto | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `UBIGINT` | CAST | CAST | CAST | CAST | CAST | auto | CAST | CAST | CAST |   | auto | auto | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `DECIMAL` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | auto | auto | - | - | - | - | - | CAST | - | - | - |
-| `FLOAT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | auto | - | - | - | - | - | CAST | - | CAST | - |
-| `DOUBLE` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | - | - | - | - | - | CAST | - | CAST | - |
-| `DATE` | - | - | - | - | - | - | - | - | - | - | - | - | - |   | - | auto | auto | - | CAST | - | - | - |
-| `TIME` | - | - | - | - | - | - | - | - | - | - | - | - | - | - |   | - | - | CAST | CAST | - | - | - |
-| `TIMESTAMP` | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST |   | auto | - | CAST | - | - | - |
-| `TIMESTAMPTZ` | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST | CAST |   | - | CAST | - | - | - |
-| `INTERVAL` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | - | - |   | CAST | - | - | - |
-| `TEXT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST |   | CAST | CAST | CAST |
-| `BLOB` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST |   | CAST | CAST |
-| `BIT` | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | CAST | - | CAST | CAST | - | - | - | - | - | CAST | CAST |   | - |
-| `UUID` | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | CAST | CAST | - |   |
+| From | Implicit | Explicit only |
+| --- | --- | --- |
+| `BOOLEAN` | - | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `FLOAT`, `DOUBLE`, `TEXT`, `BIT` |
+| `TINYINT` | `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT`, `BIT` |
+| `SMALLINT` | `INTEGER`, `BIGINT`, `HUGEINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT`, `BIT` |
+| `INTEGER` | `BIGINT`, `HUGEINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT`, `BIT` |
+| `BIGINT` | `HUGEINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT`, `BIT` |
+| `HUGEINT` | `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT`, `BIT` |
+| `UTINYINT` | `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `TEXT`, `BIT` |
+| `USMALLINT` | `INTEGER`, `BIGINT`, `HUGEINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `UTINYINT`, `TEXT`, `BIT` |
+| `UINTEGER` | `BIGINT`, `HUGEINT`, `UBIGINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `UTINYINT`, `USMALLINT`, `TEXT`, `BIT` |
+| `UBIGINT` | `HUGEINT`, `DECIMAL`, `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `TEXT`, `BIT` |
+| `DECIMAL` | `FLOAT`, `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `TEXT` |
+| `FLOAT` | `DOUBLE` | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `TEXT`, `BIT` |
+| `DOUBLE` | - | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `DECIMAL`, `FLOAT`, `TEXT`, `BIT` |
+| `DATE` | `TIMESTAMP`, `TIMESTAMPTZ` | `TEXT` |
+| `TIME` | - | `INTERVAL`, `TEXT` |
+| `TIMESTAMP` | `TIMESTAMPTZ` | `DATE`, `TIME`, `TEXT` |
+| `TIMESTAMPTZ` | - | `DATE`, `TIME`, `TIMESTAMP`, `TEXT` |
+| `INTERVAL` | - | `TIME`, `TEXT` |
+| `TEXT` | - | every other type in this table |
+| `BLOB` | - | `TEXT`, `BIT`, `UUID` |
+| `BIT` | - | `BOOLEAN`, `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `HUGEINT`, `UTINYINT`, `USMALLINT`, `UINTEGER`, `UBIGINT`, `FLOAT`, `DOUBLE`, `TEXT`, `BLOB` |
+| `UUID` | - | `TEXT`, `BLOB` |
 
 A cast that the table allows can still fail for a value, as described in [Errors of failed casts](#errors-of-failed-casts). For example, a `BLOB` casts to `UUID` only when it holds exactly 16 bytes.
 
 Each pair of types has its own rules. The sections below give them for the common types.
+
+<a id="lossy-casts"></a>
+<a id="overflows"></a>
 
 ### Numbers
 
@@ -187,6 +192,8 @@ Casts between `TIMESTAMPTZ` and the types without a time zone use the [`TimeZone
 
 <SqlLogicTest id="reference/sql/expressions/casting/time_zones" />
 
+<a id="varchar"></a>
+
 ### To TEXT
 
 Values of every type cast to [`TEXT`](../../../sql/data_types/text.md). Each type has its own text form, and casting the text back to the type gives the same value:
@@ -219,6 +226,9 @@ A client that connects to the server, such as psql, receives the PostgreSQL text
 A value casts to `JSON` as the matching JSON value: a list becomes an array, a struct an object, and a date a string. Text casts to `JSON` when it holds valid JSON:
 
 <SqlLogicTest id="reference/sql/expressions/casting/json" />
+
+<a id="lists--arrays"></a>
+<a id="arrays"></a>
 
 ### Lists, arrays and maps
 
@@ -269,6 +279,8 @@ Where an expression needs a value of another type, SereneDB casts the value on i
 - values written to a table
 
 Where no implicit cast exists, the query fails with an error, and an explicit cast fixes it. Each implicit cast also works as an explicit cast.
+
+<a id="literal-types"></a>
 
 ### String constants
 
@@ -364,6 +376,8 @@ The fields of nested structs combine the same way, at every level:
 `INSERT` and `UPDATE` cast each value to the type of its column, as an explicit cast does. A value that doesn't convert fails the statement:
 
 <SqlLogicTest id="reference/sql/expressions/casting/assignment" />
+
+<a id="cast_to_type-function"></a>
 
 ## cast_to_type
 

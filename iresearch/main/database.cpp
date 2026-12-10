@@ -208,9 +208,15 @@ ConnectionManager &ConnectionManager::Get(ClientContext &context) {
 	return ConnectionManager::Get(DatabaseInstance::GetDatabase(context));
 }
 
+static void RefuseDuckDBDatabase(const string &path) {
+	if (DBConfig::IsInMemoryDatabase(path.c_str())) {
+		throw NotImplementedException("Cannot attach \"%s\": DuckDB in-memory databases are not supported", path);
+	}
+	throw NotImplementedException("Cannot open \"%s\": DuckDB database files are not supported", path);
+}
+
 shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
                                                                       AttachOptions &options) {
-	shared_ptr<AttachedDatabase> attached_database;
 	auto &catalog = Catalog::GetSystemCatalog(*this);
 
 	if (options.create_catalog) {
@@ -225,19 +231,14 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 		}
 
 		if (storage_extension->attach != nullptr && storage_extension->create_transaction_manager != nullptr) {
-			// Use the storage extension to create the initial database.
-			attached_database = make_shared_ptr<AttachedDatabase>(*this, catalog, *storage_extension, context,
-			                                                      info.name, info, options);
-			return attached_database;
+			return make_shared_ptr<AttachedDatabase>(*this, catalog, *storage_extension, context, info.name, info,
+			                                         options);
 		}
-
-		attached_database = make_shared_ptr<AttachedDatabase>(*this, catalog, info.name, info.path, options);
-		return attached_database;
 	}
-
-	// An empty db_type is an in-memory DuckDB database.
-	attached_database = make_shared_ptr<AttachedDatabase>(*this, catalog, info.name, info.path, options);
-	return attached_database;
+	if (!options.is_main_database) {
+		RefuseDuckDBDatabase(info.path);
+	}
+	return make_shared_ptr<AttachedDatabase>(*this, catalog, info.name, info.path, options);
 }
 
 void DatabaseInstance::CreateMainDatabase() {
@@ -869,8 +870,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		config.callback_manager = std::move(new_config.callback_manager);
 		new_config.callback_manager = make_uniq<ExtensionCallbackManager>();
 	}
-	// This is used to open e.g. parquet files. See DBPathAndType::CheckMagicBytes
-	config.callback_manager->Register("__open_file__", OpenFileStorageExtension::Create());
 
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {

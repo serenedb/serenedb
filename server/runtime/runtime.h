@@ -71,6 +71,7 @@ class Runtime final {
  private:
   inline static Runtime* gInstance = nullptr;
 
+  Runtime* _previous;
   network::IoThreadPool _io;
   DuckExecutor _background;
   std::atomic_bool _stopping = false;

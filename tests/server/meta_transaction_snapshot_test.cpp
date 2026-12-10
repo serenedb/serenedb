@@ -23,13 +23,14 @@
 #include <atomic>
 #include <chrono>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <string>
 #include <thread>
 
 namespace {
 
-TEST(MetaTransactionSnapshot, ShowAllTablesUnderConcurrentAttachDetach) {
-  duckdb::DuckDB db(nullptr);
+TEST(MetaTransactionSnapshot, ShowAllTablesUnderConcurrentCreateDrop) {
+  auto& db = irs::DuckDBEngine::Instance().instance();
 
   const auto deadline =
     std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -38,8 +39,8 @@ TEST(MetaTransactionSnapshot, ShowAllTablesUnderConcurrentAttachDetach) {
   std::thread writer([&] {
     duckdb::Connection con{db};
     while (!stop.load(std::memory_order_relaxed)) {
-      con.Query("ATTACH IF NOT EXISTS ':memory:' AS srv_x");
-      con.Query("DETACH IF EXISTS srv_x");
+      con.Query("CREATE DATABASE srv_x");
+      con.Query("DROP DATABASE IF EXISTS srv_x");
     }
   });
 

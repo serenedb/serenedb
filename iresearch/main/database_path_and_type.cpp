@@ -2,7 +2,6 @@
 
 #include "iresearch/main/extension_helper.hpp"
 #include "iresearch/storage/magic_bytes.hpp"
-#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -23,22 +22,8 @@ void DBPathAndType::CheckMagicBytes(QueryContext context, FileSystem &fs, string
 	// if there isn't - check the magic bytes of the file (if any)
 	auto file_type = MagicBytes::CheckMagicBytes(context, fs, path);
 	db_type = string();
-	switch (file_type) {
-	case DataFileType::SQLITE_FILE:
+	if (file_type == DataFileType::SQLITE_FILE) {
 		db_type = "sqlite";
-		break;
-	case DataFileType::PARQUET_FILE:
-	case DataFileType::UNKNOWN_FILE: {
-		// FIXME: we should get this from the registered replacement scans instead of hardcoding it here
-		vector<string> supported_suffixes {"parquet", "csv", "tsv", "json", "jsonl", "ndjson"};
-		if (ReplacementScan::CanReplace(path, supported_suffixes)) {
-			db_type = "__open_file__";
-			break;
-		}
-		break;
-	}
-	default:
-		break;
 	}
 }
 

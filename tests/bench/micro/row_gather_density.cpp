@@ -299,7 +299,7 @@ void RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   RegisterAll();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
@@ -307,7 +307,7 @@ static int Main(int argc, char** argv) {
   for (auto& column : gColumns) {
     column.reset();
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

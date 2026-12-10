@@ -34,6 +34,8 @@
 #include <utility>
 #include <vector>
 
+#include "test_resources.hpp"
+
 namespace {
 
 using irs::analysis::Tokenizer;
@@ -154,7 +156,7 @@ class LockFreePool {
 };
 
 struct Pools {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::BufferPool& buffer_pool =
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool();
   MutexPool<true> mutex{buffer_pool};

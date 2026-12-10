@@ -701,10 +701,10 @@ REGISTER(RegexpOnlyPerlClassPrepare);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
   gCorpus.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return rc;
 }
 

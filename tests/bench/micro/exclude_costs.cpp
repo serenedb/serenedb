@@ -329,10 +329,10 @@ BENCHMARK(BmExclude)->Apply(Args)->Unit(benchmark::kMicrosecond);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     gIndex.reset();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

@@ -30,13 +30,13 @@
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/connection.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/enc_buf.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -609,16 +609,26 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
     irs::ColWriter writer{Db(), dir.Tracker("seg")};
     auto& variants = writer.OpenColumn(kVariant, duckdb::LogicalType::VARIANT(),
                                        {.row_group_size = kRgSize});
-    duckdb::Connection con{Db()};
-    auto result = con.Query(
-      absl::StrCat("SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE "
-                   "{'a': i, 'b': 'v' || (i % 1000)}::VARIANT END FROM range(",
-                   4 * kRgSize, ") t(i) ORDER BY i"));
-    ASSERT_FALSE(result->HasError()) << result->GetError();
-    while (auto chunk = result->Fetch()) {
-      if (chunk->size() != 0) {
-        variants.Append(chunk->data[0], chunk->size());
+    const auto source_type =
+      duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::BIGINT},
+                                   {"b", duckdb::LogicalType::VARCHAR}});
+    for (uint64_t start = 0; start < 4 * kRgSize;
+         start += STANDARD_VECTOR_SIZE) {
+      const auto count =
+        std::min<uint64_t>(STANDARD_VECTOR_SIZE, 4 * kRgSize - start);
+      duckdb::Vector source{source_type, count};
+      for (duckdb::idx_t row = 0; row != count; ++row) {
+        const auto i = static_cast<int64_t>(start + row);
+        source.SetValue(
+          row, i % 7 == 0 ? duckdb::Value{source_type}
+                          : duckdb::Value::STRUCT(
+                              source_type,
+                              {duckdb::Value::BIGINT(i),
+                               duckdb::Value{absl::StrCat("v", i % 1000)}}));
       }
+      duckdb::Vector variant{duckdb::LogicalType::VARIANT(), count};
+      duckdb::VectorOperations::DefaultCast(source, variant, count);
+      variants.Append(variant, count);
     }
     writer.Commit(0);
     dir.Seal("seg", *writer.TakeReader());

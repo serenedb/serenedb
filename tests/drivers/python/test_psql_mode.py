@@ -1394,7 +1394,7 @@ def _select_first_table(terminal: _Terminal) -> None:
 
 
 def _two_tables(terminal: _Terminal) -> None:
-    terminal.send("ATTACH ':memory:' AS nd;\r", until="AS nd;")
+    terminal.send("CREATE DATABASE nd;\r", until="DATABASE nd;")
     terminal.send("USE nd;\r", until="USE nd;")
     terminal.send("CREATE TABLE narrow_alpha (alpha_col INTEGER);\r",
                   until="narrow_alpha (alpha_col INTEGER);")

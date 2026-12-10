@@ -578,10 +578,10 @@ BENCHMARK(BmConjGenDense)->Apply(Sizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Indexes().clear();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

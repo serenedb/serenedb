@@ -161,12 +161,6 @@ The following statement returns the user agent that HTTP requests carry, `serene
 
 <SqlLogicTest id="configuration/pragmas/example_022" />
 
-#### Metadata Information
-
-The following statement returns information on the metadata store (`block_id`, `total_blocks`, `free_blocks`, and `free_list`):
-
-<SqlLogicTest id="configuration/pragmas/example_023" />
-
 ## Progress Bar
 
 A progress bar is printed to the standard output of the `serened` process, not to the client. Every session tracks the progress of its queries, and none prints it by default.

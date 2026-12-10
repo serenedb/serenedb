@@ -55,8 +55,4 @@ public:
 	static void Register(DBConfig &config, const string &extension_name, shared_ptr<StorageExtension> extension);
 };
 
-struct OpenFileStorageExtension {
-	static shared_ptr<StorageExtension> Create();
-};
-
 } // namespace duckdb

@@ -43,15 +43,15 @@ The `DETACH` statement closes a previously attached database and releases any lo
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 
-It is not possible to detach the default database. To do so, first issue the [`USE` statement](../use/index.md) to change the default database to another one. For example, if you are connected to a persistent database, you may switch to an in-memory database:
+It is not possible to detach the default database. To do so, first issue the [`USE` statement](../use/index.md) to change the default database to another one:
 
 <SqlLogicTest id="sql/statements/attach/index/example_021" />
 
 ## Name Qualification
 
-The fully qualified name of catalog objects contains the _catalog_, the _schema_ and the _name_ of the object. This applies to any attached database, regardless of its type. For example:
+The fully qualified name of catalog objects contains the _catalog_, the _schema_ and the _name_ of the object. This applies to any database, created or attached, regardless of its type. For example:
 
-Attach the database `new_db`:
+Create the database `new_db`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_022" />
 
@@ -67,13 +67,13 @@ Refer to the column `col` inside the table `my_table`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_025" />
 
-Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the initially attached database together with the `main` schema.
+Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the current database together with its `public` schema.
 
 Also note the rules on [identifiers and database names in particular](../../../compatibility/keywords_and_identifiers.md#database-names).
 
 ### Default Database and Schema
 
-When a table is created without any qualifications, the table is created in the default schema of the default database. The default database is the database that is launched when the system is created – and the default schema is `main`.
+When a table is created without any qualifications, the table is created in the default schema of the default database. The default database is the database the session connected to, and the default schema is `public`.
 
 Create the table `my_table` in the default database:
 
@@ -83,7 +83,7 @@ Create the table `my_table` in the default database:
 
 The default database and schema can be changed using the `USE` command.
 
-Set the default database schema to `new_db.main`:
+Set the default database schema to `new_db.public`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_027" />
 
@@ -97,7 +97,7 @@ When providing only a single qualification, the system can interpret this as _ei
 
 <SqlLogicTest id="sql/statements/attach/index/example_029" />
 
-Creates the table `new_db.main.tbl`:
+Creates the table `new_db.public.tbl`:
 
 <SqlLogicTest id="sql/statements/attach/index/example_030" />
 

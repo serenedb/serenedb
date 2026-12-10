@@ -3,12 +3,12 @@ control substitution on
 # DOCS_TEST: example_021
 
 statement ok
-DETACH IF EXISTS db21;
+DROP DATABASE IF EXISTS db21;
 
 # DOCS_TEST_BODY
 
 statement ok
-ATTACH ':memory:' AS db21;
+CREATE DATABASE db21;
 
 statement ok
 USE db21;
@@ -16,12 +16,12 @@ USE db21;
 # DOCS_TEST: example_022
 
 statement ok
-DETACH IF EXISTS db22;
+DROP DATABASE IF EXISTS db22;
 
 # DOCS_TEST_BODY
 
 statement ok
-ATTACH ':memory:' AS db22;
+CREATE DATABASE db22;
 
 # DOCS_TEST: example_023
 
@@ -73,7 +73,7 @@ statement ok
 USE $__DATABASE__;
 
 statement ok
-DETACH IF EXISTS db22;
+DROP DATABASE IF EXISTS db22;
 
 statement ok
 DROP SCHEMA IF EXISTS db22 CASCADE;
@@ -84,7 +84,7 @@ DROP SCHEMA IF EXISTS my_schema CASCADE;
 # DOCS_TEST_BODY
 
 statement ok
-ATTACH ':memory:' AS db22;
+CREATE DATABASE db22;
 
 statement ok
 CREATE SCHEMA my_schema;
@@ -131,18 +131,18 @@ statement ok
 DROP TABLE IF EXISTS tbl2;
 
 statement ok
-DETACH IF EXISTS db23;
+DROP DATABASE IF EXISTS db23;
 
 statement ok
-DETACH IF EXISTS db24;
+DROP DATABASE IF EXISTS db24;
 
 # DOCS_TEST_BODY
 
 statement ok
-ATTACH ':memory:' AS db23;
+CREATE DATABASE db23;
 
 statement ok
-ATTACH ':memory:' AS db24;
+CREATE DATABASE db24;
 
 statement ok
 CREATE TABLE db23.tbl1 (i INTEGER);
@@ -167,7 +167,7 @@ j
 # DOCS_TEST: example_035
 
 # DOCS_TEST_RAW
-#| SET search_path TO db1, db2;
+#| SET search_path TO db1.public, db2.public;
 #|
 #| SELECT * FROM tbl1;
 #|
@@ -176,7 +176,7 @@ j
 # DOCS_TEST_BODY
 
 statement ok
-SET search_path TO db23, db24;
+SET search_path TO db23.public, db24.public;
 
 query
 SELECT * FROM tbl1;
@@ -195,13 +195,13 @@ statement ok
 SET search_path TO main;
 
 statement ok
-DETACH IF EXISTS db21;
+DROP DATABASE IF EXISTS db21;
 
 statement ok
-DETACH IF EXISTS db22;
+DROP DATABASE IF EXISTS db22;
 
 statement ok
-DETACH IF EXISTS db23;
+DROP DATABASE IF EXISTS db23;
 
 statement ok
-DETACH IF EXISTS db24;
+DROP DATABASE IF EXISTS db24;

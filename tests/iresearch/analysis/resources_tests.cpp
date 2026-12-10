@@ -30,13 +30,15 @@
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <vector>
 
+#include "test_resources.hpp"
+
 namespace {
 
 using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
   duckdb::BufferPool& pool{
@@ -190,7 +192,7 @@ TEST(tokenizer_pool_test, pool_outlives_database) {
   duckdb::shared_ptr<TokenizerPool> survivor;
   TokenizerPool::Lease late;
   {
-    duckdb::DuckDB db{nullptr};
+    duckdb::DuckDB db = tests::NewInstance();
     survivor = GetPool(*db.instance, "42");
     late = TokenizerPool::Acquire(survivor, nullptr);
     Recycle(survivor);

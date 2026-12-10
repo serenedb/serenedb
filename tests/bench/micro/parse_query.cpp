@@ -57,13 +57,15 @@
 #include <string>
 #include <string_view>
 
+#include "test_resources.hpp"
+
 namespace {
 
 constinit std::unique_ptr<duckdb::DuckDB> gDb;
 
 duckdb::DuckDB& Db() {
   if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(nullptr);
+    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
   }
   return *gDb;
 }

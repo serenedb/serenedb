@@ -26,35 +26,35 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
 
 namespace {
 
-TEST(DuckDBDetach, ClosesAfterAReaderDropsItsReference) {
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection con{db};
-  auto attach = con.Query("ATTACH ':memory:' AS dx");
-  ASSERT_FALSE(attach->HasError()) << attach->GetError();
+TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
+  auto con = irs::DuckDBEngine::Instance().CreateConnection();
+  auto create = con->Query("CREATE DATABASE dx");
+  ASSERT_FALSE(create->HasError()) << create->GetError();
   duckdb::shared_ptr<duckdb::AttachedDatabase> owner;
   for (auto& attached :
-       duckdb::DatabaseManager::Get(*con.context).GetDatabases()) {
+       duckdb::DatabaseManager::Get(*con->context).GetDatabases()) {
     if (attached->GetName() == "dx") {
       owner = attached;
     }
   }
   ASSERT_TRUE(owner);
-  auto detach = con.Query("DETACH dx");
-  ASSERT_FALSE(detach->HasError()) << detach->GetError();
+  auto drop = con->Query("DROP DATABASE dx");
+  ASSERT_FALSE(drop->HasError()) << drop->GetError();
   std::atomic_bool released = false;
   std::thread reader{[&released, reference = owner]() mutable {
-    EXPECT_EQ(reference->GetCatalog().GetCatalogType(), "duckdb");
+    EXPECT_EQ(reference->GetCatalog().GetCatalogType(), "serenedb");
     reference.reset();
     released.store(true, std::memory_order_relaxed);
   }};
   while (!released.load(std::memory_order_relaxed)) {
     std::this_thread::yield();
   }
-  duckdb::AttachedDatabase::InvokeCloseIfLastReference(owner, *con.context);
+  duckdb::AttachedDatabase::InvokeCloseIfLastReference(owner, *con->context);
   EXPECT_FALSE(owner);
   reader.join();
 }

@@ -237,10 +237,10 @@ class PgWireSession
     }
   }
 
-  yaclib::Task<std::optional<std::string>> Password();
+  yaclib::Task<LoginStatus> Password(std::string& password);
   yaclib::Task<LoginStatus> Prove(hba::Method method, bool doomed);
-  yaclib::Task<std::optional<std::string>> Token();
-  yaclib::Task<bool> RefuseToken(const hba::OauthOptions& options);
+  yaclib::Task<LoginStatus> Token(std::string& token);
+  yaclib::Task<LoginStatus> RefuseToken(const hba::OauthOptions& options);
   yaclib::Task<std::string> Ldap(const hba::LdapOptions& options,
                                  std::string_view user,
                                  std::string_view password);

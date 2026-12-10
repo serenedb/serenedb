@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <iresearch/utils/static_strings.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <yaclib/coro/task.hpp>
@@ -55,18 +54,20 @@ class HeaderSecrets {
                 std::string_view password)
     : _credentials{credentials}, _user{user}, _password{password} {}
 
-  yaclib::Task<std::optional<std::string>> Password() {
-    co_return std::string{_password};
+  yaclib::Task<pg::LoginStatus> Password(std::string& password) {
+    password = _password;
+    co_return pg::LoginStatus::kOk;
   }
 
   yaclib::Task<pg::LoginStatus> Prove(pg::hba::Method method, bool doomed);
 
-  yaclib::Task<std::optional<std::string>> Token() {
-    co_return std::string{_password};
+  yaclib::Task<pg::LoginStatus> Token(std::string& token) {
+    token = _password;
+    co_return pg::LoginStatus::kOk;
   }
 
-  yaclib::Task<bool> RefuseToken(const pg::hba::OauthOptions&) {
-    co_return true;
+  yaclib::Task<pg::LoginStatus> RefuseToken(const pg::hba::OauthOptions&) {
+    co_return pg::LoginStatus::kFailed;
   }
 
  private:

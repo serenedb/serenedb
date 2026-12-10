@@ -45,7 +45,7 @@ struct ScramVerifier {
 
 struct Credential {
   std::optional<ScramVerifier> scram;
-  std::optional<std::string> md5;
+  std::string md5;
 };
 
 class CredentialProvider {

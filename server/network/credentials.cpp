@@ -300,8 +300,8 @@ bool VerifyCleartext(const Credential& stored, std::string_view username,
   if (stored.scram) {
     return VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  return stored.md5 &&
-         VerifyCleartextAgainstMd5(*stored.md5, username, password);
+  return !stored.md5.empty() &&
+         VerifyCleartextAgainstMd5(stored.md5, username, password);
 }
 
 }  // namespace sdb::network

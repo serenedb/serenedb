@@ -144,25 +144,25 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
       status = mapped(authn_id);
       break;
     case Method::Ldap: {
-      const auto password = co_await secrets.Password();
-      if (!password) {
-        status = LoginStatus::kAnswered;
+      std::string password;
+      status = co_await secrets.Password(password);
+      if (status != LoginStatus::kOk) {
         break;
       }
-      if (!password->empty()) {
-        authn_id = co_await services.Ldap(rule.ldap, user, *password);
+      if (!password.empty()) {
+        authn_id = co_await services.Ldap(rule.ldap, user, password);
       }
       status = verdict(!authn_id.empty());
       break;
     }
     case Method::Radius: {
-      const auto password = co_await secrets.Password();
-      if (!password) {
-        status = LoginStatus::kAnswered;
+      std::string password;
+      status = co_await secrets.Password(password);
+      if (status != LoginStatus::kOk) {
         break;
       }
-      status = verdict(!password->empty() &&
-                       co_await services.Radius(rule.radius, user, *password));
+      status = verdict(!password.empty() &&
+                       co_await services.Radius(rule.radius, user, password));
       authn_id = user;
       break;
     }
@@ -170,16 +170,15 @@ yaclib::Task<LoginResult> Login(const hba::Decision& decision,
       authn_id = cert.dn;
       break;
     case Method::Oauth: {
-      const auto token = co_await secrets.Token();
-      if (!token) {
-        status = LoginStatus::kAnswered;
+      std::string token;
+      status = co_await secrets.Token(token);
+      if (status != LoginStatus::kOk) {
         break;
       }
-      authn_id = co_await services.Oauth(rule.oauth, *token);
+      authn_id = co_await services.Oauth(rule.oauth, token);
       status = mapped(authn_id);
-      if (status == LoginStatus::kFailed &&
-          !co_await secrets.RefuseToken(rule.oauth)) {
-        status = LoginStatus::kAnswered;
+      if (status == LoginStatus::kFailed) {
+        status = co_await secrets.RefuseToken(rule.oauth);
       }
       break;
     }

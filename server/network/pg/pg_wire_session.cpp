@@ -1031,20 +1031,19 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadAuthMessage(uint32_t max_length,
 }
 
 template<SocketKind Kind>
-yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Password() {
+yaclib::Task<LoginStatus> PgWireSession<Kind>::Password(std::string& password) {
   if (!this->_socket.IsTls() && !_allow_cleartext) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("cleartext password authentication requires TLS")));
-    co_return std::nullopt;
+    co_return LoginStatus::kAnswered;
   }
   WriteAuthRequest(this->_send, 3, "");
   co_await this->Flush();
-  std::string password;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "password", password)) {
-    co_return std::nullopt;
+    co_return LoginStatus::kAnswered;
   }
   while (!password.empty() && password.back() == '\0') {
     password.pop_back();
@@ -1053,7 +1052,7 @@ yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Password() {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PASSWORD),
                     ERR_MSG("empty password returned by client"));
   }
-  co_return password;
+  co_return LoginStatus::kOk;
 }
 
 template<SocketKind Kind>
@@ -1066,19 +1065,20 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
                         : MockScramVerifier(UserName(), {});
   };
   if (method == hba::Method::Password) {
-    const auto password = co_await Password();
-    if (!password) {
-      co_return LoginStatus::kAnswered;
+    std::string password;
+    if (const auto status = co_await Password(password);
+        status != LoginStatus::kOk) {
+      co_return status;
     }
     const auto verify = [&](const Credential& stored) {
-      return VerifyCleartext(stored, UserName(), *password);
+      return VerifyCleartext(stored, UserName(), password);
     };
     const bool ok =
       credential ? verify(*credential) : verify({.scram = mock()});
     co_return ok ? LoginStatus::kOk : LoginStatus::kFailed;
   }
-  if (method == hba::Method::Md5 && credential && credential->md5) {
-    co_return co_await AuthenticateMd5(*credential->md5);
+  if (method == hba::Method::Md5 && credential && !credential->md5.empty()) {
+    co_return co_await AuthenticateMd5(credential->md5);
   }
   if (credential && credential->scram) {
     co_return co_await AuthenticateScram(*credential->scram, doomed);
@@ -1087,14 +1087,14 @@ yaclib::Task<LoginStatus> PgWireSession<Kind>::Prove(hba::Method method,
 }
 
 template<SocketKind Kind>
-yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Token() {
+yaclib::Task<LoginStatus> PgWireSession<Kind>::Token(std::string& token) {
   static constexpr std::string_view kMechanism = "OAUTHBEARER";
   WriteAuthRequest(this->_send, 10,
                    std::string_view{"OAUTHBEARER\0", kMechanism.size() + 2});
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxAuthToken, "SASL", message)) {
-    co_return std::nullopt;
+    co_return LoginStatus::kAnswered;
   }
   const auto initial = ParseSaslInitialResponse(message);
   if (initial.mechanism.empty()) {
@@ -1105,24 +1105,25 @@ yaclib::Task<std::optional<std::string>> PgWireSession<Kind>::Token() {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("unsupported SASL mechanism: ", initial.mechanism));
   }
-  co_return std::string{BearerToken(ParseOauthBearer(initial.data))};
+  token = BearerToken(ParseOauthBearer(initial.data));
+  co_return LoginStatus::kOk;
 }
 
 template<SocketKind Kind>
-yaclib::Task<bool> PgWireSession<Kind>::RefuseToken(
+yaclib::Task<LoginStatus> PgWireSession<Kind>::RefuseToken(
   const hba::OauthOptions& options) {
   WriteAuthRequest(this->_send, 11, OauthErrorChallenge(options));
   co_await this->Flush();
   std::string message;
   if (!co_await ReadAuthMessage(kMaxSaslMessage, "SASL", message)) {
-    co_return false;
+    co_return LoginStatus::kAnswered;
   }
   if (message != "\x01") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("malformed OAUTHBEARER message"),
                     ERR_DETAIL("Client did not send a kvsep response."));
   }
-  co_return true;
+  co_return LoginStatus::kFailed;
 }
 
 template<SocketKind Kind>

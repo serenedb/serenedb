@@ -174,6 +174,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	}
 	vector<unique_ptr<Expression>> bound_partitions;
 	for (auto &child : window.PartitionsMutable()) {
+		node.bind_state.MatchWindowKey(child);
 		auto bound_partition = BindChild(child, depth, error);
 		if (!error.HasError() && bound_partition->IsVolatile()) {
 			throw BinderException(error_context, "PARTITION BY window expressions cannot be volatile");
@@ -182,6 +183,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	}
 	vector<unique_ptr<Expression>> bound_orders;
 	for (auto &order : window.OrderByMutable()) {
+		node.bind_state.MatchWindowKey(order.expression);
 		auto bound_order = BindChild(order.expression, depth, error);
 		if (!error.HasError() && bound_order->IsVolatile()) {
 			throw BinderException(error_context, "ORDER BY window expressions cannot be volatile");

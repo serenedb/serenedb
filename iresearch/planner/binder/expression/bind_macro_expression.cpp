@@ -1585,6 +1585,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	scans.resize(positional_arguments.size());
 
 	const auto query_location = function.GetQueryLocation();
+	const auto call_place = function.MacroPlace();
 	// replace current expression with stored macro expression
 	// special case: If this is a window function, then we need to return a window expression
 	const bool is_window = expr->GetExpressionClass() == ExpressionClass::WINDOW;
@@ -1637,6 +1638,16 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 		ParsedExpressionIterator::VisitExpressionClassMutable(
 		    *expr, ExpressionClass::SUBQUERY,
 		    [](ParsedExpression &subquery) { subquery.Cast<SubqueryExpression>().SetPerCall(); });
+		auto &macro_places = binder.global_binder_state->macro_places;
+		std::function<void(ParsedExpression &)> locate_at_call = [&](ParsedExpression &child) {
+			const auto body_location = child.GetQueryLocation();
+			const auto place = std::make_tuple(call_place, body_location.offset, body_location.length);
+			const auto new_place = NumericCast<uint32_t>(macro_places.size() + 1);
+			child.SetMacroPlace(macro_places.emplace(place, new_place).first->second);
+			child.SetQueryLocation(query_location);
+			ParsedExpressionIterator::EnumerateChildren(child, locate_at_call);
+		};
+		locate_at_call(*expr);
 	}
 	const bool ordered = order_by && !order_by->orders.empty();
 	const bool call_modifiers = distinct || filter || ordered;

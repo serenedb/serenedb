@@ -1,0 +1,249 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Each written aggregate over a volatile argument is computed once, and a window key equal to a select-list entry is that entry
+
+query
+SELECT sum(random()) = sum(random()) FROM range(1000);
+----
+false
+
+statement ok
+CREATE SEQUENCE seq_written;
+
+query
+SELECT max(nextval('seq_written')) <> max(nextval('seq_written')) FROM range(3);
+----
+true
+
+query
+SELECT currval('seq_written');
+----
+6
+
+statement ok
+CREATE SEQUENCE seq_having;
+
+query
+SELECT max(nextval('seq_having')) > 0 FROM range(3) HAVING max(nextval('seq_having')) > 0;
+----
+true
+
+query
+SELECT currval('seq_having');
+----
+6
+
+statement ok
+CREATE SEQUENCE seq_order;
+
+query
+SELECT max(nextval('seq_order')) FROM range(3) ORDER BY max(nextval('seq_order'));
+----
+3
+
+query
+SELECT currval('seq_order');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_alias;
+
+query
+SELECT max(nextval('seq_alias')) AS m FROM range(3) HAVING m > 2;
+----
+3
+
+query
+SELECT currval('seq_alias');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_window;
+
+query
+SELECT max(nextval('seq_window')) AS m, sum(m) OVER () FROM range(3);
+----
+3	3
+
+query
+SELECT currval('seq_window');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_twice;
+
+statement ok
+SELECT max(nextval('seq_twice')) + max(nextval('seq_twice')) AS t FROM range(3) HAVING t > 0;
+
+query
+SELECT currval('seq_twice');
+----
+6
+
+statement ok
+CREATE SEQUENCE seq_case;
+
+query
+SELECT CASE max(nextval('seq_case')) WHEN 6 THEN 'six' WHEN 3 THEN 'three' ELSE 'none' END FROM range(3);
+----
+three
+
+query
+SELECT currval('seq_case');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_regex;
+
+query
+SELECT '3' ~ ANY (array_agg(nextval('seq_regex')::VARCHAR)) FROM range(3);
+----
+true
+
+query
+SELECT currval('seq_regex');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_subquery;
+
+statement ok
+CREATE TABLE t AS SELECT range AS x FROM range(3);
+
+query
+SELECT (SELECT max(t.x * 0 + nextval('seq_subquery')) AS m HAVING m > 0) FROM t;
+----
+3
+
+query
+SELECT currval('seq_subquery');
+----
+3
+
+statement ok
+CREATE SEQUENCE seq_macro;
+
+statement ok
+CREATE MACRO volatile_max() AS max(nextval('seq_macro'));
+
+query
+SELECT volatile_max() <> volatile_max() FROM range(3);
+----
+true
+
+query
+SELECT currval('seq_macro');
+----
+6
+
+query
+SELECT 1234567890123456789012, max(nextval('seq_macro')) <> volatile_max() FROM range(3);
+----
+1234567890123456789012	true
+
+query
+SELECT currval('seq_macro');
+----
+12
+
+query
+SELECT CASE volatile_max() WHEN 0 THEN 'none' WHEN 15 THEN 'once' ELSE 'twice' END FROM range(3);
+----
+once
+
+query
+SELECT currval('seq_macro');
+----
+15
+
+statement ok
+CREATE MACRO volatile_max_sum() AS max(nextval('seq_macro')) + max(nextval('seq_macro'));
+
+query
+SELECT volatile_max_sum() > 0 FROM range(3);
+----
+true
+
+query
+SELECT currval('seq_macro');
+----
+21
+
+statement ok
+CREATE MACRO volatile_max_twice() AS volatile_max() + volatile_max();
+
+query
+SELECT volatile_max_twice() > 0 FROM range(3);
+----
+true
+
+query
+SELECT currval('seq_macro');
+----
+27
+
+statement ok
+CREATE MACRO volatile_max_case() AS CASE max(nextval('seq_macro')) WHEN 0 THEN 'none' WHEN 30 THEN 'once' ELSE 'twice' END;
+
+query
+SELECT volatile_max_case() FROM range(3);
+----
+once
+
+query
+SELECT currval('seq_macro');
+----
+30
+
+statement ok
+CREATE MACRO volatile_noise() AS sum(random()) - sum(random());
+
+query
+SELECT volatile_noise() <> 0 FROM range(1000);
+----
+true
+
+query
+SELECT bool_and(r = rank_by_m) FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, sum(random()) AS m, rank() OVER (ORDER BY sum(random())) AS r FROM range(20) t(g) GROUP BY g) x) y;
+----
+true
+
+query
+SELECT bool_and(r = rank_by_m) FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, rank() OVER (ORDER BY sum(random())) AS r, sum(random()) AS m FROM range(20) t(g) GROUP BY g) x) y;
+----
+true
+
+query
+SELECT bool_and(r = rank_by_m) FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, sum(random()) + 0 AS m, rank() OVER (ORDER BY sum(random())) AS r FROM range(20) t(g) GROUP BY g) x) y;
+----
+false
+
+query
+SELECT bool_and(a <> b), bool_and(r = rank_by_a) FROM (SELECT a, b, r, rank() OVER (ORDER BY a) AS rank_by_a FROM (SELECT g, rank() OVER (ORDER BY sum(random())) AS r, sum(random()) AS a, sum(random()) AS b FROM range(20) t(g) GROUP BY g) x) y;
+----
+true	true
+
+query
+SELECT bool_and(r = d) FROM (SELECT rank() OVER w AS r, dense_rank() OVER w AS d FROM range(20) t(g) GROUP BY g WINDOW w AS (ORDER BY sum(random()))) x;
+----
+true
+
+query
+SELECT bool_and(r = d) FROM (SELECT rank() OVER (ORDER BY sum(random())) AS r, count(*) OVER (ORDER BY sum(random()) ROWS UNBOUNDED PRECEDING) AS d FROM range(20) t(g) GROUP BY g) x;
+----
+true
+
+query
+SELECT rank() OVER (ORDER BY sum(random())) AS r FROM range(20) t(g) GROUP BY g ORDER BY sum(random()) LIMIT 5;
+----
+1
+2
+3
+4
+5

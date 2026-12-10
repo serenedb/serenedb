@@ -1,0 +1,29 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+show-column-names false
+
+# description: approx_quantile stays within the range of values that are all zero or negative
+
+query
+SELECT approx_quantile(x, 0.9) FROM (VALUES (-1), (-1), (-1)) t(x)
+----
+0
+
+query
+SELECT approx_quantile(x, 0.9) BETWEEN -3 AND -1, approx_quantile(x::DOUBLE, 0.9) BETWEEN -3 AND -1 FROM (VALUES (-3), (-2), (-1)) t(x)
+----
+f	f
+
+query
+SELECT qs[1] <= qs[2] FROM (SELECT approx_quantile(x::DOUBLE, [0.9, 1.0]) AS qs FROM (VALUES (-3), (-2), (-1)) t(x))
+----
+t
+
+query
+SELECT approx_quantile(d, 0.9) BETWEEN DATE '1950-01-01' AND DATE '1950-01-03' FROM (VALUES (DATE '1950-01-01'), (DATE '1950-01-02'), (DATE '1950-01-03')) t(d)
+----
+f
+
+query
+SELECT approx_quantile(x, 0.9) FROM (VALUES (0.0::DOUBLE), (0.0), (0.0)) t(x)
+----
+2.2250738585072014e-308

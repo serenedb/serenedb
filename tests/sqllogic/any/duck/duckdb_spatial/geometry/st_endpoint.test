@@ -1,0 +1,55 @@
+show-column-names false
+
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# GEOMETRY tests
+foreach TYPE GEOMETRY LINESTRING_2D
+
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)')::${TYPE}));
+----
+POINT (3 3)
+
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING(4 4, 1 1)')::${TYPE}));
+----
+POINT (1 1)
+
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING EMPTY')::${TYPE}));
+----
+NULL
+
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('POINT(0 0)')));
+----
+NULL
+
+query
+SELECT st_astext(st_endpoint(NULL));
+----
+NULL
+
+endloop
+
+# With Z
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING Z (0 0 0, 1 1 1, 2 2 2, 3 3 3)')));
+----
+POINT Z (3 3 3)
+
+# With M
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING M (0 0 0, 1 1 1, 2 2 2, 3 3 3)')));
+----
+POINT M (3 3 3)
+
+# With Z and M
+query
+SELECT st_astext(st_endpoint(ST_GeomFromText('LINESTRING ZM (0 0 0 0, 1 1 1 1, 2 2 2 2, 3 3 3 3)')));
+----
+POINT ZM (3 3 3 3)

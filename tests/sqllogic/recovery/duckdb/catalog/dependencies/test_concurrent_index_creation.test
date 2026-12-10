@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test concurrent alter and rename of tables
+
+mode skip flaky
+statement ok
+CREATE DATABASE source;
+
+concurrentloop i 0 10
+
+statement maybe .*
+CREATE TABLE IF NOT EXISTS source.tbl (i INT);
+
+# Create an index on the table.
+statement maybe .*
+CREATE INDEX index${i} ON source.tbl (i);
+
+# Drop the table and its indexes.
+statement maybe .*
+DROP TABLE source.tbl;
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

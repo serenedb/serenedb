@@ -20,7 +20,7 @@
 
 #include "connector/search_sink_rows.h"
 
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <utility>
 
 #include "search/search_table_changes.h"
@@ -80,10 +80,20 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
   _bytes = 0;
 }
 
+void SearchSinkRows::Seal() {
+  if (!_writer.sink) {
+    return;
+  }
+  _writer.sink.reset();
+  _flushed = _writer.trx->Flush(true);
+}
+
 void SearchSinkRows::Combine(duckdb::ClientContext& context,
                              SearchSinkTable& table, search::Writes& writes) {
-  if (_writer.sink) {
-    HandOver(table, _writer, writes);
+  if (_writer.trx) {
+    Seal();
+    writes.AddOwnSegments(table.store, std::move(_writer.trx), _flushed,
+                          _writer.version);
     return;
   }
   if (!_rows) {

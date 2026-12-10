@@ -22,10 +22,10 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/enums/database_modification_type.hpp>
-#include <duckdb/main/attached_database.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/enums/database_modification_type.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <span>
 #include <string>
 

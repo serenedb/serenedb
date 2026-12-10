@@ -1,0 +1,214 @@
+show-column-names false
+
+# description: Test the parse_formatted_bytes function
+
+# Basic bytes and aliases
+query
+SELECT parse_formatted_bytes('0 B');
+----
+0
+
+query
+SELECT parse_formatted_bytes('1 byte');
+----
+1
+
+query
+SELECT parse_formatted_bytes('2 bytes');
+----
+2
+
+query
+SELECT parse_formatted_bytes('1 b');
+----
+1
+
+# Decimal (1000^i) units
+query
+SELECT parse_formatted_bytes('1 KB');
+----
+1000
+
+query
+SELECT parse_formatted_bytes('1.5 KB');
+----
+1500
+
+query
+SELECT parse_formatted_bytes('2 MB');
+----
+2000000
+
+query
+SELECT parse_formatted_bytes('1 GB');
+----
+1000000000
+
+query
+SELECT parse_formatted_bytes('1 TB');
+----
+1000000000000
+
+# Binary (1024^i) units
+query
+SELECT parse_formatted_bytes('1 KiB');
+----
+1024
+
+query
+SELECT parse_formatted_bytes('1.5 KiB');
+----
+1536
+
+query
+SELECT parse_formatted_bytes('2 MiB');
+----
+2097152
+
+query
+SELECT parse_formatted_bytes('1 GiB');
+----
+1073741824
+
+# No-space and mixed casing should work
+query
+SELECT parse_formatted_bytes('5MB');
+----
+5000000
+
+query
+SELECT parse_formatted_bytes('  2  mib  ');
+----
+2097152
+
+query
+SELECT parse_formatted_bytes('1e3 b');
+----
+1000
+
+# NULL input propagates to NULL
+query
+SELECT parse_formatted_bytes(NULL);
+----
+NULL
+
+# running the function on a table column
+query rowsort
+WITH data(value) AS (
+	VALUES
+		('1 KB'),
+		('2 MB'),
+		('3 GiB'),
+		('4 TB'),
+		(NULL)
+)
+SELECT value, parse_formatted_bytes(value) AS bytes FROM data;
+----
+1 KB	1000
+2 MB	2000000
+3 GiB	3221225472
+4 TB	4000000000000
+NULL	NULL
+
+# Error cases
+statement error
+SELECT parse_formatted_bytes('5');
+----
+<slt:ignore>Unknown unit for memory: '' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)<slt:ignore>
+
+
+statement error
+SELECT parse_formatted_bytes('abc');
+----
+<slt:ignore>Memory must have a number (e.g. 1GB)<slt:ignore>
+
+
+statement error
+SELECT parse_formatted_bytes('1 Ki');
+----
+<slt:ignore>Unknown unit for memory: 'ki' (expected: KB, MB, GB, TB for 1000^i units or KiB, MiB, GiB, TiB for 1024^i units)<slt:ignore>
+
+
+statement error
+SELECT parse_formatted_bytes(1933);
+----
+<slt:ignore>No function matches the given name and argument types 'parse_formatted_bytes(INTEGER_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
+
+
+statement error Memory value out of range: value is too large
+SELECT parse_formatted_bytes('10000000000 TiB');
+
+# Negative values are mapped to max uint64
+statement error Memory cannot be negative
+SELECT parse_formatted_bytes('-5 MB');
+
+statement error Memory cannot be negative
+SELECT parse_formatted_bytes(' -1 KiB');
+
+# Using try() to return NULL on failure
+query
+SELECT try(parse_formatted_bytes('abc'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('-5 MB'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('10000000000 TiB'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('1.5.3 GB'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('inf GiB'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('1 Ki'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('5'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('none'));
+----
+NULL
+
+query
+SELECT try(parse_formatted_bytes('null'));
+----
+NULL
+
+# Boundary: largest accepted value per unit, and the first value whose product does not fit uint64
+query
+SELECT parse_formatted_bytes('17179869183 GiB');
+----
+18446744072635809792
+
+statement error Memory value out of range: value is too large
+SELECT parse_formatted_bytes('17179869184 GiB');
+
+query
+SELECT parse_formatted_bytes('18014398509481982 KiB');
+----
+18446744073709549568
+
+statement error Memory value out of range: value is too large
+SELECT parse_formatted_bytes('18014398509481984 KiB');
+
+query
+SELECT parse_formatted_bytes('18446744073709 KB');
+----
+18446744073709000

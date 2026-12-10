@@ -1,5 +1,4 @@
 ---
-layout: docu
 redirect_from:
     - /dev/profiling
     - /docs/dev/profiling
@@ -11,7 +10,9 @@ redirect_from:
     - /docs/stable/guides/meta/explain_analyze
     - /docs/cookbook/meta/explain_analyze
     - /docs/cookbook/performance/explain_analyze
-title: Profiling
+title: "Profiling: EXPLAIN ANALYZE and reading query plans"
+sidebar_label: Profiling
+description: "Profile a slow query with EXPLAIN ANALYZE or enable_profiling, and read the time and row count of each operator in a SereneDB query plan."
 split: page
 ---
 
@@ -181,7 +182,6 @@ A `LOOKUP_JOIN` reads columns of rows its left input picked — after a `TOP_N`,
 | Scan on the right | `Key` |
 |---|---|
 | Parquet files | `file_index, file_row_number` |
-| DuckDB files (`read_duckdb`) | `file_index, rowid` |
 | CSV and JSON files | `file_index, file_offset`, the byte offset of the row in its file |
 | A PostgreSQL table | `ctid` |
 | A table, or an inverted index on one | `rowid` |

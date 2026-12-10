@@ -22,7 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/utils/bit_utils.hpp>
 #include <span>
 #include <string_view>

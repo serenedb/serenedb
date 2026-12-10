@@ -1,0 +1,49 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test variant_extract_string with shredded VARIANT values
+
+# non-lexicographic order to test consistency when rendering string
+statement ok
+CREATE TABLE variants(id INTEGER, v VARIANT);
+
+statement ok
+INSERT INTO variants VALUES
+	-- partially shredded with an unshredded field at each object level
+	(1, {'z': 9, 'a': 1, 'arr': [10, NULL, 30], 'obj': {'x': 'duck', 'y': 2}}::VARIANT),
+	-- VARIANT_NULL
+	(2, {'a': 2, 'arr': [], 'obj': NULL}::VARIANT),
+	-- SQL-NULL
+	(3, NULL::VARIANT);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT DISTINCT vector_type(v) FROM variants;
+----
+SHREDDED_VECTOR
+
+query
+SELECT
+	variant_extract_string(v, ''),
+	variant_extract_string(v, 'a'),
+	variant_extract_string(v, 'z')
+FROM variants
+ORDER BY id;
+----
+{"a":1,"arr":[10,null,30],"obj":{"x":"duck","y":2},"z":9}	1	9
+{"a":2,"arr":[],"obj":null}	2	NULL
+NULL	NULL	NULL

@@ -1,0 +1,73 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that index entries are properly removed after aborted append
+
+loop i 1 9
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER UNIQUE);
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+INSERT INTO integers SELECT -10 + i FROM RANGE(${i}) tbl(i);
+
+# insert the values [2..2048] into the table
+connection con2
+statement ok
+INSERT INTO integers SELECT case when i%2=0 then null else i end FROM range(2, 2049, 1) t1(i)
+
+connection con2
+statement ok
+INSERT INTO integers VALUES (-10);
+
+# con commits first
+connection con1
+statement ok
+COMMIT;
+
+# con2 fails to commit because of the conflict
+connection con2
+statement error
+COMMIT;
+
+connection con1
+query
+SELECT COUNT(*)=${i} FROM integers
+----
+t
+
+# now append the rows [2..2048 again]
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+INSERT INTO integers SELECT i FROM range(2, 2049, 1) t1(i)
+
+# this time the commit should work
+connection con2
+statement ok
+COMMIT;
+
+connection con1
+query
+SELECT (COUNT(*)-2047)=${i}, MIN(i), MAX(i), (COUNT(i)-2047)=${i} FROM integers ORDER BY 1
+----
+t	-10	2048	t
+
+statement ok
+DROP TABLE integers;
+
+endloop

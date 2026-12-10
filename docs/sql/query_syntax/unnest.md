@@ -1,5 +1,7 @@
 ---
-title: Unnesting
+title: "Unnesting: expand lists and structs with unnest"
+sidebar_label: Unnesting
+description: "Turn list elements into rows and struct fields into columns with unnest. Unnest nested data recursively and limit the depth with max_depth."
 sidebar_position: 10
 split: headings
 ---

@@ -1,0 +1,17 @@
+mode skip https://github.com/serenedb/serenedb/issues/3083
+show-column-names false
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select current_setting('debug_delta_only_variant_encoding_enabled')
+----
+f
+
+statement error This setting is not adjustable by a user
+set debug_delta_only_variant_encoding_enabled = true;
+
+statement error This setting is not adjustable by a user
+reset debug_delta_only_variant_encoding_enabled;

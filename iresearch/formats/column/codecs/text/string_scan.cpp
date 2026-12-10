@@ -24,13 +24,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -48,7 +48,7 @@ duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
     return nullptr;
   }
   return slot.cache->Get<DecodedDictionary>(
-    SegmentCacheKey<DecodedDictionary>(slot.file_id, slot.file_offset));
+    SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,

@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test dropping fields in a STRUCT.
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER)[])
+
+statement ok
+INSERT INTO test VALUES ([ROW(1, 1)]), ([ROW(2, 2)])
+
+# Try to drop element from the list.
+
+statement error
+ALTER TABLE test DROP COLUMN s.element
+----
+<REGEX>:.*Cannot drop field.*not a struct.*
+
+
+# Now drop a STRUCT field.
+
+statement ok
+ALTER TABLE test DROP COLUMN s.element.j
+
+query rowsort
+SELECT * FROM test
+----
+{(1)}
+{(2)}
+
+statement ok
+DROP TABLE test;
+
+statement ok
+CREATE TABLE test(
+	s STRUCT(
+		a STRUCT(i INTEGER, j INTEGER)[]
+	)
+)
+
+statement ok
+INSERT INTO test VALUES (ROW([ROW(1, 1)])), (ROW([ROW(2, 2)]))
+
+# Drop another (one more nesting level) STRUCT field.
+
+statement ok
+ALTER TABLE test DROP COLUMN s.a.element.i
+
+query rowsort
+SELECT * FROM test
+----
+("{(1)}")
+("{(2)}")

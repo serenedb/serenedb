@@ -1,0 +1,6 @@
+# description: Show expected behavior with an empty arguments list
+
+statement error
+SELECT map_from_entries();
+----
+<REGEX>:.*No function matches the given name and argument types.*

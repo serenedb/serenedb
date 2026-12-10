@@ -1,5 +1,6 @@
 ---
 title: Data Types
+description: "All built-in SQL data types in SereneDB with their aliases. Compare the nested types such as LIST, STRUCT and MAP, and see how SERIAL columns work."
 split: headings
 ---
 

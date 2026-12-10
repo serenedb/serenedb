@@ -1,5 +1,6 @@
 ---
 title: Database Roles
+description: "Create and manage database roles in SereneDB, which act as users and groups. Set attributes like LOGIN, rotate passwords and drop roles that own objects."
 sidebar_position: 2
 split: headings
 ---

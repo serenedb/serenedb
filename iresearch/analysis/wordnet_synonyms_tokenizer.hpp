@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,5 +90,8 @@ class WordnetSynonymsTokenizer final
  private:
   duckdb::shared_ptr<const State> _state;
 };
+
+extern template class TypedTokenizer<WordnetSynonymsTokenizer>;
+extern template struct TypedTokenExpander<WordnetSynonymsTokenizer>;
 
 }  // namespace irs::analysis

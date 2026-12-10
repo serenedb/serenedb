@@ -167,3 +167,32 @@ SELECT id, lower(body) AS stored FROM akisc_expr_idx WHERE lower(body) @@ 'quick
 id	stored
 1	quick brown fox
 2	brown quick fox
+
+
+statement ok
+CREATE TABLE akisc_incl (id INT PRIMARY KEY, w TEXT, n INT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX akisc_incl_idx ON akisc_incl USING inverted (id, w included())
+
+
+statement ok
+INSERT INTO akisc_incl VALUES (1, 'one', 1), (2, 'two', 2), (3, 'three', 3)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) akisc_incl
+
+
+statement ok
+ALTER TABLE akisc_incl ALTER COLUMN n TYPE BIGINT
+
+
+query
+SELECT id, w FROM akisc_incl_idx WHERE id >= 2 ORDER BY id
+----
+id	w
+2	two
+3	three

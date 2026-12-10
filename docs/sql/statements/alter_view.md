@@ -1,5 +1,6 @@
 ---
 title: ALTER VIEW
+description: "Rename a view with ALTER VIEW ... RENAME TO, or move it to another schema with SET SCHEMA, which needs the CREATE privilege on that schema."
 split: headings
 ---
 

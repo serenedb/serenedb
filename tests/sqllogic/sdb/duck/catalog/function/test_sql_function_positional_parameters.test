@@ -1,0 +1,84 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+control comparemode duckdb
+
+# description: $n in the body of a LANGUAGE sql function names its n-th parameter, as in PostgreSQL
+
+statement ok
+CREATE FUNCTION add_one(integer) RETURNS integer LANGUAGE sql RETURN $1 + 1;
+
+statement ok
+CREATE FUNCTION add_mixed(a integer, b integer) RETURNS integer LANGUAGE sql RETURN $1 + b;
+
+statement ok
+CREATE FUNCTION add_atomic(integer, integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT $1 + $2; END;
+
+statement ok
+CREATE FUNCTION add_one_subquery(a integer) RETURNS integer LANGUAGE sql RETURN (SELECT $1 + 1);
+
+statement ok
+CREATE FUNCTION count_below(integer) RETURNS bigint LANGUAGE sql RETURN (SELECT count(*) FROM range(10) t(i) WHERE i < $1);
+
+query
+SELECT count_below(4);
+----
+4
+
+statement ok
+CREATE FUNCTION in_range(integer) RETURNS boolean LANGUAGE sql BEGIN ATOMIC SELECT EXISTS (SELECT 1 FROM range(10) t(i) WHERE i = $1); END;
+
+query
+SELECT in_range(4), in_range(40);
+----
+t	f
+
+statement ok
+CREATE FUNCTION is_double_above(integer) RETURNS boolean LANGUAGE sql BEGIN ATOMIC SELECT $1 IN (SELECT i * 2 FROM range(10) t(i) WHERE i > $1 - 3); END;
+
+query
+SELECT is_double_above(4), is_double_above(5);
+----
+t	f
+
+statement ok
+CREATE FUNCTION add_one_nested(integer) RETURNS integer LANGUAGE sql BEGIN ATOMIC SELECT (SELECT (SELECT $1) + 1); END;
+
+statement ok
+CREATE FUNCTION doubled_return(integer) RETURNS integer RETURN $1 * 2;
+
+statement ok
+CREATE FUNCTION add_one_atomic(integer) RETURNS integer BEGIN ATOMIC SELECT $1 + 1; END;
+
+statement ok
+CREATE TABLE named_rows (id INTEGER, v VARCHAR);
+
+statement ok
+INSERT INTO named_rows VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+CREATE FUNCTION count_named_below(v VARCHAR) RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM named_rows WHERE named_rows.v < $1';
+
+statement ok
+CREATE FUNCTION numeric_kind(numeric) RETURNS VARCHAR LANGUAGE sql AS 'SELECT typeof($1)';
+
+query
+SELECT numeric_kind(5);
+----
+DECIMAL(18,3)
+
+statement ok
+CREATE TYPE feeling AS ENUM ('sad', 'ok');
+
+statement ok
+CREATE FUNCTION feeling_kind(feeling) RETURNS VARCHAR RETURN typeof($1);
+
+query
+SELECT feeling_kind('ok'::feeling);
+----
+ENUM('sad', 'ok')
+
+statement error does not support the supplied arguments
+SELECT feeling_kind('ok');
+
+statement error no_such_type
+CREATE FUNCTION missing_kind(no_such_type) RETURNS VARCHAR RETURN typeof($1);

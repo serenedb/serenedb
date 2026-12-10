@@ -1,0 +1,98 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/formats/nested_text.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/formats/text_rows.hpp"
+
+#include <string_view>
+
+namespace duckdb {
+
+class TextEscaping {
+public:
+	TextEscaping();
+	TextEscaping(string quote, uint32_t backslashes, char delimiter, bool controls);
+
+	TextEscaping InArray() const;
+	TextEscaping InRecord() const;
+
+	const string &Quote() const {
+		return quote;
+	}
+	char Delimiter() const {
+		return delimiter;
+	}
+	bool Identity() const {
+		return identity;
+	}
+
+	idx_t Size(std::string_view raw) const;
+	char *Write(char *out, std::string_view raw) const;
+	idx_t EscapedLength(std::string_view raw) const;
+	char *EscapeTo(char *out, std::string_view raw) const;
+	string Escape(std::string_view raw) const;
+
+private:
+	string quote;
+	uint32_t backslashes;
+	char delimiter;
+	bool controls;
+	bool identity;
+	ByteSet specials;
+};
+
+enum class TextQuoting : uint8_t { None, Array, Record, Csv };
+
+ByteSet TextQuotingSpecials(TextQuoting quoting, char separator);
+
+struct TextQuotedFraming {
+	TextQuoting quoting = TextQuoting::None;
+	const TextEscaping *escaping = nullptr;
+	std::string_view wrap;
+	char separator = ',';
+	std::string_view null_text;
+	const CsvQuoting *csv = nullptr;
+};
+
+class TextQuotedColumn {
+public:
+	TextColumn BindStrings(const UnifiedVectorFormat &strings, const TextQuotedFraming &framing);
+	TextColumn BindRendered(const TextColumn &raw, const UnifiedVectorFormat &rows, const TextQuotedFraming &framing);
+
+private:
+	template <bool RENDERED>
+	TextColumn Bind(const UnifiedVectorFormat &rows, const TextQuotedFraming &framing);
+	template <bool RENDERED>
+	std::string_view View(idx_t slot, idx_t idx) const;
+	void Render(idx_t begin, idx_t count);
+	template <TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
+	static void Size(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
+	template <TextQuoting QUOTING, bool RENDERED>
+	static void Write(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+	template <bool RENDERED>
+	static void SizePlain(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
+	template <bool RENDERED>
+	static void WritePlain(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+
+	TextQuotedFraming config;
+	ByteSet quotes;
+	const UnifiedVectorFormat *row_data = nullptr;
+	TextColumn raw;
+	idx_t first = 0;
+	vector<uint32_t> raw_sizes;
+	vector<idx_t> offsets;
+	string scratch;
+	vector<char *> raw_cursors;
+	vector<uint8_t> classes;
+};
+
+} // namespace duckdb

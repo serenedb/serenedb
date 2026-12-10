@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Mod test
+
+query
+SELECT factorial(0);
+----
+1
+
+statement error factorial of a negative number is undefined
+SELECT factorial(-1);
+
+query
+SELECT factorial(NULL);
+----
+NULL
+
+query
+SELECT factorial(2);
+----
+2
+
+query
+SELECT factorial(10);
+----
+3628800
+
+# postfix op
+query
+SELECT 10!;
+----
+3628800
+
+query
+SELECT factorial(20);
+----
+2432902008176640000
+
+query
+SELECT factorial(30);
+----
+265252859812191058636308480000000
+
+# overflow
+statement error
+SELECT factorial(40);
+----
+<REGEX>:.*out of range.*

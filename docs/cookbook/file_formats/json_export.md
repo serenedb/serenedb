@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/file_formats/json_export
 - /docs/guides/import/json_export
 - /docs/preview/guides/file_formats/json_export
 - /docs/stable/guides/file_formats/json_export
-title: JSON Export
+title: "JSON Export: write NDJSON or JSON arrays with COPY"
+sidebar_label: JSON Export
+description: "Export a table or query result to a JSON file with COPY, as one JSON object per line by default or as a single JSON array with the ARRAY option."
 split: page
 ---
 

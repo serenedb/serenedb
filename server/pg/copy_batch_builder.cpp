@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -213,20 +212,6 @@ bool CopyBatchBuilder::FeedBinary(std::string_view bytes, bool stable) {
   }
   EndAt(bytes, pos, stop);
   return viewed;
-}
-
-std::string CopyBatchBuilder::TakePartial() noexcept {
-  if (!_open) {
-    return {};
-  }
-  _open = false;
-  return std::exchange(_partial, {});
-}
-
-void CopyBatchBuilder::ResumePartial(std::string partial) noexcept {
-  SDB_ASSERT(!_open && !_ended);
-  _partial = std::move(partial);
-  _open = !_partial.empty();
 }
 
 void CopyBatchBuilder::Finish() {

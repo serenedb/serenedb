@@ -35,6 +35,7 @@
 #include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/network/socket.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -46,8 +47,6 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
-
-#include "network/socket.h"
 
 namespace sdb::network {
 
@@ -75,7 +74,8 @@ struct AcceptorOptions {
 template<typename Session>
 class Acceptor final : public AcceptorBase,
                        public std::enable_shared_from_this<Acceptor<Session>> {
-  static constexpr bool kUnix = Session::kSocketKind == SocketKind::Unix;
+  static constexpr bool kUnix =
+    Session::kSocketKind == irs::network::SocketKind::Unix;
   using Protocol = std::conditional_t<kUnix, asio_ns::local::stream_protocol,
                                       asio_ns::ip::tcp>;
   using EndpointType = typename Protocol::endpoint;

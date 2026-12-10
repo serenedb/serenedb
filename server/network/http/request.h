@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "network/http/header.h"
-#include "server/utils/message_sequence_view.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::network {
 

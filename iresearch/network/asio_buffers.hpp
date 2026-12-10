@@ -21,14 +21,13 @@
 #pragma once
 
 #include <boost/asio/buffer.hpp>
+#include <iresearch/common/message_buffer.hpp>
 
-#include "server/utils/message_buffer.h"
-
-namespace sdb::message {
+namespace irs::network {
 
 class AsioBuffers {
  public:
-  explicit AsioBuffers(SequenceView view) : _view{view} {}
+  explicit AsioBuffers(duckdb::message::SequenceView view) : _view{view} {}
 
   class ConstIterator {
    public:
@@ -38,7 +37,8 @@ class AsioBuffers {
     using reference = value_type;
     using iterator_category = std::forward_iterator_tag;
 
-    explicit ConstIterator(SequenceView::ConstIterator it) : _it{it} {}
+    explicit ConstIterator(duckdb::message::SequenceView::ConstIterator it)
+      : _it{it} {}
 
     ConstIterator& operator++() {
       ++_it;
@@ -56,14 +56,14 @@ class AsioBuffers {
     bool operator==(const ConstIterator& other) const = default;
 
    private:
-    SequenceView::ConstIterator _it;
+    duckdb::message::SequenceView::ConstIterator _it;
   };
 
   ConstIterator begin() const { return ConstIterator{_view.begin()}; }
   ConstIterator end() const { return ConstIterator{_view.end()}; }
 
  private:
-  SequenceView _view;
+  duckdb::message::SequenceView _view;
 };
 
-}  // namespace sdb::message
+}  // namespace irs::network

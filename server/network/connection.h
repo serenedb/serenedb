@@ -33,6 +33,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/network/socket.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -53,7 +54,6 @@
 #include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
-#include "network/socket.h"
 #include "pg/progress_registry.h"
 #include "server/utils/message_buffer.h"
 
@@ -114,18 +114,20 @@ inline std::chrono::steady_clock::duration gHttpBodyTimeout =
 // RequestRun()s the task when it armed interest (the _send_waiter Dekker pair,
 // seq_cst-fenced against ArmSendWaiter). Touch these only with both invariants
 // in mind.
-template<SocketKind Kind, typename Session>
+template<irs::network::SocketKind Kind, typename Session>
 class Transport : public TransportBase {
  public:
   explicit Transport(irs::network::IoExecutor& exec)
-    requires(Kind == SocketKind::Tcp || Kind == SocketKind::Unix)
+    requires(Kind == irs::network::SocketKind::Tcp ||
+             Kind == irs::network::SocketKind::Unix)
     : _socket{exec.Context()}, _ioexec{&exec}, _task{MakeResumer()} {
     _recv.UsePool(&_recv_chunks);
   }
 
   Transport(irs::network::IoExecutor& exec, asio_ns::ssl::context& ssl)
-    requires(Kind == SocketKind::Ssl || Kind == SocketKind::MaybeTls ||
-             Kind == SocketKind::Client)
+    requires(Kind == irs::network::SocketKind::Ssl ||
+             Kind == irs::network::SocketKind::MaybeTls ||
+             Kind == irs::network::SocketKind::Client)
     : _socket{exec.Context(), ssl}, _ioexec{&exec}, _task{MakeResumer()} {
     _recv.UsePool(&_recv_chunks);
   }
@@ -262,7 +264,7 @@ class Transport : public TransportBase {
     if (mode == ProxyMode::Off) {
       co_return true;
     }
-    if constexpr (Kind != SocketKind::Unix) {
+    if constexpr (Kind != irs::network::SocketKind::Unix) {
       const auto peer = ClientAddress();
       if (!peer || !pg::hba::Contains(proxies, *peer)) {
         co_return mode == ProxyMode::Optional;
@@ -314,7 +316,8 @@ class Transport : public TransportBase {
                 : std::optional<asio_ns::ip::address>{
                     pg::hba::Canonical(address)};
     }
-    if constexpr (Kind == SocketKind::Unix || Kind == SocketKind::Client) {
+    if constexpr (Kind == irs::network::SocketKind::Unix ||
+                  Kind == irs::network::SocketKind::Client) {
       return std::nullopt;
     } else {
       if (!_remote_read) {
@@ -335,14 +338,15 @@ class Transport : public TransportBase {
     SDB_ASSERT(!_handed_off);
     _client = ClientAddress();
     _client_port = _proxy_client ? _proxy_port : _remote_port;
-    if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+    if constexpr (Kind != irs::network::SocketKind::Unix &&
+                  Kind != irs::network::SocketKind::Client) {
       asio_ns::error_code ec;
       if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
         _local = pg::hba::Canonical(local.address());
         _local_port = local.port();
       }
     }
-    if constexpr (Socket<Kind>::kSslBacked) {
+    if constexpr (irs::network::Socket<Kind>::kSslBacked) {
       if (_socket.IsTls()) {
         _tls = pg::CaptureSslFacts(_socket.TlsStream().native_handle());
       }
@@ -376,10 +380,11 @@ class Transport : public TransportBase {
 
   pg::LoginPeer Peer() {
     const auto address = ClientAddress();
-    pg::LoginPeer peer{.address = address ? *address : asio_ns::ip::address{},
-                       .is_local = Kind == SocketKind::Unix && !_proxy_client,
-                       .is_ssl = _socket.IsTls()};
-    if constexpr (Socket<Kind>::kSslBacked) {
+    pg::LoginPeer peer{
+      .address = address ? *address : asio_ns::ip::address{},
+      .is_local = Kind == irs::network::SocketKind::Unix && !_proxy_client,
+      .is_ssl = _socket.IsTls()};
+    if constexpr (irs::network::Socket<Kind>::kSslBacked) {
       if (peer.is_ssl) {
         peer.ssl = _socket.TlsStream().native_handle();
       }
@@ -445,7 +450,7 @@ class Transport : public TransportBase {
     co_return {};
   }
 
-  Socket<Kind> _socket;
+  irs::network::Socket<Kind> _socket;
   // Non-owning: this session's io worker, which IS the IoExecutor.
   irs::network::IoExecutor* _ioexec;
 

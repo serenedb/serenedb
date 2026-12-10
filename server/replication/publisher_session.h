@@ -46,7 +46,7 @@ struct PublisherTls {
 
 class PublisherSession
   : private PublisherTls,
-    public network::pg::PgWireSession<network::SocketKind::Client> {
+    public network::pg::PgWireSession<irs::network::SocketKind::Client> {
  public:
   PublisherSession(irs::network::IoExecutor& exec, ConnInfo conninfo,
                    size_t host_index, size_t encryption,

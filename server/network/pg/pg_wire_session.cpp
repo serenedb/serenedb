@@ -413,7 +413,7 @@ inline constexpr auto kReportParams = std::to_array<std::string_view>({
 
 // Startup-phase frames: RecvLoop is both byte producer and frame consumer,
 // reading the socket directly.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<Frame> PgWireSession<Kind>::NextFrame(FrameKind kind,
                                                    uint32_t max_len) {
   for (;;) {
@@ -433,7 +433,7 @@ yaclib::Task<Frame> PgWireSession<Kind>::NextFrame(FrameKind kind,
 
 // Command-phase frames: the SessionTask consumes what RecvLoop committed,
 // parking until the next wake when the channel runs dry.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<Frame> PgWireSession<Kind>::AwaitFrame(FrameKind kind,
                                                     uint32_t max_len) {
   for (;;) {
@@ -448,21 +448,21 @@ yaclib::Task<Frame> PgWireSession<Kind>::AwaitFrame(FrameKind kind,
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 std::string_view PgWireSession<Kind>::DatabaseName() const {
   const auto it = _params.find("database");
   SDB_ASSERT(it != _params.end());
   return it->second;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 std::string_view PgWireSession<Kind>::UserName() const {
   const auto it = _params.find("user");
   SDB_ASSERT(it != _params.end());
   return it->second;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 bool PgWireSession<Kind>::SetupConnection() {
   SDB_IF_FAILURE("setup_connection_throw") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
@@ -589,7 +589,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   return applied;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::SendStartupBurst() {
   static constexpr std::array<char, 9> kAuthOk{
     PQ_MSG_AUTHENTICATION_REQUEST, 0, 0, 0, 8, 0, 0, 0, 0};
@@ -626,7 +626,7 @@ void PgWireSession<Kind>::SendStartupBurst() {
   WriteReadyForQuery(this->_send, 'I');
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 duckdb::unique_ptr<duckdb::QueryResult>
 PgWireSession<Kind>::PendingQueryEnsured(
   duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
@@ -661,7 +661,7 @@ PgWireSession<Kind>::PendingQueryEnsured(
   return pending;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 duckdb::unique_ptr<duckdb::QueryResult>
 PgWireSession<Kind>::PendingStatementEnsured(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
@@ -681,7 +681,7 @@ PgWireSession<Kind>::PendingStatementEnsured(
   return pending;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
 PgWireSession<Kind>::DriveStatementToResult(
   duckdb::unique_ptr<duckdb::SQLStatement> statement, ClosingPending& pending,
@@ -708,7 +708,7 @@ PgWireSession<Kind>::DriveStatementToResult(
   co_return FinishDrive(pending);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 std::shared_ptr<WireSinkContext> PgWireSession<Kind>::MakeWireContext(
   std::span<const sdb::pg::VarFormat> formats) {
   // The collector's gstate co-owns the context, so a previous query torn down
@@ -729,7 +729,7 @@ std::shared_ptr<WireSinkContext> PgWireSession<Kind>::MakeWireContext(
   return _wire_ctx;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 bool PgWireSession<Kind>::DrainWire(WireSinkContext& wire) {
   if (this->SendBroken()) {
     // The client is gone: discard the queue so blocked sinks can finish and the
@@ -777,7 +777,7 @@ bool PgWireSession<Kind>::DrainWire(WireSinkContext& wire) {
   return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::FinishWireDrain(WireSinkContext& wire) {
   // The send waiter is armed by the caller (DriveToResult) across the whole
   // drive, so this continues in the same armed span -- no re-arm here.
@@ -793,7 +793,7 @@ yaclib::Task<> PgWireSession<Kind>::FinishWireDrain(WireSinkContext& wire) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 auto PgWireSession<Kind>::FunnelError(const std::exception& exception,
                                       char type) -> PostError {
   // Notices accumulated before the failure go out ahead of the error, as PG
@@ -806,7 +806,7 @@ auto PgWireSession<Kind>::FunnelError(const std::exception& exception,
   return IsExtended(type) ? PostError::DiscardUntilSync : PostError::Resync;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::DrainNotices() {
   if (!_connection_ctx->HasNotices()) {
     return;
@@ -820,7 +820,7 @@ void PgWireSession<Kind>::DrainNotices() {
 // or a transaction rollback reverting one). Postgres echoes such changes with
 // ParameterStatus before the next ReadyForQuery; emit one for each value that
 // differs from what the client was last told.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::ReportChangedParameters() {
   // Postgres reports a GUC only when it actually changed. A SET bumps the
   // connection's settings version; if nothing changed since our last report,
@@ -843,7 +843,7 @@ void PgWireSession<Kind>::ReportChangedParameters() {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::ReportParameter(std::string_view name,
                                           std::string_view value) {
   if (name == "application_name") {
@@ -860,7 +860,7 @@ void PgWireSession<Kind>::ReportParameter(std::string_view name,
 // it owns -- even a suspended paged stream -- goes, and a later re-Execute
 // fails like PG's 34000. Returns the commit error, if any, so the caller orders
 // it against the CommandComplete.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 std::optional<irs::pg::SqlErrorData>
 PgWireSession<Kind>::CommitImplicitBlock() {
   if (!_txn_state->ShouldCommitAtSync()) {
@@ -870,7 +870,7 @@ PgWireSession<Kind>::CommitImplicitBlock() {
   return _txn_state->Commit();
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::AfterTxnStatement() {
   // BEGIN hands the block to the user (the Sync must not resolve it);
   // COMMIT/ROLLBACK closes it, which drops the portals it owned.
@@ -880,7 +880,7 @@ void PgWireSession<Kind>::AfterTxnStatement() {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::CommitAndReportReady() {
   // Commit our implicit block before reporting status, so autocommit is
   // restored and StatusByte reads 'I'. An errored batch already rolled back
@@ -902,7 +902,7 @@ void PgWireSession<Kind>::CommitAndReportReady() {
 // Row-returning results never come through here -- they flow via the wire
 // collector or SerializePage; this only extracts the affected-row count and
 // writes the tag.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::WriteCommandTag(
   const sdb::pg::CommandTag& tag, duckdb::QueryResult& result,
   duckdb::StatementReturnType return_type) {
@@ -916,7 +916,7 @@ void PgWireSession<Kind>::WriteCommandTag(
   WriteCommandComplete(this->_send, tag, rows);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   SDB_IF_FAILURE("authenticate_throw") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
@@ -1010,7 +1010,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Authenticate() {
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 bool PgWireSession<Kind>::AuthFailed(hba::Method method) {
   std::string_view what;
   int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
@@ -1057,7 +1057,7 @@ bool PgWireSession<Kind>::AuthFailed(hba::Method method) {
   return false;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::ReadAuthMessage(uint32_t max_length,
                                                         std::string_view what,
                                                         std::string& out) {
@@ -1080,7 +1080,7 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadAuthMessage(uint32_t max_length,
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
   std::string& password) {
   if (!this->_socket.IsTls() && !_allow_cleartext) {
@@ -1106,7 +1106,7 @@ yaclib::Task<bool> PgWireSession<Kind>::ReadCleartextPassword(
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePassword(
   hba::Method method) {
   const auto credential =
@@ -1131,10 +1131,10 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePassword(
   co_return ok;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
   const hba::Rule& rule, std::string& authn_id) {
-  if constexpr (Kind == SocketKind::Unix) {
+  if constexpr (Kind == irs::network::SocketKind::Unix) {
     ucred credentials{};
     socklen_t length = sizeof(credentials);
     if (getsockopt(this->_socket.Lowest().native_handle(), SOL_SOCKET,
@@ -1152,10 +1152,11 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticatePeer(
   co_return AuthFailed(hba::Method::Peer);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateIdent(
   const hba::Rule& rule, std::string& authn_id) {
-  if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+  if constexpr (Kind != irs::network::SocketKind::Unix &&
+                Kind != irs::network::SocketKind::Client) {
     auto& socket = this->_socket.Lowest();
     asio_ns::error_code remote_ec;
     asio_ns::error_code local_ec;
@@ -1174,7 +1175,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateIdent(
   co_return AuthFailed(hba::Method::Ident);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateLdap(
   const hba::Rule& rule, std::string& authn_id) {
   std::string password;
@@ -1186,7 +1187,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateLdap(
   co_return !authn_id.empty() || AuthFailed(hba::Method::Ldap);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateRadius(
   const hba::Rule& rule) {
   std::string password;
@@ -1197,7 +1198,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateRadius(
     AuthFailed(hba::Method::Radius);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
   const hba::Rule& rule, std::string& authn_id) {
   static constexpr std::string_view kMechanism = "OAUTHBEARER";
@@ -1237,7 +1238,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateOauth(
   co_return AuthFailed(hba::Method::Oauth);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateCleartext(
   const Credential& credential) {
   std::string given;
@@ -1248,7 +1249,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateCleartext(
     AuthFailed(hba::Method::Password);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
   std::string stored_md5) {
   uint8_t salt[4];
@@ -1276,7 +1277,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateMd5(
     AuthFailed(hba::Method::Md5);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
   ScramVerifier verifier, bool doomed) {
   const auto fail = [&](int code, auto&&... msg) {
@@ -1427,7 +1428,7 @@ yaclib::Task<bool> PgWireSession<Kind>::AuthenticateScram(
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
@@ -1491,7 +1492,7 @@ yaclib::Task<> PgWireSession<Kind>::RunSimpleQuery(std::string_view query) {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<duckdb::QueryResultState> PgWireSession<Kind>::DriveQuery(
   duckdb::QueryResult& pending, WireSinkContext* wire, bool own_waiter) {
   // Wire drives splice/unblock on every wake; direct-mode backpressure unblocks
@@ -1539,7 +1540,7 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession<Kind>::DriveQuery(
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
 PgWireSession<Kind>::DriveToResult(duckdb::PreparedStatement& prepared,
                                    duckdb::vector<duckdb::Value>& values,
@@ -1575,7 +1576,7 @@ PgWireSession<Kind>::DriveToResult(duckdb::PreparedStatement& prepared,
 // CopyData only after seeing it). While the COPY runs, the io-pinned feeder
 // takes over the recv-consumer role; the SessionTask itself is parked in
 // DriveQuery for the duration, so the single-consumer invariant holds.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
   duckdb::unique_ptr<duckdb::SQLStatement> statement) {
   const auto format =
@@ -1682,7 +1683,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
 // (arming hands the _send producer role to the direct-mode sink, and workers
 // may run it inside PendingQuery -- so it must already be committed), the
 // trailer (binary only) + CopyDone + the COPY-N tag after the drive.
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
@@ -1735,7 +1736,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdout(
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
@@ -1761,7 +1762,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::WaitCopyInput() {
   if (!_client) {
     co_await _copy_gate.Wait(*this->_ioexec);
@@ -1779,7 +1780,7 @@ yaclib::Task<> PgWireSession<Kind>::WaitCopyInput() {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
   sdb::pg::CopyInBatches& batches, CopyFormat format) {
   // Only the PG text format has the "\." end-of-data marker to scan for; binary
@@ -1982,7 +1983,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   const auto name_end = payload.find('\0');
   const auto query_end = name_end == std::string_view::npos
@@ -2152,7 +2153,7 @@ void PgWireSession<Kind>::HandleParse(std::string_view payload) {
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
                                             const Statement& stmt,
                                             std::string_view statement_name,
@@ -2256,7 +2257,7 @@ BindInfo PgWireSession<Kind>::ParseBindVars(std::string_view cursor,
   return BindInfo{std::move(output_formats), std::move(values)};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::RevalidatePlan(Statement& stmt) {
   if (stmt.GetKind() != Statement::Kind::Prepared) {
     return;
@@ -2290,7 +2291,7 @@ void PgWireSession<Kind>::RevalidatePlan(Statement& stmt) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::DropDeallocated(std::string_view name) {
   if (name.empty()) {
     return;
@@ -2304,7 +2305,7 @@ void PgWireSession<Kind>::DropDeallocated(std::string_view name) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 StatementPtr& PgWireSession<Kind>::FindStatement(std::string_view name) {
   if (name.empty()) {
     return _proto.statements.FindOrThrow(name);
@@ -2340,7 +2341,7 @@ StatementPtr& PgWireSession<Kind>::FindStatement(std::string_view name) {
   return slot;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::ReleaseDeallocated() {
   const auto& statements =
     duckdb::ClientData::Get(*_conn->context).prepared_statements;
@@ -2349,7 +2350,7 @@ void PgWireSession<Kind>::ReleaseDeallocated() {
   });
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::RegisterUnprepared(
   Statement& statement, std::string_view name, std::string_view query,
   const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& body) {
@@ -2365,7 +2366,7 @@ void PgWireSession<Kind>::RegisterUnprepared(
     duckdb::Identifier{name}, std::move(unbound)));
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::HandleBind(std::string_view payload) {
   const auto portal_end = payload.find('\0');
   const auto statement_end = portal_end == std::string_view::npos
@@ -2430,7 +2431,7 @@ void PgWireSession<Kind>::HandleBind(std::string_view payload) {
   WriteEmptyFrame(this->_send, PQ_MSG_BIND_COMPLETE);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
   switch (stmt.GetKind()) {
     case Statement::Kind::Unbound:
@@ -2484,7 +2485,7 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
                       prepared.GetNames(), {});
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::DescribePortal(Portal& portal) {
   // The empty query and a deferred COPY return no rows; only a Prepared portal
   // has a RowDescription. (HandleDescribe already rejected an unbound portal.)
@@ -2510,7 +2511,7 @@ void PgWireSession<Kind>::DescribePortal(Portal& portal) {
                       prepared.GetNames(), portal.bind_info.output_formats);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 PlanPtr PgWireSession<Kind>::ResolvePlan(
   Statement& stmt, const PlanPtr& plan, std::span<const duckdb::Value> values) {
   if (!plan ||
@@ -2542,7 +2543,7 @@ PlanPtr PgWireSession<Kind>::ResolvePlan(
   return result;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 duckdb::unique_ptr<duckdb::PreparedStatement>
 PgWireSession<Kind>::PrepareInternal(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
@@ -2560,7 +2561,7 @@ PgWireSession<Kind>::PrepareInternal(
                 : _conn->context->Replan(entry, std::move(statement), hints);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::HandleDescribe(std::string_view payload) {
   const auto name_end =
     payload.size() < 2 ? std::string_view::npos : payload.find('\0', 1);
@@ -2587,7 +2588,7 @@ void PgWireSession<Kind>::HandleDescribe(std::string_view payload) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
   const auto name_end = payload.find('\0');
   if (name_end == std::string_view::npos ||
@@ -2657,7 +2658,7 @@ yaclib::Task<> PgWireSession<Kind>::HandleExecute(std::string_view payload) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCopy(
   duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyKind copy) {
   if (copy.dir == CopyDir::FromStdin) {
@@ -2675,7 +2676,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopy(
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::PlanPortal(Portal& portal) {
   // A statement can be Bound and Executed either side of a DDL of this
   // session's own, so the portal's plan is revalidated here too, not only at
@@ -2694,7 +2695,7 @@ void PgWireSession<Kind>::PlanPortal(Portal& portal) {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
                                                     uint64_t max_rows) {
   auto& exec = portal.exec;
@@ -2803,7 +2804,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecutePrepared(Portal& portal,
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   // One user command the parser expanded into several statements (ALTER TABLE
   // ADD COLUMN ... DEFAULT <volatile> -> [ADD COLUMN; SET DEFAULT; UPDATE
@@ -2832,7 +2833,7 @@ yaclib::Task<> PgWireSession<Kind>::ExecuteCompound(Portal& portal) {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void PgWireSession<Kind>::HandleClose(std::string_view payload) {
   const auto name_end =
     payload.size() < 2 ? std::string_view::npos : payload.find('\0', 1);
@@ -2859,7 +2860,7 @@ void PgWireSession<Kind>::HandleClose(std::string_view payload) {
   WriteEmptyFrame(this->_send, PQ_MSG_CLOSE_COMPLETE);
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::Run() {
   auto self = this->shared_from_this();
   if (_active) {
@@ -2905,7 +2906,7 @@ yaclib::Task<> PgWireSession<Kind>::Run() {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> PgWireSession<Kind>::Negotiate() {
   // Slowloris guard: TLS handshake + startup + auth must finish within
   // --auth_timeout, else close. Cancelled on every exit. The handler holds a
@@ -3003,7 +3004,7 @@ yaclib::Task<bool> PgWireSession<Kind>::Negotiate() {
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 auto PgWireSession<Kind>::NegotiateStartup(StartupRequest& startup)
   -> yaclib::Task<StartupOutcome> {
   // PG accepts at most one SSL and one GSS negotiation request; a duplicate of
@@ -3028,7 +3029,7 @@ auto PgWireSession<Kind>::NegotiateStartup(StartupRequest& startup)
         co_return StartupOutcome::Close;
       }
       ssl_done = true;
-      if constexpr (Kind == SocketKind::MaybeTls) {
+      if constexpr (Kind == irs::network::SocketKind::MaybeTls) {
         if (!this->_socket.IsTls()) {
           // CVE-2021-23214: the client must send nothing between SSLRequest and
           // the TLS ClientHello -- any buffered plaintext here is a bug or a
@@ -3124,7 +3125,7 @@ auto PgWireSession<Kind>::NegotiateStartup(StartupRequest& startup)
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Future<> PgWireSession<Kind>::SpawnSession() noexcept {
   auto cpu = SessionMain();
   this->_handed_off = true;
@@ -3132,7 +3133,7 @@ yaclib::Future<> PgWireSession<Kind>::SpawnSession() noexcept {
   return cpu;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::PumpRecv() {
   for (;;) {
     const bool copy = _copy_route.load(std::memory_order_acquire);
@@ -3159,7 +3160,7 @@ yaclib::Task<> PgWireSession<Kind>::PumpRecv() {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Future<> PgWireSession<Kind>::SessionMain() {
   co_await this->_task->Park();
   // From here every resume is a fresh Execute() frame on a duck worker.
@@ -3199,7 +3200,7 @@ yaclib::Future<> PgWireSession<Kind>::SessionMain() {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
   // The post-error discard mode (see PostError); a coroutine makes it a plain
   // loop local. Flush/Sync and the post-error skip are handled before dispatch;
@@ -3328,9 +3329,9 @@ yaclib::Task<> PgWireSession<Kind>::RunCommandLoop() {
   }
 }
 
-template class PgWireSession<SocketKind::MaybeTls>;
-template class PgWireSession<SocketKind::Client>;
-template class PgWireSession<SocketKind::Tcp>;
-template class PgWireSession<SocketKind::Unix>;
+template class PgWireSession<irs::network::SocketKind::MaybeTls>;
+template class PgWireSession<irs::network::SocketKind::Client>;
+template class PgWireSession<irs::network::SocketKind::Tcp>;
+template class PgWireSession<irs::network::SocketKind::Unix>;
 
 }  // namespace sdb::network::pg

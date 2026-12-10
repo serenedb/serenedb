@@ -41,6 +41,7 @@
 #include <iresearch/main/valid_checker.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
+#include <iresearch/network/socket.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
@@ -90,7 +91,6 @@
 #include "network/pg/startup_request.h"
 #include "network/pg/wire_collector.h"
 #include "network/pg/wire_frames.h"
-#include "network/socket.h"
 #include "pg/command_tag.h"
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
@@ -103,7 +103,8 @@
 namespace sdb::network::pg {
 
 // `ssl` is non-null when TLS is configured; then the pg endpoint runs as
-// SocketKind::MaybeTls and answers SSLRequest with 'S' + an in-band upgrade.
+// irs::network::SocketKind::MaybeTls and answers SSLRequest with 'S' + an
+// in-band upgrade.
 struct PgServerContext {
   asio_ns::ssl::context* ssl = nullptr;
   const CredentialProvider* credentials = nullptr;
@@ -155,16 +156,16 @@ struct CopyKind {
 // Portal / PageCursor / PortalState live in protocol_state.h (with the stores
 // that own them).
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 class PgWireSession
   : public Transport<Kind, PgWireSession<Kind>>,
     public duckdb::enable_shared_from_this<PgWireSession<Kind>> {
  public:
   using Deps = PgServerContext;
-  static constexpr SocketKind kSocketKind = Kind;
+  static constexpr irs::network::SocketKind kSocketKind = Kind;
 
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
-    requires(Kind == SocketKind::Tcp)
+    requires(Kind == irs::network::SocketKind::Tcp)
     : Transport<Kind, PgWireSession<Kind>>{exec},
       _io{exec.Context()},
       _deadline{exec.Context()},
@@ -182,7 +183,7 @@ class PgWireSession
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
-    requires(Kind == SocketKind::MaybeTls)
+    requires(Kind == irs::network::SocketKind::MaybeTls)
     : Transport<Kind, PgWireSession<Kind>>{exec, *ctx.ssl},
       _io{exec.Context()},
       _deadline{exec.Context()},
@@ -200,7 +201,7 @@ class PgWireSession
       _frames{this->_recv} {}
 
   PgWireSession(PgServerContext& ctx, irs::network::IoExecutor& exec)
-    requires(Kind == SocketKind::Unix)
+    requires(Kind == irs::network::SocketKind::Unix)
     : Transport<Kind, PgWireSession<Kind>>{exec},
       _io{exec.Context()},
       _deadline{exec.Context()},
@@ -256,7 +257,7 @@ class PgWireSession
   struct ClientTag {};
   PgWireSession(irs::network::IoExecutor& exec, asio_ns::ssl::context& ssl,
                 ClientTag)
-    requires(Kind == SocketKind::Client)
+    requires(Kind == irs::network::SocketKind::Client)
     : Transport<Kind, PgWireSession<Kind>>{exec, ssl},
       _io{exec.Context()},
       _deadline{exec.Context()},

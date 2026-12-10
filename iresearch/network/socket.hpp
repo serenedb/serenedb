@@ -28,15 +28,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/asio_buffers.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "server/utils/message_sequence_view.h"
-
-namespace sdb::network {
+namespace irs::network {
 
 // MaybeTls is a single connection that starts plaintext and may upgrade to TLS
 // in-band (pg-wire SSLRequest / STARTTLS style). It carries the same asio type
@@ -128,7 +127,7 @@ class Socket final {
   }
 
   [[nodiscard]] auto ReadSome(std::span<uint8_t> into) {
-    return irs::network::Async<std::size_t>([this, into](auto&& handler) {
+    return Async<std::size_t>([this, into](auto&& handler) {
       const auto buffer = asio_ns::buffer(into.data(), into.size());
       if constexpr (kUpgradeable) {
         if (!_tls) {
@@ -152,17 +151,21 @@ class Socket final {
     return false;
   }
 
-  [[nodiscard]] auto Write(message::SequenceView view) {
-    return irs::network::Async<std::size_t>([this, view](auto&& handler) {
-      const message::AsioBuffers data{view};
+  [[nodiscard]] auto Write(duckdb::message::SequenceView view) {
+    return Write(AsioBuffers{view});
+  }
+
+  template<typename Buffers>
+  [[nodiscard]] auto Write(Buffers buffers) {
+    return Async<std::size_t>([this, buffers](auto&& handler) {
       if constexpr (kUpgradeable) {
         if (!_tls) {
-          asio_ns::async_write(_stream.next_layer(), data,
+          asio_ns::async_write(_stream.next_layer(), buffers,
                                std::forward<decltype(handler)>(handler));
           return;
         }
       }
-      asio_ns::async_write(_stream, data,
+      asio_ns::async_write(_stream, buffers,
                            std::forward<decltype(handler)>(handler));
     });
   }
@@ -172,7 +175,7 @@ class Socket final {
     requires(kSslBacked)
   {
     // TCP_NODELAY is set once at accept time (Acceptor::Run) for all sessions.
-    return irs::network::Async<void>([this, type](auto&& handler) {
+    return Async<void>([this, type](auto&& handler) {
       _stream.async_handshake(type, std::forward<decltype(handler)>(handler));
     });
   }
@@ -248,4 +251,4 @@ class Socket final {
   bool _tls = false;
 };
 
-}  // namespace sdb::network
+}  // namespace irs::network

@@ -40,6 +40,7 @@
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
+#include <iresearch/network/socket.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -69,7 +70,6 @@
 #include "network/http/response_writer.h"
 #include "network/http/router.h"
 #include "network/pg/hba.h"
-#include "network/socket.h"
 #include "pg/connection_context.h"
 #include "server/utils/message_buffer.h"
 #include "server/utils/metrics.h"
@@ -113,7 +113,7 @@ struct HttpServerContext {
 // on backpressure without ever occupying an io thread. _recv is the io->duck
 // byte channel (watermark-published), _send runs write-behind (committed
 // bytes auto-flush at kSendFlushSize; the callback arms the writer).
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 class HttpSession final
   : public Transport<Kind, HttpSession<Kind>>,
     public duckdb::enable_shared_from_this<HttpSession<Kind>>,
@@ -121,10 +121,10 @@ class HttpSession final
     public RequestContext {
  public:
   using Deps = HttpServerContext;
-  static constexpr SocketKind kSocketKind = Kind;
+  static constexpr irs::network::SocketKind kSocketKind = Kind;
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
-    requires(Kind != SocketKind::Ssl)
+    requires(Kind != irs::network::SocketKind::Ssl)
     : Transport<Kind, HttpSession<Kind>>{exec},
       _io{exec.Context()},
       _deadline{exec.Context()},
@@ -143,7 +143,7 @@ class HttpSession final
       _codec{H1Limits{.max_body_bytes = ctx.max_body_bytes}} {}
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
-    requires(Kind == SocketKind::Ssl)
+    requires(Kind == irs::network::SocketKind::Ssl)
     : Transport<Kind, HttpSession<Kind>>{exec, *ctx.ssl},
       _io{exec.Context()},
       _deadline{exec.Context()},
@@ -435,12 +435,12 @@ class HttpSession final
   std::string _conn_user;
 };
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
   if (!co_await this->ReadProxyPreface(_proxy, _proxy_from)) {
     co_return false;
   }
-  if constexpr (Kind == SocketKind::Ssl) {
+  if constexpr (Kind == irs::network::SocketKind::Ssl) {
     // Header timeout for the handshake; cancelled on exit, the handler holds a
     // self so a fire racing teardown is harmless.
     absl::Cleanup deadline_guard = [this] { _deadline.cancel(); };
@@ -458,7 +458,7 @@ yaclib::Task<bool> HttpSession<Kind>::Negotiate() {
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<> HttpSession<Kind>::Run() {
   auto self = this->shared_from_this();
   if (_active) {
@@ -522,7 +522,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
   co_return {};
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void HttpSession<Kind>::WaitReadDeadline() {
   _deadline.async_wait(
     [self = this->shared_from_this()](const asio_ns::error_code& ec) {
@@ -532,7 +532,7 @@ void HttpSession<Kind>::WaitReadDeadline() {
     });
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 void HttpSession<Kind>::OnReadDeadline() {
   const auto now = std::chrono::steady_clock::now();
   if (_deadline.expiry() > now) {
@@ -555,7 +555,7 @@ void HttpSession<Kind>::OnReadDeadline() {
   WaitReadDeadline();
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
   for (;;) {
     // Observe the readable size ONCE and use it both to decide whether to
@@ -582,7 +582,7 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
                                                size_t& pinned_body) {
   if (_codec.IsChunked()) {
@@ -629,7 +629,7 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
   co_return true;
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 auto HttpSession<Kind>::DecodeRequestBody(HttpRequest& request)
   -> BodyDecoding {
   const auto field = request.Header(HttpHeader::ContentEncoding);
@@ -665,7 +665,7 @@ auto HttpSession<Kind>::DecodeRequestBody(HttpRequest& request)
   }
 }
 
-template<SocketKind Kind>
+template<irs::network::SocketKind Kind>
 yaclib::Future<> HttpSession<Kind>::SessionMain() {
   co_await _task->Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };

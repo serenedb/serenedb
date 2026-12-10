@@ -963,8 +963,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		if (unseen_schemas.size() >= max_schema_count) {
 			break;
 		}
-		if (database->GetVisibility() == AttachVisibility::HIDDEN ||
-		    (ListingRank(database->GetCatalog()) != 1 && !search_path_catalogs.count(database->GetName())) ||
+		if (database->GetVisibility() == AttachVisibility::HIDDEN || !search_path_catalogs.count(database->GetName()) ||
 		    !CatalogEntryRetriever(context).Shows(*database)) {
 			continue;
 		}

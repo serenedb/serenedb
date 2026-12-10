@@ -58,7 +58,7 @@ Copy only the schema (catalog elements) but not any data:
 
 Copying from a file on the server requires a superuser or a member of `pg_read_server_files`, and copying to one a superuser or a member of `pg_write_server_files`; `COPY ... FROM STDIN` and `COPY ... TO STDOUT` work for every role with the table privileges they need.
 
-A file `COPY ... TO` writes on the server gets the mode `0666` less the umask of `serened`, such as `0644`, which lets every user read it. A directory it creates gets the mode `0755` less the umask, which lets every user list it. The same holds for the files and directories `EXPORT DATABASE` writes. `COPY ... TO` replaces a file that already exists with a new one, whatever the old file's mode was; with `USE_TMP_FILE false` it writes into the existing file, which keeps its mode. The server's own files are accessible to the server's user only.
+A file `COPY ... TO` writes on the server gets the mode `0666` less the umask of `serened`, such as `0644`, which lets every user read it. A directory it creates gets the mode `0755` less the umask, which lets every user list it. The same holds for the files and directories `EXPORT DATABASE` writes. `COPY ... TO` replaces a file that already exists with a new one, whatever the old file's mode was; with `USE_TMP_FILE false` it writes into the existing file, which keeps its mode. `serened` creates its own files with the same umask, so its server, WAL and temporary directories need permissions that keep other users out, as [Security](../../../security/index.md) describes.
 
 ## `COPY ... FROM`
 

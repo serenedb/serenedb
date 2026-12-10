@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Copying from lists of shredded VARIANT values
+
+statement ok
+CREATE TABLE t AS SELECT [NULL::INT] x FROM range(3000);
+
+query
+SELECT count(list_concat(x::VARIANT[], [])) FROM t;
+----
+3000

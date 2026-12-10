@@ -522,3 +522,162 @@ FROM rc_cmp;
 ----
 lt_above_one
 7
+
+
+statement ok
+CREATE TABLE rc_value AS
+SELECT i AS a, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 3 END AS x, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 4 END AS y,
+       i % 5 AS z, CASE WHEN i % 500 = 3 THEN NULL ELSE i % 2 END AS w
+FROM generate_series(1, 5000) AS g(i);
+
+
+query
+SELECT sum(lt::int) AS lt, count(lt) AS lt_known, sum(ge::int) AS ge, count(ge) AS ge_known, count(x) AS x_known,
+       count(y) AS y_known
+FROM (SELECT x, y, ROW(x, y) < ROW(1, 2) AS lt, ROW(x, y) >= ROW(1, 2) AS ge FROM rc_value) AS s;
+----
+lt	lt_known	ge	ge_known	x_known	y_known
+2165	4329	2164	4329	4546	4286
+
+
+query
+SELECT sum(lt::int) AS lt, sum(le::int) AS le, sum(gt::int) AS gt, count(lt) AS known, count(y) AS y_known,
+       sum(sparse::int) AS sparse, count(sparse) AS sparse_known
+FROM (SELECT y, ROW(z, y) < ROW(3, 2) AS lt, ROW(z, y) <= ROW(3, 2) AS le, ROW(z, y) > ROW(3, 2) AS gt,
+             ROW(z, w) < ROW(3, 1) AS sparse
+      FROM rc_value) AS s;
+----
+lt	le	gt	known	y_known	sparse	sparse_known
+3429	3643	1214	4857	4286	3500	4990
+
+
+query
+SELECT sum(three::int) AS three, count(three) AS three_known, sum(untied::int) AS untied,
+       count(untied) AS untied_known, sum(decided::int) AS decided, sum(single::int) AS single,
+       count(single) AS single_known, sum(mixed::int) AS mixed, count(mixed) AS mixed_known
+FROM (SELECT ROW(z, x, y) < ROW(3, 1, 2) AS three, ROW(z, a, y) < ROW(3, 0, 2) AS untied,
+             ROW(a, y) > ROW(0, 2) AS decided, ROW(x) < ROW(1) AS single, ROW(x, z) < ROW(y, a) AS mixed
+      FROM rc_value) AS s;
+----
+three	three_known	untied	untied_known	decided	single	single_known	mixed	mixed_known
+3432	4865	3000	5000	5000	1515	4546	2918	3896
+
+
+query
+SELECT sum(skipped::int) AS skipped, count(skipped) AS skipped_known, sum(skipped_last::int) AS skipped_last,
+       sum(below::int) AS below, sum(above::int) AS above, count(unknown) AS unknown,
+       count(unknown_bound) AS unknown_bound, count(unknown_later) AS unknown_later
+FROM (SELECT ROW(1, z, y) < ROW(1, 3, 2) AS skipped, ROW(1, x) < ROW(1, 2) AS skipped_last,
+             ROW(1, x) < ROW(2, 0) AS below, ROW(2, x) < ROW(1, 9) AS above, ROW(NULL::int, x) < ROW(1, 2) AS unknown,
+             ROW(x, y) < ROW(NULL::int, 2) AS unknown_bound, ROW(1, NULL::int, x) < ROW(1, 2, 3) AS unknown_later
+      FROM rc_value) AS s;
+----
+skipped	skipped_known	skipped_last	below	above	unknown	unknown_bound	unknown_later
+3429	4857	3031	5000	0	0	0	0
+
+
+query
+SELECT sum(null_pair::int) AS null_pair, count(null_pair) AS null_pair_known, sum(lower_pair::int) AS lower_pair,
+       sum(higher_pair::int) AS higher_pair, sum(equal_pair::int) AS equal_pair, sum(last_le::int) AS last_le,
+       sum(last_lt::int) AS last_lt
+FROM (SELECT ROW(z, NULL::int, a) < ROW(3, 1, 100) AS null_pair, ROW(z, 1, a) < ROW(3, 2, 100) AS lower_pair,
+             ROW(z, 2, a) < ROW(3, 1, 100) AS higher_pair, ROW(z, 1, a) < ROW(3, 1, 2500) AS equal_pair,
+             ROW(z, 1) <= ROW(3, 1) AS last_le, ROW(z, 2) < ROW(3, 1) AS last_lt
+      FROM rc_value) AS s;
+----
+null_pair	null_pair_known	lower_pair	higher_pair	equal_pair	last_le	last_lt
+3000	4000	4000	3000	3500	4000	3000
+
+
+query
+SELECT sum(lazy_last::int) AS lazy_last, sum(lazy_null::int) AS lazy_null, count(lazy_null) AS lazy_null_known,
+       sum(lazy_mid::int) AS lazy_mid, count(lazy_mid) AS lazy_mid_known, sum(lazy_mid_null::int) AS lazy_mid_null,
+       count(lazy_mid_null) AS lazy_mid_null_known, sum(lazy_untied::int) AS lazy_untied
+FROM (SELECT ROW(z, a % 3) < ROW(3, 1) AS lazy_last, ROW(z, NULLIF(a % 3, 0)) < ROW(3, 2) AS lazy_null,
+             ROW(z, a % 3, y) < ROW(3, 1, 2) AS lazy_mid, ROW(z, NULLIF(a % 3, 0), y) < ROW(3, 1, 2) AS lazy_mid_null,
+             ROW(z, a % 3 + 10, y) < ROW(3, 1, 2) AS lazy_untied
+      FROM rc_value) AS s;
+----
+lazy_last	lazy_null	lazy_null_known	lazy_mid	lazy_mid_known	lazy_mid_null	lazy_mid_null_known	lazy_untied
+3334	3333	4666	3477	4952	3143	4618	3000
+
+
+query
+SELECT sum(nested::int) AS nested, count(nested) AS nested_known, sum(nested_skipped::int) AS nested_skipped,
+       sum(nested_pair::int) AS nested_pair, sum(txt::int) AS txt, count(txt) AS txt_known
+FROM (SELECT ROW(ROW(z, 1), y) < ROW(ROW(3, 1), 2) AS nested,
+             ROW(ROW(1, 2), z, y) < ROW(ROW(1, 2), 3, 2) AS nested_skipped,
+             ROW(z, ROW(1, 2), y) < ROW(3, ROW(1, 2), 2) AS nested_pair, ROW(z::text, y) < ROW('3', 2) AS txt
+      FROM rc_value) AS s;
+----
+nested	nested_known	nested_skipped	nested_pair	txt	txt_known
+3429	4857	3429	3429	3429	4857
+
+
+query
+SELECT sum(CASE WHEN z > 1 THEN (ROW(x, y) < ROW(1, 2))::int ELSE 0 END) AS selected,
+       sum(CASE WHEN z > 1 THEN (ROW(x, a % 3, y) < ROW(1, 1, 2))::int ELSE 0 END) AS selected_lazy,
+       count(CASE WHEN z > 1 THEN ROW(x, a % 3, y) < ROW(1, 1, 2) END) AS selected_known
+FROM rc_value;
+----
+selected	selected_lazy	selected_known
+1298	1298	2596
+
+
+statement ok
+PREPARE rc_lazy_constant(int) AS
+SELECT x, y, ROW(x, $1 + 1, y) < ROW(1, 2, 2) AS lt, ROW(x, $1 + 1) <= ROW(1, 2) AS le
+FROM (VALUES (0, 5), (1, 1), (1, 3), (1, NULL), (2, 0)) t(x, y)
+ORDER BY x, y;
+
+
+query
+EXECUTE rc_lazy_constant(1);
+----
+x	y	lt	le
+0	5	t	t
+1	1	t	t
+1	3	f	t
+1	NULL	NULL	t
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(0);
+----
+x	y	lt	le
+0	5	t	t
+1	1	t	t
+1	3	t	t
+1	NULL	t	t
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(5);
+----
+x	y	lt	le
+0	5	t	t
+1	1	f	f
+1	3	f	f
+1	NULL	f	f
+2	0	f	f
+
+
+query
+EXECUTE rc_lazy_constant(NULL);
+----
+x	y	lt	le
+0	5	t	t
+1	1	NULL	NULL
+1	3	NULL	NULL
+1	NULL	NULL	NULL
+2	0	f	f
+
+
+statement ok
+DEALLOCATE rc_lazy_constant;
+
+
+statement ok
+DROP TABLE rc_value;

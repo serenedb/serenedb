@@ -1,0 +1,91 @@
+#include "iresearch/arrow/ipc/codecs.hpp"
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/formats/copy_options.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+
+#include <cstring>
+
+namespace duckdb {
+namespace ext_arrow {
+
+namespace {
+
+ArrowIpcCompressionOptions FromCompression(const CopyCompression &compression) {
+	ArrowIpcCompressionOptions result;
+	if (compression.block) {
+		result.type = *compression.block == BlockCodec::ZSTD ? ArrowIpcCodec::ZSTD : ArrowIpcCodec::LZ4_FRAME;
+	}
+	result.level = compression.level;
+	return result;
+}
+
+constexpr idx_t kParallelCompressBytes = 256 * 1024;
+
+} // namespace
+
+ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(optional_ptr<const Value> compression,
+                                                             optional_ptr<const Value> level) {
+	return FromCompression(
+	    ParseCompressionOptions(compression, level, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, nullopt, "Arrow IPC"));
+}
+
+ArrowIpcCompressionOptions ArrowIpcCompressionOptions::Parse(const identifier_map_t<vector<Value>> &options) {
+	return FromCompression(
+	    ParseCompressionOptions(options, {BlockCodec::LZ4_FRAME, BlockCodec::ZSTD}, nullopt, "Arrow IPC"));
+}
+
+ArrowIpcBodyCompressor::ArrowIpcBodyCompressor(optional_ptr<ClientContext> context, Allocator &allocator,
+                                               const ArrowIpcCompressionOptions &options)
+    : context(context), allocator(allocator),
+      pool(ArrowIpcBlockCodec(options.type),
+           BlockCompressor::CheckLevel(ArrowIpcBlockCodec(options.type), options.level)),
+      local(pool.Codec(), pool.Level()) {
+}
+
+ArrowIpcBodyCompressor::~ArrowIpcBodyCompressor() {
+	if (executor) {
+		executor->Join();
+	}
+}
+
+void ArrowIpcBodyCompressor::Add(const_data_ptr_t src, idx_t size, ArrowIpcCompressedBuffer &dst) {
+	if (!context || size < kParallelCompressBytes) {
+		Compress(local, src, size, dst);
+		return;
+	}
+	if (!executor) {
+		executor = make_uniq<TaskExecutor>(*context);
+	}
+	executor->ScheduleTask(
+	    [this, src, size, &dst]() {
+		    auto compressor = pool.Take();
+		    Compress(*compressor, src, size, dst);
+	    },
+	    "ArrowCompressTask");
+}
+
+void ArrowIpcBodyCompressor::Wait() {
+	if (!executor) {
+		return;
+	}
+	auto running = std::move(executor);
+	running->WorkOnTasks();
+}
+
+void ArrowIpcBodyCompressor::Compress(BlockCompressor &compressor, const_data_ptr_t src, idx_t size,
+                                      ArrowIpcCompressedBuffer &dst) {
+	const auto bound = MaxValue(compressor.MaxCompressedSize(size), size);
+	dst.data = allocator.Allocate(sizeof(int64_t) + bound);
+	const auto stored = compressor.CompressOrStore(src, size, dst.data.get() + sizeof(int64_t), bound);
+	const int64_t prefix = stored < size ? NumericCast<int64_t>(size) : -1;
+	dst.size = sizeof(int64_t) + stored;
+	memcpy(dst.data.get(), &prefix, sizeof(prefix));
+}
+
+} // namespace ext_arrow
+} // namespace duckdb

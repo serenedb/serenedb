@@ -1,0 +1,9 @@
+# description: Issue #3353: NullPointer at sqlite3_api_wrapper.cpp:237:75
+
+statement ok
+CREATE TABLE strings (a INTEGER DEFAULT -1, b INTEGER DEFAULT -2, t0 INTEGER DEFAULT -3);
+
+statement ok
+DELETE FROM strings
+WHERE b IN (SELECT sum(a) FROM strings GROUP BY b)
+RETURNING *;

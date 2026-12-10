@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/inet/inet_type.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/inet/inet_type.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <string_view>

@@ -323,8 +323,8 @@ diff
 
 # ---- Session-zone decode: a zone-less value is read in the session TimeZone ----
 # COPY always writes an explicit offset, so the source is a naive type whose text
-# has no offset. TIMESTAMPTZ / TIMESTAMPTZ_NS localize to New York; TIMETZ has no
-# date to localize against and stays UTC (+00).
+# has no offset. TIMESTAMPTZ / TIMESTAMPTZ_NS localize to New York; TIMETZ, without
+# a date, takes New York's offset at that time today, as the cast does.
 statement ok
 SET TIME ZONE 'America/New_York';
 
@@ -345,9 +345,10 @@ statement count 1
 COPY zoneless_dst FROM '${__TEST_DIR__}/naive.txt' (FORMAT text);
 
 query
-SELECT id, ts::VARCHAR AS ts, tsn::VARCHAR AS tsn, tt::VARCHAR AS tt
+SELECT id, ts::VARCHAR AS ts, tsn::VARCHAR AS tsn, tt::TIME::VARCHAR AS tt,
+       extract(timezone FROM tt) = extract(timezone FROM '12:00'::timetz) AS tt_as_cast
 FROM zoneless_dst
 ORDER BY id;
 ----
-id	ts	tsn	tt
-1	2024-01-02 12:00:00-05	2024-01-02 12:00:00.123456789-05	12:00:00+00
+id	ts	tsn	tt	tt_as_cast
+1	2024-01-02 12:00:00-05	2024-01-02 12:00:00.123456789-05	12:00:00	t

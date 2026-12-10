@@ -1,0 +1,105 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test attaching with "test_all_types"
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s.types
+
+statement ok
+CREATE TABLE s.types(i INTEGER, j BIGINT, k DOUBLE, l VARCHAR);
+
+statement ok
+INSERT INTO s.types VALUES (42, 84, 0.5, 'hello world this is my string');
+
+statement ok
+INSERT INTO s.types VALUES (NULL, NULL, NULL, NULL);
+
+statement ok
+SELECT * FROM s.types
+
+query rowsort
+SELECT * FROM s.types
+----
+42	84	0.5	hello world this is my string
+NULL	NULL	NULL	NULL
+
+# test all types
+statement ok
+CREATE TABLE all_types_tbl AS SELECT *
+EXCLUDE (float, double, ubigint, hugeint, uhugeint, nested_int_array, struct, struct_of_arrays, array_of_structs, map, "union", fixed_int_array, fixed_varchar_array, fixed_nested_int_array, fixed_nested_varchar_array, fixed_struct_array, struct_of_fixed_array, fixed_array_of_int_list, list_of_fixed_int_array, bignum, geometry, timestamp_tz_ns, empty_struct, tuple)
+REPLACE(
+	CASE WHEN int IS NOT NULL THEN '2000-01-01' ELSE NULL END AS date,
+	CASE WHEN int IS NOT NULL THEN '2000-01-01 01:02:03' ELSE NULL END AS timestamp,
+	CASE WHEN int IS NOT NULL THEN '2000-01-01 01:02:03' ELSE NULL END AS timestamp_s,
+	CASE WHEN int IS NOT NULL THEN '2000-01-01 01:02:03' ELSE NULL END AS timestamp_ms,
+	CASE WHEN int IS NOT NULL THEN '2000-01-01 01:02:03' ELSE NULL END AS timestamp_ns,
+	CASE WHEN int IS NOT NULL THEN '2000-01-01 01:02:03' ELSE NULL END AS timestamp_tz,
+	CASE WHEN int IS NOT NULL THEN replace(varchar, chr(0), ' ') ELSE NULL END AS varchar,
+	CASE WHEN int IS NOT NULL THEN ['🦆🦆🦆🦆🦆🦆', 'goose', NULL] ELSE NULL END AS varchar_array,
+	CASE WHEN int IS NOT NULL THEN '00:00:00+15:00' ELSE NULL END AS time_tz,
+	small_enum::VARCHAR AS small_enum,
+	medium_enum::VARCHAR AS medium_enum,
+	large_enum::VARCHAR AS large_enum,
+)
+FROM test_all_types();
+
+statement ok
+CREATE OR REPLACE TABLE s.all_types AS FROM all_types_tbl
+
+query rowsort
+SELECT COLUMNS(*)::VARCHAR FROM all_types_tbl
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+f	-128	-32768	-2147483648	-9223372036854775808	0	0	0	2000-01-01	00:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	-999.9	-99999.9999	-999999999999.999999	-9999999999999999999999999999.9999999999	00000000-0000-0000-0000-000000000000	00:00:00	🦆🦆🦆🦆🦆🦆	thisisalongblob\\x00withnullbytes	0010001001011100010101011010111	DUCK_DUCK_ENUM	enum_0	enum_0	{}	{}	{}	{}	{}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	00:00:00
+t	127	32767	2147483647	9223372036854775807	255	65535	4294967295	2000-01-01	24:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	999.9	99999.9999	999999999999.999999	9999999999999999999999999999.9999999999	ffffffff-ffff-ffff-ffff-ffffffffffff	83 years 3 mons 999 days 00:16:39.999999	goo se	\\x00\\x00\\x00a	10101	GOOSE	enum_299	enum_69999	{42,999,NULL,NULL,-42}	{42,NaN,Infinity,-Infinity,NULL,-42}	{1970-01-01,Infinity,-Infinity,NULL,2022-05-12}	{"1970-01-01 00:00:00",Infinity,-Infinity,NULL,"2022-05-12 16:23:45"}	{"1970-01-01 00:00:00+00",Infinity,-Infinity,NULL,"2022-05-12 23:23:45+00"}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	24:00:00
+
+query rowsort
+SELECT COLUMNS(*)::VARCHAR FROM s.all_types
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+f	-128	-32768	-2147483648	-9223372036854775808	0	0	0	2000-01-01	00:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	-999.9	-99999.9999	-999999999999.999999	-9999999999999999999999999999.9999999999	00000000-0000-0000-0000-000000000000	00:00:00	🦆🦆🦆🦆🦆🦆	thisisalongblob\\x00withnullbytes	0010001001011100010101011010111	DUCK_DUCK_ENUM	enum_0	enum_0	{}	{}	{}	{}	{}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	00:00:00
+t	127	32767	2147483647	9223372036854775807	255	65535	4294967295	2000-01-01	24:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	999.9	99999.9999	999999999999.999999	9999999999999999999999999999.9999999999	ffffffff-ffff-ffff-ffff-ffffffffffff	83 years 3 mons 999 days 00:16:39.999999	goo se	\\x00\\x00\\x00a	10101	GOOSE	enum_299	enum_69999	{42,999,NULL,NULL,-42}	{42,NaN,Infinity,-Infinity,NULL,-42}	{1970-01-01,Infinity,-Infinity,NULL,2022-05-12}	{"1970-01-01 00:00:00",Infinity,-Infinity,NULL,"2022-05-12 16:23:45"}	{"1970-01-01 00:00:00+00",Infinity,-Infinity,NULL,"2022-05-12 23:23:45+00"}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	24:00:00
+
+# filter pushdown
+# TODO: re-add varchar_array. Since duckdb#23539 (nested comparison semantics) an equality
+# comparison on a list containing NULL evaluates to NULL, so the value cannot be round-tripped
+# through `WHERE col = <constant>` anymore. The test_all_types varchar_array holds a NULL element.
+foreach column_name bool tinyint smallint int bigint utinyint usmallint uint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array
+
+statement ok
+SET VARIABLE minimum_value=(SELECT MIN(${column_name}) min_val FROM s.all_types);
+
+query
+SELECT ANY_VALUE(${column_name})=getvariable('minimum_value') FROM s.all_types WHERE ${column_name}=getvariable('minimum_value')
+----
+t
+
+endloop
+
+# text protocol
+statement ok
+SET pg_use_text_protocol=true;
+
+query rowsort
+SELECT COLUMNS(*)::VARCHAR FROM s.all_types
+----
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+f	-128	-32768	-2147483648	-9223372036854775808	0	0	0	2000-01-01	00:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	-999.9	-99999.9999	-999999999999.999999	-9999999999999999999999999999.9999999999	00000000-0000-0000-0000-000000000000	00:00:00	🦆🦆🦆🦆🦆🦆	thisisalongblob\\x00withnullbytes	0010001001011100010101011010111	DUCK_DUCK_ENUM	enum_0	enum_0	{}	{}	{}	{}	{}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	00:00:00
+t	127	32767	2147483647	9223372036854775807	255	65535	4294967295	2000-01-01	24:00:00	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	2000-01-01 01:02:03	00:00:00+15:00	2000-01-01 01:02:03	999.9	99999.9999	999999999999.999999	9999999999999999999999999999.9999999999	ffffffff-ffff-ffff-ffff-ffffffffffff	83 years 3 mons 999 days 00:16:39.999999	goo se	\\x00\\x00\\x00a	10101	GOOSE	enum_299	enum_69999	{42,999,NULL,NULL,-42}	{42,NaN,Infinity,-Infinity,NULL,-42}	{1970-01-01,Infinity,-Infinity,NULL,2022-05-12}	{"1970-01-01 00:00:00",Infinity,-Infinity,NULL,"2022-05-12 16:23:45"}	{"1970-01-01 00:00:00+00",Infinity,-Infinity,NULL,"2022-05-12 23:23:45+00"}	{🦆🦆🦆🦆🦆🦆,goose,NULL}	24:00:00

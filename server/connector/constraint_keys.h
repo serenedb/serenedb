@@ -20,15 +20,15 @@
 
 #pragma once
 
-#include <duckdb/catalog/role_graph.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <optional>
 #include <span>

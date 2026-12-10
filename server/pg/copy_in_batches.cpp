@@ -22,8 +22,8 @@
 
 #include <algorithm>
 #include <chrono>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {

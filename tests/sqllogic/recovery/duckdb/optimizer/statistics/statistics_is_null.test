@@ -1,0 +1,143 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Test filter propagation in IS NULL/IS NOT NULL operands
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM (VALUES (1), (2), (3)) tbl(i);
+
+statement ok
+CREATE TABLE integers2 AS SELECT * FROM (VALUES (4), (5), (NULL)) tbl(i);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# we can statically determine IS NULL/IS NOT NULL are false, if there are no null values for this column
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT i IS NULL FROM integers;
+----
+logical_opt	<!REGEX>:.*IS NULL.*
+
+query
+EXPLAIN SELECT i IS NOT NULL FROM integers;
+----
+logical_opt	<!REGEX>:.*IS NOT NULL.*
+
+# if there are null values, however, we have to execute the operator
+query
+EXPLAIN SELECT i IS NULL FROM integers2;
+----
+logical_opt	<REGEX>:.*IS NULL.*
+
+query
+EXPLAIN SELECT i IS NOT NULL FROM integers2;
+----
+logical_opt	<REGEX>:.*IS NOT NULL.*
+
+# filters remove null values, so even if the base column contains null values, we don't need to check IS NULL here
+query
+EXPLAIN SELECT i IS NULL FROM integers2 WHERE i>0;
+----
+logical_opt	<!REGEX>:.*IS NULL.*
+
+# left/right outer joins with false condition can convert to cross product with constant NULL value, 
+# so we don't need to check IS NULL here, since it's always NULL
+query
+EXPLAIN SELECT i2.i IS NULL FROM integers i1 LEFT JOIN integers i2 ON (false);
+----
+logical_opt	<!REGEX>:.*IS NULL.*
+
+# full outer joins can introduce nulls, even if the base tables do not contain them
+query
+EXPLAIN SELECT i1.i IS NULL FROM integers i1 FULL OUTER JOIN integers i2 ON (false);
+----
+logical_opt	<REGEX>:.*IS NULL.*
+
+# verify that all these queries produce the correct results
+query rowsort
+SELECT i IS NULL FROM integers;
+----
+f
+f
+f
+
+query rowsort
+SELECT i IS NOT NULL FROM integers;
+----
+t
+t
+t
+
+query rowsort
+SELECT i IS NULL FROM integers2;
+----
+f
+f
+t
+
+query rowsort
+SELECT i IS NOT NULL FROM integers2;
+----
+0
+1
+1
+
+query rowsort
+SELECT i IS NULL FROM integers2 WHERE i>0;
+----
+f
+f
+
+query rowsort
+SELECT i2.i IS NULL FROM integers i1 LEFT JOIN integers i2 ON (false);
+----
+t
+t
+t
+
+query
+SELECT i1.i IS NULL FROM integers i1 FULL OUTER JOIN integers i2 ON (false) ORDER BY i1.i;
+----
+t
+t
+t
+f
+f
+f
+
+# statically determining IS NULL / IS NOT NULL for all-NULL columns now works
+
+statement ok
+CREATE TABLE integers3 AS SELECT * FROM (VALUES (NULL), (NULL), (NULL)) tbl(i);
+
+# we can statically determine IS NULL/IS NOT NULL are true, if there are no valid values for this column
+query
+EXPLAIN SELECT i IS NULL FROM integers3;
+----
+logical_opt	<!REGEX>:.*IS NULL.*
+
+query
+EXPLAIN SELECT i IS NOT NULL FROM integers3;
+----
+logical_opt	<!REGEX>:.*IS NOT NULL.*
+
+query rowsort
+SELECT i IS NULL FROM integers3;
+----
+t
+t
+t
+
+query rowsort
+SELECT i IS NOT NULL FROM integers3;
+----
+f
+f
+f

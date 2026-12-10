@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test REGEX syntax
+
+query
+SELECT 42
+----
+42
+
+query
+SELECT 42
+----
+<REGEX>:42
+
+query
+SELECT 42
+----
+<REGEX>:.*
+
+query
+SELECT 42
+----
+<!REGEX>:quack
+
+statement error SELECT clause without selection list
+SELECT
+
+statement error
+SELECT
+----
+<REGEX>:.*clause without selection list.*

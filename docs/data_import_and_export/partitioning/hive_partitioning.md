@@ -1,5 +1,7 @@
 ---
-title: Hive Partitioning
+title: "Hive Partitioning: read and write partitioned datasets"
+sidebar_label: Hive Partitioning
+description: "Read Hive partitioned folders such as year=2021/month=1 in SereneDB, write them with PARTITION_BY, and skip files with filters on partition keys."
 split: page
 ---
 

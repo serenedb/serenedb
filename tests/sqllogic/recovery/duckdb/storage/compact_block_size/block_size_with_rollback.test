@@ -1,0 +1,20 @@
+mode skip https://github.com/serenedb/serenedb/issues/3092
+show-column-names false
+control comparemode duckdb
+
+# description: Tests rolling back after an attach and then attaching the same file with a different block size.
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE DATABASE rollback WITH (BLOCK_SIZE = 16384);
+
+statement ok
+CREATE TABLE rollback.tbl AS SELECT range AS i FROM range(100);
+
+statement ok
+ROLLBACK;
+
+statement error block size parameter does not match
+CREATE DATABASE rollback WITH (BLOCK_SIZE = 262144);

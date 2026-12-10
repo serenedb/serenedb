@@ -1,5 +1,7 @@
 ---
-title: Blob Functions
+title: "Blob Functions: encode, hash and slice binary data"
+sidebar_label: Blob Functions
+description: "Convert BLOB values to and from base64 or hex, and hash them with MD5 or SHA-256. Slice bytes with substring, or load a file as a BLOB with read_blob."
 split: headings
 ---
 

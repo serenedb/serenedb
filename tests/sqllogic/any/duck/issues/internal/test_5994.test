@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Internal Issue 5994: (>=1.4) varchar != filter gives wrong result reading from specific parquet
+
+query
+SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/internal_5994.parquet' WHERE eventName != 'ListObjects';
+----
+118

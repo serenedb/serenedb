@@ -1,5 +1,7 @@
 ---
-title: Pattern Matching
+title: "Pattern Matching: LIKE, SIMILAR TO and GLOB"
+sidebar_label: Pattern Matching
+description: "Match strings with LIKE, ILIKE and SIMILAR TO, and escape the `%` and `_` wildcards. Use GLOB patterns to match file names or list files with glob()."
 split: headings
 ---
 

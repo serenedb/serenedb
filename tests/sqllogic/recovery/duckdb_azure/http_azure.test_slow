@@ -1,0 +1,54 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test HTTP logging: user-agent format, timing fields, and response status format
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP')
+WHERE starts_with(request.headers['user-agent'], 'duckdb');
+----
+t
+
+# Verify start_time and duration_ms filled
+query
+SELECT count(*) > 0
+FROM sdb_logs_parsed('HTTP')
+WHERE request.start_time IS NOT NULL AND request.duration_ms >= 0;
+----
+t
+
+# Confirm statuses use DuckDB HTTP log style (e.g. 'OK_200', not '200')
+query
+SELECT count(*) = count(*) FILTER (WHERE contains(response.status, '_'))
+FROM sdb_logs_parsed('HTTP')
+WHERE response IS NOT NULL;
+----
+t
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SET azure_http_logging = false;
+
+statement ok
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP');
+----
+0

@@ -1,0 +1,241 @@
+#include "iresearch/common/assert.hpp"
+#include "iresearch/catalog/catalog_search_path.hpp"
+#include "iresearch/common/constants.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/function/pragma/pragma_functions.hpp"
+#include "iresearch/main/client_data.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/main/database_manager.hpp"
+#include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/statement/copy_statement.hpp"
+#include "iresearch/parser/statement/export_statement.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/enums/on_entry_not_found.hpp"
+
+namespace duckdb {
+
+static string PragmaTableInfo(ClientContext &context, const FunctionParameters &parameters) {
+	return StringUtil::Format("SELECT * FROM pragma_table_info(%s);", SQLString(parameters.values[0].ToString()));
+}
+
+string PragmaShowTables(ClientContext &context, const string &database, const string &schema, optional_idx schema_oid) {
+	auto &config = DBConfig::GetConfig(context);
+	string where_clause = "";
+	vector<string> where_conditions;
+	if (schema_oid.IsValid()) {
+		// the schema was resolved to a (possibly nested) schema entry - filter on its oid
+		where_conditions.push_back(StringUtil::Format("schema_oid = %llu", schema_oid.GetIndex()));
+	} else {
+		if (!database.empty()) {
+			where_conditions.push_back(StringUtil::Format("lower(database_name) = lower(%s)", SQLString(database)));
+		}
+		if (!schema.empty()) {
+			where_conditions.push_back(StringUtil::Format("lower(schema_name) = lower(%s)", SQLString(schema)));
+		}
+	}
+	if (where_conditions.empty()) {
+		where_conditions.push_back("in_search_path(database_name, schema_name)");
+	}
+	where_clause = "WHERE " + StringUtil::Join(where_conditions, " AND ");
+
+	// clang-format off
+	string query = R"EOF(
+	with "tables" as
+	(
+		SELECT table_name as "name"
+		FROM )EOF" + config.SystemObjectName("tables") + R"EOF(
+		)EOF" + where_clause + R"EOF(
+	), "views" as
+	(
+		SELECT view_name as "name"
+		FROM )EOF" + config.SystemObjectName("views") + R"EOF(
+		)EOF" + where_clause + R"EOF(
+	), db_objects as
+	(
+		SELECT "name" FROM "tables"
+		UNION ALL
+		SELECT "name" FROM "views"
+	)
+	SELECT "name"
+	FROM db_objects
+	ORDER BY "name";)EOF";
+
+	return query;
+	// clang-format on
+}
+
+static string PragmaShowTables(ClientContext &context, const FunctionParameters &parameters) {
+	return PragmaShowTables(context);
+}
+
+string PragmaShowTablesExpanded(ClientContext &context) {
+	auto &config = DBConfig::GetConfig(context);
+	return StringUtil::Format(R"(
+	SELECT
+		t.database_name AS database,
+		t.schema_name AS schema,
+		t.table_name AS name,
+		LIST(c.column_name order by c.column_index) AS column_names,
+		LIST(c.data_type order by c.column_index) AS column_types,
+		FIRST(t.temporary) AS temporary,
+	FROM %s t
+	JOIN %s c
+	USING (table_oid)
+	GROUP BY database, schema, name
+
+	UNION ALL
+
+	SELECT
+		v.database_name AS database,
+		v.schema_name AS schema,
+		v.view_name AS name,
+		LIST(c.column_name order by c.column_index) AS column_names,
+		LIST(c.data_type order by c.column_index) AS column_types,
+		FIRST(v.temporary) AS temporary,
+	FROM %s v
+	JOIN %s c
+	ON (v.view_oid=c.table_oid)
+	GROUP BY database, schema, name
+
+	ORDER BY database, schema, name
+	)",
+	                          config.SystemObjectName("tables"), config.SystemObjectName("columns"),
+	                          config.SystemObjectName("views"), config.SystemObjectName("columns"));
+}
+
+static string PragmaShowTablesExpanded(ClientContext &context, const FunctionParameters &parameters) {
+	return PragmaShowTablesExpanded(context);
+}
+
+string PragmaShowDatabases(ClientContext &context) {
+	return StringUtil::Format("SELECT database_name FROM %s() WHERE NOT internal ORDER BY database_name;",
+	                          DBConfig::GetConfig(context).SystemObjectName("databases"));
+}
+
+static string PragmaShowDatabases(ClientContext &context, const FunctionParameters &parameters) {
+	return PragmaShowDatabases(context);
+}
+
+string PragmaShowVariables(ClientContext &context) {
+	return StringUtil::Format("SELECT * FROM %s() ORDER BY name",
+	                          DBConfig::GetConfig(context).SystemObjectName("variables"));
+}
+
+static string PragmaDatabaseList(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_database_list;";
+}
+
+static string PragmaCollations(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_collations() ORDER BY 1;";
+}
+
+static string PragmaFunctionsQuery(ClientContext &context, const FunctionParameters &parameters) {
+	return StringUtil::Format("SELECT function_name AS name, upper(function_type) AS type, parameter_types AS "
+	                          "parameters, varargs, return_type, has_side_effects AS side_effects"
+	                          " FROM %s()"
+	                          " WHERE function_type IN ('scalar', 'aggregate')"
+	                          " ORDER BY 1;",
+	                          DBConfig::GetConfig(context).SystemObjectName("functions"));
+}
+
+string PragmaShow(const string &table_name) {
+	return StringUtil::Format("SELECT * FROM pragma_show(%s);", SQLString(table_name));
+}
+
+static string PragmaShow(ClientContext &context, const FunctionParameters &parameters) {
+	return PragmaShow(parameters.values[0].ToString());
+}
+
+static string PragmaVersion(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_version();";
+}
+
+static string PragmaPlatform(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_platform();";
+}
+
+static string PragmaImportDatabase(ClientContext &context, const FunctionParameters &parameters) {
+	auto &fs = FileSystem::GetFileSystem(context);
+
+	string final_query;
+	// read the "schema.sql" and "load.sql" files
+	vector<string> files = {"schema.sql", "load.sql"};
+	for (auto &file : files) {
+		auto file_path = fs.JoinPath(parameters.values[0].ToString(), file);
+		auto handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ);
+		auto fsize = fs.GetFileSize(*handle);
+		auto buffer = make_unsafe_uniq_array<char>(UnsafeNumericCast<size_t>(fsize));
+		fs.Read(*handle, buffer.get(), fsize);
+		auto query = string(buffer.get(), UnsafeNumericCast<uint32_t>(fsize));
+		// Replace the placeholder with the path provided to IMPORT
+		if (file == "load.sql") {
+			auto parser = Parser::GetBuiltinParser();
+			parser.ParseQuery(query);
+			auto copy_statements = std::move(parser.statements);
+			query.clear();
+			for (auto &statement_p : copy_statements) {
+				D_ASSERT(statement_p->type == StatementType::COPY_STATEMENT);
+				auto &statement = statement_p->Cast<CopyStatement>();
+				auto &info = *statement.info;
+				info.GetQualifiedNameMutable().ShowMainSchema();
+				auto file_name = fs.ExtractName(info.file_path);
+				info.file_path = fs.JoinPath(parameters.values[0].ToString(), file_name);
+				query += statement.ToString() + ";";
+			}
+		}
+		final_query += query;
+	}
+	return final_query;
+}
+
+static string PragmaCopyDatabase(ClientContext &context, const FunctionParameters &parameters) {
+	string copy_stmt = "COPY FROM DATABASE ";
+	copy_stmt += SQLIdentifier(parameters.values[0].ToString());
+	copy_stmt += " TO ";
+	copy_stmt += SQLIdentifier(parameters.values[1].ToString());
+	string final_query;
+	final_query += copy_stmt + " (SCHEMA);\n";
+	final_query += copy_stmt + " (DATA);";
+	return final_query;
+}
+
+static string PragmaDatabaseSize(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_database_size();";
+}
+
+static string PragmaStorageInfo(ClientContext &context, const FunctionParameters &parameters) {
+	return StringUtil::Format("SELECT * FROM pragma_storage_info(%s);", SQLString(parameters.values[0].ToString()));
+}
+
+static string PragmaUserAgent(ClientContext &context, const FunctionParameters &parameters) {
+	return "SELECT * FROM pragma_user_agent()";
+}
+
+void PragmaQueries::RegisterFunction(BuiltinFunctions &set) {
+	set.AddFunction(PragmaFunction::PragmaCall(
+	    "table_info", PragmaTableInfo, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
+	set.AddFunction(PragmaFunction::PragmaCall(
+	    "storage_info", PragmaStorageInfo, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
+	set.AddFunction(PragmaFunction::PragmaStatement("show_tables", PragmaShowTables));
+	set.AddFunction(PragmaFunction::PragmaStatement("show_tables_expanded", PragmaShowTablesExpanded));
+	set.AddFunction(PragmaFunction::PragmaStatement("show_databases", PragmaShowDatabases));
+	set.AddFunction(PragmaFunction::PragmaStatement("database_list", PragmaDatabaseList));
+	set.AddFunction(PragmaFunction::PragmaStatement("collations", PragmaCollations));
+	set.AddFunction(PragmaFunction::PragmaCall(
+	    "show", PragmaShow, FunctionSignature().AddPositionalOnly("table_name", LogicalType::VARCHAR)));
+	set.AddFunction(PragmaFunction::PragmaStatement("version", PragmaVersion));
+	set.AddFunction(PragmaFunction::PragmaStatement("platform", PragmaPlatform));
+	set.AddFunction(PragmaFunction::PragmaStatement("database_size", PragmaDatabaseSize));
+	set.AddFunction(PragmaFunction::PragmaStatement("functions", PragmaFunctionsQuery));
+	set.AddFunction(PragmaFunction::PragmaCall("import_database", PragmaImportDatabase,
+	                                           FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR)));
+	set.AddFunction(PragmaFunction::PragmaCall("copy_database", PragmaCopyDatabase,
+	                                           FunctionSignature()
+	                                               .AddPositionalOnly("from_database", LogicalType::VARCHAR)
+	                                               .AddPositionalOnly("to_database", LogicalType::VARCHAR)));
+	set.AddFunction(PragmaFunction::PragmaStatement("user_agent", PragmaUserAgent));
+}
+
+} // namespace duckdb

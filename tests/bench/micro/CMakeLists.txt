@@ -1,27 +1,20 @@
-add_executable(serenedb-bench-micro main.cpp)
+add_library(serenedb-bench-micro OBJECT main.cpp)
 target_link_libraries(
     serenedb-bench-micro
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         benchmark
         search-benchmark-common
         iresearch-test-writer
+        iresearch-test-engine
         simdutf
         simdjson
         faiss
 )
-sdb_link_duckdb_extensions(serenedb-bench-micro)
 target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
-)
-target_include_directories(
-    serenedb-bench-micro
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
 )
 
 function(add_bench name)
@@ -129,7 +122,6 @@ add_bench(stemming)
 add_bench(stringzilla_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(table_fetch)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 

@@ -23,7 +23,7 @@
 #include <roaring/bitset_util.h>
 
 #include <cstring>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <string_view>
 
 #include "iresearch/formats/posting/block_codec.hpp"

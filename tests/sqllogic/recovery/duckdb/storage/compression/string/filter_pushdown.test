@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Filter pushdown with string compressed columns
+
+statement ok
+CREATE DATABASE db_v13;
+
+statement ok
+CREATE DATABASE db_v1;
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+USE db_v1
+
+onlyif compression=dict_fsst
+statement ok
+USE db_v13
+
+statement ok
+CREATE TABLE test (id INT, col VARCHAR)
+
+statement ok
+INSERT INTO test SELECT i::INT id, concat('BLEEPBLOOP-', (i%10)::VARCHAR) col FROM range(10000) tbl(i)
+
+statement ok
+CHECKPOINT
+
+# filter on the dictionary column
+query
+SELECT MIN(col), MAX(col), COUNT(*) FROM test WHERE col >= 'BLEEPBLOOP-5'
+----
+BLEEPBLOOP-5	BLEEPBLOOP-9	5000
+
+# filter on non-dictionary column
+query
+SELECT MIN(id), MAX(id), MIN(col), MAX(col), COUNT(*) FROM test WHERE id='5000'
+----
+5000	5000	BLEEPBLOOP-0	BLEEPBLOOP-0	1
+
+statement ok
+DROP TABLE test;
+
+endloop

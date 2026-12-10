@@ -1,0 +1,44 @@
+mode skip https://github.com/serenedb/serenedb/issues/3061
+show-column-names false
+
+control substitution on
+
+# description: Threads claim ranges of the record batches of a stream in a regular file, found from its message headers
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+COPY (SELECT i, i % 7 AS k, md5(i::VARCHAR) AS s FROM range(300000) t(i)) TO '${__TEST_DIR__}/claims.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 10000);
+
+statement ok
+COPY (FROM read_arrow('${__TEST_DIR__}/claims.arrows')) TO '${__TEST_DIR__}/claims_zstd.arrows' (FORMAT ARROWS, ROW_GROUP_SIZE 10000, COMPRESSION 'zstd');
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
+
+statement ok
+CREATE TABLE z AS FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i), max(s) FROM z;
+----
+300000	0	44999850000	fffffe98d0963d27015c198262d97221
+
+query
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
+----
+300000
+
+query
+SELECT count(*), max(s) FROM read_arrow('${__TEST_DIR__}/claims*.arrows');
+----
+600000	fffffe98d0963d27015c198262d97221

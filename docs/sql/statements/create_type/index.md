@@ -1,5 +1,6 @@
 ---
 title: CREATE TYPE
+description: "Define custom ENUM, STRUCT or UNION types with CREATE TYPE. Create type aliases, or move a type to another schema with ALTER TYPE."
 split: headings
 ---
 

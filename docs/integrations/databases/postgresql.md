@@ -94,13 +94,9 @@ A server is local when the connection goes to a loopback address or a Unix socke
 
 The `remote` option of `ATTACH` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
 
-## Copy a PostgreSQL database once
+## Copy a PostgreSQL table once
 
-`COPY FROM DATABASE` copies the schemas, tables and rows of an attached PostgreSQL database into a SereneDB database. It needs a superuser. The copy stays as it is when the PostgreSQL tables change later:
-
-<SqlLogicTest id="integrations/databases/postgresql_pgscan/copy_database" />
-
-`CREATE TABLE ... AS` copies one table:
+`CREATE TABLE ... AS` copies the rows of a PostgreSQL table into a SereneDB table. The copy stays as it is when the PostgreSQL table changes later:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/copy_table" />
 
@@ -168,4 +164,3 @@ While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that
 - [ATTACH and DETACH](../../sql/statements/attach/index.md)
 - [CREATE SERVER](../../sql/statements/create_server/index.md)
 - [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md)
-- [COPY FROM DATABASE](../../sql/statements/copy/index.md#copy-from-database--to)

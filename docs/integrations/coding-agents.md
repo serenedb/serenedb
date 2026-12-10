@@ -87,7 +87,7 @@ npx skills add serenedb/agent-skills
 `serenedb shell` holds the same docs as the server and reads them without a network. An agent that runs shell commands can search them:
 
 ```bash
-serenedb shell -c ".docs how do I highlight matches"
+serenedb shell -c ".docs <question>"
 ```
 
 [Browsing the documentation](../clients/serened-shell.md#browsing-the-documentation) describes `.docs`, and [sdb_docs](../sql/functions/docs.md) the SQL functions behind it.

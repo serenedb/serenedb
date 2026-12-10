@@ -44,7 +44,7 @@ The `serenedb` binary includes two command-line clients: [`serenedb psql`](../cl
 
 SereneDB queries the tables of other databases and joins them with its own. [Query other databases](./databases/index.md) compares the ways to connect, and each database has its own page:
 
-- [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a database once.
+- [PostgreSQL](./databases/postgresql.md): attach a database, subscribe to a publication, or copy a table once.
 - [ClickHouse](./databases/clickhouse.md): query, join and write ClickHouse tables through a foreign server or `ATTACH`.
 - [DuckDB database files](./databases/duckdb-files.md): attach a file, or read one table with `read_duckdb`.
 

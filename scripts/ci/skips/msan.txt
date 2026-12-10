@@ -149,7 +149,6 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	tak
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/local	slow	takes 4 min under msan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/sim	slow	takes 5 min under msan; dev runs it
 iresearch-load:LoadTest	slow	takes 13 min under msan; dev runs it
-sqllogic:*:sdb/pg/simple/nesting_depth.test	slow	takes 4-15 min under msan (#2948); dev runs it
 gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 9 min under msan; dev runs it
 gtest:serenedb-tests:PgCopyInStream.ConcurrentViewersSeeTheStreamInOrder	slow	takes 5 min under msan; dev runs it
 recovery:recovery/duckdb/catalog/function/test_procedure_definition_concurrent.test	slow	takes 7 min under msan; dev runs it

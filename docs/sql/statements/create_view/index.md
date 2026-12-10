@@ -45,7 +45,7 @@ A view's query keeps the tables, views and functions its names referred to when 
 
 A view can give a role some of a table's rows: grant `SELECT` on the view and not on the table. `CREATE SECURE VIEW` makes sure that a query on such a view reveals nothing about the rows the view leaves out:
 
-- A condition or function in the query that can fail, such as a cast, runs only on the rows the view returns. Its error can't show a hidden value.
+- A condition in the query runs only on the rows the view returns, so an error it raises can't show a hidden value. The exceptions are conditions that can't fail: comparisons of columns and constants, `AND`, `OR`, `NOT`, `IS NULL`, casts that always succeed, `starts_with` and the hash functions `md5`, `sha1` and `sha256`. These can run earlier.
 - `stats()` on a column of the view shows no values from the hidden rows.
 - `EXPLAIN` shows the view as one step, with the conditions the query applies to it. The view's own query stays hidden.
 
@@ -53,4 +53,4 @@ Here the cast would fail on the hidden row, and the query returns the matching r
 
 <SqlLogicTest id="sql/statements/create_view/index/example_005" />
 
-A query on a secure view can be slower than the same query on a plain view, because conditions that can fail wait until the view has filtered its rows.
+A query on a secure view can be slower than the same query on a plain view, because its other conditions wait until the view has filtered its rows.

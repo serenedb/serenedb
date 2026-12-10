@@ -1,0 +1,70 @@
+statement ok
+DROP ROLE IF EXISTS esvl_reader;
+
+
+statement ok
+CREATE ROLE esvl_reader LOGIN PASSWORD 'esvl_pw';
+
+
+statement ok
+CREATE TABLE esvl_data (id INT, setting TEXT, typmod INT);
+
+
+statement ok
+INSERT INTO esvl_data VALUES (1, 'search_path', -1), (2, 'esvl_hidden_value', 12345), (3, 'TimeZone', -1);
+
+
+statement ok
+CREATE TABLE esvl_allowed (id INT);
+
+
+statement ok
+INSERT INTO esvl_allowed VALUES (1), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvl_joined AS SELECT d.id, d.setting, d.typmod FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id;
+
+
+statement ok
+GRANT SELECT ON esvl_joined TO esvl_reader;
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE lower(setting) = 'timezone';
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE starts_with(setting, 'search') AND md5(setting) = md5('search_path');
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE id IN (1, 2) OR (typmod::BIGINT > 0 AND setting IS NOT NULL);
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+statement error
+SELECT count(*) AS n FROM esvl_joined WHERE CASE WHEN id = 3 THEN true ELSE setting::INT IS NULL END;
+----
+db error: ERROR: Could not convert string 'search_path' to INT32 when casting from source column setting
+
+
+
+statement ok
+DROP VIEW esvl_joined;
+
+
+statement ok
+DROP ROLE esvl_reader;

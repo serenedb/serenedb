@@ -16,7 +16,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
 #include "iresearch/parser/parsed_data/alter_schema_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
@@ -42,7 +41,6 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/index_binder.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/main/extension_entries.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/attached_database.hpp"
@@ -51,6 +49,7 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/catalog/similar_catalog_entry.hpp"
 #include "iresearch/storage/database_size.hpp"
+#include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/storage/storage_manager.hpp"
 #include "iresearch/storage/write_ahead_log.hpp"
@@ -910,41 +909,6 @@ void FindMinimalQualification(CatalogEntryRetriever &retriever, const Identifier
 	qualify_schema = true;
 }
 
-bool Catalog::TryAutoLoad(ClientContext &context, const string &original_name) noexcept {
-	string extension_name = ExtensionHelper::ApplyExtensionAlias(original_name);
-	if (context.db->ExtensionIsLoaded(extension_name)) {
-		return true;
-	}
-	if (!Settings::Get<AutoloadKnownExtensionsSetting>(context)) {
-		return false;
-	}
-	try {
-		if (ExtensionHelper::CanAutoloadExtension(*context.db, extension_name)) {
-			return ExtensionHelper::TryAutoLoadExtension(context, extension_name);
-		}
-	} catch (...) {
-		return false;
-	}
-	return false;
-}
-
-String Catalog::AutoloadExtensionByConfigName(ClientContext &context, const Identifier &configuration_name) {
-	if (Settings::Get<AutoloadKnownExtensionsSetting>(context)) {
-		auto extension_name = ExtensionHelper::FindExtensionInEntries(configuration_name, EXTENSION_SETTINGS);
-		if (ExtensionHelper::CanAutoloadExtension(*context.db, extension_name)) {
-			ExtensionHelper::AutoLoadExtension(context, extension_name);
-			return extension_name;
-		}
-	}
-
-	throw Catalog::UnrecognizedConfigurationError(context, configuration_name);
-}
-
-static bool IsAutoloadableFunction(CatalogType type) {
-	return (type == CatalogType::TABLE_FUNCTION_ENTRY || type == CatalogType::SCALAR_FUNCTION_ENTRY ||
-	        type == CatalogType::AGGREGATE_FUNCTION_ENTRY || type == CatalogType::PRAGMA_FUNCTION_ENTRY);
-}
-
 bool IsTableFunction(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_FUNCTION_ENTRY:
@@ -967,67 +931,10 @@ bool IsScalarFunction(CatalogType type) {
 	}
 }
 
-static bool CompareCatalogTypes(CatalogType type_a, CatalogType type_b) {
-	if (type_a == type_b) {
-		// Types are same
-		return true;
-	}
-	if (IsScalarFunction(type_a) && IsScalarFunction(type_b)) {
-		return true;
-	}
-	if (IsTableFunction(type_a) && IsTableFunction(type_b)) {
-		return true;
-	}
-	return false;
-}
-
-bool Catalog::AutoLoadExtensionByCatalogEntry(DatabaseInstance &db, CatalogType type, const Identifier &entry_name) {
-	if (Settings::Get<AutoloadKnownExtensionsSetting>(db)) {
-		string extension_name;
-		if (IsAutoloadableFunction(type)) {
-			auto lookup_result = ExtensionHelper::FindExtensionInFunctionEntries(entry_name, EXTENSION_FUNCTIONS);
-			if (lookup_result.empty()) {
-				return false;
-			}
-			for (auto &function : lookup_result) {
-				auto function_type = function.second;
-				// FIXME: what if there are two functions with the same name, from different extensions?
-				if (CompareCatalogTypes(type, function_type)) {
-					extension_name = function.first;
-					break;
-				}
-			}
-		} else if (type == CatalogType::COPY_FUNCTION_ENTRY) {
-			extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_COPY_FUNCTIONS);
-		} else if (type == CatalogType::TYPE_ENTRY) {
-			extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_TYPES);
-		} else if (type == CatalogType::COLLATION_ENTRY) {
-			extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_COLLATIONS);
-		}
-
-		if (!extension_name.empty() && ExtensionHelper::CanAutoloadExtension(db, extension_name)) {
-			ExtensionHelper::AutoLoadExtension(db, extension_name);
-			return true;
-		}
-	}
-
-	return false;
-}
-
 CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
-	// check if the setting exists in any extensions
-	auto extension_name = ExtensionHelper::FindExtensionInEntries(name, EXTENSION_SETTINGS);
-	if (!extension_name.empty() && !DatabaseInstance::GetDatabase(context).ExtensionIsLoaded(extension_name)) {
-		auto error_message = StringUtil::Format(
-		    "Setting with name %s does not exist in SereneDB (DuckDB provides it in its %s extension).", name,
-		    extension_name);
-		error_message = ExtensionHelper::AddExtensionInstallHintToErrorMsg(context, error_message, extension_name);
-		return CatalogException(error_message);
-	}
 	if (Settings::IsValidCustomName(name.GetIdentifierName())) {
 		return CatalogException::MissingEntry("configuration parameter", name, vector<Identifier>());
 	}
-	// the setting is not in an extension
 	// get a list of all options
 	const auto visible = [&](const Identifier &setting) {
 		return Settings::IsVisible(context, Role(context), setting);
@@ -1089,65 +996,6 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 			}
 			unseen_schemas.insert(current_schema.get());
 		}
-	}
-
-	// Check if the entry exists in any extension.
-	string extension_name;
-	auto type = lookup_info.GetCatalogType();
-	auto &entry_name = lookup_info.GetEntryIdentifier();
-	if (type == CatalogType::TABLE_FUNCTION_ENTRY || type == CatalogType::SCALAR_FUNCTION_ENTRY ||
-	    type == CatalogType::AGGREGATE_FUNCTION_ENTRY || type == CatalogType::PRAGMA_FUNCTION_ENTRY) {
-		auto lookup_result = ExtensionHelper::FindExtensionInFunctionEntries(entry_name, EXTENSION_FUNCTIONS);
-		do {
-			if (lookup_result.empty()) {
-				break;
-			}
-			vector<string> other_types;
-			string extension_for_error;
-			for (auto &function : lookup_result) {
-				auto function_type = function.second;
-				if (CompareCatalogTypes(type, function_type)) {
-					extension_name = function.first;
-					break;
-				}
-				extension_for_error = function.first;
-				other_types.push_back(CatalogTypeToString(function_type));
-			}
-			if (!extension_name.empty()) {
-				break;
-			}
-			if (other_types.size() == 1) {
-				auto &function_type = other_types[0];
-				auto error =
-				    CatalogException("%s with name %s is not in the catalog, a function by this name exists "
-				                     "in the %s extension, but it's of a different type, namely %s",
-				                     CatalogTypeToString(type), entry_name, extension_for_error, function_type);
-				return error;
-			} else {
-				D_ASSERT(!other_types.empty());
-				auto list_of_types = StringUtil::Join(other_types, ", ");
-				auto error =
-				    CatalogException("%s with name %s is not in the catalog, functions with this name exist "
-				                     "in the %s extension, but they are of different types, namely %s",
-				                     CatalogTypeToString(type), entry_name, extension_for_error, list_of_types);
-				return error;
-			}
-		} while (false);
-	} else if (type == CatalogType::TYPE_ENTRY) {
-		extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_TYPES);
-	} else if (type == CatalogType::COPY_FUNCTION_ENTRY) {
-		extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_COPY_FUNCTIONS);
-	} else if (type == CatalogType::COLLATION_ENTRY) {
-		extension_name = ExtensionHelper::FindExtensionInEntries(entry_name, EXTENSION_COLLATIONS);
-	}
-
-	// if we found an extension that can handle this catalog entry, create an error hinting the user
-	if (!extension_name.empty() && !DatabaseInstance::GetDatabase(context).ExtensionIsLoaded(extension_name)) {
-		auto error_message =
-		    StringUtil::Format("%s with name %s does not exist in SereneDB (DuckDB provides it in its %s extension).",
-		                       CatalogTypeToString(type), entry_name, extension_name);
-		error_message = ExtensionHelper::AddExtensionInstallHintToErrorMsg(context, error_message, extension_name);
-		return CatalogException(error_message);
 	}
 
 	// entries in other schemas get a penalty
@@ -1671,14 +1519,6 @@ CatalogEntryLookup Catalog::Find(CatalogEntryRetriever &retriever, const EntryLo
 	}
 	auto result = TryLookupEntryAcrossCatalogs(retriever, lookup_info, if_not_found);
 
-	// Try autoloading extension to resolve lookup
-	if (!result.Found()) {
-		if (AutoLoadExtensionByCatalogEntry(*retriever.GetContext().db, lookup_info.GetCatalogType(),
-		                                    lookup_info.GetEntryIdentifier())) {
-			result = TryLookupEntryAcrossCatalogs(retriever, lookup_info, if_not_found);
-		}
-	}
-
 	if (result.error.HasError()) {
 		result.error.Throw();
 	}
@@ -1734,14 +1574,6 @@ optional_ptr<CatalogEntry> Catalog::GetEntryInCatalog(CatalogEntryRetriever &ret
                                                       const EntryLookupInfo &lookup_info,
                                                       OnEntryNotFound if_not_found) {
 	auto result = TryLookupEntry(retriever, lookup_info, if_not_found);
-
-	// Try autoloading extension to resolve lookup
-	if (!result.Found()) {
-		if (AutoLoadExtensionByCatalogEntry(*retriever.GetContext().db, lookup_info.GetCatalogType(),
-		                                    lookup_info.GetEntryIdentifier())) {
-			result = TryLookupEntry(retriever, lookup_info, if_not_found);
-		}
-	}
 
 	if (result.error.HasError()) {
 		result.error.Throw();
@@ -2171,8 +2003,8 @@ void Catalog::OnDetach(ClientContext &context) {
 bool Catalog::HasConflictingAttachOptions(const string &path, const AttachOptions &options) {
 	auto const db_type = options.db_type.empty() ? "duckdb" : options.db_type;
 	// Normalize through the extension alias table so that equivalent forms
-	auto canonical_actual = ExtensionHelper::ApplyExtensionAlias(GetCatalogType());
-	auto canonical_requested = ExtensionHelper::ApplyExtensionAlias(db_type);
+	auto canonical_actual = StorageExtension::ApplyAlias(GetCatalogType());
+	auto canonical_requested = StorageExtension::ApplyAlias(db_type);
 	return GetDBPath() != path || !StringUtil::CIEquals(canonical_actual, canonical_requested);
 }
 

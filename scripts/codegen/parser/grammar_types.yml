@@ -124,9 +124,6 @@ SQLStatement:
     - ExpressionStatement
     - ImportStatement
     - InsertStatement
-    - LoadStatement
-    - InstallStatement
-    - UpdateExtensionsStatement
     - MergeIntoStatement
     - PragmaStatement
     - PragmaAssign
@@ -151,9 +148,6 @@ SQLStatement:
     - RegisterExternalResourceStmt
     - DestroyExternalResourceStmt
     - ShowExternalResourcesStmt
-    - ExtensionRepositoryStatement
-    - CreateExtensionRepositoryStmt
-    - DropExtensionRepositoryStmt
     - ReindexStatement
 
 SelectStatement:
@@ -836,7 +830,6 @@ StringList:
     - CommentStringLiteralIdentifier
     - ColumnAliases
     - TriggerColumnList
-    - RepositoryPublicKey
     - StarSymbolColumnList
     - StarQualifierList
     - PivotGroupByList
@@ -1202,8 +1195,6 @@ String:
     - Identifier
     - ExportSource
     - ReservedKeyword
-    - VersionNumber
-    - RepositoryPrefix
     - LikeVariations
     - LikeToken
     - ILikeToken
@@ -1360,7 +1351,6 @@ Bool:
     - CheckpointForce
     - IfNotExists
     - OrReplace
-    - InstallAndLoad
     - ShowAllModifier
     - FunctionTypeMacro
     - FunctionTypeMacroKeyword
@@ -1677,14 +1667,6 @@ MergeActionCondition:
     - BySourceOrTarget
     - BySource
     - ByTarget
-
-ExtensionRepositoryInfo:
-  type: "ExtensionRepositoryInfo"
-  by_value: false
-  rules:
-    - FromSource
-    - FromSourceIdentifier
-    - FromSourceString
 
 SampleIdx:
   type: "optional_idx"
@@ -2007,7 +1989,6 @@ IdentifierType:
     - ExplainOptionName
     - DotIdentifier
     - IdentifierDot
-    - ExtensionAlias
     - TablespaceClause
     - DatabaseTablespace
 

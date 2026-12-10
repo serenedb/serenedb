@@ -13,9 +13,6 @@ struct DefaultError {
 };
 
 static const DefaultError internal_errors[] = {
-    {ErrorType::UNSIGNED_EXTENSION,
-     "Extension \"%s\" could not be loaded because its signature is either missing or invalid and unsigned extensions "
-     "are disabled by configuration (allow_unsigned_extensions)"},
     {ErrorType::INVALIDATED_TRANSACTION,
      "current transaction is aborted, commands ignored until end of transaction block"},
     {ErrorType::INVALIDATED_DATABASE, "Failed: database has been invalidated because of a previous fatal error. The "

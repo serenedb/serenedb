@@ -15,8 +15,6 @@
 #include "iresearch/main/profiler/metric_info.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/main/extension_install_info.hpp"
-#include "iresearch/main/extension_manager.hpp"
 
 namespace duckdb {
 struct CreateCoordinateSystemInfo;
@@ -32,25 +30,17 @@ struct CreateWindowFunctionInfo;
 
 struct ExtensionLoaderInfo {
 	Identifier extension_name;
-	Identifier extension_alias;
-	string extension_description;
 	Identifier extension_schema = Identifier::DefaultSchema();
 };
 
 class ExtensionLoader {
-	friend class DuckDB;
-	friend class ExtensionHelper;
-
 public:
-	explicit ExtensionLoader(const ExtensionActiveLoad &load_info);
 	ExtensionLoader(DatabaseInstance &db, const string &extension_name);
 
 	//! Returns the DatabaseInstance associated with this extension loader
 	DUCKDB_API DatabaseInstance &GetDatabaseInstance() const;
 
 public:
-	//! Set the description of the extension
-	DUCKDB_API void SetDescription(const string &description);
 	//! Explicitly sets, creates and registers all functions in this dedicated extension schema
 	DUCKDB_API void UseDedicatedSchemaForExtension(const Identifier &extension_schema_name);
 	//! Explicitly sets, creates and registers all functions in the registered extension schema
@@ -62,9 +52,8 @@ public:
 	//! Sets the default extension schema for this extension
 	DUCKDB_API void UseDefaultSchema(const Identifier &name = DEFAULT_SCHEMA);
 	DUCKDB_API static void RefreshSearchPath(ClientContext &context);
-	//! Gets registered extension name (or alias)
 	DUCKDB_API const Identifier &GetRegisteredExtensionName() const {
-		return loader_info.extension_alias.empty() ? loader_info.extension_name : loader_info.extension_alias;
+		return loader_info.extension_name;
 	}
 
 public:
@@ -146,12 +135,9 @@ public:
 private:
 	void RegisterType(CreateTypeInfo &info);
 
-	void FinalizeLoad();
-
 private:
 	DatabaseInstance &db;
 	ExtensionLoaderInfo loader_info;
-	optional_ptr<ExtensionInfo> extension_info;
 };
 
 } // namespace duckdb

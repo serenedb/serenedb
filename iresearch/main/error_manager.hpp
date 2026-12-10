@@ -21,9 +21,8 @@ class TransactionException;
 
 enum class ErrorType : uint16_t {
 	// error message types
-	UNSIGNED_EXTENSION = 0,
-	INVALIDATED_TRANSACTION = 1,
-	INVALIDATED_DATABASE = 2,
+	INVALIDATED_TRANSACTION = 0,
+	INVALIDATED_DATABASE = 1,
 
 	// this should always be the last value
 	ERROR_COUNT,

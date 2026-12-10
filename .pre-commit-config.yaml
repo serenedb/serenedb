@@ -10,7 +10,6 @@ exclude: |
     duckdb\.hpp|
     duckdb_extension\.h|
     duckdb_extension_v2\.h|
-    duckdb_static_extension\.h|
     duckdb_v2\.h
   )$|
   ^iresearch/(

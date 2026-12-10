@@ -1,4 +1,3 @@
-set_extension_version_sources(core_functions core_functions_extension.cpp)
 
 add_subdirectory(aggregate)
 add_subdirectory(scalar)

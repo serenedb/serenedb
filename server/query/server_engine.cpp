@@ -100,23 +100,7 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.options.product_name = "SereneDB";
   config.options.product_version = SERENEDB_VERSION;
   config.options.product_source_id = build::Commit();
-  config.options.manage_extensions = false;
-  for (const std::string_view name : {
-         "duckdb_api",
-         "allow_community_extensions",
-         "allow_extension_repositories",
-         "allow_extensions_metadata_mismatch",
-         "allow_unsigned_extensions",
-         "autoinstall_extension_repository",
-         "autoinstall_known_extensions",
-         "autoload_known_extensions",
-         "custom_extension_repository",
-         "extension_directories",
-         "extension_directory",
-         "extension_repository_directory",
-       }) {
-    config.hidden_settings.emplace(name);
-  }
+  config.hidden_settings.emplace(std::string_view{"duckdb_api"});
   for (const std::string_view name : {
          "azure_credential_chain",
          "azure_proxy_password",

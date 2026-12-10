@@ -121,9 +121,7 @@ static LogicalOperatorRepeatability ClassifyOperatorType(LogicalOperator &op) {
 	case LogicalOperatorType::LOGICAL_EXPORT:
 	case LogicalOperatorType::LOGICAL_VACUUM:
 	case LogicalOperatorType::LOGICAL_SET:
-	case LogicalOperatorType::LOGICAL_LOAD:
 	case LogicalOperatorType::LOGICAL_RESET:
-	case LogicalOperatorType::LOGICAL_UPDATE_EXTENSIONS:
 	case LogicalOperatorType::LOGICAL_CONNECT:
 	case LogicalOperatorType::LOGICAL_DISCONNECT:
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:

@@ -88,8 +88,6 @@ enum class ExceptionType : uint8_t {
 	PARAMETER_NOT_ALLOWED = 36,  // parameter types not allowed
 	DEPENDENCY = 37,             // dependency
 	HTTP = 38,
-	MISSING_EXTENSION = 39, // Thrown when an extension is used but not loaded
-	AUTOLOAD = 40,          // Thrown when an extension fails to autoload
 	SEQUENCE = 41,
 	INVALID_CONFIGURATION =
 	    42, // An invalid configuration was detected (e.g. a Secret param was missing, or a required setting not found)
@@ -299,16 +297,6 @@ public:
 	}
 };
 
-class MissingExtensionException : public Exception {
-public:
-	DUCKDB_API explicit MissingExtensionException(std::string_view msg);
-
-	template <typename... ARGS>
-	explicit MissingExtensionException(std::string_view msg, ARGS &&...params)
-	    : MissingExtensionException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-};
-
 class NotImplementedException : public Exception {
 public:
 	DUCKDB_API explicit NotImplementedException(std::string_view msg);
@@ -323,11 +311,6 @@ public:
 	                                 ARGS &&...params)
 	    : NotImplementedException(extra_info, ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
-};
-
-class AutoloadException : public Exception {
-public:
-	DUCKDB_API explicit AutoloadException(std::string_view extension_name, std::string_view message);
 };
 
 class SerializationException : public Exception {

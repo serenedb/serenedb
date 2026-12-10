@@ -254,18 +254,6 @@ enum class ExpressionTailType : uint8_t;
 
 enum class ExpressionType : uint8_t;
 
-enum class ExtensionABIType : uint8_t;
-
-enum class ExtensionInstallMode : uint8_t;
-
-enum class ExtensionLoadResult : uint8_t;
-
-enum class ExtensionRepositoryAccess : uint8_t;
-
-enum class ExtensionRepositoryType : uint8_t;
-
-enum class ExtensionUpdateResultTag : uint8_t;
-
 enum class ExternalResourceOperation : uint8_t;
 
 enum class ExtraDropInfoType : uint8_t;
@@ -375,8 +363,6 @@ enum class LimitNodeType : uint8_t;
 enum class LimitValueType : uint8_t;
 
 enum class LiteralKind : uint8_t;
-
-enum class LoadType : uint8_t;
 
 enum class LogContextScope : uint8_t;
 
@@ -1104,24 +1090,6 @@ template<>
 const char* EnumUtil::ToChars<ExpressionType>(ExpressionType value);
 
 template<>
-const char* EnumUtil::ToChars<ExtensionABIType>(ExtensionABIType value);
-
-template<>
-const char* EnumUtil::ToChars<ExtensionInstallMode>(ExtensionInstallMode value);
-
-template<>
-const char* EnumUtil::ToChars<ExtensionLoadResult>(ExtensionLoadResult value);
-
-template<>
-const char* EnumUtil::ToChars<ExtensionRepositoryAccess>(ExtensionRepositoryAccess value);
-
-template<>
-const char* EnumUtil::ToChars<ExtensionRepositoryType>(ExtensionRepositoryType value);
-
-template<>
-const char* EnumUtil::ToChars<ExtensionUpdateResultTag>(ExtensionUpdateResultTag value);
-
-template<>
 const char* EnumUtil::ToChars<ExternalResourceOperation>(ExternalResourceOperation value);
 
 template<>
@@ -1285,9 +1253,6 @@ const char* EnumUtil::ToChars<LimitValueType>(LimitValueType value);
 
 template<>
 const char* EnumUtil::ToChars<LiteralKind>(LiteralKind value);
-
-template<>
-const char* EnumUtil::ToChars<LoadType>(LoadType value);
 
 template<>
 const char* EnumUtil::ToChars<LogContextScope>(LogContextScope value);
@@ -2209,24 +2174,6 @@ template<>
 ExpressionType EnumUtil::FromString<ExpressionType>(std::string_view value);
 
 template<>
-ExtensionABIType EnumUtil::FromString<ExtensionABIType>(std::string_view value);
-
-template<>
-ExtensionInstallMode EnumUtil::FromString<ExtensionInstallMode>(std::string_view value);
-
-template<>
-ExtensionLoadResult EnumUtil::FromString<ExtensionLoadResult>(std::string_view value);
-
-template<>
-ExtensionRepositoryAccess EnumUtil::FromString<ExtensionRepositoryAccess>(std::string_view value);
-
-template<>
-ExtensionRepositoryType EnumUtil::FromString<ExtensionRepositoryType>(std::string_view value);
-
-template<>
-ExtensionUpdateResultTag EnumUtil::FromString<ExtensionUpdateResultTag>(std::string_view value);
-
-template<>
 ExternalResourceOperation EnumUtil::FromString<ExternalResourceOperation>(std::string_view value);
 
 template<>
@@ -2390,9 +2337,6 @@ LimitValueType EnumUtil::FromString<LimitValueType>(std::string_view value);
 
 template<>
 LiteralKind EnumUtil::FromString<LiteralKind>(std::string_view value);
-
-template<>
-LoadType EnumUtil::FromString<LoadType>(std::string_view value);
 
 template<>
 LogContextScope EnumUtil::FromString<LogContextScope>(std::string_view value);

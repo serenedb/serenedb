@@ -1,4 +1,3 @@
-set_extension_version_sources(json json_extension.cpp)
 
 set(JSON_EXTENSION_FILES
     json_direct.cpp

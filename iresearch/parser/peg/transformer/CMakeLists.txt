@@ -43,7 +43,6 @@ add_library_unity(
   transform_expression.cpp
   transform_generic_copy_option.cpp
   transform_insert.cpp
-  transform_load.cpp
   transform_merge_into.cpp
   transform_match_recognize.cpp
   transform_pivot.cpp

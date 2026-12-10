@@ -20,8 +20,6 @@
 #include "iresearch/parser/parsed_data/connect_info.hpp"
 #include "iresearch/parser/parsed_data/disconnect_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/parsed_data/load_info.hpp"
-#include "iresearch/parser/parsed_data/update_extensions_info.hpp"
 #include "iresearch/parser/parsed_data/pragma_info.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
@@ -67,17 +65,11 @@ unique_ptr<ParseInfo> ParseInfo::Deserialize(Deserializer &deserializer) {
 	case ParseInfoType::DROP_INFO:
 		result = DropInfo::Deserialize(deserializer);
 		break;
-	case ParseInfoType::LOAD_INFO:
-		result = LoadInfo::Deserialize(deserializer);
-		break;
 	case ParseInfoType::PRAGMA_INFO:
 		result = PragmaInfo::Deserialize(deserializer);
 		break;
 	case ParseInfoType::TRANSACTION_INFO:
 		result = TransactionInfo::Deserialize(deserializer);
-		break;
-	case ParseInfoType::UPDATE_EXTENSIONS_INFO:
-		result = UpdateExtensionsInfo::Deserialize(deserializer);
 		break;
 	case ParseInfoType::VACUUM_INFO:
 		result = VacuumInfo::Deserialize(deserializer);
@@ -963,37 +955,6 @@ unique_ptr<AlterTableInfo> DropNotNullInfo::Deserialize(Deserializer &deserializ
 	return std::move(result);
 }
 
-void LoadInfo::Serialize(Serializer &serializer) const {
-	ParseInfo::Serialize(serializer);
-	serializer.WritePropertyWithDefault<string>(200, "filename", filename);
-	serializer.WriteProperty<LoadType>(201, "load_type", load_type);
-	serializer.WritePropertyWithDefault<string>(202, "repository", repository);
-	serializer.WritePropertyWithDefault<string>(203, "version", version);
-	serializer.WritePropertyWithDefault<bool>(204, "repo_is_alias", repo_is_alias);
-	serializer.WritePropertyWithDefault<Identifier>(205, "alias", alias);
-	serializer.WritePropertyWithDefault<string>(206, "repository_url", repository_url);
-	serializer.WritePropertyWithDefault<vector<string>>(207, "public_keys", public_keys);
-	serializer.WritePropertyWithDefault<OnCreateConflict>(208, "on_conflict", on_conflict, OnCreateConflict::ERROR_ON_CONFLICT);
-	serializer.WritePropertyWithDefault<bool>(209, "missing_ok", missing_ok, false);
-	serializer.WritePropertyWithDefault<bool>(210, "load_after_install", load_after_install, false);
-}
-
-unique_ptr<ParseInfo> LoadInfo::Deserialize(Deserializer &deserializer) {
-	auto result = duckdb::unique_ptr<LoadInfo>(new LoadInfo());
-	deserializer.ReadPropertyWithDefault<string>(200, "filename", result->filename);
-	deserializer.ReadProperty<LoadType>(201, "load_type", result->load_type);
-	deserializer.ReadPropertyWithDefault<string>(202, "repository", result->repository);
-	deserializer.ReadPropertyWithDefault<string>(203, "version", result->version);
-	deserializer.ReadPropertyWithDefault<bool>(204, "repo_is_alias", result->repo_is_alias);
-	deserializer.ReadPropertyWithDefault<Identifier>(205, "alias", result->alias);
-	deserializer.ReadPropertyWithDefault<string>(206, "repository_url", result->repository_url);
-	deserializer.ReadPropertyWithDefault<vector<string>>(207, "public_keys", result->public_keys);
-	deserializer.ReadPropertyWithExplicitDefault<OnCreateConflict>(208, "on_conflict", result->on_conflict, OnCreateConflict::ERROR_ON_CONFLICT);
-	deserializer.ReadPropertyWithExplicitDefault<bool>(209, "missing_ok", result->missing_ok, false);
-	deserializer.ReadPropertyWithExplicitDefault<bool>(210, "load_after_install", result->load_after_install, false);
-	return std::move(result);
-}
-
 void PragmaInfo::Serialize(Serializer &serializer) const {
 	ParseInfo::Serialize(serializer);
 	serializer.WritePropertyWithDefault<Identifier>(200, "name", name);
@@ -1418,17 +1379,6 @@ unique_ptr<ParseInfo> TransactionInfo::Deserialize(Deserializer &deserializer) {
 	deserializer.ReadProperty<TransactionModifierType>(201, "modifier", result->modifier);
 	deserializer.ReadPropertyWithExplicitDefault<TransactionInvalidationPolicy>(202, "invalidation_policy", result->invalidation_policy, TransactionInvalidationPolicy::STANDARD_POLICY);
 	deserializer.ReadPropertyWithDefault<bool>(203, "auto_rollback", result->auto_rollback);
-	return std::move(result);
-}
-
-void UpdateExtensionsInfo::Serialize(Serializer &serializer) const {
-	ParseInfo::Serialize(serializer);
-	serializer.WritePropertyWithDefault<vector<Identifier>>(200, "extensions_to_update", extensions_to_update);
-}
-
-unique_ptr<ParseInfo> UpdateExtensionsInfo::Deserialize(Deserializer &deserializer) {
-	auto result = duckdb::unique_ptr<UpdateExtensionsInfo>(new UpdateExtensionsInfo());
-	deserializer.ReadPropertyWithDefault<vector<Identifier>>(200, "extensions_to_update", result->extensions_to_update);
 	return std::move(result);
 }
 

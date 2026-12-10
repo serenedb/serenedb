@@ -329,9 +329,9 @@ string CastMessage(const char *value, idx_t size, const string &type) {
 
 } // namespace
 
-bool CsvDecodesDirectly(const LogicalType &type, bool icu_loaded) {
+bool CsvDecodesDirectly(const LogicalType &type) {
 	return type.id() == LogicalTypeId::BIGNUM || type.id() == LogicalTypeId::VARCHAR ||
-	       ParsesTextDirectly(type, '\0', icu_loaded);
+	       ParsesTextDirectly(type, '\0', true);
 }
 
 string_t CsvRemoveEscape(const char *value, idx_t size, char escape, char quote, bool strict_mode, Vector &vector) {
@@ -403,7 +403,6 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	copy_end_marker = protocol && copy->Text() && !copy->end_marker_stripped;
 	copy_tail_fails = copy_end_marker && TaskScheduler::QueryThreads(context) > 1;
 
-	const bool icu_loaded = context.db->ExtensionIsLoaded("icu");
 	for (idx_t i = 0; i < source.projection.size(); i++) {
 		CsvScanColumn column;
 		column.file_column = source.projection[i].first;
@@ -412,7 +411,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		const bool rendered = options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
 		                      column.type.id() != LogicalTypeId::VARCHAR;
 		auto parse_type = column.type.HasAlias() || rendered ? LogicalType::VARCHAR : column.type;
-		if (CsvDecodesDirectly(parse_type, icu_loaded)) {
+		if (CsvDecodesDirectly(parse_type)) {
 			column.parse_type = parse_type;
 			column.validate_utf8 = true;
 		} else {

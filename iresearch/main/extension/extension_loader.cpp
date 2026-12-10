@@ -14,7 +14,6 @@
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/parser/parsed_data/create_coordinate_system_info.hpp"
-#include "iresearch/main/extension_install_info.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
@@ -34,22 +33,12 @@ static Identifier TargetSchema(DatabaseInstance &db, const Identifier &extension
 	return extension_schema;
 }
 
-ExtensionLoader::ExtensionLoader(const ExtensionActiveLoad &load_info)
-    : db(load_info.db), extension_info(load_info.info) {
-	loader_info.extension_name = load_info.extension_name;
-	loader_info.extension_alias = load_info.alias;
-}
-
 ExtensionLoader::ExtensionLoader(DatabaseInstance &db, const string &name) : db(db) {
 	loader_info.extension_name = Identifier(name);
 }
 
 DatabaseInstance &ExtensionLoader::GetDatabaseInstance() const {
 	return db;
-}
-
-void ExtensionLoader::SetDescription(const string &description) {
-	loader_info.extension_description = description;
 }
 
 void ExtensionLoader::UseDedicatedSchemaForExtension(const Identifier &extension_schema_name) {
@@ -116,15 +105,6 @@ void ExtensionLoader::AddSchemaToSearchPath(const Identifier &schema_name) const
 
 void ExtensionLoader::RefreshSearchPath(ClientContext &context) {
 	ClientData::Get(context).catalog_search_path->RefreshSetPaths();
-}
-
-void ExtensionLoader::FinalizeLoad() {
-	// Set extension description, if provided
-	if (!loader_info.extension_description.empty() && extension_info) {
-		auto info = make_uniq<ExtensionLoadedInfo>();
-		info->description = loader_info.extension_description;
-		extension_info->load_info = std::move(info);
-	}
 }
 
 void ExtensionLoader::RegisterFunction(ScalarFunction function) {

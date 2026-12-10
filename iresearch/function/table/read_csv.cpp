@@ -16,7 +16,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
@@ -223,9 +222,6 @@ unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanI
 	if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 		lower_name = lower_name.substr(0, lower_name.size() - 3);
 	} else if (StringUtil::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-		if (!Catalog::TryAutoLoad(context, "parquet")) {
-			throw MissingExtensionException("parquet extension is required for reading zst compressed file");
-		}
 		lower_name = lower_name.substr(0, lower_name.size() - 4);
 	}
 	if (!StringUtil::EndsWith(lower_name, ".csv") && !StringUtil::Contains(lower_name, ".csv?") &&

@@ -51,7 +51,8 @@ public:
 	virtual void OnCheckpointEnd(AttachedDatabase &db, CheckpointOptions checkpoint_options) {
 	}
 
-	static optional_ptr<StorageExtension> Find(const DBConfig &config, const string &extension_name);
+	static string ApplyAlias(const string &type);
+	static optional_ptr<StorageExtension> Find(const DBConfig &config, const string &type);
 	static void Register(DBConfig &config, const string &extension_name, shared_ptr<StorageExtension> extension);
 };
 

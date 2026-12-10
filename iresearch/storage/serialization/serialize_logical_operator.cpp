@@ -164,9 +164,6 @@ unique_ptr<LogicalOperator> LogicalOperator::Deserialize(Deserializer &deseriali
 	case LogicalOperatorType::LOGICAL_LIMIT:
 		result = LogicalLimit::Deserialize(deserializer);
 		break;
-	case LogicalOperatorType::LOGICAL_LOAD:
-		result = LogicalLoad::Deserialize(deserializer);
-		break;
 	case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
 		result = LogicalLookupJoin::Deserialize(deserializer);
 		break;
@@ -697,17 +694,6 @@ unique_ptr<LogicalOperator> LogicalLimit::Deserialize(Deserializer &deserializer
 	auto offset_val = deserializer.ReadProperty<BoundLimitNode>(201, "offset_val");
 	auto result = duckdb::unique_ptr<LogicalLimit>(new LogicalLimit(std::move(limit_val), std::move(offset_val)));
 	deserializer.ReadPropertyWithExplicitDefault<optional_idx>(202, "unpruned_offset", result->unpruned_offset, optional_idx());
-	return std::move(result);
-}
-
-void LogicalLoad::Serialize(Serializer &serializer) const {
-	LogicalOperator::Serialize(serializer);
-	serializer.WritePropertyWithDefault<unique_ptr<LoadInfo>>(200, "info", info);
-}
-
-unique_ptr<LogicalOperator> LogicalLoad::Deserialize(Deserializer &deserializer) {
-	auto info = deserializer.ReadPropertyWithDefault<unique_ptr<ParseInfo>>(200, "info");
-	auto result = duckdb::unique_ptr<LogicalLoad>(new LogicalLoad(std::move(info)));
 	return std::move(result);
 }
 

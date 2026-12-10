@@ -296,12 +296,8 @@ duckdb_statement_type StatementTypeToC(const StatementType type) {
 		return DUCKDB_STATEMENT_TYPE_CALL;
 	case StatementType::SET_STATEMENT:
 		return DUCKDB_STATEMENT_TYPE_SET;
-	case StatementType::LOAD_STATEMENT:
-		return DUCKDB_STATEMENT_TYPE_LOAD;
 	case StatementType::RELATION_STATEMENT:
 		return DUCKDB_STATEMENT_TYPE_RELATION;
-	case StatementType::EXTENSION_STATEMENT:
-		return DUCKDB_STATEMENT_TYPE_EXTENSION;
 	case StatementType::LOGICAL_PLAN_STATEMENT:
 		return DUCKDB_STATEMENT_TYPE_LOGICAL_PLAN;
 	case StatementType::ATTACH_STATEMENT:
@@ -312,8 +308,6 @@ duckdb_statement_type StatementTypeToC(const StatementType type) {
 		return DUCKDB_STATEMENT_TYPE_MULTI;
 	case StatementType::COPY_DATABASE_STATEMENT:
 		return DUCKDB_STATEMENT_TYPE_COPY_DATABASE;
-	case StatementType::UPDATE_EXTENSIONS_STATEMENT:
-		return DUCKDB_STATEMENT_TYPE_UPDATE_EXTENSIONS;
 	case StatementType::MERGE_INTO_STATEMENT:
 		return DUCKDB_STATEMENT_TYPE_MERGE_INTO;
 	default:
@@ -401,10 +395,6 @@ duckdb_error_type ErrorTypeToC(const ExceptionType type) {
 		return DUCKDB_ERROR_DEPENDENCY;
 	case ExceptionType::HTTP:
 		return DUCKDB_ERROR_HTTP;
-	case ExceptionType::MISSING_EXTENSION:
-		return DUCKDB_ERROR_MISSING_EXTENSION;
-	case ExceptionType::AUTOLOAD:
-		return DUCKDB_ERROR_AUTOLOAD;
 	case ExceptionType::SEQUENCE:
 		return DUCKDB_ERROR_SEQUENCE;
 	case ExceptionType::DATA_CORRUPTION:
@@ -496,10 +486,6 @@ ExceptionType ErrorTypeFromC(const duckdb_error_type type) {
 		return ExceptionType::DEPENDENCY;
 	case DUCKDB_ERROR_HTTP:
 		return ExceptionType::HTTP;
-	case DUCKDB_ERROR_MISSING_EXTENSION:
-		return ExceptionType::MISSING_EXTENSION;
-	case DUCKDB_ERROR_AUTOLOAD:
-		return ExceptionType::AUTOLOAD;
 	case DUCKDB_ERROR_SEQUENCE:
 		return ExceptionType::SEQUENCE;
 	case DUCKDB_ERROR_DATA_CORRUPTION:

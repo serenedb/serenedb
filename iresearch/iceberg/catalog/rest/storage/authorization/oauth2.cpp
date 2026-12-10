@@ -1,7 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/google.hpp"
 
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -9,7 +8,6 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/main/config.hpp"
 
-#include "iresearch/iceberg/iceberg_extension.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"

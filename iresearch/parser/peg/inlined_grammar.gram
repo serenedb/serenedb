@@ -4,7 +4,6 @@ TopLevelStatement <- Statement? (';'+ / EndOfInput)
 
 Statement <-
 	ExternalResourceStatement /
-	ExtensionRepositoryStatement /
 	CreateDatabaseStatement /
 	DropDatabaseStatement /
 	CreateTSDictionaryStatement /
@@ -60,9 +59,6 @@ Statement <-
 	DeallocateStatement /
 	DiscardStatement /
 	TruncateStatement /
-	LoadStatement /
-	InstallStatement /
-	UpdateExtensionsStatement /
 	AnalyzeStatement /
 	MergeIntoStatement /
 	ConnectStatement /
@@ -520,8 +516,6 @@ UnreservedKeyword <- 'ABORT' /
 'EXPLAIN' /
 'EXPORT' /
 'EXPORT_STATE' /
-'EXTENSION' /
-'EXTENSIONS' /
 'EXTERNAL' /
 'FAMILY' /
 'FILTER' /
@@ -558,7 +552,6 @@ UnreservedKeyword <- 'ABORT' /
 'INPUT' /
 'INSENSITIVE' /
 'INSERT' /
-'INSTALL' /
 'INSTEAD' /
 'INVOKER' /
 'ISOLATION' /
@@ -571,7 +564,6 @@ UnreservedKeyword <- 'ABORT' /
 'LEAKPROOF' /
 'LEVEL' /
 'LISTEN' /
-'LOAD' /
 'LOCAL' /
 'LOCATION' /
 'LOCK' /
@@ -1449,7 +1441,6 @@ ExplainableStatements <-
     DropStatement /
     ExecuteStatement /
     InsertStatement /
-    LoadStatement /
     MergeIntoStatement /
     PragmaStatement /
     PrepareStatement /
@@ -1902,22 +1893,6 @@ OnConflictUpdate <- 'DO' 'UPDATE' 'SET' UpdateSetClause WhereClause?
 OnConflictNothing <- 'DO' 'NOTHING'
 
 ReturningClause <- 'RETURNING' TargetList
-
-LoadStatement <- 'LOAD' ColIdOrString FromSource? ExtensionAlias?
-ExtensionAlias <- 'AS' Identifier
-InstallStatement <- 'FORCE'? 'INSTALL' InstallAndLoad? IdentifierOrStringLiteral FromSource? VersionNumber?
-InstallAndLoad <- 'AND' 'LOAD'
-UpdateExtensionsStatement <- 'UPDATE' 'EXTENSIONS' Parens(List(Identifier))?
-FromSource <- FromSourceIdentifier / FromSourceString
-FromSourceIdentifier <- 'FROM' Identifier
-FromSourceString <- 'FROM' StringLiteral
-VersionNumber <- 'VERSION' IdentifierOrStringLiteral
-
-ExtensionRepositoryStatement <- CreateExtensionRepositoryStmt / DropExtensionRepositoryStmt
-CreateExtensionRepositoryStmt <- 'CREATE' OrReplace? 'EXTENSION' 'REPOSITORY' IfNotExists? ColIdOrString RepositoryPrefix RepositoryPublicKey?
-RepositoryPrefix <- 'WITH'? 'PREFIX' StringLiteral
-RepositoryPublicKey <- 'USING'? 'PUBLIC' ('KEYS' / 'KEY') List(StringLiteral)
-DropExtensionRepositoryStmt <- 'DROP' 'EXTENSION' 'REPOSITORY' IfExists? ColIdOrString
 
 TableMatchRecognizeClause <- 'MATCH_RECOGNIZE' Parens(MatchRecognizeBody) TableAlias?
 MatchRecognizeBody <- MatchRecognizeClause+

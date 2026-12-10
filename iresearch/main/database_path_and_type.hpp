@@ -16,6 +16,7 @@ namespace duckdb {
 class QueryContext;
 
 struct DBPathAndType {
+	static string ExtensionPrefix(const string &path);
 	//! Parse database extension type and rest of path from combined form (type:path)
 	static void ExtractExtensionPrefix(string &path, string &db_type);
 	//! Check the magic bytes of a file and set the database type.

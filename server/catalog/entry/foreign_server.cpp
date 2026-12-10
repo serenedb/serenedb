@@ -33,7 +33,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension_helper.hpp>
 #include <iresearch/parser/parsed_data/attach_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -105,8 +104,7 @@ void ForeignServerCatalogEntry::Attach(
   const bool restricted = !owner.is_superuser;
   const std::string_view type = absl::StripSuffix(_fdw_name, "_fdw");
   const auto storage = duckdb::StorageExtension::Find(
-    duckdb::DBConfig::GetConfig(context),
-    duckdb::ExtensionHelper::ApplyExtensionAlias(std::string{type}));
+    duckdb::DBConfig::GetConfig(context), std::string{type});
   if (restricted) {
     CheckRestrictedOwner(storage.get());
   }

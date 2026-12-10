@@ -613,14 +613,6 @@ static string JoinArguments(const vector<string> &args) {
 	return command;
 }
 
-MetadataResult SetUICommand(ShellState &state, const vector<string> &args) {
-	if (args.size() < 1) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.ui_command = "CALL " + JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
 MetadataResult SetServeCommand(ShellState &state, const vector<string> &args) {
 	if (args.size() < 2) {
 		return MetadataResult::PRINT_USAGE;
@@ -1071,7 +1063,6 @@ static const MetadataCommand metadata_commands[] = {
      "Sets the thousand separator used when rendering numbers. Only for duckbox mode.", 4, ""},
     {"timer", 0, ShellState::ToggleTimer, "on|off [DIGITS]",
      "Turn SQL timer on or off, DIGITS decimals for the real time (default 3)", 0, ""},
-    {"ui_command", 0, SetUICommand, "[command]", "Set the UI command", 0, ""},
     {"version", 1, ShowVersion, "", "Show the version", 0, ""},
     {"web", 1, OpenProfileWeb, "", "Open the last query profile (EXPLAIN ANALYZE) in a web browser", 0, ""},
     {"width", 0, SetWidths, "NUM1 NUM2 ...", "Set minimum column widths for columnar output", 0,

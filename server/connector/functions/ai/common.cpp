@@ -33,7 +33,6 @@
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension_helper.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/parallel/task.hpp>
@@ -660,7 +659,6 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {
   ResolveEndpoint(context, ref);
-  duckdb::ExtensionHelper::TryAutoLoadExtension(*context.db, "httpfs");
 }
 
 std::string ToJson(std::string_view text) {

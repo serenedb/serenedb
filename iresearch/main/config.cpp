@@ -3,13 +3,11 @@
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
-#include "iresearch/main/extension/external_extension_provider.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -78,12 +76,8 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING_CALLBACK(AllocatorBackgroundThreadsSetting),
     DUCKDB_GLOBAL(AllocatorBulkDeallocationFlushThresholdSetting),
     DUCKDB_SETTING_CALLBACK(AllocatorFlushThresholdSetting),
-    DUCKDB_SETTING_CALLBACK(AllowCommunityExtensionsSetting),
-    DUCKDB_SETTING_CALLBACK(AllowExtensionRepositoriesSetting),
-    DUCKDB_SETTING(AllowExtensionsMetadataMismatchSetting),
     DUCKDB_GLOBAL(AllowPersistentSecretsSetting),
     DUCKDB_SETTING_CALLBACK(AllowUnredactedSecretsSetting),
-    DUCKDB_SETTING_CALLBACK(AllowUnsignedExtensionsSetting),
     DUCKDB_GLOBAL(AllowedConfigsSetting),
     DUCKDB_GLOBAL(AllowedDirectoriesSetting),
     DUCKDB_GLOBAL(AllowedPathsSetting),
@@ -95,9 +89,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING(AsofLoopJoinThresholdSetting),
     DUCKDB_SETTING_CALLBACK(AsyncThreadsSetting),
     DUCKDB_SETTING(AutoCheckpointSkipWalThresholdSetting),
-    DUCKDB_SETTING(AutoinstallExtensionRepositorySetting),
-    DUCKDB_SETTING(AutoinstallKnownExtensionsSetting),
-    DUCKDB_SETTING(AutoloadKnownExtensionsSetting),
     DUCKDB_GLOBAL(BlockAllocatorMemorySetting),
     DUCKDB_SETTING(CacheLocalFilesSetting),
     DUCKDB_SETTING(CatalogErrorMaxSchemasSetting),
@@ -105,7 +96,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING(CopyCsvHeaderDefaultSetting),
     DUCKDB_SETTING(CsvSniffRowsPerFileSetting),
     DUCKDB_SETTING_CALLBACK(CurrentTransactionInvalidationPolicySetting),
-    DUCKDB_SETTING(CustomExtensionRepositorySetting),
     DUCKDB_GLOBAL(CustomUserAgentSetting),
     DUCKDB_SETTING(DebugAsofIejoinSetting),
     DUCKDB_SETTING_CALLBACK(DebugCheckpointAbortSetting),
@@ -177,9 +167,6 @@ static const ConfigurationOption internal_options[] = {
     DUCKDB_SETTING_CALLBACK(ExperimentalMetadataReuseSetting),
     DUCKDB_SETTING_CALLBACK(ExplainOutputSetting),
     DUCKDB_SETTING_CALLBACK(ExplainOutputFormatSetting),
-    DUCKDB_GLOBAL(ExtensionDirectoriesSetting),
-    DUCKDB_SETTING_CALLBACK(ExtensionDirectorySetting),
-    DUCKDB_SETTING_CALLBACK(ExtensionRepositoryDirectorySetting),
     DUCKDB_SETTING_CALLBACK(ExternalFileCacheLocalMaxBlockSizeSetting),
     DUCKDB_GLOBAL(ExternalFileCacheMinMemorySetting),
     DUCKDB_SETTING_CALLBACK(ExternalFileCacheRemoteMaxBlockSizeSetting),
@@ -960,13 +947,6 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 		options.allowed_configs.insert(config_name);
 		return;
 	}
-	// Check if the setting belongs to a known extension (even if not yet loaded)
-	auto extension_name = ExtensionHelper::FindExtensionInEntries(config_name, EXTENSION_SETTINGS);
-	if (!extension_name.empty()) {
-		// Accept the setting - the extension may be autoloaded later when the setting is used
-		options.allowed_configs.insert(config_name);
-		return;
-	}
 	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);
 }
 
@@ -1052,17 +1032,6 @@ SerializationOptions::SerializationOptions(AttachedDatabase &db) {
 
 void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
 	http_transport_manager->SetHTTPUtil(new_http_util);
-}
-
-void DBConfig::SetExternalExtensionProvider(const shared_ptr<ExternalExtensionProvider> &new_provider) {
-	if (!new_provider) {
-		throw InvalidInputException("External extension provider cannot be null");
-	}
-	external_extension_provider = new_provider;
-}
-
-ExternalExtensionProvider &DBConfig::GetExternalExtensionProvider() const {
-	return *external_extension_provider;
 }
 
 HTTPUtil &DBConfig::GetHTTPUtil() const {

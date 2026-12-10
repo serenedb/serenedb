@@ -8,7 +8,6 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_path_and_type.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_database_info.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/storage/storage_info.hpp"
@@ -100,11 +99,10 @@ bool DatabaseManager::IsReservedName(const Identifier &name) const {
 
 shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &context, AttachInfo &info,
                                                              AttachOptions &options) {
-	string extension = "";
 	// a storage extension named by an explicit TYPE interprets the path itself (e.g. as a connection URI)
-	// so a remote-looking path only implies a remote file (read-only, requiring e.g. httpfs) otherwise
+	// so a remote-looking path only implies a remote file (read-only) otherwise
 	bool explicit_storage_type = !options.db_type.empty() && !StringUtil::CIEquals(options.db_type, "duckdb");
-	if (!explicit_storage_type && FileSystem::IsRemoteFile(info.path, extension)) {
+	if (!explicit_storage_type && FileSystem::IsRemoteFile(info.path)) {
 		if (options.access_mode == AccessMode::AUTOMATIC) {
 			// Attaching of remote files gets bumped to READ_ONLY
 			// This is due to the fact that on most (all?) remote files writes to DB are not available
@@ -157,12 +155,6 @@ shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext &cont
 	}
 	if (IsReservedName(info.name)) {
 		throw BinderException("Attached database name %s cannot be used because it is a reserved name", info.name);
-	}
-	if (!extension.empty()) {
-		if (!ExtensionHelper::TryAutoLoadExtension(context, extension)) {
-			throw MissingExtensionException("Attaching path '%s' requires extension '%s' to be loaded", info.path,
-			                                extension);
-		}
 	}
 
 	// now create the attached database
@@ -457,24 +449,8 @@ void DatabaseManager::GetDatabaseType(ClientContext &context, AttachInfo &info, 
 		return;
 	}
 
-	auto storage_extension_name = ExtensionHelper::ApplyExtensionAlias(options.db_type);
-	if (StorageExtension::Find(config, storage_extension_name)) {
-		// If the database type is already registered, we don't need to load it again.
-		return;
-	}
-	auto extension_name =
-	    ExtensionHelper::FindExtensionInEntries(Identifier(storage_extension_name), EXTENSION_STORAGE_EXTENSIONS);
-	if (extension_name.empty()) {
-		//! Couldn't find a mapping, assume that the storage extension name is also the extension name
-		extension_name = storage_extension_name;
-	}
-
-	// If we are loading a database type from an extension, then we need to check if that extension is loaded.
-	if (!Catalog::TryAutoLoad(context, extension_name)) {
-		// FIXME: Here it might be preferable to use an AutoLoadOrThrow kind of function
-		// so that either there will be success or a message to throw, and load will be
-		// attempted only once respecting the auto-loading options
-		ExtensionHelper::LoadExternalExtension(context, {extension_name});
+	if (!StorageExtension::Find(config, options.db_type)) {
+		throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 	}
 }
 

@@ -246,8 +246,6 @@ LogicalType::LogicalType(LogicalTypeId id, unique_ptr<LogicalTypeInfo> type_info
 
 LogicalType::LogicalType(LogicalType &&other) noexcept : type_info_(other.type_info_) {
 	// the moved-from type keeps its id, but loses its parameters
-	// it may come from another copy of DuckDB (e.g. the host of a loadable extension that statically links its own
-	// copy), so this can be the first use of the builtins of this copy
 	other.type_info_ = *TryGetBuiltinTypeInfo(type_info_.get().id);
 }
 

@@ -198,8 +198,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalAlter>());
 	case LogicalOperatorType::LOGICAL_DROP:
 		return CreatePlan(op.Cast<LogicalDrop>());
-	case LogicalOperatorType::LOGICAL_LOAD:
-		return CreatePlan(op.Cast<LogicalLoad>());
 	case LogicalOperatorType::LOGICAL_ATTACH:
 		return CreatePlan(op.Cast<LogicalAttach>());
 	case LogicalOperatorType::LOGICAL_DETACH:
@@ -228,8 +226,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalCopyDatabase>());
 	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
 		return CreatePlan(op.Cast<LogicalSecureView>());
-	case LogicalOperatorType::LOGICAL_UPDATE_EXTENSIONS:
-		return CreatePlan(op.Cast<LogicalUpdateExtensions>());
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
 		auto &extension_op = op.Cast<LogicalExtensionOperator>();
 		return extension_op.CreatePlan(context, *this);

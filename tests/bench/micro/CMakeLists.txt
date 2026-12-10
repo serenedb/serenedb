@@ -11,7 +11,6 @@ target_link_libraries(
         simdjson
         faiss
 )
-sdb_link_duckdb_extensions(serenedb-bench-micro)
 target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch

@@ -8,7 +8,6 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/extension_entries.hpp"
 #include "iresearch/main/secret/secret.hpp"
 
 #include <algorithm>
@@ -151,13 +150,10 @@ static bool SchemeIsReserved(const string &scheme) {
 			return true;
 		}
 	}
-	// Schemes core maps to an extension, so an alias cannot keep that extension from being autoloaded
-	for (const auto &entry : EXTENSION_FILE_PREFIXES) {
-		if (prefix == entry.name) {
-			return true;
-		}
+	if (FileSystem::IsRemoteFile(prefix)) {
+		return true;
 	}
-	// Schemes that table misses: 'file' is the VFS fallback the core registry does not list, and the
+	// Schemes that list misses: 'file' is the VFS fallback the core registry does not list, and the
 	// azure extension serves 'abfs' alongside the 'abfss' the table does list
 	return scheme == "file" || scheme == "abfs";
 }

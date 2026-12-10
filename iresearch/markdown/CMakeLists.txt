@@ -1,4 +1,3 @@
-set_extension_version_sources(markdown markdown_extension.cpp)
 
 set(MARKDOWN_EXTENSION_FILES
     md_block_functions.cpp

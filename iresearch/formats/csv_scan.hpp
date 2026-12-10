@@ -31,7 +31,7 @@ namespace duckdb {
 
 struct CopyFormatOptions;
 
-bool CsvDecodesDirectly(const LogicalType &type, bool icu_loaded);
+bool CsvDecodesDirectly(const LogicalType &type);
 string_t CsvRemoveEscape(const char *value, idx_t size, char escape, char quote, bool strict_mode, Vector &vector);
 void CsvSanitize(string &text);
 

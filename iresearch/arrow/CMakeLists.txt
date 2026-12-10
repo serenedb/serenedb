@@ -1,4 +1,3 @@
-set_extension_version_sources(arrow arrow_extension.cpp)
 
 set(ARROW_EXTENSION_FILES
     arrow_extension.cpp

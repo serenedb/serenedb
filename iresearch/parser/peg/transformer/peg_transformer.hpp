@@ -16,7 +16,6 @@
 #include "iresearch/parser/peg/ast/partition_sorted_options.hpp"
 #include "iresearch/parser/peg/ast/distinct_clause.hpp"
 #include "iresearch/parser/peg/ast/describe_target.hpp"
-#include "iresearch/parser/peg/ast/extension_repository_info.hpp"
 #include "iresearch/parser/peg/ast/generated_column_definition.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option.hpp"
 #include "iresearch/parser/peg/ast/generic_copy_option_value.hpp"
@@ -113,7 +112,6 @@ DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.DescribeTarget", 
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.DiscardTarget", DiscardTarget);
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.DistinctClause", DistinctClause);
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.ExpressionType", ExpressionType);
-DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.ExtensionRepositoryInfo", ExtensionRepositoryInfo);
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.FunctionArgument", FunctionArgument);
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.GeneratedColumnDefinition", GeneratedColumnDefinition);
 DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE("duckdb.transform_result.GenericCopyOption", GenericCopyOption);
@@ -3743,54 +3741,6 @@ public:
 	static void InitializeReturningClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizeReturningClauseTrampoline(PEGTransformer &transformer,
 	                                                                         GeneratedTransformProcess &process);
-	static void InitializeLoadStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeLoadStatementTrampoline(PEGTransformer &transformer,
-	                                                                       GeneratedTransformProcess &process);
-	static void InitializeExtensionAliasTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeExtensionAliasTrampoline(PEGTransformer &transformer,
-	                                                                        GeneratedTransformProcess &process);
-	static void InitializeInstallStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeInstallStatementTrampoline(PEGTransformer &transformer,
-	                                                                          GeneratedTransformProcess &process);
-	static void InitializeInstallAndLoadTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeInstallAndLoadTrampoline(PEGTransformer &transformer,
-	                                                                        GeneratedTransformProcess &process);
-	static void InitializeUpdateExtensionsStatementTrampoline(PEGTransformer &transformer,
-	                                                          GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue>
-	FinalizeUpdateExtensionsStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static void InitializeFromSourceTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeFromSourceTrampoline(PEGTransformer &transformer,
-	                                                                    GeneratedTransformProcess &process);
-	static void InitializeFromSourceIdentifierTrampoline(PEGTransformer &transformer,
-	                                                     GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeFromSourceIdentifierTrampoline(PEGTransformer &transformer,
-	                                                                              GeneratedTransformProcess &process);
-	static void InitializeFromSourceStringTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeFromSourceStringTrampoline(PEGTransformer &transformer,
-	                                                                          GeneratedTransformProcess &process);
-	static void InitializeVersionNumberTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeVersionNumberTrampoline(PEGTransformer &transformer,
-	                                                                       GeneratedTransformProcess &process);
-	static void InitializeExtensionRepositoryStatementTrampoline(PEGTransformer &transformer,
-	                                                             GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue>
-	FinalizeExtensionRepositoryStatementTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static void InitializeCreateExtensionRepositoryStmtTrampoline(PEGTransformer &transformer,
-	                                                              GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue>
-	FinalizeCreateExtensionRepositoryStmtTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static void InitializeRepositoryPrefixTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeRepositoryPrefixTrampoline(PEGTransformer &transformer,
-	                                                                          GeneratedTransformProcess &process);
-	static void InitializeRepositoryPublicKeyTrampoline(PEGTransformer &transformer,
-	                                                    GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue> FinalizeRepositoryPublicKeyTrampoline(PEGTransformer &transformer,
-	                                                                             GeneratedTransformProcess &process);
-	static void InitializeDropExtensionRepositoryStmtTrampoline(PEGTransformer &transformer,
-	                                                            GeneratedTransformProcess &process);
-	static arena_ptr<TransformResultValue>
-	FinalizeDropExtensionRepositoryStmtTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static void InitializeTableMatchRecognizeClauseTrampoline(PEGTransformer &transformer,
 	                                                          GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue>
@@ -6508,36 +6458,6 @@ public:
 	static unique_ptr<OnConflictInfo> TransformOnConflictNothing(PEGTransformer &transformer);
 	static vector<unique_ptr<ParsedExpression>>
 	TransformReturningClause(PEGTransformer &transformer, vector<unique_ptr<ParsedExpression>> target_list);
-	static unique_ptr<SQLStatement> TransformLoadStatement(PEGTransformer &transformer,
-	                                                       const Identifier &col_id_or_string,
-	                                                       const optional<ExtensionRepositoryInfo> &from_source,
-	                                                       const optional<Identifier> &extension_alias);
-	static Identifier TransformExtensionAlias(PEGTransformer &transformer, const Identifier &identifier);
-	static unique_ptr<SQLStatement> TransformInstallStatement(PEGTransformer &transformer, const bool &has_result,
-	                                                          const optional<bool> &install_and_load,
-	                                                          const QualifiedName &identifier_or_string_literal,
-	                                                          const optional<ExtensionRepositoryInfo> &from_source,
-	                                                          const optional<string> &version_number);
-	static bool TransformInstallAndLoad(PEGTransformer &transformer);
-	static unique_ptr<SQLStatement> TransformUpdateExtensionsStatement(PEGTransformer &transformer,
-	                                                                   const optional<vector<Identifier>> &identifier);
-	static ExtensionRepositoryInfo TransformFromSourceIdentifier(PEGTransformer &transformer,
-	                                                             const Identifier &identifier);
-	static ExtensionRepositoryInfo TransformFromSourceString(PEGTransformer &transformer, const string &string_literal);
-	static string TransformVersionNumber(PEGTransformer &transformer,
-	                                     const QualifiedName &identifier_or_string_literal);
-	static unique_ptr<SQLStatement>
-	TransformCreateExtensionRepositoryStmt(PEGTransformer &transformer, const optional<bool> &or_replace,
-	                                       const optional<bool> &if_not_exists, const Identifier &col_id_or_string,
-	                                       const string &repository_prefix,
-	                                       const optional<vector<string>> &repository_public_key);
-	static string TransformRepositoryPrefix(PEGTransformer &transformer, const bool &has_result,
-	                                        const string &string_literal);
-	static vector<string> TransformRepositoryPublicKey(PEGTransformer &transformer, const bool &has_result,
-	                                                   const vector<string> &string_literal);
-	static unique_ptr<SQLStatement> TransformDropExtensionRepositoryStmt(PEGTransformer &transformer,
-	                                                                     const optional<bool> &if_exists,
-	                                                                     const Identifier &col_id_or_string);
 	static unique_ptr<TableRef> TransformTableMatchRecognizeClause(PEGTransformer &transformer,
 	                                                               unique_ptr<TableRef> match_recognize_body,
 	                                                               const optional<TableAlias> &table_alias);

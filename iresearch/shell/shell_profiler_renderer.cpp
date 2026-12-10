@@ -243,11 +243,7 @@ protected:
 			return sql;
 		}
 		auto &context = *state.conn->context;
-		// only format if the autocomplete extension is already loaded (never autoload)
 		try {
-			if (!context.db || !context.db->ExtensionIsLoaded("autocomplete")) {
-				return sql;
-			}
 			duckdb::Connection con(*context.db);
 			auto prepared = con.Prepare(duckdb::StringUtil::Format(
 			    "SELECT %s($1)", duckdb::DBConfig::GetConfig(context).SystemObjectName("format_sql")));

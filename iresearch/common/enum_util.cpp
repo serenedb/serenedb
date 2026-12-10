@@ -182,13 +182,9 @@
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/capi/capi_internal.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/extension.hpp"
-#include "iresearch/main/extension_helper.hpp"
-#include "iresearch/main/extension_install_info.hpp"
 #include "iresearch/main/http/http_util.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/secret/secret.hpp"
@@ -227,7 +223,6 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/parsed_data/load_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/parsed_data/pragma_info.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
@@ -265,7 +260,6 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
-#include "iresearch/storage/storage_options.hpp"
 #include "iresearch/storage/table/chunk_info.hpp"
 #include "iresearch/storage/table/column_data.hpp"
 #include "iresearch/storage/table/column_segment.hpp"
@@ -2462,7 +2456,6 @@ DistinctType EnumUtil::FromString<DistinctType>(std::string_view value) {
 
 const StringUtil::EnumStringLiteral *GetErrorTypeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ErrorType::UNSIGNED_EXTENSION), "UNSIGNED_EXTENSION" },
 		{ static_cast<uint32_t>(ErrorType::INVALIDATED_TRANSACTION), "INVALIDATED_TRANSACTION" },
 		{ static_cast<uint32_t>(ErrorType::INVALIDATED_DATABASE), "INVALIDATED_DATABASE" },
 		{ static_cast<uint32_t>(ErrorType::ERROR_COUNT), "ERROR_COUNT" },
@@ -2473,12 +2466,12 @@ const StringUtil::EnumStringLiteral *GetErrorTypeValues() {
 
 template<>
 const char* EnumUtil::ToChars<ErrorType>(ErrorType value) {
-	return StringUtil::EnumToString(GetErrorTypeValues(), 5, "ErrorType", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetErrorTypeValues(), 4, "ErrorType", static_cast<uint32_t>(value));
 }
 
 template<>
 ErrorType EnumUtil::FromString<ErrorType>(std::string_view value) {
-	return static_cast<ErrorType>(StringUtil::StringToEnum(GetErrorTypeValues(), 5, "ErrorType", value));
+	return static_cast<ErrorType>(StringUtil::StringToEnum(GetErrorTypeValues(), 4, "ErrorType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetExceptionFormatValueTypeValues() {
@@ -2541,8 +2534,6 @@ const StringUtil::EnumStringLiteral *GetExceptionTypeValues() {
 		{ static_cast<uint32_t>(ExceptionType::PARAMETER_NOT_ALLOWED), "PARAMETER_NOT_ALLOWED" },
 		{ static_cast<uint32_t>(ExceptionType::DEPENDENCY), "DEPENDENCY" },
 		{ static_cast<uint32_t>(ExceptionType::HTTP), "HTTP" },
-		{ static_cast<uint32_t>(ExceptionType::MISSING_EXTENSION), "MISSING_EXTENSION" },
-		{ static_cast<uint32_t>(ExceptionType::AUTOLOAD), "AUTOLOAD" },
 		{ static_cast<uint32_t>(ExceptionType::SEQUENCE), "SEQUENCE" },
 		{ static_cast<uint32_t>(ExceptionType::INVALID_CONFIGURATION), "INVALID_CONFIGURATION" },
 		{ static_cast<uint32_t>(ExceptionType::DATA_CORRUPTION), "DATA_CORRUPTION" },
@@ -2553,12 +2544,12 @@ const StringUtil::EnumStringLiteral *GetExceptionTypeValues() {
 
 template<>
 const char* EnumUtil::ToChars<ExceptionType>(ExceptionType value) {
-	return StringUtil::EnumToString(GetExceptionTypeValues(), 45, "ExceptionType", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetExceptionTypeValues(), 43, "ExceptionType", static_cast<uint32_t>(value));
 }
 
 template<>
 ExceptionType EnumUtil::FromString<ExceptionType>(std::string_view value) {
-	return static_cast<ExceptionType>(StringUtil::StringToEnum(GetExceptionTypeValues(), 45, "ExceptionType", value));
+	return static_cast<ExceptionType>(StringUtil::StringToEnum(GetExceptionTypeValues(), 43, "ExceptionType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetExplainFormatShapeValues() {
@@ -2802,128 +2793,6 @@ const char* EnumUtil::ToChars<ExpressionType>(ExpressionType value) {
 template<>
 ExpressionType EnumUtil::FromString<ExpressionType>(std::string_view value) {
 	return static_cast<ExpressionType>(StringUtil::StringToEnum(GetExpressionTypeValues(), 78, "ExpressionType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionABITypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionABIType::UNKNOWN), "UNKNOWN" },
-		{ static_cast<uint32_t>(ExtensionABIType::CPP), "CPP" },
-		{ static_cast<uint32_t>(ExtensionABIType::C_STRUCT), "C_STRUCT" },
-		{ static_cast<uint32_t>(ExtensionABIType::C_STRUCT_UNSTABLE), "C_STRUCT_UNSTABLE" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionABIType>(ExtensionABIType value) {
-	return StringUtil::EnumToString(GetExtensionABITypeValues(), 4, "ExtensionABIType", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionABIType EnumUtil::FromString<ExtensionABIType>(std::string_view value) {
-	return static_cast<ExtensionABIType>(StringUtil::StringToEnum(GetExtensionABITypeValues(), 4, "ExtensionABIType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionInstallModeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionInstallMode::UNKNOWN), "UNKNOWN" },
-		{ static_cast<uint32_t>(ExtensionInstallMode::REPOSITORY), "REPOSITORY" },
-		{ static_cast<uint32_t>(ExtensionInstallMode::CUSTOM_PATH), "CUSTOM_PATH" },
-		{ static_cast<uint32_t>(ExtensionInstallMode::STATICALLY_LINKED), "STATICALLY_LINKED" },
-		{ static_cast<uint32_t>(ExtensionInstallMode::NOT_INSTALLED), "NOT_INSTALLED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionInstallMode>(ExtensionInstallMode value) {
-	return StringUtil::EnumToString(GetExtensionInstallModeValues(), 5, "ExtensionInstallMode", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionInstallMode EnumUtil::FromString<ExtensionInstallMode>(std::string_view value) {
-	return static_cast<ExtensionInstallMode>(StringUtil::StringToEnum(GetExtensionInstallModeValues(), 5, "ExtensionInstallMode", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionLoadResultValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionLoadResult::LOADED_EXTENSION), "LOADED_EXTENSION" },
-		{ static_cast<uint32_t>(ExtensionLoadResult::EXTENSION_UNKNOWN), "EXTENSION_UNKNOWN" },
-		{ static_cast<uint32_t>(ExtensionLoadResult::NOT_LOADED), "NOT_LOADED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionLoadResult>(ExtensionLoadResult value) {
-	return StringUtil::EnumToString(GetExtensionLoadResultValues(), 3, "ExtensionLoadResult", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionLoadResult EnumUtil::FromString<ExtensionLoadResult>(std::string_view value) {
-	return static_cast<ExtensionLoadResult>(StringUtil::StringToEnum(GetExtensionLoadResultValues(), 3, "ExtensionLoadResult", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionRepositoryAccessValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionRepositoryAccess::UNDECIDED), "UNDECIDED" },
-		{ static_cast<uint32_t>(ExtensionRepositoryAccess::ALLOWED), "ALLOWED" },
-		{ static_cast<uint32_t>(ExtensionRepositoryAccess::FORBIDDEN), "FORBIDDEN" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionRepositoryAccess>(ExtensionRepositoryAccess value) {
-	return StringUtil::EnumToString(GetExtensionRepositoryAccessValues(), 3, "ExtensionRepositoryAccess", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionRepositoryAccess EnumUtil::FromString<ExtensionRepositoryAccess>(std::string_view value) {
-	return static_cast<ExtensionRepositoryAccess>(StringUtil::StringToEnum(GetExtensionRepositoryAccessValues(), 3, "ExtensionRepositoryAccess", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionRepositoryTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionRepositoryType::CORE), "CORE" },
-		{ static_cast<uint32_t>(ExtensionRepositoryType::COMMUNITY), "COMMUNITY" },
-		{ static_cast<uint32_t>(ExtensionRepositoryType::USER_PROVIDED), "USER_PROVIDED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionRepositoryType>(ExtensionRepositoryType value) {
-	return StringUtil::EnumToString(GetExtensionRepositoryTypeValues(), 3, "ExtensionRepositoryType", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionRepositoryType EnumUtil::FromString<ExtensionRepositoryType>(std::string_view value) {
-	return static_cast<ExtensionRepositoryType>(StringUtil::StringToEnum(GetExtensionRepositoryTypeValues(), 3, "ExtensionRepositoryType", value));
-}
-
-const StringUtil::EnumStringLiteral *GetExtensionUpdateResultTagValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::UNKNOWN), "UNKNOWN" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::NO_UPDATE_AVAILABLE), "NO_UPDATE_AVAILABLE" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::NOT_A_REPOSITORY), "NOT_A_REPOSITORY" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::NOT_INSTALLED), "NOT_INSTALLED" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::STATICALLY_LOADED), "STATICALLY_LOADED" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::MISSING_INSTALL_INFO), "MISSING_INSTALL_INFO" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::REDOWNLOADED), "REDOWNLOADED" },
-		{ static_cast<uint32_t>(ExtensionUpdateResultTag::UPDATED), "UPDATED" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<ExtensionUpdateResultTag>(ExtensionUpdateResultTag value) {
-	return StringUtil::EnumToString(GetExtensionUpdateResultTagValues(), 8, "ExtensionUpdateResultTag", static_cast<uint32_t>(value));
-}
-
-template<>
-ExtensionUpdateResultTag EnumUtil::FromString<ExtensionUpdateResultTag>(std::string_view value) {
-	return static_cast<ExtensionUpdateResultTag>(StringUtil::StringToEnum(GetExtensionUpdateResultTagValues(), 8, "ExtensionUpdateResultTag", value));
 }
 
 const StringUtil::EnumStringLiteral *GetExternalResourceOperationValues() {
@@ -4106,28 +3975,6 @@ LiteralKind EnumUtil::FromString<LiteralKind>(std::string_view value) {
 	return static_cast<LiteralKind>(StringUtil::StringToEnum(GetLiteralKindValues(), 9, "LiteralKind", value));
 }
 
-const StringUtil::EnumStringLiteral *GetLoadTypeValues() {
-	static constexpr StringUtil::EnumStringLiteral values[] {
-		{ static_cast<uint32_t>(LoadType::LOAD), "LOAD" },
-		{ static_cast<uint32_t>(LoadType::INSTALL), "INSTALL" },
-		{ static_cast<uint32_t>(LoadType::FORCE_INSTALL), "FORCE_INSTALL" },
-		{ static_cast<uint32_t>(LoadType::LOAD_AS), "LOAD_AS" },
-		{ static_cast<uint32_t>(LoadType::CREATE_REPOSITORY), "CREATE_REPOSITORY" },
-		{ static_cast<uint32_t>(LoadType::DROP_REPOSITORY), "DROP_REPOSITORY" }
-	};
-	return values;
-}
-
-template<>
-const char* EnumUtil::ToChars<LoadType>(LoadType value) {
-	return StringUtil::EnumToString(GetLoadTypeValues(), 6, "LoadType", static_cast<uint32_t>(value));
-}
-
-template<>
-LoadType EnumUtil::FromString<LoadType>(std::string_view value) {
-	return static_cast<LoadType>(StringUtil::StringToEnum(GetLoadTypeValues(), 6, "LoadType", value));
-}
-
 const StringUtil::EnumStringLiteral *GetLogContextScopeValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(LogContextScope::DATABASE), "DATABASE" },
@@ -4296,9 +4143,7 @@ const StringUtil::EnumStringLiteral *GetLogicalOperatorTypeValues() {
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_EXPORT), "LOGICAL_EXPORT" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_VACUUM), "LOGICAL_VACUUM" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_SET), "LOGICAL_SET" },
-		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_LOAD), "LOGICAL_LOAD" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_RESET), "LOGICAL_RESET" },
-		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_UPDATE_EXTENSIONS), "LOGICAL_UPDATE_EXTENSIONS" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_CONNECT), "LOGICAL_CONNECT" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_DISCONNECT), "LOGICAL_DISCONNECT" },
 		{ static_cast<uint32_t>(LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE), "LOGICAL_EXTERNAL_RESOURCE" },
@@ -4310,12 +4155,12 @@ const StringUtil::EnumStringLiteral *GetLogicalOperatorTypeValues() {
 
 template<>
 const char* EnumUtil::ToChars<LogicalOperatorType>(LogicalOperatorType value) {
-	return StringUtil::EnumToString(GetLogicalOperatorTypeValues(), 76, "LogicalOperatorType", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetLogicalOperatorTypeValues(), 74, "LogicalOperatorType", static_cast<uint32_t>(value));
 }
 
 template<>
 LogicalOperatorType EnumUtil::FromString<LogicalOperatorType>(std::string_view value) {
-	return static_cast<LogicalOperatorType>(StringUtil::StringToEnum(GetLogicalOperatorTypeValues(), 76, "LogicalOperatorType", value));
+	return static_cast<LogicalOperatorType>(StringUtil::StringToEnum(GetLogicalOperatorTypeValues(), 74, "LogicalOperatorType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetLogicalPlanVerificationIssueCodeValues() {
@@ -5303,7 +5148,6 @@ const StringUtil::EnumStringLiteral *GetParseInfoTypeValues() {
 		{ static_cast<uint32_t>(ParseInfoType::DETACH_INFO), "DETACH_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::DROP_INFO), "DROP_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::BOUND_EXPORT_DATA), "BOUND_EXPORT_DATA" },
-		{ static_cast<uint32_t>(ParseInfoType::LOAD_INFO), "LOAD_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::PRAGMA_INFO), "PRAGMA_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::SHOW_SELECT_INFO), "SHOW_SELECT_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::TRANSACTION_INFO), "TRANSACTION_INFO" },
@@ -5311,7 +5155,6 @@ const StringUtil::EnumStringLiteral *GetParseInfoTypeValues() {
 		{ static_cast<uint32_t>(ParseInfoType::COMMENT_ON_INFO), "COMMENT_ON_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::COMMENT_ON_COLUMN_INFO), "COMMENT_ON_COLUMN_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::COPY_DATABASE_INFO), "COPY_DATABASE_INFO" },
-		{ static_cast<uint32_t>(ParseInfoType::UPDATE_EXTENSIONS_INFO), "UPDATE_EXTENSIONS_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::CONNECT_INFO), "CONNECT_INFO" },
 		{ static_cast<uint32_t>(ParseInfoType::DISCONNECT_INFO), "DISCONNECT_INFO" }
 	};
@@ -5320,12 +5163,12 @@ const StringUtil::EnumStringLiteral *GetParseInfoTypeValues() {
 
 template<>
 const char* EnumUtil::ToChars<ParseInfoType>(ParseInfoType value) {
-	return StringUtil::EnumToString(GetParseInfoTypeValues(), 19, "ParseInfoType", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetParseInfoTypeValues(), 17, "ParseInfoType", static_cast<uint32_t>(value));
 }
 
 template<>
 ParseInfoType EnumUtil::FromString<ParseInfoType>(std::string_view value) {
-	return static_cast<ParseInfoType>(StringUtil::StringToEnum(GetParseInfoTypeValues(), 19, "ParseInfoType", value));
+	return static_cast<ParseInfoType>(StringUtil::StringToEnum(GetParseInfoTypeValues(), 17, "ParseInfoType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetParseResultTypeValues() {
@@ -5539,13 +5382,11 @@ const StringUtil::EnumStringLiteral *GetPhysicalOperatorTypeValues() {
 		{ static_cast<uint32_t>(PhysicalOperatorType::EXPORT), "EXPORT" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::SET), "SET" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::SET_VARIABLE), "SET_VARIABLE" },
-		{ static_cast<uint32_t>(PhysicalOperatorType::LOAD), "LOAD" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::INOUT_FUNCTION), "INOUT_FUNCTION" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::RESULT_COLLECTOR), "RESULT_COLLECTOR" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::RESET), "RESET" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::EXTENSION), "EXTENSION" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::VERIFY_VECTOR), "VERIFY_VECTOR" },
-		{ static_cast<uint32_t>(PhysicalOperatorType::UPDATE_EXTENSIONS), "UPDATE_EXTENSIONS" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::CONNECT), "CONNECT" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::DISCONNECT), "DISCONNECT" },
 		{ static_cast<uint32_t>(PhysicalOperatorType::EXTERNAL_RESOURCE), "EXTERNAL_RESOURCE" },
@@ -5560,12 +5401,12 @@ const StringUtil::EnumStringLiteral *GetPhysicalOperatorTypeValues() {
 
 template<>
 const char* EnumUtil::ToChars<PhysicalOperatorType>(PhysicalOperatorType value) {
-	return StringUtil::EnumToString(GetPhysicalOperatorTypeValues(), 98, "PhysicalOperatorType", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetPhysicalOperatorTypeValues(), 96, "PhysicalOperatorType", static_cast<uint32_t>(value));
 }
 
 template<>
 PhysicalOperatorType EnumUtil::FromString<PhysicalOperatorType>(std::string_view value) {
-	return static_cast<PhysicalOperatorType>(StringUtil::StringToEnum(GetPhysicalOperatorTypeValues(), 98, "PhysicalOperatorType", value));
+	return static_cast<PhysicalOperatorType>(StringUtil::StringToEnum(GetPhysicalOperatorTypeValues(), 96, "PhysicalOperatorType", value));
 }
 
 const StringUtil::EnumStringLiteral *GetPhysicalTableScanExecutionStrategyValues() {
@@ -7103,8 +6944,6 @@ StatementReturnType EnumUtil::FromString<StatementReturnType>(std::string_view v
 const StringUtil::EnumStringLiteral *GetStatementRuleValues() {
 	static constexpr StringUtil::EnumStringLiteral values[] {
 		{ static_cast<uint32_t>(StatementRule::Export), "Export" },
-		{ static_cast<uint32_t>(StatementRule::Load), "Load" },
-		{ static_cast<uint32_t>(StatementRule::UpdateExtensions), "UpdateExtensions" },
 		{ static_cast<uint32_t>(StatementRule::CopyDatabase), "CopyDatabase" },
 		{ static_cast<uint32_t>(StatementRule::Connect), "Connect" },
 		{ static_cast<uint32_t>(StatementRule::ExternalResource), "ExternalResource" },
@@ -7129,12 +6968,12 @@ const StringUtil::EnumStringLiteral *GetStatementRuleValues() {
 
 template<>
 const char* EnumUtil::ToChars<StatementRule>(StatementRule value) {
-	return StringUtil::EnumToString(GetStatementRuleValues(), 21, "StatementRule", static_cast<uint32_t>(value));
+	return StringUtil::EnumToString(GetStatementRuleValues(), 19, "StatementRule", static_cast<uint32_t>(value));
 }
 
 template<>
 StatementRule EnumUtil::FromString<StatementRule>(std::string_view value) {
-	return static_cast<StatementRule>(StringUtil::StringToEnum(GetStatementRuleValues(), 21, "StatementRule", value));
+	return static_cast<StatementRule>(StringUtil::StringToEnum(GetStatementRuleValues(), 19, "StatementRule", value));
 }
 
 const StringUtil::EnumStringLiteral *GetStatementTypeValues() {
@@ -7160,15 +6999,12 @@ const StringUtil::EnumStringLiteral *GetStatementTypeValues() {
 		{ static_cast<uint32_t>(StatementType::VACUUM_STATEMENT), "VACUUM_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::CALL_STATEMENT), "CALL_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::SET_STATEMENT), "SET_STATEMENT" },
-		{ static_cast<uint32_t>(StatementType::LOAD_STATEMENT), "LOAD_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::RELATION_STATEMENT), "RELATION_STATEMENT" },
-		{ static_cast<uint32_t>(StatementType::EXTENSION_STATEMENT), "EXTENSION_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::LOGICAL_PLAN_STATEMENT), "LOGICAL_PLAN_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::ATTACH_STATEMENT), "ATTACH_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::DETACH_STATEMENT), "DETACH_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::MULTI_STATEMENT), "MULTI_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::COPY_DATABASE_STATEMENT), "COPY_DATABASE_STATEMENT" },
-		{ static_cast<uint32_t>(StatementType::UPDATE_EXTENSIONS_STATEMENT), "UPDATE_EXTENSIONS_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::MERGE_INTO_STATEMENT), "MERGE_INTO_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::CONNECT_STATEMENT), "CONNECT_STATEMENT" },
 		{ static_cast<uint32_t>(StatementType::DISCONNECT_STATEMENT), "DISCONNECT_STATEMENT" },

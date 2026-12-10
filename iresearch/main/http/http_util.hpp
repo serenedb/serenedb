@@ -128,7 +128,6 @@ struct HTTPHeaders {
 public:
 	HTTPHeaders() = default;
 	explicit HTTPHeaders(DatabaseInstance &db);
-	// Out-of-line so the symbol is emitted/exported for loadable (WASM side-module) extensions.
 	DUCKDB_API ~HTTPHeaders();
 
 	void Insert(string key, string value);
@@ -169,7 +168,6 @@ private:
 
 struct HTTPResponse {
 	explicit HTTPResponse(HTTPStatusCode code);
-	// Out-of-line so the symbol is emitted/exported for loadable (WASM side-module) extensions.
 	DUCKDB_API ~HTTPResponse();
 
 	HTTPStatusCode status;
@@ -197,7 +195,6 @@ public:
 
 struct BaseRequest {
 	BaseRequest(RequestType type, const string &url, const HTTPHeaders &headers, HTTPParams &params);
-	// Out-of-line so the symbol is emitted/exported for loadable (WASM side-module) extensions.
 	// Non-virtual on purpose: these types carry no vtable and are only destroyed as their concrete
 	// stack type, so keeping the dtor non-virtual preserves object layout / ABI.
 	DUCKDB_API ~BaseRequest();

@@ -205,57 +205,6 @@ struct AllocatorFlushThresholdSetting {
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };
 
-struct AllowCommunityExtensionsSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "allow_community_extensions";
-	static constexpr const char *Description = "Allow loading extensions build by the community.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "true";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct AllowExtensionRepositoriesSetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "allow_extension_repositories";
-	static constexpr const char *Description =
-	    "Whether custom trusted extension repositories are 'allowed', 'forbidden' (which also distrusts existing "
-	    "repositories) or 'undecided' (the default: blocks adding new repositories, but keeps trusting existing ones). "
-	    "While the database is running the setting can only move from 'undecided' to 'allowed' or 'forbidden', or from "
-	    "'allowed' to 'forbidden'.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "undecided";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct AllowExtensionsMetadataMismatchSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "allow_extensions_metadata_mismatch";
-	static constexpr const char *Description = "Allow to load extensions with no compatible metadata.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct AllowPersistentSecretsSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "allow_persistent_secrets";
@@ -276,22 +225,6 @@ struct AllowUnredactedSecretsSetting {
 	using RETURN_TYPE = bool;
 	static constexpr const char *Name = "allow_unredacted_secrets";
 	static constexpr const char *Description = "Allow printing unredacted secrets.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "false";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct AllowUnsignedExtensionsSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "allow_unsigned_extensions";
-	static constexpr const char *Description = "Allow to load extensions with invalid or missing signatures.";
 	static constexpr const char *InputType = "BOOLEAN";
 	static constexpr bool IsDebug = false;
 	static constexpr bool IsDeprecated = false;
@@ -484,55 +417,6 @@ struct AutoCheckpointSkipWalThresholdSetting {
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
-struct AutoinstallExtensionRepositorySetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "autoinstall_extension_repository";
-	static constexpr const char *Description =
-	    "Overrides the custom endpoint for extension installation on autoloading. Falls back to "
-	    "custom_extension_repository, if not specified.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct AutoinstallKnownExtensionsSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "autoinstall_known_extensions";
-	static constexpr const char *Description =
-	    "Whether known extensions are allowed to be automatically installed when a query depends on them.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "true";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
-struct AutoloadKnownExtensionsSetting {
-	using RETURN_TYPE = bool;
-	static constexpr const char *Name = "autoload_known_extensions";
-	static constexpr const char *Description =
-	    "Whether known extensions are allowed to be automatically loaded when a query depends on them.";
-	static constexpr const char *InputType = "BOOLEAN";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "true";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-};
-
 struct BlockAllocatorMemorySetting {
 	using RETURN_TYPE = string;
 	static constexpr const char *Name = "block_allocator_memory";
@@ -645,21 +529,6 @@ struct CurrentTransactionInvalidationPolicySetting {
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct CustomExtensionRepositorySetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "custom_extension_repository";
-	static constexpr const char *Description = "Overrides the custom endpoint for extension installation.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, false, false};
-	static constexpr const char *DefaultValue = "";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 };
 
 struct CustomUserAgentSetting {
@@ -1788,56 +1657,6 @@ struct ExplainOutputFormatSetting {
 	static constexpr SettingAccess Access = {SettingContext::USER, false, false};
 	static constexpr const char *DefaultValue = "CLI";
 	static constexpr SettingScopeTarget Scope = SettingScopeTarget::LOCAL_DEFAULT;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct ExtensionDirectoriesSetting {
-	using RETURN_TYPE = vector<string>;
-	static constexpr const char *Name = "extension_directories";
-	static constexpr const char *Description = "Set the directories to store extensions in.";
-	static constexpr const char *InputType = "VARCHAR[]";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, true, false};
-	static void SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &parameter);
-	static void ResetGlobal(DatabaseInstance *db, DBConfig &config);
-	static Value GetSetting(const ClientContext &context);
-};
-
-struct ExtensionDirectorySetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "extension_directory";
-	static constexpr const char *Description = "Deprecated setting. Use extension_directories instead";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = true;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, true, false};
-	static constexpr const char *DefaultValue = "";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
-	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
-	static void OnSet(SettingCallbackInfo &info, Value &input);
-};
-
-struct ExtensionRepositoryDirectorySetting {
-	using RETURN_TYPE = string;
-	static constexpr const char *Name = "extension_repository_directory";
-	static constexpr const char *Description =
-	    "Set the directory in which trusted extension repositories are stored. This is the trust anchor for "
-	    "user-provided repositories, so while signature checking is enabled (allow_unsigned_extensions=false) it can "
-	    "only be set at startup, not while the database is running.";
-	static constexpr const char *InputType = "VARCHAR";
-	static constexpr bool IsDebug = false;
-	static constexpr bool IsDeprecated = false;
-	static constexpr bool NoResetAll = false;
-	static constexpr bool Rebind = false;
-	static constexpr SettingAccess Access = {SettingContext::SUPERUSER, true, false};
-	static constexpr const char *DefaultValue = "";
-	static constexpr SettingScopeTarget Scope = SettingScopeTarget::GLOBAL_ONLY;
 	static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();
 	static void OnSet(SettingCallbackInfo &info, Value &input);
 };

@@ -36,33 +36,6 @@
         ]
     },
     {
-        "name": "allow_community_extensions",
-        "description": "Allow loading extensions build by the community.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "true",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "allow_extension_repositories",
-        "description": "Whether custom trusted extension repositories are 'allowed', 'forbidden' (which also distrusts existing repositories) or 'undecided' (the default: blocks adding new repositories, but keeps trusting existing ones). While the database is running the setting can only move from 'undecided' to 'allowed' or 'forbidden', or from 'allowed' to 'forbidden'.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "undecided",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "allow_extensions_metadata_mismatch",
-        "description": "Allow to load extensions with no compatible metadata.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false"
-    },
-    {
         "name": "allow_persistent_secrets",
         "description": "Allow the creation of persistent secrets that are stored and loaded on restarts.",
         "type": "BOOLEAN",
@@ -72,16 +45,6 @@
     {
         "name": "allow_unredacted_secrets",
         "description": "Allow printing unredacted secrets.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "allow_unsigned_extensions",
-        "description": "Allow to load extensions with invalid or missing signatures.",
         "type": "BOOLEAN",
         "scope": "global",
         "default_value": "false",
@@ -179,28 +142,6 @@
         "default_value": "100000"
     },
     {
-        "name": "autoinstall_extension_repository",
-        "description": "Overrides the custom endpoint for extension installation on autoloading. Falls back to custom_extension_repository, if not specified.",
-        "type": "VARCHAR",
-        "internal_setting": "autoinstall_extension_repo",
-        "scope": "global",
-        "default_value": ""
-    },
-    {
-        "name": "autoinstall_known_extensions",
-        "description": "Whether known extensions are allowed to be automatically installed when a query depends on them.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "true"
-    },
-    {
-        "name": "autoload_known_extensions",
-        "description": "Whether known extensions are allowed to be automatically loaded when a query depends on them.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "true"
-    },
-    {
         "name": "block_allocator_memory",
         "description": "Physical memory that the block allocator is allowed to use. This memory is allocated once, never freed, and cannot be reduced.",
         "type": "VARCHAR",
@@ -265,14 +206,6 @@
         "on_callbacks": [
             "set"
         ]
-    },
-    {
-        "name": "custom_extension_repository",
-        "description": "Overrides the custom endpoint for extension installation.",
-        "type": "VARCHAR",
-        "internal_setting": "custom_extension_repo",
-        "scope": "global",
-        "default_value": ""
     },
     {
         "name": "custom_user_agent",
@@ -898,37 +831,6 @@
         "default_scope": "local",
         "default_value": "CLI",
         "context": "user"
-    },
-    {
-        "name": "extension_directories",
-        "description": "Set the directories to store extensions in.",
-        "type": "VARCHAR[]",
-        "scope": "global",
-        "custom_implementation": true,
-        "superuser_read": true
-    },
-    {
-        "name": "extension_directory",
-        "description": "Deprecated setting. Use extension_directories instead",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "is_deprecated": true,
-        "on_callbacks": [
-            "set"
-        ],
-        "superuser_read": true
-    },
-    {
-        "name": "extension_repository_directory",
-        "description": "Set the directory in which trusted extension repositories are stored. This is the trust anchor for user-provided repositories, so while signature checking is enabled (allow_unsigned_extensions=false) it can only be set at startup, not while the database is running.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "superuser_read": true
     },
     {
         "name": "external_file_cache_local_max_block_size",

@@ -1,14 +1,30 @@
 #include "iresearch/main/database_path_and_type.hpp"
 
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/storage/magic_bytes.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
+string DBPathAndType::ExtensionPrefix(const string &path) {
+	auto first_colon = path.find(':');
+	if (first_colon == string::npos || first_colon < 2) { // needs to be at least two characters because windows c: ...
+		return "";
+	}
+	if (path.substr(first_colon, 3) == "://") {
+		return "";
+	}
+	auto prefix = path.substr(0, first_colon);
+	for (auto &ch : prefix) {
+		if (!isalnum(static_cast<unsigned char>(ch)) && ch != '_') {
+			return "";
+		}
+	}
+	return prefix;
+}
+
 void DBPathAndType::ExtractExtensionPrefix(string &path, string &db_type) {
-	auto extension = ExtensionHelper::ExtractExtensionPrefixFromPath(path);
+	auto extension = ExtensionPrefix(path);
 	if (!extension.empty()) {
 		// path is prefixed with an extension - remove the first occurrence of it
 		path = path.substr(extension.length() + 1);

@@ -1,4 +1,4 @@
-#include "iresearch/parquet/parquet_extension.hpp"
+#include "iresearch/duckdb.hpp"
 
 #include <stdint.h>
 #include <string>
@@ -1048,24 +1048,6 @@ static void LoadInternal(ExtensionLoader &loader) {
 	    "Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.",
 	    LogicalType::BOOLEAN, Value::BOOLEAN(true));
 }
-
-// LCOV_EXCL_START
-void ParquetExtension::Load(ExtensionLoader &loader) {
-	LoadInternal(loader);
-}
-
-std::string ParquetExtension::Name() {
-	return "parquet";
-}
-
-std::string ParquetExtension::Version() const {
-#ifdef EXT_VERSION_PARQUET
-	return EXT_VERSION_PARQUET;
-#else
-	return "";
-#endif
-}
-// LCOV_EXCL_STOP
 
 } // namespace duckdb
 

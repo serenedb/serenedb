@@ -3,7 +3,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/extension_helper.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -22,27 +22,8 @@
 
 namespace duckdb {
 
-static bool TryLoadExtensionForReplacementScan(ClientContext &context, const string &table_name) {
-	auto lower_name = StringUtil::Lower(table_name);
-	if (!Settings::Get<AutoloadKnownExtensionsSetting>(context)) {
-		return false;
-	}
-
-	for (const auto &entry : EXTENSION_FILE_POSTFIXES) {
-		if (StringUtil::EndsWith(lower_name, entry.name)) {
-			ExtensionHelper::AutoLoadExtension(context, entry.extension);
-			return true;
-		}
-	}
-
-	for (const auto &entry : EXTENSION_FILE_CONTAINS) {
-		if (StringUtil::Contains(lower_name, entry.name)) {
-			ExtensionHelper::AutoLoadExtension(context, entry.extension);
-			return true;
-		}
-	}
-
-	return false;
+static bool IsFilePath(const string &name) {
+	return StringUtil::Contains(name, ".") || StringUtil::Contains(name, "/") || StringUtil::Contains(name, "\\");
 }
 
 BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTableRef &ref) {
@@ -228,18 +209,10 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			return replacement_scan_bind_result;
 		}
 
-		// Try autoloading an extension, then retry the replacement scan bind
 		auto full_path = ReplacementScan::GetFullPath(ref.GetQualifiedName());
-		auto extension_loaded = TryLoadExtensionForReplacementScan(context, full_path);
-		if (extension_loaded) {
-			replacement_scan_bind_result = BindWithReplacementScan(context, ref);
-			if (replacement_scan_bind_result.plan) {
-				return replacement_scan_bind_result;
-			}
-		}
 		auto &config = DBConfig::GetConfig(context);
 		if (context.config.use_replacement_scans && Settings::Get<EnableExternalAccessSetting>(config) &&
-		    ExtensionHelper::IsFullPath(full_path) &&
+		    IsFilePath(full_path) &&
 		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
 			auto &fs = FileSystem::GetFileSystem(context);
 			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {

@@ -7,7 +7,6 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 namespace duckdb {

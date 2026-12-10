@@ -6,17 +6,14 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/http/http_util.hpp"
 #include "iresearch/main/http/http_transport_manager.hpp"
-#include "iresearch/main/extension/external_extension_provider.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/execution/index/index_type_set.hpp"
-#include "iresearch/execution/operator/helper/physical_set.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/function/compression_function.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/capi/extension_api.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/database_file_opener.hpp"
@@ -26,7 +23,6 @@
 #include "iresearch/main/database_path_and_type.hpp"
 #include "iresearch/main/db_instance_cache.hpp"
 #include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/result_set_manager.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -70,7 +66,6 @@ DBConfig::DBConfig() {
 	error_manager = make_uniq<ErrorManager>();
 	secret_manager = make_uniq<SecretManager>();
 	http_transport_manager = HTTPTransportManager::Create(make_shared_ptr<HTTPUtil>());
-	external_extension_provider = make_shared_ptr<ExternalExtensionProvider>();
 	callback_manager = make_uniq<ExtensionCallbackManager>();
 }
 
@@ -89,8 +84,6 @@ DBConfig::~DBConfig() {
 
 DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
 	config.is_user_config = false;
-	create_api_v1 = nullptr;
-	invoke_capi_v2 = nullptr;
 }
 
 DatabaseInstance::~DatabaseInstance() {
@@ -218,8 +211,7 @@ shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(ClientCont
 	}
 	if (!options.db_type.empty()) {
 		// Find the storage extension for this database file.
-		auto extension_name = ExtensionHelper::ApplyExtensionAlias(options.db_type);
-		auto storage_extension = StorageExtension::Find(config, extension_name);
+		auto storage_extension = StorageExtension::Find(config, options.db_type);
 		if (!storage_extension) {
 			throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 		}
@@ -253,62 +245,15 @@ void DatabaseInstance::CreateMainDatabase() {
 	con.Commit();
 }
 
-static void ThrowExtensionSetUnrecognizedOptions(const identifier_map_t<Value> &unrecognized_options) {
-	D_ASSERT(!unrecognized_options.empty());
-
-	vector<duckdb::Identifier> options;
-	for (auto &kv : unrecognized_options) {
-		options.push_back(kv.first);
+void DatabaseInstance::CheckUnrecognizedOptions() {
+	if (config.options.unrecognized_options.empty()) {
+		return;
 	}
-	auto concatenated = StringUtil::Join(options, ", ");
-	throw InvalidInputException("The following options were not recognized: " + concatenated);
-}
-
-void DatabaseInstance::LoadExtensionSettings() {
-	// copy the map, to protect against modifications during
-	auto unrecognized_options_copy = config.options.unrecognized_options;
-
-	if (Settings::Get<AutoloadKnownExtensionsSetting>(*this)) {
-		if (unrecognized_options_copy.empty()) {
-			// Nothing to do
-			return;
-		}
-
-		Connection con(*this);
-		con.BeginTransaction();
-
-		for (auto &option : unrecognized_options_copy) {
-			auto &name = option.first;
-			auto &value = option.second;
-
-			auto extension_name = ExtensionHelper::FindExtensionInEntries(name, EXTENSION_SETTINGS);
-			if (extension_name.empty()) {
-				continue;
-			}
-			if (!ExtensionHelper::TryAutoLoadExtension(*this, extension_name)) {
-				throw InvalidInputException(
-				    "To set the %s setting, the %s extension needs to be loaded. But it could not be autoloaded.", name,
-				    extension_name);
-			}
-			ExtensionOption extension_option;
-			if (!config.TryGetExtensionOption(name, extension_option)) {
-				throw InternalException("Extension %s did not provide the %s config setting", extension_name, name);
-			}
-			// if the extension provided the option, it should no longer be unrecognized.
-			D_ASSERT(config.options.unrecognized_options.find(name) == config.options.unrecognized_options.end());
-			auto &context = *con.context;
-			PhysicalSet::SetExtensionVariable(context, extension_option, name, SetScope::GLOBAL, value);
-		}
-
-		con.Commit();
+	vector<Identifier> options;
+	for (auto &entry : config.options.unrecognized_options) {
+		options.push_back(entry.first);
 	}
-	if (!config.options.unrecognized_options.empty()) {
-		ThrowExtensionSetUnrecognizedOptions(config.options.unrecognized_options);
-	}
-}
-
-static duckdb_ext_api_v1 CreateAPIv1Wrapper() {
-	return CreateAPIv1();
+	throw InvalidInputException("The following options were not recognized: " + StringUtil::Join(options, ", "));
 }
 
 void DatabaseInstance::Initialize(const char *database_path, DBConfig *user_config) {
@@ -349,16 +294,6 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	}
 
 	Configure(*config_ptr, database_path);
-	// publish what this binary links, unless the config already carries a set handed to us
-	ExtensionHelper::RegisterLinkedExtensions(config);
-	for (auto &linked : config.linked_extensions) {
-		if (linked.database_callback) {
-			linked.database_callback(*this);
-		}
-	}
-
-	create_api_v1 = CreateAPIv1Wrapper;
-	invoke_capi_v2 = InvokeCAPIV2Entrypoint;
 
 	db_file_system = make_uniq<DatabaseFileSystem>(*this, true);
 	internal_file_system = make_uniq<DatabaseFileSystem>(*this, false);
@@ -387,37 +322,28 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	config.buffer_pool->SetObjectCache(object_cache.get());
 	shared_object_cache = make_uniq<SharedObjectCache>(config.buffer_pool);
 	connection_manager = make_uniq<ConnectionManager>();
-	extension_manager = make_uniq<ExtensionManager>(*this);
 
 	// initialize the secret manager
 	config.secret_manager->Initialize(*this);
 
 	// initialize the system catalog
 	db_manager->InitializeSystemCatalog();
+	RegisterBuiltinExtensions();
 
 	// resolve the type of the database we are opening
 	auto &fs = FileSystem::GetFileSystem(*this);
 	DBPathAndType::ResolveDatabaseType(fs, config.options.database_path, config.options.database_type);
 
-	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb")) {
-		// if we are opening an extension database - load the extension
-		if (!config.file_system) {
-			throw InternalException("No file system!?");
-		}
-		auto storage_extension = StorageExtension::Find(config, config.options.database_type);
-		if (!storage_extension) {
-			ExtensionHelper::LoadExternalExtension(*this, *config.file_system, {config.options.database_type});
-		}
+	if (!config.options.database_type.empty() && !StringUtil::CIEquals(config.options.database_type, "duckdb") &&
+	    !StorageExtension::Find(config, config.options.database_type)) {
+		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}
 
-	LoadExtensionSettings();
+	CheckUnrecognizedOptions();
 }
 
 DuckDB::DuckDB(const char *path, DBConfig *new_config) : instance(make_shared_ptr<DatabaseInstance>()) {
 	instance->Initialize(path, new_config);
-	if (instance->config.options.load_extensions) {
-		ExtensionHelper::LoadAllExtensions(*this);
-	}
 	instance->db_manager->FinalizeStartup();
 }
 
@@ -427,11 +353,7 @@ DuckDB::DuckDB(const string &path, DBConfig *config) : DuckDB(path.c_str(), conf
 shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
 	auto instance = make_shared_ptr<DatabaseInstance>();
 	instance->InitializeEmpty(config);
-	auto db = make_shared_ptr<DuckDB>(*instance);
-	if (instance->config.options.load_extensions) {
-		ExtensionHelper::LoadAllExtensions(*db);
-	}
-	return db;
+	return make_shared_ptr<DuckDB>(*instance);
 }
 
 DuckDB::DuckDB(DatabaseInstance &instance_p) : instance(instance_p.shared_from_this()) {
@@ -778,10 +700,6 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-ExtensionManager &DatabaseInstance::GetExtensionManager() {
-	return *extension_manager;
-}
-
 FileSystem &DuckDB::GetFileSystem() {
 	return instance->GetFileSystem();
 }
@@ -801,9 +719,6 @@ Allocator &Allocator::Get(AttachedDatabase &db) {
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
-	// carry over a capability set handed to us, so a database created by code with its own copy of
-	// DuckDB can be given the extensions the binary that created it links
-	config.linked_extensions = new_config.linked_extensions;
 
 	if (Settings::Get<DuckDBAPISetting>(*this).empty()) {
 		config.SetOptionByName("duckdb_api", "cpp");
@@ -910,14 +825,6 @@ idx_t DuckDB::NumberOfThreads() {
 	return instance->NumberOfThreads();
 }
 
-bool DatabaseInstance::ExtensionIsLoaded(const string &name) {
-	return extension_manager->ExtensionIsLoaded(name);
-}
-
-bool DuckDB::ExtensionIsLoaded(const std::string &name) {
-	return instance->ExtensionIsLoaded(name);
-}
-
 SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key, Value &result) const {
 	// check the session values
 	auto &db_config = DBConfig::GetConfig(*this);
@@ -942,19 +849,7 @@ shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
 		return GetMbedTLSUtil(force_mbedtls);
 	}
 
-	if (!config.encryption_util) {
-		// No encryption_util, attempt to get a hold of httpfs
-		if (read_only) {
-			// load is attempted, but no install is performed
-			ExtensionHelper::TryAutoLoadAvailableExtension(*this, "httpfs");
-		} else {
-			// load is attempted, otherwise install+load
-			ExtensionHelper::TryAutoLoadExtension(*this, "httpfs");
-		}
-	}
-
 	if (config.encryption_util) {
-		// already available (potentially via httpfs loading)
 		return config.encryption_util;
 	}
 
@@ -970,18 +865,6 @@ shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
 
 ValidChecker &DatabaseInstance::GetValidChecker() {
 	return db_validity;
-}
-
-const duckdb_ext_api_v1 DatabaseInstance::GetExtensionAPIV1() {
-	D_ASSERT(create_api_v1);
-	return create_api_v1();
-}
-
-void DatabaseInstance::InvokeExtensionEntrypointV2(const ExtensionInitResult &init_result, const string &extension_name,
-                                                   ext_init_c_api_v2_fun_t init_fun,
-                                                   optional_ptr<ClientContext> context, bool statically_linked) {
-	D_ASSERT(invoke_capi_v2);
-	invoke_capi_v2(*this, init_result, extension_name, init_fun, context, statically_linked);
 }
 
 LogManager &DatabaseInstance::GetLogManager() const {

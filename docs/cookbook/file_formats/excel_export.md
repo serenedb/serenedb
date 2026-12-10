@@ -24,10 +24,6 @@ The result of a query can also be directly exported to an Excel file:
 
 <SqlLogicTest id="cookbook/file_formats/excel_export/example_003" />
 
-Or:
-
-<SqlLogicTest id="cookbook/file_formats/excel_export/example_004" />
-
 To write the column names as the first row in the Excel file, use the `HEADER` option:
 
 <SqlLogicTest id="cookbook/file_formats/excel_export/example_005" />

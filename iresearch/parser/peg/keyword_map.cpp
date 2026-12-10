@@ -189,8 +189,6 @@ DefaultKeywordMaps DuckDBKeywordHelper::InitializeKeywordMaps() {
 	unreserved_keyword_map.insert("explain");
 	unreserved_keyword_map.insert("export");
 	unreserved_keyword_map.insert("export_state");
-	unreserved_keyword_map.insert("extension");
-	unreserved_keyword_map.insert("extensions");
 	unreserved_keyword_map.insert("external");
 	unreserved_keyword_map.insert("family");
 	unreserved_keyword_map.insert("filter");
@@ -227,7 +225,6 @@ DefaultKeywordMaps DuckDBKeywordHelper::InitializeKeywordMaps() {
 	unreserved_keyword_map.insert("input");
 	unreserved_keyword_map.insert("insensitive");
 	unreserved_keyword_map.insert("insert");
-	unreserved_keyword_map.insert("install");
 	unreserved_keyword_map.insert("instead");
 	unreserved_keyword_map.insert("invoker");
 	unreserved_keyword_map.insert("isolation");
@@ -240,7 +237,6 @@ DefaultKeywordMaps DuckDBKeywordHelper::InitializeKeywordMaps() {
 	unreserved_keyword_map.insert("leakproof");
 	unreserved_keyword_map.insert("level");
 	unreserved_keyword_map.insert("listen");
-	unreserved_keyword_map.insert("load");
 	unreserved_keyword_map.insert("local");
 	unreserved_keyword_map.insert("location");
 	unreserved_keyword_map.insert("lock");

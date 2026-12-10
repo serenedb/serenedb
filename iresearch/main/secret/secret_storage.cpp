@@ -8,7 +8,6 @@
 #include "iresearch/common/serializer/buffered_file_reader.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/function/function_set.hpp"
-#include "iresearch/main/extension_helper.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"

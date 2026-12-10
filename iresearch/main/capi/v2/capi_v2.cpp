@@ -29,10 +29,6 @@ auto GetErrorCodeFromExceptionType(ExceptionType type) -> DUCKDB_V2_ERROR {
 		return DUCKDB_V2_ERROR_RESOURCE_CONNECTION;
 	case ExceptionType::DEPENDENCY:
 		return DUCKDB_V2_ERROR_RESOURCE_DEPENDENCY;
-	case ExceptionType::MISSING_EXTENSION:
-		return DUCKDB_V2_ERROR_RESOURCE_MISSING_EXTENSION;
-	case ExceptionType::AUTOLOAD:
-		return DUCKDB_V2_ERROR_RESOURCE_AUTOLOAD;
 	case ExceptionType::RESOURCE_IN_USE:
 		return DUCKDB_V2_ERROR_RESOURCE_IN_USE;
 	// Type
@@ -139,11 +135,6 @@ auto TryGetExceptionTypeFromErrorCode(DUCKDB_V2_ERROR code) -> optional<Exceptio
 	case DUCKDB_V2_ERROR_RESOURCE_DEPENDENCY:
 		return ExceptionType::DEPENDENCY;
 
-	case DUCKDB_V2_ERROR_RESOURCE_MISSING_EXTENSION:
-		return ExceptionType::MISSING_EXTENSION;
-
-	case DUCKDB_V2_ERROR_RESOURCE_AUTOLOAD:
-		return ExceptionType::AUTOLOAD;
 	case DUCKDB_V2_ERROR_RESOURCE_IN_USE:
 		return ExceptionType::RESOURCE_IN_USE;
 	// Type

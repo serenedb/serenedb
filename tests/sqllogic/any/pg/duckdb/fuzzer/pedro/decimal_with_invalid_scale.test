@@ -1,0 +1,6 @@
+mode skip https://github.com/serenedb/serenedb/issues/3020
+# scale is bigger than width, and both these numbers are ginormous
+statement error
+CREATE TABLE x(x DECIMAL(38763269, 77914819));
+----
+<slt:ignore>db error: ERROR: NUMERIC precision 38763269 must be between 1 and 1000<slt:ignore>

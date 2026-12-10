@@ -1,0 +1,98 @@
+show-column-names false
+
+# description: Test correct behavior of various string functions under complex unicode characters
+
+# length_grapheme returns the number of grapheme clusters
+query
+SELECT length_grapheme('S̈a')
+----
+2
+
+query
+SELECT length_grapheme('🤦🏼‍♂️')
+----
+1
+
+query
+SELECT length_grapheme('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+7
+
+# length returns the number of unicode codepoints
+query
+SELECT length('S̈a')
+----
+3
+
+query
+SELECT length('🤦🏼‍♂️')
+----
+5
+
+query
+SELECT length('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+19
+
+# strlen returns size in bytes
+query
+SELECT strlen('🤦🏼‍♂️')
+----
+17
+
+query
+SELECT strlen('S̈a')
+----
+4
+
+# reverse with grapheme clusters
+query
+SELECT REVERSE('S̈a︍')
+----
+a︍S̈
+
+query
+SELECT REVERSE('Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍A̴̵̜̰͔ͫ͗͢')
+----
+A̴̵̜̰͔ͫ͗͢Z͑ͫ̓ͪ̂ͫ̽͏̴̙̤̞͉͚̯̞̠͍
+
+query
+SELECT REVERSE('🤦🏼‍♂️')
+----
+🤦🏼‍♂️
+
+query
+SELECT REVERSE('🤦🏼‍♂️ L🤦🏼‍♂️R 🤦🏼‍♂️')
+----
+🤦🏼‍♂️ R🤦🏼‍♂️L 🤦🏼‍♂️
+
+query
+SELECT REVERSE('MotörHead')
+----
+daeHrötoM
+
+# substring with grapheme clusters
+query
+SELECT substring_grapheme('🤦🏼‍♂️🤦🏼‍♂️🤦🏼‍♂️', 1, 1)
+----
+🤦🏼‍♂️
+
+query
+SELECT substring_grapheme('S̈a︍', 2, 1)
+----
+a︍
+
+query
+SELECT substring_grapheme('test: 🤦🏼‍♂️hello🤦🏼‍♂️ world', 7, 7)
+----
+🤦🏼‍♂️hello🤦🏼‍♂️
+
+query
+SELECT substring_grapheme('S̈a', 1, 1)
+----
+S̈
+
+query
+SELECT substring_grapheme('S̈a︍', -1, 1)
+----
+a︍

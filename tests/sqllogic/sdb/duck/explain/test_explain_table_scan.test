@@ -1,0 +1,19 @@
+mode skip https://github.com/serenedb/serenedb/issues/3073
+show-column-names false
+control comparemode duckdb
+
+# description: Test explain of table scans
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3), (NULL, NULL)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM integers
+----
+physical_plan	<REGEX>:.*Table: .*.integers.*

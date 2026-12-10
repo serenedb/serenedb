@@ -1,5 +1,6 @@
 ---
 title: CREATE VIEW
+description: "Save a query as a view with CREATE VIEW or CREATE OR REPLACE VIEW, rename its columns, and share only some rows with CREATE SECURE VIEW."
 split: headings
 ---
 
@@ -39,3 +40,17 @@ The SQL query behind an existing view can be read from the PostgreSQL-compatible
 If a schema name is given then the view is created in the specified schema. Otherwise, it is created in the current schema. Temporary views exist in a special schema, so a schema name cannot be given when creating a temporary view. The name of the view must be distinct from the name of any other view, table, sequence or index in the same schema.
 
 A view's query keeps the tables, views and functions its names referred to when the view was created: the `search_path` and temporary objects of a session that queries the view do not change what it reads or calls. Only a temporary view resolves names among the temporary objects of its session.
+
+## Secure views
+
+A view can give a role some of a table's rows: grant `SELECT` on the view and not on the table. `CREATE SECURE VIEW` makes sure that a query on such a view reveals nothing about the rows the view leaves out:
+
+- A condition or function in the query that can fail, such as a cast, runs only on the rows the view returns. Its error can't show a hidden value.
+- `stats()` on a column of the view shows no values from the hidden rows.
+- `EXPLAIN` shows the view as one step, with the conditions the query applies to it. The view's own query stays hidden.
+
+Here the cast would fail on the hidden row, and the query returns the matching row of the view:
+
+<SqlLogicTest id="sql/statements/create_view/index/example_005" />
+
+A query on a secure view can be slower than the same query on a plain view, because conditions that can fail wait until the view has filtered its rows.

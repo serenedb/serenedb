@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3064
+show-column-names false
+
+# description: Search paths retain escaped quotes and their permissive quoting rules
+
+statement ok
+CREATE SCHEMA "sch,ema""name";
+
+statement ok
+SET search_path = '"sch,ema""name"';
+
+statement ok
+CREATE TABLE t AS SELECT 42 AS i;
+
+query
+SELECT * FROM "sch,ema""name".t;
+----
+42
+
+query
+SELECT current_schema();
+----
+sch,ema"name
+
+statement ok
+CREATE SCHEMA prequotedsuffix;
+
+statement ok
+SET search_path = 'pre"quoted"suffix,"sch,ema""name"';
+
+query
+SELECT current_schema();
+----
+prequotedsuffix
+
+query
+SELECT * FROM t;
+----
+42
+
+statement error Unterminated quote in qualified name
+SET search_path = '"unterminated';

@@ -1,0 +1,7 @@
+mode skip https://github.com/serenedb/serenedb/issues/3062
+show-column-names false
+control comparemode duckdb
+
+# attaching the same database with a different alias throws an exception
+statement error already attached
+CREATE DATABASE IF NOT EXISTS db2;

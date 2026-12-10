@@ -1,6 +1,7 @@
 ---
 title: Parquet Import and Export Tips
 sidebar_label: Tips
+description: "Read Parquet files with different columns using union_by_name, and control written files with PER_THREAD_OUTPUT, ROW_GROUP_SIZE and ROW_GROUPS_PER_FILE."
 split: headings
 ---
 

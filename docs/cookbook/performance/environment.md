@@ -1,10 +1,11 @@
 ---
-layout: docu
 redirect_from:
 - /docs/guides/performance/environment
 - /docs/preview/guides/performance/environment
 - /docs/stable/guides/performance/environment
-title: Environment
+title: "Environment: hardware and operating system setup"
+sidebar_label: Environment
+description: "Plan a SereneDB server's hardware: how much memory each thread needs and which disks to use. Raise Linux limits such as vm.max_map_count."
 split: page
 ---
 
@@ -115,7 +116,7 @@ Therefore, it's recommended to use a Linux distribution with glibc for performan
 
 #### File Descriptors and Memory Maps
 
-SereneDB keeps many files open at once — the write-ahead log, attached DuckDB database files, external Parquet, CSV and JSON sources and, above all, the per-segment files of tables and of [inverted indexes](../../sql/indexes/inverted/index.md) on views — and it memory-maps those segment files. Two Linux limits therefore matter for search-heavy and large workloads.
+SereneDB keeps many files open at once — the write-ahead log, external Parquet, CSV and JSON sources and, above all, the per-segment files of tables and of [inverted indexes](../../sql/indexes/inverted/index.md) on views — and it memory-maps those segment files. Two Linux limits therefore matter for search-heavy and large workloads.
 
 **Open files (`RLIMIT_NOFILE`).**
 On startup SereneDB raises its own _soft_ open-file limit to 65535, or to the _hard_ limit if that is lower. Raising the hard limit requires elevated privileges, so set it before starting the server if it sits below that. The `.deb` package's service does this for you (`LimitNOFILE=131072`); for a [shell-script](../../installation/shell-script.md) or [tarball](../../installation/tarball.md) install, raise it yourself first:

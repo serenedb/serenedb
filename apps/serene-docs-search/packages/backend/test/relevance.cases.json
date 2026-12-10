@@ -51,7 +51,7 @@
     { "cat": "semantic", "q": "fix typos in search queries", "expect": ["/docs/cookbook/search/spell-correction", "/docs/cookbook/search/fuzzy-search"] },
     { "cat": "semantic", "q": "combine keyword and vector results", "expect": ["/docs/sql/indexes/inverted/hybrid-search", "/docs/cookbook/search/hybrid-search", "/docs/cookbook/search/reciprocal-rank-fusion"] },
     { "cat": "semantic", "q": "import csv files", "expect": ["/docs/cookbook/file_formats/csv_import", "/docs/data_import_and_export/csv"] },
-    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/cookbook/network_cloud_storage/s3_import", "/docs/cookbook/network_cloud_storage/duckdb_over_https_or_s3", "/docs/cookbook/network_cloud_storage/s3_iceberg_import"] },
+    { "cat": "semantic", "q": "load data from s3", "expect": ["/docs/cookbook/network_cloud_storage/s3_import", "/docs/cookbook/network_cloud_storage/s3_iceberg_import"] },
     { "cat": "semantic", "q": "out of memory errors", "expect": ["/docs/cookbook/performance/oom"] },
     { "cat": "semantic", "q": "why is my query slow", "expect": ["/docs/cookbook/performance/my_workload_is_slow", "/docs/cookbook/performance/profiling", "/docs/cookbook/performance/how_to_tune_workloads"] },
     { "cat": "semantic", "q": "connect with python", "expect": ["/docs/clients/python"] },

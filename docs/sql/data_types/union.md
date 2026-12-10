@@ -1,6 +1,7 @@
 ---
 title: Union Type
 sidebar_label: Union
+description: "The UNION type holds one of several tagged members in each value. Create values with union_value, read members with union_extract, and cast between unions."
 split: headings
 ---
 

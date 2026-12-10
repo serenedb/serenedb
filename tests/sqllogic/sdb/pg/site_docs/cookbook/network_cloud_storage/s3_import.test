@@ -15,6 +15,7 @@ control substitution on
 statement ok
 CREATE OR REPLACE SECRET s3_import_${__DATABASE__} (
     TYPE s3,
+    SCOPE 's3://docs-example-s3-import',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     REGION 'us-east-1'
@@ -33,6 +34,7 @@ CREATE OR REPLACE SECRET s3_import_${__DATABASE__} (
 statement ok
 CREATE OR REPLACE SECRET s3_import_${__DATABASE__} (
     TYPE s3,
+    SCOPE 's3://docs-example-s3-import',
     KEY_ID 'AKIAIOSFODNN7EXAMPLE',
     SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
     REGION 'us-east-1'

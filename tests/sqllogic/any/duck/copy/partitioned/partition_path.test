@@ -1,0 +1,425 @@
+mode skip https://github.com/serenedb/serenedb/issues/3067
+show-column-names false
+
+control substitution on
+
+# description: Test the PARTITION_PATH option, which computes the directory of each partition
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE sales AS
+SELECT i AS id,
+       DATE '2024-01-15' + (i * 20)::INTEGER AS d,
+       CASE i % 3 WHEN 0 THEN 'eu' WHEN 1 THEN 'us' ELSE NULL END AS region
+FROM range(10) t(i);
+
+# map partition values to custom directories
+statement ok
+COPY sales TO '${__TEST_DIR__}/partition_path_case' (FORMAT parquet, PARTITION_BY (region),
+PARTITION_PATH CASE WHEN region = 'eu' THEN 'europe' ELSE 'region=' || coalesce(region, 'unknown') END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_case/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_parquet('${__TEST_DIR__}/partition_path_case/**/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+europe	4
+region=unknown	3
+region=us	3
+
+# nested directories
+statement ok
+COPY (SELECT *, year(d) AS y, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_date' (FORMAT parquet,
+PARTITION_BY (y, m), PARTITION_PATH format('{}/{:02d}', y, m));
+
+query
+SELECT dir, count(*), count(DISTINCT filename) FROM (
+	SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_date/(.*)/[^/]*$', 1) AS dir, filename
+	FROM read_parquet('${__TEST_DIR__}/partition_path_date/*/*/*.parquet', hive_partitioning = false)
+) GROUP BY dir ORDER BY dir;
+----
+2024/01	1	1
+2024/02	2	1
+2024/03	1	1
+2024/04	2	1
+2024/05	1	1
+2024/06	2	1
+2024/07	1	1
+
+# multiple partition columns, writing the partition columns
+statement ok
+COPY (SELECT *, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_multi' (FORMAT parquet,
+PARTITION_BY (region, m), PARTITION_PATH coalesce(region, 'none') || '/month_' || m::VARCHAR, WRITE_PARTITION_COLUMNS);
+
+query
+SELECT count(*), count(DISTINCT regexp_extract(replace(filename, '\', '/'), 'partition_path_multi/(.*)/[^/]*$', 1))
+FROM read_parquet('${__TEST_DIR__}/partition_path_multi/*/month_*/*.parquet', hive_partitioning = false);
+----
+10	10
+
+query
+SELECT count(*) FROM (
+	SELECT id, d, region, month(d) FROM sales
+	EXCEPT
+	SELECT id, d, region, m FROM read_parquet('${__TEST_DIR__}/partition_path_multi/*/*/*.parquet', hive_partitioning = false)
+);
+----
+0
+
+# a CASE over multiple partition columns
+statement ok
+CREATE TABLE regions AS SELECT * FROM (VALUES
+	(1, 'eu', 'us-east-1'), (2, 'eu', 'us-west-2'), (3, 'us', 'us-east-1'), (4, 'eu', 'us-east-1'), (5, 'us', NULL)
+) v(id, region, other_col);
+
+statement ok
+COPY regions TO '${__TEST_DIR__}/partition_path_multi_case' (FORMAT parquet, PARTITION_BY (region, other_col),
+PARTITION_PATH CASE WHEN region = 'eu' AND other_col = 'us-east-1' THEN 'val1/val2'
+ELSE 'region=' || region || '/other_col=' || coalesce(other_col, '__HIVE_DEFAULT_PARTITION__') END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_multi_case/(.*)/[^/]*$', 1) AS dir, list(id ORDER BY id)
+FROM read_parquet('${__TEST_DIR__}/partition_path_multi_case/*/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+region=eu/other_col=us-west-2	{2}
+region=us/other_col=__HIVE_DEFAULT_PARTITION__	{5}
+region=us/other_col=us-east-1	{3}
+val1/val2	{1,4}
+
+# || propagates NULL
+statement error PARTITION_PATH evaluated to NULL for partition region=us, other_col=NULL
+COPY regions TO '${__TEST_DIR__}/partition_path_multi_case_null' (FORMAT parquet, PARTITION_BY (region, other_col),
+PARTITION_PATH 'region=' || region || '/other_col=' || other_col);
+
+# partitions cannot share a directory
+statement error in the same directory "all"
+COPY sales TO '${__TEST_DIR__}/partition_path_const' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH 'all');
+
+# every partition needs a directory of its own, so the path cannot be empty
+statement error PARTITION_PATH evaluated to an empty path for partition region=eu
+COPY (FROM sales WHERE region = 'eu') TO '${__TEST_DIR__}/partition_path_empty' (FORMAT parquet, PARTITION_BY (region),
+PARTITION_PATH '');
+
+statement error PARTITION_PATH evaluated to an empty path for partition
+COPY sales TO '${__TEST_DIR__}/partition_path_empty_dot' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH './');
+
+# a partition directory can be nested inside the directory of another partition
+statement ok
+CREATE TABLE countries AS SELECT * FROM (VALUES (1, 'eu', NULL), (2, 'eu', 'de'), (3, 'us', NULL), (4, 'eu', 'fr'))
+v(id, region, country);
+
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN country IS NULL THEN region ELSE region || '/' || country END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_nested/(.*)/[^/]*$', 1) AS dir, list(id ORDER BY id)
+FROM read_parquet(['${__TEST_DIR__}/partition_path_nested/*/*.parquet', '${__TEST_DIR__}/partition_path_nested/*/*/*.parquet'],
+hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+eu	{1}
+eu/de	{2}
+eu/fr	{4}
+us	{3}
+
+# the nested partitions can also be several levels deep
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested_deep' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN country IS NULL THEN region ELSE region || '/a/b/' || country END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_nested_deep/(.*)/[^/]*$', 1) AS dir, list(id)
+FROM read_parquet('${__TEST_DIR__}/partition_path_nested_deep/**/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+eu	{1}
+eu/a/b/de	{2}
+eu/a/b/fr	{4}
+us	{3}
+
+# a custom partition location can be nested inside the hive directory of another partition
+statement ok
+COPY countries TO '${__TEST_DIR__}/partition_path_nested_hive' (FORMAT parquet, PARTITION_BY (region, country),
+PARTITION_PATH CASE WHEN region = 'eu' AND country = 'fr' THEN 'region=us/country=__HIVE_DEFAULT_PARTITION__/other'
+ELSE path_join(hive_partition_component('region', region), hive_partition_component('country', country)) END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_nested_hive/(.*)/[^/]*$', 1) AS dir, list(id)
+FROM read_parquet('${__TEST_DIR__}/partition_path_nested_hive/**/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+region=eu/country=__HIVE_DEFAULT_PARTITION__	{1}
+region=eu/country=de	{2}
+region=us/country=__HIVE_DEFAULT_PARTITION__	{3}
+region=us/country=__HIVE_DEFAULT_PARTITION__/other	{4}
+
+# partition directories sharing a name prefix are distinct
+statement ok
+COPY (FROM (VALUES (1, 'eu'), (2, 'europe'), (3, 'eu-west')) v(id, region)) TO '${__TEST_DIR__}/partition_path_prefix'
+(FORMAT parquet, PARTITION_BY (region), PARTITION_PATH region);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_prefix/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_parquet('${__TEST_DIR__}/partition_path_prefix/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+eu	1
+eu-west	1
+europe	1
+
+# non-VARCHAR results are cast, parentheses are allowed
+statement ok
+COPY (SELECT *, month(d) AS m FROM sales) TO '${__TEST_DIR__}/partition_path_int' (FORMAT parquet, PARTITION_BY (m),
+PARTITION_PATH (m));
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_int/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_parquet('${__TEST_DIR__}/partition_path_int/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+1	1
+2	2
+3	1
+4	2
+5	1
+6	2
+7	1
+
+# CSV
+statement ok
+COPY sales TO '${__TEST_DIR__}/partition_path_csv' (FORMAT csv, PARTITION_BY (region), PARTITION_PATH coalesce(region, 'none'));
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_csv/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_csv('${__TEST_DIR__}/partition_path_csv/*/*.csv', hive_partitioning = false, filename = true)
+GROUP BY dir ORDER BY dir;
+----
+eu	4
+none	3
+us	3
+
+# file rotation within custom directories
+statement ok
+COPY (SELECT i % 2 AS p, i AS v FROM range(20000) t(i)) TO '${__TEST_DIR__}/partition_path_rotation'
+(FORMAT parquet, PARTITION_BY (p), PARTITION_PATH 'part_' || p::VARCHAR, ROW_GROUP_SIZE 1024, FILE_SIZE_BYTES '1kb');
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_rotation/(.*)/[^/]*$', 1) AS dir, count(*),
+       count(DISTINCT filename) > 1
+FROM read_parquet('${__TEST_DIR__}/partition_path_rotation/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+part_0	10000	t
+part_1	10000	t
+
+# every partition has a directory of its own, so the file names start over for each partition
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/partition_path_rotation/part_*/data_0.parquet');
+----
+2
+
+# a partition can reopen its directory after its file was closed to stay under the open file limit
+statement ok
+SET partitioned_write_flush_threshold=64;
+
+statement ok
+SET partitioned_write_max_open_files=1;
+
+statement ok
+RESET partitioned_write_flush_threshold;
+
+statement ok
+RESET partitioned_write_max_open_files;
+
+# OVERWRITE
+statement ok
+COPY sales TO '${__TEST_DIR__}/partition_path_case' (FORMAT parquet, PARTITION_BY (region),
+PARTITION_PATH coalesce(region, 'none'), OVERWRITE);
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/partition_path_case/**/*.parquet', hive_partitioning = false);
+----
+10
+
+# prepared statement parameters
+statement ok
+PREPARE partition_path_prepared AS COPY sales TO '${__TEST_DIR__}/partition_path_prepared'
+(FORMAT parquet, PARTITION_BY (region), PARTITION_PATH coalesce(region, $1));
+
+statement ok
+EXECUTE partition_path_prepared('none');
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_prepared/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_parquet('${__TEST_DIR__}/partition_path_prepared/*/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+eu	4
+none	3
+us	3
+
+# a custom location for one partition, the hive layout for the others
+statement ok
+CREATE TABLE events AS SELECT * FROM (VALUES (1, 'eu', 'x'), (2, 'us', 'y'), (3, 'eu', 'y')) v(id, region, part);
+
+statement ok
+COPY events TO '${__TEST_DIR__}/partition_path_mixed' (FORMAT parquet, PARTITION_BY (region, part),
+PARTITION_PATH CASE WHEN region = 'eu' AND part = 'x' THEN 'custom_location'
+ELSE path_join(hive_partition_component('region', region), hive_partition_component('part', part)) END);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_mixed/(.*)/[^/]*$', 1) AS dir, id
+FROM read_parquet('${__TEST_DIR__}/partition_path_mixed/**/*.parquet', hive_partitioning = false)
+ORDER BY dir;
+----
+custom_location	1
+region=eu/part=y	3
+region=us/part=y	2
+
+# the hive part of that layout is still readable as hive partitions
+query
+SELECT region, part, id
+FROM read_parquet('${__TEST_DIR__}/partition_path_mixed/region=*/part=*/*.parquet', hive_partitioning = true)
+ORDER BY id;
+----
+us	y	2
+eu	y	3
+
+# the hive layout built with hive_partition_component is readable as hive partitions
+statement ok
+COPY regions TO '${__TEST_DIR__}/partition_path_hive_component' (FORMAT parquet, PARTITION_BY (region, other_col),
+PARTITION_PATH path_join(hive_partition_component('region', region), hive_partition_component('other_col', other_col)));
+
+query
+SELECT id, region, other_col
+FROM read_parquet('${__TEST_DIR__}/partition_path_hive_component/*/*/*.parquet', hive_partitioning = true)
+ORDER BY id;
+----
+1	eu	us-east-1
+2	eu	us-west-2
+3	us	us-east-1
+4	eu	us-east-1
+5	us	NULL
+
+# hive_partition_component escapes like the default hive layout, so both write the same files
+statement ok
+CREATE TABLE hive_values AS SELECT * FROM (VALUES
+	(1, 'a/b', 1), (2, 'c d%', NULL), (3, NULL, 2), (4, '__HIVE_DEFAULT_PARTITION__', 3), (5, '🦆', 1), (6, 'a/b', 1)
+) v(id, k, n);
+
+statement ok
+COPY hive_values TO '${__TEST_DIR__}/partition_path_hive_default' (FORMAT parquet, PARTITION_BY (k, n));
+
+statement ok
+COPY hive_values TO '${__TEST_DIR__}/partition_path_hive_expression' (FORMAT parquet, PARTITION_BY (k, n),
+PARTITION_PATH path_join(hive_partition_component('k', k), hive_partition_component('n', n)));
+
+query
+SELECT count(*), count(*) FILTER (WHERE default_file IS NULL OR expression_file IS NULL)
+FROM (
+	SELECT regexp_extract(replace(file, '\', '/'), 'partition_path_hive_default/(.*)$', 1) AS default_file
+	FROM glob('${__TEST_DIR__}/partition_path_hive_default/**/*.parquet')
+) d
+FULL OUTER JOIN (
+	SELECT regexp_extract(replace(file, '\', '/'), 'partition_path_hive_expression/(.*)$', 1) AS expression_file
+	FROM glob('${__TEST_DIR__}/partition_path_hive_expression/**/*.parquet')
+) e ON default_file = expression_file;
+----
+5	0
+
+# a struct partition column is dereferenced with struct_extract
+statement ok
+CREATE TABLE structs AS SELECT 1 AS id, {'x': 'a'} AS p;
+
+statement ok
+COPY structs TO '${__TEST_DIR__}/partition_path_struct' (FORMAT parquet, PARTITION_BY (p),
+PARTITION_PATH struct_extract(p, 'x'), WRITE_PARTITION_COLUMNS);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_struct/(.*)/[^/]*$', 1) AS dir, id, p
+FROM read_parquet('${__TEST_DIR__}/partition_path_struct/*/*.parquet', hive_partitioning = false)
+ORDER BY dir;
+----
+a	1	(a)
+
+# errors
+statement error PARTITION_PATH requires PARTITION_BY
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_PATH 'dir');
+
+statement error PARTITION_PATH expects an expression
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH);
+
+# a parenthesized value is parsed as an ORDER BY list, which may only hold a single expression without modifiers
+statement error PARTITION_PATH expects a single expression
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (region, region));
+
+statement error PARTITION_PATH expects a single expression
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (region DESC));
+
+statement error Column "id" referenced in PARTITION_PATH is not a PARTITION_BY column
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH id::VARCHAR);
+
+statement error Column "nonexistent" referenced in PARTITION_PATH is not a PARTITION_BY column
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH nonexistent);
+
+# a qualified reference to a partition column is not supported
+statement error
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH sales.region);
+----
+<slt:ignore>Column "sales.region" referenced in PARTITION_PATH is not a PARTITION_BY column<slt:ignore>
+
+
+statement error
+COPY structs TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (p), PARTITION_PATH p.x);
+----
+<slt:ignore>Column "p.x" referenced in PARTITION_PATH is not a PARTITION_BY column<slt:ignore>
+
+
+statement error aggregate functions are not allowed in PARTITION_PATH
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH max(region));
+
+statement error window functions are not allowed in PARTITION_PATH
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH row_number() OVER ());
+
+statement error cannot use subquery in PARTITION_PATH
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (SELECT 'dir'));
+
+statement error lambda functions are not allowed in PARTITION_PATH
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH list_transform([region], lambda x: upper(x))[1]);
+
+statement error Can't combine HIVE_FILE_PATTERN and PARTITION_PATH
+COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH 'dir', HIVE_FILE_PATTERN false);
+
+statement error Option partition_path is not supported for reading
+COPY sales FROM '${__TEST_DIR__}/partition_path_error.csv' (PARTITION_PATH 'dir');
+
+statement error PARTITION_PATH evaluated to NULL for partition region=NULL
+COPY sales TO '${__TEST_DIR__}/partition_path_error_null' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH region);
+
+statement error PARTITION_PATH must be relative to the COPY target
+COPY sales TO '${__TEST_DIR__}/partition_path_error_absolute' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH '${__TEST_DIR__}/' || coalesce(region, 'none'));
+
+statement error
+COPY sales TO '${__TEST_DIR__}/partition_path_error_parent' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH '../' || coalesce(region, 'none'));
+----
+<slt:ignore>PARTITION_PATH cannot contain ".."<slt:ignore>
+
+
+statement ok
+CREATE MACRO partition_twice(x) AS x + x
+
+statement ok
+COPY (SELECT i % 2 AS p, i FROM range(4) t(i)) TO '${__TEST_DIR__}/partition_path_macro' (FORMAT parquet, PARTITION_BY (p), PARTITION_PATH 'p' || partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(partition_twice(p))))))))))))))))))))::VARCHAR);
+
+query
+SELECT regexp_extract(replace(filename, '\', '/'), 'partition_path_macro/(.*)/[^/]*$', 1) AS dir, count(*)
+FROM read_parquet('${__TEST_DIR__}/partition_path_macro/**/*.parquet', hive_partitioning = false)
+GROUP BY dir ORDER BY dir;
+----
+p0	2
+p1048576	2

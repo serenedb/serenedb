@@ -22,7 +22,7 @@
 
 #include <array>
 #include <cstddef>
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/database.hpp>
 #include <string>
 #include <string_view>
 #include <vector>

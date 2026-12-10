@@ -1,5 +1,7 @@
 ---
-title: Window Functions
+title: "Window Functions: OVER, PARTITION BY and frames"
+sidebar_label: Window Functions
+description: "Rank rows, compare a row with the previous one and compute moving averages with window functions such as row_number and lag. Covers framing and QUALIFY."
 split: headings
 ---
 

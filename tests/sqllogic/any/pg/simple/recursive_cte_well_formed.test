@@ -27,21 +27,57 @@ db error: ERROR: recursive reference to query "x" must not appear within a subqu
 
 
 statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT (SELECT n FROM x LIMIT 1) + 1) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT 2 WHERE EXISTS (SELECT 1 FROM x WHERE n < 3)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within a subquery
+
+
+skipif serenedb
+statement error
 WITH RECURSIVE x(n) AS (WITH x1 AS (SELECT 1 FROM x) SELECT 0 UNION SELECT * FROM x1) SELECT * FROM x
 ----
 db error: ERROR: recursive reference to query "x" must not appear within a subquery
 
 
+onlyif serenedb
+statement error
+WITH RECURSIVE x(n) AS (WITH x1 AS (SELECT 1 FROM x) SELECT 0 UNION SELECT * FROM x1) SELECT * FROM x
+----
+db error: ERROR: Circular reference to CTE "x", use WITH RECURSIVE to use recursive CTEs.
+
+
+skipif serenedb
 statement error
 WITH RECURSIVE x(n) AS (SELECT n FROM x UNION ALL SELECT 1) SELECT * FROM x
 ----
 db error: ERROR: recursive reference to query "x" must not appear within its non-recursive term
 
 
+onlyif serenedb
+statement error
+WITH RECURSIVE x(n) AS (SELECT n FROM x UNION ALL SELECT 1) SELECT * FROM x
+----
+db error: ERROR: Circular reference to CTE "x", use WITH RECURSIVE to use recursive CTEs.
+
+
+skipif serenedb
 statement error
 WITH RECURSIVE x(n) AS ((WITH x1 AS (SELECT 1 FROM x) SELECT * FROM x1) UNION SELECT 0) SELECT * FROM x
 ----
 db error: ERROR: recursive reference to query "x" must not appear within its non-recursive term
+
+
+onlyif serenedb
+statement error
+WITH RECURSIVE x(n) AS ((WITH x1 AS (SELECT 1 FROM x) SELECT * FROM x1) UNION SELECT 0) SELECT * FROM x
+----
+db error: ERROR: Circular reference to CTE "x", use WITH RECURSIVE to use recursive CTEs.
 
 
 statement error
@@ -60,6 +96,24 @@ statement error
 WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM x FULL JOIN rcte_y ON x.n = rcte_y.a WHERE n < 10) SELECT * FROM x
 ----
 db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT a FROM rcte_y WHERE a = 1 UNION ALL SELECT x.n + 1 FROM x RIGHT JOIN rcte_y ON x.n = rcte_y.a AND rcte_y.a IN (SELECT 1) WHERE n < 10) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT s.n + 1 FROM rcte_y LEFT JOIN LATERAL (SELECT n FROM x WHERE x.n = rcte_y.a) AS s ON true WHERE s.n < 3) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within an outer join
+
+
+statement error
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL (SELECT a FROM rcte_y LEFT JOIN x ON x.n = rcte_y.a INTERSECT ALL SELECT 1)) SELECT * FROM x
+----
+db error: ERROR: recursive reference to query "x" must not appear within INTERSECT
 
 
 statement error
@@ -241,6 +295,35 @@ n
 
 query
 WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT x.n + 1 FROM x LEFT JOIN rcte_y ON rcte_y.a = x.n + 100 WHERE x.n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT s.n + 1 FROM rcte_y JOIN LATERAL (SELECT n FROM x WHERE x.n = rcte_y.a) AS s ON true WHERE s.n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+onlyif serenedb
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT x.n + 1 FROM x JOIN recurring.x AS r ON r.n = x.n WHERE x.n < 3) SELECT n FROM x ORDER BY n
+----
+n
+1
+2
+3
+
+
+onlyif serenedb
+query
+WITH RECURSIVE x(n) USING KEY (n) AS (SELECT 1 UNION SELECT n + 1 FROM x WHERE n < 3 AND n IN (SELECT n FROM x)) SELECT n FROM x ORDER BY n
 ----
 n
 1

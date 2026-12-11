@@ -814,8 +814,10 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         if (_login) {
           const auto authorization = request.Header(HttpHeader::Authorization);
           std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
-          SHA256(reinterpret_cast<const uint8_t*>(authorization.data()),
-                 authorization.size(), digest.data());
+          SHA256_CTX sha{};
+          SHA256_Init(&sha);
+          SHA256_Update(&sha, authorization.data(), authorization.size());
+          SHA256_Final(digest.data(), &sha);
           if (!KnownLogin(digest)) {
             auto login = co_await http::Authenticate(
               _credentials, authorization, _peer, _database, _host, *this);

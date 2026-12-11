@@ -19,6 +19,8 @@ Integer literals are denoted as a sequence of one or more decimal digits. At run
 
 Integer literals can also be written in hexadecimal, octal or binary notation, with the prefix `0x`, `0o` or `0b` in either case: `0xFF` is `255`, `0o17` is `15` and `0b101` is `5`. Such a literal takes the type of the decimal literal with the same value: `0x7FFF_FFFF` is an `INTEGER`, `0x8000_0000` a `BIGINT`. Every letter, digit and underscore after the prefix belongs to the literal, so `0x1G`, `0o8` and `0x1_` are errors rather than a number followed by a column alias. A string in hexadecimal or binary notation can be cast to an integer type too, e.g., `'0xFF'::INT = 255`.
 
+A prefix, underscores and leading zeros are only ways of writing the number: `0x10`, `1_6` and `016` are the literal `16`. So `a + 0x10` in a select list matches `GROUP BY a + 16`, and the definition of a view, a column default or a check constraint shows `16`. A literal with a prefix and a value above `18446744073709551615` is kept as it is written.
+
 ## Other Numeric Literals
 
 Non-integer numeric literals can be denoted with decimal notation, using the period character (`.`) to separate the integer part and the decimal part of the number.

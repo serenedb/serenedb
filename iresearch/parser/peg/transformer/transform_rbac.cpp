@@ -65,7 +65,7 @@ int32_t TransformConnLimit(ParseResult &opt) {
 	const bool negative = cl.Child<OptionalParseResult>(count - 2).HasResult();
 	const auto digits = cl.GetChild(count - 1).Cast<NumberParseResult>().number;
 	int64_t value;
-	if (!Literal::Number(string(digits)).TryGetInt64(value) || value > NumericLimits<int32_t>::Maximum() ||
+	if (!Literal::Number(digits).TryGetInt64(value) || value > NumericLimits<int32_t>::Maximum() ||
 	    (negative && value > 1)) {
 		throw ParserException("invalid connection limit: %s%s", negative ? "-" : "", digits);
 	}

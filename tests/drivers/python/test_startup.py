@@ -716,13 +716,17 @@ def _qemu_x86_64() -> str | None:
 
 @pytest.mark.skipif(_qemu_x86_64() is None,
                     reason="needs qemu-x86_64 on an x86-64 host")
-def test_cpu_without_the_build_baseline(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("cpu", "missing"), [
+    ("Haswell-noTSX,-f16c", "F16C"),
+    ("Nehalem", "PCLMULQDQ AES XSAVE AVX AVX2 BMI1 BMI2 F16C FMA LZCNT MOVBE"),
+])
+def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
+                                        missing: str) -> None:
     datadir = tmp_path / "data"
     result = subprocess.run(
-        [_qemu_x86_64(), "-cpu", "Haswell-noTSX,-f16c", SERENED_BIN,
-         str(datadir)],
+        [_qemu_x86_64(), "-cpu", cpu, SERENED_BIN, str(datadir)],
         capture_output=True, text=True, timeout=60)
     assert result.returncode == 1, result
-    assert result.stderr == "serened cannot run on this CPU: it lacks F16C\n", (
-        result.stderr)
+    assert result.stderr == (
+        f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()

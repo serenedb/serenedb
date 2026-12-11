@@ -25,7 +25,6 @@
 #include <csignal>
 #include <cstddef>
 #include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/cpu_features.hpp>
 
 #include "app/command.h"
 #include "server/utils/init.h"
@@ -49,7 +48,6 @@ void SetLargeThreadStackSize() {
 
 int main(int argc, char* argv[]) {
   std::signal(SIGPIPE, SIG_IGN);
-  irs::CheckCpuFeatures(argv[0]);
   sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();
   irs::InitOptimizeRules();

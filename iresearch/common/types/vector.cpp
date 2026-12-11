@@ -366,7 +366,7 @@ idx_t Vector::GetAllocationSize() const {
 }
 
 string Vector::ToString() const {
-	const auto count = size();
+	auto count = size();
 	return absl::StrCat(VectorTypeToString(GetVectorType()), " ", GetType().ToString(), ": ", count, " = [ ",
 	                    Buffer().ToString(GetType(), count), "]");
 }

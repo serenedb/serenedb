@@ -330,10 +330,10 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 		if (second->IsString()) {
 			return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
 		}
-		return {};
+		return string();
 	}
 
-	return {};
+	return string();
 }
 
 } // namespace

@@ -389,9 +389,6 @@ const vector<LogicalType> LogicalType::AllTypes() {
 
 const PhysicalType ROW_TYPE = PhysicalType::INT64;
 
-// LCOV_EXCL_START
-// LCOV_EXCL_STOP
-
 idx_t GetTypeIdSize(PhysicalType type) {
 	switch (type) {
 	case PhysicalType::BIT:
@@ -472,7 +469,7 @@ string LogicalType::ToString() const {
 		stack.push_back(StackEntry {nullptr, std::move(text)});
 	};
 	auto push_type = [&](const LogicalType &type) {
-		stack.push_back(StackEntry {&type, {}});
+		stack.push_back(StackEntry {&type, string()});
 	};
 	push_type(*this);
 
@@ -583,7 +580,7 @@ string LogicalType::ToString() const {
 			absl::StrAppend(&result, "ENUM(",
 			                absl::StrJoin(std::views::iota(idx_t {0}, EnumType::GetSize(type)), ", ",
 			                              [&](string *out, idx_t i) {
-				                              out->append(SQLString::ToString(EnumType::GetString(type, i).AsView()));
+				                              SQLStringFormatter()(out, EnumType::GetString(type, i).AsView());
 			                              }),
 			                ")");
 			break;

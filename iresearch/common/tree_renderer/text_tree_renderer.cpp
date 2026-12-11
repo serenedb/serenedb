@@ -12,7 +12,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
 namespace duckdb {
@@ -391,11 +390,7 @@ static TreeRenderType GetOperatorType(const ExplainTreeNode &node) {
 static ExplainDetail ConvertAttribute(const string &key, const ExplainValue &value) {
 	ExplainDetail detail;
 	detail.key = key;
-	auto text = value.ToString();
-	detail.values = absl::StrSplit(text, '\n', absl::SkipEmpty());
-	if (detail.values.empty()) {
-		detail.values.push_back(std::move(text));
-	}
+	detail.values = StringUtil::Split(value.ToString(), "\n");
 	detail.timing = value.IsTiming();
 	return detail;
 }
@@ -485,9 +480,9 @@ static unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree &tree, idx_t x, i
 			node->details.push_back(std::move(detail));
 			continue;
 		}
-		vector<string> values = absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
+		auto values = StringUtil::Split(value.Scalar(), "\n");
 		if (values.empty()) {
-			values.push_back(value.Scalar());
+			continue;
 		}
 		for (auto &v : values) {
 			v = StringUtil::StripOuterParens(std::move(v));

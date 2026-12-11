@@ -70,12 +70,8 @@ bool ProcessUtil::ProcessIsRunning(int64_t pid) {
 namespace {
 
 string FormatProcessDescription(std::string_view process_name, std::string_view process_owner, int64_t pid) {
-	auto result =
-	    process_name.empty() ? absl::StrCat("PID ", pid) : absl::StrCat(process_name, " (PID ", pid, ")");
-	if (!process_owner.empty()) {
-		absl::StrAppend(&result, " by user ", process_owner);
-	}
-	return result;
+	return absl::StrCat(process_name, process_name.empty() ? "PID " : " (PID ", pid, process_name.empty() ? "" : ")",
+	                    process_owner.empty() ? "" : " by user ", process_owner);
 }
 
 } // namespace

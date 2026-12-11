@@ -393,7 +393,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	}
 
 	result = LossyNumericCast<idx_t>(bytes);
-	return {};
+	return string();
 }
 
 idx_t StringUtil::ParseFormattedBytes(const string &arg) {
@@ -727,7 +727,7 @@ string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 		return absl::StrCat("Malformed JSON at byte ", error.position, " of input: ", error.message, ". Input: \"",
 		                    std::string_view(data, len), "\"");
 	}
-	return {};
+	return string();
 }
 
 string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view message,
@@ -782,7 +782,7 @@ std::string_view StringUtil::GetFilePath(std::string_view file_path) {
 
 	auto pos = file_path.find_last_of("/\\", end);
 	if (pos == string::npos) {
-		return {};
+		return "";
 	}
 
 	while (pos > 0 && (file_path[pos] == '/' || file_path[pos] == '\\')) {

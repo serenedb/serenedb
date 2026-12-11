@@ -13,7 +13,6 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -88,7 +87,7 @@ vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &
 	if (value.type().id() != LogicalTypeId::LIST) {
 		// Support a single argument if it's '*'
 		if (value.type().id() == LogicalTypeId::VARCHAR && value.GetValue<string>() == "*") {
-			result.resize(names.size());
+			result.resize(names.size(), 0);
 			absl::c_iota(result, 0);
 			return result;
 		}
@@ -98,7 +97,7 @@ vector<idx_t> ParseColumnsOrdered(const Value &value, const vector<Identifier> &
 	// accept '*' as single argument
 	if (children.size() == 1 && children[0].type().id() == LogicalTypeId::VARCHAR &&
 	    children[0].GetValue<string>() == "*") {
-		result.resize(names.size());
+		result.resize(names.size(), 0);
 		absl::c_iota(result, 0);
 		return result;
 	}

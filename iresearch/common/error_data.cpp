@@ -154,7 +154,11 @@ void ErrorData::AddErrorLocation(std::string_view query) {
 				auto comma = location_entry->second.find(',');
 				if (comma != string::npos) {
 					// value is formatted as "[start,length]"
-					ParseLocationNumber(std::string_view(location_entry->second).substr(comma + 1), error_length);
+					auto length_str = std::string_view(location_entry->second).substr(comma + 1);
+					if (!length_str.empty() && length_str.back() == ']') {
+						length_str.remove_suffix(1);
+					}
+					ParseLocationNumber(length_str, error_length);
 				}
 				extra_info.erase(location_entry);
 			}

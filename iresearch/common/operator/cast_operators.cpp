@@ -1,5 +1,4 @@
 #include "iresearch/common/operator/cast_operators.hpp"
-#include <absl/strings/str_cat.h>
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/operator/string_cast.hpp"

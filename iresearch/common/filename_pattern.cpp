@@ -165,7 +165,7 @@ LegacyFilenamePattern GetLegacyFilenamePattern(const vector<FileNameSegment> &se
 
 string FilenamePattern::SerializeBase() const {
 	if (!SupportsLegacyFilenamePattern(segments)) {
-		return {};
+		return string();
 	}
 	return GetLegacyFilenamePattern(segments).base;
 }

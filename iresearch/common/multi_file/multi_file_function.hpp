@@ -201,11 +201,9 @@ public:
 				if (!result->file_options.union_by_name && bound_on_first_file) {
 					file_string = result->file_list->GetFirstFile().path;
 				} else {
-					const auto files = result->file_list->GetAllFiles();
-					const auto first_named =
-					    absl::c_find_if(files, [](const OpenFileInfo &file) { return !file.path.empty(); });
-					file_string = absl::StrJoin(first_named, files.end(), ",",
-					                            [](string *out, const OpenFileInfo &file) { out->append(file.path); });
+					for (auto &file : result->file_list->GetAllFiles()) {
+						absl::StrAppend(&file_string, file_string.empty() ? "" : ",", file.path);
+					}
 				}
 				throw ConversionException(
 				    "Failed to read file(s) \"%s\" - column count mismatch: expected %d columns but found %d\n%s",

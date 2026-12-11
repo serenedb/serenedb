@@ -1095,7 +1095,7 @@ void LocalFileSystem::MoveFile(const string &source, const string &target, optio
 }
 
 std::string LocalFileSystem::GetLastErrorAsString() {
-	return {};
+	return string();
 }
 
 bool LocalFileSystem::TryCanonicalizeExistingPath(string &input) {
@@ -1374,7 +1374,7 @@ std::string LocalFileSystem::GetLastErrorAsString() {
 	// Get the error message, if any.
 	DWORD errorMessageID = GetLastError();
 	if (errorMessageID == 0)
-		return {}; // No error message has been recorded
+		return std::string(); // No error message has been recorded
 
 	LPWSTR messageBuffer = nullptr;
 	idx_t size = FormatMessageW(
@@ -1382,7 +1382,7 @@ std::string LocalFileSystem::GetLastErrorAsString() {
 	    errorMessageID, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPWSTR)&messageBuffer, 0, NULL);
 
 	if (size == 0) {
-		return {};
+		return std::string();
 	}
 
 	// Convert wide string to UTF-8
@@ -1513,13 +1513,13 @@ static string AdditionalLockInfo(const std::wstring path) {
 
 	status = RmStartSession(&session, 0, session_key);
 	if (status != ERROR_SUCCESS) {
-		return {};
+		return string();
 	}
 
 	PCWSTR path_ptr = path.c_str();
 	status = RmRegisterResources(session, 1, &path_ptr, 0, NULL, 0, NULL);
 	if (status != ERROR_SUCCESS) {
-		return {};
+		return string();
 	}
 	UINT process_info_size_needed, process_info_size;
 
@@ -1527,7 +1527,7 @@ static string AdditionalLockInfo(const std::wstring path) {
 	process_info_size = 0;
 	status = RmGetList(session, &process_info_size_needed, &process_info_size, NULL, &reason);
 	if (status != ERROR_MORE_DATA || process_info_size_needed == 0) {
-		return {};
+		return string();
 	}
 
 	// allocate
@@ -1561,7 +1561,7 @@ static string AdditionalLockInfo(const std::wstring path) {
 
 	RmEndSession(session);
 	if (conflict_string.empty()) {
-		return {};
+		return string();
 	}
 	return absl::StrCat("File is already open in ", conflict_string);
 }
@@ -2029,7 +2029,7 @@ static bool TryMoveFileWithPosixSemantics(HANDLE source_handle, const std::wstri
 	rename_info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
 	rename_info->RootDirectory = nullptr;
 	rename_info->FileNameLength = NumericCast<DWORD>(file_name_length);
-	std::copy(target.c_str(), target.c_str() + target.size() + 1, rename_info->FileName);
+	absl::c_copy(std::span(target.c_str(), target.size() + 1), &rename_info->FileName[0]);
 
 	return SetFileInformationByHandle(source_handle, file_rename_info_ex, rename_info, rename_info_size_dw);
 }
@@ -2432,7 +2432,7 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 		}
 		if (!sep_idx.IsValid()) {
 			// exhausted the full path and nothing exists - break out
-			current.clear();
+			current = string();
 			break;
 		}
 		auto sep = sep_idx.GetIndex();

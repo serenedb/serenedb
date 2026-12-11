@@ -161,21 +161,18 @@ VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id, const VariantNo
 	switch (type_id) {
 	case VariantLogicalType::DECIMAL: {
 		const auto decimal_data = node.GetDecimal();
-		hugeint_t unscaled;
-		switch (decimal_data.GetPhysicalType()) {
-		case PhysicalType::INT16:
-			unscaled = hugeint_t(Load<int16_t>(decimal_data.value_ptr));
-			break;
-		case PhysicalType::INT32:
-			unscaled = hugeint_t(Load<int32_t>(decimal_data.value_ptr));
-			break;
-		case PhysicalType::INT64:
-			unscaled = hugeint_t(Load<int64_t>(decimal_data.value_ptr));
-			break;
-		default:
-			unscaled = Load<hugeint_t>(decimal_data.value_ptr);
-			break;
-		}
+		const auto unscaled = [&]() -> hugeint_t {
+			switch (decimal_data.GetPhysicalType()) {
+			case PhysicalType::INT16:
+				return hugeint_t(Load<int16_t>(decimal_data.value_ptr));
+			case PhysicalType::INT32:
+				return hugeint_t(Load<int32_t>(decimal_data.value_ptr));
+			case PhysicalType::INT64:
+				return hugeint_t(Load<int64_t>(decimal_data.value_ptr));
+			default:
+				return Load<hugeint_t>(decimal_data.value_ptr);
+			}
+		}();
 		bool negative;
 		const auto magnitude = HugeintMagnitude(unscaled, negative);
 		return BuildNumberKey(negative, MagnitudeToString(magnitude), decimal_data.scale);

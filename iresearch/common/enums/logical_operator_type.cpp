@@ -19,7 +19,6 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "CTE";
 	case LogicalOperatorType::LOGICAL_CTE_REF:
 		return "CTE_SCAN";
-	case LogicalOperatorType::LOGICAL_INVALID:
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR:
 		return "CUSTOM_OP";
 	default:

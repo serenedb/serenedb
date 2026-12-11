@@ -245,10 +245,10 @@ void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered
 	}
 	footer.has_hidden_rows = rendered_rows < row_count;
 	if (footer.has_hidden_rows) {
-		if (has_limited_rows) {
-			absl::StrAppend(&footer.shown_str, ">", FormatNumber(absl::AlphaNum(config.limit - 1).Piece()), " rows, ");
-		}
-		absl::StrAppend(&footer.shown_str, FormatNumber(absl::AlphaNum(rendered_rows).Piece()), " shown");
+		absl::StrAppend(&footer.shown_str, has_limited_rows ? ">" : "",
+		                has_limited_rows ? FormatNumber(absl::AlphaNum(config.limit - 1).Piece()) : string(),
+		                has_limited_rows ? " rows, " : "", FormatNumber(absl::AlphaNum(rendered_rows).Piece()),
+		                " shown");
 	}
 	footer.must_show_footer = has_limited_rows || footer.has_hidden_rows || row_count == 0;
 	footer.render_length = MaxValue<idx_t>(MaxValue<idx_t>(footer.row_count_str.size(), footer.shown_str.size() + 2),
@@ -536,7 +536,7 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 	// we only return a readable rendering if the number is > 1 million
 	if (numeric.size() <= 5) {
 		// number too small for sure
-		return {};
+		return string();
 	}
 	// get the number to summarize
 	idx_t number = 0;
@@ -554,11 +554,11 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 		if (c < '0' || c > '9') {
 			// not a number or something funky (e.g. 1.23e7)
 			// we could theoretically summarize numbers with exponents
-			return {};
+			return string();
 		}
 		if (number >= 1000000000000000000ULL) {
 			// number too big
-			return {};
+			return string();
 		}
 		number = number * 10 + static_cast<idx_t>(c - '0');
 	}
@@ -583,7 +583,7 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 		}
 	}
 	if (unit.empty()) {
-		return {};
+		return string();
 	}
 	number += (base / 100ULL) / 2;
 	idx_t decimal_unit = number / (base / 100ULL);
@@ -880,7 +880,7 @@ string BoxRendererImplementation::ConvertRenderValue(std::string_view input) {
 	string result;
 	result.reserve(input.size());
 	for (idx_t c = 0; c < input.size(); c++) {
-		auto byte_value = static_cast<data_t>(input[c]);
+		data_t byte_value = const_data_ptr_cast(input.data())[c];
 		if (byte_value < 32) {
 			// ASCII control character
 			result += "\\";
@@ -2214,8 +2214,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 		    absl::StrCat(" (", shown_str, readable_rows_str.empty() ? "" : ", ", readable_rows_str, ")");
 		D_ASSERT(extra_render_str.size() == shown_size);
 		padding -= shown_size;
-		readable_rows_str.clear();
-		shown_str.clear();
+		readable_rows_str = string();
+		shown_str = string();
 	}
 
 	ss << "  ";
@@ -2261,8 +2261,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 			ss << string(total_render_length - combined_shown_length, ' ');
 			ss.Render(ResultRenderType::FOOTER, readable_rows_str);
 			ss << '\n';
-			readable_rows_str.clear();
-			shown_str.clear();
+			readable_rows_str = string();
+			shown_str = string();
 		}
 		ValueRenderAlignment alignment =
 		    render_rows_and_columns ? ValueRenderAlignment::LEFT : ValueRenderAlignment::MIDDLE;

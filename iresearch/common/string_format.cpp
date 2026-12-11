@@ -129,21 +129,18 @@ PrintfInteger ConvertPrintfInteger(const FormatArgument &arg, PrintfLength lengt
 	auto arg_is_signed = arg.type == FormatArgumentType::BIGINT || arg.type == FormatArgumentType::HUGEINT;
 	auto is_signed = type == 'd' || type == 'i' || (IsFloatPresentation(type) && arg_is_signed);
 	auto target_is_bool = length == PrintfLength::NONE && arg.type == FormatArgumentType::BOOLEAN;
-	idx_t target_size;
-	switch (length) {
-	case PrintfLength::NONE:
-		target_size = IntegerArgumentSize(arg);
-		break;
-	case PrintfLength::CHAR:
-		target_size = 1;
-		break;
-	case PrintfLength::SHORT:
-		target_size = 2;
-		break;
-	default:
-		target_size = 8;
-		break;
-	}
+	const auto target_size = [&]() -> idx_t {
+		switch (length) {
+		case PrintfLength::NONE:
+			return IntegerArgumentSize(arg);
+		case PrintfLength::CHAR:
+			return 1;
+		case PrintfLength::SHORT:
+			return 2;
+		default:
+			return 8;
+		}
+	}();
 	if (target_size <= 4) {
 		auto bits = target_is_bool ? native_uint128_t(value.bits != 0) : Truncate(value.bits, target_size);
 		if (is_signed) {
@@ -163,26 +160,28 @@ PrintfInteger ConvertPrintfInteger(const FormatArgument &arg, PrintfLength lengt
 	return {Truncate(value.bits, IntegerArgumentSize(arg)), false};
 }
 
-std::string_view PrintfDigits(char (&buffer)[128], native_uint128_t value, uint32_t base, bool upper) {
+void AppendDigits(string &out, native_uint128_t value, uint32_t base, bool upper) {
+	char buffer[128];
 	auto digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-	auto begin = std::end(buffer);
+	idx_t size = 0;
 	do {
-		*--begin = digits[static_cast<uint32_t>(value % base)];
+		buffer[size++] = digits[static_cast<uint32_t>(value % base)];
 		value /= base;
 	} while (value != 0);
-	return {begin, std::end(buffer)};
+	while (size > 0) {
+		out += buffer[--size];
+	}
 }
 
-std::string_view PrintfGroupedDecimal(char (&buffer)[128], native_uint128_t value, char separator) {
-	auto begin = std::end(buffer);
-	for (idx_t count = 0; count == 0 || value != 0; count++) {
-		if (count > 0 && count % 3 == 0) {
-			*--begin = separator;
+void AppendGroupedDecimal(string &out, native_uint128_t value, char separator) {
+	string digits;
+	AppendDigits(digits, value, 10, false);
+	for (idx_t i = 0; i < digits.size(); i++) {
+		if (i > 0 && (digits.size() - i) % 3 == 0) {
+			out += separator;
 		}
-		*--begin = static_cast<char>('0' + static_cast<uint32_t>(value % 10));
-		value /= 10;
+		out += digits[i];
 	}
-	return {begin, std::end(buffer)};
 }
 
 template <class WRITE>
@@ -210,15 +209,17 @@ void AppendPadded(string &out, const PrintfSpecs &specs, idx_t used, WRITE &&wri
 void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &specs) {
 	auto negative = value.is_signed && static_cast<native_int128_t>(value.bits) < 0;
 	auto abs_value = negative ? ~value.bits + 1 : value.bits;
-	const std::string_view sign = negative                            ? "-"
-	                              : specs.sign == FormatSign::PLUS  ? "+"
-	                              : specs.sign == FormatSign::SPACE ? " "
-	                                                                : "";
-	std::string_view base_prefix;
-	char buffer[128];
-	std::string_view digits;
+	string prefix;
+	if (negative) {
+		prefix += '-';
+	} else if (specs.sign == FormatSign::PLUS) {
+		prefix += '+';
+	} else if (specs.sign == FormatSign::SPACE) {
+		prefix += ' ';
+	}
+	string digits;
 	if (specs.thousands != '\0') {
-		digits = PrintfGroupedDecimal(buffer, abs_value, specs.thousands);
+		AppendGroupedDecimal(digits, abs_value, specs.thousands);
 	} else {
 		switch (specs.type) {
 		case '\0':
@@ -226,26 +227,28 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 		case 'n':
 		case 'l':
 		case 'L':
-			digits = PrintfDigits(buffer, abs_value, 10, false);
+			AppendDigits(digits, abs_value, 10, false);
 			break;
 		case 'x':
 		case 'X':
 			if (specs.alt) {
-				base_prefix = specs.type == 'X' ? "0X" : "0x";
+				prefix += '0';
+				prefix += specs.type;
 			}
-			digits = PrintfDigits(buffer, abs_value, 16, specs.type == 'X');
+			AppendDigits(digits, abs_value, 16, specs.type == 'X');
 			break;
 		case 'b':
 		case 'B':
 			if (specs.alt) {
-				base_prefix = specs.type == 'B' ? "0B" : "0b";
+				prefix += '0';
+				prefix += specs.type;
 			}
-			digits = PrintfDigits(buffer, abs_value, 2, false);
+			AppendDigits(digits, abs_value, 2, false);
 			break;
 		case 'o':
-			digits = PrintfDigits(buffer, abs_value, 8, false);
+			AppendDigits(digits, abs_value, 8, false);
 			if (specs.alt && specs.precision <= static_cast<int32_t>(digits.size()) && abs_value != 0) {
-				base_prefix = "0";
+				prefix += '0';
 			}
 			break;
 		default:
@@ -253,9 +256,8 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 			                                         "\" for formatting a value of type int"));
 		}
 	}
-	const auto prefix_size = sign.size() + base_prefix.size();
 	auto num_digits = digits.size();
-	auto size = prefix_size + num_digits;
+	auto size = prefix.size() + num_digits;
 	auto fill = specs.fill;
 	idx_t padding = 0;
 	if (specs.align == FormatAlign::NUMERIC) {
@@ -264,13 +266,12 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 			size = static_cast<idx_t>(specs.width);
 		}
 	} else if (specs.precision > static_cast<int32_t>(num_digits)) {
-		size = prefix_size + static_cast<idx_t>(specs.precision);
+		size = prefix.size() + static_cast<idx_t>(specs.precision);
 		padding = static_cast<idx_t>(specs.precision) - num_digits;
 		fill = '0';
 	}
-	AppendPadded(out, specs, size, [&](string &target) {
-		absl::StrAppend(&target, sign, base_prefix, string(padding, fill), digits);
-	});
+	AppendPadded(out, specs, size,
+	             [&](string &target) { absl::StrAppend(&target, prefix, string(padding, fill), digits); });
 }
 
 void AppendPrintfString(string &out, std::string_view value, const PrintfSpecs &specs) {

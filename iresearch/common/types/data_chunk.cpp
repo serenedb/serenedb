@@ -22,6 +22,7 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -318,11 +319,10 @@ vector<LogicalType> DataChunk::GetTypes() const {
 }
 
 string DataChunk::ToString() const {
-	auto retval = absl::StrCat("Chunk - [", ColumnCount(), " Columns]\n");
-	for (idx_t i = 0; i < ColumnCount(); i++) {
-		absl::StrAppend(&retval, "- ", data[i].ToString(), "\n");
-	}
-	return retval;
+	return absl::StrCat("Chunk - [", ColumnCount(), " Columns]\n",
+	                    absl::StrJoin(data, "", [](string *out, const Vector &column) {
+		                    absl::StrAppend(out, "- ", column.ToString(), "\n");
+	                    }));
 }
 
 void DataChunk::Serialize(Serializer &serializer, bool compressed_serialization) const {

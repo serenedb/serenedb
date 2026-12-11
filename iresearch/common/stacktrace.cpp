@@ -117,11 +117,11 @@ string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
 
 #else
 string StackTrace::GetStacktracePointers(idx_t max_depth) {
-	return {};
+	return string();
 }
 
 string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
-	return {};
+	return string();
 }
 #endif
 

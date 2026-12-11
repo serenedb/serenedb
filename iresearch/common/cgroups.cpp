@@ -84,7 +84,7 @@ static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
 		if (!ParseInt64(parts[0], hierarchy_id)) {
 			break;
 		}
-		vector<string> controller_list = absl::StrSplit(parts[1], ',');
+		auto controller_list = StringUtil::Split(parts[1], ",");
 		result.emplace_back(hierarchy_id, std::move(controller_list),
 		                    parts[2] == "/" ? std::string_view {} : parts[2]);
 	}

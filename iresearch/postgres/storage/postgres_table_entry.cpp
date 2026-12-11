@@ -10,6 +10,7 @@
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 
 namespace duckdb {
@@ -130,11 +131,13 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 		}
 		auto &children = StructType::GetChildTypes(type);
 		if (pg_type.children.size() != children.size()) {
-			return !pg_type.children.empty();
+			return true;
 		}
 		for (idx_t c = 0; c < children.size(); c++) {
-			if (pg_type.children[c].oid != irs::pg::Type2Oid(children[c].second) ||
-			    CopyRequiresText(children[c].second, pg_type.children[c])) {
+			auto &child_type = children[c].second;
+			if (pg_type.children[c].oid == 0 ||
+			    (child_type.id() == LogicalTypeId::STRUCT && irs::pg::Type2Oid(child_type) == irs::pg::kRecord) ||
+			    CopyRequiresText(child_type, pg_type.children[c])) {
 				return true;
 			}
 		}
@@ -145,22 +148,20 @@ static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_typ
 	}
 }
 
-static uint32_t ArrayElementOid(const LogicalType &type, const PostgresType &pg_type) {
-	if (type.id() != LogicalTypeId::LIST || pg_type.children.empty()) {
-		return 0;
+static irs::pg::RemoteType ToRemoteType(const PostgresType &pg_type) {
+	irs::pg::RemoteType result {.oid = static_cast<uint32_t>(pg_type.oid)};
+	result.children.reserve(pg_type.children.size());
+	for (auto &child : pg_type.children) {
+		result.children.push_back(ToRemoteType(child));
 	}
-	auto &child_type = ListType::GetChildType(type);
-	if (child_type.id() == LogicalTypeId::LIST) {
-		return ArrayElementOid(child_type, pg_type.children[0]);
-	}
-	return static_cast<uint32_t>(pg_type.children[0].oid);
+	return result;
 }
 
-vector<uint32_t> PostgresTableEntry::GetArrayElementOids() const {
-	vector<uint32_t> result;
+std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes() const {
+	std::vector<irs::pg::RemoteType> result;
 	result.reserve(postgres_types.size());
-	for (idx_t c = 0; c < postgres_types.size(); c++) {
-		result.push_back(ArrayElementOid(columns.GetColumn(LogicalIndex(c)).GetType(), postgres_types[c]));
+	for (auto &pg_type : postgres_types) {
+		result.push_back(ToRemoteType(pg_type));
 	}
 	return result;
 }

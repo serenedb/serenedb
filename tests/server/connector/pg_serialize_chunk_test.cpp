@@ -1066,10 +1066,13 @@ TEST(PgSerializeChunkTest, ArraysCarryTheGivenElementOid) {
     2, 0, duckdb::Value::LIST({duckdb::Value::LIST({duckdb::Value("b")})}));
   chunk.SetCardinality(1);
   const std::vector<VarFormat> formats(types.size(), VarFormat::Binary);
-  const std::vector<uint32_t> element_oids{1043, 1042, 1043};
+  const std::vector<irs::pg::RemoteType> remote{
+    {.oid = 1015, .children = {{.oid = 1043}}},
+    {.oid = 1014, .children = {{.oid = 1042}}},
+    {.oid = 1015, .children = {{.children = {{.oid = 1043}}}}}};
   auto ctx = Context();
   sdb::message::Buffer out{64, 4096};
-  irs::pg::ChunkSerializer serializer{types, formats, ctx, element_oids};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx, remote};
   serializer.Write(out, ctx, chunk, 0, 1, {.field_count = true});
   const auto bytes = Collect(out);
   const auto element_oid = [&](size_t at) {
@@ -1082,6 +1085,43 @@ TEST(PgSerializeChunkTest, ArraysCarryTheGivenElementOid) {
   EXPECT_EQ(element_oid(kFirst + 4 + 8), 1043U);
   EXPECT_EQ(element_oid(kEmpty + 4 + 8), 1042U);
   EXPECT_EQ(element_oid(kNested + 4 + 8), 1043U);
+}
+
+TEST(PgSerializeChunkTest, RecordsCarryTheGivenFieldOids) {
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::STRUCT(
+    {{"t", duckdb::LogicalType::VARCHAR},
+     {"v", duckdb::LogicalType::VARCHAR},
+     {"a", duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)}})};
+  duckdb::DataChunk chunk;
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  chunk.SetValue(
+    0, 0,
+    duckdb::Value::STRUCT({{"t", duckdb::Value("x")},
+                           {"v", duckdb::Value("y")},
+                           {"a", duckdb::Value::LIST({duckdb::Value("z")})}}));
+  chunk.SetCardinality(1);
+  const std::vector<VarFormat> formats(types.size(), VarFormat::Binary);
+  const std::vector<irs::pg::RemoteType> remote{
+    {.oid = 16400,
+     .children = {{.oid = 25},
+                  {.oid = 1043},
+                  {.oid = 1015, .children = {{.oid = 1043}}}}}};
+  auto ctx = Context();
+  sdb::message::Buffer out{64, 4096};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx, remote};
+  serializer.Write(out, ctx, chunk, 0, 1, {.field_count = true});
+  const auto bytes = Collect(out);
+  const auto oid = [&](size_t at) {
+    return absl::big_endian::Load32(bytes.data() + at);
+  };
+  constexpr size_t kFirstField = 2 + 4 + 4;
+  constexpr size_t kSecondField = kFirstField + 4 + 4 + 1;
+  constexpr size_t kThirdField = kSecondField + 4 + 4 + 1;
+  ASSERT_GE(bytes.size(), kThirdField + 4 + 4 + 12);
+  EXPECT_EQ(oid(kFirstField), 25U);
+  EXPECT_EQ(oid(kSecondField), 1043U);
+  EXPECT_EQ(oid(kThirdField), 1015U);
+  EXPECT_EQ(oid(kThirdField + 4 + 4 + 8), 1043U);
 }
 
 TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {

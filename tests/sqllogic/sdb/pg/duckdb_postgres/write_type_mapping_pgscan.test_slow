@@ -13,6 +13,12 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS pgwt_${__DATABASE__} (TYPE postgres);
 
 statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE src (n numeric, n10_2 numeric(10, 2), bp char(5), vc varchar(10), j json, i inet, c cidr, m macaddr, mo money, b bit(4), o oid, nm name, l pg_lsn, p point, r4 int4range, d daterange, ia int[], ta text[], ts timestamp, tz timestamptz, u uuid, bt bytea)');
 
 statement ok
@@ -41,16 +47,16 @@ statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE many (id int, s text)');
 
 statement ok
-CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE many_text (id int, s text, va varchar[])');
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE many_text (id int, s text, j jsonb)');
 
 statement ok
 INSERT INTO pgwt_${__DATABASE__}.public.many SELECT i, repeat('x', i % 300) FROM range(100000) t(i);
 
 statement ok
-INSERT INTO pgwt_${__DATABASE__}.public.many_text SELECT i, repeat('y', i % 300), [i::VARCHAR] FROM range(100000) t(i);
+INSERT INTO pgwt_${__DATABASE__}.public.many_text SELECT i, repeat('y', i % 300), json_object('i', i) FROM range(100000) t(i);
 
 query
-SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT count(*) AS n, sum(id) AS ids, sum(length(s)) AS chars FROM many UNION ALL SELECT count(*), sum(va[1]::int), sum(length(s)) FROM many_text');
+SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT count(*) AS n, sum(id) AS ids, sum(length(s)) AS chars FROM many UNION ALL SELECT count(*), sum((j->>''i'')::int), sum(length(s)) FROM many_text');
 ----
 n	ids	chars
 100000	4999950000	14940000
@@ -69,6 +75,23 @@ row
 (1,"{a,NULL,bc}","{""x  "",""yz ""}",{n1},"{{p,q},{r,NULL}}","{1,2}")
 (2,{},{},{},{},{})
 (3,,,,,)
+
+statement ok
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TYPE pair AS (t text, v varchar(10), n int, a varchar[])');
+
+statement ok
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE comp (id int, p pair)');
+
+statement ok
+INSERT INTO pgwt_${__DATABASE__}.public.comp VALUES (1, {'t': 'x', 'v': 'y', 'n': 7, 'a': ['q', NULL]}), (2, NULL), (3, {'t': NULL, 'v': NULL, 'n': NULL, 'a': NULL});
+
+query
+SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT (comp.*)::text AS row FROM comp ORDER BY id');
+----
+row
+(1,"(x,y,7,""{q,NULL}"")")
+(2,)
+(3,"(,,,)")
 
 statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE textual (jb jsonb, tv tsvector, va varchar[], id int)');
@@ -153,6 +176,18 @@ SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT i::text, mo::text, 
 ----
 i	mo	m
 192.168.0.1/24	$7.25	08:00:2b:01:02:05
+
+query
+SELECT DISTINCT query FROM sdb_logs_parsed('PostgresQueryLog') WHERE connection_id = current_connection_id() AND query LIKE 'COPY "public".% FROM STDIN%' ORDER BY query;
+----
+query
+COPY "public"."arrs" FROM STDIN (FORMAT BINARY)
+COPY "public"."comp" FROM STDIN (FORMAT BINARY)
+COPY "public"."dst" FROM STDIN (FORMAT BINARY)
+COPY "public"."made" FROM STDIN (FORMAT BINARY)
+COPY "public"."many" FROM STDIN (FORMAT BINARY)
+COPY "public"."many_text" FROM STDIN (FORMAT TEXT)
+COPY "public"."textual" FROM STDIN (FORMAT TEXT)
 
 statement ok
 DETACH pgwt_${__DATABASE__};

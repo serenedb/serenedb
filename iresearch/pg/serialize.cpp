@@ -561,6 +561,17 @@ const RecordSerializers& GetSerializersCache(
   return it->second;
 }
 
+IRS_FORCE_INLINE const RemoteType* RemoteChild(const RemoteType* remote,
+                                               size_t i) noexcept {
+  return remote != nullptr && i < remote->children.size() ? &remote->children[i]
+                                                          : nullptr;
+}
+
+IRS_FORCE_INLINE uint32_t RemoteOid(const RemoteType* remote,
+                                    uint32_t fallback) noexcept {
+  return remote != nullptr && remote->oid != 0 ? remote->oid : fallback;
+}
+
 struct RecordBinCore {
   static void Render(SerializationContext& context, const RUVF& vdata,
                      duckdb::idx_t row) {
@@ -570,11 +581,15 @@ struct RecordBinCore {
     auto* nfields_data = context.writer->Alloc(4);
     absl::big_endian::Store32(nfields_data,
                               static_cast<int32_t>(cache.functions.size()));
+    const auto* remote = context.remote;
     for (size_t i = 0; i < cache.functions.size(); ++i) {
+      const auto* field = RemoteChild(remote, i);
       absl::big_endian::Store32(context.writer->Alloc(4),
-                                WireOid(cache.oids[i]));
+                                RemoteOid(field, WireOid(cache.oids[i])));
+      context.remote = field;
       cache.functions[i](context, vdata.children[i], row);
     }
+    context.remote = remote;
   }
 };
 
@@ -813,9 +828,8 @@ struct OneDimArrayCore {
     } else {
       element_oid = ElementOID;
     }
-    const auto wire_oid = context.array_element_oid != 0
-                            ? context.array_element_oid
-                            : WireOid(element_oid);
+    const auto* element = RemoteChild(context.remote, 0);
+    const auto wire_oid = RemoteOid(element, WireOid(element_oid));
     if (array_size == 0) {
       auto* prefix_data = context.writer->Alloc(12);
       absl::big_endian::Store32(prefix_data, /*dims*/ 0);
@@ -828,8 +842,10 @@ struct OneDimArrayCore {
     absl::big_endian::Store32(prefix_data + 8, wire_oid);
     absl::big_endian::Store32(prefix_data + 12, array_size);
     absl::big_endian::Store32(prefix_data + 16, 1);
+    const auto* remote = std::exchange(context.remote, element);
     const bool has_null =
       EmitArrayElems<Core>(context, child_vdata, array_offset, array_size);
+    context.remote = remote;
     absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
   }
 };
@@ -931,10 +947,12 @@ struct MultiDimArrayCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& context,
                                       const RUVF& vdata, duckdb::idx_t row) {
     const auto* t = &vdata.logical_type;
+    const auto* leaf = context.remote;
     int32_t ndim = 0;
     while (IsDimensionOf<Core>(*t)) {
       ++ndim;
       t = &ChildOf(*t);
+      leaf = RemoteChild(leaf, 0);
     }
     if (GetSliceResolved(vdata, row).size == 0) {
       // PG sends an empty array as ndim=0 with no dimension descriptors.
@@ -947,9 +965,8 @@ struct MultiDimArrayCore {
       auto* prefix_data = context.writer->Alloc(12);
       absl::big_endian::Store32(prefix_data, 0);
       absl::big_endian::Store32(prefix_data + 4, 0);
-      absl::big_endian::Store32(prefix_data + 8, context.array_element_oid != 0
-                                                   ? context.array_element_oid
-                                                   : WireOid(leaf_oid));
+      absl::big_endian::Store32(prefix_data + 8,
+                                RemoteOid(leaf, WireOid(leaf_oid)));
       return;
     }
     // 12-byte top header (ndim, flags, elemtype) followed by ndim*8 bytes of
@@ -957,13 +974,14 @@ struct MultiDimArrayCore {
     auto* prefix_data = context.writer->Alloc(12 + ndim * 8);
     uint64_t leaf_oid = ElementOID;
     bool has_null = false;
+    const auto* remote = std::exchange(context.remote, leaf);
     FlattenArray<Core>(context, vdata, row, leaf_oid, has_null,
                        prefix_data + 12, 0);
+    context.remote = remote;
     absl::big_endian::Store32(prefix_data, ndim);
     absl::big_endian::Store32(prefix_data + 4, has_null ? 1 : 0);
-    absl::big_endian::Store32(prefix_data + 8, context.array_element_oid != 0
-                                                 ? context.array_element_oid
-                                                 : WireOid(leaf_oid));
+    absl::big_endian::Store32(prefix_data + 8,
+                              RemoteOid(leaf, WireOid(leaf_oid)));
   }
 };
 
@@ -2307,10 +2325,10 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
 ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
                                  std::span<const VarFormat> formats,
                                  SerializationContext& context,
-                                 std::span<const uint32_t> element_oids)
-  : _element_oids(element_oids.begin(), element_oids.end()) {
+                                 std::span<const RemoteType> remote)
+  : _remote(remote.begin(), remote.end()) {
   SDB_ASSERT(types.size() == formats.size());
-  SDB_ASSERT(element_oids.empty() || element_oids.size() == types.size());
+  SDB_ASSERT(remote.empty() || remote.size() == types.size());
   _columns.reserve(types.size());
   _nodes.reserve(types.size());
   _framed.reserve(types.size());
@@ -2373,9 +2391,8 @@ void ChunkSerializer::FieldSize(const duckdb::TextColumn& column,
   auto& fields = self._fields[binding.column];
   fields.resize(count);
   const auto& serializer = self._columns[binding.column];
-  context.array_element_oid =
-    self._element_oids.empty() ? 0 : self._element_oids[binding.column];
-  absl::Cleanup reset = [&] { context.array_element_oid = 0; };
+  context.remote =
+    self._remote.empty() ? nullptr : &self._remote[binding.column];
   for (duckdb::idx_t row = 0; row < count; ++row) {
     duckdb::message::Writer writer{self._scratch};
     context.writer = &writer;

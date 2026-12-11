@@ -1,4 +1,5 @@
 #include "iresearch/postgres/storage/postgres_insert.hpp"
+#include "iresearch/pg/serialize.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -38,7 +39,7 @@ class PostgresInsertCopyGlobalState : public GlobalSinkState {
 public:
 	explicit PostgresInsertCopyGlobalState(ClientContext &context, PostgresTableEntry &table, PostgresCopyFormat format)
 	    : table(table), insert_count(0), format(format) {
-		copy_state.element_oids = table.GetArrayElementOids();
+		copy_state.remote_types = table.GetRemoteTypes();
 	}
 
 	PostgresTableEntry &table;

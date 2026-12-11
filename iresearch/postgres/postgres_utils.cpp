@@ -297,6 +297,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 			child_pg_type = std::move(new_pg_type);
 			child_type = LogicalType::LIST(child_type);
 		}
+		postgres_type.oid = builtin ? static_cast<idx_t>(builtin->oid) : 0;
 		postgres_type.children.push_back(std::move(child_pg_type));
 		return LogicalType::LIST(child_type);
 	}

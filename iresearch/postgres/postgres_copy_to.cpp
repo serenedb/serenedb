@@ -194,8 +194,9 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		}
 		const vector<irs::pg::VarFormat> formats(
 		    types.size(), binary ? irs::pg::VarFormat::Binary : irs::pg::VarFormat::CopyText);
-		const auto element_oids = binary ? std::span<const uint32_t>(state.element_oids) : std::span<const uint32_t>();
-		state.serializer = make_uniq<irs::pg::ChunkSerializer>(types, formats, *state.context, element_oids);
+		const auto remote = binary ? std::span<const irs::pg::RemoteType>(state.remote_types)
+		                           : std::span<const irs::pg::RemoteType>();
+		state.serializer = make_uniq<irs::pg::ChunkSerializer>(types, formats, *state.context, remote);
 	}
 	DataChunk *rows = &chunk;
 	if (!state.srids.empty()) {

@@ -2023,7 +2023,7 @@ public:
 			input.operator_metrics.rows_scanned = local.rows_scanned;
 		}
 		auto files_loaded = gstate.files_opened.load();
-		input.operator_metrics.AddExtraInfo("Total Files Read", std::to_string(files_loaded));
+		input.operator_metrics.AddExtraInfo("Total Files Read", absl::StrCat(files_loaded));
 
 		constexpr size_t FILE_NAME_LIST_LIMIT = 5;
 		auto file_paths = gstate.file_list.GetDisplayFileList(FILE_NAME_LIST_LIMIT + 1);

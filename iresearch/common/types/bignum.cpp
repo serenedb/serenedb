@@ -8,6 +8,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
+#include <span>
 
 namespace duckdb {
 
@@ -284,7 +285,8 @@ string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_po
 			result.push_back(static_cast<char>(remainder));
 		}
 	}
-	std::reverse(result.begin() + BIGNUM_HEADER_SIZE, result.end());
+	const auto magnitude = std::span(result).subspan(BIGNUM_HEADER_SIZE);
+	absl::c_reverse(magnitude);
 	// Set header after we know the size of the bignum
 	SetHeader(&result[0], result.size() - BIGNUM_HEADER_SIZE, is_negative);
 	return result;

@@ -544,20 +544,24 @@ static void ZeroOperatorTimings(ExplainTreeNode &node) {
 // Formatting helpers
 //===--------------------------------------------------------------------===//
 static string FormatCount(idx_t count, char thousand_separator) {
-	string result = std::to_string(count);
+	const absl::AlphaNum number(count);
+	const auto digits = number.Piece();
 	if (!thousand_separator) {
-		return result;
+		return string(digits);
 	}
 	string formatted;
-	idx_t digits_until_separator = result.size() % 3 == 0 ? 3 : result.size() % 3;
-	for (idx_t i = 0; i < result.size(); i++) {
-		if (digits_until_separator == 0) {
-			formatted += thousand_separator;
-			digits_until_separator = 3;
+	formatted.resize_and_overwrite(digits.size() + (digits.size() - 1) / 3, [&](char *buffer, size_t size) {
+		idx_t digits_until_separator = digits.size() % 3 == 0 ? 3 : digits.size() % 3;
+		for (const auto digit : digits) {
+			if (digits_until_separator == 0) {
+				*buffer++ = thousand_separator;
+				digits_until_separator = 3;
+			}
+			*buffer++ = digit;
+			digits_until_separator--;
 		}
-		formatted += result[i];
-		digits_until_separator--;
-	}
+		return size;
+	});
 	return formatted;
 }
 

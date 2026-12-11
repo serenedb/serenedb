@@ -143,7 +143,7 @@ static unique_ptr<RenderTreeNode> CreateNode(const ProfilingNode &op) {
 		result->extra_text["Row Groups Scanned"] =
 		    absl::StrCat(info.row_groups_scanned, " / ", info.total_row_groups_to_scan);
 	}
-	result->extra_text[RenderTreeNode::CARDINALITY] = to_string(info.elements_returned);
+	result->extra_text[RenderTreeNode::CARDINALITY] = absl::StrCat(info.elements_returned);
 	result->extra_text[RenderTreeNode::TIMING] = StringUtil::Format("%.6fs", info.time);
 	return result;
 }
@@ -228,8 +228,8 @@ void RenderTree::SanitizeKeyNames() {
 		for (auto &entry : nodes[i]->extra_text) {
 			auto key = entry.first;
 			if (StringUtil::StartsWith(key, "__")) {
-				key = StringUtil::Replace(key, "__", "");
-				key = StringUtil::Replace(key, "_", " ");
+				key = StringUtil::Replace(std::move(key), "__", "");
+				key = StringUtil::Replace(std::move(key), "_", " ");
 				key = StringUtil::Title(key);
 			}
 			auto &value = entry.second;

@@ -9,6 +9,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -184,16 +185,14 @@ Path Path::Join(const Path &rhs) const {
 	const bool win_local = (lhs.separator == '\\') || lhs.HasDrive();
 	const auto auth_is_eq =
 	    win_local ? StringUtil::CIEquals(lhs.authority, rhs.authority) : (lhs.authority == rhs.authority);
-	const auto seg_prefix =
-	    win_local ? (rhs.segments.size() >= lhs.segments.size() &&
-	                 std::equal(lhs.segments.begin(), lhs.segments.end(), rhs.segments.begin(),
-	                            [](const string &a, const string &b) { return StringUtil::CIEquals(a, b); }))
-	              : (rhs.segments.size() >= lhs.segments.size() &&
-	                 std::equal(lhs.segments.begin(), lhs.segments.end(), rhs.segments.begin()));
+	const auto ci_equals = [](const string &a, const string &b) {
+		return StringUtil::CIEquals(a, b);
+	};
+	const auto seg_prefix = win_local ? std::ranges::starts_with(rhs.segments, lhs.segments, ci_equals)
+	                                  : std::ranges::starts_with(rhs.segments, lhs.segments);
 #else
 	const auto auth_is_eq = (lhs.authority == rhs.authority);
-	const auto seg_prefix = (rhs.segments.size() >= lhs.segments.size() &&
-	                         std::equal(lhs.segments.begin(), lhs.segments.end(), rhs.segments.begin()));
+	const auto seg_prefix = std::ranges::starts_with(rhs.segments, lhs.segments);
 #endif
 	if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
 		lhs.segments.insert(lhs.segments.end(), rhs.segments.begin(), rhs.segments.end());

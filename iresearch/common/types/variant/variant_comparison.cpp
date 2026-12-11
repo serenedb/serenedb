@@ -4,6 +4,8 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -59,7 +61,7 @@ uhugeint_t HugeintMagnitude(const hugeint_t value, bool &negative) {
 //! 64 bits, avoiding the slower 128-bit Uhugeint::ToString.
 string MagnitudeToString(uhugeint_t magnitude) {
 	if (magnitude.upper == 0) {
-		return to_string(magnitude.lower);
+		return absl::StrCat(magnitude.lower);
 	}
 	return Uhugeint::ToString(magnitude);
 }
@@ -76,7 +78,7 @@ VariantNumberKey IntegerNumberKey(T value) {
 			magnitude = static_cast<uint64_t>(0) - magnitude; // unsigned negate -> |value| (also handles the minimum)
 		}
 	}
-	return BuildNumberKey(negative, to_string(magnitude), 0);
+	return BuildNumberKey(negative, absl::AlphaNum(magnitude).Piece(), 0);
 }
 } // namespace
 

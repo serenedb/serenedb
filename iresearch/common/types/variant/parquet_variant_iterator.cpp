@@ -11,12 +11,13 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "utf8proc_wrapper.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <cmath>
-#include <set>
+#include <string_view>
 #include <type_traits>
 
 namespace duckdb {
@@ -629,7 +630,7 @@ void ParquetObjectIterator::Finalize() {
 ParquetObjectIterator::ParquetObjectIterator(const ParquetVariantIterator &state, const ShreddedGroupView &view,
                                              idx_t index, const_data_ptr_t overlay, const_data_ptr_t overlay_end) {
 	//! Typed (shredded) fields - skipping the ones that are missing for this row
-	std::set<string> typed_keys;
+	irs::containers::FlatHashSet<std::string_view> typed_keys;
 	for (idx_t i = 0; i < view.fields.size(); i++) {
 		auto node = state.ResolveGroup(*view.fields[i], index);
 		if (node.IsMissing()) {
@@ -645,7 +646,7 @@ ParquetObjectIterator::ParquetObjectIterator(const ParquetVariantIterator &state
 		BinaryObjectReader reader(state.GetMetadata(), overlay, overlay_end);
 		for (idx_t i = 0; i < reader.count; i++) {
 			auto key = reader.Key(i);
-			if (typed_keys.count(key.GetString())) {
+			if (typed_keys.contains(key.AsView())) {
 				continue;
 			}
 			ordered_entries.push_back(

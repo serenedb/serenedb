@@ -46,7 +46,7 @@ string DirectoryPrefix(std::string_view directory) {
 }
 
 unordered_map<string, string> ErrnoInfo(int error) {
-	return {{"errno", std::to_string(error)}};
+	return {{"errno", absl::StrCat(error)}};
 }
 
 [[noreturn]] void ThrowMissing(const char *verb, const string &path) {

@@ -136,6 +136,14 @@ option(
     "build only search-benchmark-game, as two standalone binaries against a minimal iresearch: no server, vector, geo, fastText or DuckDB extensions besides icu"
     OFF
 )
+option(
+    IRESEARCH_LIBRARY
+    "build iresearch as a full-text-only library for embedding: position-independent code, unused sections dropped at link time, search kinds nothing in the library calls left out"
+    OFF
+)
+if(IRESEARCH_LIBRARY)
+    set(IRESEARCH_BENCH ON)
+endif()
 if(IRESEARCH_BENCH AND (SDB_GTEST OR SDB_BENCH_MICRO))
     message(
         FATAL_ERROR
@@ -314,7 +322,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(CMAKE_POSITION_INDEPENDENT_CODE OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ${IRESEARCH_LIBRARY} CACHE BOOL "" FORCE)
+if(IRESEARCH_LIBRARY)
+    add_compile_options(-ffunction-sections -fdata-sections)
+endif()
 
 # required for clang completion in editors - must be set after creating project
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

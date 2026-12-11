@@ -139,6 +139,10 @@ target_link_libraries(
         lz4_static
 )
 
+if(IRESEARCH_LIBRARY)
+    add_compile_options(-Os)
+endif()
+
 add_subdirectory(optimizer)
 add_subdirectory(planner)
 add_subdirectory(parser)
@@ -183,6 +187,9 @@ if(IRESEARCH_BENCH)
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR
     )
+    if(IRESEARCH_LIBRARY)
+        target_compile_definitions(iresearch PUBLIC IRESEARCH_MINIMAL)
+    endif()
     return()
 endif()
 

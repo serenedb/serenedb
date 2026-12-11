@@ -100,13 +100,23 @@ enum class InputKey : uint8_t {
   Stream,
 };
 
-struct InputAxis : Axis<InputKey::Mapped, InputKey::Stream> {
+#ifdef IRESEARCH_MINIMAL
+using InputKeys = Axis<InputKey::Mapped>;
+#else
+using InputKeys = Axis<InputKey::Mapped, InputKey::Stream>;
+#endif
+
+struct InputAxis : InputKeys {
   static InputKey Of(const duckdb::InputFile& file) noexcept {
     return file.IsMapped() ? InputKey::Mapped : InputKey::Stream;
   }
 
   static InputKey Of(const duckdb::InputFile* file) noexcept {
+#ifdef IRESEARCH_MINIMAL
+    return file ? Of(*file) : InputKey::Mapped;
+#else
     return file ? Of(*file) : InputKey::Stream;
+#endif
   }
 
   template<InputKey K, typename F>

@@ -322,7 +322,7 @@ sdb_add_module(libstemmer_c DIR libstemmer_c-cmake)
 ################################################################################
 
 set(LZ4_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(LZ4_POSITION_INDEPENDENT_LIB OFF CACHE BOOL "" FORCE)
+set(LZ4_POSITION_INDEPENDENT_LIB ${IRESEARCH_LIBRARY} CACHE BOOL "" FORCE)
 set(LZ4_JCC_ERRATUM OFF CACHE BOOL "" FORCE)
 sdb_add_module(lz4 DIR lz4/build/cmake)
 

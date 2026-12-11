@@ -859,6 +859,14 @@ bool Exchange::ReadExactly(std::span<char> into) {
   return _connection->stream.ReadExactly(into);
 }
 
+size_t Exchange::ReadSome(std::span<char> into) {
+  const auto read = _connection->stream.ReadSome(into);
+  if (read == 0) {
+    _connection->error = "Connection closed before the end of the body";
+  }
+  return read > 0 ? static_cast<size_t>(read) : 0;
+}
+
 bool Exchange::NextPieces(std::span<const std::span<const char>>& pieces) {
   return _connection->NextPieces(pieces);
 }
@@ -870,19 +878,24 @@ bool Exchange::Done() {
   return true;
 }
 
-bool Exchange::Failed() {
+void Exchange::Fail() {
   _result.error = _connection->error.empty() ? _connection->stream.Error()
                                              : std::move(_connection->error);
   _result.status = 0;
   Log();
   Drop(false);
   _head.reset();
-  if (_method != Method::Post && _budget.Allows(false)) {
-    _budget.Wait(false, {});
-    return true;
-  }
   _finished = true;
-  return false;
+}
+
+bool Exchange::Failed() {
+  Fail();
+  if (_method == Method::Post || !_budget.Allows(false)) {
+    return false;
+  }
+  _finished = false;
+  _budget.Wait(false, {});
+  return true;
 }
 
 Result Exchange::Finish() {
@@ -961,6 +974,60 @@ void Exchange::Log() {
 }
 
 }  // namespace detail
+
+bool BodyReader::Open() {
+  if (!_exchange.Next()) {
+    _done = true;
+    _failed = true;
+    return false;
+  }
+  _body = _exchange.BodyKind();
+  _left = _body == detail::Body::Length ? _exchange.BodyLength() : 0;
+  return true;
+}
+
+ptrdiff_t BodyReader::Read(std::span<char> into) {
+  if (_done) {
+    return _failed ? -1 : 0;
+  }
+  if (_body == detail::Body::Length && _left != 0) {
+    into =
+      into.first(static_cast<size_t>(std::min<uint64_t>(into.size(), _left)));
+    auto read = _exchange.TakeBuffered(into);
+    if (read == 0 && (read = _exchange.ReadSome(into)) == 0) {
+      _exchange.Fail();
+      _done = true;
+      _failed = true;
+      return -1;
+    }
+    _left -= read;
+    return static_cast<ptrdiff_t>(read);
+  }
+  if (_body == detail::Body::Parsed) {
+    while (_piece.empty()) {
+      if (!_pieces.empty()) {
+        _piece = _pieces.front();
+        _pieces = _pieces.subspan(1);
+      } else if (!_exchange.NextPieces(_pieces)) {
+        _exchange.Fail();
+        _done = true;
+        _failed = true;
+        return -1;
+      } else if (_pieces.empty()) {
+        break;
+      }
+    }
+    if (!_piece.empty()) {
+      const auto size = std::min(into.size(), _piece.size());
+      std::copy_n(_piece.data(), size, into.data());
+      _piece = _piece.subspan(size);
+      return static_cast<ptrdiff_t>(size);
+    }
+  }
+  _exchange.Done();
+  _done = true;
+  return 0;
+}
 
 Response Fetch(const Request& request, const Options& options) {
   struct Sink {

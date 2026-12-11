@@ -82,7 +82,7 @@ To keep a `VARIANT` only for *retrieval*, `INCLUDE` the column so it is returned
 
 ## Indexing raw JSON text
 
-When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/overview.md) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/caveats.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
+When the column must stay `JSON`, index a [JSON extraction expression](../../../data_import_and_export/json/json_functions.md#json-extraction-functions) such as `doc ->> 'host'`, and repeat the same extraction in the query. This works, but every match re-parses the JSON text and pays the [whitespace/round-trip pitfalls](../../../data_import_and_export/json/json_type.md) that `VARIANT` avoids. Without a dictionary, as below, the extracted value is indexed verbatim and matches only as a whole; give the expression a dictionary to search the words in it:
 
 <SqlLogicTest id="sql/indexes/inverted/json/example_004" />
 
@@ -104,4 +104,4 @@ This is the best of both worlds when you cannot change the schema: the stored by
 
 - [What to Index](./modeling.md) — columns, expressions, arrays and sizing
 - [Text Analysis](./text-analysis.md) — dictionaries and tokenizers
-- [Full-Text Search](./full-text-search.md) · [`VARIANT` type](../../data_types/variant.md) · [JSON overview](../../../data_import_and_export/json/overview.md)
+- [Full-Text Search](./full-text-search.md) · [`VARIANT` type](../../data_types/variant.md) · [JSON type](../../../data_import_and_export/json/json_type.md)

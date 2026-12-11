@@ -1,0 +1,56 @@
+control substitution on
+
+# DOCS_TEST: query_log
+
+statement ok
+CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
+  OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
+
+# DOCS_TEST_RAW
+#| CALL enable_logging('ClickHouseQueryLog', storage = 'memory');
+#|
+#| SELECT count(*) AS gadgets
+#| FROM analytics.shop.widgets
+#| WHERE name = 'gadget';
+#|
+#| SELECT query, duration_ms
+#| FROM sdb_logs_parsed('ClickHouseQueryLog');
+#|
+#| CALL enable_logging(storage = 'stdout');
+
+# DOCS_TEST_BODY
+
+query
+CALL enable_logging('ClickHouseQueryLog', storage = 'memory');
+----
+Success
+
+query
+SELECT count(*) AS gadgets
+FROM analytics.chtest.widgets
+WHERE name = 'gadget';
+----
+gadgets
+2
+
+statement ok
+SELECT query, duration_ms
+FROM sdb_logs_parsed('ClickHouseQueryLog');
+
+query
+SELECT count(*) > 0 AS sent
+FROM sdb_logs_parsed('ClickHouseQueryLog')
+WHERE query LIKE '%widgets%gadget%';
+----
+sent
+t
+
+query
+CALL enable_logging(storage = 'stdout');
+----
+Success
+
+# DOCS_TEST_END
+
+statement ok
+DROP SERVER analytics;

@@ -145,7 +145,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 			throw InternalException("Filename cannot be NULL!");
 		}
 		auto file_name_data = UnifiedVectorFormat::GetData<string_t>(file_name_vdata);
-		auto file_name = file_name_data[file_name_idx].GetString();
+		const auto file_name = file_name_data[file_name_idx].AsView();
 
 		if (local_state.current_file_name.empty() || local_state.current_file_name != file_name) {
 			// local_state points to new file, flush to global state

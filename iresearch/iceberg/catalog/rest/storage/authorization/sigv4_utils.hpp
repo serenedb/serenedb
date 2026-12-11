@@ -42,20 +42,20 @@ inline bool IsAwsRegion(std::string_view token) {
 	       StringUtil::CharacterIsDigit(token.back());
 }
 
-inline string GetAwsRegion(std::string_view host) {
+inline std::string_view GetAwsRegion(std::string_view host) {
 	for (const auto part : absl::StrSplit(host, '.')) {
 		if (IsAwsRegion(part)) {
-			return string(part);
+			return part;
 		}
 	}
 	throw InvalidInputException("Could not parse AWS region from host: %s", host);
 }
 
-inline string GetAwsService(std::string_view host) {
+inline std::string_view GetAwsService(std::string_view host) {
 	std::optional<std::string_view> previous;
 	for (const auto part : absl::StrSplit(host, '.')) {
 		if (previous && IsAwsRegion(part)) {
-			return string(*previous);
+			return *previous;
 		}
 		previous = part;
 	}

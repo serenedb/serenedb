@@ -343,9 +343,9 @@ static idx_t TruncateToCodePointBoundary(std::string_view input, idx_t max_lengt
 	return len;
 }
 
-string IcebergValue::TruncateString(std::string_view input, idx_t max_length) {
+std::string_view IcebergValue::TruncateString(std::string_view input, idx_t max_length) {
 	// A prefix truncated on a code-point boundary is a valid lower bound (<= input).
-	return string(input.substr(0, TruncateToCodePointBoundary(input, max_length)));
+	return input.substr(0, TruncateToCodePointBoundary(input, max_length));
 }
 
 bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &result, idx_t max_length) {
@@ -415,13 +415,15 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 	}
 	case LogicalTypeId::VARCHAR: {
 		auto input = input_value.GetValue<string>();
-		string val;
+		string incremented;
+		std::string_view val;
 		if (bound_type == SerializeBound::UPPER_BOUND) {
 			// an upper bound must be truncated and rounded up to stay >= every value
-			if (!TruncateAndIncrementString(input, val, metrics_config.truncate_length)) {
+			if (!TruncateAndIncrementString(input, incremented, metrics_config.truncate_length)) {
 				// No representable upper bound could be produced; omit it (optional per spec).
 				return SerializeResult();
 			}
+			val = incremented;
 		} else {
 			// a truncated prefix is already a valid lower bound (<= every value)
 			val = TruncateString(input, metrics_config.truncate_length);

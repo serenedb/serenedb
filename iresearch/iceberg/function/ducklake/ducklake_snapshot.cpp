@@ -1,8 +1,6 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
 
-#include <absl/strings/str_format.h>
-
-#include <string_view>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -31,28 +29,13 @@ string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
 	int64_t next_catalog_id = serializer.next_catalog_id;
 	int64_t next_file_id = serializer.next_file_id;
 
-	constexpr std::string_view SNAPSHOT_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_snapshot VALUES
-			(
-				%d,	-- snapshot_id
-				'%s', -- snapshot_time
-				%d,	-- schema_version
-				%d,	-- next_catalog_id
-				%d	-- next_file_id
-			);
-	)";
-
-	return absl::StrFormat(SNAPSHOT_SQL,
-	                       // snapshot_id
-	                       snapshot_id,
-	                       // snapshot_time
-	                       Timestamp::ToString(snapshot_time),
-	                       // schema_version
-	                       schema_version,
-	                       // next_catalog_id
-	                       next_catalog_id,
-	                       // next_file_id
-	                       next_file_id);
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_snapshot VALUES\n\t\t\t(\n",
+	                    "\t\t\t\t", snapshot_id, ",\t-- snapshot_id\n",
+	                    "\t\t\t\t'", Timestamp::ToString(snapshot_time), "', -- snapshot_time\n",
+	                    "\t\t\t\t", schema_version, ",\t-- schema_version\n",
+	                    "\t\t\t\t", next_catalog_id, ",\t-- next_catalog_id\n",
+	                    "\t\t\t\t", next_file_id, "\t-- next_file_id\n",
+	                    "\t\t\t);\n\t");
 }
 
 int64_t DuckLakeSnapshot::AddSchema(const string &schema_name) {

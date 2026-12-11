@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <memory>
+#include <ranges>
 
 // Include actual Markdown parser headers
 #include <cmark-gfm.h>
@@ -534,13 +535,13 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str) {
 	return metadata;
 }
 
-std::string ExtractRawFrontmatter(std::string_view markdown_str) {
+std::string_view ExtractRawFrontmatter(std::string_view markdown_str) {
 	// Linear scan (see FindFrontmatter) instead of a backtracking std::regex.
 	auto fm = FindFrontmatter(markdown_str);
 	if (fm.found) {
-		return std::string(markdown_str.substr(fm.body_start, fm.body_len));
+		return markdown_str.substr(fm.body_start, fm.body_len);
 	}
-	return "";
+	return {};
 }
 
 std::string_view StripFrontmatter(std::string_view markdown_str) {
@@ -574,8 +575,7 @@ class BodyKeepingLines {
 public:
 	explicit BodyKeepingLines(std::string_view markdown_str)
 	    : text(StripFrontmatter(markdown_str)),
-	      line_offset(
-	          static_cast<idx_t>(absl::c_count(markdown_str.substr(0, markdown_str.size() - text.size()), '\n'))) {
+	      line_offset(static_cast<idx_t>(std::count(markdown_str.data(), text.data(), '\n'))) {
 	}
 
 	std::string_view View() const {
@@ -801,16 +801,14 @@ static std::string SectionSlug(std::string_view heading_text) {
 
 std::string GenerateSectionId(std::string_view heading_text, SectionIdCounts &id_counts) {
 	auto id = SectionSlug(heading_text);
-	const auto [it, inserted] = id_counts.try_emplace(id, 0);
-	if (inserted) {
-		return id;
+	const auto it = id_counts.find(id);
+	if (it != id_counts.end()) {
+		const auto slug = absl::StrCat(id, "-");
+		auto &suffix = it->second;
+		do {
+			id = absl::StrCat(slug, ++suffix);
+		} while (id_counts.count(id));
 	}
-	const auto slug_size = id.size();
-	auto &suffix = it->second;
-	do {
-		id.resize(slug_size);
-		absl::StrAppend(&id, "-", ++suffix);
-	} while (id_counts.contains(id));
 	id_counts.emplace(id, 0);
 	return id;
 }
@@ -1351,32 +1349,26 @@ char *WriteTableCell(char *out, std::string_view value, const ByteSet &specials)
 }
 
 void AppendTableRow(std::string &out, const std::vector<std::string> &cells, const ByteSet &specials) {
-	idx_t row_size = 2;
+	out += '|';
 	for (const auto &cell : cells) {
-		row_size += TableCellSize(cell, specials) + 3;
+		out += ' ';
+		const auto at = out.size();
+		const auto size = at + TableCellSize(cell, specials);
+		out.resize_and_overwrite(size, [&](char *data, size_t) {
+			WriteTableCell(data + at, cell, specials);
+			return size;
+		});
+		out += " |";
 	}
-	const auto at = out.size();
-	out.resize_and_overwrite(at + row_size, [&](char *data, size_t size) {
-		auto *cursor = data + at;
-		*cursor++ = '|';
-		for (const auto &cell : cells) {
-			*cursor++ = ' ';
-			cursor = WriteTableCell(cursor, cell, specials);
-			*cursor++ = ' ';
-			*cursor++ = '|';
-		}
-		*cursor = '\n';
-		return size;
-	});
+	out += '\n';
 }
 
 void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std::string> &alignments) {
-	out += '|';
-	for (idx_t i = 0; i < columns; i++) {
+	const auto cells = absl::StrJoin(std::views::iota(idx_t {0}, columns), "", [&](std::string *cell, idx_t i) {
 		const std::string_view alignment = i < alignments.size() ? std::string_view(alignments[i]) : "left";
-		out += alignment == "right" ? "---:|" : alignment == "center" ? ":---:|" : "---|";
-	}
-	out += '\n';
+		absl::StrAppend(cell, alignment == "right" ? "---:|" : alignment == "center" ? ":---:|" : "---|");
+	});
+	absl::StrAppend(&out, "|", cells, "\n");
 }
 
 // Returns true when the container's text can live in a `content` field rather
@@ -2133,13 +2125,16 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 
 std::string NormalizeMarkdown(std::string_view markdown_str) {
 	std::string normalized;
-	normalized.resize_and_overwrite(markdown_str.size(), [&](char *data, size_t) {
-		const char *end = RewriteSpecials(data, markdown_str, MatchAny('\r'), [&](char *&cursor, idx_t at) -> idx_t {
-			*cursor++ = '\n';
-			return at + 1 < markdown_str.size() && markdown_str[at + 1] == '\n' ? at + 2 : at + 1;
-		});
-		return static_cast<size_t>(end - data);
-	});
+	normalized.reserve(markdown_str.size());
+	size_t begin = 0;
+	for (auto end = markdown_str.find('\r'); end != std::string_view::npos; end = markdown_str.find('\r', begin)) {
+		absl::StrAppend(&normalized, markdown_str.substr(begin, end - begin), "\n");
+		begin = end + 1;
+		if (begin < markdown_str.size() && markdown_str[begin] == '\n') {
+			begin++;
+		}
+	}
+	normalized.append(markdown_str.substr(begin));
 	return normalized;
 }
 

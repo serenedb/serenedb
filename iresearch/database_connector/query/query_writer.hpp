@@ -29,7 +29,6 @@ public:
 
 	static Config CreateConfig(char quote, QuoteEscapeStyle escape_style, std::string_view blob_literal_prefix = {},
 	                           std::string_view blob_literal_suffix = {}, Dialect dialect = Dialect::Postgres);
-	static void AppendQuotedAndEscaped(std::string &out, const QueryWriter::Config &config, std::string_view text);
 	static std::string WriteQuotedAndEscaped(const QueryWriter::Config &config, std::string_view text);
 	static std::string WriteConstant(const QueryWriter::Config &config, const duckdb::Value &val);
 

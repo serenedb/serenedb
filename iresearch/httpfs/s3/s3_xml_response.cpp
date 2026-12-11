@@ -5,9 +5,11 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
 #include <cstring>
+#include <ranges>
 
 namespace duckdb {
 
@@ -506,8 +508,7 @@ private:
 			}
 			root_seen = true;
 		}
-		elements.push_back(
-		    {std::move(element_name), std::move(namespace_uri), string(), namespace_count, vector<S3XMLNode>()});
+		elements.push_back({std::move(element_name), std::move(namespace_uri), {}, namespace_count, {}});
 		if (self_closing) {
 			return CloseElement();
 		}
@@ -552,11 +553,9 @@ private:
 	bool ApplyNamespaceDeclarations(const vector<S3XMLAttribute> &attributes) {
 		for (const auto &attribute : attributes) {
 			string prefix;
-			if (attribute.name.prefix.empty() && attribute.name.local_name == "xmlns") {
-				prefix = string();
-			} else if (attribute.name.prefix == "xmlns") {
+			if (attribute.name.prefix == "xmlns") {
 				prefix = attribute.name.local_name;
-			} else {
+			} else if (!attribute.name.prefix.empty() || attribute.name.local_name != "xmlns") {
 				continue;
 			}
 			if (prefix == "xmlns" || attribute.value == XMLNS_NAMESPACE) {
@@ -774,26 +773,28 @@ string S3XMLWriter::EscapeText(std::string_view text) {
 
 string S3XMLWriter::WriteDeleteObjectsRequest(const vector<string> &keys, idx_t begin, idx_t end) {
 	D_ASSERT(begin <= end && end <= keys.size());
-	string result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-	                "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-	for (idx_t key_index = begin; key_index < end; key_index++) {
-		absl::StrAppend(&result, "<Object><Key>", EscapeText(keys[key_index]), "</Key></Object>");
-	}
-	result += "<Quiet>true</Quiet></Delete>";
-	return result;
+	return absl::StrCat("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+	                    "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
+	                    absl::StrJoin(keys.begin() + begin, keys.begin() + end, "",
+	                                  [](string *out, const string &key) {
+		                                  absl::StrAppend(out, "<Object><Key>", EscapeText(key), "</Key></Object>");
+	                                  }),
+	                    "<Quiet>true</Quiet></Delete>");
 }
 
 string S3XMLWriter::WriteCompleteMultipartUploadRequest(const vector<S3CompletedPart> &parts) {
-	string result = "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-	for (idx_t part_index = 0; part_index < parts.size(); part_index++) {
-		auto &part = parts[part_index];
-		const bool has_checksum = !part.checksum_crc32c.empty();
-		absl::StrAppend(&result, "<Part>", has_checksum ? "<ChecksumCRC32C>" : "", EscapeText(part.checksum_crc32c),
-		                has_checksum ? "</ChecksumCRC32C>" : "", "<ETag>", EscapeText(part.etag), "</ETag><PartNumber>",
-		                part_index + 1, "</PartNumber></Part>");
-	}
-	result += "</CompleteMultipartUpload>";
-	return result;
+	return absl::StrCat(
+	    "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
+	    absl::StrJoin(std::views::iota(idx_t {0}, parts.size()), "",
+	                  [&](string *out, idx_t part_index) {
+		                  auto &part = parts[part_index];
+		                  const bool has_checksum = !part.checksum_crc32c.empty();
+		                  absl::StrAppend(out, "<Part>", has_checksum ? "<ChecksumCRC32C>" : "",
+		                                  EscapeText(part.checksum_crc32c), has_checksum ? "</ChecksumCRC32C>" : "",
+		                                  "<ETag>", EscapeText(part.etag), "</ETag><PartNumber>", part_index + 1,
+		                                  "</PartNumber></Part>");
+	                  }),
+	    "</CompleteMultipartUpload>");
 }
 
 } // namespace duckdb

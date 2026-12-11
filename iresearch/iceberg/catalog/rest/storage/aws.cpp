@@ -76,50 +76,39 @@ std::string_view NormalizeSegment(std::string_view segment) {
 	return segment.substr(begin, end - begin + 1);
 }
 
-//! Unreserved characters plus the reserved set AWS chose to leave alone for compatibility.
-bool IsWireUnreserved(char character) {
-	auto ch = static_cast<unsigned char>(character);
-	if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
-		return true;
-	}
-	switch (ch) {
-	// RFC 3986 unreserved
-	case '-':
-	case '_':
-	case '.':
-	case '~':
-	// Reserved, but deliberately not escaped by the SDK, to match services that never
-	// escaped them either.
-	case '$':
-	case '&':
-	case ',':
-	case ':':
-	case '=':
-	case '@':
-		return true;
-	default:
-		return false;
-	}
-}
-
 //! The SDK's non-RFC path encoder (urlEncodeSegment with s_compliantRfc3986Encoding false).
+//! Unreserved characters plus the reserved set AWS chose to leave alone for compatibility.
 string WireEncodeSegment(std::string_view segment) {
 	static const char *HEX_DIGIT = "0123456789ABCDEF";
-	const auto escaped = static_cast<size_t>(absl::c_count_if(segment, [](char ch) { return !IsWireUnreserved(ch); }));
 	string result;
-	result.resize_and_overwrite(segment.size() + 2 * escaped, [&](char *out, size_t size) {
-		for (auto character : segment) {
-			if (IsWireUnreserved(character)) {
-				*out++ = character;
-				continue;
-			}
-			auto ch = static_cast<unsigned char>(character);
-			*out++ = '%';
-			*out++ = HEX_DIGIT[ch >> 4];
-			*out++ = HEX_DIGIT[ch & 15];
+	for (auto character : segment) {
+		auto ch = static_cast<unsigned char>(character);
+		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+			result += character;
+			continue;
 		}
-		return size;
-	});
+		switch (ch) {
+		// RFC 3986 unreserved
+		case '-':
+		case '_':
+		case '.':
+		case '~':
+		// Reserved, but deliberately not escaped by the SDK, to match services that never
+		// escaped them either.
+		case '$':
+		case '&':
+		case ',':
+		case ':':
+		case '=':
+		case '@':
+			result += character;
+			break;
+		default:
+			result += '%';
+			result += HEX_DIGIT[ch >> 4];
+			result += HEX_DIGIT[ch & 15];
+		}
+	}
 	return result;
 }
 

@@ -96,7 +96,7 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 		return JSONCommon::WriteTo(result, input.GetSize(), writer, [&]() {
 			try {
 				Parser parser(state.GetContext());
-				parser.ParseQuery(input.GetString());
+				parser.ParseQuery(input.AsView());
 
 				writer.StartObject();
 				writer.Key("error");

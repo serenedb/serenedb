@@ -292,7 +292,7 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 	// it, so we decode through the registered 'variant_bytes_to_variant' scalar function (the inverse of
 	// 'variant_to_parquet_variant' that IcebergVariantBounds::Finalize uses to serialize the bounds).
 	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(Value::BLOB_RAW(blob.GetString())));
+	children.push_back(make_uniq<BoundConstantExpression>(Value::BLOB_RAW(blob.AsView())));
 
 	ErrorData error;
 	FunctionBinder binder(context);

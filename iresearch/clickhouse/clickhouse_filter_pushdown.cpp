@@ -17,7 +17,7 @@ string ClickHouseFilterPushdown::TransformFilters(const vector<column_t> &column
                                                   optional_ptr<TableFilterSet> filters,
                                                   const ClickHouseBindData &bind_data, vector<idx_t> &inexact_filters) {
 	if (!filters || !filters->HasFilters()) {
-		return string();
+		return {};
 	}
 	// Backslash escaping: CH treats backslash as an escape inside both `...`
 	// and '...'; BLOBs render as unhex('HEX').

@@ -69,7 +69,7 @@ struct ConfigurePool {
 		for (auto &db_ref : databases) {
 			auto &db = *db_ref;
 			auto &catalog = db.GetCatalog();
-			if (!bdata.catalog_name.second && catalog.GetName() != bdata.catalog_name.first) {
+			if (!bdata.catalog_name.second && catalog.GetName() != Identifier(bdata.catalog_name.first)) {
 				continue;
 			}
 			shared_ptr<pool::ConnectionPool<ConnectionT>> pool = GetConnnectionPoolFromCatalog(catalog);
@@ -120,7 +120,7 @@ struct ConfigurePool {
 		idx_t row_idx = 0;
 		for (auto &pool : pools) {
 			idx_t col_idx = 0;
-			output.data[col_idx++].SetValue(row_idx, Value(std::move(cat_names.at(row_idx))));
+			output.data[col_idx++].SetValue(row_idx, Value(cat_names.at(row_idx)));
 			output.data[col_idx++].SetValue(row_idx, Value(pool::AcquireModeHelpers::ToString(pool->GetAcquireMode())));
 			output.data[col_idx++].SetValue(row_idx, Value::UBIGINT(pool->GetAvailableConnections()));
 			output.data[col_idx++].SetValue(row_idx, Value::UBIGINT(pool->GetTotalConnections()));

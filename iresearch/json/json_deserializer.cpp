@@ -225,7 +225,7 @@ double JsonDeserializer::ReadDouble() {
 		double res;
 		string_t input(val->str, val->size);
 		if (!TryCast::Operation<string_t, double>(input, res)) {
-			throw InvalidInputException("Expected a floating point number, but got the string %s", input.GetString());
+			throw InvalidInputException("Expected a floating point number, but got the string %s", input.AsView());
 		}
 		return res;
 	}

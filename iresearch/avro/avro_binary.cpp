@@ -25,12 +25,12 @@ int64_t ReadHeaderLong(HeaderCursor &reader) {
 	return EncodingUtil::ZigZagDecode(reader.ReadVarint());
 }
 
-string ReadHeaderBytes(HeaderCursor &reader) {
+std::string_view ReadHeaderBytes(HeaderCursor &reader) {
 	const auto length = ReadHeaderLong(reader);
 	if (length < 0) {
 		throw InvalidInputException("Avro file header has a negative length");
 	}
-	return string(reader.ReadBytes(static_cast<uint64_t>(length)));
+	return reader.ReadBytes(static_cast<uint64_t>(length));
 }
 
 void AppendLong(string &out, int64_t value) {

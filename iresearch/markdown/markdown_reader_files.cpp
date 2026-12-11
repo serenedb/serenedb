@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iterator>
 
 namespace duckdb {
 
@@ -43,7 +42,7 @@ static string LowerExtension(const string &file_name) {
 	}
 	auto dot_pos = name.find_last_of('.');
 	if (dot_pos == string::npos) {
-		return string();
+		return {};
 	}
 	return name.substr(dot_pos + 1);
 }
@@ -104,10 +103,9 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 	auto addDirectory = [&](const string &directory) {
 		auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
 		auto markdown_files = GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
-		files.insert(files.end(), std::make_move_iterator(markdown_files.begin()),
-		             std::make_move_iterator(markdown_files.end()));
+		files.insert(files.end(), markdown_files.begin(), markdown_files.end());
 		absl::c_sort(files);
-		result.insert(result.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
+		result.insert(result.end(), files.begin(), files.end());
 	};
 	auto processPath = [&](const string &markdown_path) {
 		// First: check if we're dealing with just a single file that exists
@@ -122,8 +120,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		// Second: attempt to use the path as a glob
 		auto glob_files = GetGlobFiles(context, markdown_path);
 		if (glob_files.size() > 0) {
-			result.insert(result.end(), std::make_move_iterator(glob_files.begin()),
-			              std::make_move_iterator(glob_files.end()));
+			result.insert(result.end(), glob_files.begin(), glob_files.end());
 			return;
 		}
 
@@ -146,7 +143,7 @@ vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Valu
 		if (ignore_errors) {
 			context.WarnUser(absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
 			return;
-		} else if (markdown_path.find("://") != string::npos && !markdown_path.starts_with("file://")) {
+		} else if (markdown_path.find("://") != string::npos && markdown_path.find("file://") != 0) {
 			throw InvalidInputException("Remote file does not exist or is not accessible: %s", markdown_path);
 		} else {
 			throw InvalidInputException("File or directory does not exist: %s", markdown_path);

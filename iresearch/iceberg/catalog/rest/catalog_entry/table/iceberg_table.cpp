@@ -107,11 +107,11 @@ static void ParseS3ConfigOptions(const case_insensitive_map_t<string> &config, c
 string RetrieveRegion(DBConfig &db_config) {
 	char *retrieved_region = std::getenv("AWS_REGION");
 	if (retrieved_region) {
-		return string(retrieved_region);
+		return retrieved_region;
 	}
 	retrieved_region = std::getenv("AWS_DEFAULT_REGION");
 	if (retrieved_region) {
-		return string(retrieved_region);
+		return retrieved_region;
 	}
 
 	Value region_value;

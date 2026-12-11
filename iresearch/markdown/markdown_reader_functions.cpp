@@ -12,6 +12,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/optional.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -189,14 +190,16 @@ static bool SectionMatchesFilter(std::string_view section_id, std::string_view s
 	if (section_id == filter) {
 		return true;
 	}
-	const auto slash_filter_slash = absl::StrCat("/", filter, "/");
-	const std::string_view component = slash_filter_slash;
 	// Check if section_path starts with filter (is a child of the filtered section)
-	if (section_path.starts_with(component.substr(1))) {
+	if (StringUtil::StartsWith(section_path, absl::StrCat(filter, "/"))) {
 		return true;
 	}
 	// Check if section_path contains the filter as a component
-	return section_path.contains(component) || section_path.ends_with(component.substr(0, component.size() - 1));
+	if (section_path.find(absl::StrCat("/", filter, "/")) != string::npos ||
+	    StringUtil::EndsWith(section_path, absl::StrCat("/", filter))) {
+		return true;
+	}
+	return false;
 }
 
 static void AddTrailingColumns(const MarkdownReader::MarkdownReadOptions &options, vector<LogicalType> &return_types,
@@ -351,20 +354,20 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 		case MarkdownReadKind::SECTIONS: {
 			if (options.extract_metadata && options.min_level <= 1 &&
 			    SectionMatchesFilter("frontmatter", "frontmatter", options.section_filter)) {
-				string frontmatter = markdown_utils::ExtractRawFrontmatter(content);
+				const auto frontmatter = markdown_utils::ExtractRawFrontmatter(content);
 				if (!frontmatter.empty()) {
 					markdown_utils::MarkdownSection fm_section;
 					fm_section.id = "frontmatter";
 					fm_section.section_path = "frontmatter";
 					fm_section.level = 0; // Special level for frontmatter
 					fm_section.title = "frontmatter";
+					if (options.include_content) {
+						fm_section.content = frontmatter;
+					}
 					fm_section.parent_id = "";
 					fm_section.position = 0;
 					fm_section.start_line = 1;
 					fm_section.end_line = static_cast<idx_t>(absl::c_count(frontmatter, '\n') + 3);
-					if (options.include_content) {
-						fm_section.OwnContent(std::move(frontmatter));
-					}
 					state.sections.push_back(std::move(fm_section));
 				}
 			}

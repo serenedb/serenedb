@@ -9,7 +9,6 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 #include <curl/curl.h>
 #include <fast_float/fast_float.h>
@@ -333,10 +332,10 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		auto session = Env("AWS_ROLE_SESSION_NAME");
 		if (session.empty()) {
 			std::random_device random;
-			session = absl::StrFormat("serenedb-%08x%08x", random(), random());
+			session = absl::StrCat("serenedb-", absl::Hex(random(), absl::kZeroPad8),
+			                       absl::Hex(random(), absl::kZeroPad8));
 		}
-		auto host = region.empty() ? string("https://sts.amazonaws.com")
-		                           : absl::StrCat("https://sts.", region, ".amazonaws.com");
+		const auto host = absl::StrCat("https://sts.", region, region.empty() ? "" : ".", "amazonaws.com");
 		auto url = absl::StrCat(host, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=",
 		                        StringUtil::URLEncode(Env("AWS_ROLE_ARN")), "&RoleSessionName=",
 		                        StringUtil::URLEncode(session), "&WebIdentityToken=",

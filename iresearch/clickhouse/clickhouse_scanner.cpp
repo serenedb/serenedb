@@ -338,10 +338,25 @@ void ClickHouseDiscoverColumns(ClientContext &context, ClickHouseConnection &con
 		for (idx_t row = 0; row < block->GetRowCount(); row++) {
 			names.emplace_back(name_col->At(row));
 			string col_type(type_col->At(row));
-			auto column_type = ClickHouseColumnTypeToLogicalType(col_type, binary_as_blob);
-			stringified.push_back(column_type.stringified);
+			LogicalType logical_type;
+			bool needs_to_string = false;
+			try {
+				logical_type = ClickHouseTypeStringToLogicalType(col_type);
+			} catch (const NotImplementedException &) {
+				// A column type with no DuckDB mapping must not make the WHOLE table
+				// unreadable: degrade this column to VARCHAR; the scan projects
+				// toString(col) so the wire carries a plain String.
+				logical_type = LogicalType::VARCHAR;
+				needs_to_string = true;
+			}
+			// ch_binary_as_blob: read a top-level String / FixedString as BLOB (raw bytes)
+			// rather than VARCHAR, so non-UTF-8 payloads survive intact.
+			if (binary_as_blob && (col_type == "String" || col_type.rfind("FixedString(", 0) == 0)) {
+				logical_type = LogicalType::BLOB;
+			}
+			stringified.push_back(needs_to_string);
 			clickhouse_types.push_back(std::move(col_type));
-			return_types.push_back(std::move(column_type.type));
+			return_types.push_back(std::move(logical_type));
 		}
 	}
 }
@@ -420,29 +435,25 @@ static string BuildScanSQL(const ClickHouseBindData &bind_data, const vector<col
 		col_names = "NULL";
 	}
 
-	string query;
-	if (bind_data.from_query) {
-		query = absl::StrCat("SELECT ", col_names, " FROM (", bind_data.sql, ")");
-	} else {
-		query = absl::StrCat("SELECT ", col_names, " FROM ", ClickHouseQuoteIdentifier(bind_data.database), ".",
-		                     ClickHouseQuoteIdentifier(bind_data.table));
-	}
-
+	string filter_string;
 	if (filter_pushdown && filters) {
-		auto filter_string =
-		    ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
-		if (!filter_string.empty()) {
-			// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
-			// moves it to PREWHERE server-side on MergeTree (verified to yield the
-			// identical Prewhere plan), and WHERE is legal on every engine whereas
-			// PREWHERE is not.
-			absl::StrAppend(&query, " WHERE ", filter_string);
-		}
+		filter_string = ClickHouseFilterPushdown::TransformFilters(column_ids, filters, bind_data, inexact_filters);
 	}
+	// WHERE only: ClickHouse's optimize_move_to_prewhere (on by default)
+	// moves it to PREWHERE server-side on MergeTree (verified to yield the
+	// identical Prewhere plan), and WHERE is legal on every engine whereas
+	// PREWHERE is not.
+	const std::string_view where = filter_string.empty() ? "" : " WHERE ";
 	// ORDER BY / LIMIT clauses the optimizer proved safe to push (see
 	// ClickHouseOptimizer; the folded plan node was removed).
-	absl::StrAppend(&query, bind_data.order_by_and_limit.order_by_clause, bind_data.order_by_and_limit.limit_clause);
-	return query;
+	const auto &pushed = bind_data.order_by_and_limit;
+	if (bind_data.from_query) {
+		return absl::StrCat("SELECT ", col_names, " FROM (", bind_data.sql, ")", where, filter_string,
+		                    pushed.order_by_clause, pushed.limit_clause);
+	}
+	return absl::StrCat("SELECT ", col_names, " FROM ", ClickHouseQuoteIdentifier(bind_data.database), ".",
+	                    ClickHouseQuoteIdentifier(bind_data.table), where, filter_string, pushed.order_by_clause,
+	                    pushed.limit_clause);
 }
 
 static unique_ptr<GlobalTableFunctionState>

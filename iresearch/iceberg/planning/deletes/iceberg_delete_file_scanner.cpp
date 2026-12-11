@@ -104,7 +104,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 }
 
 static optional_ptr<IcebergPositionalDeleteData>
-TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const string &source_file, const string &file_path) {
+TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const string &source_file, std::string_view file_path) {
 	auto it = deletes.find(file_path);
 	if (it == deletes.end()) {
 		it = deletes.emplace(file_path, make_shared_ptr<IcebergPositionalDeleteData>(source_file)).first;
@@ -127,7 +127,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 	}
 
 	reference<const string_t> current_file_path = names[0];
-	auto initial_key = current_file_path.get().GetString();
+	const auto initial_key = current_file_path.get().AsView();
 	auto &positional_delete_data = scan_entry.load->positional_deletes;
 	auto deletes = TryGetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, initial_key);
 	DUCKDB_LOG(context.context, IcebergLogType,
@@ -138,7 +138,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 		auto &name = names[i];
 		if (name != current_file_path.get()) {
 			current_file_path = name;
-			auto key = current_file_path.get().GetString();
+			const auto key = current_file_path.get().AsView();
 			DUCKDB_LOG(context.context, IcebergLogType,
 			           "Iceberg Delete Scan, read 'positional_delete_file': '%s', referencing 'data_file': '%s'",
 			           data_file.file_path, key);

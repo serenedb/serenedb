@@ -15,13 +15,13 @@
 
 namespace duckdb {
 
-static string JoinHFPath(const string &base, const string &path) {
-	return Path::FromString(base).Join(path).ToString();
+static string JoinHFPath(std::string_view base, std::string_view path) {
+	return Path::FromString(base).Join(Path::FromString(path)).ToString();
 }
 
 HuggingFaceFileSystem::~HuggingFaceFileSystem() = default;
 
-static string ParseNextUrlFromLinkHeader(const string &link_header_content) {
+static std::string_view ParseNextUrlFromLinkHeader(std::string_view link_header_content) {
 	for (const auto split : absl::StrSplit(absl::StripSuffix(link_header_content, ","), ',')) {
 		const vector<std::string_view> split_inner = absl::StrSplit(absl::StripSuffix(split, ";"), ';');
 		if (split_inner.size() != 2) {
@@ -35,7 +35,7 @@ static string ParseNextUrlFromLinkHeader(const string &link_header_content) {
 				throw IOException("Unexpected link header for huggingface pagination: %s", link_header_content);
 			}
 
-			return string(link.substr(1, link.size() - 2));
+			return link.substr(1, link.size() - 2);
 		}
 	}
 
@@ -421,8 +421,7 @@ string HuggingFaceFileSystem::GetHFUrl(const ParsedHFUrl &url) {
 
 string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limit) {
 	//! Url format {endpoint}/api/{repo_type}/{repository}/tree/{revision}{encoded_path_in_repo}
-	string http_url = url.endpoint;
-	http_url = JoinHFPath(http_url, "api");
+	string http_url = JoinHFPath(url.endpoint, "api");
 	http_url = JoinHFPath(http_url, url.repo_type);
 	http_url = JoinHFPath(http_url, url.repository);
 	http_url = JoinHFPath(http_url, "tree");
@@ -430,26 +429,21 @@ string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limit) {
 		http_url = JoinHFPath(http_url, url.revision);
 	}
 	// Bucket /tree defaults to recursive listings; force directory listings for glob traversal.
-	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "");
-
-	if (limit > 0) {
-		absl::StrAppend(&http_url, url.IsBucket() ? "&limit=" : "?limit=", limit);
-	}
-
+	const std::string_view limit_key = url.IsBucket() ? "&limit=" : "?limit=";
+	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "", limit > 0 ? limit_key : "",
+	                limit > 0 ? absl::AlphaNum(limit).Piece() : std::string_view());
 	return http_url;
 }
 
 string HuggingFaceFileSystem::GetFileUrl(const ParsedHFUrl &url) {
 	//! Url format {endpoint}/{repo_type}/{repository}/resolve/{revision}{encoded_path_in_repo}
-	string http_url = url.endpoint;
-	http_url = JoinHFPath(http_url, url.repo_type);
+	string http_url = JoinHFPath(url.endpoint, url.repo_type);
 	http_url = JoinHFPath(http_url, url.repository);
 	http_url = JoinHFPath(http_url, "resolve");
 	if (!url.IsBucket()) {
 		http_url = JoinHFPath(http_url, url.revision);
 	}
 	http_url += url.path;
-
 	return http_url;
 }
 

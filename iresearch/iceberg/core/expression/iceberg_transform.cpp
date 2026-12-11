@@ -13,7 +13,6 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -232,7 +231,7 @@ string IcebergTransform::PartitionValueToString(const Value &partition_value) co
 		// Floor-divide to correctly handle months before 1970
 		int32_t year = Date::EPOCH_YEAR + (m >= 0 ? m : m - 11) / 12;
 		int32_t month = ((m % 12) + 12) % 12 + 1;
-		return absl::StrFormat("%04d-%02d", year, month);
+		return absl::StrCat(absl::Dec(year, absl::kZeroPad4), "-", absl::Dec(month, absl::kZeroPad2));
 	}
 	case IcebergTransformType::YEAR: {
 		return absl::StrCat(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());

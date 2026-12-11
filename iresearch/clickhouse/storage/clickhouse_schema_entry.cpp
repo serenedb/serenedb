@@ -1,6 +1,5 @@
 #include "iresearch/duckdb.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -129,27 +128,30 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 		}
 	}
 	auto is_not_null = [&](idx_t logical_index, std::string_view col_name) {
-		return absl::c_linear_search(not_null_columns, logical_index) || absl::c_linear_search(order_by, col_name);
+		for (auto idx : not_null_columns) {
+			if (idx == logical_index) {
+				return true;
+			}
+		}
+		for (auto &key : order_by) {
+			if (key == col_name) {
+				return true;
+			}
+		}
+		return false;
 	};
 	const auto column_definitions = absl::StrJoin(
 	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](string *out, idx_t i) {
 		    auto &col = columns.GetColumn(LogicalIndex(i));
 		    const auto &name = col.Name().GetIdentifierName();
-		    absl::StrAppend(out, ClickHouseQuoteIdentifier(name), " ",
-		                    LogicalTypeToClickHouseType(col.Type(), !is_not_null(i, name)));
-		    auto default_literal = RenderConstantDefault(col);
-		    if (!default_literal.empty()) {
-			    absl::StrAppend(out, " DEFAULT ", default_literal);
-		    }
+		    const auto type = LogicalTypeToClickHouseType(col.Type(), !is_not_null(i, name));
+		    const auto default_literal = RenderConstantDefault(col);
+		    absl::StrAppend(out, ClickHouseQuoteIdentifier(name), " ", type, default_literal.empty() ? "" : " DEFAULT ",
+		                    default_literal);
 	    });
-	const auto order_by_keys =
-	    order_by.empty() ? string("tuple()")
-	                     : absl::StrCat("(",
-	                                    absl::StrJoin(order_by, ", ",
-	                                                  [](string *out, std::string_view key) {
-		                                                  absl::StrAppend(out, ClickHouseQuoteIdentifier(key));
-	                                                  }),
-	                                    ")");
+	const auto order_by_keys = absl::StrJoin(order_by, ", ", [](string *out, std::string_view key) {
+		absl::StrAppend(out, ClickHouseQuoteIdentifier(key));
+	});
 
 	// Conflict handling is delegated to ClickHouse: OR REPLACE / IF NOT EXISTS are
 	// atomic server-side, where a client-side probe/drop sequence is racy and costs
@@ -158,7 +160,8 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 	                    "TABLE ", info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
 	                    ClickHouseQuoteIdentifier(database), ".",
 	                    ClickHouseQuoteIdentifier(info.GetTableName().GetIdentifierName()), " (", column_definitions,
-	                    ") ENGINE = MergeTree ORDER BY ", order_by_keys);
+	                    ") ENGINE = MergeTree ORDER BY ", order_by.empty() ? "tuple()" : "(", order_by_keys,
+	                    order_by.empty() ? "" : ")");
 }
 
 optional_ptr<CatalogEntry> ClickHouseSchemaEntry::CreateTable(CatalogTransaction transaction,
@@ -393,8 +396,21 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 				for (size_t row = 0; row < block.GetRowCount(); row++) {
 					const auto column_name = names->At(row);
 					string type_str(types->At(row));
-					auto column_type = ClickHouseColumnTypeToLogicalType(type_str, binary_as_blob);
-					ColumnDefinition column(Identifier(column_name), std::move(column_type.type));
+					LogicalType logical_type;
+					bool needs_to_string = false;
+					try {
+						logical_type = ClickHouseTypeStringToLogicalType(type_str);
+					} catch (const NotImplementedException &) {
+						// A column type with no DuckDB mapping must not make the WHOLE
+						// table unreadable: degrade this column to VARCHAR; the scan
+						// projects toString(col) so the wire carries a plain String.
+						logical_type = LogicalType::VARCHAR;
+						needs_to_string = true;
+					}
+					if (binary_as_blob && (type_str == "String" || type_str.rfind("FixedString(", 0) == 0)) {
+						logical_type = LogicalType::BLOB;
+					}
+					ColumnDefinition column(Identifier(column_name), std::move(logical_type));
 					// Since the binder materialises INSERT defaults client-side (the
 					// input-projection rework), an omitted column no longer reaches the
 					// server as "missing" -- surface the remote DEFAULT expression on the
@@ -419,7 +435,7 @@ ClickHouseTableEntry &ClickHouseSchemaEntry::LoadTableEntry(optional_ptr<ClientC
 					}
 					create_info.columns.AddColumn(std::move(column));
 					clickhouse_types.push_back(std::move(type_str));
-					stringified_columns.push_back(column_type.stringified);
+					stringified_columns.push_back(needs_to_string);
 					if (in_pk && in_pk->At(row) != 0) {
 						pk_columns.push_back(Identifier(column_name));
 					}

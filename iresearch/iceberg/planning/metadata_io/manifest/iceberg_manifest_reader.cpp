@@ -227,8 +227,8 @@ void ManifestReader::ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &
 		entry.status = (IcebergManifestEntryStatusType)ReadRequiredField<int32_t>("status", status_entries[i]);
 
 		auto &data_file = entry.data_file;
-		data_file.file_path = ReadRequiredField<string_t>("file_path", file_path_entries[i]).GetString();
-		data_file.file_format = ReadRequiredField<string_t>("file_format", file_format_entries[i]).GetString();
+		data_file.file_path = ReadRequiredField<string_t>("file_path", file_path_entries[i]).AsView();
+		data_file.file_format = ReadRequiredField<string_t>("file_format", file_format_entries[i]).AsView();
 		data_file.record_count = ReadRequiredField<int64_t>("record_count", record_count_entries[i]);
 		data_file.file_size_in_bytes = ReadRequiredField<int64_t>("file_size_in_bytes", file_size_in_bytes_entries[i]);
 

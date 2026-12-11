@@ -208,102 +208,87 @@ void MdBlockFunctions::ParseJsonTable(const JSONNode *root, vector<string> &head
 	}
 }
 
-static void AppendPandocText(string &out, const JSONNode *val, int depth) {
+static string ExtractPandocTextFromVal(const JSONNode *val, int depth) {
 	if (!val) {
-		return;
+		return "";
 	}
 	if (depth > MAX_PANDOC_DEPTH) {
 		throw InvalidInputException("Pandoc inline nesting exceeds maximum supported depth (%d)", MAX_PANDOC_DEPTH);
 	}
 	if (val->type == JSONValueType::STRING) {
-		out += val->GetString();
-		return;
+		return string(val->GetString());
 	}
 	if (val->type == JSONValueType::ARRAY) {
+		string result;
 		for (auto &item : val->Elements()) {
 			// Counts toward depth like every other recursion. It did not used to, which
 			// meant nested ARRAYS added stack frames the guard never saw: no value of
 			// MAX_PANDOC_DEPTH could bound them, and deep-enough array nesting crashed
 			// the process instead of throwing (measured: 100000 levels segfaulted on an
 			// 8 MB stack while the same depth in objects threw cleanly).
-			AppendPandocText(out, &item, depth + 1);
+			result += ExtractPandocTextFromVal(&item, depth + 1);
 		}
-		return;
+		return result;
 	}
-	if (val->type != JSONValueType::OBJECT) {
-		return;
-	}
-	auto t_val = val->Get("t");
-	if (!t_val || t_val->type != JSONValueType::STRING) {
-		return;
-	}
-	auto t = t_val->GetString();
-	t = t.substr(0, t.find('\0'));
-	auto c_val = val->Get("c");
+	if (val->type == JSONValueType::OBJECT) {
+		auto t_val = val->Get("t");
+		if (!t_val || t_val->type != JSONValueType::STRING) {
+			return "";
+		}
+		auto t = t_val->GetString();
+		t = t.substr(0, t.find('\0'));
+		auto c_val = val->Get("c");
 
-	auto wrap = [&](std::string_view marker) {
-		out += marker;
-		AppendPandocText(out, c_val, depth + 1);
-		out += marker;
-	};
-	auto second_string = [&]() -> const JSONNode * {
-		if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 2) {
-			auto str = c_val->Get(1);
-			if (str && str->type == JSONValueType::STRING) {
-				return str;
+		if (t == "Str") {
+			if (c_val && c_val->type == JSONValueType::STRING) {
+				return string(c_val->GetString());
 			}
-		}
-		return nullptr;
-	};
-	if (t == "Str") {
-		if (c_val && c_val->type == JSONValueType::STRING) {
-			out += c_val->GetString();
-		}
-	} else if (t == "Space" || t == "SoftBreak") {
-		out += " ";
-	} else if (t == "LineBreak") {
-		out += "\n";
-	} else if (t == "Strong") {
-		wrap("**");
-	} else if (t == "Emph") {
-		wrap("*");
-	} else if (t == "Strikeout") {
-		wrap("~~");
-	} else if (t == "Superscript") {
-		wrap("^");
-	} else if (t == "Subscript") {
-		wrap("~");
-	} else if (t == "Code") {
-		if (auto code_str = second_string()) {
-			absl::StrAppend(&out, "`", code_str->GetString(), "`");
-		}
-	} else if (t == "Math") {
-		if (auto math_str = second_string()) {
-			absl::StrAppend(&out, "$", math_str->GetString(), "$");
-		}
-	} else if (t == "Link" || t == "Image") {
-		if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 3) {
-			auto target = c_val->Get(2);
-			out += t == "Image" ? "![" : "[";
-			AppendPandocText(out, c_val->Get(1), depth + 1);
-			std::string_view url;
-			if (target && target->type == JSONValueType::ARRAY && target->size >= 1) {
-				auto u = target->Get(0);
-				if (u && u->type == JSONValueType::STRING) {
-					url = u->GetString();
+		} else if (t == "Space" || t == "SoftBreak") {
+			return " ";
+		} else if (t == "LineBreak") {
+			return "\n";
+		} else if (t == "Strong") {
+			return absl::StrCat("**", ExtractPandocTextFromVal(c_val, depth + 1), "**");
+		} else if (t == "Emph") {
+			return absl::StrCat("*", ExtractPandocTextFromVal(c_val, depth + 1), "*");
+		} else if (t == "Strikeout") {
+			return absl::StrCat("~~", ExtractPandocTextFromVal(c_val, depth + 1), "~~");
+		} else if (t == "Superscript") {
+			return absl::StrCat("^", ExtractPandocTextFromVal(c_val, depth + 1), "^");
+		} else if (t == "Subscript") {
+			return absl::StrCat("~", ExtractPandocTextFromVal(c_val, depth + 1), "~");
+		} else if (t == "Code") {
+			if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 2) {
+				auto code_str = c_val->Get(1);
+				if (code_str && code_str->type == JSONValueType::STRING) {
+					return absl::StrCat("`", code_str->GetString(), "`");
 				}
 			}
-			absl::StrAppend(&out, "](", url, ")");
+		} else if (t == "Math") {
+			if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 2) {
+				auto math_str = c_val->Get(1);
+				if (math_str && math_str->type == JSONValueType::STRING) {
+					return absl::StrCat("$", math_str->GetString(), "$");
+				}
+			}
+		} else if (t == "Link" || t == "Image") {
+			if (c_val && c_val->type == JSONValueType::ARRAY && c_val->size >= 3) {
+				auto target = c_val->Get(2);
+				string text = ExtractPandocTextFromVal(c_val->Get(1), depth + 1);
+				std::string_view url;
+				if (target && target->type == JSONValueType::ARRAY && target->size >= 1) {
+					auto u = target->Get(0);
+					if (u && u->type == JSONValueType::STRING) {
+						url = u->GetString();
+					}
+				}
+				return absl::StrCat(t == "Image" ? "![" : "[", text, "](", url, ")");
+			}
+		} else if (t == "Plain" || t == "Para" || t == "Span" || t == "SmallCaps" || t == "Quoted" || t == "Cite") {
+			return ExtractPandocTextFromVal(c_val, depth + 1);
 		}
-	} else if (t == "Plain" || t == "Para" || t == "Span" || t == "SmallCaps" || t == "Quoted" || t == "Cite") {
-		AppendPandocText(out, c_val, depth + 1);
 	}
-}
-
-static string ExtractPandocTextFromVal(const JSONNode *val, int depth) {
-	string result;
-	AppendPandocText(result, val, depth);
-	return result;
+	return "";
 }
 
 // Pandoc list JSON. BulletList is [[block,...], ...]; OrderedList wraps the same
@@ -794,14 +779,11 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 				ParsePandocListItems(root, items, start, start_from_attribute);
 			}
 			int item_num = start;
-			for (const auto &item : items) {
-				if (ordered) {
-					absl::StrAppend(&result, item_num++, ". ", item, "\n");
-				} else {
-					absl::StrAppend(&result, "- ", item, "\n");
-				}
-			}
-			result += "\n";
+			const auto list = absl::StrJoin(items, "", [&](string *out, const string &item) {
+				absl::StrAppend(out, ordered ? absl::AlphaNum(item_num++).Piece() : std::string_view("-"),
+				                ordered ? ". " : " ", item, "\n");
+			});
+			result = absl::StrCat(list, "\n");
 		} else {
 			result = absl::StrCat(content, "\n\n");
 		}
@@ -904,8 +886,7 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 			}
 			lines.push_back(line);
 		}
-		result = absl::StrJoin(lines, "  \n");
-		result += "\n\n";
+		result = absl::StrCat(absl::StrJoin(lines, "  \n"), "\n\n");
 	} else if (element_type == Vocab::TYPE_DEFLIST) {
 		// Definition list (Markdown Extra / Pandoc syntax).
 		//
@@ -927,13 +908,12 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 		// have exactly one mention of it and it is this consuming branch.
 		vector<std::pair<string, vector<string>>> entries;
 		if (encoding == Vocab::ENCODING_JSON && ParseDefinitionList(parser, content, entries)) {
-			for (const auto &entry : entries) {
-				absl::StrAppend(&result, entry.first, "\n");
-				for (const auto &definition : entry.second) {
-					absl::StrAppend(&result, ": ", definition, "\n");
-				}
-				result += "\n";
-			}
+			result = absl::StrJoin(entries, "", [](string *out, const std::pair<string, vector<string>> &entry) {
+				const auto definitions = absl::StrJoin(entry.second, "", [](string *lines, const string &definition) {
+					absl::StrAppend(lines, ": ", definition, "\n");
+				});
+				absl::StrAppend(out, entry.first, "\n", definitions, "\n");
+			});
 		} else {
 			result = absl::StrCat(content, "\n\n");
 		}
@@ -1111,21 +1091,23 @@ static string AlphaNumeral(int n, bool upper) {
 }
 
 static string FormatListMarker(int number, std::string_view style, std::string_view delim) {
+	string text;
 	if (number < 1) {
 		number = 1;
 	}
-	const std::string_view suffix = (delim == "OneParen" || delim == "TwoParens") ? ") " : ". ";
 	if (style == "LowerRoman") {
-		return absl::StrCat(RomanNumeral(number, false), suffix);
+		text = RomanNumeral(number, false);
 	} else if (style == "UpperRoman") {
-		return absl::StrCat(RomanNumeral(number, true), suffix);
+		text = RomanNumeral(number, true);
 	} else if (style == "LowerAlpha") {
-		return absl::StrCat(AlphaNumeral(number, false), suffix);
+		text = AlphaNumeral(number, false);
 	} else if (style == "UpperAlpha") {
-		return absl::StrCat(AlphaNumeral(number, true), suffix);
+		text = AlphaNumeral(number, true);
+	} else {
+		// Decimal, Example, DefaultStyle, and anything this build does not know.
+		text = absl::StrCat(number);
 	}
-	// Decimal, Example, DefaultStyle, and anything this build does not know.
-	return absl::StrCat(number, suffix);
+	return absl::StrCat(text, (delim == "OneParen" || delim == "TwoParens") ? ")" : ".", " ");
 }
 
 // Prefix the first line with `marker` and indent the rest to line up under it.

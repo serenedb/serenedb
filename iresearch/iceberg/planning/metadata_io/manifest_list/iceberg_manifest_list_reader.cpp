@@ -123,8 +123,8 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 
 	//! Conversion logic
 	for (idx_t i = 0; i < count; i++) {
-		auto manifest_path = ReadRequiredField<string_t>("manifest_path", manifest_path_entries[i]).GetString();
-		IcebergManifestFile manifest(manifest_path);
+		IcebergManifestFile manifest(
+		    ReadRequiredField<string_t>("manifest_path", manifest_path_entries[i]).GetString());
 		manifest.manifest_length = ReadRequiredField<int64_t>("manifest_length", manifest_length_entries[i]);
 		manifest.added_snapshot_id = ReadRequiredField<int64_t>("added_snapshot_id", added_snapshot_id_entries[i]);
 		manifest.partition_spec_id = ReadRequiredField<int32_t>("partition_spec_id", partition_spec_id_entries[i]);

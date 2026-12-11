@@ -1,9 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_partition.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
-#include <absl/strings/str_format.h>
-
-#include <string_view>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -23,24 +21,12 @@ string DuckLakePartition::FinalizeEntry(int64_t table_id, DuckLakeMetadataSerial
 	this->partition_id = partition_id;
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
 
-	constexpr std::string_view PARTITION_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_partition_info VALUES(
-			%d, -- partition_id
-			%d, -- table_id
-			%d, -- begin_snapshot
-			%s -- end_snapshot
-		);
-	)";
-
-	return absl::StrFormat(PARTITION_SQL,
-	                       // partition_id
-	                       partition_id,
-	                       // table_id
-	                       table_id,
-	                       // begin_snapshot
-	                       snapshot_ids.first,
-	                       // end_snapshot
-	                       snapshot_ids.second);
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_partition_info VALUES(\n",
+	                    "\t\t\t", partition_id, ", -- partition_id\n",
+	                    "\t\t\t", table_id, ", -- table_id\n",
+	                    "\t\t\t", snapshot_ids.first, ", -- begin_snapshot\n",
+	                    "\t\t\t", snapshot_ids.second, " -- end_snapshot\n",
+	                    "\t\t);\n\t");
 }
 
 } // namespace ducklake

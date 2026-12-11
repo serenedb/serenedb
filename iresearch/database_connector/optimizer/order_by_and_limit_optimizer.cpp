@@ -1,6 +1,7 @@
 #include "iresearch/database_connector/optimizer/order_by_and_limit_optimizer.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -113,13 +114,12 @@ static bool LimitFoldUnsafe(const OrderByAndLimitOptimizer::Config &config, cons
 
 static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, vector<BoundOrderByNode> &orders,
                                     LogicalOperator &child, LogicalGet &get) {
-	string result = " ORDER BY ";
-	std::string_view separator;
+	vector<string> fragments;
 	for (auto &order : orders) {
 		string quoted;
 		LogicalType key_type;
 		if (!TraceOrderKey(config, *order.expression, child, get, quoted, key_type)) {
-			return std::string();
+			return {};
 		}
 
 		OrderType direction = order.type;
@@ -138,9 +138,8 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// sorts NULLs first on ASC; Postgres and ClickHouse sort them last). A bare
 		// "col ASC" for NULLS FIRST returns the wrong rows on the latter two -- and
 		// since the fold removes the local sort node, nothing downstream corrects it.
-		const std::string_view null_key =
-		    (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
-		const std::string_view dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
+		const char *null_key = (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
+		const char *dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
 
 		// Rewrite the value key per dialect so the remote reproduces DuckDB's
 		// ordering: an isNaN() prefix pins NaN to the greatest position (CH
@@ -148,39 +147,41 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// text-backed columns and half-swapped UUIDs (the connector surfaces
 		// those AS their toString() text, so the orders match by construction);
 		// COLLATE "C" replaces postgres' locale collation with byte order.
+		string value_key = quoted;
+		string nan_key;
 		switch (config.dialect) {
 		case query::Dialect::ClickHouse:
 			switch (key_type.id()) {
 			case LogicalTypeId::FLOAT:
 			case LogicalTypeId::DOUBLE:
-				absl::StrAppend(&result, separator, quoted, null_key, "isNaN(", quoted, ")", dir, ", ", quoted, dir);
+				nan_key = absl::StrCat("isNaN(", quoted, ")", dir, ", ");
 				break;
 			case LogicalTypeId::VARCHAR:
 			case LogicalTypeId::UUID:
-				absl::StrAppend(&result, separator, quoted, null_key, "toString(", quoted, ")", dir);
+				value_key = absl::StrCat("toString(", quoted, ")");
 				break;
 			case LogicalTypeId::STRUCT:
 			case LogicalTypeId::LIST:
 			case LogicalTypeId::ARRAY:
 			case LogicalTypeId::MAP:
 				if (CompoundContainsDivergent(key_type)) {
-					return std::string();
+					return {};
 				}
-				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			default:
-				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			}
 			break;
 		case query::Dialect::Postgres:
-			absl::StrAppend(&result, separator, quoted, null_key, quoted,
-			                key_type.id() == LogicalTypeId::VARCHAR ? " COLLATE \"C\"" : "", dir);
+			if (key_type.id() == LogicalTypeId::VARCHAR) {
+				value_key = absl::StrCat(quoted, " COLLATE \"C\"");
+			}
 			break;
 		}
-		separator = ", ";
+
+		fragments.push_back(absl::StrCat(quoted, null_key, nan_key, value_key, dir));
 	}
-	return result;
+	return absl::StrCat(" ORDER BY ", absl::StrJoin(fragments, ", "));
 }
 
 static void CollectBindingRefs(Expression &expr, idx_t target_table_index, unordered_set<idx_t> &referenced) {
@@ -323,10 +324,10 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
 				order_by_and_limit_bind_data.order_by_clause = std::move(order_clause);
-				order_by_and_limit_bind_data.limit_clause = absl::StrCat(" LIMIT ", topn.limit);
-				if (topn.offset > 0) {
-					absl::StrAppend(&order_by_and_limit_bind_data.limit_clause, " OFFSET ", topn.offset);
-				}
+				const bool has_offset = topn.offset > 0;
+				order_by_and_limit_bind_data.limit_clause =
+				    absl::StrCat(" LIMIT ", topn.limit, has_offset ? " OFFSET " : "",
+				                 has_offset ? absl::AlphaNum(topn.offset).Piece() : std::string_view());
 				op = std::move(op->children[0]);
 				return;
 			}
@@ -388,13 +389,11 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		if (!has_limit && has_offset) {
 			return;
 		}
-		if (has_limit) {
-			order_by_and_limit_bind_data.limit_clause = absl::StrCat(" LIMIT ", limit.limit_val.GetConstantValue());
-		}
-		if (has_offset) {
-			absl::StrAppend(&order_by_and_limit_bind_data.limit_clause, " OFFSET ",
-			                limit.offset_val.GetConstantValue());
-		}
+		order_by_and_limit_bind_data.limit_clause = absl::StrCat(
+		    has_limit ? " LIMIT " : "",
+		    has_limit ? absl::AlphaNum(limit.limit_val.GetConstantValue()).Piece() : std::string_view(),
+		    has_offset ? " OFFSET " : "",
+		    has_offset ? absl::AlphaNum(limit.offset_val.GetConstantValue()).Piece() : std::string_view());
 		op = std::move(op->children[0]);
 		return;
 	}

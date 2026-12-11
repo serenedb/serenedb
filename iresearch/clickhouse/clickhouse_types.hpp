@@ -19,13 +19,6 @@
 namespace duckdb {
 LogicalType ClickHouseTypeStringToLogicalType(const string &type_str);
 
-struct ClickHouseColumnType {
-	LogicalType type;
-	bool stringified;
-};
-
-ClickHouseColumnType ClickHouseColumnTypeToLogicalType(const string &type_str, bool binary_as_blob);
-
 void ClickHouseColumnToVector(const clickhouse::Column &col, Vector &out, idx_t src_offset, idx_t count,
                               idx_t dst_offset = 0);
 

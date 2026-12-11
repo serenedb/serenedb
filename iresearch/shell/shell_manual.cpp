@@ -29,23 +29,20 @@ idx_t RenderLength(std::string_view str) {
 		return Utf8Proc::RenderWidth(str);
 	}
 	string visible;
-	visible.resize_and_overwrite(str.size(), [&](char *buffer, size_t) {
-		size_t size = 0;
-		for (idx_t i = 0; i < str.size();) {
-			if (str[i] == '\033' && i + 1 < str.size() && str[i + 1] == '[') {
-				i += 2;
-				while (i < str.size() && str[i] != 'm') {
-					i++;
-				}
-				if (i < str.size()) {
-					i++; // skip the terminating 'm'
-				}
-				continue;
+	visible.reserve(str.size());
+	for (idx_t i = 0; i < str.size();) {
+		if (str[i] == '\033' && i + 1 < str.size() && str[i + 1] == '[') {
+			i += 2;
+			while (i < str.size() && str[i] != 'm') {
+				i++;
 			}
-			buffer[size++] = str[i++];
+			if (i < str.size()) {
+				i++; // skip the terminating 'm'
+			}
+			continue;
 		}
-		return size;
-	});
+		visible += str[i++];
+	}
 	return Utf8Proc::RenderWidth(visible);
 }
 

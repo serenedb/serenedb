@@ -105,7 +105,6 @@ public:
 
 	static string EscapeConnectionString(std::string_view input);
 	static string ExtractConnectionOption(const KeyValueSecret &kv_secret, std::string_view name);
-	static void AppendLiteral(string &out, std::string_view literal);
 	static string WriteLiteral(std::string_view identifier);
 	static string WriteLiteralsCommaSeparated(const vector<string> &literals);
 	static string WriteIdentifier(std::string_view identifier);

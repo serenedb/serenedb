@@ -125,7 +125,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 		return JSONCommon::WriteTo(result, input.GetSize(), writer, [&]() {
 			try {
 				Parser parser(state.GetContext());
-				parser.ParseQuery(input.GetString());
+				parser.ParseQuery(input.AsView());
 
 				writer.StartObject();
 				writer.Key("error");

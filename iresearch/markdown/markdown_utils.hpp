@@ -82,7 +82,7 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str);
 
 // Extract raw frontmatter YAML content (without --- delimiters)
 // Returns empty string if no frontmatter found
-std::string ExtractRawFrontmatter(std::string_view markdown_str);
+std::string_view ExtractRawFrontmatter(std::string_view markdown_str);
 
 // Strip frontmatter from markdown content, returning only the body
 // This is needed because cmark-gfm doesn't understand YAML frontmatter

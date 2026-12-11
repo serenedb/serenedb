@@ -115,14 +115,14 @@ static string WriteIsNull(std::string_view column_name, const BoundOperatorExpre
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
 		return absl::StrCat(column_name, " IS NULL");
 	}
-	return string();
+	return {};
 }
 
 static string WriteIsNotNull(std::string_view column_name, const BoundOperatorExpression &op) {
 	if (op.GetChildren().size() == 1 && IsDirectReference(*op.GetChildren()[0])) {
 		return absl::StrCat(column_name, " IS NOT NULL");
 	}
-	return string();
+	return {};
 }
 
 //! Serialize a comparison against a constant that compares above / below every value the column
@@ -148,7 +148,7 @@ static string WriteNonFiniteComparison(std::string_view column_name, ExpressionT
 		always_true = false;
 		break;
 	default:
-		return string();
+		return {};
 	}
 	// note: a NULL value compares as NULL and is filtered out either way, matching IS NOT NULL
 	return always_true ? absl::StrCat(column_name, " IS NOT NULL") : "FALSE";
@@ -183,7 +183,7 @@ static string WriteComparison(const FilterPushdown::Config &config, std::string_
 	}
 	const auto operator_string = GetComparizonOperator(comparison_type);
 	if (operator_string.empty()) {
-		return string();
+		return {};
 	}
 	if (collates && comparison_type == ExpressionType::COMPARE_EQUAL) {
 		return absl::StrCat("(", column_name, " = ", constant_string, " AND ", column_name, " ", operator_string, " ",
@@ -207,7 +207,7 @@ static string WriteConjunction(const FilterPushdown::Config &config, std::string
 			if (!is_or && ExpressionFilter::IsRootOptionalExpression(*filter)) {
 				continue;
 			}
-			return string();
+			return {};
 		}
 		if (result.empty()) {
 			absl::StrAppend(&result, "(", new_filter);
@@ -216,7 +216,7 @@ static string WriteConjunction(const FilterPushdown::Config &config, std::string
 		}
 	}
 	if (result.empty()) {
-		return string();
+		return {};
 	}
 	result += ")";
 	return result;
@@ -225,7 +225,7 @@ static string WriteConjunction(const FilterPushdown::Config &config, std::string
 static string WriteCompareIn(const FilterPushdown::Config &config, std::string_view column_name,
                              const BoundOperatorExpression &op) {
 	if (op.GetChildren().empty() || !IsDirectReference(*op.GetChildren()[0])) {
-		return string();
+		return {};
 	}
 	const auto quoted_collation =
 	    config.varchar_comparison_collation.empty()
@@ -236,11 +236,11 @@ static string WriteCompareIn(const FilterPushdown::Config &config, std::string_v
 	bool collates = false;
 	for (idx_t i = 1; i < op.GetChildren().size(); i++) {
 		if (op.GetChildren()[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-			return string();
+			return {};
 		}
 		auto &constant = op.GetChildren()[i]->Cast<BoundConstantExpression>().GetValue();
 		if (!IsTypeSupported(constant)) {
-			return string();
+			return {};
 		}
 		if (config.get_constant_range && config.get_constant_range(constant) != FilterConstantRange::FINITE) {
 			// the column can never contain a non-finite value - drop the element
@@ -276,15 +276,15 @@ static string TransformExpressionSubject(const FilterPushdown::Config &config, s
 		auto &func = expr.Cast<BoundFunctionExpression>();
 		idx_t child_idx;
 		if (!TryGetStructExtractChildIndex(func, child_idx) || func.GetChildren().empty()) {
-			return string();
+			return {};
 		}
 		auto parent_name = TransformExpressionSubject(config, column_name, *func.GetChildren()[0]);
 		if (parent_name.empty()) {
-			return string();
+			return {};
 		}
 		auto &struct_type = func.GetChildren()[0]->GetReturnType();
 		if (struct_type.id() != LogicalTypeId::STRUCT || StructType::IsUnnamed(struct_type)) {
-			return string();
+			return {};
 		}
 		const auto &field = StructType::GetChildName(struct_type, child_idx).GetIdentifierName();
 		auto &identifier_config = config.identifier_config;
@@ -298,7 +298,7 @@ static string TransformExpressionSubject(const FilterPushdown::Config &config, s
 		                    query::QueryWriter::WriteQuotedAndEscaped(identifier_config, field));
 	}
 	default:
-		return string();
+		return {};
 	}
 }
 
@@ -321,7 +321,7 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 			}
 		}
 		if (!constant || subject.empty() || !IsTypeSupported(*constant)) {
-			return string();
+			return {};
 		}
 		return WriteComparison(config, subject, comparison_type, *constant);
 	}
@@ -335,17 +335,17 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 		case ExpressionType::CONJUNCTION_OR:
 			return WriteConjunction(config, column_name, conjunction.GetChildren(), "OR");
 		default:
-			return string();
+			return {};
 		}
 	}
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op = expr.Cast<BoundOperatorExpression>();
 		if (op.GetChildren().empty()) {
-			return string();
+			return {};
 		}
 		auto subject = TransformExpressionSubject(config, column_name, *op.GetChildren()[0]);
 		if (subject.empty()) {
-			return string();
+			return {};
 		}
 		switch (op.GetExpressionType()) {
 		case ExpressionType::OPERATOR_IS_NULL:
@@ -355,7 +355,7 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 		case ExpressionType::COMPARE_IN:
 			return WriteCompareIn(config, subject, op);
 		default:
-			return string();
+			return {};
 		}
 	}
 	case ExpressionClass::BOUND_FUNCTION: {
@@ -370,10 +370,10 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 			return data.child_filter_expr ? TransformFilterExpression(config, column_name, *data.child_filter_expr)
 			                              : string();
 		}
-		return string();
+		return {};
 	}
 	default:
-		return string();
+		return {};
 	}
 }
 
@@ -382,7 +382,7 @@ string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, std
 	if (IsVirtualColumn(column_id)) {
 		// A rowid has no remote SQL identity; rendering anything (the old FALSE)
 		// makes the SQL narrower than the filter. Unrenderable -> stays local.
-		return string();
+		return {};
 	}
 	string column_name_quoted = query::QueryWriter::WriteQuotedAndEscaped(config.identifier_config, column_name);
 	auto &expr = FilterUtil::GetExpression(filter, "FilterPushdown::TransformFilter");

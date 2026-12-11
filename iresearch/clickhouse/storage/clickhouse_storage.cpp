@@ -2,7 +2,6 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
 #include <string_view>
@@ -106,10 +105,25 @@ static void OverlaySecretParams(optional_ptr<SecretEntry> secret_entry, ClickHou
 static string QuoteValue(std::string_view v) {
 	// Also quote any value containing "://" so it can never be mistaken for a URI
 	// scheme separator when the whole connstr is re-parsed.
-	if (!v.empty() && !v.contains("://") && v.find_first_of(" \t\n'\\=") == std::string_view::npos) {
+	bool needs = v.empty() || v.find("://") != string::npos;
+	for (char c : v) {
+		if (c == ' ' || c == '\t' || c == '\n' || c == '\'' || c == '\\' || c == '=') {
+			needs = true;
+			break;
+		}
+	}
+	if (!needs) {
 		return string(v);
 	}
-	return absl::StrCat("'", absl::StrReplaceAll(v, {{"'", "\\'"}, {"\\", "\\\\"}}), "'");
+	string out = "'";
+	for (char c : v) {
+		if (c == '\'' || c == '\\') {
+			out += '\\';
+		}
+		out += c;
+	}
+	out += "'";
+	return out;
 }
 
 static string BuildConnectionString(const ClickHouseConnectionParams &params) {

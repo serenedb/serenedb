@@ -207,15 +207,15 @@ ParsedS3Url S3Url::Parse(const string &url, const S3AuthParams &params) {
 	// A bucket name containing periods (.) is not addressable vhost-style over TLS. Fallback to path style url
 	bool use_path = url_style == S3URLStyle::PATH ||
 	                (use_vhost && url_params.endpoint.UsesSSL() && bucket.find('.') != string::npos);
-	if (use_path) {
-		absl::StrAppend(&encoded_path, "/", Encode(bucket, S3URLEncodeMode::PATH));
-	} else if (use_vhost) {
+	if (!use_path && use_vhost) {
 		host = absl::StrCat(bucket, ".", host);
 	}
-	encoded_bucket_path = encoded_path.empty() ? "/" : absl::StrCat(encoded_path, "/");
+	const std::string_view bucket_separator = use_path ? "/" : "";
+	const auto encoded_bucket = use_path ? Encode(bucket, S3URLEncodeMode::PATH) : string();
+	encoded_bucket_path = absl::StrCat(encoded_path, bucket_separator, encoded_bucket, "/");
 
 	// Append key (including leading slash) to the path
-	encoded_path += Encode(key, S3URLEncodeMode::PATH);
+	absl::StrAppend(&encoded_path, bucket_separator, encoded_bucket, Encode(key, S3URLEncodeMode::PATH));
 
 	// Remove leading slash from key
 	key.erase(0, 1);

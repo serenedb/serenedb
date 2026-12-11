@@ -50,10 +50,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
-
-#include <string_view>
 
 namespace duckdb {
 
@@ -329,69 +326,6 @@ public:
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot_changes;");
 
-		constexpr std::string_view SCHEMA_VERSION_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_schema_versions VALUES(
-				%llu, -- begin_snapshot
-				%llu, -- schema_version
-				%llu -- table_id
-			);
-		)";
-
-		constexpr std::string_view FILE_COLUMN_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(
-				%d, -- data_file_id
-				%d, -- table_id
-				%d, -- column_id
-				%s, -- column_size_bytes
-				%s, -- value_count
-				%s, -- null_count
-				%s, -- min_value
-				%s, -- max_value
-				%s, -- contains_nan
-				%s -- extra_stats
-			);
-		)";
-
-		constexpr std::string_view FILE_PARTITION_VALUE_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_file_partition_value VALUES(
-				%d, -- data_file_id
-				%d, -- table_id
-				%d, -- partition_key_index
-				%s -- partition_value
-			);
-		)";
-
-		constexpr std::string_view TABLE_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_table_stats VALUES(
-				%d, -- table_id
-				%d, -- record_count
-				%d, -- next_row_id
-				%d -- file_size_bytes
-			);
-		)";
-
-		constexpr std::string_view TABLE_COLUMN_STATS_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(
-				%d, -- table_id
-				%d, -- column_id
-				%s, -- contains_null
-				%s, -- contains_nan
-				%s, -- min_value
-				%s, -- max_value
-				%s -- extra_stats
-			);
-		)";
-
-		constexpr std::string_view SNAPSHOT_CHANGES_SQL = R"(
-			INSERT INTO {METADATA_CATALOG}.ducklake_snapshot_changes VALUES(
-				%d, -- snapshot_id
-				'%s', -- changes_made
-				%s, -- author
-				%s, -- commit_message
-				%s -- commit_extra_info
-			);
-		)";
-
 		vector<DuckLakeSchemaVersionIntermediate> schema_versions;
 		//! ducklake_snapshot
 		for (auto &it : snapshots) {
@@ -512,27 +446,19 @@ public:
 					                     ? "NULL"
 					                     : absl::StrCat("'", stats.upper_bound->ToString(), "'");
 
-					sql.push_back(absl::StrFormat(FILE_COLUMN_STATS_SQL,
-					                              // data_file_id
-					                              data_file_id,
-					                              // table_id
-					                              table_id,
-					                              // column_id
-					                              column_id,
-					                              // column_size_bytes
-					                              column_size_bytes,
-					                              // value_count
-					                              value_count,
-					                              // null_count
-					                              null_count.ToString(),
-					                              // min_value
-					                              min_value,
-					                              // max_value
-					                              max_value,
-					                              // contains_nan
-					                              contains_nan,
-					                              // extra_stats
-					                              "NULL"));
+					sql.push_back(
+					    absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(\n",
+					                 "\t\t\t\t", data_file_id, ", -- data_file_id\n",
+					                 "\t\t\t\t", table_id, ", -- table_id\n",
+					                 "\t\t\t\t", column_id, ", -- column_id\n",
+					                 "\t\t\t\t", column_size_bytes, ", -- column_size_bytes\n",
+					                 "\t\t\t\t", value_count, ", -- value_count\n",
+					                 "\t\t\t\t", null_count.ToString(), ", -- null_count\n",
+					                 "\t\t\t\t", min_value, ", -- min_value\n",
+					                 "\t\t\t\t", max_value, ", -- max_value\n",
+					                 "\t\t\t\t", contains_nan, ", -- contains_nan\n",
+					                 "\t\t\t\tNULL -- extra_stats\n",
+					                 "\t\t\t);\n\t\t"));
 
 					if (!data_file.has_end && !column.has_end && !column.IsNested()) {
 						//! This data file is currently active, collect stats for it
@@ -560,22 +486,16 @@ public:
 					auto &partition_column = partition.columns[partition_key_index];
 
 					auto partition_it = field_id_to_info.find(partition_column.partition_field_id);
-					string partition_value;
-					if (partition_it == field_id_to_info.end()) {
-						partition_value = "NULL";
-					} else {
-						partition_value = absl::StrCat("'", partition_it->second.get().value.ToString(), "'");
-					}
-					auto &values = sql.emplace_back(" ");
-					absl::StrAppendFormat(&values, FILE_PARTITION_VALUE_SQL,
-					                      // data_file_id
-					                      data_file_id,
-					                      // table_id
-					                      table_id,
-					                      // partition_key_index
-					                      partition_key_index,
-					                      // partition_value
-					                      partition_value);
+					const bool has_value = partition_it != field_id_to_info.end();
+					sql.push_back(
+					    absl::StrCat(" \n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_file_partition_value VALUES(\n",
+					                 "\t\t\t\t", data_file_id, ", -- data_file_id\n",
+					                 "\t\t\t\t", table_id, ", -- table_id\n",
+					                 "\t\t\t\t", partition_key_index, ", -- partition_key_index\n",
+					                 "\t\t\t\t", has_value ? "'" : "NULL",
+					                 has_value ? partition_it->second.get().value.ToString() : string(), has_value ? "'" : "",
+					                 " -- partition_value\n",
+					                 "\t\t\t);\n\t\t"));
 				}
 			}
 
@@ -606,15 +526,12 @@ public:
 
 			if (!column_stats.empty()) {
 				//! FIXME: for v2 compatibility this uses the 'record_count' as the 'next_row_id'
-				sql.push_back(absl::StrFormat(TABLE_STATS_SQL,
-				                              // table_id
-				                              table_id,
-				                              // record_count
-				                              record_count,
-				                              // next_row_id
-				                              record_count,
-				                              // file_size_bytes
-				                              file_size_bytes));
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table_stats VALUES(\n",
+				                           "\t\t\t\t", table_id, ", -- table_id\n",
+				                           "\t\t\t\t", record_count, ", -- record_count\n",
+				                           "\t\t\t\t", record_count, ", -- next_row_id\n",
+				                           "\t\t\t\t", file_size_bytes, " -- file_size_bytes\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 
 			//! ducklake_table_column_stats
@@ -628,21 +545,15 @@ public:
 				    stats.min_value.IsNull() ? "NULL" : absl::StrCat("'", stats.min_value.ToString(), "'");
 				auto max_value =
 				    stats.max_value.IsNull() ? "NULL" : absl::StrCat("'", stats.max_value.ToString(), "'");
-				sql.push_back(absl::StrFormat(TABLE_COLUMN_STATS_SQL,
-				                              // table_id
-				                              table_id,
-				                              // column_id
-				                              column_id,
-				                              // contains_null
-				                              contains_null,
-				                              // contains_nan
-				                              contains_nan,
-				                              // min_value
-				                              min_value,
-				                              // max_value
-				                              max_value,
-				                              // extra_stats
-				                              "NULL"));
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(\n",
+				                           "\t\t\t\t", table_id, ", -- table_id\n",
+				                           "\t\t\t\t", column_id, ", -- column_id\n",
+				                           "\t\t\t\t", contains_null, ", -- contains_null\n",
+				                           "\t\t\t\t", contains_nan, ", -- contains_nan\n",
+				                           "\t\t\t\t", min_value, ", -- min_value\n",
+				                           "\t\t\t\t", max_value, ", -- max_value\n",
+				                           "\t\t\t\tNULL -- extra_stats\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 		}
 
@@ -660,13 +571,11 @@ public:
 				auto &table = table_it->second;
 				auto table_id = table.table_id.GetIndex();
 
-				sql.push_back(absl::StrFormat(SCHEMA_VERSION_SQL,
-				                              //! begin_snapshot
-				                              snapshot_id,
-				                              //! schema_version
-				                              schema_version,
-				                              //! table_id
-				                              table_id));
+				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_schema_versions VALUES(\n",
+				                           "\t\t\t\t", snapshot_id, ", -- begin_snapshot\n",
+				                           "\t\t\t\t", schema_version, ", -- schema_version\n",
+				                           "\t\t\t\t", table_id, " -- table_id\n",
+				                           "\t\t\t);\n\t\t"));
 			}
 		}
 
@@ -731,17 +640,13 @@ public:
 				changes.push_back(absl::StrCat("altered_table:", table_id));
 			}
 			auto snapshot_id = snapshot.snapshot_id.GetIndex();
-			sql.push_back(absl::StrFormat(SNAPSHOT_CHANGES_SQL,
-			                              // snapshot_id
-			                              snapshot_id,
-			                              // changes_made
-			                              absl::StrJoin(changes, ","),
-			                              // author
-			                              "NULL",
-			                              // commit_message
-			                              "NULL",
-			                              // commit_extra_info
-			                              "NULL"));
+			sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_snapshot_changes VALUES(\n",
+			                           "\t\t\t\t", snapshot_id, ", -- snapshot_id\n",
+			                           "\t\t\t\t'", absl::StrJoin(changes, ","), "', -- changes_made\n",
+			                           "\t\t\t\tNULL, -- author\n",
+			                           "\t\t\t\tNULL, -- commit_message\n",
+			                           "\t\t\t\tNULL -- commit_extra_info\n",
+			                           "\t\t\t);\n\t\t"));
 		}
 		sql.push_back("COMMIT TRANSACTION;");
 

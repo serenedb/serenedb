@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -220,16 +221,14 @@ string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
 		return a->field_id < b->field_id;
 	});
 	//! Length-prefix values so partition keys cannot collide on delimiters.
-	string out;
-	for (const auto *p : sorted) {
+	return absl::StrJoin(sorted, "", [](string *out, const IcebergPartitionInfo *p) {
 		if (p->value.IsNull()) {
-			absl::StrAppend(&out, p->field_id, ":NULL;");
-		} else {
-			const auto val_str = p->value.ToString();
-			absl::StrAppend(&out, p->field_id, ":", val_str.size(), ":", val_str, ";");
+			absl::StrAppend(out, p->field_id, ":NULL;");
+			return;
 		}
-	}
-	return out;
+		const auto val_str = p->value.ToString();
+		absl::StrAppend(out, p->field_id, ":", val_str.size(), ":", val_str, ";");
+	});
 }
 
 void CollectPartitionedCandidates(absl::btree_map<string, RewriteBucket> &per_partition,

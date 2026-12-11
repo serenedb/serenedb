@@ -17,6 +17,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -26,7 +27,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 namespace duckdb {
 
@@ -304,7 +304,8 @@ private:
 				result += '_';
 				result += c;
 			} else {
-				absl::StrAppendFormat(&result, "_x%X", static_cast<unsigned int>(c));
+				const std::string_view hex = Blob::HEX_TABLE;
+				absl::StrAppend(&result, "_x", c >= 16 ? hex.substr(c >> 4, 1) : "", hex.substr(c & 15, 1));
 			}
 		}
 		auto entry = field_names.emplace(result, name);
@@ -330,12 +331,11 @@ private:
 	AvroWriteSchema CreateStructField(const string &name, const LogicalType &type, optional_ptr<const FieldID> field_id,
 	                                  unordered_map<string, string> &field_names) {
 		auto output_name = SanitizeFieldName(name, field_names);
-		string schema_name;
+		auto schema_name = output_name;
 		if (type.id() == LogicalTypeId::STRUCT && HasId(field_id)) {
 			schema_name = absl::StrCat("r", field_id->field_id);
 		}
-		auto result =
-		    CreateSchemaType(type, field_id, schema_name.empty() ? output_name.c_str() : schema_name.c_str());
+		auto result = CreateSchemaType(type, field_id, schema_name.c_str());
 		ApplyFieldId(result, field_id);
 		result.field = std::move(output_name);
 		return result;

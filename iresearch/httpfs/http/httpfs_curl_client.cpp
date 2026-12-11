@@ -40,7 +40,7 @@ string SelectCURLCertPath() {
 			return ca_file;
 		}
 	}
-	return string();
+	return {};
 }
 
 static size_t ReadBody(char *buffer, size_t size, size_t nitems, void *userp) {

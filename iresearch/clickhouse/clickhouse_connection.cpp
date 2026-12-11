@@ -13,7 +13,6 @@
 #include <cctype>
 #include <chrono>
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -116,7 +115,12 @@ static ClickHouseConnectionParams ParseURI(std::string_view connection_string) {
 			}
 		}
 	} else {
-		const auto ncolon = absl::c_count(rest, ':');
+		size_t ncolon = 0;
+		for (char c : rest) {
+			if (c == ':') {
+				ncolon++;
+			}
+		}
 		if (ncolon > 1) {
 			// bare IPv6 literal without brackets or port (e.g. ::1)
 			result.host = rest;

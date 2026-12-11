@@ -3,8 +3,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 namespace {
@@ -47,23 +45,20 @@ bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
 }
 
 void KeywordHelper::AppendQuotedAndEscaped(std::string *out, std::string_view text, char quote) {
-	const auto offset = out->size();
-	out->resize_and_overwrite(offset + text.size() + absl::c_count(text, quote) + 2, [&](char *buffer, size_t size) {
-		auto *dst = buffer + offset;
-		*dst++ = quote;
-		for (const auto c : text) {
-			if (c == quote) {
-				*dst++ = quote;
-			}
-			*dst++ = c;
+	*out += quote;
+	for (auto c : text) {
+		if (c == quote) {
+			// character matches quote - escape by adding the quote again
+			*out += quote;
 		}
-		*dst = quote;
-		return size;
-	});
+		*out += c;
+	}
+	*out += quote;
 }
 
 string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
 	string result;
+	result.reserve(text.size() + 2);
 	AppendQuotedAndEscaped(&result, text, quote);
 	return result;
 }

@@ -191,8 +191,8 @@ LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
 	// null-placeholder dictionary (GetNullItemForDictionary constructs a zero-byte
 	// numeric ItemView) -- a clickhouse-cpp quirk -- and would make every column of a
 	// table that has such a column unreadable at bind time.
-	constexpr std::string_view lc_prefix = "LowCardinality(";
-	if (type_str.starts_with(lc_prefix) && type_str.back() == ')') {
+	static const string lc_prefix = "LowCardinality(";
+	if (type_str.rfind(lc_prefix, 0) == 0 && type_str.back() == ')') {
 		return ClickHouseTypeStringToLogicalType(
 		    type_str.substr(lc_prefix.size(), type_str.size() - lc_prefix.size() - 1));
 	}
@@ -201,24 +201,6 @@ LogicalType ClickHouseTypeStringToLogicalType(const string &type_str) {
 		throw NotImplementedException("Unsupported ClickHouse type: %s", type_str);
 	}
 	return ClickHouseToLogicalType(*column->Type());
-}
-
-ClickHouseColumnType ClickHouseColumnTypeToLogicalType(const string &type_str, bool binary_as_blob) {
-	ClickHouseColumnType result {.type = LogicalType::VARCHAR, .stringified = false};
-	try {
-		result.type = ClickHouseTypeStringToLogicalType(type_str);
-	} catch (const NotImplementedException &) {
-		// A column type with no DuckDB mapping must not make the WHOLE table
-		// unreadable: degrade this column to VARCHAR; the scan projects
-		// toString(col) so the wire carries a plain String.
-		result.stringified = true;
-	}
-	// ch_binary_as_blob: read a top-level String / FixedString as BLOB (raw bytes)
-	// rather than VARCHAR, so non-UTF-8 payloads survive intact.
-	if (binary_as_blob && (type_str == "String" || type_str.starts_with("FixedString("))) {
-		result.type = LogicalType::BLOB;
-	}
-	return result;
 }
 
 template <class T, class CHColumn, class F>
@@ -1127,9 +1109,10 @@ clickhouse::ColumnRef ClickHouseColumnFromVector(const string &ch_type, Vector &
 // so wrappers -- Nullable(Enum8(...)), LowCardinality(...), Array(IPv4) -- are
 // caught too; a plain String/FixedString type string contains none of these.
 static bool ClickHouseTypeTextDiverges(std::string_view ch_type) {
-	return ch_type.contains("Enum8(") || ch_type.contains("Enum16(") || ch_type.contains("IPv4") ||
-	       ch_type.contains("IPv6") || ch_type.contains("JSON") || ch_type.contains("Variant(") ||
-	       ch_type.contains("Dynamic");
+	return ch_type.find("Enum8(") != string::npos || ch_type.find("Enum16(") != string::npos ||
+	       ch_type.find("IPv4") != string::npos || ch_type.find("IPv6") != string::npos ||
+	       ch_type.find("JSON") != string::npos || ch_type.find("Variant(") != string::npos ||
+	       ch_type.find("Dynamic") != string::npos;
 }
 
 // The type-id switch below only sees the TOP-LEVEL DuckDB type, so a divergent
@@ -1140,8 +1123,8 @@ static bool ClickHouseTypeTextDiverges(std::string_view ch_type) {
 // UUID (half-swapped byte order) and the date family ("Date" also covers
 // Date32/DateTime/DateTime64: literals parse in the server's time zone).
 static bool ClickHouseInnerComparisonDiverges(std::string_view ch_type) {
-	return ch_type.contains("Float32") || ch_type.contains("Float64") || ch_type.contains("UUID") ||
-	       ch_type.contains("Date");
+	return ch_type.find("Float32") != string::npos || ch_type.find("Float64") != string::npos ||
+	       ch_type.find("UUID") != string::npos || ch_type.find("Date") != string::npos;
 }
 
 static bool IsCompoundType(const LogicalType &duckdb_type) {

@@ -4,8 +4,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table_function.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -129,28 +129,19 @@ static bool JSONPathKeyNeedsQuoting(const char *data, const idx_t len) {
 static void AppendObjectPathElement(const JSONNode &vkey, string &path) {
 	const auto data = vkey.str;
 	const idx_t len = vkey.size;
+	path += '.';
 	if (!JSONPathKeyNeedsQuoting(data, len)) {
-		absl::StrAppend(&path, ".", std::string_view(data, len));
+		path.append(data, len);
 		return;
 	}
-	const auto is_escaped = [](char c) {
-		return c == '"' || c == '\\';
-	};
-	const auto escaped = static_cast<idx_t>(absl::c_count_if(std::string_view(data, len), is_escaped));
-	const auto offset = path.size();
-	path.resize_and_overwrite(offset + len + escaped + 3, [&](char *buffer, size_t size) {
-		auto out = buffer + offset;
-		*out++ = '.';
-		*out++ = '"';
-		for (idx_t i = 0; i < len; i++) {
-			if (is_escaped(data[i])) {
-				*out++ = '\\';
-			}
-			*out++ = data[i];
+	path += '"';
+	for (idx_t i = 0; i < len; i++) {
+		if (data[i] == '"' || data[i] == '\\') {
+			path += '\\';
 		}
-		*out = '"';
-		return size;
-	});
+		path += data[i];
+	}
+	path += '"';
 }
 
 struct JSONTableInOutRecursionNode {
@@ -171,17 +162,9 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	}
 
 	string GetPath() const {
-		auto size = path.size();
-		for (const auto &ri : recursion_nodes) {
-			size += ri.path.size();
-		}
-		string result;
-		result.reserve(size);
-		result += path;
-		for (const auto &ri : recursion_nodes) {
-			result += ri.path;
-		}
-		return result;
+		return absl::StrCat(path, absl::StrJoin(recursion_nodes, "", [](string *out, const auto &ri) {
+			                    out->append(ri.path);
+		                    }));
 	}
 
 	void AddRecursionNode(const JSONNode *val, optional_ptr<const JSONNode> vkey, const optional_idx arr_index) {

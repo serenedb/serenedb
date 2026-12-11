@@ -425,7 +425,7 @@ bool S3Provider::SupportsFullObjectChecksum() const {
 	return profile == S3CompatibilityProfile::S3;
 }
 
-string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, const string &correct_region) const {
+string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, std::string_view correct_region) const {
 	if (GetType() != S3ProviderType::S3) {
 		return {};
 	}

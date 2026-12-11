@@ -64,7 +64,7 @@ static vector<string> ParseQuotedList(const string &input, char list_separator) 
 			break;
 		}
 		if (input[pos] != list_separator) {
-			throw InvalidInputException("Failed to parse list - expected a %s", string(1, list_separator));
+			throw InvalidInputException("Failed to parse list - expected a %s", std::string_view(&list_separator, 1));
 		}
 		pos++;
 	}

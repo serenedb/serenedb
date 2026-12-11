@@ -3,19 +3,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <string_view>
 #include <vector>
+#include "iresearch/common/unordered_map.hpp"
 
 namespace duckdb {
-
-namespace {
-
-struct ConnectionOptionAlias {
-	std::string_view alias;
-	std::string_view name;
-};
-
-} // namespace
 
 // clang-format off
 static const vector<string> connection_option_names = {
@@ -28,7 +19,7 @@ static const vector<string> connection_option_names = {
   "compression"
 };
 
-static constexpr ConnectionOptionAlias connection_option_aliases[] = {
+static const unordered_map<string, string> connection_option_aliases = {
   {"username", "user"},
   {"dbname", "database"},
   {"db", "database"},
@@ -41,9 +32,11 @@ static const vector<string> other_option_names = {
 // clang-format on
 
 static std::string_view ResolveAlias(std::string_view input_name) {
-	const auto *it = absl::c_find_if(connection_option_aliases,
-	                                 [&](const ConnectionOptionAlias &entry) { return entry.alias == input_name; });
-	return it == std::end(connection_option_aliases) ? input_name : it->name;
+	auto it = connection_option_aliases.find(input_name);
+	if (it == connection_option_aliases.end()) {
+		return input_name;
+	}
+	return it->second;
 }
 
 SecretType ClickHouseSecrets::CreateType() {
@@ -74,8 +67,8 @@ void ClickHouseSecrets::SetSecretParameters(CreateSecretFunction &function) {
 	for (const string &name : connection_option_names) {
 		function.named_parameters[Identifier(name)] = LogicalType::VARCHAR;
 	}
-	for (const auto &entry : connection_option_aliases) {
-		function.named_parameters[Identifier(entry.alias)] = LogicalType::VARCHAR;
+	for (auto &en : connection_option_aliases) {
+		function.named_parameters[Identifier(en.first)] = LogicalType::VARCHAR;
 	}
 	// other options
 	function.named_parameters[Identifier("uri")] = LogicalType::VARCHAR;

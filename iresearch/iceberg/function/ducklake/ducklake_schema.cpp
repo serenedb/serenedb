@@ -1,9 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_schema.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
-#include <absl/strings/str_format.h>
-
-#include <string_view>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -21,34 +19,16 @@ string DuckLakeSchema::FinalizeEntry(const map<timestamp_t, DuckLakeSnapshot> &s
 	int64_t schema_id = snapshot.base_catalog_id + catalog_id_offset;
 	this->schema_id = schema_id;
 
-	constexpr std::string_view SCHEMA_SQL = R"(
-		INSERT INTO {METADATA_CATALOG}.ducklake_schema VALUES (
-			%d, -- schema_id
-			'%s', -- schema_uuid
-			%d, -- begin_snapshot
-			%s, -- end_snapshot
-			'%s', -- schema_name
-			'%s', -- path
-			%s -- path_is_relative
-		);
-	)";
-
 	int64_t begin_snapshot = snapshot.snapshot_id.GetIndex();
-	return absl::StrFormat(SCHEMA_SQL,
-	                       // schema_id
-	                       schema_id,
-	                       // schema_uuid
-	                       schema_uuid,
-	                       // begin_snapshot
-	                       begin_snapshot,
-	                       // end_snapshot
-	                       "NULL",
-	                       // schema_name
-	                       schema_name,
-	                       // path
-	                       "",
-	                       // path_is_relative
-	                       "false");
+	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_schema VALUES (\n",
+	                    "\t\t\t", schema_id, ", -- schema_id\n",
+	                    "\t\t\t'", schema_uuid, "', -- schema_uuid\n",
+	                    "\t\t\t", begin_snapshot, ", -- begin_snapshot\n",
+	                    "\t\t\tNULL, -- end_snapshot\n",
+	                    "\t\t\t'", schema_name, "', -- schema_name\n",
+	                    "\t\t\t'', -- path\n",
+	                    "\t\t\tfalse -- path_is_relative\n",
+	                    "\t\t);\n\t");
 }
 
 void DuckLakeSchema::AssignEarliestSnapshot(unordered_map<string, DuckLakeTable> &all_tables,

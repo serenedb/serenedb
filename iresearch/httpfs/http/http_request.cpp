@@ -330,19 +330,18 @@ const char *HTTPFSUtil::GetRequestMethod(RequestType request_type) {
 }
 
 HTTPException HTTPFSUtil::GetHTTPStatusError(const HTTPResponse &response, RequestType request_type,
-                                             const string &operation, const string &display_url,
-                                             const string &details) {
+                                             std::string_view operation, std::string_view display_url,
+                                             std::string_view details) {
 	return HTTPException(response, "HTTP %s error %s '%s' (HTTP %d %s)%s", GetRequestMethod(request_type), operation,
 	                     display_url, response.status, GetStatusMessage(response.status), details);
 }
 
 HTTPException HTTPFileSystem::GetHTTPError(FileHandle &, const HTTPResponse &response, RequestType request_type,
                                            const string &url) {
-	string details;
-	if (response.status == HTTPStatusCode::RangeNotSatisfiable_416) {
-		details = " This could mean the file was changed. Try disabling the duckdb http metadata cache "
-		          "if enabled, and confirm the server supports range requests.";
-	}
+	const std::string_view details = response.status == HTTPStatusCode::RangeNotSatisfiable_416
+	                                     ? " This could mean the file was changed. Try disabling the duckdb http "
+	                                       "metadata cache if enabled, and confirm the server supports range requests."
+	                                     : "";
 	return HTTPFSUtil::GetHTTPStatusError(response, request_type, "on", url, details);
 }
 

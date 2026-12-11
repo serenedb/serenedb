@@ -217,15 +217,17 @@ AvroType SchemaParser::Named(const JSONNode &object, std::string_view type, std:
 		ThrowSchema(absl::StrCat(type, " type must have a \"name\""));
 	}
 	std::string_view name = name_node->GetString();
-	std::string_view name_space = space;
+	std::string_view name_space;
 	const auto dot = name.rfind('.');
 	if (dot != std::string_view::npos) {
 		name_space = name.substr(0, dot);
 		name = name.substr(dot + 1);
 	} else if (auto ns = object.Get("namespace"); ns && ns->type == JSONValueType::STRING) {
 		name_space = ns->GetString();
+	} else {
+		name_space = space;
 	}
-	const string full_name = name_space.empty() ? string(name) : absl::StrCat(name_space, ".", name);
+	const auto full_name = absl::StrCat(name_space, name_space.empty() ? "" : ".", name);
 	named.insert_or_assign(full_name, NamedDefinition {object, string(space)});
 	if (type == "record") {
 		return Record(object, name, full_name, name_space);

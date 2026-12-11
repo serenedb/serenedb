@@ -280,7 +280,7 @@ string IcebergTableMetadata::PickTableVersion(vector<OpenFileInfo> &found_metada
 		absl::c_sort(found_metadata, [](const OpenFileInfo &a, const OpenFileInfo &b) { return a.path < b.path; });
 		return found_metadata.back().path;
 	} else {
-		return string();
+		return {};
 	}
 }
 

@@ -40,7 +40,6 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/main/database.hpp"
@@ -1001,15 +1000,16 @@ struct StringStatsUnifier : public BaseStringStatsUnifier {
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
 	string StatsToString(const string &stats) override {
 		// convert blobs to hexadecimal
+		auto data = const_data_ptr_cast(stats.c_str());
+		auto len = stats.size();
 		string result;
-		result.resize_and_overwrite(stats.size() * 2, [&](char *out, size_t size) {
-			for (const auto byte : stats) {
-				const auto value = static_cast<uint8_t>(byte);
-				*out++ = Blob::HEX_TABLE[value >> 4];
-				*out++ = Blob::HEX_TABLE[value & 0x0F];
-			}
-			return size;
-		});
+		result.reserve(len * 2);
+		for (idx_t i = 0; i < len; i++) {
+			auto byte_a = data[i] >> 4;
+			auto byte_b = data[i] & 0x0F;
+			result += Blob::HEX_TABLE[byte_a];
+			result += Blob::HEX_TABLE[byte_b];
+		}
 		return result;
 	}
 };
@@ -1059,9 +1059,21 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 struct UUIDStatsUnifier : public BaseStringStatsUnifier {
 	string StatsToString(const string &stats) override {
 		if (stats.size() != 16) {
-			return string();
+			return {};
 		}
-		return UUID::ToString(UUID::FromBlob(const_data_ptr_cast(stats.data())));
+		auto data_ptr = const_data_ptr_cast(stats.c_str());
+		static char const UUID_DIGITS[] = "0123456789abcdef";
+		string result;
+		// UUID format is XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXX
+		// i.e. dashes are at bytes 4, 6, 8, 10
+		for (idx_t i = 0; i < 16; i++) {
+			if (i == 4 || i == 6 || i == 8 || i == 10) {
+				result += "-";
+			}
+			result += UUID_DIGITS[data_ptr[i] >> 4];
+			result += UUID_DIGITS[data_ptr[i] & 0xf];
+		}
+		return result;
 	}
 };
 struct NullStatsUnifier : public ColumnStatsUnifier {

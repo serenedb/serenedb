@@ -100,8 +100,8 @@ public:
 	static HTTPUtil &GetHTTPUtil(optional_ptr<FileOpener> opener);
 	static const char *GetRequestMethod(RequestType request_type);
 	static HTTPException GetHTTPStatusError(const HTTPResponse &response, RequestType request_type,
-	                                        const string &operation, const string &display_url,
-	                                        const string &details = "");
+	                                        std::string_view operation, std::string_view display_url,
+	                                        std::string_view details = {});
 
 	string GetName() const override;
 

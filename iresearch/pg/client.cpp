@@ -936,10 +936,14 @@ std::optional<CopyStatus> Connection::CopyMessage(char type,
   return std::nullopt;
 }
 
+bool Connection::FlushBacklog() {
+  return _out.TotalCommitted() - _flushed < kFlushBacklog || Flush();
+}
+
 bool Connection::PutCopyData(std::string_view data) {
   if (data.size() < kDirectWrite) {
     WriteCopyData(_out, data);
-    return _out.TotalCommitted() - _flushed < kFlushBacklog || Flush();
+    return FlushBacklog();
   }
   if (!Flush()) {
     return false;

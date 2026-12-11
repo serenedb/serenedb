@@ -42,7 +42,6 @@ public:
 
 	PostgresTableEntry &table;
 	PostgresCopyState copy_state;
-	DataChunk varchar_chunk;
 	idx_t insert_count;
 	PostgresCopyFormat format;
 	bool copy_is_active = false;
@@ -125,7 +124,7 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 		                       gstate.table.name.GetIdentifierName(), {});
 		gstate.copy_is_active = true;
 	}
-	connection.CopyChunk(context.client, gstate.copy_state, chunk, gstate.varchar_chunk);
+	connection.CopyChunk(context.client, gstate.copy_state, chunk);
 	gstate.insert_count += chunk.size();
 	if (!keep_copy_alive) {
 		// if we are can't keep the copy alive we need to restart the copy during every sink
@@ -192,8 +191,9 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	// for each column type check if we need to add quotes or not
 	vector<bool> add_quotes;
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
-		bool add_quotes_for_type;
-		switch (chunk.data[c].GetType().id()) {
+		const auto &type = chunk.data[c].GetType();
+		bool add_quotes_for_type = true;
+		switch (type.id()) {
 		case LogicalTypeId::BOOLEAN:
 		case LogicalTypeId::TINYINT:
 		case LogicalTypeId::SMALLINT:
@@ -205,17 +205,22 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 		case LogicalTypeId::UBIGINT:
 		case LogicalTypeId::FLOAT:
 		case LogicalTypeId::DOUBLE:
+			add_quotes_for_type = type.HasAlias();
+			break;
 		case LogicalTypeId::BLOB:
 			add_quotes_for_type = false;
 			break;
 		case LogicalTypeId::ARRAY:
 		case LogicalTypeId::LIST:
 		case LogicalTypeId::STRUCT:
-			throw InvalidInputException("Insertion of '%s' columns is not supported with compatibility mode enabled "
-			                            "('pg_use_text_protocol' option)",
-			                            chunk.data[c].GetType().ToString());
+			if (!type.HasAlias() || !PostgresUtils::IsBuiltinType(type)) {
+				throw InvalidInputException(
+				    "Insertion of '%s' columns is not supported with compatibility mode enabled "
+				    "('pg_use_text_protocol' option)",
+				    type.ToString());
+			}
+			break;
 		default:
-			add_quotes_for_type = true;
 			break;
 		}
 		add_quotes.push_back(add_quotes_for_type);
@@ -394,10 +399,9 @@ PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPl
 
 	D_ASSERT(plan);
 	MaterializePostgresScans(*plan);
-	auto &inner_plan = AddCastToPostgresTypes(context, planner, *plan);
 
 	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table);
-	insert.children.push_back(inner_plan);
+	insert.children.push_back(*plan);
 	return insert;
 }
 

@@ -1,5 +1,7 @@
 #include "iresearch/postgres/postgres_parameters.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/duckdb.hpp"
 
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -7,7 +9,6 @@
 
 #include <cstdio>
 
-#include "iresearch/postgres/postgres_conversion.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 
 namespace duckdb {
@@ -43,14 +44,14 @@ static uint32_t FloatHtonl(float num) {
 	std::array<char, sizeof(float)> arr;
 	memcpy(arr.data(), &num, sizeof(float));
 	uint32_t int_num = *reinterpret_cast<uint32_t *>(arr.data());
-	return htonl(int_num);
+	return absl::ghtonl(int_num);
 }
 
 static uint64_t DoubleHtonll(double num) {
 	std::array<char, sizeof(double)> arr;
 	memcpy(arr.data(), &num, sizeof(double));
 	uint64_t int_num = *reinterpret_cast<uint64_t *>(arr.data());
-	return htonll(int_num);
+	return absl::ghtonll(int_num);
 }
 
 // The element type of a supported array parameter, from the DESCRIBEd
@@ -85,17 +86,17 @@ static Oid ArrayElemOid(Oid array_oid) {
 }
 
 static void PutBe16(vector<char> &buf, uint16_t v) {
-	v = htons(v);
+	v = absl::ghtons(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
 static void PutBe32(vector<char> &buf, uint32_t v) {
-	v = htonl(v);
+	v = absl::ghtonl(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
 static void PutBe64(vector<char> &buf, uint64_t v) {
-	v = htonll(v);
+	v = absl::ghtonll(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
@@ -470,7 +471,7 @@ PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count
 				return CreateVectorTextArrayParam(vec, count, buf);
 			}
 			if (has_null) {
-				const uint32_t one = htonl(1);
+				const uint32_t one = absl::ghtonl(1);
 				memcpy(buf.data() + 4, &one, sizeof(one));
 			}
 		}
@@ -502,15 +503,15 @@ static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) 
 	}
 	case INT2OID: {
 		uint16_t num = static_cast<uint16_t>(SmallIntValue::Get(value.DefaultCastAs(LogicalType::SMALLINT)));
-		return CreateIntParam(htons(num), copy_holder);
+		return CreateIntParam(absl::ghtons(num), copy_holder);
 	}
 	case INT4OID: {
 		uint32_t num = static_cast<uint32_t>(IntegerValue::Get(value.DefaultCastAs(LogicalType::INTEGER)));
-		return CreateIntParam(htonl(num), copy_holder);
+		return CreateIntParam(absl::ghtonl(num), copy_holder);
 	}
 	case INT8OID: {
 		uint64_t num = static_cast<uint64_t>(BigIntValue::Get(value.DefaultCastAs(LogicalType::BIGINT)));
-		return CreateIntParam(htonll(num), copy_holder);
+		return CreateIntParam(absl::ghtonll(num), copy_holder);
 	}
 	case FLOAT4OID: {
 		float num = FloatValue::Get(value.DefaultCastAs(LogicalType::FLOAT));

@@ -13,7 +13,6 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/common/string_util.hpp"
 
-#include "iresearch/postgres/postgres_conversion.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"

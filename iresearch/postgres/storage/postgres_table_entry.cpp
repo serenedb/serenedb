@@ -10,6 +10,7 @@
 #include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 
 namespace duckdb {
 
@@ -17,7 +18,7 @@ PostgresTableEntry::PostgresTableEntry(Catalog &catalog, SchemaCatalogEntry &sch
     : TableCatalogEntry(catalog, schema, info), columns(std::move(info.columns)) {
 	for (idx_t c = 0; c < columns.LogicalColumnCount(); c++) {
 		auto &col = columns.GetColumnMutable(LogicalIndex(c));
-		if (col.GetType().HasAlias()) {
+		if (col.GetType().HasAlias() && !PostgresUtils::IsBuiltinType(col.GetType())) {
 			col.TypeMutable() = PostgresUtils::RemoveAlias(col.GetType());
 		}
 		postgres_types.push_back(PostgresUtils::CreateEmptyPostgresType(col.GetType()));
@@ -107,37 +108,29 @@ TableStorageInfo PostgresTableEntry::GetStorageInfo(ClientContext &context) {
 }
 
 static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_type) {
-	if (pg_type.info != PostgresTypeAnnotation::STANDARD || type.id() == LogicalTypeId::BIT) {
-		return true;
-	}
-	if (type.HasAlias() && pg_type.oid != 0 && pg_type.oid < PostgresUtils::FIRST_GENBKI_OBJECT_ID) {
+	if (pg_type.info == PostgresTypeAnnotation::CAST_TO_VARCHAR || pg_type.oid == irs::pg::kJsonb) {
 		return true;
 	}
 	switch (type.id()) {
 	case LogicalTypeId::LIST: {
-		D_ASSERT(pg_type.children.size() == 1);
+		if (pg_type.children.empty()) {
+			return false;
+		}
 		auto &child_type = ListType::GetChildType(type);
-		if (child_type.id() != LogicalTypeId::LIST) {
-			if (!PostgresUtils::SupportedPostgresOid(child_type)) {
-				return true;
-			}
-			if (pg_type.children[0].oid != PostgresUtils::ToPostgresOid(child_type)) {
-				return true;
-			}
-		}
-		if (CopyRequiresText(child_type, pg_type.children[0])) {
-			return true;
-		}
-		return false;
+		return (child_type.id() != LogicalTypeId::LIST && pg_type.children[0].oid != irs::pg::Type2Oid(child_type)) ||
+		       CopyRequiresText(child_type, pg_type.children[0]);
 	}
 	case LogicalTypeId::STRUCT: {
+		if (const auto oid = irs::pg::Type2Oid(type); oid != irs::pg::kRecord) {
+			return oid == irs::pg::kText;
+		}
 		auto &children = StructType::GetChildTypes(type);
-		D_ASSERT(children.size() == pg_type.children.size());
-		for (idx_t c = 0; c < pg_type.children.size(); c++) {
-			if (!PostgresUtils::SupportedPostgresOid(children[c].second)) {
-				return true;
-			}
-			if (CopyRequiresText(children[c].second, pg_type.children[c])) {
+		if (pg_type.children.size() != children.size()) {
+			return !pg_type.children.empty();
+		}
+		for (idx_t c = 0; c < children.size(); c++) {
+			if (pg_type.children[c].oid != irs::pg::Type2Oid(children[c].second) ||
+			    CopyRequiresText(children[c].second, pg_type.children[c])) {
 				return true;
 			}
 		}

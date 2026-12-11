@@ -14,6 +14,11 @@
 #include "iresearch/postgres/postgres_version.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
+namespace irs::pg {
+struct SerializationContext;
+class ChunkSerializer;
+} // namespace irs::pg
+
 namespace duckdb {
 class PostgresSchemaEntry;
 class PostgresTransaction;
@@ -51,9 +56,17 @@ struct PostgresType {
 enum class PostgresCopyFormat { AUTO = 0, BINARY = 1, TEXT = 2 };
 
 struct PostgresCopyState {
+	PostgresCopyState();
+	~PostgresCopyState();
+
 	PostgresCopyFormat format = PostgresCopyFormat::AUTO;
 	bool has_null_byte_replacement = false;
 	string null_byte_replacement;
+	unique_ptr<irs::pg::SerializationContext> context;
+	unique_ptr<irs::pg::ChunkSerializer> serializer;
+	vector<int32_t> srids;
+	DataChunk wire;
+	bool header = false;
 
 	void Initialize(ClientContext &context);
 };
@@ -71,6 +84,7 @@ public:
 	static string GetCustomStalenessQuery(ClientContext &context);
 	static string DataTypeToTypeName(const string &data_type);
 	static LogicalType ToPostgresType(const LogicalType &input);
+	static bool IsBuiltinType(const LogicalType &type);
 	static LogicalType TypeToLogicalType(optional_ptr<PostgresTransaction> transaction,
 	                                     optional_ptr<PostgresSchemaEntry> schema, const PostgresTypeData &input,
 	                                     PostgresType &postgres_type);

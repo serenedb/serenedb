@@ -166,6 +166,8 @@ class Connection {
 
   bool StartCopyIn(std::string_view sql);
   bool PutCopyData(std::string_view data);
+  duckdb::message::Buffer& SendBuffer() noexcept { return _out; }
+  bool FlushBacklog();
   bool EndCopyIn(Result* result);
   bool Flush();
 

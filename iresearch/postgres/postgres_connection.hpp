@@ -17,8 +17,6 @@
 #include <chrono>
 
 namespace duckdb {
-class PostgresBinaryWriter;
-class PostgresTextWriter;
 struct PostgresBinaryReader;
 class PostgresSchemaEntry;
 class PostgresTableEntry;
@@ -59,10 +57,7 @@ public:
 
 	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
 	                 const string &schema_name, const string &table_name, const vector<string> &column_names);
-	void CopyData(data_ptr_t buffer, idx_t size);
-	void CopyData(PostgresBinaryWriter &writer);
-	void CopyData(PostgresTextWriter &writer);
-	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk, DataChunk &varchar_chunk);
+	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
 	void FinishCopyTo(PostgresCopyState &state);
 
 	void BeginCopyFrom(ClientContext &context, const string &query);

@@ -382,7 +382,16 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 	return LogicalType::VARCHAR;
 }
 
+bool PostgresUtils::IsBuiltinType(const LogicalType &type) {
+	const auto *builtin = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type));
+	return builtin && static_cast<Oid>(builtin->oid) < FIRST_GENBKI_OBJECT_ID &&
+	       irs::pg::BuiltinLogicalType(*builtin) == type;
+}
+
 LogicalType PostgresUtils::ToPostgresType(const LogicalType &input) {
+	if (IsBuiltinType(input)) {
+		return input;
+	}
 	switch (input.id()) {
 	case LogicalTypeId::BOOLEAN:
 	case LogicalTypeId::SMALLINT:

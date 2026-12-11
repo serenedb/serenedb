@@ -66,9 +66,7 @@ string BoundOrderByNode::ToString() const {
 	default:
 		break;
 	}
-	auto str = expression->ToString();
-	absl::StrAppend(&str, order, nulls);
-	return str;
+	return absl::StrCat(expression->ToString(), order, nulls);
 }
 
 unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {

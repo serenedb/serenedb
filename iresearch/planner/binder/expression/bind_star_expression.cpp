@@ -499,12 +499,11 @@ void Binder::ExpandStarExpression(unique_ptr<ParsedExpression> expr,
 					auto &colref = child_expr->Cast<ColumnRefExpression>();
 					candidates.emplace_back(colref.GetColumnName());
 				}
-				auto err = absl::StrCat("No matching columns found that match regex \"", regex_str, "\"");
-				if (!candidates.empty()) {
-					absl::StrAppend(&err, "\n",
-					                StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean"));
-				}
-				throw BinderException(*star, err);
+				const auto candidate_message =
+				    candidates.empty() ? string()
+				                       : StringUtil::CandidatesErrorMessage(candidates, regex_str, "Did you mean");
+				throw BinderException(*star, absl::StrCat("No matching columns found that match regex \"", regex_str,
+				                                          "\"", candidates.empty() ? "" : "\n", candidate_message));
 			}
 			star_list = std::move(new_list);
 		} else if (val.type().id() == LogicalTypeId::LIST &&

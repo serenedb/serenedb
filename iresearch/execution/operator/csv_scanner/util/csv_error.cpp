@@ -479,23 +479,23 @@ CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const ve
 CSVError CSVError::SniffingError(const CSVReaderOptions &options, const string &search_space, idx_t max_columns_found,
                                  SetColumns &set_columns, bool type_detection) {
 	auto &state_machine_options = options.dialect_options.state_machine_options;
-	auto error = absl::StrCat("Error when sniffing file \"", options.file_path,
-	                          "\".\nIt was not possible to automatically detect the CSV parsing ",
-	                          type_detection ? "types" : "dialect", "\nThe search space used was:\n", search_space,
-	                          "Encoding: ", options.encoding, "\nPossible fixes:\n",
-	                          state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "");
-	if (options.columns_set) {
-		// If columns are set, suggest to either unset it or validate that it matches the schema
-		absl::StrAppend(&error, "* Columns are set as: \"", set_columns.ToString(), "\", and they contain: ",
-		                set_columns.Size(), " columns. It does not match the number of columns found by the sniffer: ",
-		                max_columns_found, ". Verify the columns parameter is correctly set.\n");
-	}
+	const bool columns_set = options.columns_set;
 	const bool delimiter_set = state_machine_options.delimiter.IsSetByUser();
 	const bool quote_set = state_machine_options.quote.IsSetByUser();
 	const bool escape_set = state_machine_options.escape.IsSetByUser();
 	const bool comment_set = state_machine_options.comment.IsSetByUser();
-	absl::StrAppend(
-	    &error, "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n",
+	auto error = absl::StrCat(
+	    "Error when sniffing file \"", options.file_path,
+	    "\".\nIt was not possible to automatically detect the CSV parsing ", type_detection ? "types" : "dialect",
+	    "\nThe search space used was:\n", search_space, "Encoding: ", options.encoding, "\nPossible fixes:\n",
+	    state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
+	    columns_set ? "* Columns are set as: \"" : "", columns_set ? set_columns.ToString() : string(),
+	    columns_set ? "\", and they contain: " : "",
+	    columns_set ? absl::AlphaNum(set_columns.Size()).Piece() : std::string_view(),
+	    columns_set ? " columns. It does not match the number of columns found by the sniffer: " : "",
+	    columns_set ? absl::AlphaNum(max_columns_found).Piece() : std::string_view(),
+	    columns_set ? ". Verify the columns parameter is correctly set.\n" : "",
+	    "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n",
 	    delimiter_set ? "* Delimiter is set to '" : "* Set delimiter (e.g., delim=',')\n",
 	    delimiter_set ? std::string_view(state_machine_options.delimiter.GetValue()) : "",
 	    delimiter_set ? "'. Consider unsetting it.\n" : "",

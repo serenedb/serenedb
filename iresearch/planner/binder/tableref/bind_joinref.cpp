@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -56,15 +57,14 @@ bool Binder::TryFindBinding(const Identifier &using_column, const string &join_s
 	// find the join binding
 	for (auto &binding : bindings) {
 		if (result.IsSet()) {
-			auto error = absl::StrCat("Column name \"", using_column.GetIdentifierName(),
-			                          "\" is ambiguous: it exists more than once on ", join_side,
-			                          " side of join.\nCandidates:");
-			for (auto &binding_ref : bindings) {
-				auto &other_binding = binding_ref.get();
-				absl::StrAppend(&error, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
-				                bind_context.GetActualColumnName(other_binding, using_column));
-			}
-			throw BinderException(error);
+			throw BinderException(absl::StrCat(
+			    "Column name \"", using_column.GetIdentifierName(), "\" is ambiguous: it exists more than once on ",
+			    join_side, " side of join.\nCandidates:",
+			    absl::StrJoin(bindings, "", [&](string *out, const auto &binding_ref) {
+				    auto &other_binding = binding_ref.get();
+				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
+				                    bind_context.GetActualColumnName(other_binding, using_column));
+			    })));
 		} else {
 			result = binding.get().GetBindingAlias();
 		}

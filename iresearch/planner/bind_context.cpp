@@ -110,19 +110,18 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &colu
 	}
 
 	if (using_bindings.size() > 1) {
-		auto error = absl::StrCat("Ambiguous column reference: column \"", column_name.GetIdentifierName(),
-		                          "\" can refer to either:\n");
-		for (auto &using_set_ref : using_bindings) {
-			auto &using_set = using_set_ref.get();
-			absl::StrAppend(&error, using_set.bindings.empty() ? "" : "[",
-			                absl::StrJoin(using_set.bindings, ", ",
-			                              [&](string *out, const BindingAlias &binding) {
-				                              absl::StrAppend(out, binding.GetAlias().GetIdentifierName(), ".",
-				                                              GetActualColumnName(binding, column_name));
-			                              }),
-			                "]");
-		}
-		throw BinderException(error);
+		throw BinderException(absl::StrCat(
+		    "Ambiguous column reference: column \"", column_name.GetIdentifierName(), "\" can refer to either:\n",
+		    absl::StrJoin(using_bindings, "", [&](string *out, const auto &using_set_ref) {
+			    auto &using_set = using_set_ref.get();
+			    absl::StrAppend(out, using_set.bindings.empty() ? "" : "[",
+			                    absl::StrJoin(using_set.bindings, ", ",
+			                                  [&](string *bindings_out, const BindingAlias &binding) {
+				                                  absl::StrAppend(bindings_out, binding.GetAlias().GetIdentifierName(),
+				                                                  ".", GetActualColumnName(binding, column_name));
+			                                  }),
+			                    "]");
+		    })));
 	}
 	return &using_bindings.begin()->get();
 }

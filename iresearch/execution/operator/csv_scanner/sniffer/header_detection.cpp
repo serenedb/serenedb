@@ -315,7 +315,7 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 			if (options.normalize_names) {
 				col_name = NormalizeColumnName(col_name);
 			} else {
-				col_name.assign(TrimWhitespace(col_name));
+				col_name = TrimWhitespace(col_name);
 			}
 		}
 		QueryResult::DeduplicateNames(

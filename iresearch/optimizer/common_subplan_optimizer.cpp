@@ -14,7 +14,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <algorithm>
+#include <span>
 
 namespace duckdb {
 
@@ -314,10 +314,10 @@ private:
 				for (const auto &vc : get.virtual_columns) {
 					mut_column_ids.push_back(ColumnIndex(vc.first));
 				}
-				std::sort(mut_column_ids.begin() + virtual_start, mut_column_ids.end(),
-				          [](const ColumnIndex &lhs, const ColumnIndex &rhs) {
-					          return lhs.GetPrimaryIndex() < rhs.GetPrimaryIndex();
-				          });
+				absl::c_sort(std::span {mut_column_ids}.subspan(virtual_start),
+				             [](const ColumnIndex &lhs, const ColumnIndex &rhs) {
+					             return lhs.GetPrimaryIndex() < rhs.GetPrimaryIndex();
+				             });
 
 				// Also temporarily don't project any columns out
 				projection_ids = std::move(get.projection_ids);

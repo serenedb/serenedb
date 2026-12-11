@@ -148,7 +148,8 @@ static LogicalType GetWrittenType(const LogicalType &type, const string &path) {
 			if (!IsWrittenToDataFile(child.second)) {
 				continue;
 			}
-			children.emplace_back(child.first, GetWrittenType(child.second, absl::StrCat(path, ".", child.first)));
+			children.emplace_back(child.first,
+			                      GetWrittenType(child.second, absl::StrCat(path, ".", child.first.GetIdentifierName())));
 		}
 		if (children.empty()) {
 			throw NotImplementedException(

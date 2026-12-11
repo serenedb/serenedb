@@ -43,13 +43,11 @@ const BoostSingle &Only(const BoostGeometry &geom) {
 // Boost's overlay output can carry parts with no extent -- a shared polygon edge comes back as the edge plus a
 // zero-length segment at its end -- which no other engine reports, so they are dropped before anything sees them.
 void Prune(BoostMultiPolygon &multi) {
-	multi.erase(absl::c_remove_if(multi, [](const BoostPolygon &poly) { return bg::area(poly) == 0; }), multi.end());
+	std::erase_if(multi, [](const BoostPolygon &poly) { return bg::area(poly) == 0; });
 }
 
 void Prune(BoostMultiLinestring &multi) {
-	multi.erase(absl::c_remove_if(
-	                multi, [](const BoostLinestring &line) { return line.size() < 2 || bg::length(line) == 0; }),
-	            multi.end());
+	std::erase_if(multi, [](const BoostLinestring &line) { return line.size() < 2 || bg::length(line) == 0; });
 }
 
 void Prune(BoostMultiPoint &multi) {

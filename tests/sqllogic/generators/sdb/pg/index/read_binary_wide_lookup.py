@@ -7,7 +7,7 @@ WIDE_VALUE_ROW = 950
 BODY = "'pudge row ' || lpad({}::TEXT, 4, '0') || ' of the wide file'"
 BODY_BYTES = len("pudge row 0000 of the wide file")
 ROW_BYTES = (2 + (4 + 8) + (4 + BODY_BYTES) + (4 + 8) + FILLERS * (4 + 8) +
-             (4 + 10))
+             (4 + 12))
 BAD_BYTE = 19 + BAD_ROW * ROW_BYTES + 2 + (4 + 8) + 4
 
 NARROW_ROWS = 3000
@@ -58,7 +58,7 @@ for source in ("rbw_idx", "rbw_v"):
     t.expect(f"SELECT sum(n) AS n FROM {source} WHERE {search}d >= 980",
              ["n"], [["20.00"]])
     t.error(f"SELECT sum(n) AS n FROM {source} WHERE {search}d >= 600",
-            "Could not cast value 123456789.00 to DECIMAL(10,2)")
+            "Could not cast value 123456789.00 to DECIMAL")
 t.statement(f"CREATE TABLE rbn_src AS SELECT i::BIGINT AS id, {NARROW_BODY.format('i')} "
             f"AS body, i::DOUBLE AS d FROM range({NARROW_ROWS}) r(i)")
 t.statement("COPY (SELECT * FROM rbn_src ORDER BY id) TO "

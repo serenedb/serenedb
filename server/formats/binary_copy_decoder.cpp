@@ -144,7 +144,9 @@ size_t BinaryCopyDecoder::Walk(std::string_view data, size_t max_rows) {
                                         : _row_starts[_next_start];
     const auto stop = pg::StepBinaryRow(
       data, _pos, columns, {}, [&](size_t column, std::string_view field) {
-        Column(column, rows + 1)[rows] = field;
+        if (_outputs[column] != kNoColumn) {
+          Column(column, rows + 1)[rows] = field;
+        }
       });
     if (stop != pg::BinaryStop::Row) {
       _walk_error = pg::BinaryStopError(

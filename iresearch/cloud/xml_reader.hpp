@@ -20,24 +20,19 @@
 
 #pragma once
 
-#include <optional>
+#include <absl/functional/function_ref.h>
+
 #include <string>
 #include <string_view>
-#include <vector>
 
-namespace irs::cloud::xml {
+namespace irs::cloud {
 
-struct Node {
-  std::string_view name;
-  std::string text;
-  std::vector<Node> children;
+bool ReadXml(std::string_view body,
+             absl::FunctionRef<void(int depth, std::string_view name)> start,
+             absl::FunctionRef<void(int depth, std::string_view name,
+                                    std::string_view text)>
+               end);
 
-  const Node* Child(std::string_view child) const noexcept;
-  std::optional<std::string_view> Text(std::string_view child) const noexcept;
-};
+void AppendXmlEscaped(std::string& out, std::string_view text);
 
-std::optional<Node> Parse(std::string_view input);
-
-void AppendEscaped(std::string& out, std::string_view text);
-
-}  // namespace irs::cloud::xml
+}  // namespace irs::cloud

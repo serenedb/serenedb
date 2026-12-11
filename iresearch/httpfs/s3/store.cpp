@@ -29,7 +29,7 @@
 #include <absl/time/clock.h>
 #include <openssl/md5.h>
 
-#include <iresearch/cloud/xml.hpp>
+#include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
@@ -133,13 +133,66 @@ std::optional<S3Error> ParseError(std::string_view body) {
   if (body.empty()) {
     return std::nullopt;
   }
-  auto root = cloud::xml::Parse(body);
-  if (!root || root->name != "Error") {
+  bool error = false;
+  S3Error result;
+  const bool parsed = cloud::ReadXml(
+    body,
+    [&](int depth, std::string_view name) {
+      if (depth == 0) {
+        error = name == "Error";
+      }
+    },
+    [&](int depth, std::string_view name, std::string_view text) {
+      if (depth != 1 || !error) {
+        return;
+      }
+      if (name == "Code") {
+        result.code = text;
+      } else if (name == "Message") {
+        result.message = text;
+      } else if (name == "AWSAccessKeyId") {
+        result.access_key = text;
+      }
+    });
+  if (!parsed || !error) {
     return std::nullopt;
   }
-  return S3Error{std::string{root->Text("Code").value_or("")},
-                 std::string{root->Text("Message").value_or("")},
-                 std::string{root->Text("AWSAccessKeyId").value_or("")}};
+  return result;
+}
+
+struct XmlRoot {
+  std::string name;
+  std::string code;
+  std::string message;
+  std::string value;
+};
+
+std::optional<XmlRoot> ParseRoot(std::string_view body,
+                                 std::string_view value) {
+  XmlRoot root;
+  const bool parsed = cloud::ReadXml(
+    body,
+    [&](int depth, std::string_view name) {
+      if (depth == 0) {
+        root.name = name;
+      }
+    },
+    [&](int depth, std::string_view name, std::string_view text) {
+      if (depth != 1) {
+        return;
+      }
+      if (name == "Code") {
+        root.code = text;
+      } else if (name == "Message") {
+        root.message = text;
+      } else if (name == value) {
+        root.value = text;
+      }
+    });
+  if (!parsed) {
+    return std::nullopt;
+  }
+  return root;
 }
 
 bool AuthFailure(const Failure& failure) {
@@ -646,40 +699,90 @@ void S3Store::List(std::string_view prefix, bool delimited,
     if (!Execute(call, body, failure)) {
       Throw(call, failure);
     }
-    auto root = cloud::xml::Parse(body);
-    if (root && root->name == "ListBucketResult") {
-      page = {};
-      page.token = root->Text("NextContinuationToken").value_or("");
-      for (const auto& child : root->children) {
-        if (child.name == "Contents") {
-          auto key = child.Text("Key");
-          if (!key || key->empty()) {
+    enum class Entry {
+      None,
+      Contents,
+      Common,
+    };
+    bool listing = false;
+    Entry entry = Entry::None;
+    bool has_key = false;
+    std::string key;
+    std::string etag;
+    std::string size;
+    std::string modified;
+    std::string common;
+    ListPage result;
+    const bool read = cloud::ReadXml(
+      body,
+      [&](int depth, std::string_view name) {
+        if (depth == 0) {
+          listing = name == "ListBucketResult";
+        } else if (depth == 1) {
+          entry = name == "Contents"         ? Entry::Contents
+                  : name == "CommonPrefixes" ? Entry::Common
+                                             : Entry::None;
+          has_key = false;
+          key.clear();
+          etag.clear();
+          size = "0";
+          modified.clear();
+          common.clear();
+        }
+      },
+      [&](int depth, std::string_view name, std::string_view text) {
+        if (!listing) {
+          return;
+        }
+        if (depth == 2 && entry == Entry::Contents) {
+          if (name == "Key") {
+            has_key = true;
+            key = text;
+          } else if (name == "ETag") {
+            etag = text;
+          } else if (name == "Size") {
+            size = text;
+          } else if (name == "LastModified") {
+            modified = text;
+          }
+          return;
+        }
+        if (depth == 2 && entry == Entry::Common && name == "Prefix") {
+          common = text;
+          return;
+        }
+        if (depth != 1) {
+          return;
+        }
+        if (name == "NextContinuationToken") {
+          result.token = text;
+        } else if (entry == Entry::Contents) {
+          if (!has_key || key.empty()) {
             throw duckdb::IOException("Malformed S3 list response for \"%s\"",
                                       Display(prefix));
           }
-          auto& object = page.objects.emplace_back();
-          object.key = duckdb::StringUtil::URLDecode(std::string{*key}, true);
-          object.etag = child.Text("ETag").value_or("");
-          if (!absl::SimpleAtoi(child.Text("Size").value_or("0"),
-                                &object.size)) {
+          auto& object = result.objects.emplace_back();
+          object.key = duckdb::StringUtil::URLDecode(key, true);
+          object.etag = std::move(etag);
+          if (!absl::SimpleAtoi(size, &object.size)) {
             throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", std::string{*key});
+              "Malformed S3 list response for key \"%s\"", key);
           }
-          if (auto modified = child.Text("LastModified");
-              modified && !modified->empty() &&
+          if (!modified.empty() &&
               duckdb::Timestamp::TryConvertTimestamp(
-                modified->data(), modified->size(), object.last_modified,
-                true) != duckdb::TimestampCastResult::SUCCESS) {
+                modified.data(), modified.size(), object.last_modified, true) !=
+                duckdb::TimestampCastResult::SUCCESS) {
             throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", std::string{*key});
+              "Malformed S3 list response for key \"%s\"", key);
           }
-        } else if (child.name == "CommonPrefixes") {
-          if (auto common = child.Text("Prefix"); common && !common->empty()) {
-            page.prefixes.push_back(
-              duckdb::StringUtil::URLDecode(std::string{*common}, true));
-          }
+        } else if (entry == Entry::Common && !common.empty()) {
+          result.prefixes.push_back(
+            duckdb::StringUtil::URLDecode(common, true));
         }
-      }
+        entry = Entry::None;
+      });
+    if (read && listing) {
+      page = std::move(result);
       page.throttled = attempts.budget.ThrottledRetries();
       return;
     }
@@ -713,7 +816,7 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
       "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
     for (size_t i = begin; i != end; ++i) {
       xml += "<Object><Key>";
-      cloud::xml::AppendEscaped(xml, keys[i]);
+      cloud::AppendXmlEscaped(xml, keys[i]);
       xml += "</Key></Object>";
     }
     xml += "<Quiet>true</Quiet></Delete>";
@@ -722,24 +825,52 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
     call.headers.Set("Content-Type", "application/xml");
     call.headers.Set("Content-MD5", Md5Base64(xml));
     const auto response = PostXml(call, xml);
-    auto root = cloud::xml::Parse(response);
-    if (!root || root->name != "DeleteResult") {
+    bool deleted = false;
+    bool in_error = false;
+    std::string failed_key;
+    std::string failed_code;
+    std::string failed_message;
+    std::string errors;
+    const bool parsed = cloud::ReadXml(
+      response,
+      [&](int depth, std::string_view name) {
+        if (depth == 0) {
+          deleted = name == "DeleteResult";
+        } else if (depth == 1) {
+          in_error = name == "Error";
+          failed_key.clear();
+          failed_code.clear();
+          failed_message.clear();
+        }
+      },
+      [&](int depth, std::string_view name, std::string_view text) {
+        if (!deleted || !in_error) {
+          return;
+        }
+        if (depth == 2) {
+          if (name == "Key") {
+            failed_key = text;
+          } else if (name == "Code") {
+            failed_code = text;
+          } else if (name == "Message") {
+            failed_message = text;
+          }
+          return;
+        }
+        if (depth == 1) {
+          if (!errors.empty()) {
+            errors += "; ";
+          }
+          absl::StrAppend(&errors, "\"", failed_key, "\": ", failed_code);
+          if (!failed_message.empty()) {
+            absl::StrAppend(&errors, ": ", failed_message);
+          }
+          in_error = false;
+        }
+      });
+    if (!parsed || !deleted) {
       throw duckdb::IOException("Malformed S3 bulk delete response for \"%s\"",
                                 Display({}));
-    }
-    std::string errors;
-    for (const auto& child : root->children) {
-      if (child.name != "Error") {
-        continue;
-      }
-      if (!errors.empty()) {
-        errors += "; ";
-      }
-      absl::StrAppend(&errors, "\"", child.Text("Key").value_or(""),
-                      "\": ", child.Text("Code").value_or(""));
-      if (auto message = child.Text("Message"); message && !message->empty()) {
-        absl::StrAppend(&errors, ": ", *message);
-      }
     }
     if (!errors.empty()) {
       throw duckdb::IOException("S3 bulk delete for \"%s\" failed: %s",
@@ -852,9 +983,9 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
     call.headers.Set("x-amz-checksum-type", "FULL_OBJECT");
   }
   const auto response = PostXml(call, {});
-  auto root = cloud::xml::Parse(response);
+  auto root = ParseRoot(response, "UploadId");
   auto upload = root && root->name == "InitiateMultipartUploadResult"
-                  ? root->Text("UploadId")
+                  ? std::optional<std::string>{std::move(root->value)}
                   : std::nullopt;
   if (!upload || upload->empty()) {
     throw AmbiguousUpload(absl::StrCat(
@@ -914,11 +1045,11 @@ std::string S3Store::UploadComplete(std::string_view key,
     xml += "<Part>";
     if (!parts[i].checksum.empty()) {
       xml += "<ChecksumCRC32C>";
-      cloud::xml::AppendEscaped(xml, parts[i].checksum);
+      cloud::AppendXmlEscaped(xml, parts[i].checksum);
       xml += "</ChecksumCRC32C>";
     }
     xml += "<ETag>";
-    cloud::xml::AppendEscaped(xml, parts[i].id);
+    cloud::AppendXmlEscaped(xml, parts[i].id);
     absl::StrAppend(&xml, "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
   }
   xml += "</CompleteMultipartUpload>";
@@ -946,7 +1077,7 @@ std::string S3Store::UploadComplete(std::string_view key,
     }
     throw;
   }
-  auto root = cloud::xml::Parse(response);
+  auto root = ParseRoot(response, "ETag");
   if (!root) {
     throw AmbiguousUpload(absl::StrCat(
       "S3 multipart upload completion for \"", Display(key),
@@ -955,12 +1086,13 @@ std::string S3Store::UploadComplete(std::string_view key,
   if (root->name == "Error") {
     throw duckdb::HTTPException(absl::StrCat(
       "S3 multipart upload completion for \"", Display(key), "\" failed: ",
-      root->Text("Code").value_or("S3 returned an embedded error"),
-      root->Text("Message").value_or("").empty() ? "" : ": ",
-      root->Text("Message").value_or("")));
+      root->code.empty() ? std::string{"S3 returned an embedded error"}
+                         : root->code,
+      root->message.empty() ? "" : ": ", root->message));
   }
-  auto etag = root->name == "CompleteMultipartUploadResult" ? root->Text("ETag")
-                                                            : std::nullopt;
+  auto etag = root->name == "CompleteMultipartUploadResult"
+                ? std::optional<std::string>{std::move(root->value)}
+                : std::nullopt;
   if (!etag || etag->empty()) {
     throw AmbiguousUpload(absl::StrCat(
       "S3 multipart upload completion for \"", Display(key),

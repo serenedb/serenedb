@@ -215,10 +215,9 @@ static unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context, Tabl
 			PostgresType postgres_type;
 			postgres_type.oid = field.type;
 			PostgresTypeData type_data;
-			type_data.type_name = PostgresUtils::PostgresOidToName(postgres_type.oid);
+			type_data.type_oid = field.type;
 			type_data.type_modifier = field.modifier;
-			auto converted_type =
-			    PostgresUtils::TypeToLogicalType(nullptr, nullptr, type_config, type_data, postgres_type);
+			auto converted_type = PostgresUtils::TypeToLogicalType(nullptr, nullptr, type_data, postgres_type);
 			result->postgres_types.push_back(postgres_type);
 			return_types.emplace_back(converted_type);
 			names.emplace_back(field.name);

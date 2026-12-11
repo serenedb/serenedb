@@ -176,6 +176,11 @@ inline duckdb::LogicalType CTID() {
   return kType;
 }
 
+inline bool IsCtid(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::STRUCT && type.HasAlias() &&
+         type.GetAlias() == kCtidAlias;
+}
+
 inline constexpr std::string_view kMoneyAlias = "money";
 
 inline bool IsMoney(const duckdb::LogicalType& type) {

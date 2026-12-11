@@ -1,3 +1,5 @@
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -14,7 +16,6 @@
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_result.hpp"
 #include "iresearch/postgres/postgres_binary_reader.hpp"
-#include "iresearch/postgres/postgres_text_reader.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
@@ -27,7 +28,9 @@ static constexpr uint32_t POSTGRES_TID_MAX = 4294967295;
 struct PostgresGlobalState;
 
 struct PostgresLookupState {
-	unique_ptr<PostgresBinaryParser> parser;
+	unique_ptr<PostgresRowDecoder> decoder;
+	unique_ptr<PostgresPadding> padding;
+	vector<idx_t> selected;
 	unique_ptr<PostgresResult> result;
 	idx_t row = 0;
 	vector<vector<char>> param_bufs;
@@ -513,14 +516,12 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
                                    PostgresGlobalState &gstate, DataChunk &output) {
 	idx_t output_offset = 0;
 	if (!reader) {
-		if (!bind_data.params.Empty()) {
-			reader = make_uniq<PostgresQueryBinaryReader>(connection, column_ids, bind_data);
-		} else if (bind_data.use_text_protocol) {
-			reader = make_uniq<PostgresTextReader>(context, connection, column_ids, bind_data);
-		} else if (bind_data.plain_query) {
-			reader = make_uniq<PostgresQueryBinaryReader>(connection, column_ids, bind_data);
+		if (bind_data.params.Empty() && !bind_data.use_text_protocol && !bind_data.plain_query) {
+			reader = make_uniq<PostgresBinaryReader>(context, connection, column_ids, bind_data, output.GetTypes());
 		} else {
-			reader = make_uniq<PostgresBinaryReader>(connection, column_ids, bind_data);
+			const auto text = bind_data.params.Empty() && bind_data.use_text_protocol;
+			reader = make_uniq<PostgresRowsReader>(context, connection, column_ids, bind_data, output.GetTypes(),
+			                                       text ? irs::pg::VarFormat::Text : irs::pg::VarFormat::Binary);
 		}
 	}
 	while (true) {
@@ -591,11 +592,19 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		throw BinderException("postgres_lookup returned %llu columns, output expects %llu", nfields - 1,
 		                      output.ColumnCount());
 	}
-	if (!state.parser) {
-		state.parser =
-		    make_uniq<PostgresBinaryParser>(bind_data.types, bind_data.postgres_types, bind_data.type_config);
+	if (!state.decoder) {
+		state.decoder = make_uniq<PostgresRowDecoder>(
+		    context, vector<LogicalType>(bind_data.types.begin() + 1, bind_data.types.begin() + nfields),
+		    irs::pg::VarFormat::Binary, bind_data.type_config);
+		vector<const PostgresType *> types;
+		for (idx_t c = 1; c < nfields; c++) {
+			types.push_back(c < bind_data.postgres_types.size() ? &bind_data.postgres_types[c] : nullptr);
+		}
+		state.padding = make_uniq<PostgresPadding>(std::move(types));
 	}
-	idx_t dst = output.size();
+	const idx_t at = output.size();
+	idx_t dst = at;
+	state.selected.clear();
 	while (state.row < total && dst < STANDARD_VECTOR_SIZE) {
 		const auto row = state.row++;
 		if (res.IsNull(row, 0)) {
@@ -605,24 +614,18 @@ static OperatorResultType PostgresLookupRows(ClientContext &context, const Postg
 		if (ordinal.size() != sizeof(uint64_t)) {
 			throw BinderException("postgres_lookup expects a bigint first result column");
 		}
-		const auto ord = static_cast<int64_t>(ntohll(Load<uint64_t>(const_data_ptr_cast(ordinal.data()))));
+		const auto ord = static_cast<int64_t>(absl::big_endian::Load64(ordinal.data()));
 		if (ord < 1 || static_cast<idx_t>(ord) > state.key_count || state.seen[ord - 1]) {
 			continue;
 		}
 		state.seen[ord - 1] = true;
 		survivors[dst] = static_cast<idx_t>(ord) - 1;
-		for (idx_t c = 1; c < nfields; c++) {
-			auto &out_vec = output.data[c - 1];
-			if (res.IsNull(row, c)) {
-				FlatVector::SetNull(out_vec, dst, true);
-				continue;
-			}
-			const auto cell = res.Value(row, c);
-			state.parser->ReadCell(bind_data.types[c], bind_data.postgres_types[c],
-			                       data_ptr_cast(const_cast<char *>(cell.data())), cell.size(), out_vec, dst);
-		}
+		state.selected.push_back(row);
 		dst++;
 	}
+	state.decoder->Decode(
+	    res, 1, state.selected.size(), [&](idx_t i) { return state.selected[i]; }, output, at);
+	state.padding->Trim(output, at, dst);
 	output.SetCardinality(dst);
 	if (state.row < total) {
 		return OperatorResultType::HAVE_MORE_OUTPUT;

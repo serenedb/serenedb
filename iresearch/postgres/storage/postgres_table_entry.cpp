@@ -107,7 +107,10 @@ TableStorageInfo PostgresTableEntry::GetStorageInfo(ClientContext &context) {
 }
 
 static bool CopyRequiresText(const LogicalType &type, const PostgresType &pg_type) {
-	if (pg_type.info != PostgresTypeAnnotation::STANDARD) {
+	if (pg_type.info != PostgresTypeAnnotation::STANDARD || type.id() == LogicalTypeId::BIT) {
+		return true;
+	}
+	if (type.HasAlias() && pg_type.oid != 0 && pg_type.oid < PostgresUtils::FIRST_GENBKI_OBJECT_ID) {
 		return true;
 	}
 	switch (type.id()) {

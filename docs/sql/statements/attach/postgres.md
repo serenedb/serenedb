@@ -33,17 +33,40 @@ Once attached, the PostgreSQL database behaves like any other catalog: its table
 
 ## Connection string
 
-The connection string is a list of `{key}={value}` arguments. The most common ones are:
+The connection string is a libpq connection string, in keyword/value form (`host=pg.internal port=5432 dbname=shop user=app`) or as a URI (`postgresql://app:secret@pg.internal:5432/shop?sslmode=require`), with the same options as the `CONNECTION` of [`CREATE SUBSCRIPTION`](../create_subscription/index.md#create-subscription):
 
-| Name       | Description                          | Default        |
-| ---------- | ------------------------------------ | -------------- |
-| `host`     | Name of host to connect to           | `localhost`    |
-| `hostaddr` | Host IP address                      | `localhost`    |
-| `port`     | Port number                          | `5432`         |
-| `user`     | PostgreSQL user name                 | [OS user name] |
-| `password` | PostgreSQL password                  |                |
-| `dbname`   | Database name                        | [user]         |
-| `passfile` | Name of file passwords are stored in | `~/.pgpass`    |
+- `host`, `hostaddr` and `port` may list several servers, tried in order, or in random order with `load_balance_hosts=random`; `target_session_attrs` skips servers in the wrong state. A `host` starting with `/` is the directory of a Unix-domain socket, and without `host` or `hostaddr` the connection goes to the socket in `/tmp`.
+- `user`, `password`, `dbname`, `application_name`, `fallback_application_name`, `options`, `client_encoding` and `connect_timeout`; `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count` and `tcp_user_timeout` for the TCP connection.
+- `passfile` and `service`, read like libpq reads `~/.pgpass` and `pg_service.conf`. An option the string does not set comes from the environment of the server process (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and the other libpq variables); `user` defaults to the user the server runs as, and `dbname` to `user`.
+- `sslmode`, `sslnegotiation`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `sslcertmode`, `sslcrl`, `sslcrldir`, `sslsni`, `ssl_min_protocol_version` and `ssl_max_protocol_version`, with the meanings they have for a subscription.
+- `require_auth`, `channel_binding`, `requirepeer`, `min_protocol_version` and `max_protocol_version`.
+
+The server may require `trust`, `password`, `md5`, `scram-sha-256` or OAuth authentication; the OAuth bearer token comes from the [`pg_oauth_token`](../../../configuration/overview.md#database-connectors) setting. GSSAPI and Kerberos are not supported: `gssencmode=require` fails, and `krbsrvname`, `gsslib`, `gssdelegation`, the `oauth_*` options, `sslcompression` and `sslkeylogfile` are accepted and ignored.
+
+## Type mapping
+
+The columns of an attached table, and of the result of `postgres_query`, take these types:
+
+| PostgreSQL | SereneDB |
+| --- | --- |
+| `boolean`, `smallint`, `integer`, `bigint`, `real`, `double precision`, `uuid` | `BOOLEAN`, `SMALLINT`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `UUID` |
+| `numeric(p, s)` | `DECIMAL(p, s)`: `DECIMAL(s, s)` for a scale above the precision, `DECIMAL(p - s, 0)` for a negative scale, and at most 38 digits, so `numeric(50, 4)` is `DECIMAL(38, 4)` |
+| `numeric` without a precision | `DECIMAL(38, 10)` |
+| `text`, `varchar(n)`, `char(n)` | `VARCHAR`, without the trailing spaces PostgreSQL pads a `char(n)` value with |
+| `json`, `jsonb` | `JSON` |
+| `bytea` | `BLOB` |
+| `bit(n)`, `bit varying(n)` | `BIT` |
+| `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval` | the same types |
+| `"char"`, `name`, `oid`, `tid`, `xid`, `xid8`, `cid`, `pg_lsn`, `int2vector`, `oidvector`, `refcursor`, `xml`, `money`, `inet`, `cidr`, `macaddr`, `macaddr8` | the same types |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | the same types |
+| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(18, 3)` |
+| arrays | arrays of the element type, one level per dimension |
+| enum types | `ENUM` |
+| composite types | `STRUCT` with the type's fields |
+| PostGIS `geometry` | `GEOMETRY`, with the column's SRID as its CRS |
+| `regclass` and the other `reg*` types, `aclitem`, `tsvector`, `tsquery`, domains and any other type | `VARCHAR`, holding PostgreSQL's text output of the value |
+
+A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../../configuration/overview.md#database-connectors) is on, the default, and fails the query otherwise.
 
 ## Remote servers
 

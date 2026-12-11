@@ -175,13 +175,6 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 	    "already attached Postgres databases.",
 	    LogicalType::UBIGINT, Value::UBIGINT(default_pool_config.max_connections), SetPostgresConnectionLimit);
 	config.AddExtensionOption(
-	    "pg_array_as_varchar", "Read Postgres arrays as varchar - enables reading mixed dimensional arrays",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(false), PostgresClearCacheFunction::ClearCacheOnSetting);
-	config.AddExtensionOption(
-	    "pg_numeric_as_varchar",
-	    "Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(false), PostgresClearCacheFunction::ClearCacheOnSetting);
-	config.AddExtensionOption(
 	    "pg_numeric_nan_as_null", "Read Postgres numeric NaN value as NULL instead of throwing an error",
 	    LogicalType::BOOLEAN, Value::BOOLEAN(true), PostgresClearCacheFunction::ClearCacheOnSetting);
 	config.AddExtensionOption(

@@ -47,7 +47,7 @@ SELECT * FROM composite_with_arrays_tbl;
 query
 SELECT * FROM array_of_composites_tbl
 ----
-{"(\\"fuzzy dice\\",42,1.99)","(\\"fuzzy mice\\",84,0.5)"}
+{"(\\"fuzzy dice\\",42,1.9900000000)","(\\"fuzzy mice\\",84,0.5000000000)"}
 
 statement ok
 BEGIN
@@ -64,7 +64,7 @@ COMMIT
 query
 SELECT * FROM array_of_composites_tbl
 ----
-{"(\\"fuzzy dice\\",42,1.99)","(\\"fuzzy mice\\",84,0.5)"}
+{"(\\"fuzzy dice\\",42,1.9900000000)","(\\"fuzzy mice\\",84,0.5000000000)"}
 
 # composite with enums
 query

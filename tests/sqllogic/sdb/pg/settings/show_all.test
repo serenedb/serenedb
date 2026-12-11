@@ -192,13 +192,11 @@ partitioned_write_flush_threshold	524288	The number of rows threshold after whic
 partitioned_write_max_open_files	100	The maximum amount of files the system can keep open before flushing to disk when writing using PARTITION_BY.
 password_encryption	scram-sha-256	Chooses the algorithm for encrypting passwords.
 perfect_ht_threshold	12	Threshold in bytes for when to use a perfect hash table.
-pg_array_as_varchar	off	Read Postgres arrays as varchar - enables reading mixed dimensional arrays
 pg_connection_cache	on	Whether or not to use the connection pooling. This option is deprecated, instead to disable the connection pooling use "SET pg_pool_max_connections=0" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=0)" for already attached Postgres databases.
 pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres connections. This option is deprecated, instead use "SET pg_pool_max_connections = 42" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)" for already attached Postgres databases.
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
 pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
 pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)
@@ -526,13 +524,11 @@ partitioned_write_flush_threshold	524288	The number of rows threshold after whic
 partitioned_write_max_open_files	100	The maximum amount of files the system can keep open before flushing to disk when writing using PARTITION_BY.
 password_encryption	scram-sha-256	Chooses the algorithm for encrypting passwords.
 perfect_ht_threshold	12	Threshold in bytes for when to use a perfect hash table.
-pg_array_as_varchar	off	Read Postgres arrays as varchar - enables reading mixed dimensional arrays
 pg_connection_cache	on	Whether or not to use the connection pooling. This option is deprecated, instead to disable the connection pooling use "SET pg_pool_max_connections=0" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=0)" for already attached Postgres databases.
 pg_connection_limit	<slt:ignore>	The maximum amount of concurrent Postgres connections. This option is deprecated, instead use "SET pg_pool_max_connections = 42" for newly attached Postgres databases and "FROM postgres_configure_pool(catalog_name='my_attached_postgres_db', max_connections=42)" for already attached Postgres databases.
 pg_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 pg_idle_in_transaction_timeout_millis	NULL	Postgres idle in transaction timeout in milliseconds to set on scan connections
 pg_null_byte_replacement	NULL	When writing NULL bytes to Postgres, replace them with the given character
-pg_numeric_as_varchar	off	Read Postgres numerics without precision and scale or precision > 38 as varchar instead of double
 pg_numeric_nan_as_null	on	Read Postgres numeric NaN value as NULL instead of throwing an error
 pg_oauth_token	NULL	OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable
 pg_order_pushdown	on	Push ORDER BY and LIMIT clauses to Postgres (default: true)

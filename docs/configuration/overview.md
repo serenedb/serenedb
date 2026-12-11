@@ -407,13 +407,11 @@ Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings 
 | `ch_experimental_filter_pushdown` | Push filters down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
 | `ch_order_pushdown` | Push `ORDER BY` and `LIMIT` down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
 | `ch_statement_timeout_millis` | Maximum milliseconds a ClickHouse query may run; NULL or 0 = no limit. | `UBIGINT` | `SESSION` | NULL |
-| `pg_array_as_varchar` | Read Postgres arrays as varchar - enables reading mixed dimensional arrays. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` (`0` turns pooling off) for databases attached later, or `postgres_configure_pool()` for one already attached. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` back to its default. | `BOOLEAN` | `GLOBAL` | `on` |
 | `pg_connection_limit` | Deprecated: use `pg_pool_max_connections` for databases attached later, or `postgres_configure_pool()` for one already attached. Sets the connection limit of the pool of every attached PostgreSQL database. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
 | `pg_experimental_filter_pushdown` | Whether or not to use filter pushdown. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_idle_in_transaction_timeout_millis` | Postgres idle in transaction timeout in milliseconds to set on scan connections. | `UINTEGER` | `SESSION` |  |
 | `pg_null_byte_replacement` | When writing NULL bytes to Postgres, replace them with the given character. | `VARCHAR` | `SESSION` |  |
-| `pg_numeric_as_varchar` | Read PostgreSQL `numeric` columns without precision and scale, or with a precision above 38, as `VARCHAR` instead of `DOUBLE`. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_numeric_nan_as_null` | Read a PostgreSQL `numeric` NaN as NULL instead of failing. | `BOOLEAN` | `SESSION` | `on` |
 | `pg_oauth_token` | OAuth bearer token for PostgreSQL OAUTHBEARER authentication. Takes priority over the PGOAUTHTOKEN environment variable. | `VARCHAR` | `SESSION` |  |
 | `pg_order_pushdown` | Push ORDER BY and LIMIT clauses to Postgres (default: true). | `BOOLEAN` | `SESSION` | `on` |

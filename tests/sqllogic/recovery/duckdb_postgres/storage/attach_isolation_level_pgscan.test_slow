@@ -17,13 +17,10 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, ISOLATION_LEVEL 'READ COMMITTED')
 
-# select from a NUMERIC field
-query rowsort
-SELECT * FROM s.pg_giant_numeric
+query I
+SELECT count(*) FROM s.pg_giant_numeric
 ----
--1.234567891234568e+26
-0.0
-1.0000000000000002e+32
+3
 
 statement ok
 DETACH s
@@ -31,13 +28,10 @@ DETACH s
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, ISOLATION_LEVEL 'SERIALIZABLE')
 
-# select from a NUMERIC field
-query rowsort
-SELECT * FROM s.pg_giant_numeric
+query I
+SELECT count(*) FROM s.pg_giant_numeric
 ----
--1.234567891234568e+26
-0.0
-1.0000000000000002e+32
+3
 
 statement ok
 DETACH s

@@ -10,8 +10,8 @@
 
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/common/types/interval.hpp"
-#include "iresearch/postgres/postgres_conversion.hpp"
+#include "iresearch/pg/client.hpp"
+#include "iresearch/pg/deserialize.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
 
 namespace duckdb {
@@ -19,6 +19,43 @@ class PostgresConnection;
 struct PostgresBindData;
 
 enum class PostgresReadResult { FINISHED, HAVE_MORE_TUPLES };
+
+class PostgresPadding {
+public:
+	explicit PostgresPadding(vector<const PostgresType *> types);
+
+	void Trim(DataChunk &output, idx_t begin, idx_t end) const;
+
+private:
+	vector<const PostgresType *> types;
+};
+
+class PostgresRowDecoder {
+public:
+	PostgresRowDecoder(ClientContext &context, const vector<LogicalType> &types, irs::pg::VarFormat format,
+	                   const PostgresTypeConfig &config);
+
+	template <class ROW_OF>
+	void Decode(const irs::pg::Result &result, idx_t first, idx_t count, ROW_OF &&row_of, DataChunk &output,
+	            idx_t at) {
+		for (idx_t column = 0; column < decoders.size(); column++) {
+			for (idx_t i = 0; i < count; i++) {
+				const auto row = row_of(i);
+				fields[i] = result.IsNull(row, first + column) ? std::string_view() : result.Value(row, first + column);
+			}
+			DecodeColumn(column, count, output.data[column], at);
+		}
+	}
+
+private:
+	void DecodeColumn(idx_t column, idx_t count, Vector &output, idx_t at);
+
+	vector<irs::pg::DeserializationFunction<irs::pg::ColumnSink>> decoders;
+	irs::pg::DeserializeContext context;
+	vector<std::string_view> fields;
+	vector<uint64_t> failed;
+	irs::pg::VarFormat format;
+};
 
 struct PostgresResultReader {
 	explicit PostgresResultReader(PostgresConnection &con_p, const vector<column_t> &column_ids,

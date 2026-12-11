@@ -44,6 +44,12 @@ struct CopyRowError {
   size_t column = kNoColumn;
 };
 
+size_t DecodeFields(DeserializationFunction<ColumnSink> decoder,
+                    DeserializeContext& context,
+                    std::span<const std::string_view> fields,
+                    duckdb::Vector& output, duckdb::idx_t at,
+                    std::span<uint64_t> failed);
+
 [[noreturn]] void ThrowCopyRowError(const pg::CopyInTarget& target,
                                     const CopyRowError& error,
                                     std::string_view position);
@@ -66,6 +72,7 @@ class BinaryCopyDecoder {
   void Stop() noexcept { _batch = nullptr; }
   duckdb::idx_t Parse(duckdb::DataChunk& output, duckdb::idx_t row);
 
+  DeserializeContext& Context() noexcept { return _dctx; }
   bool Failed() const noexcept { return static_cast<bool>(_error.error); }
   const CopyRowError& Error() const noexcept { return _error; }
   uint64_t Lines() const noexcept { return _lines; }
@@ -75,7 +82,8 @@ class BinaryCopyDecoder {
     return {_fields.data() + column * _field_rows, rows};
   }
   void ReserveFields(size_t rows);
-  size_t Walk(std::string_view data, size_t max_rows);
+  size_t Walk(size_t max_rows);
+  void NextSegment() noexcept;
   duckdb::idx_t Decode(duckdb::DataChunk& output, duckdb::idx_t row,
                        size_t rows);
   duckdb::idx_t DecodeFiltered(duckdb::DataChunk& output, size_t rows);

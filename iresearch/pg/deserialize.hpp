@@ -71,6 +71,7 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   bool string_t_fields = false;
+  bool numeric_nan_as_null = false;
   std::optional<duckdb::JSONTreeParser> json;
   std::vector<std::string_view> text_elements;
   std::deque<std::string> text_scratch;

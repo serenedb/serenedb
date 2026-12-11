@@ -1,0 +1,76 @@
+statement ok
+CREATE TABLE ocp (k INT PRIMARY KEY, v INT, d NUMERIC(6,2), t TEXT);
+
+
+statement ok
+INSERT INTO ocp VALUES (1, 0, 0, 'a'), (2, 0, 0, 'b');
+
+
+query
+INSERT INTO ocp SELECT 1, 1.6, 1.239, 5 ON CONFLICT (k)
+DO UPDATE SET v = excluded.v * 2, d = excluded.d * 10, t = ocp.t || excluded.t RETURNING *;
+----
+k	v	d	t
+1	4	12.40	a5
+
+
+query
+INSERT INTO ocp SELECT 1, 2.5, 0, 'x' ON CONFLICT (k)
+DO UPDATE SET v = ocp.v + excluded.v WHERE excluded.v = 3 RETURNING *;
+----
+k	v	d	t
+1	7	12.40	a5
+
+
+query
+INSERT INTO ocp SELECT 1, 3.2, 0, 'x' ON CONFLICT (k)
+DO UPDATE SET v = 0 WHERE excluded.v > 3 RETURNING *;
+----
+k	v	d	t
+
+
+query
+INSERT INTO ocp AS cur (k, v) SELECT 2.2, 8.7 ON CONFLICT (k)
+DO UPDATE SET (v, t) = (cur.v + excluded.k + excluded.v, coalesce(excluded.t, 'none')) RETURNING cur.*;
+----
+k	v	d	t
+2	11	0.00	none
+
+
+query
+SELECT * FROM ocp ORDER BY k;
+----
+k	v	d	t
+1	7	12.40	a5
+2	11	0.00	none
+
+
+statement ok
+CREATE TABLE excluded (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO excluded VALUES (1, 1);
+
+
+statement ok
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = 3;
+
+
+query
+SELECT * FROM excluded;
+----
+k	v
+1	3
+
+
+statement error (?i)ambiguous
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+
+statement ok
+DROP TABLE excluded;
+
+
+statement ok
+DROP TABLE ocp;

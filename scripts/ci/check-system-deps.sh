@@ -11,8 +11,8 @@ ALLOWED_CUDA_LIBRARIES='^$'
 if grep -Eiq '^SDB_IVF_BUILD_CUDA:[^=]+=(1|ON|YES|TRUE|Y)$' "$BUILD_DIR/CMakeCache.txt"; then
 	STATIC=Off
 	ALLOWED_CUDA_PACKAGES='^(cccl|cuda-[a-z-]+|libcublas-dev|libcurand-dev)-[0-9]+-[0-9]+$'
-	ALLOWED_CUDA_LINK_INPUTS='^(-lcudadevrt|-lcudart_static|/usr/lib/[a-z0-9_-]+/librt\.a|/[^ ]+/lib(cublas|cublasLt)\.so|/[^ ]+/lib(cudart_static|culibos)\.a)$'
-	ALLOWED_CUDA_LIBRARIES='^(libcublas|libcublasLt)\.so\.[0-9]+$|^ld-linux-[a-z0-9_-]+\.so\.[0-9]+$'
+	ALLOWED_CUDA_LINK_INPUTS='^(-lcudadevrt|-lcudart_static|/usr/lib/[a-z0-9_-]+/librt\.a|/[^ ]+/lib(cudart_static|culibos|cublas_static|cublasLt_static)\.a)$'
+	ALLOWED_CUDA_LIBRARIES='^ld-linux-[a-z0-9_-]+\.so\.[0-9]+$'
 fi
 
 ALLOWED_PACKAGES='^(libc6|libc6-dev|linux-libc-dev|libclang-common-[0-9]+-dev|libclang-rt-[0-9]+-dev)$'

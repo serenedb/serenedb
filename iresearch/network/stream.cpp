@@ -26,9 +26,12 @@
 #include <absl/time/time.h>
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/network/stream.hpp>
@@ -249,8 +252,26 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& error) {
 }
 
 }  // namespace
+namespace {
 
-Stream::Stream(IoExecutor& io) : _socket{io.Context()} {}
+bool WouldBlock(int error) noexcept {
+  return error == EAGAIN || error == EWOULDBLOCK || error == EINTR;
+}
+
+void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
+  auto it = rest.begin();
+  for (; it != rest.end() && bytes >= it->size(); ++it) {
+    bytes -= it->size();
+  }
+  rest.erase(rest.begin(), it);
+  if (!rest.empty()) {
+    rest.front() += bytes;
+  }
+}
+
+}  // namespace
+
+Stream::Stream(IoExecutor& io) : _io{io}, _socket{io.Context()} {}
 
 Stream::~Stream() { Close(); }
 
@@ -264,9 +285,16 @@ void Stream::Close() noexcept {
   _input_begin = 0;
   _input_end = 0;
   _input_eof = false;
+  _injected = false;
   _timed_out = false;
-  _io_ec.clear();
+  _io_errno = 0;
   _output.clear();
+  _inflight.clear();
+}
+
+void Stream::Cancel() noexcept {
+  asio_ns::error_code ignored;
+  _socket.cancel(ignored);
 }
 
 bool Stream::Fail(std::string_view what) {
@@ -282,15 +310,15 @@ bool Stream::Fail(std::string_view what, const asio_ns::error_code& ec) {
   return false;
 }
 
-template<typename Initiate>
-asio_ns::error_code Stream::Await(Initiate&& initiate, size_t& bytes) {
+template<typename Arm>
+asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   SDB_ASSERT(!IoThreadPool::OnIoThread());
   struct Completion {
     absl::Notification done;
     asio_ns::error_code ec;
     size_t bytes = 0;
   } completion;
-  initiate([&completion](const asio_ns::error_code& ec, size_t n) {
+  arm([&completion](const asio_ns::error_code& ec, size_t n) {
     completion.ec = ec;
     completion.bytes = n;
     completion.done.Notify();
@@ -307,8 +335,7 @@ asio_ns::error_code Stream::Await(Initiate&& initiate, size_t& bytes) {
                  absl::FromChrono(deadline - Clock::now()))) {
       absl::Notification cancelled;
       asio_ns::post(_socket.get_executor(), [&] {
-        asio_ns::error_code ignored;
-        _socket.cancel(ignored);
+        Cancel();
         cancelled.Notify();
       });
       cancelled.WaitForNotification();
@@ -337,9 +364,6 @@ bool Stream::Connect(std::string_view host, uint16_t port) {
       endpoints[(first + i) % endpoints.size()]};
     _socket.open(endpoint.protocol(), ec);
     if (!ec) {
-      _socket.non_blocking(true, ec);
-    }
-    if (!ec) {
       size_t unused = 0;
       ec = Await(
         [&](auto&& handler) {
@@ -363,12 +387,7 @@ bool Stream::Connect(std::string_view host, uint16_t port) {
   return Fail(absl::StrCat("Failed to connect to ", host, " port ", port), ec);
 }
 
-bool Stream::StartTls(std::string_view host, uint16_t port,
-                      const TlsOptions& options) {
-  SSL_CTX* context = Tls::Get().Context(options, _error);
-  if (context == nullptr) {
-    return false;
-  }
+bool Stream::StartSsl(SSL_CTX* context) {
   _ssl = SSL_new(context);
   if (_ssl == nullptr) {
     return Fail("SSL: could not create a connection");
@@ -378,6 +397,18 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
   BIO_set_init(bio, 1);
   SSL_set_bio(_ssl, bio, bio);
   SSL_set_ex_data(_ssl, PeerIndex(), this);
+  if (!_input) {
+    _input = std::make_unique_for_overwrite<char[]>(kInputSize);
+  }
+  return true;
+}
+
+bool Stream::StartTls(std::string_view host, uint16_t port,
+                      const TlsOptions& options) {
+  SSL_CTX* context = Tls::Get().Context(options, _error);
+  if (context == nullptr || !StartSsl(context)) {
+    return false;
+  }
   _peer = absl::StrCat(options.verify ? "1" : "0", options.ca_file, "|", host,
                        ":", port);
   const std::string name{host};
@@ -398,12 +429,50 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
     SSL_SESSION_free(session);
   }
   SSL_set_connect_state(_ssl);
+  while (true) {
+    const auto status = TryHandshake();
+    if (!Settle()) {
+      return false;
+    }
+    if (status == Status::Done) {
+      return true;
+    }
+    if (status != Status::Again) {
+      return status == Status::End &&
+             Fail("SSL connection closed during the handshake");
+    }
+    size_t read = 0;
+    const auto ec = Await(
+      [&](auto&& handler) {
+        ArmRead({}, std::forward<decltype(handler)>(handler));
+      },
+      read);
+    if (ec && ec != asio_ns::error::eof) {
+      return Fail("Recv failure", ec);
+    }
+  }
+}
+
+bool Stream::AcceptTls(SSL_CTX* context) {
+  if (!StartSsl(context)) {
+    return false;
+  }
+  SSL_set_accept_state(_ssl);
+  return true;
+}
+
+void Stream::Inject(std::span<const char> bytes) {
+  if (bytes.empty()) {
+    return;
+  }
   if (!_input) {
     _input = std::make_unique_for_overwrite<char[]>(kInputSize);
   }
-  const int result = RunTls([&] { return SSL_do_handshake(_ssl); });
-  return result > 0 ||
-         (result == 0 && Fail("SSL connection closed during the handshake"));
+  SDB_ASSERT(bytes.size() <= kInputSize && _input_begin == _input_end);
+  std::copy_n(bytes.data(), bytes.size(), _input.get());
+  _input_begin = 0;
+  _input_end = bytes.size();
+  _injected = true;
 }
 
 size_t Stream::TakeInput(char* out, size_t size) noexcept {
@@ -414,28 +483,31 @@ size_t Stream::TakeInput(char* out, size_t size) noexcept {
 }
 
 int Stream::ReadCipher(char* out, int size, BIO* bio) {
+  if (_read_armed.load(std::memory_order_acquire)) {
+    BIO_set_retry_read(bio);
+    return -1;
+  }
   if (_input_begin != _input_end) {
     return static_cast<int>(TakeInput(out, static_cast<size_t>(size)));
   }
   if (_input_eof) {
     return 0;
   }
-  asio_ns::error_code ec;
-  const auto read =
-    _socket.read_some(asio_ns::buffer(out, static_cast<size_t>(size)), ec);
-  if (!ec) {
-    _received += read;
-    return static_cast<int>(read);
+  const auto got = ::recv(_socket.native_handle(), out,
+                          static_cast<size_t>(size), MSG_DONTWAIT);
+  if (got > 0) {
+    _received += static_cast<size_t>(got);
+    return static_cast<int>(got);
   }
-  if (ec == asio_ns::error::would_block || ec == asio_ns::error::try_again) {
-    BIO_set_retry_read(bio);
-    return -1;
-  }
-  if (ec == asio_ns::error::eof) {
+  if (got == 0) {
     _input_eof = true;
     return 0;
   }
-  _io_ec = ec;
+  if (WouldBlock(errno)) {
+    BIO_set_retry_read(bio);
+    return -1;
+  }
+  _io_errno = errno;
   _io_what = "Recv failure";
   return -1;
 }
@@ -443,145 +515,212 @@ int Stream::ReadCipher(char* out, int size, BIO* bio) {
 int Stream::WriteCipher(const char* in, int size) {
   const auto total = static_cast<size_t>(size);
   size_t written = 0;
-  if (_output.empty()) {
-    asio_ns::error_code ec;
-    written = _socket.write_some(asio_ns::buffer(in, total), ec);
-    if (ec && ec != asio_ns::error::would_block &&
-        ec != asio_ns::error::try_again) {
-      _io_ec = ec;
-      _io_what = "Send failure";
-      return -1;
+  if (_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
+    const auto sent =
+      ::send(_socket.native_handle(), in, total, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (sent < 0) {
+      if (!WouldBlock(errno)) {
+        _io_errno = errno;
+        _io_what = "Send failure";
+        return -1;
+      }
+    } else {
+      written = static_cast<size_t>(sent);
+      _sent += written;
     }
-    _sent += written;
   }
   _output.append(in + written, total - written);
   return size;
 }
 
-bool Stream::FillInput() {
-  _input_begin = 0;
-  _input_end = 0;
-  size_t read = 0;
-  const auto ec = Await(
-    [&](auto&& handler) {
-      _socket.async_read_some(asio_ns::buffer(_input.get(), kInputSize),
-                              std::forward<decltype(handler)>(handler));
-    },
-    read);
-  _received += read;
-  _input_end = read;
-  if (ec == asio_ns::error::eof) {
-    _input_eof = true;
-    return true;
+Stream::Status Stream::RunTls(int result) {
+  switch (SSL_get_error(_ssl, result)) {
+    case SSL_ERROR_WANT_READ:
+    case SSL_ERROR_WANT_WRITE:
+      return Status::Again;
+    case SSL_ERROR_ZERO_RETURN:
+      return Status::End;
+    case SSL_ERROR_SYSCALL:
+      if (_io_errno == 0) {
+        return Status::End;
+      }
+      Fail(absl::StrCat(_io_what, ": ", std::strerror(_io_errno)));
+      return Status::Failed;
+    default:
+      break;
   }
-  return !ec || Fail("Recv failure", ec);
+  if (const auto verify = SSL_get_verify_result(_ssl); verify != X509_V_OK) {
+    Fail(absl::StrCat("SSL certificate problem: ",
+                      X509_verify_cert_error_string(verify)));
+  } else {
+    char reason[256];
+    ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
+    Fail(absl::StrCat("SSL error: ", reason));
+  }
+  return Status::Failed;
 }
 
-bool Stream::SendAll(Buffers& rest) {
-  while (!rest.empty()) {
-    asio_ns::error_code ec;
-    auto written = _socket.write_some(rest, ec);
-    if (ec == asio_ns::error::would_block || ec == asio_ns::error::try_again) {
-      ec = Await(
-        [&](auto&& handler) {
-          _socket.async_write_some(rest,
-                                   std::forward<decltype(handler)>(handler));
-        },
-        written);
+Stream::Status Stream::TryHandshake() {
+  ERR_clear_error();
+  _io_errno = 0;
+  const int result = SSL_do_handshake(_ssl);
+  return result == 1 ? Status::Done : RunTls(result);
+}
+
+Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
+  read = 0;
+  if (_ssl != nullptr) {
+    ERR_clear_error();
+    _io_errno = 0;
+    const int result = SSL_read_ex(_ssl, into.data(), into.size(), &read);
+    return result == 1 ? Status::Done : RunTls(result);
+  }
+  if (_input_begin != _input_end) {
+    read = TakeInput(into.data(), into.size());
+    _injected = _input_begin != _input_end;
+    return Status::Done;
+  }
+  _injected = false;
+  const auto got =
+    ::recv(_socket.native_handle(), into.data(), into.size(), MSG_DONTWAIT);
+  if (got > 0) {
+    _received += static_cast<size_t>(got);
+    read = static_cast<size_t>(got);
+    return Status::Done;
+  }
+  if (got == 0) {
+    return Status::End;
+  }
+  if (WouldBlock(errno)) {
+    return Status::Again;
+  }
+  Fail(absl::StrCat("Recv failure: ", std::strerror(errno)));
+  return Status::Failed;
+}
+
+Stream::Status Stream::TryWrite(Buffers& rest) {
+  if (_ssl != nullptr) {
+    if (!_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
+      const auto sent = ::send(_socket.native_handle(), _output.data(),
+                               _output.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+      if (sent < 0 && !WouldBlock(errno)) {
+        Fail(absl::StrCat("Send failure: ", std::strerror(errno)));
+        return Status::Failed;
+      }
+      if (sent > 0) {
+        _sent += static_cast<size_t>(sent);
+        _output.erase(0, static_cast<size_t>(sent));
+      }
     }
+    for (const auto& piece : rest) {
+      const auto* data = static_cast<const char*>(piece.data());
+      size_t left = piece.size();
+      while (left != 0) {
+        ERR_clear_error();
+        _io_errno = 0;
+        size_t written = 0;
+        const int result =
+          SSL_write_ex(_ssl, data, std::min(left, kInputSize), &written);
+        if (result != 1) {
+          const auto status = RunTls(result);
+          if (status != Status::End) {
+            return status;
+          }
+          Fail("Send failure: connection closed");
+          return Status::Failed;
+        }
+        data += written;
+        left -= written;
+      }
+    }
+    rest.clear();
+    return _output.empty() ? Status::Done : Status::Again;
+  }
+  while (!rest.empty()) {
+    iovec pieces[64];
+    const auto count = std::min<size_t>(rest.size(), std::size(pieces));
+    for (size_t i = 0; i != count; ++i) {
+      pieces[i] = {const_cast<void*>(rest[i].data()), rest[i].size()};
+    }
+    msghdr message{};
+    message.msg_iov = pieces;
+    message.msg_iovlen = count;
+    const auto sent =
+      ::sendmsg(_socket.native_handle(), &message, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (sent < 0) {
+      if (WouldBlock(errno)) {
+        return Status::Again;
+      }
+      Fail(absl::StrCat("Send failure: ", std::strerror(errno)));
+      return Status::Failed;
+    }
+    _sent += static_cast<size_t>(sent);
+    Consume(rest, static_cast<size_t>(sent));
+  }
+  return Status::Done;
+}
+
+bool Stream::Settle() {
+  Buffers none;
+  while (!_output.empty()) {
+    const auto status = TryWrite(none);
+    if (status == Status::Done) {
+      return true;
+    }
+    if (status == Status::Failed) {
+      return false;
+    }
+    size_t written = 0;
+    const auto ec = Await(
+      [&](auto&& handler) {
+        ArmWrite(none, std::forward<decltype(handler)>(handler));
+      },
+      written);
     if (ec) {
       return Fail("Send failure", ec);
-    }
-    _sent += written;
-    auto sent = rest.begin();
-    for (; sent != rest.end() && written >= sent->size(); ++sent) {
-      written -= sent->size();
-    }
-    rest.erase(rest.begin(), sent);
-    if (!rest.empty()) {
-      rest.front() += written;
     }
   }
   return true;
 }
 
-bool Stream::Flush() {
-  if (_output.empty()) {
-    return true;
-  }
-  Buffers rest{asio_ns::buffer(_output)};
-  const bool sent = SendAll(rest);
-  _output.clear();
-  return sent;
-}
-
-template<typename Op>
-int Stream::RunTls(Op&& op) {
+ptrdiff_t Stream::ReadSome(std::span<char> into) {
   while (true) {
-    ERR_clear_error();
-    _io_ec.clear();
-    const int result = op();
-    if (!Flush()) {
+    size_t read = 0;
+    const auto status = TryRead(into, read);
+    if (_ssl != nullptr && !Settle()) {
       return -1;
     }
-    if (result > 0) {
-      return result;
-    }
-    switch (SSL_get_error(_ssl, result)) {
-      case SSL_ERROR_WANT_READ:
-        if (!FillInput()) {
-          return -1;
-        }
-        continue;
-      case SSL_ERROR_ZERO_RETURN:
+    switch (status) {
+      case Status::Done:
+        return static_cast<ptrdiff_t>(read);
+      case Status::End:
         return 0;
-      case SSL_ERROR_SYSCALL:
-        if (!_io_ec) {
-          return 0;
-        }
-        Fail(_io_what, _io_ec);
+      case Status::Failed:
         return -1;
-      default:
+      case Status::Again:
         break;
     }
-    if (const auto verify = SSL_get_verify_result(_ssl); verify != X509_V_OK) {
-      Fail(absl::StrCat("SSL certificate problem: ",
-                        X509_verify_cert_error_string(verify)));
-    } else {
-      char reason[256];
-      ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-      Fail(absl::StrCat("SSL error: ", reason));
-    }
-    return -1;
-  }
-}
-
-ptrdiff_t Stream::ReadSome(std::span<char> into) {
-  if (_ssl != nullptr) {
-    size_t read = 0;
-    const int result = RunTls(
-      [&] { return SSL_read_ex(_ssl, into.data(), into.size(), &read); });
-    return result > 0 ? static_cast<ptrdiff_t>(read) : result;
-  }
-  asio_ns::error_code ec;
-  auto read = _socket.read_some(asio_ns::buffer(into.data(), into.size()), ec);
-  if (ec == asio_ns::error::would_block || ec == asio_ns::error::try_again) {
-    ec = Await(
+    const bool direct = _ssl == nullptr && !_injected;
+    size_t got = 0;
+    const auto ec = Await(
       [&](auto&& handler) {
-        _socket.async_read_some(asio_ns::buffer(into.data(), into.size()),
-                                std::forward<decltype(handler)>(handler));
+        ArmRead(into, std::forward<decltype(handler)>(handler));
       },
-      read);
+      got);
+    if (ec == asio_ns::error::eof) {
+      if (direct) {
+        return 0;
+      }
+      continue;
+    }
+    if (ec) {
+      Fail("Recv failure", ec);
+      return -1;
+    }
+    if (direct) {
+      return static_cast<ptrdiff_t>(got);
+    }
   }
-  _received += read;
-  if (!ec) {
-    return static_cast<ptrdiff_t>(read);
-  }
-  if (ec == asio_ns::error::eof) {
-    return 0;
-  }
-  Fail("Recv failure", ec);
-  return -1;
 }
 
 bool Stream::ReadExactly(std::span<char> into) {
@@ -596,46 +735,51 @@ bool Stream::ReadExactly(std::span<char> into) {
 }
 
 bool Stream::Write(std::span<const asio_ns::const_buffer> pieces) {
-  if (_ssl != nullptr) {
-    for (const auto& piece : pieces) {
-      const auto* data = static_cast<const char*>(piece.data());
-      size_t left = piece.size();
-      while (left != 0) {
-        size_t written = 0;
-        const int result = RunTls([&] {
-          return SSL_write_ex(_ssl, data, std::min(left, kInputSize), &written);
-        });
-        if (result <= 0) {
-          return result == 0 && Fail("Send failure: connection closed");
-        }
-        data += written;
-        left -= written;
-      }
-    }
-    return true;
-  }
   Buffers rest{pieces.begin(), pieces.end()};
-  return SendAll(rest);
+  while (true) {
+    switch (TryWrite(rest)) {
+      case Status::Done:
+        return true;
+      case Status::Failed:
+        return false;
+      case Status::End:
+        return Fail("Send failure: connection closed");
+      case Status::Again:
+        break;
+    }
+    size_t written = 0;
+    const auto ec = Await(
+      [&](auto&& handler) {
+        ArmWrite(rest, std::forward<decltype(handler)>(handler));
+      },
+      written);
+    if (ec) {
+      return Fail("Send failure", ec);
+    }
+    if (_ssl == nullptr) {
+      return true;
+    }
+  }
 }
 
 bool Stream::Alive() {
   if (!IsOpen() || _input_eof || _input_begin != _input_end ||
-      !_output.empty()) {
+      !_output.empty() || ReadArmed() || WriteArmed()) {
     return false;
   }
   char byte;
   if (_ssl != nullptr) {
     ERR_clear_error();
+    _io_errno = 0;
     size_t read = 0;
     if (SSL_read_ex(_ssl, &byte, 1, &read) == 1) {
       return false;
     }
     return SSL_get_error(_ssl, 0) == SSL_ERROR_WANT_READ && _output.empty();
   }
-  asio_ns::error_code ec;
-  _socket.receive(asio_ns::buffer(&byte, 1), asio_ns::socket_base::message_peek,
-                  ec);
-  return ec == asio_ns::error::would_block || ec == asio_ns::error::try_again;
+  const auto got =
+    ::recv(_socket.native_handle(), &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+  return got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
 }
 
 }  // namespace irs::network

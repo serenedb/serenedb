@@ -68,7 +68,7 @@ Grant the VM's service account the same three roles as above, make sure the VM h
 
 <SqlLogicTest id="cookbook/network_cloud_storage/biglake_iceberg/example_secret_vm" />
 
-SereneDB detects that no key was given and fetches tokens from the metadata server instead.
+With no key fields, SereneDB uses the application default credentials: the key or `authorized_user` file named by `GOOGLE_APPLICATION_CREDENTIALS`, else `application_default_credentials.json` in the gcloud configuration directory, else the metadata server. On a VM with neither file, that is the attached service account. `TOKEN_URI` belongs to a key and is refused without one.
 
 ## Your own Google account (ADC)
 
@@ -83,6 +83,8 @@ A browser opens, you approve, and gcloud writes `~/.config/gcloud/application_de
 <SqlLogicTest id="cookbook/network_cloud_storage/biglake_iceberg/example_secret_adc" />
 
 (`client_id` and `client_secret` in that file are gcloud's public application identifiers — the same for everyone; only the `refresh_token` is yours.)
+
+A `PROVIDER google` secret with no key fields reads the same file itself, on the machine SereneDB runs on: see [Attached service account](#attached-service-account).
 
 <DocCallout type="attention">
     This credential is <strong>your personal identity</strong> and is not suitable for shared or production servers: it stops working if your account is disabled, if your organization enforces a <a href="https://support.google.com/a/answer/9368756">Google Cloud session-length policy</a> (tokens then expire every few hours), or if it gets rotated out by Google's limit of 100 outstanding refresh tokens per account per OAuth client. Queries also appear in Cloud audit logs as you, not as the database.

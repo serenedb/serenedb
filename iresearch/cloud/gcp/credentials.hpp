@@ -29,12 +29,27 @@ namespace irs::gcp {
 
 inline constexpr std::string_view kScope =
   "https://www.googleapis.com/auth/cloud-platform";
+inline constexpr std::string_view kTokenUri =
+  "https://oauth2.googleapis.com/token";
 
-std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json);
+struct ServiceAccountKey {
+  std::string email;
+  std::string private_key;
+  std::string private_key_id;
+  std::string token_uri;
+};
 
-std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path);
+std::shared_ptr<cloud::TokenSource> FromKey(ServiceAccountKey key,
+                                            std::string_view scope = kScope,
+                                            const http::Options& base = {});
 
-std::shared_ptr<cloud::TokenSource> Default();
+std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
+                                             std::string_view scope = kScope);
+
+std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
+                                             std::string_view scope = kScope);
+
+std::shared_ptr<cloud::TokenSource> Default(std::string_view scope = kScope);
 
 std::string DefaultCredentialsFile();
 

@@ -11,6 +11,7 @@
 #include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4_utils.hpp"
+#include "iresearch/httpfs/secrets.hpp"
 
 namespace duckdb {
 
@@ -87,86 +88,30 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 		aws_input.query_string_parameters.emplace_back(param.first, param.second.raw);
 	}
 
-	MaybeRefreshSecret(context);
-
-	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret);
-	auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
-	aws_input.key_id = kv_secret.secret_map["key_id"].GetValue<string>();
-	aws_input.secret = kv_secret.secret_map["secret"].GetValue<string>();
-	aws_input.session_token =
-	    kv_secret.secret_map["session_token"].IsNull() ? "" : kv_secret.secret_map["session_token"].GetValue<string>();
+	auto secret_entry = CurrentSecret(context);
+	const auto &kv_secret = secret_entry->secret->Cast<KeyValueSecret>();
+	auto text = [&](const char *key) {
+		auto value = kv_secret.TryGetValue(key);
+		return value.IsNull() ? string() : value.ToString();
+	};
+	aws_input.key_id = text("key_id");
+	aws_input.secret = text("secret");
+	aws_input.session_token = text("session_token");
 
 	return aws_input;
 }
 
-namespace {
-
-//! Test hook mirroring OAuth2Authorization::IsTokenExpiredUnlocked, so a test can observe a
-//! refresh without waiting out the interval.
-bool ForceExpiry(ClientContext &context) {
-	Value force_expiry_val;
-	if (context.TryGetCurrentSetting("iceberg_test_force_token_expiry", force_expiry_val)) {
-		return !force_expiry_val.IsNull() && force_expiry_val.type().id() == LogicalTypeId::BOOLEAN &&
-		       force_expiry_val.GetValue<bool>();
+unique_ptr<SecretEntry> SIGV4Authorization::CurrentSecret(ClientContext &context) const {
+	auto entry = IcebergCatalog::GetStorageSecret(context, secret);
+	if (!irs::httpfs::Expiring(entry->secret->Cast<KeyValueSecret>())) {
+		return entry;
 	}
-	return false;
-}
-
-} // namespace
-
-void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
-	if (!refresh_mutex.try_lock()) {
-		// Another thread is already refreshing, proceed with the current credentials
-		return;
+	absl::MutexLock lock {&irs::httpfs::SecretRefreshMutex()};
+	entry = IcebergCatalog::GetStorageSecret(context, secret);
+	if (irs::httpfs::Expiring(entry->secret->Cast<KeyValueSecret>()) && irs::httpfs::RefreshSecret(context, *entry)) {
+		entry = IcebergCatalog::GetStorageSecret(context, secret);
 	}
-	annotated_lock_guard<annotated_mutex> guard(refresh_mutex, std::adopt_lock);
-
-	if (!ForceExpiry(context)) {
-		auto elapsed =
-		    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - last_refresh_time)
-		        .count();
-		if (elapsed < REFRESH_INTERVAL_SECONDS) {
-			return;
-		}
-	}
-
-	auto secret_entry = IcebergCatalog::GetStorageSecret(context, secret);
-	const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
-	Value refresh_info;
-	if (!kv_secret.TryGetValue("refresh_info", refresh_info)) {
-		// Static credentials, nothing to refresh
-		last_refresh_time = std::chrono::steady_clock::now();
-		return;
-	}
-
-	// refresh_info holds the named parameters the secret was created with (stored by the aws
-	// extension when refresh='auto'). Replaying them re-runs the credential chain provider,
-	// which fetches a fresh token.
-	CreateSecretInput refresh_input;
-	refresh_input.on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
-	refresh_input.persist_type = SecretPersistType::TEMPORARY;
-	refresh_input.type = kv_secret.GetType();
-	refresh_input.name = kv_secret.GetName();
-	refresh_input.provider = kv_secret.GetProvider();
-	refresh_input.storage_type = Identifier(secret_entry->storage_mode);
-	refresh_input.scope = kv_secret.GetScope();
-
-	auto child_count = StructType::GetChildCount(refresh_info.type());
-	auto children = StructValue::GetChildren(refresh_info);
-	for (idx_t i = 0; i < child_count; i++) {
-		auto &key = StructType::GetChildName(refresh_info.type(), i);
-		refresh_input.options[key.GetIdentifierName()] = children[i];
-	}
-
-	try {
-		auto &secret_manager = context.db->GetSecretManager();
-		(void)secret_manager.CreateSecret(context, refresh_input);
-		last_refresh_time = std::chrono::steady_clock::now();
-	} catch (std::exception &ex) {
-		// Leave last_refresh_time alone so the next call retries with the same credentials.
-		DUCKDB_LOG_DEBUG(context, "Iceberg SigV4 secret '%s' was not updated, refresh failed: %s",
-		                 refresh_input.name.GetIdentifierName(), ex.what());
-	}
+	return entry;
 }
 
 irs::http::Response SIGV4Authorization::Request(irs::http::Method method, ClientContext &context,

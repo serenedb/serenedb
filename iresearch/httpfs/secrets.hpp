@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
 #include <string_view>
 
 namespace irs::httpfs {
@@ -37,6 +38,11 @@ bool RefreshSecrets(duckdb::ClientContext& context, std::string_view path,
                     bool expiring_only);
 
 bool Expiring(int64_t expiration_ms);
+
+bool Expiring(const duckdb::KeyValueSecret& secret);
+
+bool RefreshSecret(duckdb::ClientContext& context,
+                   const duckdb::SecretEntry& entry);
 
 void RegisterSecrets(duckdb::ExtensionLoader& loader);
 

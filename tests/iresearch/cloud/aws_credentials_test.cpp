@@ -29,8 +29,11 @@
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/cloud/refresh.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
@@ -210,6 +213,55 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   } catch (const duckdb::IOException& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
+}
+
+TEST_F(AwsCredentialsTest, RefreshesExpiringIcebergSigV4Secrets) {
+  const auto count = home.Path("count");
+  home.Write(
+    "credentials.sh",
+    absl::StrCat("n=$(( $(cat ", count, " 2>/dev/null || echo 0) + 1 ))\n",
+                 "echo $n > ", count, "\n",
+                 "printf '{\"Version\": 1, \"AccessKeyId\": "
+                 "\"iceberg-%s\", \"SecretAccessKey\": \"secret\", "
+                 "\"Expiration\": \"%s\"}' \"$n\" "
+                 "\"$(date -u -d '+60 seconds' +%Y-%m-%dT%H:%M:%SZ)\"\n"));
+  home.Write("config",
+             absl::StrCat("[profile iceberg-sigv4]\ncredential_process = sh ",
+                          home.Path("credentials.sh"), "\n"));
+  std::mutex mutex;
+  std::vector<std::string> keys;
+  Server server{[&](const std::string& head, const std::string&) {
+    EXPECT_TRUE(head.starts_with("GET /v1/config?warehouse=warehouse "))
+      << head;
+    const auto authorization = Header(head, "Authorization");
+    const auto begin = authorization.find("Credential=");
+    if (begin != std::string::npos) {
+      std::lock_guard lock{mutex};
+      keys.push_back(authorization.substr(
+        begin + 11, authorization.find('/', begin) - begin - 11));
+    }
+    return Reply{Ok(R"({"defaults": {}, "overrides": {}})")};
+  }};
+  auto connection = Runtime::Get().CreateConnection();
+  auto run = [&](const std::string& sql) {
+    auto result = connection->Query(sql);
+    return result->HasError() ? result->GetError() : std::string{};
+  };
+  EXPECT_EQ(run("CREATE SECRET iceberg_sigv4 (TYPE s3, PROVIDER "
+                "credential_chain, CHAIN 'process', PROFILE 'iceberg-sigv4', "
+                "REGION 'us-east-1')"),
+            "");
+  EXPECT_EQ(
+    run(absl::StrCat("ATTACH 'warehouse' AS iceberg_sigv4 (TYPE ICEBERG, URI '",
+                     server.Url(""),
+                     "', AUTHORIZATION_TYPE 'sigv4', SIGV4_SERVICE 'custom', "
+                     "SIGV4_REGION 'us-east-1', SECRET 'iceberg_sigv4', "
+                     "ACCESS_DELEGATION_MODE 'none')")),
+    "");
+  EXPECT_EQ(run("DETACH iceberg_sigv4"), "");
+  EXPECT_EQ(run("DROP SECRET iceberg_sigv4"), "");
+  std::lock_guard lock{mutex};
+  EXPECT_EQ(keys, std::vector<std::string>{"iceberg-2"});
 }
 
 TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {

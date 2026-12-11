@@ -22,6 +22,7 @@
 
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/synchronization/mutex.h>
 #include <sys/stat.h>
 
@@ -33,7 +34,6 @@
 namespace irs::gcp {
 namespace {
 
-constexpr std::string_view kTokenUri = "https://oauth2.googleapis.com/token";
 constexpr int64_t kAssertionLifetime = 3600;
 
 void AppendJsonString(std::string& out, std::string_view value) {
@@ -60,50 +60,52 @@ http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
 
 class ServiceAccount final : public cloud::TokenSource {
  public:
-  ServiceAccount(std::string email, std::string key, std::string key_id,
-                 std::string token_uri)
-    : _email{std::move(email)},
-      _key{std::move(key)},
-      _key_id{std::move(key_id)},
-      _token_uri{token_uri.empty() ? std::string{kTokenUri}
-                                   : std::move(token_uri)} {}
+  ServiceAccount(ServiceAccountKey key, std::string scope,
+                 const http::Options& base)
+    : _key{std::move(key)},
+      _scope{std::move(scope)},
+      _options{cloud::TokenOptions(base)} {
+    if (_key.token_uri.empty()) {
+      _key.token_uri = kTokenUri;
+    }
+  }
 
  protected:
   std::optional<cloud::Token> Fetch() final {
     const auto now = cloud::UnixNow();
     std::string header = R"({"alg":"RS256","typ":"JWT")";
-    if (!_key_id.empty()) {
+    if (!_key.private_key_id.empty()) {
       header += R"(,"kid":)";
-      AppendJsonString(header, _key_id);
+      AppendJsonString(header, _key.private_key_id);
     }
     header += '}';
     std::string claims = R"({"iss":)";
-    AppendJsonString(claims, _email);
+    AppendJsonString(claims, _key.email);
     claims += R"(,"scope":)";
-    AppendJsonString(claims, kScope);
+    AppendJsonString(claims, _scope);
     claims += R"(,"aud":)";
-    AppendJsonString(claims, _token_uri);
+    AppendJsonString(claims, _key.token_uri);
     absl::StrAppend(&claims, R"(,"iat":)", now, R"(,"exp":)",
                     now + kAssertionLifetime, "}");
     auto assertion =
       absl::StrCat(cloud::Base64Url(header), ".", cloud::Base64Url(claims));
-    const auto signature = cloud::SignRs256(_key, assertion);
+    const auto signature = cloud::SignRs256(_key.private_key, assertion);
     absl::StrAppend(&assertion, ".", cloud::Base64Url(signature));
     const auto body = absl::StrCat(
       "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&"
       "assertion=",
       assertion);
     return cloud::ParseToken(
-      cloud::Post(Defaults(), _token_uri, "application/x-www-form-urlencoded",
+      cloud::Post(_options, _key.token_uri, "application/x-www-form-urlencoded",
                   body, {}),
-      absl::StrCat("the Google token endpoint for ", _email), "access_token");
+      absl::StrCat("the Google token endpoint for ", _key.email),
+      "access_token");
   }
 
  private:
-  std::string _email;
-  std::string _key;
-  std::string _key_id;
-  std::string _token_uri;
+  ServiceAccountKey _key;
+  std::string _scope;
+  http::Options _options;
 };
 
 class AuthorizedUser final : public cloud::TokenSource {
@@ -137,15 +139,23 @@ class AuthorizedUser final : public cloud::TokenSource {
 };
 
 class Metadata final : public cloud::TokenSource {
+ public:
+  explicit Metadata(std::string scope) : _scope{std::move(scope)} {}
+
  protected:
   std::optional<cloud::Token> Fetch() final {
     auto host = cloud::Env("GCE_METADATA_HOST");
     if (host.empty()) {
       host = "metadata.google.internal";
     }
-    const auto url = absl::StrCat(
+    auto url = absl::StrCat(
       "http://", host,
       "/computeMetadata/v1/instance/service-accounts/default/token");
+    if (_scope != kScope) {
+      absl::StrAppend(
+        &url, "?scopes=",
+        cloud::FormEncode(absl::StrReplaceAll(_scope, {{" ", ","}})));
+    }
     auto options = Defaults();
     options.connect_timeout = std::chrono::seconds{1};
     options.retries = 1;
@@ -157,38 +167,26 @@ class Metadata final : public cloud::TokenSource {
     return cloud::ParseToken(response, "the GCE metadata server",
                              "access_token");
   }
-};
-
-class Chain final : public cloud::TokenSource {
- protected:
-  std::optional<cloud::Token> Fetch() final {
-    auto file = cloud::Env("GOOGLE_APPLICATION_CREDENTIALS");
-    if (file.empty()) {
-      file = DefaultCredentialsFile();
-      struct stat info;
-      if (::stat(file.c_str(), &info) != 0) {
-        file.clear();
-      }
-    }
-    auto source = file.empty() ? Shared("") : FromFile(file);
-    auto token = source->Current();
-    if (!token) {
-      return std::nullopt;
-    }
-    return *token;
-  }
 
  private:
-  static std::shared_ptr<cloud::TokenSource> Shared(const std::string&) {
-    static absl::NoDestructor<std::shared_ptr<cloud::TokenSource>> metadata{
-      std::make_shared<Metadata>()};
-    return *metadata;
-  }
+  std::string _scope;
 };
 
 }  // namespace
 
-std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json) {
+std::shared_ptr<cloud::TokenSource> FromKey(ServiceAccountKey key,
+                                            std::string_view scope,
+                                            const http::Options& base) {
+  if (key.email.empty() || key.private_key.empty()) {
+    throw duckdb::InvalidConfigurationException(
+      "Google service account credentials need client_email and private_key");
+  }
+  return std::make_shared<ServiceAccount>(std::move(key), std::string{scope},
+                                          base);
+}
+
+std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
+                                             std::string_view scope) {
   auto parsed = cloud::Json::Parse(json);
   if (!parsed) {
     throw duckdb::InvalidConfigurationException(
@@ -196,17 +194,12 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json) {
   }
   const auto type = parsed->Text("type");
   if (type == "service_account") {
-    const auto email = parsed->Text("client_email");
-    const auto key = parsed->Text("private_key");
-    if (email.empty() || key.empty()) {
-      throw duckdb::InvalidConfigurationException(
-        "Google service account credentials need client_email and "
-        "private_key");
-    }
-    return std::make_shared<ServiceAccount>(
-      std::string{email}, std::string{key},
-      std::string{parsed->Text("private_key_id")},
-      std::string{parsed->Text("token_uri")});
+    return FromKey(
+      {.email = std::string{parsed->Text("client_email")},
+       .private_key = std::string{parsed->Text("private_key")},
+       .private_key_id = std::string{parsed->Text("private_key_id")},
+       .token_uri = std::string{parsed->Text("token_uri")}},
+      scope);
   }
   if (type == "authorized_user") {
     const auto id = parsed->Text("client_id");
@@ -227,14 +220,16 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json) {
     std::string{type});
 }
 
-std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path) {
+std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
+                                             std::string_view scope) {
   static absl::NoDestructor<absl::Mutex> mutex;
   static absl::NoDestructor<
     containers::FlatHashMap<std::string, std::weak_ptr<cloud::TokenSource>>>
     sources;
+  const auto key = absl::StrCat(scope, "\n", path);
   {
     absl::MutexLock lock{mutex.get()};
-    if (auto source = (*sources)[path].lock()) {
+    if (auto source = (*sources)[key].lock()) {
       return source;
     }
   }
@@ -243,9 +238,9 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path) {
     throw duckdb::IOException("Could not read Google credentials file '%s'",
                               path);
   }
-  auto source = FromJson(*content);
+  auto source = FromJson(*content, scope);
   absl::MutexLock lock{mutex.get()};
-  auto& slot = (*sources)[path];
+  auto& slot = (*sources)[key];
   if (auto existing = slot.lock()) {
     return existing;
   }
@@ -253,10 +248,31 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path) {
   return source;
 }
 
-std::shared_ptr<cloud::TokenSource> Default() {
-  static absl::NoDestructor<std::shared_ptr<cloud::TokenSource>> chain{
-    std::make_shared<Chain>()};
-  return *chain;
+std::shared_ptr<cloud::TokenSource> Default(std::string_view scope) {
+  auto file = cloud::Env("GOOGLE_APPLICATION_CREDENTIALS");
+  if (file.empty()) {
+    file = DefaultCredentialsFile();
+    struct stat info;
+    if (::stat(file.c_str(), &info) != 0) {
+      file.clear();
+    }
+  }
+  if (!file.empty()) {
+    return FromFile(file, scope);
+  }
+  static absl::NoDestructor<absl::Mutex> mutex;
+  static absl::NoDestructor<
+    containers::FlatHashMap<std::string, std::shared_ptr<cloud::TokenSource>>>
+    servers;
+  absl::MutexLock lock{mutex.get()};
+  auto it = servers->find(scope);
+  if (it == servers->end()) {
+    it = servers
+           ->emplace(std::string{scope},
+                     std::make_shared<Metadata>(std::string{scope}))
+           .first;
+  }
+  return it->second;
 }
 
 std::string DefaultCredentialsFile() {

@@ -60,7 +60,7 @@ std::string_view ParseInfo::TypeToString(CatalogType type) {
 	}
 }
 
-string ParseInfo::RoutineKeyword(bool include_functions, bool include_procedures) {
+std::string_view ParseInfo::RoutineKeyword(bool include_functions, bool include_procedures) {
 	return !include_procedures ? "FUNCTION" : !include_functions ? "PROCEDURE" : "ROUTINE";
 }
 
@@ -86,22 +86,18 @@ string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression
 	if (parsed_options.empty() && options.empty()) {
 		return string();
 	}
-	string result = " (";
-	std::string_view separator;
-	for (auto &opt : parsed_options) {
-		absl::StrAppend(&result, separator, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());
-		separator = ", ";
-	}
-	for (auto &opt : options) {
-		absl::StrAppend(&result, separator, SQLIdentifier::ToString(opt.first), " ", opt.second.ToSQLString());
-		separator = ", ";
-	}
-	result += ")";
-	return result;
+	auto parsed = absl::StrJoin(parsed_options, ", ", [](string *out, const auto &opt) {
+		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());
+	});
+	auto bound = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+		absl::StrAppend(out, SQLIdentifier::ToString(opt.first), " ", opt.second.ToSQLString());
+	});
+	return absl::StrCat(" (", parsed, parsed_options.empty() || options.empty() ? "" : ", ", bound, ")");
 }
 
 string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
 	vector<string> items;
+	items.reserve(options.size());
 	for (auto &option : options) {
 		items.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
 	}

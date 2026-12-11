@@ -19,21 +19,15 @@ unique_ptr<VacuumInfo> VacuumInfo::Copy() {
 }
 
 string VacuumInfo::ToString() const {
-	string result = "VACUUM";
-	if (options.analyze) {
-		result += " ANALYZE";
+	const bool has_columns = ref && !columns.empty();
+	string names;
+	if (has_columns) {
+		names = absl::StrJoin(columns, ", ", [](string *out, const Identifier &column) {
+			absl::StrAppend(out, SQLIdentifier::ToString(column));
+		});
 	}
-	if (ref) {
-		absl::StrAppend(&result, " ", ref->ToString());
-		if (!columns.empty()) {
-			auto names = absl::StrJoin(columns, ", ", [](string *out, const Identifier &column) {
-				absl::StrAppend(out, SQLIdentifier::ToString(column));
-			});
-			absl::StrAppend(&result, "(", names, ")");
-		}
-	}
-	result += ";";
-	return result;
+	return absl::StrCat("VACUUM", options.analyze ? " ANALYZE" : "", ref ? " " : "", ref ? ref->ToString() : string(),
+	                    has_columns ? "(" : "", names, has_columns ? ")" : "", ";");
 }
 
 } // namespace duckdb

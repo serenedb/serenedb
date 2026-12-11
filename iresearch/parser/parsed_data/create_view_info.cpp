@@ -24,18 +24,14 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
 }
 
 string CreateViewInfo::ToString() const {
+	auto columns = absl::StrJoin(aliases, ", ", [](string *out, const Identifier &name) {
+		absl::StrAppend(out, SQLIdentifier::ToString(name));
+	});
+	const bool has_aliases = !aliases.empty();
 	auto result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
-	result += QualifiedNameToString();
-	if (!aliases.empty()) {
-		auto columns = absl::StrJoin(aliases, ", ", [](string *out, const Identifier &name) {
-			absl::StrAppend(out, SQLIdentifier::ToString(name));
-		});
-		absl::StrAppend(&result, " (", columns, ")");
-	}
-	if (binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-		result += " WITH (DEFER_BINDING)";
-	}
-	absl::StrAppend(&result, " AS ", query->ToString(), ";");
+	absl::StrAppend(&result, QualifiedNameToString(), has_aliases ? " (" : "", columns, has_aliases ? ")" : "",
+	                binding_mode == CreateViewBindingMode::SKIP_BINDING ? " WITH (DEFER_BINDING)" : "", " AS ",
+	                query->ToString(), ";");
 	return result;
 }
 

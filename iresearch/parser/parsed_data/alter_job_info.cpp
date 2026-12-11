@@ -16,24 +16,26 @@ unique_ptr<AlterInfo> AlterJobInfo::Copy() const {
 }
 
 string AlterJobInfo::ToString() const {
-	auto result =
-	    absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+	std::string_view action;
+	string argument;
 	switch (alter_job_type) {
 	case AlterJobType::SUSPEND:
-		result += " SUSPEND";
+		action = " SUSPEND";
 		break;
 	case AlterJobType::RESUME:
-		result += " RESUME";
+		action = " RESUME";
 		break;
 	case AlterJobType::SET_SCHEDULE:
-		absl::StrAppend(&result, " SET SCHEDULE ", CreateJobInfo::ScheduleToString(schedule, parsed_schedule));
+		action = " SET SCHEDULE ";
+		argument = CreateJobInfo::ScheduleToString(schedule, parsed_schedule);
 		break;
 	case AlterJobType::RENAME:
-		absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name));
+		action = " RENAME TO ";
+		argument = SQLIdentifier::ToString(new_name);
 		break;
 	}
-	result += ";";
-	return result;
+	return absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    action, argument, ";");
 }
 
 } // namespace duckdb

@@ -2,6 +2,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -20,28 +21,20 @@ unique_ptr<PragmaInfo> PragmaInfo::Copy() const {
 }
 
 string PragmaInfo::ToString() const {
-	// FIXME: Can pragma's live in different catalog/schemas ?
-	auto result = absl::StrCat("PRAGMA ", SQLIdentifier::ToString(name));
-	if (!parameters.empty() || !named_parameters.empty()) {
-		vector<string> named;
-		for (auto &entry : named_parameters) {
-			named.push_back(absl::StrCat(SQLIdentifier::ToString(entry.first), " = ", entry.second->ToString()));
-		}
-		absl::c_sort(named);
-		result += "(";
-		std::string_view separator;
-		for (auto &param : parameters) {
-			absl::StrAppend(&result, separator, param->ToString());
-			separator = ", ";
-		}
-		for (auto &entry : named) {
-			absl::StrAppend(&result, separator, entry);
-			separator = ", ";
-		}
-		result += ")";
+	vector<string> named;
+	named.reserve(named_parameters.size());
+	for (auto &entry : named_parameters) {
+		named.push_back(absl::StrCat(SQLIdentifier::ToString(entry.first), " = ", entry.second->ToString()));
 	}
-	result += ";";
-	return result;
+	absl::c_sort(named);
+	auto positional = absl::StrJoin(parameters, ", ", [](string *out, const unique_ptr<ParsedExpression> &param) {
+		absl::StrAppend(out, param->ToString());
+	});
+	const bool has_parameters = !parameters.empty() || !named.empty();
+	// FIXME: Can pragma's live in different catalog/schemas ?
+	return absl::StrCat("PRAGMA ", SQLIdentifier::ToString(name), has_parameters ? "(" : "", positional,
+	                    !parameters.empty() && !named.empty() ? ", " : "", absl::StrJoin(named, ", "),
+	                    has_parameters ? ")" : "", ";");
 }
 
 } // namespace duckdb

@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
@@ -37,32 +38,19 @@ unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
 }
 
 string CreateSecretInfo::ToString() const {
+	auto options_sql = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
+		absl::StrAppend(out, opt.first, " ", opt.second->ToString());
+	});
+	auto &name = GetSecretName();
 	auto result = GetCreatePrefix(persist_type == SecretPersistType::PERSISTENT ? "PERSISTENT SECRET" : "SECRET");
-	if (!GetSecretName().empty()) {
-		absl::StrAppend(&result, " ", SQLIdentifier::ToString(GetSecretName()));
-	}
-	if (!storage_type.empty()) {
-		absl::StrAppend(&result, " IN", SQLIdentifier::ToString(storage_type));
-	}
-	result += "(";
-	std::string_view separator;
-	if (provider) {
-		absl::StrAppend(&result, "PROVIDER ", provider->ToString());
-		separator = ", ";
-	}
-	if (type) {
-		absl::StrAppend(&result, separator, "TYPE ", type->ToString());
-		separator = ", ";
-	}
-	if (scope) {
-		absl::StrAppend(&result, separator, "SCOPE ", scope->ToString());
-		separator = ", ";
-	}
-	for (auto &opt : options) {
-		absl::StrAppend(&result, separator, opt.first, " ", opt.second->ToString());
-		separator = ", ";
-	}
-	result += ")";
+	absl::StrAppend(&result, name.empty() ? "" : " ", name.empty() ? string() : SQLIdentifier::ToString(name),
+	                storage_type.empty() ? "" : " IN",
+	                storage_type.empty() ? string() : SQLIdentifier::ToString(storage_type), "(",
+	                provider ? "PROVIDER " : "", provider ? provider->ToString() : string(),
+	                type && provider ? ", " : "", type ? "TYPE " : "", type ? type->ToString() : string(),
+	                scope && (provider || type) ? ", " : "", scope ? "SCOPE " : "",
+	                scope ? scope->ToString() : string(), !options.empty() && (provider || type || scope) ? ", " : "",
+	                options_sql, ")");
 	return result;
 }
 

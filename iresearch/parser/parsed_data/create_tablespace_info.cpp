@@ -18,12 +18,9 @@ unique_ptr<CreateInfo> CreateTablespaceInfo::Copy() const {
 }
 
 string CreateTablespaceInfo::ToString() const {
-	auto result = absl::StrCat("CREATE TABLESPACE ", SQLIdentifier::ToString(GetQualifiedName().Name()));
-	if (!owner.empty()) {
-		absl::StrAppend(&result, " OWNER ", owner.ToString());
-	}
-	absl::StrAppend(&result, " LOCATION ", SQLString::ToString(location), ";");
-	return result;
+	return absl::StrCat("CREATE TABLESPACE ", SQLIdentifier::ToString(GetQualifiedName().Name()),
+	                    owner.empty() ? "" : " OWNER ", owner.empty() ? string() : owner.ToString(), " LOCATION ",
+	                    SQLString::ToString(location), ";");
 }
 
 } // namespace duckdb

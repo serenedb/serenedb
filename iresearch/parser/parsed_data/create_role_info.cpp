@@ -26,28 +26,19 @@ unique_ptr<CreateInfo> CreateRoleInfo::Copy() const {
 }
 
 string CreateRoleInfo::ToString() const {
-	auto result = absl::StrCat("CREATE ROLE ", SQLIdentifier::ToString(GetQualifiedName().Name()), " WITH",
-	                           RoleOptionsToSQL(options, ~options));
-	if (conn_limit != -1) {
-		absl::StrAppend(&result, " CONNECTION LIMIT ", conn_limit);
-	}
-	if (valid_until != 0) {
-		absl::StrAppend(&result, " VALID UNTIL ",
-		                SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString()));
-	}
-	if (!password.empty()) {
-		absl::StrAppend(&result, " PASSWORD ", SQLString::ToString(password));
-	}
-	auto members = [&](std::string_view clause, const vector<RoleSpec> &roles) {
-		if (!roles.empty()) {
-			absl::StrAppend(&result, clause, RoleSpec::ToString(roles));
-		}
-	};
-	members(" IN ROLE ", in_roles);
-	members(" ROLE ", role_members);
-	members(" ADMIN ", admin_members);
-	result += ";";
-	return result;
+	const bool has_limit = conn_limit != -1;
+	const bool has_valid_until = valid_until != 0;
+	const bool has_password = !password.empty();
+	return absl::StrCat(
+	    "CREATE ROLE ", SQLIdentifier::ToString(GetQualifiedName().Name()), " WITH",
+	    RoleOptionsToSQL(options, ~options),
+	    has_limit ? " CONNECTION LIMIT " : "", has_limit ? absl::StrCat(conn_limit) : string(),
+	    has_valid_until ? " VALID UNTIL " : "",
+	    has_valid_until ? SQLString::ToString(Value::TIMESTAMPTZ(timestamp_tz_t(valid_until)).ToString()) : string(),
+	    has_password ? " PASSWORD " : "", has_password ? SQLString::ToString(password) : string(),
+	    in_roles.empty() ? "" : " IN ROLE ", RoleSpec::ToString(in_roles), role_members.empty() ? "" : " ROLE ",
+	    RoleSpec::ToString(role_members), admin_members.empty() ? "" : " ADMIN ", RoleSpec::ToString(admin_members),
+	    ";");
 }
 
 } // namespace duckdb

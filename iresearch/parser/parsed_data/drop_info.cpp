@@ -25,54 +25,53 @@ unique_ptr<DropInfo> DropInfo::Copy() const {
 }
 
 static void ObjectToSQL(string *out, const ObjectReference &object) {
-	absl::StrAppend(out, object.name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
-	if (object.has_func_args) {
-		absl::StrAppend(out, "(", MacroFunction::ParameterTypesToString(object.func_parameters), ")");
-	}
+	absl::StrAppend(out, object.name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                object.has_func_args ? "(" : "",
+	                object.has_func_args ? MacroFunction::ParameterTypesToString(object.func_parameters) : string(),
+	                object.has_func_args ? ")" : "");
 }
 
 string DropInfo::ToString() const {
-	string result;
 	if (type == CatalogType::PREPARED_STATEMENT) {
 		if (extra_drop_info) {
-			absl::StrAppend(&result, "DISCARD ", magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target));
-		} else if (GetQualifiedName().Name().empty()) {
-			result += "DEALLOCATE ALL";
-		} else {
-			absl::StrAppend(&result, "DEALLOCATE PREPARE ", SQLIdentifier::ToString(GetQualifiedName().Name()));
+			return absl::StrCat("DISCARD ", magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target),
+			                    ";");
 		}
+		if (GetQualifiedName().Name().empty()) {
+			return "DEALLOCATE ALL;";
+		}
+		return absl::StrCat("DEALLOCATE PREPARE ", SQLIdentifier::ToString(GetQualifiedName().Name()), ";");
+	}
+	std::string_view keyword;
+	if (is_routine) {
+		keyword = "ROUTINE";
+	} else if (is_procedure) {
+		keyword = "PROCEDURE";
+	} else if (type == CatalogType::MACRO_ENTRY && !is_macro) {
+		keyword = "FUNCTION";
 	} else {
-		result += "DROP";
-		if (is_routine) {
-			result += " ROUTINE";
-		} else if (is_procedure) {
-			result += " PROCEDURE";
-		} else if (type == CatalogType::MACRO_ENTRY && !is_macro) {
-			result += " FUNCTION";
-		} else {
-			absl::StrAppend(&result, " ", ParseInfo::TypeToString(type));
-		}
-		absl::StrAppend(&result, if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS" : "", " ",
-		                absl::StrJoin(objects, ", ", ObjectToSQL));
-		if (type == CatalogType::TRIGGER_ENTRY && extra_drop_info) {
-			auto &trigger_info = extra_drop_info->Cast<ExtraDropTriggerInfo>();
-			if (trigger_info.base_table) {
-				absl::StrAppend(&result, " ON ", trigger_info.base_table->Cast<BaseTableRef>().ToString());
-			}
-		}
-		if (type == CatalogType::SECRET_ENTRY && extra_drop_info) {
-			// Preserve the `FROM <storage>` storage specifier so `DROP SECRET <name> FROM <storage>` round-trips.
-			auto &secret_info = extra_drop_info->Cast<ExtraDropSecretInfo>();
-			if (!secret_info.secret_storage.empty()) {
-				absl::StrAppend(&result, " FROM ", SQLIdentifier::ToString(secret_info.secret_storage));
-			}
-		}
-		if (cascade) {
-			result += " CASCADE";
+		keyword = ParseInfo::TypeToString(type);
+	}
+	bool has_base_table = false;
+	string base_table;
+	if (type == CatalogType::TRIGGER_ENTRY && extra_drop_info) {
+		auto &trigger_info = extra_drop_info->Cast<ExtraDropTriggerInfo>();
+		if (trigger_info.base_table) {
+			has_base_table = true;
+			base_table = trigger_info.base_table->Cast<BaseTableRef>().ToString();
 		}
 	}
-	result += ";";
-	return result;
+	string storage;
+	if (type == CatalogType::SECRET_ENTRY && extra_drop_info) {
+		// Preserve the `FROM <storage>` storage specifier so `DROP SECRET <name> FROM <storage>` round-trips.
+		auto &secret_info = extra_drop_info->Cast<ExtraDropSecretInfo>();
+		if (!secret_info.secret_storage.empty()) {
+			storage = SQLIdentifier::ToString(secret_info.secret_storage);
+		}
+	}
+	return absl::StrCat("DROP ", keyword, if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS" : "", " ",
+	                    absl::StrJoin(objects, ", ", ObjectToSQL), has_base_table ? " ON " : "", base_table,
+	                    storage.empty() ? "" : " FROM ", storage, cascade ? " CASCADE" : "", ";");
 }
 
 } // namespace duckdb

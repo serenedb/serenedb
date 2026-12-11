@@ -53,33 +53,24 @@ string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
 	if (!parsed_schedule) {
 		return schedule.ToString();
 	}
-	auto result =
-	    absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (", parsed_schedule->interval->ToString(), ")");
-	if (parsed_schedule->offset) {
-		absl::StrAppend(&result, " OFFSET (", parsed_schedule->offset->ToString(), ")");
-	}
-	if (parsed_schedule->randomize) {
-		absl::StrAppend(&result, " RANDOMIZE FOR (", parsed_schedule->randomize->ToString(), ")");
-	}
-	if (parsed_schedule->concurrent) {
-		result += " CONCURRENT";
-	}
-	return result;
+	auto &offset = parsed_schedule->offset;
+	auto &randomize = parsed_schedule->randomize;
+	return absl::StrCat(magic_enum::enum_name(parsed_schedule->kind), " (", parsed_schedule->interval->ToString(), ")",
+	                    offset ? " OFFSET (" : "", offset ? offset->ToString() : string(), offset ? ")" : "",
+	                    randomize ? " RANDOMIZE FOR (" : "", randomize ? randomize->ToString() : string(),
+	                    randomize ? ")" : "", parsed_schedule->concurrent ? " CONCURRENT" : "");
 }
 
 string CreateJobInfo::ToString() const {
-	auto result = absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
-	                           temporary ? " TEMPORARY" : "", " JOB ",
-	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
-	                           QualifiedNameToString(), " ", ScheduleToString(schedule, parsed_schedule),
-	                           suspended ? " SUSPENDED" : "", " AS ");
 	auto body_sql = BodyToString(body);
 	if (IsScript(body)) {
-		absl::StrAppend(&result, SQLString::ToString(body_sql), ";");
-	} else {
-		absl::StrAppend(&result, body_sql, ";");
+		body_sql = SQLString::ToString(body_sql);
 	}
-	return result;
+	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                    temporary ? " TEMPORARY" : "", " JOB ",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                    QualifiedNameToString(), " ", ScheduleToString(schedule, parsed_schedule),
+	                    suspended ? " SUSPENDED" : "", " AS ", body_sql, ";");
 }
 
 } // namespace duckdb

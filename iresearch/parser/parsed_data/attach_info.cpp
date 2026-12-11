@@ -28,33 +28,21 @@ unique_ptr<AttachInfo> AttachInfo::Copy() const {
 
 string AttachInfo::ToString() const {
 	// `ATTACH TO [NEW TEMPORARY] EXTERNAL RESOURCE <resource> [(create opts)] AS name [(attach opts)]`
+	const bool has_name = !name.empty();
 	if (external_resource) {
 		// No IF NOT EXISTS / OR REPLACE: AttachToExternalResource has no slot for either, so rendering
 		// one would produce SQL that cannot be parsed back.
-		auto result = absl::StrCat("ATTACH TO ", external_resource->ToString());
-		if (!name.empty()) {
-			absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(name));
-		}
-		absl::StrAppend(&result, RenderOptionList(parsed_options, options), ";");
-		return result;
+		return absl::StrCat("ATTACH TO ", external_resource->ToString(), has_name ? " AS " : "",
+		                    has_name ? SQLIdentifier::ToString(name) : string(),
+		                    RenderOptionList(parsed_options, options), ";");
 	}
-	string result = "ATTACH";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		result += " IF NOT EXISTS";
-	} else if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		result += " OR REPLACE";
-	}
-	result += " DATABASE ";
-	if (parsed_path) {
-		result += parsed_path->ToString();
-	} else {
-		result += SQLString::ToString(path);
-	}
-	if (!name.empty()) {
-		absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(name));
-	}
-	absl::StrAppend(&result, RenderOptionList(parsed_options, options), ";");
-	return result;
+	return absl::StrCat("ATTACH",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT    ? " IF NOT EXISTS"
+	                    : on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE"
+	                                                                           : "",
+	                    " DATABASE ", parsed_path ? parsed_path->ToString() : SQLString::ToString(path),
+	                    has_name ? " AS " : "", has_name ? SQLIdentifier::ToString(name) : string(),
+	                    RenderOptionList(parsed_options, options), ";");
 }
 
 } // namespace duckdb

@@ -92,7 +92,7 @@ public:
 	virtual void Serialize(Serializer &serializer) const;
 	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 	static std::string_view TypeToString(CatalogType type);
-	static string RoutineKeyword(bool include_functions, bool include_procedures);
+	static std::string_view RoutineKeyword(bool include_functions, bool include_procedures);
 };
 
 } // namespace duckdb

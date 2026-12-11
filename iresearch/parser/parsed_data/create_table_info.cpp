@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -43,43 +44,29 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 }
 
 string CreateTableInfo::ExtraOptionsToString() const {
-	string ret;
-	if (!partition_keys.empty()) {
-		ret += " PARTITIONED BY (";
-		for (auto &partition : partition_keys) {
-			absl::StrAppend(&ret, partition->ToString(), ",");
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	if (!sort_keys.empty()) {
-		ret += " SORTED BY (";
-		for (auto &order : sort_keys) {
-			absl::StrAppend(&ret, order->ToString(), ",");
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	if (!options.empty()) {
-		ret += " WITH (";
-		for (auto &entry : options) {
-			absl::StrAppend(&ret, "'", entry.first, "'=", entry.second->ToString(), ",");
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	return ret;
+	const auto expression_sql = [](string *out, const unique_ptr<ParsedExpression> &expression) {
+		absl::StrAppend(out, expression->ToString());
+	};
+	auto options_sql = absl::StrJoin(options, ",", [](string *out, const auto &entry) {
+		absl::StrAppend(out, "'", entry.first, "'=", entry.second->ToString());
+	});
+	const bool partitioned = !partition_keys.empty();
+	const bool sorted = !sort_keys.empty();
+	const bool with_options = !options.empty();
+	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", expression_sql),
+	                    partitioned ? ")" : "", sorted ? " SORTED BY (" : "",
+	                    absl::StrJoin(sort_keys, ",", expression_sql), sorted ? ")" : "", with_options ? " WITH (" : "",
+	                    options_sql, with_options ? ")" : "");
 }
 
 string CreateTableInfo::ToString() const {
 	auto ret = GetCreatePrefix("TABLE");
-	ret += QualifiedNameToString();
-
 	if (query) {
-		absl::StrAppend(&ret, TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",
-		                query->ToString());
+		absl::StrAppend(&ret, QualifiedNameToString(), TableCatalogEntry::ColumnNamesToSQL(columns),
+		                ExtraOptionsToString(), " AS ", query->ToString());
 	} else {
-		absl::StrAppend(&ret, TableCatalogEntry::ColumnsToSQL(columns, constraints), ExtraOptionsToString(), ";");
+		absl::StrAppend(&ret, QualifiedNameToString(), TableCatalogEntry::ColumnsToSQL(columns, constraints),
+		                ExtraOptionsToString(), ";");
 	}
 	return ret;
 }

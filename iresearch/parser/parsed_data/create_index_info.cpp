@@ -40,7 +40,7 @@ static unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpression
 
 vector<string> CreateIndexInfo::ExpressionsToList() const {
 	vector<string> list;
-
+	list.reserve(parsed_expressions.size());
 	for (idx_t i = 0; i < parsed_expressions.size(); i++) {
 		auto copy = UnqualifiedExpression(*parsed_expressions[i], table);
 		bool add_parenthesis = true;
@@ -52,20 +52,28 @@ vector<string> CreateIndexInfo::ExpressionsToList() const {
 			}
 		}
 
-		auto entry = add_parenthesis ? absl::StrCat("(", copy->ToString(), ")") : copy->ToString();
-		if (i < column_opclasses.size() && !column_opclasses[i].empty()) {
-			absl::StrAppend(&entry, " ", column_opclasses[i]);
+		std::string_view opclass;
+		if (i < column_opclasses.size()) {
+			opclass = column_opclasses[i];
+		}
+		bool has_opclass_options = false;
+		string opclass_options;
+		if (!opclass.empty()) {
 			D_ASSERT(i < column_opclass_options.size());
 			if (column_opclass_options[i]) {
-				vector<string> opclass_options;
+				has_opclass_options = true;
+				vector<string> rendered;
+				rendered.reserve(column_opclass_options[i]->size());
 				for (auto &option : *column_opclass_options[i]) {
-					opclass_options.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
+					rendered.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
 				}
-				absl::c_sort(opclass_options);
-				absl::StrAppend(&entry, " (", absl::StrJoin(opclass_options, ", "), ")");
+				absl::c_sort(rendered);
+				opclass_options = absl::StrJoin(rendered, ", ");
 			}
 		}
-		list.push_back(std::move(entry));
+		list.push_back(absl::StrCat(add_parenthesis ? "(" : "", copy->ToString(), add_parenthesis ? ")" : "",
+		                            opclass.empty() ? "" : " ", opclass, has_opclass_options ? " (" : "",
+		                            opclass_options, has_opclass_options ? ")" : ""));
 	}
 	return list;
 }
@@ -103,20 +111,13 @@ void CreateIndexInfo::FinalizeDeserialization() {
 
 string CreateIndexInfo::ToString() const {
 	D_ASSERT(constraint_type == IndexConstraintType::UNIQUE || constraint_type == IndexConstraintType::NONE);
-	auto result = absl::StrCat("CREATE", constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
-	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
-	                           SQLIdentifier::ToString(GetIndexName()), " ON ");
 	// the index lives in the same (possibly nested) schema as the table it is created on
 	auto table_name = GetQualifiedName().WithName(table);
 	if (temporary) {
 		table_name.StripCatalog();
 	}
-	result += table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	if (index_type != "ART") {
-		absl::StrAppend(&result, " USING ", SQLIdentifier::ToString(index_type), " ");
-	}
-	absl::StrAppend(&result, "(", ExpressionsToString(), ")");
 	vector<string> rendered_options;
+	rendered_options.reserve(options.size());
 	for (auto &opt : options) {
 		if (opt.second.type().id() == LogicalTypeId::BLOB) {
 			continue;
@@ -128,15 +129,18 @@ string CreateIndexInfo::ToString() const {
 			    absl::StrCat(SQLIdentifier::ToString(opt.first), " = ", opt.second.ToSQLString()));
 		}
 	}
-	if (!rendered_options.empty()) {
-		absl::c_sort(rendered_options);
-		absl::StrAppend(&result, " WITH (", absl::StrJoin(rendered_options, ", "), " )");
-	}
-	if (where_clause) {
-		absl::StrAppend(&result, " WHERE ", where_clause->ToString());
-	}
-	result += ";";
-	return result;
+	absl::c_sort(rendered_options);
+	const bool using_index_type = index_type != "ART";
+	const bool with_options = !rendered_options.empty();
+	return absl::StrCat("CREATE", constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                    SQLIdentifier::ToString(GetIndexName()), " ON ",
+	                    table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    using_index_type ? " USING " : "",
+	                    using_index_type ? SQLIdentifier::ToString(index_type) : string(), using_index_type ? " " : "",
+	                    "(", ExpressionsToString(), ")", with_options ? " WITH (" : "",
+	                    absl::StrJoin(rendered_options, ", "), with_options ? " )" : "", where_clause ? " WHERE " : "",
+	                    where_clause ? where_clause->ToString() : string(), ";");
 }
 
 unique_ptr<CreateInfo> CreateIndexInfo::Copy() const {

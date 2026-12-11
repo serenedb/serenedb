@@ -39,13 +39,10 @@ string CreateSubscriptionInfo::ToString() const {
 	auto publication_list = absl::StrJoin(publications, ", ", [](string *out, const string &publication) {
 		absl::StrAppend(out, SQLIdentifier::ToString(publication));
 	});
-	auto result = absl::StrCat("CREATE SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()),
-	                           " CONNECTION ", SQLString::ToString(conninfo), " PUBLICATION ", publication_list);
-	if (!options.empty()) {
-		absl::StrAppend(&result, " WITH ", RenderSubscriptionOptions(options));
-	}
-	result += ";";
-	return result;
+	const bool has_options = !options.empty();
+	return absl::StrCat("CREATE SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()), " CONNECTION ",
+	                    SQLString::ToString(conninfo), " PUBLICATION ", publication_list, has_options ? " WITH " : "",
+	                    has_options ? RenderSubscriptionOptions(options) : string(), ";");
 }
 
 } // namespace duckdb

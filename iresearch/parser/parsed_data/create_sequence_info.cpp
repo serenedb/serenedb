@@ -28,16 +28,13 @@ unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
 }
 
 string CreateSequenceInfo::ToString() const {
-	auto result = absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
-	                           temporary ? " TEMPORARY" : "", " SEQUENCE ",
-	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
-	                           QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value,
-	                           " MAXVALUE ", max_value, " START ", start_value);
-	if (cache != 1) {
-		absl::StrAppend(&result, " CACHE ", cache);
-	}
-	absl::StrAppend(&result, " ", cycle ? "CYCLE" : "NO CYCLE", ";");
-	return result;
+	const bool has_cache = cache != 1;
+	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                    temporary ? " TEMPORARY" : "", " SEQUENCE ",
+	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
+	                    QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value, " MAXVALUE ",
+	                    max_value, " START ", start_value, has_cache ? " CACHE " : "",
+	                    has_cache ? absl::StrCat(cache) : string(), cycle ? " CYCLE;" : " NO CYCLE;");
 }
 
 } // namespace duckdb

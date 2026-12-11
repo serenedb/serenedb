@@ -1,6 +1,7 @@
 #include "iresearch/parser/parsed_data/alter_schema_info.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -41,15 +42,14 @@ vector<Identifier> AlterSchemaInfo::SchemaPath() const {
 }
 
 string AlterSchemaInfo::QualifiedSchemaToString() const {
-	string result = "ALTER SCHEMA ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
 	auto &path = GetQualifiedName().Path();
-	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		absl::StrAppend(&result, i > 0 ? "." : "", SQLIdentifier::ToString(path[i]));
+	string schema;
+	if (!path.empty()) {
+		schema = absl::StrJoin(path.begin(), path.end() - 1, ".", [](string *out, const Identifier &part) {
+			absl::StrAppend(out, SQLIdentifier::ToString(part));
+		});
 	}
-	return result;
+	return absl::StrCat("ALTER SCHEMA ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "", schema);
 }
 
 //===--------------------------------------------------------------------===//
@@ -75,14 +75,11 @@ unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
 }
 
 string SetSchemaOptionsInfo::ToString() const {
+	auto list = absl::StrJoin(options, ", ", [](string *out, const auto &entry) {
+		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
+	});
 	auto result = QualifiedSchemaToString();
-	result += " SET (";
-	std::string_view separator;
-	for (auto &entry : options) {
-		absl::StrAppend(&result, separator, SQLString::ToString(entry.first), "=", entry.second->ToString());
-		separator = ", ";
-	}
-	result += ")";
+	absl::StrAppend(&result, " SET (", list, ")");
 	return result;
 }
 
@@ -104,14 +101,11 @@ unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
 }
 
 string ResetSchemaOptionsInfo::ToString() const {
+	auto list = absl::StrJoin(options, ", ", [](string *out, const Identifier &entry) {
+		absl::StrAppend(out, SQLString::ToString(entry.GetIdentifierName()));
+	});
 	auto result = QualifiedSchemaToString();
-	result += " RESET (";
-	std::string_view separator;
-	for (auto &entry : options) {
-		absl::StrAppend(&result, separator, SQLString::ToString(entry.GetIdentifierName()));
-		separator = ", ";
-	}
-	result += ")";
+	absl::StrAppend(&result, " RESET (", list, ")");
 	return result;
 }
 

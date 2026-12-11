@@ -39,9 +39,9 @@ namespace {
 
 constexpr idx_t kRequestBytes = 64 << 20;
 
-bool HasRange(const ClickHouseType& type) {
-  return type.range != ClickHouseRange::None ||
-         absl::c_any_of(type.children, HasRange);
+bool HasTime(const ClickHouseType& type) {
+  return type.time != ClickHouseTime::None ||
+         absl::c_any_of(type.children, HasTime);
 }
 
 struct InsertState final : GlobalSinkState {
@@ -59,7 +59,7 @@ struct InsertState final : GlobalSinkState {
                        ") FORMAT ArrowStream");
     for (const auto& type : table.Columns().clickhouse_types) {
       auto parsed = ParseClickHouseType(type);
-      if (parsed && !HasRange(*parsed)) {
+      if (parsed && !HasTime(*parsed)) {
         parsed.reset();
       }
       targets.push_back(std::move(parsed));

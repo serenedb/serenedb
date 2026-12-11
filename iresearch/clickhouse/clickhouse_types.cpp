@@ -45,7 +45,7 @@ struct SimpleType {
   std::string_view name;
   LogicalTypeId type;
   std::string_view wire;
-  ClickHouseRange range = ClickHouseRange::None;
+  ClickHouseTime time = ClickHouseTime::None;
 };
 
 constexpr SimpleType kSimpleTypes[] = {
@@ -63,10 +63,10 @@ constexpr SimpleType kSimpleTypes[] = {
   {"Float64", LogicalTypeId::DOUBLE},
   {"Bool", LogicalTypeId::BOOLEAN},
   {"String", LogicalTypeId::VARCHAR},
-  {"Date", LogicalTypeId::DATE, "Date32", ClickHouseRange::Date},
-  {"Date32", LogicalTypeId::DATE, "", ClickHouseRange::Date32},
+  {"Date", LogicalTypeId::DATE, "Date32", ClickHouseTime::Date},
+  {"Date32", LogicalTypeId::DATE, "", ClickHouseTime::Date32},
   {"DateTime", LogicalTypeId::TIMESTAMP, "DateTime64(6)",
-   ClickHouseRange::DateTime},
+   ClickHouseTime::DateTime},
   {"UUID", LogicalTypeId::UUID, "String"},
   {"IPv4", LogicalTypeId::VARCHAR, "String"},
   {"IPv6", LogicalTypeId::VARCHAR, "String"},
@@ -171,7 +171,7 @@ class TypeParser {
     }
     return {.type = LogicalType{simple->type},
             .wire = std::string{simple->wire},
-            .range = simple->range};
+            .time = simple->time};
   }
 
   ClickHouseType Tuple() {
@@ -256,14 +256,14 @@ class TypeParser {
       const auto precision = Number();
       const auto zone = Consume(',') ? Literal() : std::string_view{};
       result.type = LogicalType::TIMESTAMP;
-      result.range = ClickHouseRange::DateTime64;
+      result.time = ClickHouseTime::DateTime64;
       if (precision != 6) {
         result.wire =
           absl::StrCat("DateTime64(6", zone.empty() ? "" : ", ", zone, ")");
       }
     } else if (name == "DateTime") {
       result.type = LogicalType::TIMESTAMP;
-      result.range = ClickHouseRange::DateTime;
+      result.time = ClickHouseTime::DateTime;
       result.wire = absl::StrCat("DateTime64(6, ", Literal(), ")");
     } else if (name == "FixedString") {
       Number();
@@ -332,6 +332,23 @@ void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
   }
 }
 
+std::string Select(std::string column, const ClickHouseType& type) {
+  switch (type.time) {
+    case ClickHouseTime::Date:
+    case ClickHouseTime::Date32:
+      return absl::StrCat("toInt32(", column, ")");
+    case ClickHouseTime::DateTime:
+      return absl::StrCat("toInt64(", column, ") * 1000000");
+    case ClickHouseTime::DateTime64:
+      return absl::StrCat("toUnixTimestamp64Micro(", column, ")");
+    case ClickHouseTime::None:
+      break;
+  }
+  return type.wire.empty()
+           ? column
+           : absl::StrCat("CAST(", column, " AS ", type.wire, ")");
+}
+
 }  // namespace
 
 std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
@@ -351,10 +368,7 @@ void ClickHouseColumns::Add(std::string name, std::string type,
                         (type == "String" || type.starts_with("FixedString("))
                       ? LogicalType::BLOB
                       : std::move(parsed->type));
-    selects.push_back(
-      parsed->wire.empty()
-        ? std::move(quoted)
-        : absl::StrCat("CAST(", quoted, " AS ", parsed->wire, ")"));
+    selects.push_back(Select(std::move(quoted), *parsed));
   } else {
     types.push_back(LogicalType::VARCHAR);
     selects.push_back(absl::StrCat("toString(", quoted, ")"));
@@ -420,17 +434,17 @@ void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
       return;
     }
     case LogicalTypeId::DATE:
-      if (type.range == ClickHouseRange::Date) {
+      if (type.time == ClickHouseTime::Date) {
         CheckValues<date_t>(vector, count, 0, 65535, "Date");
-      } else if (type.range == ClickHouseRange::Date32) {
+      } else if (type.time == ClickHouseTime::Date32) {
         CheckValues<date_t>(vector, count, kDate32Min, kDate32Max, "Date32");
       }
       return;
     case LogicalTypeId::TIMESTAMP:
-      if (type.range == ClickHouseRange::DateTime) {
+      if (type.time == ClickHouseTime::DateTime) {
         CheckValues<timestamp_t>(vector, count, 0,
                                  int64_t{4294967296} * 1000000 - 1, "DateTime");
-      } else if (type.range == ClickHouseRange::DateTime64) {
+      } else if (type.time == ClickHouseTime::DateTime64) {
         CheckValues<timestamp_t>(vector, count, int64_t{-2208988800} * 1000000,
                                  int64_t{10413792000} * 1000000 - 1,
                                  "DateTime64");

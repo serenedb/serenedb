@@ -31,7 +31,7 @@
 
 namespace duckdb {
 
-enum class ClickHouseRange : uint8_t {
+enum class ClickHouseTime : uint8_t {
   None,
   Date,
   Date32,
@@ -42,7 +42,7 @@ enum class ClickHouseRange : uint8_t {
 struct ClickHouseType {
   LogicalType type;
   std::string wire;
-  ClickHouseRange range = ClickHouseRange::None;
+  ClickHouseTime time = ClickHouseTime::None;
   std::vector<ClickHouseType> children;
 };
 

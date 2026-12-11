@@ -213,8 +213,15 @@ irs::http::Options MakeOptions(optional_ptr<ClientContext> context) {
 void Align(ArrowSchema& schema, const LogicalType& type) {
   const std::string_view format = schema.format;
   switch (type.id()) {
+    case LogicalTypeId::DATE:
+      if (format == "i") {
+        ArrowSchemaSetFormat(schema, "tdD");
+      }
+      return;
     case LogicalTypeId::TIMESTAMP:
-      if (format.starts_with("ts") && format.size() > 4) {
+      if (format == "l") {
+        ArrowSchemaSetFormat(schema, "tsu:");
+      } else if (format.starts_with("ts") && format.size() > 4) {
         ArrowSchemaSetFormat(schema, std::string{format.substr(0, 4)});
       }
       return;

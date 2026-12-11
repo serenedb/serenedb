@@ -325,7 +325,7 @@
       "url": "https://github.com/facebookresearch/faiss",
       "license": "MIT",
       "files": ["third_party/faiss/LICENSE"],
-      "paths": ["third_party/faiss"]
+      "paths": ["third_party/faiss", "third_party/faiss-cmake"]
     },
     {
       "name": "fast_float",

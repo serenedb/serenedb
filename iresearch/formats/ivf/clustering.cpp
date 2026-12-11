@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <faiss/Clustering.h>
-#include <faiss/IndexFlat.h>
 #include <faiss/SuperKMeans.h>
 #include <faiss/VectorTransform.h>
 #include <faiss/utils/distances.h>
@@ -79,20 +78,14 @@ std::vector<float> RunSuperKMeans(const float* data, size_t n, uint32_t k,
   return std::move(kmeans.centroids);
 }
 
-std::vector<float> RunLloyd(const float* data, size_t n, uint32_t k, uint32_t d,
-                            uint32_t seed, uint32_t niter, uint32_t nredo,
-                            bool spherical = false) {
+std::vector<float> RunLloyd(IvfBuildBackend& backend, const float* data,
+                            size_t n, uint32_t k, uint32_t d, uint32_t seed,
+                            uint32_t niter, uint32_t nredo, bool spherical) {
   faiss::ClusteringParameters cp;
   ConfigureClusteringParams(cp, niter, nredo, seed, n, k);
   cp.spherical = spherical;
   faiss::Clustering clus(static_cast<int>(d), static_cast<int>(k), cp);
-  if (spherical) {
-    faiss::IndexFlatIP index(static_cast<int>(d));
-    clus.train(static_cast<faiss::idx_t>(n), data, index);
-  } else {
-    faiss::IndexFlatL2 index(static_cast<int>(d));
-    clus.train(static_cast<faiss::idx_t>(n), data, index);
-  }
+  backend.TrainKMeans(clus, n, data);
   return std::move(clus.centroids);
 }
 
@@ -241,10 +234,11 @@ void KeepTrainableRows(std::vector<float>& rows, size_t d) {
   }
 }
 
-std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
-                                  size_t n, uint32_t k, uint32_t d,
-                                  uint32_t seed, uint32_t niter, uint32_t nredo,
-                                  ClusteringAlgo algo, const float* rotation) {
+std::vector<float> TrainCentroids(IvfBuildBackend& backend, VectorMetric metric,
+                                  const float* data, size_t n, uint32_t k,
+                                  uint32_t d, uint32_t seed, uint32_t niter,
+                                  uint32_t nredo, ClusteringAlgo algo,
+                                  const float* rotation) {
   if (n == 0 || k == 0) {
     return {};
   }
@@ -252,7 +246,8 @@ std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
   k = static_cast<uint32_t>(std::min<size_t>(k, n));
   const bool angular = VectorMetricIsAngular(metric);
   if (!use_skm) {
-    return RunLloyd(data, n, k, d, seed, niter, nredo, /*spherical=*/angular);
+    return RunLloyd(backend, data, n, k, d, seed, niter, nredo,
+                    /*spherical=*/angular);
   }
   auto centroids = RunSuperKMeans(data, n, k, d, seed, niter, nredo, rotation);
   if (angular) {
@@ -308,19 +303,20 @@ void AssignNearestT(const float* data, size_t n, const float* centroids,
   }
 }
 
-void AssignNearest(VectorMetric metric, const float* data, size_t n,
-                   const float* centroids, uint32_t k, uint32_t d,
-                   std::vector<uint32_t>& out) {
+}  // namespace
+
+void AssignNearestRows(VectorMetric metric, const float* data, size_t n,
+                       const float* centroids, uint32_t k, uint32_t d,
+                       std::vector<uint32_t>& out) {
   Resolve(metric, [&]<VectorMetric Metric>() {
     AssignNearestT<Metric>(data, n, centroids, k, d, out);
   });
 }
 
-}  // namespace
-
-void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
-                          size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm,
+void AssignNearestGrouped(IvfBuildBackend& backend, VectorMetric metric,
+                          std::span<const float> centroids, size_t d,
+                          std::span<float> data, std::span<size_t> ids,
+                          std::span<size_t> perm,
                           std::span<std::span<const float>> gathered) {
   const size_t n = data.size() / d;
   const size_t k = centroids.size() / d;
@@ -328,12 +324,11 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
   SDB_ASSERT(perm.empty() || perm.size() == n);
   SDB_ASSERT(gathered.empty() || gathered.size() == n);
   if (n == 0 || k == 0) {
-    std::fill(ids.begin(), ids.end(), 0);
+    absl::c_fill(ids, 0);
     return;
   }
   std::vector<uint32_t> assign;
-  AssignNearest(metric, data.data(), n, centroids.data(),
-                static_cast<uint32_t>(k), static_cast<uint32_t>(d), assign);
+  backend.FindNearestCentroids(metric, centroids, d, data, assign);
 
   std::vector<size_t> cursor(k, 0);
   for (const uint32_t a : assign) {

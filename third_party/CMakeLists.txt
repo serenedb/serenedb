@@ -303,13 +303,7 @@ target_include_directories(pcg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/pcg)
 ################################################################################
 ### faiss library
 ################################################################################
-set(FAISS_OPT_LEVEL "dd")
-set(FAISS_ENABLE_GPU OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_PYTHON OFF CACHE BOOL "" FORCE)
-set(FAISS_ENABLE_EXTRAS OFF CACHE BOOL "" FORCE)
-sdb_add_module(faiss)
-set_property(TARGET faiss PROPERTY INTERFACE_COMPILE_OPTIONS "")
-target_link_libraries(faiss PUBLIC pcg)
+sdb_add_module(faiss DIR faiss-cmake)
 
 ################################################################################
 ## snowball stemmer

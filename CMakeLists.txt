@@ -106,6 +106,11 @@ option(
 )
 
 option(SDB_EMBEDDED_DOCS "embed the documentation from docs/ into serenedb" ON)
+option(
+    SDB_IVF_BUILD_CUDA
+    "use CUDA to build uncompressed inner-product IVF indexes"
+    OFF
+)
 
 option(
     SDB_TPC_EXTENSIONS
@@ -634,6 +639,10 @@ link_libraries(
 ################################################################################
 ## 3RD PARTY
 ################################################################################
+
+if(SDB_IVF_BUILD_CUDA)
+    include(${CMAKE_SOURCE_DIR}/third_party/faiss-cmake/IvfCuda.cmake)
+endif()
 
 set(CMAKE_SKIP_INSTALL_RULES TRUE)
 add_subdirectory(third_party EXCLUDE_FROM_ALL SYSTEM)

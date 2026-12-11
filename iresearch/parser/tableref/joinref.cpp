@@ -1,4 +1,5 @@
 #include "iresearch/parser/tableref/joinref.hpp"
+#include <absl/strings/str_cat.h>
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -23,26 +24,20 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
 }
 
 string JoinRef::ToString() const {
-	string result;
-	if (!is_implicit) {
-		result += "(";
-	}
-	result += left->ToString() + " ";
+	auto result = absl::StrCat(is_implicit ? "" : "(", left->ToString(), " ");
 	switch (ref_type) {
 	case JoinRefType::REGULAR:
 		if (JoinTypeUsesStandardSyntax(type)) {
-			result += EnumUtil::ToString(type) + " JOIN ";
+			absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		} else {
-			result += "JOIN BY (TYPE " + EnumUtil::ToString(type) + ") ";
+			absl::StrAppend(&result, "JOIN BY (TYPE ", magic_enum::enum_name(type), ") ");
 		}
 		break;
 	case JoinRefType::NATURAL:
-		result += "NATURAL ";
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, "NATURAL ", magic_enum::enum_name(type), " JOIN ");
 		break;
 	case JoinRefType::ASOF:
-		result += "ASOF ";
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, "ASOF ", magic_enum::enum_name(type), " JOIN ");
 		break;
 	case JoinRefType::CROSS:
 		result += is_implicit ? ", " : "CROSS JOIN ";
@@ -54,25 +49,19 @@ string JoinRef::ToString() const {
 		result += "DEPENDENT JOIN ";
 		break;
 	case JoinRefType::NEAREST:
-		result += EnumUtil::ToString(type) + " JOIN ";
+		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		break;
 	}
 	result += right->ToString();
 	if (ref_type == JoinRefType::NEAREST) {
-		result += nearest_approx ? " APPROX" : " EXACT";
-		result += " NEAREST " + to_string(nearest_count);
-		result += nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ";
-		result += ranking_expression->ToString();
-		if (!is_implicit) {
-			result += ")";
-		}
+		absl::StrAppend(&result, nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
+		                nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
+		                ranking_expression->ToString(), is_implicit ? "" : ")");
 		return result;
 	}
 	if (condition) {
 		D_ASSERT(using_columns.empty());
-		result += " ON (";
-		result += condition->ToString();
-		result += ")";
+		absl::StrAppend(&result, " ON (", condition->ToString(), ")");
 	} else if (!using_columns.empty()) {
 		result += " USING (";
 		for (idx_t i = 0; i < using_columns.size(); i++) {

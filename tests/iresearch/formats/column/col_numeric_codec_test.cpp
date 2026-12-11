@@ -30,7 +30,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -64,6 +63,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <set>
 #include <span>
@@ -2156,7 +2156,7 @@ TEST_F(ColNumericCodecTest, FiltersOnWholeWideValueDictionariesMatchTheValues) {
           next += got ? 1 : 0;
           ASSERT_EQ(got, holds(cmp, v, key))
             << "row " << anchor + i << " key " << key.ToString() << " cmp "
-            << duckdb::EnumUtil::ToString(cmp);
+            << magic_enum::enum_name(cmp);
           if (got) {
             ASSERT_TRUE(duckdb::Value::NotDistinctFrom(out.GetValue(i), v));
           }
@@ -3219,8 +3219,8 @@ TEST_F(ColNumericCodecTest, FullWidthIntegersUnderBitpackingStoreOneRawFrame) {
               cmp == Cmp::COMPARE_EQUAL ? v == key : key < v;
             const bool got = next < kept && sel.get_index(next) == i;
             next += got ? 1 : 0;
-            ASSERT_EQ(got, expected) << "row " << anchor + i << " cmp "
-                                     << duckdb::EnumUtil::ToString(cmp);
+            ASSERT_EQ(got, expected)
+              << "row " << anchor + i << " cmp " << magic_enum::enum_name(cmp);
             if (got) {
               ASSERT_EQ(out.GetValue(i), v);
             }
@@ -3628,7 +3628,7 @@ TEST_F(ColNumericCodecTest, FiltersMatchTheValues) {
             next += got ? 1 : 0;
             ASSERT_EQ(got, expected)
               << shape.name << " row " << anchor + i << " key " << key
-              << " cmp " << duckdb::EnumUtil::ToString(cmp);
+              << " cmp " << magic_enum::enum_name(cmp);
             if (got) {
               ASSERT_EQ(out.GetValue(i), duckdb::Value::BIGINT(*v));
             }
@@ -3724,9 +3724,8 @@ TEST_F(ColNumericCodecTest, ConstantBlocksAnswerFiltersAsAWhole) {
               const bool expected = holds(cmp, v, key);
               const bool got = next < kept && sel.get_index(next) == i;
               next += got ? 1 : 0;
-              ASSERT_EQ(got, expected)
-                << "row " << anchor + i << " key " << key << " cmp "
-                << duckdb::EnumUtil::ToString(cmp);
+              ASSERT_EQ(got, expected) << "row " << anchor + i << " key " << key
+                                       << " cmp " << magic_enum::enum_name(cmp);
               if (got) {
                 ASSERT_EQ(out.GetValue(i), Cast(v, type));
               }
@@ -3864,7 +3863,7 @@ TEST_F(ColNumericCodecTest, FiltersDecidedByBlockBoundsMatchTheValues) {
               next += got ? 1 : 0;
               ASSERT_EQ(got, expected)
                 << "row " << anchor + i << " key " << keys.front() << " cmp "
-                << duckdb::EnumUtil::ToString(cmp);
+                << magic_enum::enum_name(cmp);
               if (got && (anchor + i) % 257 == 0) {
                 ASSERT_EQ(out.GetValue(i), Cast(v, type));
               }
@@ -3957,7 +3956,7 @@ TEST_F(ColNumericCodecTest, RunAndDictionaryFiltersMatchTheValues) {
                 ASSERT_EQ(got, expected)
                   << duckdb::CompressionTypeToString(codec) << " " << shape.name
                   << " row " << anchor + i << " key " << key << " cmp "
-                  << duckdb::EnumUtil::ToString(cmp) << " stride " << stride;
+                  << magic_enum::enum_name(cmp) << " stride " << stride;
                 if (got) {
                   ASSERT_EQ(out.GetValue(i), duckdb::Value::BIGINT(*v));
                 }
@@ -6053,9 +6052,8 @@ TEST_F(ColNumericCodecTest, RunFiltersOverShortVectorTailsMatchTheValues) {
                                                                    : v >= key;
               const bool got = next < kept && sel.get_index(next) == i;
               next += got ? 1 : 0;
-              ASSERT_EQ(got, expected)
-                << "row " << anchor + i << " key " << key << " cmp "
-                << duckdb::EnumUtil::ToString(cmp);
+              ASSERT_EQ(got, expected) << "row " << anchor + i << " key " << key
+                                       << " cmp " << magic_enum::enum_name(cmp);
               if (got) {
                 ASSERT_EQ(out.GetValue(i), duckdb::Value::BIGINT(v));
               }
@@ -6121,9 +6119,8 @@ TEST_F(ColNumericCodecTest,
                                                                  : v >= key;
             const bool got = next < kept && sel.get_index(next) == i;
             next += got ? 1 : 0;
-            ASSERT_EQ(got, expected)
-              << "row " << anchor + i << " key " << key << " cmp "
-              << duckdb::EnumUtil::ToString(cmp);
+            ASSERT_EQ(got, expected) << "row " << anchor + i << " key " << key
+                                     << " cmp " << magic_enum::enum_name(cmp);
             if (got) {
               ASSERT_EQ(out.GetValue(i), Cast(v, type));
             }
@@ -6241,7 +6238,7 @@ TEST_F(ColNumericCodecTest, ATopNBoundFiltersAWholeWideValueDictionary) {
   const auto key = *At(few, type, 1000);
   for (const auto cmp :
        {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
-    SCOPED_TRACE(duckdb::EnumUtil::ToString(cmp));
+    SCOPED_TRACE(magic_enum::enum_name(cmp));
     auto bound = duckdb::make_shared_ptr<duckdb::DynamicFilterData>(cmp, key);
     bound->SetValue(key);
     const duckdb::ExpressionFilter filter{

@@ -33,8 +33,8 @@
 // Validity tracks are benched as segments of their own; a null column's arm
 // cost composes as data-segment cost + validity-segment cost.
 //
-// Build in build_perf: ninja serenedb-bench-micro
-// Run: ./bin/serenedb-bench-micro select_thresholds [--benchmark_filter=...]
+// Build in build_perf with SDB_BENCH_MICRO: ninja serenedb
+// Run: ./bin/serenedb bench-micro select_thresholds [--benchmark_filter=...]
 
 #include <benchmark/benchmark.h>
 

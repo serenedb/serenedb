@@ -40,4 +40,11 @@ std::span<const IndexFile> GetDocsIndex();
 
 std::span<const IndexFile> GetObjectsIndex();
 
+struct Redirect {
+  std::string_view from;
+  std::string_view to;
+};
+
+std::span<const Redirect> GetRedirects();
+
 }  // namespace sdb::docs

@@ -17,6 +17,7 @@ from sqlalchemy import (
     inspect,
     select,
 )
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -102,3 +103,17 @@ def test_orm_round_trip(engine):
             ("ink", None),
             ("pen", decimal.Decimal("1.50")),
         ]
+
+
+def test_upsert(engine):
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        for customer in ("ann", "bob"):
+            stmt = insert(Order).values(id=1, customer=customer)
+            conn.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[Order.id],
+                    set_={"customer": stmt.excluded.customer},
+                )
+            )
+        assert conn.execute(select(Order.customer)).scalars().all() == ["bob"]

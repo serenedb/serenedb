@@ -1,6 +1,6 @@
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/bignum.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
 
@@ -140,7 +140,7 @@ VariantComparisonType GetVariantComparisonType(VariantLogicalType type) {
 	case VariantLogicalType::OBJECT:
 		return VariantComparisonType::OBJECT;
 	default:
-		throw NotImplementedException("Variant type %s is not supported", EnumUtil::ToString(type));
+		throw NotImplementedException("Variant type %s is not supported", magic_enum::enum_name(type));
 	}
 }
 double VariantGetRealValue(VariantLogicalType type_id, const VariantNode &node) {
@@ -210,7 +210,7 @@ VariantNumberKey VariantGetNumberKey(VariantLogicalType type_id, const VariantNo
 	case VariantLogicalType::UINT128:
 		return BuildNumberKey(false, MagnitudeToString(Load<uhugeint_t>(node.GetDataPointer())), 0);
 	default:
-		throw InternalException("VariantGetNumberKey called on non-number type %s", EnumUtil::ToString(type_id));
+		throw InternalException("VariantGetNumberKey called on non-number type %s", magic_enum::enum_name(type_id));
 	}
 }
 

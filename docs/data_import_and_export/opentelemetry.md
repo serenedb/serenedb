@@ -34,21 +34,7 @@ serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&db
 | `POST /v1/traces` | `ExportTraceServiceRequest` | `otel_traces` |
 | `POST /v1/metrics` | `ExportMetricsServiceRequest` | the five `otel_metrics_*` tables |
 
-Point any OTel SDK or the collector's stock `otlphttp` exporter at it:
-
-```yaml
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    auth:
-      authenticator: basicauth
-
-service:
-  pipelines:
-    logs:
-      receivers: [otlp]
-      exporters: [otlphttp]
-```
+Point an OTel SDK at it, or an [OpenTelemetry Collector](../integrations/opentelemetry-collector.md), which batches the exports of many SDKs and retries failed ones.
 
 A successful export answers `200` with an empty `Export<Signal>ServiceResponse` (`{}`).
 
@@ -58,13 +44,13 @@ Startup leaves a table that exists as it is, and checks that every table has eve
 
 For a schema of your own, start the listener with `create_schema=false`: see [Your own schema](#your-own-schema).
 
-A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400` and a role without `INSERT` on a table the export writes to answers `403` (`PERMISSION_DENIED`), which clients do not retry, and a transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they do.
+A table dropped or changed after startup fails each export to it with `503` until it is fixed: `the OpenTelemetry schema is missing: …` for a dropped table, and `invalid OpenTelemetry schema: column … is …, expected …` for a changed one. Other failures follow the OTLP retry rules: rejected data answers `400`, and a role with privileges on a table the export writes to, but without `INSERT` on it, answers `403` (`PERMISSION_DENIED`). Clients don't retry these. A transient server condition (a transaction conflict, out of memory, shutdown) answers `503`, which they retry. A role with no privilege on such a table also answers `503`, with `the OpenTelemetry schema is missing`, and so does a role that may not connect to the listener's database.
 
 Each export is written in one transaction, so a failed export stores nothing: a metrics export whose points span several `otel_metrics_*` tables is written to all of them or to none, and a client retry cannot duplicate the tables that succeeded the first time.
 
 ### Encodings
 
-Both OTLP encodings are accepted, and the response always uses the request's:
+Both OTLP encodings are accepted, and the answer to an export uses the request's. An error answered before the payload is decoded, such as `401`, `413` or `415`, is JSON in either case:
 
 | `Content-Type` | Notes |
 |---|---|
@@ -83,40 +69,9 @@ A request body is at most 100 MiB, and a larger one answers `413`. The limit app
 
 ### Batching
 
-Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, and a large export is parsed and inserted on several threads, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB as a batching proxy: the SDKs send to the collector, and its `batch` processor merges their exports into large requests to SereneDB:
+Send few large requests rather than many small ones. Each export is one transaction with a fixed cost, and a large export is parsed and inserted on several threads, so throughput grows with the request size up to the 100 MiB limit. SDKs export small batches, so put an OpenTelemetry Collector in front of SereneDB: the SDKs send to the collector, and it merges their exports into batches of 50000 to 100000 log records, spans or metric data points. Keep a batch small enough that its request stays under 100 MiB after decompression.
 
-```yaml
-processors:
-  batch:
-    send_batch_size: 50000
-    send_batch_max_size: 100000
-    timeout: 5s
-
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    auth:
-      authenticator: basicauth
-
-service:
-  pipelines:
-    logs:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp]
-```
-
-The batch sizes count items (log records, spans or metric data points), not bytes: keep `send_batch_max_size` low enough that a request stays under 100 MiB after decompression.
-
-The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. The collector's `otlphttp` exporter sends `sending_queue.num_consumers` exports at once, 10 by default; on a 16-core server:
-
-```yaml
-exporters:
-  otlphttp:
-    endpoint: http://serenedb:4318
-    sending_queue:
-      num_consumers: 16
-```
+The listener serves several exports at once, each on a connection of its own. When every export is a large batch, throughput and latency are best with about as many exports in flight as the server has CPU cores. [Batching](../integrations/opentelemetry-collector.md#batching) on the collector page shows both settings.
 
 Errors of the export itself use `google.rpc.Status`, encoded the same way as the request: `400` for an undecodable payload.
 

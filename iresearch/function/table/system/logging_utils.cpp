@@ -59,7 +59,7 @@ static unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, TableF
 			if (param.second.IsNull()) {
 				throw InvalidInputException("EnableLogging: level cannot be NULL");
 			}
-			result->config.level = EnumUtil::FromString<LogLevel>(param.second.ToString());
+			result->config.level = EnumFromString<LogLevel>(param.second.ToString());
 		} else if (key == "storage") {
 			storage_isset = true;
 			result->config.storage = param.second.ToString();

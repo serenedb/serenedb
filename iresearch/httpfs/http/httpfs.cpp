@@ -413,7 +413,7 @@ bool HTTPFileSystem::TryRangeRequest(FileHandle &handle, const string &url, cons
 
 		throw GetHTTPError(handle, *res, RequestType::GET_REQUEST, url);
 	}
-	throw IOException("Unknown error for HTTP %s to '%s'", EnumUtil::ToString(RequestType::GET_REQUEST), url);
+	throw IOException("Unknown error for HTTP %s to '%s'", magic_enum::enum_name(RequestType::GET_REQUEST), url);
 }
 
 bool HTTPFileSystem::ReadAt(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location,

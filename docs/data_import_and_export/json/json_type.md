@@ -25,7 +25,7 @@ The error names the byte of the input where parsing stopped, counted from 0, and
 
 <SqlLogicTest id="data_import_and_export/json/json_type/example_010" />
 
-Besides standard JSON, the `JSON` type accepts `NaN`, `Infinity` and `-Infinity` as numbers and a trailing comma after the last element of an array or the last member of an object, as the [JSON readers](../../data_import_and_export/json/loading_json.md#parsing-rules) do by default:
+Besides standard JSON, the `JSON` type accepts `NaN`, `Infinity` and `-Infinity` as numbers and a trailing comma after the last element of an array or the last member of an object, as the [JSON readers](../../data/formats/json.md#parsing-rules) do by default:
 
 <SqlLogicTest id="data_import_and_export/json/json_type/example_011" />
 

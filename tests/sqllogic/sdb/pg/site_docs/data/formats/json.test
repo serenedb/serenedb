@@ -1,0 +1,860 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "customer": "ana", "action": "login", "at": "2026-03-02 09:15:00", "device": {"os": "linux", "mobile": false}}\n{"id": 2, "customer": "ben", "action": "purchase", "at": "2026-03-02 09:20:00", "device": {"os": "ios", "mobile": true}, "amount": 49.9}\n{"id": 3, "customer": "ana", "action": "logout", "at": "2026-03-02 10:05:00", "device": {"os": "linux", "mobile": false}}' AS line
+) TO '${__TEST_DIR__}/events.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST: read_file
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM '/data/events.json'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/events.json'
+ORDER BY id;
+----
+id	customer	action	at	device	amount
+1	ana	login	2026-03-02 09:15:00	(linux,f)	NULL
+2	ben	purchase	2026-03-02 09:20:00	(ios,t)	49.9
+3	ana	logout	2026-03-02 10:05:00	(linux,f)	NULL
+
+# DOCS_TEST: read_nested
+
+# DOCS_TEST_RAW
+#| SELECT id, action, device.os AS os
+#| FROM read_json('/data/events.json')
+#| WHERE customer = 'ana'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, action, device.os AS os
+FROM read_json('${__TEST_DIR__}/events.json')
+WHERE customer = 'ana'
+ORDER BY id;
+----
+id	action	os
+1	login	linux
+3	logout	linux
+
+# DOCS_TEST: describe
+
+# DOCS_TEST_RAW
+#| DESCRIBE SELECT * FROM '/data/events.json';
+
+# DOCS_TEST_BODY
+
+query
+DESCRIBE SELECT * FROM '${__TEST_DIR__}/events.json';
+----
+column_name	column_type	null	key	default	extra
+id	BIGINT	YES	NULL	NULL	NULL
+customer	VARCHAR	YES	NULL	NULL	NULL
+action	VARCHAR	YES	NULL	NULL	NULL
+at	TIMESTAMP	YES	NULL	NULL	NULL
+device	STRUCT(os VARCHAR, mobile BOOLEAN)	YES	NULL	NULL	NULL
+amount	DOUBLE	YES	NULL	NULL	NULL
+
+# DOCS_TEST: mixed_types
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "reading": 10}\n{"id": 2, "reading": 20}\n{"id": 3, "reading": "n/a"}' AS line
+) TO '${__TEST_DIR__}/readings.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT id, reading, pg_typeof(reading) AS type
+#| FROM '/data/readings.json'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, reading, pg_typeof(reading) AS type
+FROM '${__TEST_DIR__}/readings.json'
+ORDER BY id;
+----
+id	reading	type
+1	10	json
+2	20	json
+3	"n/a"	json
+
+# DOCS_TEST: sample_size
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/readings.json', sample_size = 2)
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query error
+SELECT *
+FROM read_json('${__TEST_DIR__}/readings.json', sample_size = 2)
+ORDER BY id;
+----
+db error: ERROR: JSON transform error in file "<slt:ignore>", in line 3: Could not convert string '"n/a"' to BIGINT
+Try increasing 'sample_size', reducing 'maximum_depth', specifying 'columns', 'format' or 'records' manually, setting 'ignore_errors' to true, or setting 'union_by_name' to true when reading multiple files with a different structure.
+
+
+# DOCS_TEST: columns
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/events.json', columns = {id: 'INTEGER', customer: 'TEXT', amount: 'NUMERIC(10,2)'})
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_json('${__TEST_DIR__}/events.json', columns = {id: 'INTEGER', customer: 'TEXT', amount: 'NUMERIC(10,2)'})
+ORDER BY id;
+----
+id	customer	amount
+1	ana	NULL
+2	ben	49.90
+3	ana	NULL
+
+# DOCS_TEST: date_formats
+
+statement ok
+COPY (
+    SELECT '{"id": 1, "day": "02/03/2026", "at": "02/03/2026 10:30"}' AS line
+) TO '${__TEST_DIR__}/visits.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT day, at, pg_typeof(day) AS day_type, pg_typeof(at) AS at_type
+#| FROM read_json('/data/visits.json', dateformat = '%d/%m/%Y', timestampformat = '%d/%m/%Y %H:%M');
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, at, pg_typeof(day) AS day_type, pg_typeof(at) AS at_type
+FROM read_json('${__TEST_DIR__}/visits.json', dateformat = '%d/%m/%Y', timestampformat = '%d/%m/%Y %H:%M');
+----
+day	at	day_type	at_type
+2026-03-02	2026-03-02 10:30:00	date	timestamp without time zone
+
+# DOCS_TEST: format_array
+
+statement ok
+COPY (
+    SELECT E'[\n  {"id": 1, "name": "Ada"},\n  {"id": 2, "name": "Bob"}\n]' AS line
+) TO '${__TEST_DIR__}/people.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/people.json')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_json('${__TEST_DIR__}/people.json')
+ORDER BY id;
+----
+id	name
+1	Ada
+2	Bob
+
+# DOCS_TEST: format_unstructured
+
+statement ok
+COPY (
+    SELECT E'{\n  "id": 1,\n  "name": "Ada"\n}\n{\n  "id": 2,\n  "name": "Bob"\n}' AS line
+) TO '${__TEST_DIR__}/people_pretty.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/people_pretty.json', format = 'unstructured')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_json('${__TEST_DIR__}/people_pretty.json', format = 'unstructured')
+ORDER BY id;
+----
+id	name
+1	Ada
+2	Bob
+
+# DOCS_TEST: format_error
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_json('/data/events.json', format = 'array');
+
+# DOCS_TEST_BODY
+
+query error
+SELECT *
+FROM read_json('${__TEST_DIR__}/events.json', format = 'array');
+----
+db error: ERROR: Expected top-level JSON array with format='array', but first character is '{' in file "<slt:ignore>".
+ Try setting format='auto' or format='newline_delimited'.
+
+
+# DOCS_TEST: records_false
+
+statement ok
+COPY (
+    SELECT E'[1, 2, 3]\n[4, 5]' AS line
+) TO '${__TEST_DIR__}/batches.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT json AS batch, len(json) AS size
+#| FROM read_json('/data/batches.json')
+#| ORDER BY size DESC;
+
+# DOCS_TEST_BODY
+
+query
+SELECT json AS batch, len(json) AS size
+FROM read_json('${__TEST_DIR__}/batches.json')
+ORDER BY size DESC;
+----
+batch	size
+{1,2,3}	3
+{4,5}	2
+
+# DOCS_TEST: records_false_objects
+
+# DOCS_TEST_RAW
+#| SELECT json, json.name AS name
+#| FROM read_json('/data/people.json', records = false)
+#| ORDER BY json.id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT json, json.name AS name
+FROM read_json('${__TEST_DIR__}/people.json', records = false)
+ORDER BY json.id;
+----
+json	name
+(1,Ada)	Ada
+(2,Bob)	Bob
+
+# DOCS_TEST: json_objects
+
+# DOCS_TEST_RAW
+#| SELECT json
+#| FROM read_json_objects('/data/events.json')
+#| WHERE json ->> 'action' = 'purchase';
+
+# DOCS_TEST_BODY
+
+query
+SELECT json
+FROM read_json_objects('${__TEST_DIR__}/events.json')
+WHERE json ->> 'action' = 'purchase';
+----
+json
+{"id": 2, "customer": "ben", "action": "purchase", "at": "2026-03-02 09:20:00", "device": {"os": "ios", "mobile": true}, "amount": 49.9}
+
+# DOCS_TEST: many_files
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "customer": "ana"}\n{"id": 2, "customer": "ben"}' AS line
+) TO '${__TEST_DIR__}/day_1.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+statement ok
+COPY (
+    SELECT E'{"id": 3, "customer": "cy", "coupon": "SPRING"}' AS line
+) TO '${__TEST_DIR__}/day_2.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT id, customer, coupon, parse_filename(filename) AS file
+#| FROM '/data/day_*.json'
+#| ORDER BY id;
+#|
+#| SELECT count(*) AS orders
+#| FROM read_json(['/data/day_1.json', '/data/day_2.json']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, customer, coupon, parse_filename(filename) AS file
+FROM '${__TEST_DIR__}/day_*.json'
+ORDER BY id;
+----
+id	customer	coupon	file
+1	ana	NULL	day_1.json
+2	ben	NULL	day_1.json
+3	cy	SPRING	day_2.json
+
+query
+SELECT count(*) AS orders
+FROM read_json(['${__TEST_DIR__}/day_1.json', '${__TEST_DIR__}/day_2.json']);
+----
+orders
+3
+
+# DOCS_TEST: compressed
+
+# DOCS_TEST_RAW
+#| COPY (SELECT * FROM '/data/events.json') TO '/data/events.json.gz';
+#|
+#| SELECT count(*) AS events
+#| FROM '/data/events.json.gz';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (SELECT * FROM '${__TEST_DIR__}/events.json') TO '${__TEST_DIR__}/events.json.gz';
+
+query
+SELECT count(*) AS events
+FROM '${__TEST_DIR__}/events.json.gz';
+----
+events
+3
+
+# DOCS_TEST: lenient
+
+statement ok
+COPY (
+    SELECT '{"a": NaN, "b": [1, 2,], "c": -Infinity,}' AS line
+) TO '${__TEST_DIR__}/lenient.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT a, b, c
+#| FROM read_json('/data/lenient.json');
+
+# DOCS_TEST_BODY
+
+query
+SELECT a, b, c
+FROM read_json('${__TEST_DIR__}/lenient.json');
+----
+a	b	c
+NaN	{1,2}	-Infinity
+
+# DOCS_TEST: strict
+
+# DOCS_TEST_RAW
+#| SELECT a, b, c
+#| FROM read_json('/data/lenient.json', strict = true);
+
+# DOCS_TEST_BODY
+
+query error
+SELECT a, b, c
+FROM read_json('${__TEST_DIR__}/lenient.json', strict = true);
+----
+db error: ERROR: Malformed JSON in file "<slt:ignore>", at byte 7 in record/value 1: unexpected character.
+
+
+# DOCS_TEST: deep_nesting
+
+statement ok
+COPY (
+    SELECT repeat('[', 100000) || repeat(']', 100000) AS line
+) TO '${__TEST_DIR__}/deep.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT json_array_length(json) AS length
+#| FROM read_ndjson_objects('/data/deep.json');
+
+# DOCS_TEST_BODY
+
+query
+SELECT json_array_length(json) AS length
+FROM read_ndjson_objects('${__TEST_DIR__}/deep.json');
+----
+length
+1
+
+# DOCS_TEST: ignore_errors
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "name": "Ada"}\n{"id": 2, "name": \n{"id": 3, "name": "Cy"}\n{"id": "four", "name": "Dee"}' AS line
+) TO '${__TEST_DIR__}/broken.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT id, name
+#| FROM read_json('/data/broken.json', columns = {id: 'INTEGER', name: 'TEXT'}, ignore_errors = true)
+#| ORDER BY id, name;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, name
+FROM read_json('${__TEST_DIR__}/broken.json', columns = {id: 'INTEGER', name: 'TEXT'}, ignore_errors = true)
+ORDER BY id, name;
+----
+id	name
+1	Ada
+3	Cy
+NULL	Dee
+NULL	NULL
+
+# DOCS_TEST: filter_explain
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('apple', 50),
+    ('banana', 150),
+    ('cherry', 250)
+) AS t(name, price) ORDER BY price) TO '${__TEST_DIR__}/prices.json' (FORMAT json);
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact)
+#| SELECT name
+#| FROM read_json('/data/prices.json')
+#| WHERE price > 100;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT name
+FROM read_json('${__TEST_DIR__}/prices.json')
+WHERE price > 100;
+----
+QUERY PLAN
+READ_JSON (est=1) Function: READ_JSON; Projections: name; Column Filter: (price > 100)
+
+# DOCS_TEST: filter_nested
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact)
+#| SELECT id
+#| FROM read_json('/data/events.json')
+#| WHERE device.os = 'ios';
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id
+FROM read_json('${__TEST_DIR__}/events.json')
+WHERE device.os = 'ios';
+----
+QUERY PLAN
+READ_JSON (est=1) Function: READ_JSON; Projections: id; Column Filter: (struct_extract(device, 'os') = 'ios')
+
+# DOCS_TEST: filter_skips_values
+
+# DOCS_TEST_RAW
+#| SELECT id, reading
+#| FROM read_json('/data/readings.json', columns = {id: 'INTEGER', reading: 'INTEGER'})
+#| WHERE id = 1;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, reading
+FROM read_json('${__TEST_DIR__}/readings.json', columns = {id: 'INTEGER', reading: 'INTEGER'})
+WHERE id = 1;
+----
+id	reading
+1	10
+
+# DOCS_TEST: create_table
+
+# DOCS_TEST_RAW
+#| CREATE TABLE events AS
+#|     SELECT * FROM '/data/events.json';
+#|
+#| SELECT customer, count(*) AS events
+#| FROM events
+#| GROUP BY customer
+#| ORDER BY customer;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE events AS
+    SELECT * FROM '${__TEST_DIR__}/events.json';
+
+query
+SELECT customer, count(*) AS events
+FROM events
+GROUP BY customer
+ORDER BY customer;
+----
+customer	events
+ana	2
+ben	1
+
+# DOCS_TEST: copy_from
+
+# DOCS_TEST_RAW
+#| CREATE TABLE purchases (amount NUMERIC(10,2), id INTEGER, customer TEXT);
+#|
+#| COPY purchases FROM '/data/events.json';
+#|
+#| SELECT id, customer, amount
+#| FROM purchases
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE purchases (amount NUMERIC(10,2), id INTEGER, customer TEXT);
+
+statement ok
+COPY purchases FROM '${__TEST_DIR__}/events.json';
+
+query
+SELECT id, customer, amount
+FROM purchases
+ORDER BY id;
+----
+id	customer	amount
+1	ana	NULL
+2	ben	49.90
+3	ana	NULL
+
+# DOCS_TEST: copy_from_option
+
+# DOCS_TEST_RAW
+#| COPY purchases FROM '/data/events.json' (FILENAME true);
+
+# DOCS_TEST_BODY
+
+statement error
+COPY purchases FROM '${__TEST_DIR__}/events.json' (FILENAME true);
+----
+db error: ERROR: Unsupported option for COPY FROM: "filename"
+
+
+# DOCS_TEST: insert_select
+
+# DOCS_TEST_RAW
+#| CREATE TABLE sales (customer TEXT, amount NUMERIC(10,2));
+#|
+#| INSERT INTO sales
+#|     SELECT customer, amount
+#|     FROM read_json('/data/events.json')
+#|     WHERE action = 'purchase';
+#|
+#| SELECT customer, amount
+#| FROM sales;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE sales (customer TEXT, amount NUMERIC(10,2));
+
+statement ok
+INSERT INTO sales
+    SELECT customer, amount
+    FROM read_json('${__TEST_DIR__}/events.json')
+    WHERE action = 'purchase';
+
+query
+SELECT customer, amount
+FROM sales;
+----
+customer	amount
+ben	49.90
+
+# DOCS_TEST: copy_to
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT id, customer, at, device
+#|     FROM events
+#|     ORDER BY id
+#| ) TO '/data/events_out.json';
+#|
+#| SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line
+#| FROM read_text('/data/events_out.json');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT id, customer, at, device
+    FROM events
+    ORDER BY id
+) TO '${__TEST_DIR__}/events_out.json';
+
+query
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line
+FROM read_text('${__TEST_DIR__}/events_out.json');
+----
+line
+{"id":1,"customer":"ana","at":"2026-03-02 09:15:00","device":{"os":"linux","mobile":false}}
+{"id":2,"customer":"ben","at":"2026-03-02 09:20:00","device":{"os":"ios","mobile":true}}
+{"id":3,"customer":"ana","at":"2026-03-02 10:05:00","device":{"os":"linux","mobile":false}}
+
+# DOCS_TEST: copy_table_to
+
+# DOCS_TEST_RAW
+#| COPY events TO '/data/events_all.json';
+#|
+#| SELECT count(*) AS events
+#| FROM '/data/events_all.json';
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY events TO '${__TEST_DIR__}/events_all.json';
+
+query
+SELECT count(*) AS events
+FROM '${__TEST_DIR__}/events_all.json';
+----
+events
+3
+
+# DOCS_TEST: copy_to_array
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT id, customer
+#|     FROM events
+#|     ORDER BY id
+#| ) TO '/data/customers.json' (ARRAY true);
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT id, customer
+    FROM events
+    ORDER BY id
+) TO '${__TEST_DIR__}/customers.json' (ARRAY true);
+
+# DOCS_TEST_END
+
+query
+SELECT content = E'[\n\t{"id":1,"customer":"ana"},\n\t{"id":2,"customer":"ben"},\n\t{"id":3,"customer":"ana"}\n]\n' AS matches
+FROM read_text('${__TEST_DIR__}/customers.json');
+----
+matches
+t
+
+# DOCS_TEST: copy_from_array
+
+# DOCS_TEST_RAW
+#| CREATE TABLE customers (id INTEGER, customer TEXT);
+#|
+#| COPY customers FROM '/data/customers.json' (ARRAY true);
+#|
+#| SELECT id, customer
+#| FROM customers
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE customers (id INTEGER, customer TEXT);
+
+statement ok
+COPY customers FROM '${__TEST_DIR__}/customers.json' (ARRAY true);
+
+query
+SELECT id, customer
+FROM customers
+ORDER BY id;
+----
+id	customer
+1	ana
+2	ben
+3	ana
+
+# DOCS_TEST: copy_to_formats
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT 1 AS id, DATE '2026-03-02' AS day, TIMESTAMP '2026-03-02 10:30:00' AS at
+#| ) TO '/data/visits_out.json' (DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%d/%m/%Y %H:%M');
+#|
+#| SELECT content
+#| FROM read_text('/data/visits_out.json');
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT 1 AS id, DATE '2026-03-02' AS day, TIMESTAMP '2026-03-02 10:30:00' AS at
+) TO '${__TEST_DIR__}/visits_out.json' (DATEFORMAT '%d/%m/%Y', TIMESTAMPFORMAT '%d/%m/%Y %H:%M');
+
+query
+SELECT rtrim(content, chr(10)) AS content
+FROM read_text('${__TEST_DIR__}/visits_out.json');
+----
+content
+{"id":1,"day":"02/03/2026","at":"02/03/2026 10:30"}
+
+# DOCS_TEST: export_database
+
+# DOCS_TEST_RAW
+#| EXPORT DATABASE '/data/backup' (FORMAT json);
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/json_backup' (FORMAT json);
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS events
+FROM '${__TEST_DIR__}/json_backup/public_events.json';
+----
+events
+3
+
+# DOCS_TEST: geojson
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT 1 AS id, 'Paris' AS name, ST_Point(2.35, 48.86) AS geom
+#|     UNION ALL
+#|     SELECT 2, 'Rome', ST_Point(12.5, 41.9)
+#|     ORDER BY id
+#| ) TO '/data/cities.geojson' (FORMAT geojson);
+#|
+#| SELECT id, name, ST_AsText(geometry) AS geometry
+#| FROM '/data/cities.geojson'
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY (
+    SELECT 1 AS id, 'Paris' AS name, ST_Point(2.35, 48.86) AS geom
+    UNION ALL
+    SELECT 2, 'Rome', ST_Point(12.5, 41.9)
+    ORDER BY id
+) TO '${__TEST_DIR__}/cities.geojson' (FORMAT geojson);
+
+query
+SELECT id, name, ST_AsText(geometry) AS geometry
+FROM '${__TEST_DIR__}/cities.geojson'
+ORDER BY id;
+----
+id	name	geometry
+1	Paris	POINT (2.35 48.86)
+2	Rome	POINT (12.5 41.9)
+
+# DOCS_TEST_END
+
+query
+SELECT content = E'{"type":"FeatureCollection","features":[\n\t{"type":"Feature","id":1,"geometry":{"type":"Point","coordinates":[2.35,48.86]},"properties":{"name":"Paris"}},\n\t{"type":"Feature","id":2,"geometry":{"type":"Point","coordinates":[12.5,41.9]},"properties":{"name":"Rome"}}\n]}\n' AS matches
+FROM read_text('${__TEST_DIR__}/cities.geojson');
+----
+matches
+t
+
+# DOCS_TEST: query_values
+
+statement ok
+COPY (
+    SELECT E'{"id": 1, "tags": ["web", "promo"]}\n{"id": 2, "tags": ["app"]}' AS line
+) TO '${__TEST_DIR__}/tagged.json' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '');
+
+# DOCS_TEST_RAW
+#| SELECT id, tags -> 0 AS first_tag, tags ->> 1 AS second_tag
+#| FROM read_json('/data/tagged.json', columns = {id: 'INTEGER', tags: 'JSON'})
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, tags -> 0 AS first_tag, tags ->> 1 AS second_tag
+FROM read_json('${__TEST_DIR__}/tagged.json', columns = {id: 'INTEGER', tags: 'JSON'})
+ORDER BY id;
+----
+id	first_tag	second_tag
+1	"web"	promo
+2	"app"	NULL
+
+# DOCS_TEST: query_list
+
+# DOCS_TEST_RAW
+#| SELECT id, tags[1] AS first_tag
+#| FROM read_json('/data/tagged.json')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, tags[1] AS first_tag
+FROM read_json('${__TEST_DIR__}/tagged.json')
+ORDER BY id;
+----
+id	first_tag
+1	web
+2	app
+
+# DOCS_TEST: json_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE birds (id INTEGER, info JSON);
+
+statement ok
+INSERT INTO birds VALUES
+    (1, '{"family": "anatidae", "species": ["duck", "goose", "swan"]}');
+
+query
+SELECT
+    info['family'] AS family,
+    info['species'][0] AS first,
+    info['species'][-1] AS last,
+    info #>> '{species,1}' AS second
+FROM birds;
+----
+family	first	last	second
+"anatidae"	"duck"	"swan"	goose
+
+# DOCS_TEST: json_special_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '{"a.b": 1, "c[0]": 2}'::JSON -> 'a.b' AS dotted,
+    '{"a.b": 1, "c[0]": 2}'::JSON ->> 'c[0]' AS bracketed;
+----
+dotted	bracketed
+1	2
+
+# DOCS_TEST: json_path
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    json_value(info, '$.species[0]') AS by_path,
+    json_value(info, '/species/0') AS by_pointer,
+    json_value(info, '$.species[#-1]') AS from_end,
+    json_extract_string(info::TEXT, '$.species[*]') AS every_species
+FROM birds;
+----
+by_path	by_pointer	from_end	every_species
+"duck"	"duck"	"swan"	{duck,goose,swan}
+
+# DOCS_TEST: json_equality
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '[1,2]'::JSON = '[1, 2]'::JSON AS spacing,
+    '1'::JSON = '1.0'::JSON AS number_form,
+    '{"a":1,"b":2}'::JSON = '{"b":2,"a":1}'::JSON AS key_order,
+    '9'::JSON < '10'::JSON AS nine_before_ten;
+----
+spacing	number_form	key_order	nine_before_ten
+f	f	f	f

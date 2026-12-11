@@ -23,12 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -113,7 +113,7 @@ duckdb::InsertionOrderPreservingMap<std::string>
 SereneDBSearchDelete::ParamsToString() const {
   duckdb::InsertionOrderPreservingMap<std::string> result;
   result["Table"] = _table->name.GetIdentifierName();
-  result["Row Ids"] = duckdb::EnumUtil::ToString(_row_id_handling);
+  result["Row Ids"] = magic_enum::enum_name(_row_id_handling);
   return result;
 }
 

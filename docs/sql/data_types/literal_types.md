@@ -46,8 +46,7 @@ Examples:
 
 ## String Literals
 
-String literals are delimited using single quotes (`'`, apostrophe) and result in `STRING_LITERAL` values.
-Note that double quotes (`"`) cannot be used as string delimiter character: instead, double quotes are used to delimit [quoted identifiers](../../compatibility/keywords_and_identifiers.md#identifiers).
+String literals are delimited using single quotes (`'`, apostrophe) and result in `STRING_LITERAL` values. Note that double quotes (`"`) cannot be used as string delimiter character: instead, double quotes are used to delimit [quoted identifiers](../../reference/sql/identifiers-and-keywords.md#identifiers).
 
 ### String Literal Concatenation
 

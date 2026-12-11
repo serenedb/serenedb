@@ -1,7 +1,7 @@
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/logging/log_type.hpp"
@@ -147,10 +147,10 @@ InsertionOrderPreservingMap<string> PhysicalCTEConsumerSource::ParamsToString() 
 	InsertionOrderPreservingMap<string> result;
 	result["CTE Index"] = StringUtil::Format("%llu", cte_index.index);
 	auto consumer_mode = exchange->GetConsumerMode(consumer_idx);
-	result["CTE Mode"] = EnumUtil::ToString(consumer_mode);
+	result["CTE Mode"] = magic_enum::enum_name(consumer_mode);
 	result["Consumer"] = StringUtil::Format("%llu", consumer_idx);
 	if (consumer_mode == PipelineBroadcastExchangeConsumerMode::BUFFERED) {
-		result["Scan Mode"] = EnumUtil::ToString(exchange->GetConsumerScanMode(consumer_idx));
+		result["Scan Mode"] = magic_enum::enum_name(exchange->GetConsumerScanMode(consumer_idx));
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
@@ -311,14 +311,14 @@ SinkResultType PhysicalCTE::Sink(ExecutionContext &context, DataChunk &chunk, Op
 		if (result == SinkResultType::BLOCKED) {
 			if (lstate.sink_execution_state != CTESinkExecutionState::BLOCKED) {
 				DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ExchangeBlocked",
-				           {{"mode", EnumUtil::ToString(lstate.execution_mode)}});
+				           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 				lstate.sink_execution_state = CTESinkExecutionState::BLOCKED;
 			}
 			return result;
 		}
 		if (result == SinkResultType::FINISHED && lstate.sink_execution_state != CTESinkExecutionState::STOPPED) {
 			DUCKDB_LOG(context.client, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerStoppedEarly",
-			           {{"mode", EnumUtil::ToString(lstate.execution_mode)}});
+			           {{"mode", magic_enum::enum_name(lstate.execution_mode)}});
 			lstate.sink_execution_state = CTESinkExecutionState::STOPPED;
 		} else if (result != SinkResultType::FINISHED) {
 			lstate.sink_execution_state = CTESinkExecutionState::ACTIVE;
@@ -388,7 +388,7 @@ SinkFinalizeType PhysicalCTE::Finalize(Pipeline &pipeline, Event &event, ClientC
 		gstate.exchange->Finish();
 		gstate.exchange->FinishDirectConsumers();
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCTE", "ProducerFinished",
-		           {{"mode", EnumUtil::ToString(gstate.execution_mode)}});
+		           {{"mode", magic_enum::enum_name(gstate.execution_mode)}});
 	}
 	return SinkFinalizeType::READY;
 }
@@ -586,7 +586,7 @@ InsertionOrderPreservingMap<string> PhysicalCTE::ParamsToString() const {
 		return result;
 	}
 	auto execution_mode = GetExecutionMode();
-	result["Execution Mode"] = EnumUtil::ToString(execution_mode);
+	result["Execution Mode"] = magic_enum::enum_name(execution_mode);
 	if (UseStreamingExchange() && exchange->RunToCompletion()) {
 		result["Run To Completion"] = "true";
 	}
@@ -610,7 +610,7 @@ InsertionOrderPreservingMap<string> PhysicalCTE::ParamsToString() const {
 	}
 	if (exchange) {
 		auto summary = exchange->GetConsumerSummary();
-		result["Order Mode"] = EnumUtil::ToString(exchange->OrderMode());
+		result["Order Mode"] = magic_enum::enum_name(exchange->OrderMode());
 		if (preferred_batch_size.IsValid()) {
 			result["Preferred Batch Size"] = StringUtil::Format("%llu", preferred_batch_size.GetIndex());
 		}

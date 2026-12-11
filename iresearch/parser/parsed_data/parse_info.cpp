@@ -6,7 +6,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/role_spec.hpp"
 
@@ -54,7 +54,7 @@ string ParseInfo::TypeToString(CatalogType type) {
 		return "FOREIGN DATA WRAPPER";
 	default:
 		throw InternalException("ParseInfo::TypeToString for CatalogType with type: %s not implemented",
-		                        EnumUtil::ToString(type));
+		                        magic_enum::enum_name(type));
 	}
 }
 
@@ -64,7 +64,7 @@ string ParseInfo::RoutineKeyword(bool include_functions, bool include_procedures
 
 string RoleSpec::ToString() const {
 	if (type != RoleSpecType::NAME) {
-		return EnumUtil::ToString(type);
+		return string(magic_enum::enum_name(type));
 	}
 	if (IsPublic()) {
 		return "PUBLIC";

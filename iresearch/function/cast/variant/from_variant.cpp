@@ -12,7 +12,7 @@
 #include "iresearch/common/serializer/varint.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception/conversion_exception.hpp"
 
 namespace duckdb {
@@ -105,7 +105,7 @@ struct VariantBooleanConversion {
 	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
 		if (type_id != VariantLogicalType::BOOL_FALSE && type_id != VariantLogicalType::BOOL_TRUE) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = StringUtil::Format("Can't convert from VARIANT(%s)", magic_enum::enum_name(type_id));
 			}
 			return false;
 		}
@@ -122,7 +122,7 @@ struct VariantDirectConversion {
 	                    const EmptyConversionPayloadFromVariant &payload, string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = StringUtil::Format("Can't convert from VARIANT(%s)", magic_enum::enum_name(type_id));
 			}
 			return false;
 		}
@@ -134,7 +134,7 @@ struct VariantDirectConversion {
 	                    const StringConversionPayload &payload, string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = StringUtil::Format("Can't convert from VARIANT(%s)", magic_enum::enum_name(type_id));
 			}
 			return false;
 		}
@@ -154,7 +154,7 @@ struct VariantDecimalConversion {
 	                    const DecimalConversionPayloadFromVariant &payload, string &error) {
 		if (type_id != TYPE_ID) {
 			if (error.empty()) {
-				error = StringUtil::Format("Can't convert from VARIANT(%s)", EnumUtil::ToString(type_id));
+				error = StringUtil::Format("Can't convert from VARIANT(%s)", magic_enum::enum_name(type_id));
 			}
 			return false;
 		}
@@ -208,7 +208,7 @@ static bool CastVariantToPrimitive(FromVariantConversionData &conversion_data, V
 			auto cast_value = conversion_data.TryCastAs(value, target_type, nullptr, true);
 			if (!cast_value) {
 				conversion_data.error = StringUtil::Format("Can't convert VARIANT(%s) value '%s'",
-				                                           EnumUtil::ToString(type_id), value.ToString());
+				                                           magic_enum::enum_name(type_id), value.ToString());
 				cast_value = Value(target_type);
 				all_valid = false;
 			}
@@ -250,7 +250,7 @@ static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vec
 	if (!collection_result.success) {
 		conversion_data.error =
 		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		                       magic_enum::enum_name(collection_result.wrong_type));
 		return false;
 	}
 	idx_t total_children = 0;
@@ -323,7 +323,7 @@ static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Ve
 	if (!collection_result.success) {
 		conversion_data.error =
 		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		                       magic_enum::enum_name(collection_result.wrong_type));
 		return false;
 	}
 
@@ -386,7 +386,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
 	if (!collection_result.success) {
 		conversion_data.error =
 		    StringUtil::Format("Expected to find VARIANT(OBJECT), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		                       magic_enum::enum_name(collection_result.wrong_type));
 		return false;
 	}
 
@@ -467,7 +467,7 @@ static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Ve
 	if (!collection_result.success) {
 		conversion_data.error =
 		    StringUtil::Format("Expected to find VARIANT(ARRAY), found VARIANT(%s) instead, can't convert",
-		                       EnumUtil::ToString(collection_result.wrong_type));
+		                       magic_enum::enum_name(collection_result.wrong_type));
 		return false;
 	}
 
@@ -718,7 +718,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 				                                                                   count, row, decimal_payload);
 			default:
 				throw NotImplementedException("Can't convert VARIANT to DECIMAL value of physical type: %s",
-				                              EnumUtil::ToString(physical_type));
+				                              magic_enum::enum_name(physical_type));
 			};
 		}
 		case LogicalTypeId::TIME:

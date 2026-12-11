@@ -62,7 +62,7 @@ void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
   std::string bytes;
   const auto chain = buffer.ReleaseChain();
   for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
-    const auto data = chunk->Data(chunk->GetEnd());
+    const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
     bytes.append(reinterpret_cast<const char*>(data.data()), data.size());
   }
   struct Cell {

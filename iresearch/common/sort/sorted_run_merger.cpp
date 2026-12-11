@@ -327,7 +327,7 @@ SortedRunMergerLocalState::SortedRunMergerLocalState(SortedRunMergerGlobalState 
 			break;
 		default:
 			throw NotImplementedException("SortedRunMergerLocalState::SortedRunMergerLocalState for %s",
-			                              EnumUtil::ToString(iterator_state_type));
+			                              magic_enum::enum_name(iterator_state_type));
 		}
 	}
 }
@@ -487,7 +487,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundariesSwitch(SortedRunMerger
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ComputePartitionBoundariesSwitch for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -615,7 +615,7 @@ void SortedRunMergerLocalState::MergePartition(SortedRunMergerGlobalState &gstat
 		break;
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MergePartition for %s",
-		                              EnumUtil::ToString(iterator_state_type));
+		                              magic_enum::enum_name(iterator_state_type));
 	}
 }
 
@@ -629,7 +629,7 @@ void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState 
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MergePartitionSwitch for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -686,7 +686,7 @@ void SortedRunMergerLocalState::ScanPartition(SortedRunMergerGlobalState &gstate
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -720,7 +720,7 @@ void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState 
 #undef DUCKDB_SORT_KEY_CASE
 	default:
 		throw NotImplementedException("SortedRunMergerLocalState::MaterializePartition for %s",
-		                              EnumUtil::ToString(sort_key_type));
+		                              magic_enum::enum_name(sort_key_type));
 	}
 
 	// Add to global state

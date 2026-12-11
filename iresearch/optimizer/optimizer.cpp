@@ -188,7 +188,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 	{
 		MetricsTimer optimizer_timer;
 		if (profiler.IsEnabled()) {
-			optimizer_timer = profiler.StartTimerInternal("optimizer." + StringUtil::Lower(EnumUtil::ToString(type)));
+			optimizer_timer = profiler.StartTimerInternal("optimizer." + StringUtil::Lower(magic_enum::enum_name(type)));
 		}
 		// Fire anchored Before-rules registered for this built-in pass.
 		for (auto &ext : optimizer_extensions) {

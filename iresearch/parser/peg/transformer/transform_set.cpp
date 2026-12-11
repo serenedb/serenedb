@@ -8,6 +8,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -35,7 +36,7 @@ unique_ptr<SetStatement> TransformSetSearchPath(const Identifier &name, SetScope
 		if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 			auto &literal = expr.Cast<ConstantExpression>().GetLiteral();
 			if (literal.kind == LiteralKind::STRING && !literal.text.empty()) {
-				return absl::StrCat("\"", StringUtil::Replace(literal.text, "\"", "\"\""), "\"");
+				return SQLQuotedIdentifier::ToString(literal.text);
 			}
 			return literal.ToValue().ToString();
 		}

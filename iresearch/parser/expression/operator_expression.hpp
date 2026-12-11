@@ -13,7 +13,6 @@
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/vector.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 //! Represents a built-in operator expression

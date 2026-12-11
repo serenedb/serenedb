@@ -1,5 +1,4 @@
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -216,13 +215,11 @@ PEGTransformerFactory::TransformCopyFileNameIdentifierColId(PEGTransformer &tran
 
 Identifier PEGTransformerFactory::TransformIdentifierColId(PEGTransformer &transformer, const Identifier &identifier,
                                                            const vector<Identifier> &copy_file_name_suffix) {
-	if (copy_file_name_suffix.empty()) {
-		return identifier;
+	auto result = identifier.GetIdentifierName();
+	for (const auto &suffix : copy_file_name_suffix) {
+		absl::StrAppend(&result, ".", suffix.GetIdentifierName());
 	}
-	return Identifier(absl::StrCat(identifier.GetIdentifierName(), ".",
-	                               absl::StrJoin(copy_file_name_suffix, ".", [](std::string *out, const Identifier &suffix) {
-		                               out->append(suffix.GetIdentifierName());
-	                               })));
+	return Identifier(std::move(result));
 }
 
 vector<GenericCopyOption>

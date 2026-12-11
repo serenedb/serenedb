@@ -4,7 +4,6 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -75,10 +74,13 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 
 string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const string &col_label,
                                                       const optional<vector<string>> &dot_col_label) {
-	if (!dot_col_label || dot_col_label->empty()) {
-		return col_label;
+	auto result = col_label;
+	if (dot_col_label) {
+		for (const auto &label : *dot_col_label) {
+			absl::StrAppend(&result, ".", label);
+		}
 	}
-	return absl::StrCat(col_label, ".", absl::StrJoin(*dot_col_label, "."));
+	return result;
 }
 
 Identifier PEGTransformerFactory::TransformIndexType(PEGTransformer &transformer, const Identifier &identifier) {

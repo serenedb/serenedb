@@ -5,6 +5,7 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression_util.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -76,15 +77,13 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 // Table reference
 //===--------------------------------------------------------------------===//
 string MatchRecognizeRef::ToString() const {
-	const auto expression_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
-		out->append(expression->ToString());
-	};
-	const auto name_formatter = [](std::string *out, const string &name) {
-		out->append(SQLIdentifier::ToString(name));
-	};
 	auto result = absl::StrCat(input->ToString(), " MATCH_RECOGNIZE(");
 	if (!config->partition_expressions.empty()) {
-		absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(config->partition_expressions, ", ", expression_formatter),
+		absl::StrAppend(&result, "PARTITION BY ",
+		                absl::StrJoin(config->partition_expressions, ", ",
+		                              [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
+			                              out->append(expression->ToString());
+		                              }),
 		                " ");
 	}
 	if (!config->order_by_expressions.empty()) {
@@ -139,9 +138,9 @@ string MatchRecognizeRef::ToString() const {
 	absl::StrAppend(&result, "PATTERN (", config->pattern->ToString(), ")");
 	if (!config->subsets.empty()) {
 		absl::StrAppend(&result, " SUBSET ",
-		                absl::StrJoin(config->subsets, ", ", [&](std::string *out, const MatchRecognizeSubset &subset) {
+		                absl::StrJoin(config->subsets, ", ", [](std::string *out, const MatchRecognizeSubset &subset) {
 			                absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
-			                                absl::StrJoin(subset.members, ", ", name_formatter), ")");
+			                                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
 		                }));
 	}
 	if (config->define_auto) {

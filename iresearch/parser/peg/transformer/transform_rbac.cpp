@@ -1,5 +1,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -34,16 +35,11 @@ string TransformColIdName(PEGTransformer &transformer, ParseResult &col_id_pr) {
 
 // QualifiedName -> dotted "catalog.schema.name" (same as the TSDictionary path).
 string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_pr) {
-	auto name = transformer.Transform<QualifiedName>(qname_pr);
-	string result;
-	if (!name.Catalog().empty()) {
-		absl::StrAppend(&result, name.Catalog().GetIdentifierName(), ".");
-	}
-	if (!name.Schema().empty()) {
-		absl::StrAppend(&result, name.Schema().GetIdentifierName(), ".");
-	}
-	result += name.Name();
-	return result;
+	const auto name = transformer.Transform<QualifiedName>(qname_pr);
+	const auto &catalog = name.Catalog().GetIdentifierName();
+	const auto &schema = name.Schema().GetIdentifierName();
+	return absl::StrCat(catalog, catalog.empty() ? "" : ".", schema, schema.empty() ? "" : ".",
+	                    name.Name().GetIdentifierName());
 }
 
 // 'VALID' 'UNTIL' StringLiteral -> microseconds since the Unix epoch (UTC). The
@@ -226,10 +222,12 @@ string ObjectTypeKeyword(ParseResult &objtype) {
 	if (chosen.type == ParseResultType::KEYWORD) {
 		return StringUtil::Upper(chosen.Cast<KeywordParseResult>().keyword);
 	}
-	return absl::StrJoin(chosen.Cast<ListParseResult>().GetChildren(), " ",
-	                     [](std::string *out, const reference<ParseResult> &child) {
-		                     absl::StrAppend(out, StringUtil::Upper(child.get().Cast<KeywordParseResult>().keyword));
-	                     });
+	auto result = absl::StrJoin(chosen.Cast<ListParseResult>().GetChildren(), " ",
+	                            [](std::string *out, const reference<ParseResult> &child) {
+		                            out->append(child.get().Cast<KeywordParseResult>().keyword);
+	                            });
+	absl::AsciiStrToUpper(&result);
+	return result;
 }
 
 void SetObjectTarget(AlterPermissionsInfo &info, CatalogType type, QualifiedName name) {

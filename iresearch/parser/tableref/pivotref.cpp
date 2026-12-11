@@ -13,15 +13,9 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
-namespace {
-
-void PivotNameFormatter(std::string *out, const Identifier &name) {
-	out->append(SQLIdentifier::ToString(name));
-}
-
-} // namespace
 
 //===--------------------------------------------------------------------===//
 // PivotColumn
@@ -34,7 +28,7 @@ string PivotColumn::ToString() const {
 		if (unpivot_names.size() == 1) {
 			result = SQLIdentifier::ToString(unpivot_names[0]);
 		} else {
-			result = absl::StrCat("(", absl::StrJoin(unpivot_names, ", ", PivotNameFormatter), ")");
+			result = absl::StrCat("(", absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 		}
 	} else if (!pivot_expressions.empty()) {
 		// pivot
@@ -222,33 +216,27 @@ string PivotRef::ToString() const {
 	auto result = source->ToString();
 	if (!aggregates.empty()) {
 		// pivot
-		absl::StrAppend(&result, " PIVOT (",
-		                absl::StrJoin(aggregates, ", ", [](std::string *out, const unique_ptr<ParsedExpression> &aggr) {
-			                out->append(aggr->ToString());
-			                if (!aggr->GetAlias().empty()) {
-				                absl::StrAppend(out, " AS ", SQLIdentifier::ToString(aggr->GetAlias()));
-			                }
-		                }));
+		absl::StrAppend(&result, " PIVOT (", QueryNode::SelectListToString(aggregates));
 	} else if (unpivot_names.size() == 1) {
 		// unpivot
 		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "(",
 		                SQLIdentifier::ToString(unpivot_names[0]));
 	} else {
 		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
-		                absl::StrJoin(unpivot_names, ", ", PivotNameFormatter), ")");
+		                absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 	}
 	result += " FOR";
 	for (auto &pivot : pivots) {
 		absl::StrAppend(&result, " ", pivot.ToString());
 	}
 	if (!groups.empty()) {
-		absl::StrAppend(&result, " GROUP BY ", absl::StrJoin(groups, ", ", PivotNameFormatter));
+		absl::StrAppend(&result, " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()));
 	}
 	result += ")";
 	if (!alias.empty()) {
 		absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(alias));
 		if (!column_name_alias.empty()) {
-			absl::StrAppend(&result, "(", absl::StrJoin(column_name_alias, ", ", PivotNameFormatter), ")");
+			absl::StrAppend(&result, "(", absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()), ")");
 		}
 	}
 	return result;

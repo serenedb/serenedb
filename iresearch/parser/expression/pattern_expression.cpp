@@ -6,7 +6,6 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 

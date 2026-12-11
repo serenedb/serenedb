@@ -29,7 +29,7 @@ Literal Literal::Boolean(bool value) {
 }
 
 Literal Literal::Integer(int64_t value) {
-	return Literal(LiteralKind::INTEGER, std::to_string(value));
+	return Literal(LiteralKind::INTEGER, absl::StrCat(value));
 }
 
 static uint32_t PrefixedIntegerDigitBits(const string &text) {

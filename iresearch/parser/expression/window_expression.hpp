@@ -164,8 +164,8 @@ public:
 		return arguments;
 	}
 
-	static inline std::string_view ToUnits(const WindowBoundary boundary, const WindowBoundary rows,
-	                                       const WindowBoundary range, const WindowBoundary groups) {
+	static std::string_view ToUnits(const WindowBoundary boundary, const WindowBoundary rows,
+	                                const WindowBoundary range, const WindowBoundary groups) {
 		if (boundary == rows) {
 			return "ROWS";
 		} else if (boundary == range) {
@@ -177,13 +177,13 @@ public:
 
 	template <class T, class BASE, class ORDER_NODE>
 	static string ToString(const T &entry, const string &qualification, const string &function_name) {
-		// Start with function call - the qualification (if any) already ends in a "."
 		const auto expression_formatter = [](std::string *out, const unique_ptr<BASE> &expression) {
 			out->append(expression->ToString());
 		};
 		const auto order_formatter = [](std::string *out, const ORDER_NODE &order) {
 			out->append(order.ToString());
 		};
+		// Start with function call - the qualification (if any) already ends in a "."
 		auto result = absl::StrCat(qualification, function_name, "(");
 
 		//	Only one DISTINCT is allowed (on the first argument)

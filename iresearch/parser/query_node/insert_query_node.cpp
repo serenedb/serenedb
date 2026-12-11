@@ -28,12 +28,7 @@ string InsertQueryNode::ToString() const {
 		result += " BY NAME";
 	}
 	if (!columns.empty()) {
-		absl::StrAppend(&result, " (",
-		                absl::StrJoin(columns, ", ",
-		                              [](std::string *out, const Identifier &column) {
-			                              out->append(SQLIdentifier::ToString(column));
-		                              }),
-		                ")");
+		absl::StrAppend(&result, " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), ")");
 	}
 	result += " ";
 	auto values_list = GetValuesList();

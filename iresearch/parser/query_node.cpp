@@ -4,6 +4,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
@@ -17,28 +18,19 @@ CommonTableExpressionMap::CommonTableExpressionMap() {
 
 string CommonTableExpressionMap::ToString() const {
 	if (map.empty()) {
-		return string();
+		return {};
 	}
 	const bool has_recursive = absl::c_any_of(map, [](const auto &kv) {
 		return kv.second->query_node && kv.second->query_node->type == QueryNodeType::RECURSIVE_CTE_NODE;
 	});
-	const auto alias_formatter = [](std::string *out, const Identifier &alias) {
-		out->append(SQLIdentifier::ToString(alias));
-	};
-	const auto key_target_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &target) {
-		out->append(target->ToString());
-		if (target->HasAlias()) {
-			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(target->GetAlias()));
-		}
-	};
-	auto result = absl::StrJoin(map, ", ", [&](std::string *out, const auto &kv) {
+	auto result = absl::StrJoin(map, ", ", [](std::string *out, const auto &kv) {
 		auto &cte = *kv.second;
-		out->append(SQLIdentifier::ToString(kv.first));
+		SQLIdentifierFormatter()(out, kv.first);
 		if (!cte.aliases.empty()) {
-			absl::StrAppend(out, " (", absl::StrJoin(cte.aliases, ", ", alias_formatter), ")");
+			absl::StrAppend(out, " (", absl::StrJoin(cte.aliases, ", ", SQLIdentifierFormatter()), ")");
 		}
 		if (!cte.key_targets.empty()) {
-			absl::StrAppend(out, " USING KEY (", absl::StrJoin(cte.key_targets, ", ", key_target_formatter), ") ");
+			absl::StrAppend(out, " USING KEY (", QueryNode::SelectListToString(cte.key_targets), ") ");
 		}
 		if (cte.materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
 			out->append(" AS MATERIALIZED (");

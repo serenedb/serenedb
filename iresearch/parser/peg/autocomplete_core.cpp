@@ -71,11 +71,10 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 			str += suggestion.extra_char;
 		}
 		auto bonus = suggestion.score_bonus;
-		if (matches.find(str) != matches.end()) {
+		if (!matches.try_emplace(str, i).second) {
 			// entry already exists
 			continue;
 		}
-		matches[str] = i;
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);

@@ -7,7 +7,6 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/type_visitor.hpp"

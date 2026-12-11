@@ -157,20 +157,17 @@ private:
 	}
 };
 
-static PEGExpression BuildExpression(vector<PEGToken> &tokens) {
+static PEGExpression BuildExpression(const vector<PEGToken> &tokens) {
 	PEGExpressionParser parser(tokens);
 	return parser.Parse();
-	tokens.clear();
 }
 
 } // namespace
 
 void PEGParser::AddRule(string_t rule_name, PEGRule &&rule) {
-	auto entry = rules.find(rule_name.AsView());
-	if (entry != rules.end()) {
-		throw InternalException("Failed to parse grammar - duplicate rule name %s", rule_name.GetString());
+	if (!rules.try_emplace(rule_name.AsView(), std::move(rule)).second) {
+		throw InternalException("Failed to parse grammar - duplicate rule name %s", rule_name.AsView());
 	}
-	rules.emplace(rule_name.GetString(), std::move(rule));
 }
 
 void PEGParser::ParseRules(const char *grammar) {

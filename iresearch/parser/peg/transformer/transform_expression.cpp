@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 namespace duckdb {
 
@@ -618,10 +619,10 @@ PEGTransformerFactory::TransformArrayParensSelect(PEGTransformer &transformer,
 				}
 			} else if (sub_select) {
 				// if we have a SELECT we can push the ORDER BY clause into the SELECT list and reference it
-				auto alias = absl::StrCat("__array_internal_idx_", ++array_idx);
-				order.expression->SetAlias(Identifier(alias));
+				Identifier alias(absl::StrCat("__array_internal_idx_", ++array_idx));
+				order.expression->SetAlias(alias);
 				sub_select->select_list.push_back(std::move(order.expression));
-				order.expression = make_uniq<ColumnRefExpression>(Identifier(alias));
+				order.expression = make_uniq<ColumnRefExpression>(std::move(alias));
 			} else {
 				// otherwise we remove order qualifications
 				RemoveOrderQualificationRecursive(order.expression);
@@ -1070,9 +1071,7 @@ static std::string_view RegexMatchOperatorFunctionName(PEGTransformer &transform
 }
 
 static bool IsRegexMatchFunctionName(std::string_view name) {
-	if (StringUtil::StartsWith(name, "!")) {
-		name.remove_prefix(1);
-	}
+	absl::ConsumePrefix(&name, "!");
 	return name == "regexp_matches" || name == "regexp_full_match";
 }
 
@@ -1089,11 +1088,11 @@ static bool TryRemoveRegexOperatorNegation(Identifier &function_name) {
 }
 
 static bool TryRemoveRegexCaseInsensitiveSuffix(string &function_name) {
-	static constexpr const char *REGEX_CASE_INSENSITIVE_SUFFIX = "__case_insensitive";
+	constexpr std::string_view REGEX_CASE_INSENSITIVE_SUFFIX = "__case_insensitive";
 	if (!StringUtil::EndsWith(function_name, REGEX_CASE_INSENSITIVE_SUFFIX)) {
 		return false;
 	}
-	function_name.resize(function_name.size() - std::char_traits<char>::length(REGEX_CASE_INSENSITIVE_SUFFIX));
+	function_name.resize(function_name.size() - REGEX_CASE_INSENSITIVE_SUFFIX.size());
 	return true;
 }
 
@@ -1918,7 +1917,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCollateExpression(
 		} else if (collate_string_expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			auto &col_ref = collate_string_expr->Cast<ColumnRefExpression>();
 			collate_string = absl::StrJoin(col_ref.ColumnNames(), ".", [](std::string *out, const Identifier &name) {
-				absl::StrAppend(out, name.GetIdentifierName());
+				out->append(name.GetIdentifierName());
 			});
 		} else {
 			throw NotImplementedException("Unexpected expression encountered for collate, %s",
@@ -2030,14 +2029,14 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAnonymousParameter(
 
 	// Auto-increment the parameter count
 	idx_t known_param_index = transformer.ParamCount() + 1;
-	string identifier = absl::StrCat(known_param_index);
+	Identifier identifier(absl::StrCat(known_param_index));
 
 	// Register it
-	transformer.SetParam(Identifier(identifier), known_param_index, PreparedParamType::AUTO_INCREMENT);
+	transformer.SetParam(identifier, known_param_index, PreparedParamType::AUTO_INCREMENT);
 	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
 	transformer.has_anonymous_parameters = true;
 
-	expr->IdentifierMutable() = Identifier(identifier);
+	expr->IdentifierMutable() = std::move(identifier);
 	return std::move(expr);
 }
 
@@ -2065,17 +2064,17 @@ PEGTransformerFactory::TransformQuestionMarkNumberedParameter(PEGTransformer &tr
 	const auto param_number = TransformParameterNumber(*number_literal, "?");
 
 	auto expr = make_uniq<ParameterExpression>();
-	string identifier = std::to_string(param_number);
+	Identifier identifier(absl::StrCat(param_number));
 	idx_t known_param_index = DConstants::INVALID_INDEX;
 
-	transformer.GetParam(Identifier(identifier), known_param_index, PreparedParamType::POSITIONAL);
+	transformer.GetParam(identifier, known_param_index, PreparedParamType::POSITIONAL);
 
 	if (known_param_index == DConstants::INVALID_INDEX) {
 		known_param_index = NumericCast<idx_t>(param_number);
-		transformer.SetParam(Identifier(identifier), known_param_index, PreparedParamType::POSITIONAL);
+		transformer.SetParam(identifier, known_param_index, PreparedParamType::POSITIONAL);
 	}
 
-	expr->IdentifierMutable() = Identifier(identifier);
+	expr->IdentifierMutable() = std::move(identifier);
 	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
 	return std::move(expr);
 }
@@ -2087,17 +2086,17 @@ PEGTransformerFactory::TransformNumberedParameter(PEGTransformer &transformer,
 	const auto param_number = TransformParameterNumber(*number_literal, "$");
 
 	auto expr = make_uniq<ParameterExpression>();
-	string identifier = std::to_string(param_number);
+	Identifier identifier(absl::StrCat(param_number));
 	idx_t known_param_index = DConstants::INVALID_INDEX;
 
-	transformer.GetParam(Identifier(identifier), known_param_index, PreparedParamType::POSITIONAL);
+	transformer.GetParam(identifier, known_param_index, PreparedParamType::POSITIONAL);
 
 	if (known_param_index == DConstants::INVALID_INDEX) {
 		known_param_index = NumericCast<idx_t>(param_number);
-		transformer.SetParam(Identifier(identifier), known_param_index, PreparedParamType::POSITIONAL);
+		transformer.SetParam(identifier, known_param_index, PreparedParamType::POSITIONAL);
 	}
 
-	expr->IdentifierMutable() = Identifier(identifier);
+	expr->IdentifierMutable() = std::move(identifier);
 	transformer.SetParamCount(MaxValue<idx_t>(transformer.ParamCount(), known_param_index));
 	transformer.has_anonymous_parameters = true;
 	return std::move(expr);

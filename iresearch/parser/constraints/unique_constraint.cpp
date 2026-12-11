@@ -31,11 +31,7 @@ UniqueConstraint::UniqueConstraint(vector<Identifier> columns, const bool is_pri
 string UniqueConstraint::ToString() const {
 	const bool has_check_mode = check_mode != ConstraintCheckMode::DEFAULT;
 	return absl::StrCat(is_primary_key ? "PRIMARY KEY(" : "UNIQUE(",
-	                    absl::StrJoin(columns, ", ",
-	                                  [](std::string *out, const Identifier &column) {
-		                                  out->append(SQLIdentifier::ToString(column));
-	                                  }),
-	                    ")", has_check_mode ? " " : "",
+	                    absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), ")", has_check_mode ? " " : "",
 	                    has_check_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 }
 

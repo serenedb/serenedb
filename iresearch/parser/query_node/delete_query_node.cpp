@@ -1,6 +1,4 @@
 #include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -11,7 +9,6 @@ DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE)
 }
 
 string DeleteQueryNode::ToString() const {
-	if (is_truncate) {
 	const auto table_formatter = [](std::string *out, const unique_ptr<TableRef> &target) {
 		out->append(target->ToString());
 	};

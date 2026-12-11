@@ -2,11 +2,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#ifdef PEG_PARSER_SOURCE_FILE
-#include <fstream>
-#else
 #include "iresearch/parser/peg/inlined_grammar.hpp"
-#endif
 
 namespace duckdb {
 
@@ -27,17 +23,7 @@ ParsedGrammar ParsedGrammar::Parse(const char *grammar) {
 }
 
 ParsedGrammar ParsedGrammar::CreateDefault() {
-#ifdef PEG_PARSER_SOURCE_FILE
-	std::ifstream t(PEG_PARSER_SOURCE_FILE);
-	std::stringstream buffer;
-	buffer << t.rdbuf();
-	auto grammar_string = buffer.str();
-
-	const char *grammar = grammar_string.c_str();
-#else
-	const char *grammar = const_char_ptr_cast(INLINED_PEG_GRAMMAR);
-#endif
-	auto result = Parse(grammar);
+	auto result = Parse(const_char_ptr_cast(INLINED_PEG_GRAMMAR));
 	PEGTransformerFactory::RegisterDefaultTransforms(result);
 	return result;
 }

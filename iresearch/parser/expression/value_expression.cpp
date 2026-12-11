@@ -1,4 +1,3 @@
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"

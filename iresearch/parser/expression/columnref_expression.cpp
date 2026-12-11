@@ -75,9 +75,7 @@ Identifier ColumnRefExpression::GetName() const {
 }
 
 string ColumnRefExpression::ToString() const {
-	return absl::StrJoin(column_names, ".", [](std::string *out, const Identifier &name) {
-		out->append(SQLIdentifier::ToString(name));
-	});
+	return absl::StrJoin(column_names, ".", SQLIdentifierFormatter());
 }
 
 } // namespace duckdb

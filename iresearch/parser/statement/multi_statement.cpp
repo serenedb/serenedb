@@ -1,6 +1,5 @@
 #include "iresearch/parser/statement/multi_statement.hpp"
 
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -20,8 +19,8 @@ unique_ptr<SQLStatement> MultiStatement::Copy() const {
 }
 
 string MultiStatement::ToString() const {
-	auto result = absl::StrJoin(statements, ";",
-	                            [](std::string *out, const auto &stmt) { absl::StrAppend(out, stmt->ToString()); });
+	auto result =
+	    absl::StrJoin(statements, ";", [](std::string *out, const auto &stmt) { out->append(stmt->ToString()); });
 	result += ";";
 	return result;
 }

@@ -16,12 +16,12 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -437,7 +437,7 @@ ParseResultAllocator::ParseResultAllocator() : arena(Allocator::DefaultAllocator
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {
-	if (absl::c_none_of(text, [](char c) { return c >= 'A' && c <= 'Z'; })) {
+	if (StringUtil::IsLower(text)) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
@@ -446,7 +446,7 @@ std::string_view ParseResultAllocator::Lower(std::string_view text) {
 }
 
 std::string_view ParseResultAllocator::Upper(std::string_view text) {
-	if (absl::c_none_of(text, [](char c) { return c >= 'a' && c <= 'z'; })) {
+	if (StringUtil::IsUpper(text)) {
 		return text;
 	}
 	auto data = AllocateText(text.size());

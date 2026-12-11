@@ -20,16 +20,13 @@ string StarExpression::ToString() const {
 	if (expr) {
 		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
 	}
-	string result = columns ? "COLUMNS(" : "";
-	if (relation_name.empty()) {
-		result += "*";
-	} else {
-		absl::StrAppend(&result, SQLIdentifier::ToString(relation_name), ".*");
-	}
+	const bool has_relation = !relation_name.empty();
+	auto result = absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
+	                           has_relation ? ".*" : "*");
 	if (!exclude_list.empty()) {
 		absl::StrAppend(&result, " EXCLUDE (",
 		                absl::StrJoin(exclude_list, ", ",
-		                              [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.ToString()); }),
+		                              [](std::string *out, const auto &entry) { out->append(entry.ToString()); }),
 		                ")");
 	}
 	if (!replace_list.empty()) {

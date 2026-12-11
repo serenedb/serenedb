@@ -20,15 +20,12 @@ ForeignKeyConstraint::ForeignKeyConstraint(vector<Identifier> pk_columns, vector
 string ForeignKeyConstraint::ToString() const {
 	if (info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 	    info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-		const auto column_formatter = [](std::string *out, const Identifier &column) {
-			out->append(SQLIdentifier::ToString(column));
-		};
 		const bool has_schema = !info.schema.empty() && info.schema != DEFAULT_SCHEMA;
-		auto base = absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", column_formatter), ") REFERENCES ",
-		                         has_schema ? SQLIdentifier::ToString(info.schema) : "", has_schema ? "." : "",
-		                         SQLIdentifier::ToString(info.table));
+		auto base = absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", SQLIdentifierFormatter()),
+		                         ") REFERENCES ", has_schema ? SQLIdentifier::ToString(info.schema) : "",
+		                         has_schema ? "." : "", SQLIdentifier::ToString(info.table));
 		if (!pk_columns.empty()) {
-			absl::StrAppend(&base, "(", absl::StrJoin(pk_columns, ", ", column_formatter), ")");
+			absl::StrAppend(&base, "(", absl::StrJoin(pk_columns, ", ", SQLIdentifierFormatter()), ")");
 		}
 		return base;
 	}

@@ -789,13 +789,13 @@ string SQLFormatter::InlineStructLiterals(const string &formatted) const {
 				close_line++;
 			}
 			if (found_close && close_line > i + 1) {
-				// Build the flat content inside the braces.
-				string flat;
-				for (idx_t k = i + 1; k < close_line; k++) {
-					absl::StrAppend(&flat, flat.empty() ? "" : " ", TrimLeft(lines[k]));
-				}
 				// Merge: line with '{' + space + flat content + space + '}'
-				auto merged = absl::StrCat(line, " ", flat, " }");
+				auto merged = absl::StrCat(line, " ");
+				const auto flat_start = merged.size();
+				for (idx_t k = i + 1; k < close_line; k++) {
+					absl::StrAppend(&merged, merged.size() == flat_start ? "" : " ", TrimLeft(lines[k]));
+				}
+				merged += " }";
 				if (Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
 					out.push_back(std::move(merged));
 					i = close_line + 1;
@@ -876,11 +876,10 @@ string SQLFormatter::MergeShortClauses(const string &formatted) const {
 					}
 				}
 				if (!has_inner_comment) {
-					const auto flat = absl::StrJoin(lines.begin() + i + 1, lines.begin() + content_end, " ",
-					                                [](std::string *out, const string &content_line) {
-						                                absl::StrAppend(out, TrimLeft(content_line));
-					                                });
-					auto merged = absl::StrCat(string(clause_ind, ' '), trimmed, " ", flat);
+					auto merged = absl::StrCat(string(clause_ind, ' '), trimmed);
+					for (idx_t k = i + 1; k < content_end; k++) {
+						absl::StrAppend(&merged, " ", TrimLeft(lines[k]));
+					}
 					// Always merge when there's only one content line — splitting
 					// doesn't save space, it just adds indentation overhead.
 					bool single_content = (content_end == i + 2);
@@ -1457,11 +1456,10 @@ string SQLFormatter::ExpandCaseExpressions(const string &formatted) const {
 					out.push_back(absl::StrCat(branch_ind, branch));
 				}
 
-				out.push_back(absl::StrCat(case_ind, line_view.substr(end_pos, 3), line_view.substr(end_pos + 3)));
+				out.push_back(absl::StrCat(case_ind, line_view.substr(end_pos)));
 			} else {
 				// CASE is not after '(' — expand in place using CASE position.
 				const string branch_indent(case_pos + config.indent_size, ' ');
-				const string end_indent(case_pos, ' ');
 
 				out.push_back(line.substr(0, case_pos + 4));
 
@@ -1469,7 +1467,7 @@ string SQLFormatter::ExpandCaseExpressions(const string &formatted) const {
 					out.push_back(absl::StrCat(branch_indent, branch));
 				}
 
-				out.push_back(absl::StrCat(end_indent, line_view.substr(end_pos, 3), line_view.substr(end_pos + 3)));
+				out.push_back(absl::StrCat(string(case_pos, ' '), line_view.substr(end_pos)));
 			}
 		}
 

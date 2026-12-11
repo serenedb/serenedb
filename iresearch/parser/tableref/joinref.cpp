@@ -5,6 +5,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 
@@ -64,12 +65,7 @@ string JoinRef::ToString() const {
 		D_ASSERT(using_columns.empty());
 		absl::StrAppend(&result, " ON (", condition->ToString(), ")");
 	} else if (!using_columns.empty()) {
-		absl::StrAppend(&result, " USING (",
-		                absl::StrJoin(using_columns, ", ",
-		                              [](std::string *out, const Identifier &column) {
-			                              out->append(SQLIdentifier::ToString(column));
-		                              }),
-		                ")");
+		absl::StrAppend(&result, " USING (", absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()), ")");
 	}
 	if (!is_implicit) {
 		result += ")";

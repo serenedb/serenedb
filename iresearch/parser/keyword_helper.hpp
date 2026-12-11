@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/simplified_token.hpp"
 
 namespace duckdb {
@@ -34,6 +35,11 @@ public:
 	WriteOptionallyQuoted(const string &text, char quote = '"', bool allow_caps = true);
 
 	static string WriteQuotedAndEscaped(std::string_view text, char quote);
+};
+
+struct SQLIdentifierFormatter {
+	void operator()(std::string *out, std::string_view identifier) const;
+	void operator()(std::string *out, const Identifier &identifier) const;
 };
 
 } // namespace duckdb

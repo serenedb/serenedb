@@ -1,4 +1,5 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -71,12 +72,7 @@ string MergeIntoAction::ToString() const {
 	case MergeActionType::MERGE_INSERT:
 		absl::StrAppend(&result, "INSERT ", by_name);
 		if (!insert_columns.empty()) {
-			absl::StrAppend(&result, "(",
-			                absl::StrJoin(insert_columns, ", ",
-			                              [](std::string *out, const Identifier &column) {
-				                              out->append(SQLIdentifier::ToString(column));
-			                              }),
-			                ") ");
+			absl::StrAppend(&result, "(", absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter()), ") ");
 		}
 		if (expressions.empty()) {
 			result += default_values ? "DEFAULT VALUES" : "*";

@@ -1,7 +1,5 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

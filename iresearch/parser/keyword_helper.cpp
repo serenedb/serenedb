@@ -55,7 +55,7 @@ string KeywordHelper::WriteQuoted(std::string_view text, char quote) {
 	return WriteQuotedAndEscaped(text, quote);
 }
 
-static bool RequiresQuotesForPrinting(const string &text, bool allow_caps) {
+static bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
 	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
 	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
 	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
@@ -92,6 +92,18 @@ string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
 
 string SQLString::ToString(std::string_view literal) {
 	return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
+}
+
+void SQLIdentifierFormatter::operator()(std::string *out, std::string_view identifier) const {
+	if (RequiresQuotesForPrinting(identifier, true)) {
+		out->append(KeywordHelper::WriteQuotedAndEscaped(identifier, '"'));
+	} else {
+		out->append(identifier);
+	}
+}
+
+void SQLIdentifierFormatter::operator()(std::string *out, const Identifier &identifier) const {
+	(*this)(out, identifier.GetIdentifierName());
 }
 
 } // namespace duckdb

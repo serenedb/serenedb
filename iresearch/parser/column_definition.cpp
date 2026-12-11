@@ -149,11 +149,9 @@ bool ColumnDefinition::Generated() const {
 }
 
 string ColumnDefinition::ToSQLString() const {
-	auto result = absl::StrCat(SQLIdentifier::ToString(Name()), " ");
 	auto &column_type = Type();
-	if (column_type.id() != LogicalTypeId::ANY) {
-		result += Type().ToString();
-	}
+	auto result = absl::StrCat(SQLIdentifier::ToString(Name()), " ",
+	                           column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "");
 	auto &type_info = column_type.GetTypeInfo();
 	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
 		auto &string_info = type_info.Cast<StringTypeInfo>();
@@ -192,7 +190,7 @@ string ColumnDefinition::ToSQLString() const {
 
 static void InnerGetListOfDependencies(ParsedExpression &expr, vector<string> &dependencies) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto columnref = expr.Cast<ColumnRefExpression>();
+		auto &columnref = expr.Cast<ColumnRefExpression>();
 		auto &name = columnref.GetColumnName();
 		dependencies.emplace_back(name);
 	}

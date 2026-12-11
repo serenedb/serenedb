@@ -3,7 +3,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
 
@@ -22,7 +21,7 @@ unique_ptr<SQLStatement> PrepareStatement::Copy() const {
 string PrepareStatement::ToString() const {
 	auto result = absl::StrCat("PREPARE ", SQLIdentifier::ToString(name));
 	for (idx_t i = 1;; i++) {
-		auto hint = parameter_type_hints.find(to_string(i));
+		auto hint = parameter_type_hints.find(absl::StrCat(i));
 		if (hint == parameter_type_hints.end()) {
 			result += i == 1 ? "" : ")";
 			break;

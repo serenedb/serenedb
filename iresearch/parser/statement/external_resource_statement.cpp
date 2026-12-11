@@ -3,7 +3,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 

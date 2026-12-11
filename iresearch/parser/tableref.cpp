@@ -6,7 +6,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
 
@@ -17,12 +16,7 @@ string TableRef::AliasToString(const vector<Identifier> &column_name_alias) cons
 	}
 	if (!column_name_alias.empty()) {
 		D_ASSERT(!alias.empty());
-		absl::StrAppend(&result, "(",
-		                absl::StrJoin(column_name_alias, ", ",
-		                              [](std::string *out, const Identifier &name) {
-			                              out->append(SQLIdentifier::ToString(name));
-		                              }),
-		                ")");
+		absl::StrAppend(&result, "(", absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()), ")");
 	}
 	return result;
 }

@@ -7,6 +7,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -541,19 +542,14 @@ void RemoveUnusedColumns::PruneCTEReferences(LogicalOperator &subtree,
 }
 
 static bool IsDuplicateCondition(const vector<JoinCondition> &conditions, const JoinCondition &cond) {
-	// two equal volatile conditions are two evaluations, so neither is a duplicate of the other
-	if (cond.IsComparison() ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())
-	                        : cond.GetJoinExpression().IsVolatile()) {
-		return false;
-	}
 	for (auto &other : conditions) {
 		if (cond.IsComparison() && other.IsComparison()) {
-			if (cond.GetComparisonType() == other.GetComparisonType() && cond.GetLHS().Equals(other.GetLHS()) &&
-			    cond.GetRHS().Equals(other.GetRHS())) {
+			if (cond.GetComparisonType() == other.GetComparisonType() && HaveSameValue(cond.GetLHS(), other.GetLHS()) &&
+			    HaveSameValue(cond.GetRHS(), other.GetRHS())) {
 				return true;
 			}
 		} else if (!cond.IsComparison() && !other.IsComparison()) {
-			if (cond.GetJoinExpression().Equals(other.GetJoinExpression())) {
+			if (HaveSameValue(cond.GetJoinExpression(), other.GetJoinExpression())) {
 				return true;
 			}
 		}

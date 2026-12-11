@@ -101,11 +101,11 @@ bool BoundWindowExpression::Equals(const BaseExpression &other_p) const {
 
 bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression &other) const {
 	// Partitions are neither order nor duplicate sensitive, so compare them as sets.
-	expression_set_t lhs;
+	structural_expression_set_t lhs;
 	for (const auto &partition : partitions) {
 		lhs.insert(*partition);
 	}
-	expression_set_t rhs;
+	structural_expression_set_t rhs;
 	for (const auto &partition : other.partitions) {
 		rhs.insert(*partition);
 	}

@@ -95,7 +95,7 @@ public:
 	vector<unsafe_vector<ProjectionIndex>> grouping_functions;
 
 	//! Map from aggregate function to aggregate index (used to eliminate duplicate aggregates)
-	expression_map_t<ProjectionIndex> aggregate_map;
+	structural_expression_map_t<ProjectionIndex> aggregate_map;
 
 	//! Window index used by the LogicalWindow (only used if HasWindow is true)
 	TableIndex window_index;

@@ -26,7 +26,7 @@ bool ExpressionUtil::ExpressionSetEquals(const vector<unique_ptr<T>> &a, const v
 	// we create a map of expression -> count for the left side
 	// we keep the count because the same expression can occur multiple times (e.g. "1 AND 1" is legal)
 	// in this case we track the following value: map["Constant(1)"] = 2
-	hashed_expression_map_t<T, idx_t> map;
+	structural_hashed_expression_map_t<T, idx_t> map;
 	for (auto &expr : a) {
 		map[{*expr, expr->Hash()}]++;
 	}

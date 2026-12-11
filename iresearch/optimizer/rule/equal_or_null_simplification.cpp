@@ -1,5 +1,6 @@
 #include "iresearch/optimizer/rule/equal_or_null_simplification.hpp"
 
+#include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -59,10 +60,6 @@ static unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Ex
 
 	auto &equal_cast = equal_expr.Cast<BoundFunctionExpression>();
 	auto &and_cast = and_expr.Cast<BoundConjunctionExpression>();
-	// the IS NULL tests evaluate a volatile operand again, so the rewrite would merge two evaluations into one
-	if (equal_cast.IsVolatile()) {
-		return nullptr;
-	}
 
 	if (and_cast.GetChildren().size() != 2) {
 		return nullptr;
@@ -82,9 +79,9 @@ static unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Ex
 			auto &child = *next_exp_cast.GetChildren()[0];
 
 			// Test for equality on both 'a' and 'b' expressions
-			if (Expression::Equals(child, a_exp)) {
+			if (HaveSameValue(child, a_exp)) {
 				a_is_null_found = true;
-			} else if (Expression::Equals(child, b_exp)) {
+			} else if (HaveSameValue(child, b_exp)) {
 				b_is_null_found = true;
 			} else {
 				return nullptr;

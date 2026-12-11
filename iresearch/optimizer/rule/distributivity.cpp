@@ -15,15 +15,12 @@ DistributivityRule::DistributivityRule(ExpressionRewriter &rewriter) : Rule(rewr
 }
 
 void DistributivityRule::AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set) {
-	// a volatile conjunct in two branches is two evaluations, so it is never common to the branches
 	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		auto &and_expr = expr.Cast<BoundConjunctionExpression>();
 		for (auto &child : and_expr.GetChildrenMutable()) {
-			if (!child->IsVolatile()) {
-				set.insert({*child, child->Hash()});
-			}
+			set.insert({*child, child->Hash()});
 		}
-	} else if (!expr.IsVolatile()) {
+	} else {
 		set.insert({expr, expr.Hash()});
 	}
 }

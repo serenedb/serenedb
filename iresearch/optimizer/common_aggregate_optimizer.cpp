@@ -51,20 +51,17 @@ void CommonAggregateOptimizer::ExtractCommonAggregates(LogicalAggregate &aggr) {
 		auto &expr = aggr.expressions[i];
 		ProjectionIndex original_index(i);
 		ProjectionIndex new_index(kept_expressions.size());
-		// volatile aggregates must not be deduplicated: each call is independent
-		if (!expr->IsVolatile()) {
-			auto entry = aggregate_remap.find(*expr);
-			if (entry != aggregate_remap.end()) {
-				// aggregate already exists! we can remove this entry
-				// we need to remap any references to this aggregate so they point to the other aggregate
-				ColumnBinding original_binding(aggr.aggregate_index, original_index);
-				ColumnBinding new_binding(aggr.aggregate_index, entry->second);
-				aggregate_map[original_binding] = new_binding;
-				continue;
-			}
-			// aggregate does not exist yet: add it to the map
-			aggregate_remap[*expr] = new_index;
+		auto entry = aggregate_remap.find(*expr);
+		if (entry != aggregate_remap.end()) {
+			// aggregate already exists! we can remove this entry
+			// we need to remap any references to this aggregate so they point to the other aggregate
+			ColumnBinding original_binding(aggr.aggregate_index, original_index);
+			ColumnBinding new_binding(aggr.aggregate_index, entry->second);
+			aggregate_map[original_binding] = new_binding;
+			continue;
 		}
+		// aggregate does not exist yet: add it to the map
+		aggregate_remap[*expr] = new_index;
 		if (new_index != original_index) {
 			// this aggregate is not erased, however an aggregate BEFORE it has been erased
 			// so we need to remap this aggregate

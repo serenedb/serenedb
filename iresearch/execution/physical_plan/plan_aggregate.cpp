@@ -321,9 +321,7 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 	auto add_slot = [&](unique_ptr<Expression> &expr) {
 		const idx_t slot = expressions.size();
 		types.push_back(expr->GetReturnType());
-		if (!expr->IsVolatile()) {
-			dedupe_slots.emplace(*expr, slot);
-		}
+		dedupe_slots.emplace(*expr, slot);
 		expressions.push_back(std::move(expr));
 		return slot;
 	};
@@ -333,11 +331,9 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 	}
 	auto extract = [&](unique_ptr<Expression> &expr) {
 		idx_t slot = expressions.size();
-		if (!expr->IsVolatile()) {
-			auto entry = dedupe_slots.find(*expr);
-			if (entry != dedupe_slots.end()) {
-				slot = entry->second;
-			}
+		auto entry = dedupe_slots.find(*expr);
+		if (entry != dedupe_slots.end()) {
+			slot = entry->second;
 		}
 		if (slot == expressions.size()) {
 			slot = add_slot(expr);

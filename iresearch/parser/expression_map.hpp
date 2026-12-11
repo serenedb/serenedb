@@ -33,6 +33,19 @@ struct ExpressionEquality {
 };
 
 template <class T>
+bool HaveSameValue(const T &a, const T &b) {
+	return &a == &b || (a.Equals(b) && !a.IsVolatile());
+}
+
+template <class T>
+struct ExpressionValueEquality {
+	using skip_absl_hash_eq_consistent = void;
+	bool operator()(const const_reference<T> &a, const const_reference<T> &b) const {
+		return HaveSameValue(a.get(), b.get());
+	}
+};
+
+template <class T>
 struct HashedExpression {
 	const_reference<T> expr;
 	hash_t hash;
@@ -54,19 +67,38 @@ struct HashedExpressionEquality {
 	}
 };
 
+template <class T>
+struct HashedExpressionValueEquality {
+	using skip_absl_hash_eq_consistent = void;
+	bool operator()(const HashedExpression<T> &a, const HashedExpression<T> &b) const {
+		return &a.expr.get() == &b.expr.get() || (a.hash == b.hash && HaveSameValue(a.expr.get(), b.expr.get()));
+	}
+};
+
 template <class T, class V>
 using hashed_expression_map_t =
-    unordered_map<HashedExpression<T>, V, HashedExpressionHash<T>, HashedExpressionEquality<T>>;
+    unordered_map<HashedExpression<T>, V, HashedExpressionHash<T>, HashedExpressionValueEquality<T>>;
 
 template <class T>
 using hashed_expression_set_t =
-    unordered_set<HashedExpression<T>, HashedExpressionHash<T>, HashedExpressionEquality<T>>;
+    unordered_set<HashedExpression<T>, HashedExpressionHash<T>, HashedExpressionValueEquality<T>>;
+
+template <class T, class V>
+using structural_hashed_expression_map_t =
+    unordered_map<HashedExpression<T>, V, HashedExpressionHash<T>, HashedExpressionEquality<T>>;
 
 template <typename T>
-using expression_map_t =
+using expression_map_t = unordered_map<const_reference<Expression>, T, ExpressionHashFunction<Expression>,
+                                       ExpressionValueEquality<Expression>>;
+
+using expression_set_t = unordered_set<const_reference<Expression>, ExpressionHashFunction<Expression>,
+                                       ExpressionValueEquality<Expression>>;
+
+template <typename T>
+using structural_expression_map_t =
     unordered_map<const_reference<Expression>, T, ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>;
 
-using expression_set_t =
+using structural_expression_set_t =
     unordered_set<const_reference<Expression>, ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>;
 
 template <typename T>

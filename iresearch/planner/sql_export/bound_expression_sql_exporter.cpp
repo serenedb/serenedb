@@ -114,9 +114,9 @@ BoundExpressionSQLExportState::PreserveCollation(const LogicalType &type, BoundE
 		return result;
 	}
 	if (type.id() == LogicalTypeId::VARCHAR) {
-		auto collation = StringType::GetCollation(type);
+		const auto collation = StringType::GetCollation(type);
 		if (!collation.empty()) {
-			result.GetValue() = make_uniq<CollateExpression>(std::move(collation), std::move(result.GetValue()));
+			result.GetValue() = make_uniq<CollateExpression>(string(collation), std::move(result.GetValue()));
 		}
 	} else if (BoundExpressionSQLExportState::HasNestedCollation(type)) {
 		auto issue = BoundExpressionSQLExportState::UnsupportedFeature(

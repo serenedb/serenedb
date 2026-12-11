@@ -69,7 +69,7 @@ static bool MarkJoinTypesMatch(const LogicalType &left, const LogicalType &right
 	if (left != right) {
 		return false;
 	}
-	vector<string> collations;
+	vector<std::string_view> collations;
 	TypeVisitor::Contains(left, [&](const LogicalType &type) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
 			collations.push_back(StringType::GetCollation(type));

@@ -297,7 +297,7 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 		if (type.HasAlias()) {
 			result = CastTo(type, std::move(result));
 		}
-		return make_uniq<CollateExpression>(StringType::GetCollation(type), std::move(result));
+		return make_uniq<CollateExpression>(string(StringType::GetCollation(type)), std::move(result));
 	}
 	if (type.id() == LogicalTypeId::TYPE) {
 		if (value.IsNull()) {

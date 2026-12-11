@@ -27,7 +27,7 @@ static vector<string> GetVarcharCollationFunctions(ClientContext &context, const
 		return result;
 	}
 	// replace default collation with system collation
-	auto collation = StringType::GetCollation(sql_type);
+	string collation(StringType::GetCollation(sql_type));
 	if (collation.empty()) {
 		collation = Settings::Get<DefaultCollationSetting>(context);
 	}

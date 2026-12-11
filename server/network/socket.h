@@ -141,6 +141,13 @@ class Socket final {
     });
   }
 
+  [[nodiscard]] auto ReadSomeRaw(std::span<uint8_t> into) {
+    return Async<std::size_t>([this, into](auto&& handler) {
+      Lowest().async_read_some(asio_ns::buffer(into.data(), into.size()),
+                               std::forward<decltype(handler)>(handler));
+    });
+  }
+
   [[nodiscard]] bool HasPendingInput() {
     asio_ns::error_code ec;
     if (Lowest().available(ec) != 0 && !ec) {
@@ -168,12 +175,20 @@ class Socket final {
   }
 
   [[nodiscard]] auto Handshake(asio_ns::ssl::stream_base::handshake_type type =
-                                 asio_ns::ssl::stream_base::server)
+                                 asio_ns::ssl::stream_base::server,
+                               std::string_view received = {})
     requires(kSslBacked)
   {
     // TCP_NODELAY is set once at accept time (Acceptor::Run) for all sessions.
-    return Async<void>([this, type](auto&& handler) {
-      _stream.async_handshake(type, std::forward<decltype(handler)>(handler));
+    return Async<void>([this, type, received](auto&& handler) {
+      if (received.empty()) {
+        _stream.async_handshake(type, std::forward<decltype(handler)>(handler));
+        return;
+      }
+      _stream.async_handshake(
+        type, asio_ns::buffer(received.data(), received.size()),
+        [handler = std::forward<decltype(handler)>(handler)](
+          const asio_ns::error_code& ec, std::size_t) mutable { handler(ec); });
     });
   }
 

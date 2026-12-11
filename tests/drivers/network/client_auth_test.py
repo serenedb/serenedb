@@ -37,7 +37,7 @@ from hba_mask_test import _startup
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "harness"))
 
-from serened import Serened  # noqa: E402
+from serened import Serened, reserve_port  # noqa: E402
 
 PASSWORD = "su_pw"
 
@@ -45,12 +45,18 @@ PASSWORD = "su_pw"
 class AuthServer(Serened):
     def __init__(self, binary, sockdir, extra_args=(), env=None):
         super().__init__(binary, prefix="client_auth_", extra_args=extra_args,
-                         env=env, http="api=test")
+                         env=env,
+                         http=("api=test", "api=test&anonymous_role=carol"))
         self.sockdir = sockdir
+        self.reserved.append(reserve_port())
+        self.https_port = self.reserved[-1].getsockname()[1]
+        self.ports.append(self.https_port)
 
     def argv(self):
         argv = super().argv()
-        argv[2] += f",postgres://{self.sockdir}?port={self.port}"
+        argv[2] += (f",postgres://{self.sockdir}?port={self.port}"
+                    f",https://127.0.0.1:{self.https_port}?api=test"
+                    "&proxy_protocol=optional&proxy_from=127.0.0.1")
         return argv
 
 
@@ -111,6 +117,27 @@ def http_login(port, user, password, conn=None):
     finally:
         if own:
             conn.close()
+
+
+def bearer_login(port, token, conn=None):
+    own = conn is None
+    if own:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        conn.request("GET", "/test/system_user",
+                     headers={"Authorization": f"Bearer {token}"})
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+    finally:
+        if own:
+            conn.close()
+
+
+def hs256_token(claims, secret, kid):
+    signing = (b64url(json.dumps({"alg": "HS256", "kid": kid}).encode()) +
+               "." + b64url(json.dumps(claims).encode()))
+    signature = hmac.new(secret, signing.encode(), hashlib.sha256).digest()
+    return f"{signing}.{b64url(signature)}"
 
 
 def oauth_login(port, user, auth):
@@ -652,6 +679,129 @@ def run(binary):
         check("oauth another audience", oauth_login(
             srv.port, "alice", "Bearer " + issuer.token(
                 dict(claims, aud="other-api"))), failed)
+        check("http oauth, the token alone as a bearer",
+              bearer_login(srv.http_port, issuer.token(
+                  dict(claims, aud="db-api"))),
+              (200, "oauth:alice@example.com"))
+        check("http oauth, a bearer whose subject maps to no role",
+              bearer_login(srv.http_port, issuer.token(
+                  dict(claims, aud="db-api", sub="eve@elsewhere.com")))[0],
+              401)
+
+        def unauthenticated(path, port=srv.http_port):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            try:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                return (response.status,
+                        response.headers.get_all("WWW-Authenticate") or [],
+                        response.read().decode())
+            finally:
+                conn.close()
+
+        origin = f"http://127.0.0.1:{srv.http_port}"
+        metadata = f"{origin}/.well-known/oauth-protected-resource"
+        check("http oauth, a refusal says where to get a token",
+              unauthenticated("/test/system_user")[:2],
+              (401, ['Basic realm="serenedb"',
+                     'Bearer realm="serenedb", scope="openid db", '
+                     f'resource_metadata="{metadata}/test/system_user"']))
+        status, _, body = unauthenticated(
+            "/.well-known/oauth-protected-resource/test/system_user")
+        check("http oauth, the protected resource metadata",
+              (status, json.loads(body) if status == 200 else body),
+              (200, {"resource": f"{origin}/test/system_user",
+                     "authorization_servers": [issuer.url],
+                     "scopes_supported": ["openid", "db"],
+                     "bearer_methods_supported": ["header"]}))
+
+        anonymous_port = srv.http_ports[1]
+        su("SET hba = 'host all carol 127.0.0.1/32 trust\n"
+           "host all all 127.0.0.1/32 scram-sha-256'")
+        check("http anonymous, a listener with anonymous_role",
+              unauthenticated("/test/system_user", anonymous_port)[::2],
+              (200, "NULL"))
+        check("http anonymous, a listener without it",
+              unauthenticated("/test/system_user")[0], 401)
+        su("SET hba = 'host all all 127.0.0.1/32 scram-sha-256'")
+        check("http anonymous, a password rule for the anonymous role",
+              unauthenticated("/test/system_user", anonymous_port)[0], 401)
+
+        socket_path = f"{sockdir}/.s.PGSQL.{srv.port}"
+        jwt_rule = (f"jwt map=mail jwt_jwks_url={issuer.url}/jwks "
+                    f'jwt_issuers="https://other.example.com,{issuer.url}" '
+                    "jwt_audiences=db-api")
+        su(f"SET hba = 'local all all {jwt_rule}\n"
+           f"host all all 127.0.0.1/32 {jwt_rule}'")
+        jwt_claims = {"iss": issuer.url, "sub": "alice@example.com",
+                      "aud": "db-api", "exp": now + 300}
+        jwt = issuer.token(jwt_claims)
+        check("jwt, the token as the password",
+              login(f"{local} user=alice", jwt), "jwt:alice@example.com")
+        check("jwt, the claims in request.jwt.claims",
+              login(f"{local} user=alice", jwt,
+                    "SELECT current_setting('request.jwt.claims')::json"
+                    "->>'sub'"), "alice@example.com")
+        check("jwt, request.jwt.claims cannot be set",
+              psql(f"{local} user=alice", "SET request.jwt.claims = '{}'",
+                   jwt).returncode != 0, True)
+        check("jwt over tcp needs tls",
+              psql(f"{tcp} user=alice sslmode=disable", "SELECT 1",
+                   jwt).returncode != 0, True)
+        check("jwt, another audience", cleartext_login(
+            socket_path, "alice",
+            issuer.token(dict(jwt_claims, aud="other-api")).encode()),
+            'JWT authentication failed for user "alice"')
+        check("jwt, another issuer", cleartext_login(
+            socket_path, "alice",
+            issuer.token(dict(jwt_claims, iss="https://evil.example.com"))
+            .encode()), 'JWT authentication failed for user "alice"')
+        check("http jwt, the token as the password",
+              http_login(srv.http_port, "alice", jwt),
+              (200, "jwt:alice@example.com"))
+        check("http jwt, the token alone as a bearer",
+              bearer_login(srv.http_port, jwt), (200, "jwt:alice@example.com"))
+        check("http jwt, an expired bearer",
+              bearer_login(srv.http_port, issuer.token(
+                  dict(jwt_claims, exp=now - 10)))[0], 401)
+        keep_alive = http.client.HTTPConnection("127.0.0.1", srv.http_port,
+                                                timeout=30)
+        try:
+            short = issuer.token(dict(jwt_claims, exp=int(time.time()) + 2))
+            check("http jwt, a kept-alive bearer before it expires",
+                  bearer_login(srv.http_port, short, keep_alive),
+                  (200, "jwt:alice@example.com"))
+            time.sleep(3)
+            check("http jwt, the same bearer once it has expired",
+                  bearer_login(srv.http_port, short, keep_alive)[0], 401)
+        finally:
+            keep_alive.close()
+
+        secret = os.urandom(32)
+        keys = os.path.join(pki, "jwks.json")
+        with open(keys, "w") as out:
+            json.dump({"keys": [{"kty": "oct", "kid": "hs",
+                                 "k": b64url(secret)}]}, out)
+        su(f"SET hba = 'local all all jwt map=mail jwt_jwks_path={keys} "
+           f"jwt_issuers={issuer.url} jwt_audiences=db-api'")
+        check("jwt, hs256 with a secret from a key file",
+              login(f"{local} user=alice",
+                    hs256_token(jwt_claims, secret, "hs")),
+              "jwt:alice@example.com")
+        issuer.jwks["keys"].append({"kty": "oct", "kid": "hs",
+                                    "k": b64url(secret)})
+        su(f"SET hba = 'local all all {jwt_rule}'")
+        check("jwt, no secrets from a key set url", cleartext_login(
+            socket_path, "alice",
+            hs256_token(dict(jwt_claims, exp=now + 301), secret, "hs")
+            .encode()), 'JWT authentication failed for user "alice"')
+        issuer.jwks["keys"].pop()
+        refused = psql(f"{local} user=postgres",
+                       "SET hba = 'local all all jwt jwt_issuers=x "
+                       "jwt_audiences=y'")
+        check("jwt, a rule without a key set",
+              'requires exactly one of the arguments "jwt_jwks_path" and '
+              '"jwt_jwks_url"' in refused.stderr, True)
 
         def tls(user, cert):
             return (f"{tcp} user={user} sslmode=verify-ca sslrootcert={ca} "
@@ -660,6 +810,52 @@ def run(binary):
         su("SET hba = 'hostssl all all 127.0.0.1/32 cert'")
         check("cert, own certificate", login(tls("alice", "alice")),
               "cert:CN=alice")
+
+        def https_get(cert=None, authorization=None):
+            context = ssl.create_default_context(cafile=ca)
+            if cert is not None:
+                context.load_cert_chain(f"{pki}/{cert}.crt",
+                                        f"{pki}/{cert}.key")
+            conn = http.client.HTTPSConnection(
+                "localhost", srv.https_port, context=context, timeout=30)
+            headers = {} if authorization is None else {
+                "Authorization": authorization}
+            try:
+                conn.request("GET", "/test/system_user", headers=headers)
+                response = conn.getresponse()
+                return response.status, response.read().decode()
+            finally:
+                conn.close()
+
+        check("https cert, the certificate alone", https_get("alice"),
+              (200, "cert:CN=alice"))
+        check("https cert, no certificate and no header", https_get()[0], 401)
+        check("https cert, the header names another role",
+              https_get("alice", "Basic " + base64.b64encode(
+                  b"carol:").decode())[0], 401)
+
+        def https_via_proxy(source):
+            context = ssl.create_default_context(cafile=ca)
+            context.load_cert_chain(f"{pki}/alice.crt", f"{pki}/alice.key")
+            raw = socket.create_connection(("127.0.0.1", srv.https_port),
+                                           timeout=30)
+            raw.sendall(f"PROXY TCP4 {source} 127.0.0.1 40000 "
+                        f"{srv.https_port}\r\n".encode())
+            with context.wrap_socket(raw, server_hostname="localhost") as tls:
+                tls.sendall(b"GET /test/system_user HTTP/1.1\r\n"
+                            b"Host: localhost\r\nConnection: close\r\n\r\n")
+                reply = b""
+                while chunk := tls.recv(4096):
+                    reply += chunk
+            return reply.split(b"\r\n", 1)[0].split(b" ")[1].decode()
+
+        su("SET hba = 'hostssl all all 203.0.113.7/32 reject\n"
+           "hostssl all all 127.0.0.1/32 cert'")
+        check("https proxy, the rule of the address the header names",
+              https_via_proxy("203.0.113.7"), "401")
+        check("https proxy, a header naming the proxy itself",
+              https_via_proxy("127.0.0.1"), "200")
+        su("SET hba = 'hostssl all all 127.0.0.1/32 cert'")
         check("cert, another certificate",
               login(tls("alice", "carol")).endswith(
                   'FATAL:  certificate authentication failed for user '

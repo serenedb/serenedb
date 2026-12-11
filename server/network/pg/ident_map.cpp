@@ -20,6 +20,8 @@
 
 #include "network/pg/ident_map.h"
 
+#include <absl/strings/str_cat.h>
+
 #include <iresearch/utils/log.hpp>
 
 namespace sdb::network::pg::hba {
@@ -138,6 +140,42 @@ bool CheckUserMap(std::string_view map, std::string_view role,
   SDB_INFO(GENERAL, "no match in usermap \"", map, "\" for user \"", role,
            "\" authenticated as \"", system_user, "\"");
   return false;
+}
+
+std::string MapRole(std::string_view map, std::string_view system_user) {
+  if (map.empty()) {
+    return std::string{system_user};
+  }
+  const auto ident = GetIdentMap();
+  for (const auto& line : ident->lines) {
+    if (line.map != map || IsMemberCheck(line.role) || line.role.regex ||
+        IsKeyword(line.role, "all")) {
+      continue;
+    }
+    const std::string_view pattern = line.role.value;
+    if (!line.system_user.regex) {
+      if (line.system_user.value == system_user) {
+        return std::string{pattern};
+      }
+      continue;
+    }
+    const auto& regex = *line.system_user.regex;
+    std::string_view capture;
+    if (regex.NumberOfCapturingGroups() > 0
+          ? !re2::RE2::PartialMatch(system_user, regex, &capture)
+          : !re2::RE2::PartialMatch(system_user, regex)) {
+      continue;
+    }
+    const auto backref = pattern.find("\\1");
+    if (backref == std::string_view::npos) {
+      return std::string{pattern};
+    }
+    if (capture.data()) {
+      return absl::StrCat(pattern.substr(0, backref), capture,
+                          pattern.substr(backref + 2));
+    }
+  }
+  return {};
 }
 
 }  // namespace sdb::network::pg::hba

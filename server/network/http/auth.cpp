@@ -20,9 +20,15 @@
 
 #include "network/http/auth.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
+#include <utility>
 #include <yaclib/coro/coro.hpp>
+
+#include "utils/json_builder.h"
 
 namespace sdb::network::http {
 namespace {
@@ -51,6 +57,58 @@ std::string DecodeAuthorization(std::string_view authorization) {
     return {};
   }
   return Base64Decode(authorization).value_or(std::string{});
+}
+
+std::string_view BareBearerToken(std::string_view authorization) {
+  if (!TakeScheme(authorization, "Bearer") ||
+      absl::c_count(authorization, '.') != 2) {
+    return {};
+  }
+  return authorization;
+}
+
+Refusal Refuse(const pg::hba::Rule* token_rule, const HttpRequest& request,
+               bool https) {
+  constexpr std::string_view kMetadata =
+    "/.well-known/oauth-protected-resource";
+  Refusal refusal{
+    .body = R"({"error":"unauthorized"})",
+    .headers = "WWW-Authenticate: Basic realm=\"serenedb\"\r\n",
+  };
+  if (!token_rule) {
+    return refusal;
+  }
+  if (token_rule->method != pg::hba::Method::Oauth) {
+    absl::StrAppend(&refusal.headers,
+                    "WWW-Authenticate: Bearer realm=\"serenedb\"\r\n");
+    return refusal;
+  }
+  const auto& oauth = token_rule->oauth;
+  const auto path = request.target.substr(0, request.target.find('?'));
+  const auto origin = absl::StrCat(https ? "https://" : "http://",
+                                   request.Header(HttpHeader::Host));
+  if (request.method == HttpMethod::Get && path.starts_with(kMetadata)) {
+    utils::JsonBuilder json;
+    json.AppendRaw(R"({"resource":)");
+    json.AppendQuoted(absl::StrCat(origin, path.substr(kMetadata.size())));
+    json.AppendRaw(R"(,"authorization_servers":[)");
+    json.AppendQuoted(oauth.issuer);
+    json.AppendRaw(R"(],"scopes_supported":[)");
+    for (bool first = true; const std::string_view scope : absl::StrSplit(
+                              oauth.scope, ' ', absl::SkipEmpty())) {
+      if (!std::exchange(first, false)) {
+        json.AppendRaw(',');
+      }
+      json.AppendQuoted(scope);
+    }
+    json.AppendRaw(R"(],"bearer_methods_supported":["header"]})");
+    return {.status = HttpStatus::Ok, .body = std::string{json.View()}};
+  }
+  absl::StrAppend(&refusal.headers,
+                  "WWW-Authenticate: Bearer realm=\"serenedb\", scope=\"",
+                  oauth.scope, "\", resource_metadata=\"", origin, kMetadata,
+                  path == "/" ? std::string_view{} : path, "\"\r\n");
+  return refusal;
 }
 
 yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,

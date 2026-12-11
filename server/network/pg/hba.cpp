@@ -59,7 +59,7 @@ static_assert(std::size(kConnTypes) == magic_enum::enum_count<ConnType>());
 constexpr std::string_view kMethods[] = {
   "reject", "trust", "reject", "password", "md5", "scram-sha-256",
   "ident",  "peer",  "gss",    "sspi",     "pam", "bsd",
-  "ldap",   "cert",  "radius", "oauth",
+  "ldap",   "cert",  "radius", "oauth",    "jwt",
 };
 static_assert(std::size(kMethods) == magic_enum::enum_count<Method>());
 
@@ -318,8 +318,9 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
   const auto method = rule.method;
   if (name == "map") {
     if (method != Method::Ident && method != Method::Peer &&
-        method != Method::Cert && method != Method::Oauth) {
-      return only_for("ident, peer, gssapi, sspi, cert, and oauth");
+        method != Method::Cert && method != Method::Oauth &&
+        method != Method::Jwt) {
+      return only_for("ident, peer, gssapi, sspi, cert, oauth, and jwt");
     }
     rule.map = std::move(value);
     return true;
@@ -392,6 +393,29 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
                          "build does not load");
     return false;
   }
+  if (name.starts_with("jwt_")) {
+    if (method != Method::Jwt) {
+      return only_for("jwt");
+    }
+    auto& jwt = rule.jwt;
+    if (name == "jwt_jwks_path") {
+      jwt.jwks_path = std::move(value);
+      return true;
+    }
+    if (name == "jwt_jwks_url") {
+      jwt.jwks_url = std::move(value);
+      return true;
+    }
+    if (name == "jwt_matching_claim_key") {
+      jwt.matching_claim_key = std::move(value);
+      return true;
+    }
+    if (name == "jwt_issuers" || name == "jwt_audiences") {
+      auto& list = name == "jwt_issuers" ? jwt.issuers : jwt.audiences;
+      list = absl::StrSplit(value, ',', absl::SkipWhitespace());
+      return true;
+    }
+  }
   if (const auto* option = Find(kUnbuiltOptions, name)) {
     return only_for(option->methods);
   }
@@ -455,6 +479,18 @@ bool CheckRequiredOptions(Rule& rule, std::string& error) {
   if (rule.method == Method::Oauth) {
     return require(!rule.oauth.scope.empty(), "scope") &&
            require(!rule.oauth.issuer.empty(), "issuer");
+  }
+  if (rule.method == Method::Jwt) {
+    const auto& jwt = rule.jwt;
+    if (jwt.jwks_path.empty() == jwt.jwks_url.empty()) {
+      error =
+        "authentication method \"jwt\" requires exactly one of the arguments "
+        "\"jwt_jwks_path\" and \"jwt_jwks_url\" to be set";
+      return false;
+    }
+    return require(!jwt.issuers.empty(), "jwt_issuers") &&
+           require(!jwt.audiences.empty(), "jwt_audiences") &&
+           require(!jwt.matching_claim_key.empty(), "jwt_matching_claim_key");
   }
   return true;
 }
@@ -816,6 +852,21 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
       options.push_back(absl::StrCat("audience=", rule.oauth.audience));
     }
   }
+  if (rule.method == Method::Jwt) {
+    const auto& jwt = rule.jwt;
+    if (!jwt.jwks_path.empty()) {
+      options.push_back(absl::StrCat("jwt_jwks_path=", jwt.jwks_path));
+    }
+    if (!jwt.jwks_url.empty()) {
+      options.push_back(absl::StrCat("jwt_jwks_url=", jwt.jwks_url));
+    }
+    options.push_back(
+      absl::StrCat("jwt_issuers=", absl::StrJoin(jwt.issuers, ",")));
+    options.push_back(
+      absl::StrCat("jwt_audiences=", absl::StrJoin(jwt.audiences, ",")));
+    options.push_back(
+      absl::StrCat("jwt_matching_claim_key=", jwt.matching_claim_key));
+  }
   return options;
 }
 
@@ -908,6 +959,18 @@ Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
   return {};
 }
 
+const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
+                      HostLookup& host, MembershipFn is_member,
+                      absl::FunctionRef<bool(const Rule& rule)> wanted) {
+  for (const auto& rule : rules) {
+    if (wanted(rule) && ConnectionMatches(rule, client, host) &&
+        DatabaseMatches(rule.databases, client, is_member)) {
+      return &rule;
+    }
+  }
+  return nullptr;
+}
+
 Ruleset Parse(std::string_view text, std::string_view file,
               std::string& error) {
   auto tokenized = TokenizeAuthFile(text, file, error);
@@ -931,6 +994,8 @@ Ruleset Parse(std::string_view text, std::string_view file,
 }
 
 std::shared_ptr<const Ruleset> GetHbaRuleset() { return HbaConfig().Get(); }
+
+uint64_t HbaRulesetVersion() noexcept { return HbaConfig().Version(); }
 
 void SetHbaConfig(std::string path) { HbaConfig().SetPath(std::move(path)); }
 

@@ -298,8 +298,7 @@ class Transport : public TransportBase {
 
   // HAProxy PROXY-protocol preface (v1/v2), consumed raw before any
   // TLS/framing; bytes read past the header are injected back into _recv for
-  // the normal read path. Off is a no-op. Not used on Ssl listeners (header
-  // precedes TLS).
+  // the normal read path, or for the TLS handshake. Off is a no-op.
   yaclib::Task<bool> ReadProxyPreface(
     ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
     if (mode == ProxyMode::Off) {
@@ -316,7 +315,7 @@ class Transport : public TransportBase {
     for (;;) {
       auto [ec, n] =
         co_await _socket
-          .ReadSome(std::span{tmp.data() + have, tmp.size() - have})
+          .ReadSomeRaw(std::span{tmp.data() + have, tmp.size() - have})
           .NoThrow();
       if (ec || n == 0) {
         co_return false;

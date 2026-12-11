@@ -20,99 +20,108 @@
 
 #include "network/http/router.h"
 
-#include <ada.h>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <iresearch/utils/assert.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
 
 namespace sdb::network {
+namespace {
+
+std::string_view Decode(std::string_view raw, bool plus_is_space,
+                        std::string& decoded) {
+  const size_t percent = raw.find('%');
+  const bool plus = plus_is_space && raw.contains('+');
+  if (percent == std::string_view::npos && !plus) {
+    return raw;
+  }
+  std::string value{raw};
+  if (plus) {
+    absl::c_replace(value, '+', ' ');
+  }
+  if (percent != std::string_view::npos) {
+    value = ada::unicode::percent_decode(value, percent);
+  }
+  const size_t begin = decoded.size();
+  decoded.append(value);
+  return std::string_view{decoded}.substr(begin);
+}
+
+}  // namespace
 
 void HttpRouter::Add(HttpMethod method, std::string_view pattern,
                      std::unique_ptr<HttpHandler> handler,
                      SessionScope session) {
-  SDB_VERIFY(!pattern.empty() && pattern.front() == '/',
-             "HTTP route pattern must start with '/': '", pattern, "'");
-  auto* raw = _handlers.emplace_back(std::move(handler)).get();
-  auto& slot = _methods[HandlersOf(pattern)][static_cast<size_t>(method)];
-  if (!slot.handler) {
-    slot = {.handler = raw, .session = session};
+  SDB_VERIFY(pattern.starts_with('/') &&
+               pattern.find_first_of("(){}*?+") == std::string_view::npos,
+             "HTTP route pattern must be '/'-separated literal and ':name' "
+             "segments: '",
+             pattern, "'");
+  auto& routes = _methods[static_cast<size_t>(method)];
+  if (absl::c_linear_search(routes.patterns, pattern)) {
+    return;
   }
+  routes.patterns.emplace_back(pattern);
+  routes.targets.push_back(
+    {.handler = _handlers.emplace_back(std::move(handler)).get(),
+     .session = session});
+  const std::vector<std::string_view> patterns{routes.patterns.begin(),
+                                               routes.patterns.end()};
+  auto list = ada::parse_url_pattern_list<AdaRe2Provider>(patterns);
+  SDB_VERIFY(list.has_value(), "invalid HTTP route pattern: '", pattern, "'");
+  routes.list = std::move(*list);
 }
 
-size_t HttpRouter::HandlersOf(std::string_view pattern) {
-  if (const auto it = _patterns.find(pattern); it != _patterns.end()) {
-    return it->second;
+RouteTarget HttpRouter::Match(HttpRequest& request,
+                              RouteScratch& scratch) const {
+  const std::string_view target = request.target;
+  scratch.params.clear();
+  scratch.query.clear();
+  scratch.decoded.clear();
+  if (scratch.decoded.capacity() < target.size()) {
+    scratch.decoded.reserve(
+      std::max(target.size(), 2 * scratch.decoded.capacity()));
   }
-  ada::url_pattern_init init{};
-  init.pathname.emplace(pattern);
-  auto parsed = ada::parse_url_pattern<AdaRe2Provider>(std::move(init));
-  SDB_VERIFY(parsed.has_value(), "invalid HTTP route pattern: '", pattern, "'");
-  auto& path = parsed->pathname_component;
-  size_t index = _methods.size();
-  if (path.type == ada::url_pattern_component_type::EXACT_MATCH) {
-    index = _literal.try_emplace(path.exact_match_value, index).first->second;
-  } else {
-    _parameterized.emplace_back(std::move(path), index);
-  }
-  if (index == _methods.size()) {
-    _methods.emplace_back();
-  }
-  _patterns.emplace(std::string{pattern}, index);
-  return index;
-}
-
-RouteTarget HttpRouter::Match(HttpRequest& request) {
-  std::string_view target = request.target;
   const size_t cut = target.find_first_of("?#");
-  const std::string_view raw_path =
-    cut == std::string_view::npos ? target : target.substr(0, cut);
-  request.query.clear();
   if (cut != std::string_view::npos && target[cut] == '?') {
-    const size_t frag = target.find('#', cut);
-    const std::string_view raw_query = target.substr(
-      cut + 1,
-      frag == std::string_view::npos ? std::string_view::npos : frag - cut - 1);
-    ada::url_search_params parsed{raw_query};
-    for (const auto& [key, value] : parsed) {
-      request.query.emplace_back(key, value);
+    auto raw = target.substr(cut + 1);
+    raw = raw.substr(0, raw.find('#'));
+    for (const std::string_view pair :
+         absl::StrSplit(raw, '&', absl::SkipEmpty())) {
+      const size_t eq = pair.find('=');
+      scratch.query.push_back(
+        {.name = Decode(pair.substr(0, eq), true, scratch.decoded),
+         .value = eq == std::string_view::npos
+                    ? std::string_view{}
+                    : Decode(pair.substr(eq + 1), true, scratch.decoded)});
     }
   }
-  request.params.clear();
-  if (raw_path.empty() || raw_path.front() != '/') {
+  request.query = scratch.query;
+  request.params = {};
+  const auto path = target.substr(0, cut);
+  if (!path.starts_with('/')) {
     return {};
   }
-  const auto canonical =
-    ada::url_pattern_helpers::canonicalize_pathname(raw_path);
-  if (!canonical) {
+  const auto& routes = _methods[static_cast<size_t>(request.method)];
+  const auto match = routes.list.match(path);
+  if (!match.has_match()) {
     return {};
   }
-  const std::string_view path = *canonical;
-  const auto method = static_cast<size_t>(request.method);
-  if (const auto it = _literal.find(path); it != _literal.end()) {
-    if (const auto& found = _methods[it->second][method]; found.handler) {
-      return found;
-    }
+  SDB_ASSERT(!match.regexp_route && !match.captures_truncated);
+  const auto& names = routes.list.group_names(match.route_index);
+  for (uint32_t i = 0; i != match.capture_count; ++i) {
+    const auto& capture = match.captures[i];
+    scratch.params.push_back(
+      {.name = names[i],
+       .value = Decode(path.substr(capture.offset, capture.length), false,
+                       scratch.decoded)});
   }
-  for (auto& route : _parameterized) {
-    const auto& found = _methods[route.handlers][method];
-    if (!found.handler || !route.path.fast_test(path)) {
-      continue;
-    }
-    auto groups = route.path.fast_match(path);
-    if (!groups) {
-      continue;
-    }
-    const auto& names = route.path.group_name_list;
-    for (size_t i = 0; i < groups->size() && i < names.size(); ++i) {
-      if (auto& value = (*groups)[i]) {
-        request.params.emplace_back(names[i], std::move(*value));
-      }
-    }
-    return found;
-  }
-  return {};
+  request.params = scratch.params;
+  return routes.targets[match.route_index];
 }
 
 }  // namespace sdb::network

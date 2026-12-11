@@ -61,6 +61,7 @@ enum class Method : uint8_t {
   Cert,
   Radius,
   Oauth,
+  Jwt,
 };
 
 std::string_view MethodName(Method method);
@@ -150,6 +151,14 @@ struct OauthOptions {
   std::string audience;
 };
 
+struct JwtOptions {
+  std::string jwks_path;
+  std::string jwks_url;
+  std::vector<std::string> issuers;
+  std::vector<std::string> audiences;
+  std::string matching_claim_key = "sub";
+};
+
 struct RadiusOptions {
   std::vector<std::string> servers;
   std::vector<std::string> secrets;
@@ -170,6 +179,7 @@ struct Rule {
   ClientName clientname = ClientName::Cn;
   LdapOptions ldap;
   OauthOptions oauth;
+  JwtOptions jwt;
   RadiusOptions radius;
 };
 
@@ -187,9 +197,15 @@ struct Decision {
 Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
                 HostLookup& host, MembershipFn is_member);
 
+const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
+                      HostLookup& host, MembershipFn is_member,
+                      absl::FunctionRef<bool(const Rule& rule)> wanted);
+
 Ruleset Parse(std::string_view text, std::string_view file, std::string& error);
 
 std::shared_ptr<const Ruleset> GetHbaRuleset();
+
+uint64_t HbaRulesetVersion() noexcept;
 
 std::string SetHbaFromTextString(std::string_view text);
 

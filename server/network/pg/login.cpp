@@ -20,24 +20,19 @@
 
 #include "network/pg/login.h"
 
-#include <absl/strings/str_split.h>
-#include <fast_float/fast_float.h>
-
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/log.hpp>
-#include <span>
-#if defined(__APPLE__)
+#include <absl/functional/function_ref.h>
 #include <pwd.h>
 #include <unistd.h>
 
 #include <array>
-#else
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
+#include <span>
+#if !defined(__APPLE__)
 #include <sys/socket.h>
 #endif
 
@@ -81,7 +76,6 @@ std::optional<uint32_t> PeerUid(int fd) {
 }
 
 std::string LocalUserName(uint32_t uid) {
-#if defined(__APPLE__)
   std::array<char, 4096> buffer{};
   passwd entry{};
   passwd* found = nullptr;
@@ -89,29 +83,6 @@ std::string LocalUserName(uint32_t uid) {
       found) {
     return found->pw_name;
   }
-#else
-  const auto passwd = irs::ReadWhole<std::string>(
-    duckdb::QueryContext{},
-    irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
-    "/etc/passwd");
-  for (std::string_view line : absl::StrSplit(passwd, '\n')) {
-    const auto field = [&] {
-      const auto end = line.find(':');
-      const auto value = line.substr(0, end);
-      line.remove_prefix(end == std::string_view::npos ? line.size() : end + 1);
-      return value;
-    };
-    const auto name = field();
-    field();
-    const auto id = field();
-    uint32_t parsed = 0;
-    const auto* end = id.data() + id.size();
-    const auto [last, ec] = fast_float::from_chars(id.data(), end, parsed);
-    if (ec == std::errc{} && last == end && parsed == uid) {
-      return std::string{name};
-    }
-  }
-#endif
   SDB_INFO(GENERAL, "local user with ID ", uid, " does not exist");
   return {};
 }
@@ -181,15 +152,71 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
   return decision;
 }
 
+namespace {
+
+const hba::Rule* FirstRule(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                           std::string_view database, hba::HostLookup& host,
+                           absl::FunctionRef<bool(const hba::Rule&)> wanted) {
+  const hba::ClientInfo client{.address = peer.address,
+                               .is_local = peer.is_local,
+                               .is_ssl = peer.is_ssl,
+                               .database = database};
+  return hba::FirstRule(ruleset.rules, client, host, IsRoleMember, wanted);
+}
+
+}  // namespace
+
+const hba::Rule* TokenRule(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                           std::string_view database, hba::HostLookup& host) {
+  return FirstRule(ruleset, peer, database, host, [](const hba::Rule& rule) {
+    return rule.method == hba::Method::Oauth || rule.method == hba::Method::Jwt;
+  });
+}
+
+std::string CertRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                     std::string_view database, hba::HostLookup& host) {
+  if (!peer.ssl) {
+    return {};
+  }
+  const auto cert = ReadPeerCertificate(peer.ssl);
+  const auto* rule = cert.verified
+                       ? FirstRule(ruleset, peer, database, host,
+                                   [](const hba::Rule& r) {
+                                     return r.method == hba::Method::Cert;
+                                   })
+                       : nullptr;
+  if (!rule) {
+    return {};
+  }
+  const std::string_view name =
+    rule->clientname == hba::ClientName::Dn ? cert.dn : cert.cn;
+  return name.empty() ? std::string{} : hba::MapRole(rule->map, name);
+}
+
+std::string TokenRole(const hba::Ruleset& ruleset, const LoginPeer& peer,
+                      std::string_view database, hba::HostLookup& host,
+                      std::string_view token) {
+  const auto* rule = TokenRule(ruleset, peer, database, host);
+  if (!rule) {
+    return {};
+  }
+  const auto identity = UnverifiedClaim(token, rule->method == hba::Method::Jwt
+                                                 ? rule->jwt.matching_claim_key
+                                                 : std::string_view{"sub"});
+  return identity.empty() ? std::string{} : hba::MapRole(rule->map, identity);
+}
+
 RoleLogin ReadRoleLogin(std::string_view user) {
   RoleLogin login;
   catalog::ReadEntry<duckdb::RoleEntry>(
     user, [&](const duckdb::RoleEntry& role) {
       login.oid = role.oid;
       login.can_login = role.CanLogin();
-      login.password_expired =
-        role.HasValidUntil() &&
-        duckdb::Timestamp::GetCurrentTimestamp().value >= role.ValidUntil();
+      if (role.HasValidUntil()) {
+        login.valid_until = role.ValidUntil();
+        login.password_expired =
+          duckdb::Timestamp::GetCurrentTimestamp().value >= login.valid_until;
+      }
     });
   return login;
 }

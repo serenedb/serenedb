@@ -35,7 +35,6 @@
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/string_utils.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -585,12 +584,14 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
   _scratch.coded_lengths.resize(n);
   _scratch.coded_starts.resize(n);
   if (n != 0) {
-    utils::StrResizeAmortized(_scratch.coded, 7 * n + 2 * raw);
-    const size_t done = duckdb_fsst_compress(
-      _fsst.encoder.get(), n, _scratch.lengths.data(), _scratch.starts.data(),
-      _scratch.coded.size(), _scratch.coded.data(),
-      _scratch.coded_lengths.data(), _scratch.coded_starts.data());
-    SDB_ASSERT(done == n);
+    _scratch.coded.resize_and_overwrite(7 * n + 2 * raw, [&](byte_type* out,
+                                                             size_t size) {
+      const size_t done = duckdb_fsst_compress(
+        _fsst.encoder.get(), n, _scratch.lengths.data(), _scratch.starts.data(),
+        size, out, _scratch.coded_lengths.data(), _scratch.coded_starts.data());
+      SDB_ASSERT(done == n);
+      return size;
+    });
   }
   LowerTo(columns, base);
   size_t coded = 0;
@@ -622,13 +623,15 @@ bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
   SDB_ASSERT(!suffix.empty());
   size_t length = suffix.size();
   auto* input = const_cast<unsigned char*>(suffix.data());
-  utils::StrResizeAmortized(_scratch.coded, 7 + 2 * length);
   size_t out_length = 0;
   unsigned char* out = nullptr;
-  const size_t done = duckdb_fsst_compress(
-    _fsst.encoder.get(), 1, &length, &input, _scratch.coded.size(),
-    _scratch.coded.data(), &out_length, &out);
-  SDB_ASSERT(done == 1);
+  _scratch.coded.resize_and_overwrite(7 + 2 * length, [&](byte_type* coded,
+                                                          size_t size) {
+    const size_t done = duckdb_fsst_compress(
+      _fsst.encoder.get(), 1, &length, &input, size, coded, &out_length, &out);
+    SDB_ASSERT(done == 1);
+    return size;
+  });
   return {out, out_length};
 }
 

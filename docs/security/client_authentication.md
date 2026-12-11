@@ -90,6 +90,7 @@ The connection types are `local` (a unix socket), `host` (TCP, with or without T
 | `ldap` | The password the client sends, checked by binding to an LDAP server. |
 | `radius` | The password the client sends, checked by a RADIUS server. |
 | `oauth` | An OAuth 2.0 bearer token (SASL `OAUTHBEARER`), checked against the issuer's signing keys; its subject is mapped to the role. |
+| `jwt` | A JWT the client sends as its password, checked against a key set, as in YugabyteDB; one of its claims is mapped to the role. |
 
 `gss`, `sspi`, `pam` and `bsd` are not supported: a ruleset that uses one is refused with `invalid authentication method "gss": not supported by this build`.
 
@@ -114,7 +115,7 @@ Options follow the method as `name=value` fields:
 
 | Option | Methods | Effect |
 |---|---|---|
-| `map` | `ident`, `peer`, `cert`, `oauth` | The [user name map](#user-name-maps) the identity goes through. Without it, the identity must be the role's name. |
+| `map` | `ident`, `peer`, `cert`, `oauth`, `jwt` | The [user name map](#user-name-maps) the identity goes through. Without it, the identity must be the role's name. |
 | `clientcert` | any, on `hostssl` rules | `verify-ca` requires a client certificate signed by a trusted CA; `verify-full` also requires its common name (or distinguished name) to be the role's name. `cert` always implies `verify-full`. |
 | `clientname` | `hostssl` rules | `CN` (the default) or `DN`: which part of the certificate `cert` and `clientcert=verify-full` check. The distinguished name is in RFC 2253 form, such as `CN=alice,OU=dev,O=example`. |
 | `ldapserver` | `ldap` | The LDAP server's host names, separated by spaces, tried in order. Required. |
@@ -134,14 +135,26 @@ Options follow the method as `name=value` fields:
 | `issuer` | `oauth` | The token issuer, whose OpenID discovery document (`<issuer>/.well-known/openid-configuration`, or the issuer itself when it names a `/.well-known/` document) gives its signing keys. Required. |
 | `scope` | `oauth` | The space-separated scopes a token must grant. Required. |
 | `audience` | `oauth` | The audience a token must be issued for: its `aud` claim is or lists this value. Without it, a token the issuer issued for any of its audiences is accepted, so set it when the issuer serves other applications too. |
+| `jwt_jwks_url` | `jwt` | The URL of the key set (JWKS) that signs the tokens, fetched over `https` (plain `http` only from a loopback address). It or `jwt_jwks_path` is required. |
+| `jwt_jwks_path` | `jwt` | A file with the key set. Besides public keys it may hold shared secrets (`"kty": "oct"`) for HS256, HS384 and HS512 tokens, which a URL's key set may not. |
+| `jwt_issuers` | `jwt` | The issuers whose tokens are accepted, separated by commas and quoted as one value: a token's `iss` must be one of them. Required. |
+| `jwt_audiences` | `jwt` | The audiences tokens must be issued for, separated by commas and quoted as one value: a token's `aud` must be or list one of them. Required. |
+| `jwt_matching_claim_key` | `jwt` | The claim whose value is the identity the map checks; `sub` by default. |
 
-An option a method does not take is refused with PostgreSQL's message, such as `authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, and oauth`. The `validator` and `delegate_ident_mapping=1` options of `oauth` are refused: tokens are always checked as described below.
+An option a method does not take is refused with PostgreSQL's message, such as `authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, oauth, and jwt`. The `validator` and `delegate_ident_mapping=1` options of `oauth` are refused: tokens are always checked as described below.
 
-- **`peer`** looks the client process's user ID up in `/etc/passwd`: a user that only a directory service such as LDAP or sssd knows is not found, and the login fails.
+- **`peer`** looks the client process's user ID up in the system's user database. A release binary reads only `/etc/passwd` ([installation](../installation/index.md)), so there a user that only a directory service such as LDAP or sssd knows is not found, and the login fails.
 - **`ldap`** needs the password in cleartext, so like `password` it is refused on a TCP connection without TLS. Search and bind refuses role names with `*`, `(`, `)`, `\` or `/`. The server verifies an LDAP server's certificate against the system's trusted CAs, which `SSL_CERT_FILE` and `SSL_CERT_DIR` in the server's environment can replace, and checks its name against `ldapserver`.
 - **`radius`** needs the password in cleartext too, and refuses passwords longer than 128 bytes. Every request carries a `Message-Authenticator` attribute (RFC 3579), and a reply without a valid one is ignored, so the RADIUS server must sign its replies. A server that does not answer within 3 seconds is skipped for the next one; a rejection ends the login. An option with several values is quoted as one value: `radiusservers="10.0.0.5,10.0.0.6"`.
 - **`ident`** queries the ident server on the client's address, so it works only for direct TCP connections, not through a proxy.
 - **`oauth`** accepts a JWT signed with one of the issuer's keys (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or EdDSA) whose `iss` is the issuer, which has not expired (`exp`, `nbf`), and whose `scope` or `scp` claim grants every scope of the rule. Its `sub` claim is the identity the map checks. A client that sends no token gets the discovery document's address and the scopes to ask for, as OAuth clients expect. The discovery document and the keys are fetched over `https` only (plain `http` only from a loopback address). The server keeps the issuer's keys and fetches them again when a token names a key it does not know, at most once a minute, so a key the issuer withdraws stays accepted until then or until the server restarts, and a key the issuer adds is accepted within a minute.
+- **`jwt`** takes the token as the password, so any PostgreSQL driver can send it, and like `password` it is refused on a TCP connection without TLS: `psql "host=db.example.com user=alice password=$TOKEN sslmode=require"`. The token is checked as for `oauth`, against the rule's key set, issuers and audiences, with no scope; its `jwt_matching_claim_key` claim is the identity the map checks. The key set is kept and fetched or read again the same way. The options and their names are YugabyteDB's, so a rule written for it works unchanged:
+
+  ```text
+  hostssl all all 0.0.0.0/0 jwt map=okta jwt_jwks_url=https://example.okta.com/oauth2/v1/keys jwt_issuers=https://example.okta.com jwt_audiences=api://serenedb jwt_matching_claim_key=email
+  ```
+
+A login with a token, through `oauth` or `jwt`, also shows the token's claims to SQL as JSON in the read-only setting `request.jwt.claims`, the name PostgREST and Supabase use, as in `current_setting('request.jwt.claims')::json->>'email'`. It is empty for any other login.
 
 ### User name maps
 
@@ -164,7 +177,19 @@ Both files may pull in other files. A line `include <file>` reads that file's ru
 
 serened does not start when its `pg_hba.conf` or `pg_ident.conf` cannot be read or has an error: fix the file and start it again. Without the files, the default rules and no maps apply.
 
-The same rules decide a login to the HTTP APIs, such as the [Elasticsearch API](../integrations/elasticsearch-api.md#authentication), whose `Authorization` header carries a role and its password as base64 of `<role>:<password>` after `Basic`, `ApiKey` or `Bearer`: the request's client address, its role and the listener's database pick the rule, and the rule's method checks the password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, `ldap` and `radius` check the password with their servers, `oauth` takes the password as the bearer token, `ident` asks the client's host, and `cert` accepts an HTTPS request whose client certificate matches the role; `clientcert` and `map` options are checked as for PostgreSQL connections, `system_user` shows the method and identity in the same way, and a refused login gets `401`. A connection checks an `Authorization` header once, as a PostgreSQL connection authenticates once: its later requests with the same header are accepted without checking it again, so a keep-alive client asks an LDAP or RADIUS server once, not on every request. The header carries the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
+The same rules decide a login to the HTTP APIs, such as the [Elasticsearch API](../integrations/elasticsearch-api.md#authentication), whose `Authorization` header carries a role and its password as base64 of `<role>:<password>` after `Basic`, `ApiKey` or `Bearer`: the request's client address, its role and the listener's database pick the rule, and the rule's method checks the password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, `ldap` and `radius` check the password with their servers, `oauth` and `jwt` take the password as the token, `ident` asks the client's host, and `cert` accepts an HTTPS request whose client certificate matches the role; `clientcert` and `map` options are checked as for PostgreSQL connections, `system_user` shows the method and identity in the same way, and a refused login gets `401`.
+
+A token can also come alone, as OAuth clients send it: `Authorization: Bearer <token>`. Its role is then the one the first `oauth` or `jwt` rule for the request's address and database maps the token's identity to (`sub` for `oauth`, the `jwt_matching_claim_key` claim for `jwt`): the identity itself without a map, or the role the first map line matching the identity names. That rule then decides the login as for any other request; the token's role claim, as PostgREST reads it, is `jwt_matching_claim_key=role` with no map.
+
+A request without credentials logs in too where a rule admits it. Over `https://`, a client certificate that a `cert` rule accepts logs the request in as the role the certificate's name maps to (through the rule's `map`, or the name itself). On a listener started with `anonymous_role=<role>`, any other request without credentials logs in as that role, which a rule must still admit, usually `trust`, as PostgREST's anonymous role does:
+
+```bash
+serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:9200?api=es&anonymous_role=web_anon'
+```
+
+A refused request gets `401` with `WWW-Authenticate: Basic realm="serenedb"`. Where an `oauth` rule applies to the request's address and database, a `Bearer` challenge follows with the rule's scope and `resource_metadata`, the address of the request's `/.well-known/oauth-protected-resource` document (RFC 9728), which names the issuer and the scopes: MCP clients find where to get a token this way. A `jwt` rule adds a plain `Bearer` challenge.
+
+Every request carries its credentials, so every request is a login of its own. A connection keeps a checked `Authorization` header and accepts it again without the full check until the catalog or the rules change, the role's password passes its `VALID UNTIL`, or the token expires, so a keep-alive client asks an LDAP or RADIUS server once, not on every request, and a changed password, rule or role takes effect on its next request. The header carries the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
 
 <DocCallout type="attention" title="The superuser cannot be locked out">
 
@@ -183,7 +208,7 @@ A listener behind a load balancer or proxy that sends the PROXY protocol header 
 serened /data --listen 'postgres://0.0.0.0:7890?proxy_protocol=require&proxy_from=10.0.0.5&proxy_from=10.0.1.0/24'
 ```
 
-A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs `proxy_protocol`: the server does not start without them. A unix socket listener takes `proxy_protocol` but not `proxy_from`: every client that can open the socket is trusted to send a client's address, so give such a socket only to the proxy.
+A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs `proxy_protocol`: the server does not start without them. A unix socket listener takes `proxy_protocol` but not `proxy_from`: every client that can open the socket is trusted to send a client's address, so give such a socket only to the proxy. HTTP and HTTPS listeners take the same two parameters; on an HTTPS listener the header comes before the TLS handshake, as a TCP proxy that passes TLS through sends it.
 
 ## Notes
 

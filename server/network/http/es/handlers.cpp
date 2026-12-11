@@ -25,6 +25,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 #include <simdjson.h>
 
 #include <chrono>
@@ -33,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <yaclib/async/make.hpp>
 #include <yaclib/coro/task.hpp>
@@ -1495,6 +1497,70 @@ class IndexInfoHandler final : public HttpHandler {
   }
 };
 
+std::string_view RealmType(std::string_view method) {
+  if (method == "oauth" || method == "jwt") {
+    return "jwt";
+  }
+  if (method == "ldap") {
+    return "ldap";
+  }
+  if (method == "cert") {
+    return "pki";
+  }
+  return "native";
+}
+
+// GET /_security/_authenticate -- the role the request runs as, in
+// Elasticsearch's shape: the method that admitted it is the realm.
+class AuthenticateHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest&,
+                        http::HttpResponseWriter& writer) override {
+    auto result = co_await RunSql(
+      ctx,
+      "SELECT current_user, coalesce(system_user, ''), "
+      "coalesce((SELECT string_agg(g.rolname, ',' ORDER BY g.rolname) "
+      "FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid "
+      "JOIN pg_roles r ON r.oid = m.member "
+      "WHERE r.rolname = current_user), '')",
+      writer);
+    if (!result) {
+      co_return {};
+    }
+    const ColumnTexts user{*result, 0, CellText::kText};
+    const ColumnTexts system_user{*result, 1, CellText::kText};
+    const ColumnTexts roles{*result, 2, CellText::kText};
+    const auto method = system_user[0].substr(0, system_user[0].find(':'));
+    const std::string_view realm = method.empty() ? "trust" : method;
+    sdb::utils::JsonBuilder sb;
+    sb.AppendRaw(R"({"username":)");
+    sb.AppendQuoted(user[0]);
+    sb.AppendRaw(R"(,"roles":[)");
+    for (bool first = true; const std::string_view role :
+                            absl::StrSplit(roles[0], ',', absl::SkipEmpty())) {
+      if (!std::exchange(first, false)) {
+        sb.AppendRaw(',');
+      }
+      sb.AppendQuoted(role);
+    }
+    sb.AppendRaw(R"(],"full_name":null,"email":null,"metadata":{},)"
+                 R"("enabled":true)");
+    for (const std::string_view key : {R"(,"authentication_realm":{"name":)",
+                                       R"(,"lookup_realm":{"name":)"}) {
+      sb.AppendRaw(key);
+      sb.AppendQuoted(realm);
+      sb.AppendRaw(R"(,"type":)");
+      sb.AppendQuoted(RealmType(realm));
+      sb.AppendRaw('}');
+    }
+    sb.AppendRaw(R"(,"authentication_type":)");
+    sb.AppendQuoted(RealmType(realm) == "jwt" ? "token" : "realm");
+    sb.AppendRaw('}');
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
+    co_return {};
+  }
+};
+
 // GET /_cat/count [?format=json] -- total doc count across ES indices.
 class CatCountHandler final : public HttpHandler {
  public:
@@ -1528,6 +1594,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<CatIndicesHandler>();
     case Endpoint::CatCount:
       return std::make_unique<CatCountHandler>();
+    case Endpoint::Authenticate:
+      return std::make_unique<AuthenticateHandler>();
     case Endpoint::Bulk:
       return std::make_unique<BulkHandler>();
     case Endpoint::NodesStats:

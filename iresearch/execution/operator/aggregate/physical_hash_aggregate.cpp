@@ -5,6 +5,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
@@ -24,7 +25,7 @@ HashAggregateGroupingData::HashAggregateGroupingData(GroupingSet &grouping_set_p
                                                      unique_ptr<DistinctAggregateCollectionInfo> &info,
                                                      TupleDataValidityType group_validity,
                                                      TupleDataValidityType distinct_validity)
-    : table_data(grouping_set_p, grouped_aggregate_data, group_validity) {
+    : table_data(make_uniq<RadixPartitionedHashTable>(grouping_set_p, grouped_aggregate_data, group_validity)) {
 	if (info) {
 		auto nested_validity = group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES &&
 		                               distinct_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
@@ -41,7 +42,7 @@ bool HashAggregateGroupingData::HasDistinct() const {
 
 HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(const HashAggregateGroupingData &data,
                                                                    ClientContext &context) {
-	table_state = data.table_data.GetGlobalSinkState(context);
+	table_state = data.table_data->GetGlobalSinkState(context);
 	if (data.HasDistinct()) {
 		distinct_state = make_uniq<DistinctAggregateState>(*data.distinct_data, context);
 	}
@@ -50,7 +51,7 @@ HashAggregateGroupingGlobalState::HashAggregateGroupingGlobalState(const HashAgg
 HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(const PhysicalHashAggregate &op,
                                                                  const HashAggregateGroupingData &data,
                                                                  ExecutionContext &context) {
-	table_state = data.table_data.GetLocalSinkState(context);
+	table_state = data.table_data->GetLocalSinkState(context);
 	if (!data.HasDistinct()) {
 		return;
 	}
@@ -194,6 +195,9 @@ PhysicalHashAggregate::PhysicalHashAggregate(PhysicalPlan &physical_plan, Client
 class HashAggregateGlobalSinkState : public GlobalSinkState {
 public:
 	HashAggregateGlobalSinkState(const PhysicalHashAggregate &op, ClientContext &context) : op(op) {
+		if (op.grouped_aggregate_data.group_limit.filter) {
+			op.grouped_aggregate_data.group_limit.filter->Reset();
+		}
 		grouping_states.reserve(op.groupings.size());
 		for (idx_t i = 0; i < op.groupings.size(); i++) {
 			auto &grouping = op.groupings[i];
@@ -231,7 +235,7 @@ public:
 		for (idx_t grouping_idx = 0; grouping_idx < op.groupings.size(); grouping_idx++) {
 			auto &grouping = op.groupings[grouping_idx];
 			auto &grouping_state = grouping_states[grouping_idx];
-			grouping.table_data.ResetGlobalSinkState(context, *grouping_state.table_state, thread_count);
+			grouping.table_data->ResetGlobalSinkState(context, *grouping_state.table_state, thread_count);
 			if (!grouping.HasDistinct()) {
 				continue;
 			}
@@ -292,7 +296,8 @@ public:
 			auto &grouping = op.groupings[grouping_idx];
 			auto &grouping_gstate = gstate.grouping_states[grouping_idx];
 			auto &grouping_state = grouping_states[grouping_idx];
-			grouping.table_data.ResetLocalSinkState(context, *grouping_gstate.table_state, *grouping_state.table_state);
+			grouping.table_data->ResetLocalSinkState(context, *grouping_gstate.table_state,
+			                                         *grouping_state.table_state);
 			if (!grouping.HasDistinct()) {
 				continue;
 			}
@@ -312,9 +317,41 @@ public:
 
 void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	auto &gstate = state.Cast<HashAggregateGlobalSinkState>();
-	for (auto &grouping_state : gstate.grouping_states) {
-		RadixPartitionedHashTable::SetMultiScan(*grouping_state.table_state);
+	for (idx_t i = 0; i < gstate.grouping_states.size(); i++) {
+		gstate.op.groupings[i].table_data->SetMultiScan(*gstate.grouping_states[i].table_state);
 	}
+}
+
+bool PhysicalHashAggregate::CanFuseTopN(idx_t limit) const {
+	static constexpr idx_t MAXIMUM_TOP_N = 16384;
+	return limit != 0 && limit <= MAXIMUM_TOP_N &&
+	       GroupedAggregateData::SortKeysMatchValues(grouped_aggregate_data.groups);
+}
+
+void PhysicalHashAggregate::FuseTopN(idx_t offset) {
+	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
+	D_ASSERT(CanFuseTopN(grouped_aggregate_data.group_limit.limit.GetIndex()));
+	auto &grouping = groupings[0];
+	grouping.table_data = make_uniq<GroupTopNTable>(grouping_sets[0], grouped_aggregate_data,
+	                                                grouping.table_data->group_validity, offset);
+}
+
+optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(PhysicalOperator &plan) {
+	reference<PhysicalOperator> child = plan;
+	while (child.get().type == PhysicalOperatorType::PROJECTION) {
+		child = child.get().children[0].get();
+	}
+	if (child.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
+		return nullptr;
+	}
+	auto &aggregate = child.get().Cast<PhysicalHashAggregate>();
+	auto &data = aggregate.grouped_aggregate_data;
+	if (!GroupedAggregateData::CanLimitGroups(data.groups, data.aggregates, aggregate.grouping_sets,
+	                                          !data.GetGroupingFunctions().empty()) ||
+	    aggregate.groupings[0].table_data->ReturnsTopGroups()) {
+		return nullptr;
+	}
+	return &aggregate;
 }
 
 //===--------------------------------------------------------------------===//
@@ -466,7 +503,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext &context, DataChunk 
 		                              interrupt_state};
 
 		auto &grouping = groupings[i];
-		auto &table = grouping.table_data;
+		auto &table = *grouping.table_data;
 		table.Sink(context, chunk, sink_input, aggregate_input_chunk, non_distinct_filter);
 	}
 
@@ -519,7 +556,7 @@ SinkCombineResultType PhysicalHashAggregate::Combine(ExecutionContext &context, 
 		auto &grouping_lstate = llstate.grouping_states[i];
 
 		auto &grouping = groupings[i];
-		auto &table = grouping.table_data;
+		auto &table = *grouping.table_data;
 		table.Combine(context, *grouping_gstate.table_state, *grouping_lstate.table_state);
 	}
 
@@ -743,7 +780,7 @@ TaskExecutionResult HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping
 	InterruptState interrupt_state(shared_from_this());
 	auto &global_sink_state = *grouping_state.table_state;
 	if (!local_sink_state) {
-		local_sink_state = grouping_data.table_data.GetLocalSinkState(execution_context);
+		local_sink_state = grouping_data.table_data->GetLocalSinkState(execution_context);
 	}
 	OperatorSinkInput sink_input {global_sink_state, *local_sink_state, interrupt_state};
 
@@ -827,12 +864,12 @@ TaskExecutionResult HashAggregateDistinctFinalizeTask::AggregateDistinctGrouping
 			aggregate_input_chunk.SetChildCardinality(output_chunk.size());
 
 			// Sink it into the main ht
-			grouping_data.table_data.Sink(execution_context, group_chunk, sink_input, aggregate_input_chunk,
-			                              aggregate_indexes);
+			grouping_data.table_data->Sink(execution_context, group_chunk, sink_input, aggregate_input_chunk,
+			                               aggregate_indexes);
 		}
 		blocked = false;
 	}
-	grouping_data.table_data.Combine(execution_context, global_sink_state, *local_sink_state);
+	grouping_data.table_data->Combine(execution_context, global_sink_state, *local_sink_state);
 	return TaskExecutionResult::TASK_FINISHED;
 }
 
@@ -874,7 +911,7 @@ SinkFinalizeType PhysicalHashAggregate::FinalizeInternal(Pipeline &pipeline, Eve
 	for (idx_t i = 0; i < groupings.size(); i++) {
 		auto &grouping = groupings[i];
 		auto &grouping_gstate = gstate.grouping_states[i];
-		grouping.table_data.Finalize(context, *grouping_gstate.table_state);
+		grouping.table_data->Finalize(context, *grouping_gstate.table_state);
 	}
 	return SinkFinalizeType::READY;
 }
@@ -891,7 +928,7 @@ class HashAggregateGlobalSourceState : public GlobalSourceState {
 public:
 	HashAggregateGlobalSourceState(ClientContext &context, const PhysicalHashAggregate &op) : op(op) {
 		for (auto &grouping : op.groupings) {
-			auto &rt = grouping.table_data;
+			auto &rt = *grouping.table_data;
 			radix_states.push_back(rt.GetGlobalSourceState(context));
 		}
 		ResetState(context);
@@ -906,7 +943,7 @@ private:
 	void ResetState(ClientContext &context) {
 		state_index = 0;
 		for (idx_t grouping_idx = 0; grouping_idx < op.groupings.size(); grouping_idx++) {
-			op.groupings[grouping_idx].table_data.ResetGlobalSourceState(context, *radix_states[grouping_idx]);
+			op.groupings[grouping_idx].table_data->ResetGlobalSourceState(context, *radix_states[grouping_idx]);
 		}
 		GlobalSourceState::Reset(context);
 	}
@@ -923,7 +960,7 @@ public:
 		for (size_t sidx = 0; sidx < op.groupings.size(); ++sidx) {
 			auto &grouping = op.groupings[sidx];
 			auto &grouping_gstate = ht_state.grouping_states[sidx];
-			threads += grouping.table_data.MaxThreads(*grouping_gstate.table_state);
+			threads += grouping.table_data->MaxThreads(*grouping_gstate.table_state);
 		}
 		return MaxValue<idx_t>(1, threads);
 	}
@@ -947,7 +984,7 @@ public:
 	                                       GlobalSourceState &gstate)
 	    : op(op) {
 		for (auto &grouping : op.groupings) {
-			auto &rt = grouping.table_data;
+			auto &rt = *grouping.table_data;
 			radix_states.push_back(rt.GetLocalSourceState(context));
 		}
 		ResetState();
@@ -970,7 +1007,7 @@ public:
 	void Reset(ExecutionContext &context, GlobalSourceState &gstate) override {
 		ResetState();
 		for (idx_t grouping_idx = 0; grouping_idx < op.groupings.size(); grouping_idx++) {
-			op.groupings[grouping_idx].table_data.ResetLocalSourceState(context, *radix_states[grouping_idx]);
+			op.groupings[grouping_idx].table_data->ResetLocalSourceState(context, *radix_states[grouping_idx]);
 		}
 	}
 };
@@ -995,7 +1032,7 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(ExecutionContext &contex
 		}
 
 		auto &grouping = groupings[radix_idx];
-		auto &radix_table = grouping.table_data;
+		auto &radix_table = *grouping.table_data;
 		auto &grouping_gstate = sink_gstate.grouping_states[radix_idx];
 
 		OperatorSourceInput source_input {*gstate.radix_states[radix_idx], *lstate.radix_states[radix_idx],
@@ -1027,7 +1064,7 @@ ProgressData PhysicalHashAggregate::GetProgress(ClientContext &context, GlobalSo
 	auto &gstate = gstate_p.Cast<HashAggregateGlobalSourceState>();
 	ProgressData progress;
 	for (idx_t radix_idx = 0; radix_idx < groupings.size(); radix_idx++) {
-		progress.Add(groupings[radix_idx].table_data.GetProgress(
+		progress.Add(groupings[radix_idx].table_data->GetProgress(
 		    context, *sink_gstate.grouping_states[radix_idx].table_state, *gstate.radix_states[radix_idx]));
 	}
 	return progress;
@@ -1058,8 +1095,8 @@ InsertionOrderPreservingMap<string> PhysicalHashAggregate::ParamsToString() cons
 		}
 	}
 	result["Aggregates"] = aggregate_info;
-	if (grouped_aggregate_data.group_limit.limit.IsValid()) {
-		result["Group Limit"] = to_string(grouped_aggregate_data.group_limit.limit.GetIndex());
+	for (auto &grouping : groupings) {
+		grouping.table_data->AddParams(result);
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

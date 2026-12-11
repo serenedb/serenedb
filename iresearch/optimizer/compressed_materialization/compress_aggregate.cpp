@@ -8,9 +8,7 @@ namespace duckdb {
 
 void CompressedMaterialization::CompressAggregate(unique_ptr<LogicalOperator> &op) {
 	auto &aggregate = op->Cast<LogicalAggregate>();
-	const auto &group_limit = aggregate.group_limit;
-	const auto filtered_group =
-	    group_limit.filter ? optional_idx(group_limit.columns.empty() ? 0 : group_limit.columns[0]) : optional_idx();
+	const auto filtered_group = GroupLimitFilterColumn(aggregate.group_limit);
 	auto &groups = aggregate.groups;
 	column_binding_map_t<idx_t> colref_groups;
 	for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {

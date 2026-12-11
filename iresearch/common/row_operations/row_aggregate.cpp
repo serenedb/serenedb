@@ -119,8 +119,8 @@ void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<Aggr
 	}
 }
 
-void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources,
-                                  Vector &targets) {
+void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets,
+                                  AggregateCombineType combine_type) {
 	auto count = sources.size();
 	if (count == 0) {
 		return;
@@ -141,7 +141,7 @@ void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &la
 
 	for (auto &aggr : layout.GetAggregates()) {
 		D_ASSERT(aggr.function.HasStateCombineCallback());
-		AggregateInputData aggr_input_data(aggr, state.allocator, AggregateCombineType::ALLOW_DESTRUCTIVE);
+		AggregateInputData aggr_input_data(aggr, state.allocator, combine_type);
 		aggr.function.GetStateCombineCallback()(sources, targets, aggr_input_data, count);
 
 		// Move to the next aggregate states

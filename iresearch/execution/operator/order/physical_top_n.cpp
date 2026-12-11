@@ -663,22 +663,31 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &context, 
 	return OperatorPartitionData(lstate.batch_index);
 }
 
-InsertionOrderPreservingMap<string> PhysicalTopN::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<string> &result, idx_t limit, idx_t offset,
+                                      const vector<OrderParam> &order_params) {
 	result["Top"] = to_string(limit);
 	if (offset > 0) {
 		result["Offset"] = to_string(offset);
 	}
 
 	string orders_info;
-	for (idx_t i = 0; i < orders.size(); i++) {
+	for (idx_t i = 0; i < order_params.size(); i++) {
 		if (i > 0) {
 			orders_info += "\n";
 		}
-		orders_info += orders[i].expression->ToString() + " ";
-		orders_info += orders[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
+		orders_info += order_params[i].expression + " ";
+		orders_info += order_params[i].type == OrderType::DESCENDING ? "DESC" : "ASC";
 	}
 	result["Order By"] = orders_info;
+}
+
+InsertionOrderPreservingMap<string> PhysicalTopN::ParamsToString() const {
+	InsertionOrderPreservingMap<string> result;
+	vector<OrderParam> order_params;
+	for (auto &order : orders) {
+		order_params.emplace_back(order.expression->ToString(), order.type);
+	}
+	TopNParamsToString(result, limit, offset, order_params);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

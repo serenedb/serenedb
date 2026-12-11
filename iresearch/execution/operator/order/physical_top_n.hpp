@@ -81,7 +81,14 @@ public:
 		return true;
 	}
 
+	struct OrderParam {
+		string expression;
+		OrderType type;
+	};
+
 	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	static void TopNParamsToString(InsertionOrderPreservingMap<string> &result, idx_t limit, idx_t offset,
+	                               const vector<OrderParam> &order_params);
 };
 
 } // namespace duckdb

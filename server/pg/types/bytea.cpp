@@ -21,10 +21,10 @@
 #include "pg/types/bytea.h"
 
 #include <algorithm>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/common/text_parse.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>

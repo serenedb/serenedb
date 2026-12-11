@@ -112,11 +112,11 @@ std::shared_ptr<const ListenOptions> Parse(const ListenSpec& spec,
   std::string_view alone;
   for (const auto& [key, value] : params) {
     if (key == "api") {
-      const auto* api = Registry<http::Api>::Find(value);
+      const auto* api = irs::Registry<http::Api>::Find(value);
       if (!api) {
-        SDB_FATAL(
-          GENERAL, "unknown api '", value, "' in endpoint '", url,
-          "' (known: ", absl::StrJoin(Registry<http::Api>::Names(), ", "), ")");
+        SDB_FATAL(GENERAL, "unknown api '", value, "' in endpoint '", url,
+                  "' (known: ",
+                  absl::StrJoin(irs::Registry<http::Api>::Names(), ", "), ")");
       }
       if (api->own_listener || !api->login) {
         alone = value;

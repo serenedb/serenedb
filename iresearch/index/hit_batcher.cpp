@@ -21,15 +21,14 @@
 #include "iresearch/index/hit_batcher.hpp"
 
 #include <bit>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <limits>
 
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -82,7 +81,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_cache_end = 0;
   _prefetched_begin = 1;
   _prefetched_end = 0;
-  _col_reader = &segment.Base().Columns();
+  _col_reader = &segment.Base().Reader();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {
@@ -160,7 +159,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentColumns& columns,
+void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
                                std::vector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {

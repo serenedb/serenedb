@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH with multiple joins on large tables
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+USE s1
+
+statement ok
+CREATE OR REPLACE TABLE test1_large AS SELECT i id FROM range(1000000) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE test2_large AS SELECT i id FROM range(1000000) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE test3_large AS SELECT i id FROM range(1000000) t(i);
+
+query
+select count(*)
+from test1_large a
+left join test2_large b
+  on a.id = b.id
+left join test3_large c
+  on a.id = c.id;
+----
+1000000
+
+# same query but with postgres_scan
+query
+select count(*)
+from postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'test1_large') a
+left join postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'test2_large') b
+  on a.id = b.id
+left join postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'test3_large') c
+  on a.id = c.id;
+----
+1000000

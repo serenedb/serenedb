@@ -267,7 +267,7 @@ def test_read_doc_cuts_a_long_page_and_lists_its_sections(conn):
     text, is_error = call_tool(conn, "read_doc", {"path": "configuration/overview.md"})
     assert not is_error
     assert "(Cut at " in text
-    assert "\nconfiguration/overview.md#Configuration#" in text
+    assert "\nconfiguration/overview.md#Configuration:_server_settings_and_how_to_change_them#" in text
 
 
 def test_read_doc_unknown_path(conn):

@@ -1,10 +1,12 @@
 ---
-title: DataGrip
+title: "DataGrip: add SereneDB as a PostgreSQL data source"
+sidebar_label: DataGrip
+description: "Connect JetBrains DataGrip to SereneDB with its PostgreSQL driver. Enter the connection details, then browse schemas and run SQL in the console."
 sidebar_position: 12
 split: page
 ---
 
-# DataGrip
+# DataGrip: add SereneDB as a PostgreSQL data source
 
 [DataGrip](https://www.jetbrains.com/datagrip/) is a JetBrains IDE for databases. It connects to SereneDB using the PostgreSQL driver.
 

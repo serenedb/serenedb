@@ -22,11 +22,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string_view>

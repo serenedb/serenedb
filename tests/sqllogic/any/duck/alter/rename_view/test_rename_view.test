@@ -1,0 +1,74 @@
+show-column-names false
+
+# description: Test RENAME VIEW single transaction
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement ok
+INSERT INTO tbl VALUES (999), (100);
+
+statement ok
+CREATE VIEW vw AS SELECT * FROM tbl;
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+ALTER VIEW vw RENAME TO vw2
+
+query rowsort
+SELECT * FROM vw2
+----
+100
+999
+
+statement error Table with name vw does not exist
+SELECT * FROM vw
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM vw;
+----
+100
+999
+
+statement error Table with name vw2 does not exist
+SELECT * FROM vw2
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+ALTER VIEW vw RENAME TO vw2
+
+statement ok
+COMMIT
+
+query rowsort
+SELECT * FROM vw2
+----
+100
+999
+
+statement error Table with name vw does not exist
+SELECT * FROM vw
+
+statement ok
+CREATE VIEW vw AS SELECT i+1 AS i FROM tbl
+
+query rowsort
+SELECT * FROM vw
+----
+1000
+101
+
+# cannot rename a system view
+statement error Can not comment on System Catalog entries
+ALTER VIEW sqlite_master RENAME TO my_sqlite_master
+
+# cannot rename a view that does not exist
+statement error View with name nonexistingview does not exist
+ALTER VIEW nonexistingview RENAME TO my_new_view

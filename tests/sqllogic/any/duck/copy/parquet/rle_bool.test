@@ -1,0 +1,86 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a file that uses RLE encoding for a boolean data column
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/datapage_v2.snappy.parquet'
+----
+NULL	4	5	f	{1,2,3}
+abc	1	2	t	{1,2,3}
+abc	2	3	t	NULL
+abc	3	4	t	NULL
+abc	5	2	t	{1,2}
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/rle_boolean_encoding.parquet'
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+f
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t

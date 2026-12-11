@@ -11,11 +11,11 @@ BATCH_SECONDS = 20.0
 BATCH_MAX = 400
 
 
-def list_tests(binary, extra_args, env):
-    res = subprocess.run([str(binary), "--gtest_list_tests", *extra_args], capture_output=True,
+def list_tests(command, extra_args, env):
+    res = subprocess.run([*command, "--gtest_list_tests", *extra_args], capture_output=True,
                          text=True, timeout=300, env=env)
     if res.returncode != 0:
-        raise SystemExit(f"{binary} --gtest_list_tests exited with {res.returncode}: "
+        raise SystemExit(f"{' '.join(command)} --gtest_list_tests exited with {res.returncode}: "
                          f"{res.stderr.strip()[-2000:]}")
     tests = []
     suite = None
@@ -72,19 +72,18 @@ def _failure_text(text, test):
 
 
 class GtestBinary:
-    def __init__(self, ctx, name, extra_args=(), env=None, label=None):
+    def __init__(self, ctx, label, command, extra_args=(), env=None):
         self.ctx = ctx
-        self.name = name
-        self.path = ctx.build.bin(name)
+        self.label = label
+        self.command = [str(ctx.build.bin("serenedb")), command]
         self.extra_args = list(extra_args)
         self.env = dict(env or {})
-        self.label = label or name
 
     def units(self, skips, test_filter=None):
         env = dict(self.ctx.base_env)
         env.update(self.env)
         with tempfile.TemporaryDirectory() as tmp:
-            tests = list_tests(self.path, [*self.extra_args, *self.list_args(tmp)], env)
+            tests = list_tests(self.command, [*self.extra_args, *self.list_args(tmp)], env)
         if test_filter:
             tests = [t for t in tests if test_filter(t)]
         planned = []
@@ -140,8 +139,8 @@ class GtestBinary:
             while remaining:
                 round_no += 1
                 log = r.dir / f"log.{round_no}.txt"
-                argv = [self.path, "--gtest_filter=" + ":".join(remaining), *self.extra_args,
-                        *self.run_args(r)]
+                argv = [*self.command, "--gtest_filter=" + ":".join(remaining),
+                        *self.extra_args, *self.run_args(r)]
                 res = r.exec(argv, env={**self.env, **_halt_on_reports(r)}, log=log)
                 text = log.read_text(errors="replace") if log.exists() else ""
                 results, unfinished = parse_log(text)
@@ -201,25 +200,25 @@ class GtestBinary:
         return run
 
 
-def required_binary(path, target):
+def required_binary(ctx):
+    path = ctx.build.bin("serenedb")
     if not path.is_file():
-        raise SystemExit(f"{path} is missing, though the build has SDB_GTEST on: build the {target} "
-                         "target")
+        raise SystemExit(f"{path} is missing: build the serenedb target")
     return path
 
 
 def gtest_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
-    required_binary(ctx.build.bin("serenedb-tests"), "serenedb-tests")
-    return GtestBinary(ctx, "serenedb-tests", env={"LANG": "en_US"}).units(skips)
+    required_binary(ctx)
+    return GtestBinary(ctx, "serenedb-tests", "test", env={"LANG": "en_US"}).units(skips)
 
 
 def re2_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
-    required_binary(ctx.build.bin("re2-tests"), "re2-tests")
-    return GtestBinary(ctx, "re2-tests").units(skips)
+    required_binary(ctx)
+    return GtestBinary(ctx, "re2-tests", "re2-test").units(skips)
 
 
 def croaring_units(ctx, args, skips):
@@ -251,9 +250,10 @@ def _croaring_run(ctx, binary):
 def iresearch_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
-    required_binary(ctx.build.bin("iresearch-tests"), "iresearch-tests")
+    required_binary(ctx)
     resources = ctx.root / "resources" / "tests" / "iresearch"
-    return IresearchBinary(ctx, "iresearch-tests", [f"--ires_resource_dir={resources}"],
+    return IresearchBinary(ctx, "iresearch-tests", "iresearch-test",
+                           [f"--ires_resource_dir={resources}"],
                            env={"MALLOC_ARENA_MAX": "1"}).units(skips)
 
 

@@ -81,7 +81,7 @@ jobs:
             echo "/opt/homebrew/bin"
           } >> "$GITHUB_PATH"
 
-      - name: Packages that generate the iceberg fixture
+      - name: Packages that generate the code and the iceberg fixture
         run: |
           set -euo pipefail
           venv="$RUNNER_TEMP/fixture-venv"
@@ -91,6 +91,7 @@ jobs:
           "$(brew --prefix python@3.14)/bin/python3.14" -m venv "$venv"
           grep -E '^(pyiceberg|pyarrow|fastavro)' scripts/ci/test-data-requirements.txt |
             xargs "$venv/bin/pip" install --quiet
+          "$venv/bin/pip" install --quiet pyyaml
           echo "$venv/bin" >> "$GITHUB_PATH"
 
       # Cache rotates every run (unique key) and restores the newest prior match,
@@ -137,12 +138,13 @@ jobs:
             -DSDB_FAULT_INJECTION=On \
             -DSDB_ALLOC=SYS \
             -DSDB_STATIC=Off \
-            -DSDB_SANITIZE=
+            -DSDB_SANITIZE= \
+            -DPython3_EXECUTABLE="$(command -v python3)"
 
       - name: Build
         run: |
           (sleep 9600 && pkill -INT -x ninja) > /dev/null 2>&1 &
-          ninja -k 0 -C build serenedb serenedb-tests
+          ninja -k 0 -C build serenedb
 
       - name: Save ccache
         if: ${{ !cancelled() }}

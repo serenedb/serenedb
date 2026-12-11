@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the allow_quoted_nulls option
+
+# allow_quoted_nulls set as true by default
+query rowsort
+SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/null_comparison.csv');
+----
+42	NULL
+88	a
+NULL	NULL
+
+query rowsort
+SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/null_comparison.csv', allow_quoted_nulls=False);
+----
+42	(empty)
+88	a
+NULL	NULL
+
+query rowsort
+SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/null_comparison.csv', allow_quoted_nulls=True);
+----
+42	NULL
+88	a
+NULL	NULL

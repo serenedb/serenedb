@@ -1,5 +1,6 @@
 ---
 title: Python
+description: "Connect to SereneDB from Python with psycopg 3 or psycopg2. Install the driver, run queries and learn which PostgreSQL features behave differently."
 sidebar_position: 1
 split: page
 ---

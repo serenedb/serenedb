@@ -1,0 +1,102 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test MERGE INTO
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+USE s
+
+statement ok
+CREATE OR REPLACE TABLE Stock(item_id int, balance int);
+
+statement ok
+CREATE OR REPLACE TABLE Buy(item_id int, volume int);
+
+statement ok
+INSERT INTO Buy values(10, 1000);
+
+statement ok
+INSERT INTO Buy values(30, 300);
+
+# insert using merge into with a CTE
+query
+WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
+MERGE INTO Stock USING initial_stocks ON FALSE
+WHEN MATCHED THEN DO NOTHING
+WHEN NOT MATCHED THEN INSERT VALUES (initial_stocks.item_id, initial_stocks.balance)
+----
+2
+
+# DO NOTHING is the default - this is a nop
+query
+WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
+MERGE INTO Stock USING initial_stocks USING (item_id)
+WHEN NOT MATCHED THEN INSERT VALUES (item_id, initial_stocks.balance)
+----
+0
+
+query
+FROM Stock ORDER BY item_id
+----
+10	2200
+20	1900
+
+# update and insert
+statement count 2
+MERGE INTO Stock AS s USING Buy AS b ON s.item_id = b.item_id
+WHEN MATCHED THEN UPDATE SET balance = balance + b.volume
+WHEN NOT MATCHED THEN INSERT VALUES (b.item_id, b.volume)
+
+query
+FROM Stock ORDER BY item_id
+----
+10	3200
+20	1900
+30	300
+
+# sell - deleting all rows that are fully sold
+statement ok
+CREATE OR REPLACE TABLE Sale(item_id int, volume int);
+
+statement ok
+INSERT INTO Sale VALUES (10, 2200);
+
+statement ok
+INSERT INTO Sale VALUES (20, 1900);
+
+statement count 2
+MERGE INTO Stock USING Sale ON Stock.item_id = Sale.item_id
+WHEN MATCHED AND Sale.volume > balance THEN ERROR
+WHEN MATCHED AND Sale.volume = balance THEN DELETE
+WHEN MATCHED AND TRUE THEN UPDATE SET balance = balance - Sale.volume
+WHEN MATCHED THEN ERROR
+WHEN NOT MATCHED THEN ERROR
+
+query
+FROM Stock ORDER BY item_id
+----
+10	1000
+30	300
+
+# abort - row does not exist
+statement error Sale item with item id 20 not found
+MERGE INTO Stock USING Sale ON Stock.item_id = Sale.item_id
+WHEN MATCHED AND Sale.volume >= balance THEN DELETE
+WHEN MATCHED THEN UPDATE SET balance = balance - Sale.volume
+WHEN NOT MATCHED THEN ERROR CONCAT('Sale item with item id ', Sale.item_id, ' not found');

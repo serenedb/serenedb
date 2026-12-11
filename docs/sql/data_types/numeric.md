@@ -1,5 +1,6 @@
 ---
 title: Numeric
+description: "Ranges and aliases of the integer, DECIMAL and floating-point types. Use BIGNUM for integers beyond HUGEINT and generate UUIDv4 or UUIDv7 values."
 split: headings
 ---
 

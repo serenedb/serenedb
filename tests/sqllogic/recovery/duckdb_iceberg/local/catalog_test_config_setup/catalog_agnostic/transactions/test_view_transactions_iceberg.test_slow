@@ -1,0 +1,332 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: view DDL visibility, rollback, replacement, and schema isolation
+
+statement ok
+create schema if not exists my_datalake.view_txn_a_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.view_txn_b_${__DATABASE__};
+
+statement ok
+drop view if exists my_datalake.view_txn_a_${__DATABASE__}.v;
+
+statement ok
+drop view if exists my_datalake.view_txn_b_${__DATABASE__}.v;
+
+# A staged view is visible only to its creating transaction.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.v as select 11 as n;
+
+connection writer
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+11
+
+connection writer
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+----
+1
+
+connection reader
+statement error
+select * from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+connection reader
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+----
+0
+
+connection writer
+statement ok
+rollback;
+
+# Rollback must discard both the staged create and its cached catalog entry.
+connection writer
+statement error
+select * from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+----
+0
+
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.v as select 22 as n;
+
+# An uncommitted drop must not hide the committed view from another connection.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+drop view my_datalake.view_txn_a_${__DATABASE__}.v;
+
+connection writer
+statement error
+select * from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+connection reader
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+22
+
+connection writer
+statement ok
+rollback;
+
+connection writer
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+22
+
+# Explicit drop/create must resolve the new entry inside the same transaction.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+drop view my_datalake.view_txn_a_${__DATABASE__}.v;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.v as select 33 as n;
+
+connection writer
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+33
+
+connection reader
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+22
+
+# A replacement requires two REST requests: reject it before deleting the original.
+connection writer
+statement error cannot commit view changes atomically
+commit;
+
+connection reader
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+22
+
+# Creating and dropping a new view in one transaction must leave no cached entry.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_b_${__DATABASE__}.v as select 44 as n;
+
+connection writer
+statement ok
+drop view my_datalake.view_txn_b_${__DATABASE__}.v;
+
+connection writer
+statement error
+select * from my_datalake.view_txn_b_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+connection writer
+statement ok
+commit;
+
+connection reader
+statement error
+select * from my_datalake.view_txn_b_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+# Staged views with identical names in different schemas must not share entries.
+statement ok
+drop view my_datalake.view_txn_a_${__DATABASE__}.v;
+
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.v as select 55 as n;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_b_${__DATABASE__}.v as select 66 as n;
+
+connection writer
+query
+select schema_name, count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v' group by schema_name order by schema_name;
+----
+view_txn_a	1
+view_txn_b	1
+
+connection writer
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v union all select n from my_datalake.view_txn_b_${__DATABASE__}.v order by n;
+----
+55
+66
+
+connection writer
+statement error cannot commit view changes atomically
+commit;
+
+connection reader
+query
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v';
+----
+0
+
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.v as select 55 as n;
+
+statement ok
+create view my_datalake.view_txn_b_${__DATABASE__}.v as select 66 as n;
+
+# Table writes must not commit before a mixed view operation fails.
+statement ok
+create table my_datalake.view_txn_a_${__DATABASE__}.t (n int);
+
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+insert into my_datalake.view_txn_a_${__DATABASE__}.t values (7);
+
+connection writer
+statement ok
+drop view my_datalake.view_txn_a_${__DATABASE__}.v;
+
+connection writer
+statement error cannot commit view changes atomically
+commit;
+
+connection reader
+query
+select count(*) from my_datalake.view_txn_a_${__DATABASE__}.t;
+----
+0
+
+connection reader
+query
+select n from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+55
+
+# The guard applies regardless of statement order, including staged table creates.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+create view my_datalake.view_txn_a_${__DATABASE__}.new_v as select 8;
+
+connection writer
+statement ok
+create table my_datalake.view_txn_a_${__DATABASE__}.new_t (n int);
+
+connection writer
+statement error cannot commit view changes atomically
+commit;
+
+connection reader
+statement error does not exist
+select * from my_datalake.view_txn_a_${__DATABASE__}.new_t;
+
+connection reader
+statement error does not exist
+select * from my_datalake.view_txn_a_${__DATABASE__}.new_v;
+
+statement ok
+drop table my_datalake.view_txn_a_${__DATABASE__}.t;
+
+# A committed drop must also be visible through a connection that cached the view.
+connection writer
+statement ok
+drop view my_datalake.view_txn_a_${__DATABASE__}.v;
+
+connection reader
+statement error
+select * from my_datalake.view_txn_a_${__DATABASE__}.v;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+drop view my_datalake.view_txn_b_${__DATABASE__}.v;
+
+statement ok
+drop schema my_datalake.view_txn_a_${__DATABASE__};
+
+statement ok
+drop schema my_datalake.view_txn_b_${__DATABASE__};
+
+# A staged namespace must not be created before a rejected view commit.
+connection writer
+statement ok
+begin;
+
+connection writer
+statement ok
+create schema my_datalake.view_txn_uncommitted_${__DATABASE__};
+
+connection writer
+statement ok
+create view my_datalake.view_txn_uncommitted_${__DATABASE__}.v as select 1;
+
+connection writer
+statement error cannot commit view changes atomically
+commit;
+
+connection reader
+query
+select count(*) from sdb_schemas() where database_name = 'my_datalake' and schema_name = 'view_txn_uncommitted';
+----
+0

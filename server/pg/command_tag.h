@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/enums/statement_type.hpp>
-#include <duckdb/common/unique_ptr.hpp>
+#include <iresearch/common/enums/statement_type.hpp>
+#include <iresearch/common/unique_ptr.hpp>
 #include <span>
 #include <string_view>
 

@@ -1,0 +1,11 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/nested_types');
+----
+1	Alice	("123 Main St",Metropolis,12345)	{123-456-7890,987-654-3210}	{"(age,30)","(membership,gold)"}

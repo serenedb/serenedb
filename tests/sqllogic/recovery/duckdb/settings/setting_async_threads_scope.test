@@ -1,0 +1,124 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A session value of async_threads overrides the global value for that session's queries
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET GLOBAL async_threads = 4
+
+skipif postgres
+connection con1
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection con1
+statement ok
+SET async_threads = 0
+
+connection con1
+query
+SELECT current_setting('async_threads')
+----
+0
+
+skipif postgres
+connection con2
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+connection con2
+query
+SELECT current_setting('async_threads')
+----
+4
+
+connection con1
+statement ok
+COPY (SELECT i, 'v' || i AS s FROM range(100000) t(i)) TO '${__TEST_DIR__}/async_threads_scope.parquet'
+
+connection con1
+query
+SELECT count(*), sum(i) FROM '${__TEST_DIR__}/async_threads_scope.parquet'
+----
+100000	4999950000
+
+connection con1
+statement ok
+SET async_threads = 100
+
+connection con1
+query
+SELECT current_setting('async_threads')
+----
+100
+
+connection con1
+statement error
+SET async_threads = -2
+----
+<REGEX>:.*async_threads must be -1 \(automatic\), 0 or a positive number.*
+
+
+connection con1
+query
+SELECT current_setting('async_threads')
+----
+100
+
+connection con2
+statement ok
+SET SESSION async_threads = 3
+
+statement ok
+SET GLOBAL async_threads = 6
+
+connection con2
+query
+SELECT current_setting('async_threads')
+----
+3
+
+connection con1
+query
+SELECT current_setting('async_threads')
+----
+100
+
+connection con1
+statement ok
+RESET async_threads
+
+connection con1
+query
+SELECT current_setting('async_threads')
+----
+6
+
+connection con2
+statement ok
+PRAGMA async_threads = 1
+
+connection con2
+query
+SELECT current_setting('async_threads')
+----
+1
+
+connection con2
+statement ok
+RESET async_threads
+
+connection con2
+query
+SELECT current_setting('async_threads')
+----
+6
+
+statement ok
+RESET GLOBAL async_threads

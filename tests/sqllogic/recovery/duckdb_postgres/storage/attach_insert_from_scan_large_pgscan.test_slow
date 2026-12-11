@@ -1,0 +1,58 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test self-referential inserts (inserting from the same table)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# create a table
+statement ok
+CREATE OR REPLACE TABLE s.tbl(i INT);
+
+statement count 100000
+INSERT INTO s.tbl FROM range(100000)
+
+statement count 100000
+INSERT INTO s.tbl FROM s.tbl
+
+query
+SELECT COUNT(*) FROM s.tbl
+----
+200000
+
+statement count 200000
+INSERT INTO s.tbl FROM postgres_query('s', 'SELECT * FROM tbl')
+
+query
+SELECT COUNT(*) FROM s.tbl
+----
+400000
+
+query
+CREATE TABLE duck_tbl AS FROM s.tbl
+----
+400000
+
+query
+SELECT COUNT(*), SUM(i) FROM duck_tbl
+----
+400000	19999800000
+
+query
+SELECT COUNT(*), SUM(i) FROM s.tbl
+----
+400000	19999800000

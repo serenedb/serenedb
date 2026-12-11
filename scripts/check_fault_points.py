@@ -12,13 +12,12 @@ in .pre-commit-config.yaml):
   2. Test -> Source: every fault NAME activated in a recovery .test must be
      defined in C++ source (SDB_IF_FAILURE / SDB_WAIT_ON_FAILURE /
      SDB_PARK_ONCE_ON_FAILURE / FaultPoints::WaitWhileArmed /
-     FaultPoints::ParkOnce string literal in server/, iresearch/ or DuckDB).
+     FaultPoints::ParkOnce string literal in server/ or iresearch/).
      A park-once point NAME also defines NAME:parked and NAME:release, the
      names a test polls and arms to observe and release the parked thread.
 
   3. Source -> Test: every fault NAME defined in C++ source must be exercised by
-     at least one test (a recovery .test, a C++/Python test under tests/, or a
-     DuckDB C++ test listed in DUCKDB_TESTED_FAULTS).
+     at least one test (a recovery .test or a C++/Python test under tests/).
 """
 
 import os
@@ -29,52 +28,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 RECOVERY_DIR = "tests/sqllogic/recovery"
 SOURCE_DIRS = ("server", "iresearch")
-DUCKDB_CHECKOUT = "third_party/duckdb/.git"
-DUCKDB_DIRS = ("third_party/duckdb/src", "third_party/duckdb/extension")
-DUCKDB_FAULTS = frozenset(
-    {
-        "generated_column_unchecked",
-        "grant_first_grantor_with_an_option",
-        "overload_oid_unassigned",
-        "public_grant_option_unchecked",
-        "recursive_cte_task_lost",
-        "remote_write_cache_block",
-        "scheduler_enqueue_finds_no_free_slot",
-        "slow_expression_bind",
-        "slow_expression_rewrite",
-        "slow_statistics_propagation",
-        "trigger_unqualified_names",
-        "view_unqualified_names",
-    }
-)
-DUCKDB_PARK_FAULTS = frozenset(
-    {
-        "async_write_failure_completed",
-        "attached_database_close",
-        "block_load_before_loaded",
-        "block_unload_before_temporary_write",
-        "catalog_all_schemas_listed",
-        "commit_appended",
-        "copy_file_opened",
-        "duckdb_databases_listed",
-        "read_duckdb_reader_attached",
-        "recursive_cte_wait",
-        "scheduler_handed_off_worker_pauses",
-        "scheduler_woken_worker_pauses",
-    }
-)
-DUCKDB_TEST_DIR = "third_party/duckdb/test"
-DUCKDB_TESTED_FAULTS = frozenset(
-    {
-        "async_write_failure_completed",
-        "block_load_before_loaded",
-        "block_unload_before_temporary_write",
-        "commit_appended",
-        "recursive_cte_task_lost",
-        "recursive_cte_wait",
-        "remote_write_cache_block",
-    }
-)
 TEST_DIR = "tests"
 
 TEST_EXTS = (".test", ".test_slow")
@@ -146,6 +99,10 @@ KNOWN_UNTESTED_SOURCE_FAULTS = {
     "SereneSearchTruncateFailure",
     # Crash before the drop-task wipes the sequence counter; recovery test pending.
     "crash_before_seq_counter_wipe",
+    # Armed only by DuckDB's C++ tests, which wait for their port: #2984 and #2988.
+    "async_write_failure_completed",
+    "commit_appended",
+    "recursive_cte_wait",
 }
 
 
@@ -196,51 +153,10 @@ def main():
 
     # ----- collect source-side definitions -----
     source_faults, park_faults = scan_sources(SOURCE_DIRS)
-    if os.path.exists(os.path.join(ROOT, DUCKDB_CHECKOUT)):
-        duckdb_faults, duckdb_parks = scan_sources(DUCKDB_DIRS)
-        for name, loc in sorted(duckdb_faults.items()):
-            parks = name in duckdb_parks
-            if name not in (DUCKDB_PARK_FAULTS if parks else DUCKDB_FAULTS):
-                listing = "DUCKDB_PARK_FAULTS" if parks else "DUCKDB_FAULTS"
-                errors.append(
-                    f"{loc}: fault '{name}' is missing from {listing} in "
-                    "scripts/check_fault_points.py, which CI's pre-commit reads "
-                    "instead of DuckDB's sources when the change leaves the duckdb "
-                    "gitlink alone"
-                )
-        for name in sorted(DUCKDB_PARK_FAULTS - duckdb_parks):
-            errors.append(
-                f"scripts/check_fault_points.py: DUCKDB_PARK_FAULTS lists '{name}', "
-                "which DuckDB's sources do not park on"
-            )
-        for name in sorted(DUCKDB_FAULTS - (duckdb_faults.keys() - duckdb_parks)):
-            errors.append(
-                f"scripts/check_fault_points.py: DUCKDB_FAULTS lists '{name}', "
-                "which DuckDB's sources do not define as a fault that does not park"
-            )
-        duckdb_tested = set()
-        for path in walk_files(DUCKDB_TEST_DIR, SOURCE_EXTS):
-            text = read(path)
-            if "FaultPoints::" in text:
-                duckdb_tested.update(m.group(1) for m in TESTNET_LITERAL.finditer(text))
-        duckdb_tested = {name for name in duckdb_tested if name in duckdb_faults}
-        for name in sorted(duckdb_tested - DUCKDB_TESTED_FAULTS):
-            errors.append(
-                f"{DUCKDB_TEST_DIR}: DuckDB's tests arm fault '{name}', which is "
-                "missing from DUCKDB_TESTED_FAULTS in scripts/check_fault_points.py"
-            )
-        for name in sorted(DUCKDB_TESTED_FAULTS - duckdb_tested):
-            errors.append(
-                f"scripts/check_fault_points.py: DUCKDB_TESTED_FAULTS lists '{name}', "
-                "which no DuckDB test arms"
-            )
-    for name in sorted(DUCKDB_FAULTS | DUCKDB_PARK_FAULTS):
-        source_faults.setdefault(name, DUCKDB_DIRS[0])
-    park_faults |= DUCKDB_PARK_FAULTS
 
     # ----- single pass over tests/ (checks #1 and the #3 test net) -----
     test_faults = {}  # name -> "path:line" (recovery activations only)
-    exercised = set(DUCKDB_TESTED_FAULTS)  # any test reference, for check #3
+    exercised = set()  # any test reference, for check #3
     for path in walk_files(TEST_DIR, TESTNET_EXTS):
         text = read(path)
         has_set = "sdb_faults" in text
@@ -293,7 +209,7 @@ def main():
             f"{loc}: fault '{name}' is activated by a test but is not defined in "
             "C++ source (no SDB_IF_FAILURE/SDB_WAIT_ON_FAILURE/"
             "SDB_PARK_ONCE_ON_FAILURE/FaultPoints::WaitWhileArmed/"
-            "FaultPoints::ParkOnce literal in server/, iresearch/ or DuckDB)"
+            "FaultPoints::ParkOnce literal in server/ or iresearch/)"
         )
 
     # ----- check #3: source -> test -----

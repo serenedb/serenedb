@@ -412,7 +412,12 @@ bool ParseOption(Rule& rule, std::string_view name, std::string value,
     }
     if (name == "jwt_issuers" || name == "jwt_audiences") {
       auto& list = name == "jwt_issuers" ? jwt.issuers : jwt.audiences;
-      list = absl::StrSplit(value, ',', absl::SkipWhitespace());
+      list.clear();
+      if (!SplitList(value, list)) {
+        error =
+          absl::StrCat("could not parse \"", name, "\" list \"", value, "\"");
+        return false;
+      }
       return true;
     }
   }

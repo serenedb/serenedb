@@ -47,6 +47,7 @@
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -751,9 +752,11 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
     return reject(absl::StrCat("the token has no \"", rules.identity,
                                "\" claim with a name"));
   }
+  const double expires_us = expires * 1'000'000;
   return {
     .identity = std::string{identity},
-    .expires = static_cast<int64_t>(expires * 1'000'000),
+    .expires = expires_us < 0x1p63 ? static_cast<int64_t>(expires_us)
+                                   : std::numeric_limits<int64_t>::max(),
     .claims = std::move(payload),
   };
 }

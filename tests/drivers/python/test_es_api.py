@@ -1286,10 +1286,13 @@ def test_authenticate_names_the_role_and_its_realm():
 def test_run_as_runs_the_request_as_another_role():
     target = "drv_es_runas"
     login = "drv_es_runas_login"
+    group = "drv_es, group"
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
         pg.execute(f"DROP ROLE IF EXISTS {target}")
         pg.execute(f"DROP ROLE IF EXISTS {login}")
+        pg.execute(f'DROP ROLE IF EXISTS "{group}"')
         pg.execute(f"CREATE ROLE {target}")
+        pg.execute(f'CREATE ROLE "{group}"')
         pg.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'drv_es_pw'")
     try:
         status, body = _authenticate(run_as=target)
@@ -1299,11 +1302,18 @@ def test_run_as_runs_the_request_as_another_role():
         status, body = _authenticate(login, "drv_es_pw", run_as=target)
         assert status == 403, body
         assert body["error"]["type"] == "security_exception", body
+        status, body = _authenticate(login, "drv_es_pw")
+        assert (status, body["roles"]) == (200, []), body
         with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
             pg.execute(f"GRANT {target} TO {login}")
+            pg.execute(f'GRANT "{group}" TO {login}')
         status, body = _authenticate(login, "drv_es_pw", run_as=target)
         assert (status, body["username"]) == (200, target), body
+        status, body = _authenticate(login, "drv_es_pw")
+        assert status == 200, body
+        assert sorted(body["roles"]) == sorted([target, group]), body
     finally:
         with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
+            pg.execute(f'DROP ROLE "{group}"')

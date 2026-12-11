@@ -25,7 +25,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
 #include <simdjson.h>
 
 #include <chrono>
@@ -1518,11 +1517,11 @@ class AuthenticateHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     auto result = co_await RunSql(
       ctx,
-      "SELECT current_user, coalesce(system_user, ''), "
-      "coalesce((SELECT string_agg(g.rolname, ',' ORDER BY g.rolname) "
-      "FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid "
-      "JOIN pg_roles r ON r.oid = m.member "
-      "WHERE r.rolname = current_user), '')",
+      "SELECT current_user, coalesce(system_user, ''), g.rolname "
+      "FROM (SELECT current_user AS name) AS me "
+      "LEFT JOIN pg_roles r ON r.rolname = me.name "
+      "LEFT JOIN pg_auth_members m ON m.member = r.oid "
+      "LEFT JOIN pg_roles g ON g.oid = m.roleid ORDER BY g.rolname",
       writer);
     if (!result) {
       co_return {};
@@ -1536,12 +1535,14 @@ class AuthenticateHandler final : public HttpHandler {
     sb.AppendRaw(R"({"username":)");
     sb.AppendQuoted(user[0]);
     sb.AppendRaw(R"(,"roles":[)");
-    for (bool first = true; const std::string_view role :
-                            absl::StrSplit(roles[0], ',', absl::SkipEmpty())) {
-      if (!std::exchange(first, false)) {
+    for (size_t row = 0, listed = 0; row < roles.size(); ++row) {
+      if (roles.IsNull(row)) {
+        continue;
+      }
+      if (listed++ != 0) {
         sb.AppendRaw(',');
       }
-      sb.AppendQuoted(role);
+      sb.AppendQuoted(roles[row]);
     }
     sb.AppendRaw(R"(],"full_name":null,"email":null,"metadata":{},)"
                  R"("enabled":true)");

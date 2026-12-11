@@ -729,7 +729,7 @@ def run(binary):
 
         socket_path = f"{sockdir}/.s.PGSQL.{srv.port}"
         jwt_rule = (f"jwt map=mail jwt_jwks_url={issuer.url}/jwks "
-                    f'jwt_issuers="https://other.example.com,{issuer.url}" '
+                    f'jwt_issuers="https://other.example.com, {issuer.url}" '
                     "jwt_audiences=db-api")
         su(f"SET hba = 'local all all {jwt_rule}\n"
            f"host all all 127.0.0.1/32 {jwt_rule}'")
@@ -764,6 +764,9 @@ def run(binary):
         check("http jwt, an expired bearer",
               bearer_login(srv.http_port, issuer.token(
                   dict(jwt_claims, exp=now - 10)))[0], 401)
+        check("http jwt, a bearer that expires past the clock's range",
+              bearer_login(srv.http_port, issuer.token(
+                  dict(jwt_claims, exp=1e300))), (200, "jwt:alice@example.com"))
         keep_alive = http.client.HTTPConnection("127.0.0.1", srv.http_port,
                                                 timeout=30)
         try:

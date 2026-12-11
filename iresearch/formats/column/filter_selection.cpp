@@ -24,7 +24,6 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
-#include <numeric>
 
 namespace irs {
 namespace {
@@ -118,10 +117,6 @@ idx_t FilterSelection(duckdb::SelectionVector& sel, duckdb::Vector& vector,
   }
   return ExecuteExpressionFilterSelection(sel, vector, state, scan_count,
                                           approved_tuple_count);
-}
-
-IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel, idx_t span) {
-  std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, idx_t count,

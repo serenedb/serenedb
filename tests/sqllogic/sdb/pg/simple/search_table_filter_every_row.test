@@ -114,6 +114,40 @@ t	t	t	t	t	t	t	t
 
 query
 SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'w': sum(w)} FROM fer WHERE w <> 5) =
+    (SELECT {'c': count(*), 's': sum(i), 'w': sum((i % 30)::HUGEINT * 100000000000000000000)}
+     FROM range(20520) t(i)) AS wide_every_entry,
+  (SELECT count(*) FROM fer WHERE w = 5) = 0 AS wide_no_entry;
+----
+wide_every_entry	wide_no_entry
+t	t
+
+
+statement ok
+CREATE TABLE fen (id BIGINT, v TEXT USING COMPRESSION fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fen SELECT i, CASE WHEN i < 100 THEN NULL ELSE 'v' || i END FROM range(10240) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fen;
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fen WHERE v IS NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(10240) t(i) WHERE i < 100) AS is_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fen WHERE v IS NOT NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(10240) t(i) WHERE i >= 100) AS not_null;
+----
+is_null	not_null
+t	t
+
+
+query
+SELECT
   (SELECT {'c': count(*), 's': sum(id), 'k': sum(key)} FROM fer WHERE key >= 1) =
     (SELECT {'c': count(*), 's': sum(i), 'k': sum(CASE WHEN i >= 20480 THEN 7 ELSE i % 3 END)} FROM range(20520) t(i)
      WHERE i >= 20480 OR i % 3 >= 1) AS tail_window,

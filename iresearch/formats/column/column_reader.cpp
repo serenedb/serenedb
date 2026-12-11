@@ -48,7 +48,6 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
@@ -1071,9 +1070,16 @@ duckdb::idx_t ColumnReader::FilterBlock(
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
     }
     const bool want_valid = null_check == NullCheckKind::IsNotNull;
-    approved = KeepRows(sel, sel_count, span, [&](duckdb::idx_t row) {
-      return mask.RowIsValid(row) == want_valid;
-    });
+    const duckdb::SelectionVector every_row;
+    const auto& listed = sel_count == span ? every_row : sel;
+    duckdb::idx_t kept = 0;
+    for (duckdb::idx_t k = 0; k < sel_count; ++k) {
+      const auto idx = listed.get_index(k);
+      if (mask.RowIsValid(idx) == want_valid) {
+        sel.set_index(kept++, idx);
+      }
+    }
+    approved = kept;
   } else {
     ResetAllValid(result, span);
     ColumnReader::ScanCount(s, result, span, 0);

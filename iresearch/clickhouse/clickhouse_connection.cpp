@@ -1,375 +1,595 @@
-#include "iresearch/duckdb.hpp"
-
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/logging/logger.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
-
-#include <clickhouse/client.h>
-#include <clickhouse/exceptions.h>
-
-#include <atomic>
-#include <cctype>
-#include <chrono>
-
-#include <absl/strings/numbers.h>
-#include <absl/strings/str_cat.h>
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/clickhouse/clickhouse_connection.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
+#include <chrono>
+#include <cstring>
+
 #include "iresearch/clickhouse/clickhouse_logging.hpp"
+#include "iresearch/common/arrow/arrow_schema_util.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/http/settings.hpp"
+#include "iresearch/logging/logger.hpp"
+#include "iresearch/main/client_context_file_opener.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
+namespace {
 
-uint16_t ParseClickHousePort(const string &value) {
-	uint32_t port;
-	if (!absl::SimpleAtoi(value, &port)) {
-		throw InvalidInputException("Invalid ClickHouse port: '%s'", value);
-	}
-	return NumericCast<uint16_t>(port);
+constexpr size_t kErrorLimit = 64 * 1024;
+constexpr idx_t kBatchRows = 32 * STANDARD_VECTOR_SIZE;
+
+uint16_t ParsePort(std::string_view value) {
+  uint32_t port = 0;
+  if (!absl::SimpleAtoi(value, &port) || port == 0 || port > 65535) {
+    throw InvalidInputException("Invalid ClickHouse port: '%s'",
+                                std::string{value});
+  }
+  return static_cast<uint16_t>(port);
 }
 
-static void ApplyParam(ClickHouseConnectionParams &result, const string &key, const string &value) {
-	auto lkey = StringUtil::Lower(key);
-	if (lkey == "host" || lkey == "hostname") {
-		result.host = value;
-	} else if (lkey == "port") {
-		result.port = ParseClickHousePort(value);
-	} else if (lkey == "user" || lkey == "username") {
-		result.user = value;
-	} else if (lkey == "password" || lkey == "passwd") {
-		result.password = value;
-	} else if (lkey == "database" || lkey == "dbname" || lkey == "db") {
-		result.database = value;
-	} else if (lkey == "secure" || lkey == "ssl") {
-		auto lvalue = StringUtil::Lower(value);
-		result.secure = lvalue == "true" || lvalue == "1" || lvalue == "yes" || lvalue == "on";
-	} else if (lkey == "compression") {
-		auto lvalue = StringUtil::Lower(value);
-		if (lvalue == "none") {
-			result.compression = clickhouse::CompressionMethod::None;
-		} else if (lvalue == "zstd") {
-			result.compression = clickhouse::CompressionMethod::ZSTD;
-		} else if (lvalue == "lz4") {
-			result.compression = clickhouse::CompressionMethod::LZ4;
-		} else {
-			throw InvalidInputException("Unknown ClickHouse compression method \"%s\"", value);
-		}
-	} else {
-		throw InvalidInputException("Unrecognized ClickHouse connection option \"%s\"", key);
-	}
+bool IsUri(std::string_view text) {
+  const auto scheme = text.find("://");
+  return scheme != std::string_view::npos && scheme < text.find('=') &&
+         scheme < text.find_first_of(" \t\n");
 }
 
-static ClickHouseConnectionParams ParseURI(const string &connection_string) {
-	ClickHouseConnectionParams result;
-
-	string rest = connection_string;
-	auto scheme_end = rest.find("://");
-	auto scheme = StringUtil::Lower(rest.substr(0, scheme_end));
-	if (scheme == "clickhouses" || scheme == "https") {
-		result.secure = true;
-	}
-	rest = rest.substr(scheme_end + 3);
-
-	// Split the authority (userinfo@host:port) from the trailing path/query: the
-	// authority ends at the first '/' or '?'. Isolating it BEFORE removing
-	// userinfo means a '/' or '?' inside a user/password is never mistaken for
-	// the path separator.
-	string tail;
-	auto authority_end = rest.find_first_of("/?");
-	if (authority_end != string::npos) {
-		tail = rest.substr(authority_end);
-		rest = rest.substr(0, authority_end);
-	}
-
-	// optional userinfo: split from host on the LAST '@' (a password may itself
-	// contain '@'); within the userinfo the FIRST ':' splits user from password.
-	auto at_pos = rest.rfind('@');
-	if (at_pos != string::npos) {
-		auto userinfo = rest.substr(0, at_pos);
-		rest = rest.substr(at_pos + 1);
-		auto colon_pos = userinfo.find(':');
-		if (colon_pos != string::npos) {
-			result.user = userinfo.substr(0, colon_pos);
-			result.password = userinfo.substr(colon_pos + 1);
-		} else {
-			result.user = userinfo;
-		}
-	}
-
-	// host[:port], IPv6-aware. Forms: "host", "host:port", "[ipv6]", "[ipv6]:port",
-	// and a bare "ipv6" literal (e.g. ::1) which contains multiple colons and has
-	// no port. A naive rfind(':') would split "::1" into host "::" + port "1".
-	bool explicit_port = false;
-	if (!rest.empty() && rest.front() == '[') {
-		auto close = rest.find(']');
-		if (close == string::npos) {
-			result.host = rest;
-		} else {
-			result.host = rest.substr(1, close - 1);
-			auto after = rest.substr(close + 1);
-			if (!after.empty() && after.front() == ':') {
-				result.port = ParseClickHousePort(after.substr(1));
-				explicit_port = true;
-			}
-		}
-	} else {
-		size_t ncolon = 0;
-		for (char c : rest) {
-			if (c == ':') {
-				ncolon++;
-			}
-		}
-		if (ncolon > 1) {
-			// bare IPv6 literal without brackets or port (e.g. ::1)
-			result.host = rest;
-		} else if (ncolon == 1) {
-			auto colon_pos = rest.rfind(':');
-			result.host = rest.substr(0, colon_pos);
-			result.port = ParseClickHousePort(rest.substr(colon_pos + 1));
-			explicit_port = true;
-		} else {
-			result.host = rest;
-		}
-	}
-
-	// path (database) and query (?key=value&...) options, parsed from the tail
-	// split off the authority above.
-	if (!tail.empty()) {
-		string path = tail, query;
-		auto qpos = tail.find('?');
-		if (qpos != string::npos) {
-			path = tail.substr(0, qpos);
-			query = tail.substr(qpos + 1);
-		}
-		if (path.size() > 1 && path.front() == '/') {
-			result.database = path.substr(1);
-		}
-		while (!query.empty()) {
-			auto amp = query.find('&');
-			auto kv = query.substr(0, amp);
-			auto eq = kv.find('=');
-			if (eq != string::npos) {
-				auto qkey = kv.substr(0, eq);
-				ApplyParam(result, qkey, kv.substr(eq + 1));
-				if (StringUtil::Lower(qkey) == "port") {
-					explicit_port = true;
-				}
-			}
-			if (amp == string::npos) {
-				break;
-			}
-			query = query.substr(amp + 1);
-		}
-	}
-
-	if (result.secure && !explicit_port) {
-		result.port = 9440;
-	}
-	return result;
+void ParseUri(std::string_view uri, ClickHouseConnectionParams& result) {
+  const auto scheme_end = uri.find("://");
+  const auto scheme = absl::AsciiStrToLower(uri.substr(0, scheme_end));
+  result.secure = scheme == "clickhouses" || scheme == "https";
+  auto rest = uri.substr(scheme_end + 3);
+  std::string_view tail;
+  if (const auto end = rest.find_first_of("/?");
+      end != std::string_view::npos) {
+    tail = rest.substr(end);
+    rest = rest.substr(0, end);
+  }
+  if (const auto at = rest.rfind('@'); at != std::string_view::npos) {
+    const auto userinfo = rest.substr(0, at);
+    rest = rest.substr(at + 1);
+    const auto colon = userinfo.find(':');
+    result.user = userinfo.substr(0, colon);
+    if (colon != std::string_view::npos) {
+      result.password = userinfo.substr(colon + 1);
+    }
+  }
+  if (rest.starts_with('[') && rest.find(']') != std::string_view::npos) {
+    const auto close = rest.find(']');
+    result.host = rest.substr(1, close - 1);
+    if (rest.substr(close + 1).starts_with(':')) {
+      result.port = ParsePort(rest.substr(close + 2));
+    }
+  } else if (absl::c_count(rest, ':') == 1) {
+    const auto colon = rest.find(':');
+    result.host = rest.substr(0, colon);
+    result.port = ParsePort(rest.substr(colon + 1));
+  } else {
+    result.host = rest;
+  }
+  const auto query = tail.find('?');
+  if (const auto path = tail.substr(0, query); path.size() > 1) {
+    result.database = path.substr(1);
+  }
+  if (query == std::string_view::npos) {
+    return;
+  }
+  for (std::string_view pair :
+       absl::StrSplit(tail.substr(query + 1), '&', absl::SkipEmpty())) {
+    if (const auto eq = pair.find('='); eq != std::string_view::npos) {
+      result.Set(pair.substr(0, eq), pair.substr(eq + 1));
+    }
+  }
 }
 
-ClickHouseConnectionParams ClickHouseConnectionParams::FromConnectionString(const string &connection_string) {
-	// Treat the input as a URI only when "://" is a real scheme separator at the
-	// start -- before the first '=' and the first whitespace. A key=value DSN
-	// whose VALUE legitimately contains "://" (e.g. password='http://tok@x') must
-	// not be misrouted to the URI parser.
-	{
-		auto scheme_sep = connection_string.find("://");
-		auto eq = connection_string.find('=');
-		auto ws = connection_string.find_first_of(" \t");
-		bool is_uri = scheme_sep != string::npos && (eq == string::npos || scheme_sep < eq) &&
-		              (ws == string::npos || scheme_sep < ws);
-		if (is_uri) {
-			return ParseURI(connection_string);
-		}
-	}
-
-	ClickHouseConnectionParams result;
-	bool explicit_port = false;
-
-	// Parse a space-delimited "key=value" connection string. A value may be
-	// single-quoted to contain spaces (e.g. password='p w'); inside the quotes
-	// a literal quote/backslash is backslash-escaped (libpq DSN rules). Bare
-	// (unquoted) values parse exactly as before.
-	const auto &s = connection_string;
-	size_t i = 0;
-	while (i < s.size()) {
-		while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) {
-			i++;
-		}
-		if (i >= s.size()) {
-			break;
-		}
-		size_t key_start = i;
-		while (i < s.size() && s[i] != '=' && !std::isspace(static_cast<unsigned char>(s[i]))) {
-			i++;
-		}
-		if (i >= s.size() || s[i] != '=') {
-			throw InvalidInputException("Invalid ClickHouse connection option \"%s\": expected key=value",
-			                            s.substr(key_start, i - key_start));
-		}
-		string key = s.substr(key_start, i - key_start);
-		i++; // skip '='
-		string value;
-		if (i < s.size() && s[i] == '\'') {
-			i++; // opening quote
-			while (i < s.size() && s[i] != '\'') {
-				if (s[i] == '\\' && i + 1 < s.size()) {
-					i++;
-				}
-				value += s[i++];
-			}
-			if (i >= s.size()) {
-				throw InvalidInputException(
-				    "Invalid ClickHouse connection string: unterminated quoted value for \"%s\"", key);
-			}
-			i++; // closing quote
-		} else {
-			while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) {
-				value += s[i++];
-			}
-		}
-		if (StringUtil::Lower(key) == "port") {
-			explicit_port = true;
-		}
-		ApplyParam(result, key, value);
-	}
-
-	if (result.secure && !explicit_port) {
-		result.port = 9440;
-	}
-	return result;
+void ParseOptions(std::string_view text, ClickHouseConnectionParams& result) {
+  size_t i = 0;
+  while (true) {
+    while (i < text.size() && absl::ascii_isspace(text[i])) {
+      ++i;
+    }
+    if (i == text.size()) {
+      return;
+    }
+    const auto key_start = i;
+    while (i < text.size() && text[i] != '=' && !absl::ascii_isspace(text[i])) {
+      ++i;
+    }
+    const auto key = text.substr(key_start, i - key_start);
+    if (i == text.size() || text[i] != '=') {
+      throw InvalidInputException(
+        "Invalid ClickHouse connection option \"%s\": expected key=value",
+        std::string{key});
+    }
+    ++i;
+    std::string value;
+    if (i < text.size() && text[i] == '\'') {
+      for (++i; i < text.size() && text[i] != '\''; ++i) {
+        if (text[i] == '\\' && i + 1 < text.size()) {
+          ++i;
+        }
+        value += text[i];
+      }
+      if (i == text.size()) {
+        throw InvalidInputException(
+          "Invalid ClickHouse connection string: unterminated quoted value for "
+          "\"%s\"",
+          std::string{key});
+      }
+      ++i;
+    } else {
+      const auto start = i;
+      while (i < text.size() && !absl::ascii_isspace(text[i])) {
+        ++i;
+      }
+      value = text.substr(start, i - start);
+    }
+    result.Set(key, value);
+  }
 }
 
-clickhouse::ClientOptions ClickHouseConnectionParams::ToClientOptions() const {
-	clickhouse::ClientOptions options;
-	options.SetHost(host)
-	    .SetPort(port)
-	    .SetUser(user)
-	    .SetPassword(password)
-	    .SetDefaultDatabase(database)
-	    .SetCompressionMethod(compression);
-	if (secure) {
-		options.SetSSLOptions(clickhouse::ClientOptions::SSLOptions {});
-	}
-	return options;
+std::string_view Clean(std::string_view message) {
+  message = absl::StripTrailingAsciiWhitespace(message);
+  if (const auto version = message.rfind(" (version ");
+      version != std::string_view::npos && message.ends_with(')')) {
+    message = message.substr(0, version);
+  }
+  return message;
 }
 
-ClickHouseConnection::ClickHouseConnection(std::unique_ptr<clickhouse::Client> client_p) : client(std::move(client_p)) {
+std::string_view CompressionMethod(ClickHouseCompression compression) {
+  switch (compression) {
+    case ClickHouseCompression::None:
+      return "none";
+    case ClickHouseCompression::Lz4:
+      return "lz4_frame";
+    case ClickHouseCompression::Zstd:
+      return "zstd";
+  }
+  return "none";
 }
 
-ClickHouseConnection ClickHouseConnection::Open(const ClickHouseConnectionParams &params) {
-	TaskScheduler::BlockingScope blocking;
-	try {
-		return ClickHouseConnection(std::make_unique<clickhouse::Client>(params.ToClientOptions()));
-	} catch (const std::exception &e) {
-		throw IOException("Failed to connect to ClickHouse server at %s:%d: %s", params.host, (int)params.port,
-		                  e.what());
-	}
+std::string MakeUrl(optional_ptr<ClientContext> context,
+                    const ClickHouseConnectionParams& params,
+                    const ClickHouseRequest& request) {
+  const bool bracket = params.host.find(':') != std::string::npos;
+  auto url = absl::StrCat(
+    params.secure ? "https://" : "http://", bracket ? "[" : "", params.host,
+    bracket ? "]" : "", ":", params.Port(),
+    "/?database=", StringUtil::URLEncode(params.database),
+    "&default_format=ArrowStream&output_format_arrow_string_as_string=1"
+    "&output_format_arrow_low_cardinality_as_dictionary=0"
+    "&input_format_null_as_default=0&output_format_arrow_compression_method=",
+    CompressionMethod(params.compression), request.params);
+  Value timeout;
+  if (request.timed && context &&
+      context->TryGetCurrentSetting("ch_statement_timeout_millis", timeout) &&
+      !timeout.IsNull()) {
+    if (const auto millis = timeout.GetValue<uint64_t>(); millis != 0) {
+      absl::StrAppend(
+        &url, "&max_execution_time=", static_cast<double>(millis) / 1000);
+    }
+  }
+  return url;
 }
 
-clickhouse::Client &ClickHouseConnection::GetClient() {
-	if (!client) {
-		throw IOException("ClickHouse connection is not open");
-	}
-	return *client;
+irs::http::Options MakeOptions(optional_ptr<ClientContext> context) {
+  irs::http::Options options;
+  if (context) {
+    ClientContextFileOpener opener{*context};
+    options = irs::http::ReadOptions(&opener);
+  }
+  options.timeout = std::chrono::milliseconds{0};
+  return options;
 }
 
-clickhouse::Query ClickHouseConnection::MakeQuery(duckdb::ClientContext &context, const string &sql) {
-	clickhouse::Query query(sql);
-	Value timeout_val;
-	if (context.TryGetCurrentSetting("ch_statement_timeout_millis", timeout_val) && !timeout_val.IsNull()) {
-		auto ms = timeout_val.GetValue<uint64_t>();
-		if (ms > 0) {
-			// ClickHouse's max_execution_time is in (fractional) seconds; a per-query
-			// SETTINGS keeps it off the pooled connection (no sticky session GUC).
-			double seconds = static_cast<double>(ms) / 1000.0;
-			query.SetSetting("max_execution_time", clickhouse::QuerySettingsField {absl::StrCat(seconds), 0});
-		}
-	}
-	return query;
+void Align(ArrowSchema& schema, const LogicalType& type) {
+  const std::string_view format = schema.format;
+  switch (type.id()) {
+    case LogicalTypeId::TIMESTAMP:
+      if (format.starts_with("ts") && format.size() > 4) {
+        ArrowSchemaSetFormat(schema, std::string{format.substr(0, 4)});
+      }
+      return;
+    case LogicalTypeId::BLOB:
+      if (format == "u" || format == "U") {
+        ArrowSchemaSetFormat(schema, format == "u" ? "z" : "Z");
+      }
+      return;
+    case LogicalTypeId::LIST:
+      if (schema.n_children == 1) {
+        Align(*schema.children[0], ListType::GetChildType(type));
+      }
+      return;
+    case LogicalTypeId::MAP:
+      if (schema.n_children == 1 && schema.children[0]->n_children == 2) {
+        Align(*schema.children[0]->children[0], MapType::KeyType(type));
+        Align(*schema.children[0]->children[1], MapType::ValueType(type));
+      }
+      return;
+    case LogicalTypeId::STRUCT:
+      for (idx_t i = 0; i < StructType::GetChildCount(type) &&
+                        i < static_cast<idx_t>(schema.n_children);
+           ++i) {
+        Align(*schema.children[i], StructType::GetChildType(type, i));
+      }
+      return;
+    default:
+      return;
+  }
 }
 
-static void LogQuery(optional_ptr<ClientContext> context, const string &sql,
-                     std::chrono::steady_clock::time_point start) {
-	if (!context) {
-		return;
-	}
-	auto duration =
-	    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-	DUCKDB_LOG(*context, ClickHouseQueryLogType, sql, duration);
+ClientProperties WriterProperties(ClientContext& context) {
+  auto properties = context.GetClientProperties();
+  properties.arrow_offset_size = ArrowOffsetSize::REGULAR;
+  properties.arrow_use_list_view = false;
+  properties.produce_arrow_string_view = false;
+  properties.arrow_lossless_conversion = false;
+  return properties;
 }
 
-template <class CALL>
-static void LoggedCall(optional_ptr<ClientContext> context, const string &sql, CALL &&call) {
-	TaskScheduler::BlockingScope blocking;
-	auto start = std::chrono::steady_clock::now();
-	try {
-		call();
-	} catch (...) {
-		LogQuery(context, sql, start);
-		throw;
-	}
-	LogQuery(context, sql, start);
+ArrowIpcCodec WriterCodec(ClickHouseCompression compression) {
+  switch (compression) {
+    case ClickHouseCompression::None:
+      return ArrowIpcCodec::NONE;
+    case ClickHouseCompression::Lz4:
+      return ArrowIpcCodec::LZ4_FRAME;
+    case ClickHouseCompression::Zstd:
+      return ArrowIpcCodec::ZSTD;
+  }
+  return ArrowIpcCodec::NONE;
 }
 
-static void SetOutputSettings(clickhouse::Query &query) {
-	query.SetSetting("output_format_native_write_json_as_string", clickhouse::QuerySettingsField {"1", 0});
+std::span<const char> Bytes(const ext_arrow::ArrowIpcBytes& bytes) {
+  return {reinterpret_cast<const char*>(bytes.data.get()), bytes.size};
 }
 
-void ClickHouseConnection::Execute(optional_ptr<ClientContext> context, clickhouse::Query query) {
-	SetOutputSettings(query);
-	LoggedCall(context, query.GetText(), [&] { GetClient().Execute(query); });
+}  // namespace
+
+ClickHouseConnectionParams ClickHouseConnectionParams::Parse(
+  std::string_view connection_string) {
+  ClickHouseConnectionParams result;
+  result.Apply(connection_string);
+  return result;
 }
 
-void ClickHouseConnection::Select(optional_ptr<ClientContext> context, const string &sql,
-                                  clickhouse::SelectCallback callback) {
-	clickhouse::Query query(sql);
-	query.OnData(std::move(callback));
-	SetOutputSettings(query);
-	LoggedCall(context, sql, [&] { GetClient().Select(query); });
+void ClickHouseConnectionParams::Apply(std::string_view connection_string) {
+  if (IsUri(connection_string)) {
+    *this = {};
+    ParseUri(connection_string, *this);
+  } else {
+    ParseOptions(connection_string, *this);
+  }
 }
 
-void ClickHouseConnection::BeginSelect(optional_ptr<ClientContext> context, clickhouse::Query query) {
-	SetOutputSettings(query);
-	LoggedCall(context, query.GetText(), [&] { GetClient().BeginSelect(query); });
+void ClickHouseConnectionParams::Set(std::string_view key,
+                                     std::string_view value) {
+  const auto name = absl::AsciiStrToLower(key);
+  if (name == "host" || name == "hostname") {
+    host = value;
+  } else if (name == "port") {
+    port = ParsePort(value);
+  } else if (name == "user" || name == "username") {
+    user = value;
+  } else if (name == "password" || name == "passwd") {
+    password = value;
+  } else if (name == "database" || name == "dbname" || name == "db") {
+    database = value;
+  } else if (name == "secure" || name == "ssl") {
+    const auto flag = absl::AsciiStrToLower(value);
+    secure = flag == "true" || flag == "1" || flag == "yes" || flag == "on";
+  } else if (name == "compression") {
+    const auto method = absl::AsciiStrToLower(value);
+    if (method == "none") {
+      compression = ClickHouseCompression::None;
+    } else if (method == "lz4") {
+      compression = ClickHouseCompression::Lz4;
+    } else if (method == "zstd") {
+      compression = ClickHouseCompression::Zstd;
+    } else {
+      throw InvalidInputException(
+        "Unknown ClickHouse compression method \"%s\"", std::string{value});
+    }
+  } else {
+    throw InvalidInputException(
+      "Unrecognized ClickHouse connection option \"%s\"", std::string{key});
+  }
 }
 
-void ClickHouseConnection::BeginSelectWithExternalData(optional_ptr<ClientContext> context, clickhouse::Query query,
-                                                       const clickhouse::ExternalTables &external_tables) {
-	SetOutputSettings(query);
-	LoggedCall(context, query.GetText(), [&] { GetClient().BeginSelectWithExternalData(query, external_tables); });
+ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
+                                       const ClickHouseConnectionParams& params,
+                                       const ClickHouseRequest& request)
+  : _op{request.op},
+    _sql{request.sql},
+    _url{MakeUrl(context, params, request)},
+    _user{params.user},
+    _password{params.password},
+    _content_type{request.content_type},
+    _headers{{{"X-ClickHouse-User", _user},
+              {"X-ClickHouse-Key", _password},
+              {"Content-Type", _content_type}}},
+    _body{request.body.empty() ? std::vector<std::span<const char>>{_sql}
+                               : request.body},
+    _options{MakeOptions(context)},
+    _request{
+      .method = irs::http::Method::Post,
+      .url = _url,
+      .headers = std::span{_headers}.first(_content_type.empty() ? 2 : 3),
+      .body = _body},
+    _reader{_request, _options} {
+  const auto started = std::chrono::steady_clock::now();
+  const bool opened = _reader.Open();
+  if (context) {
+    DUCKDB_LOG(*context, ClickHouseQueryLogType, _sql,
+               std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - started)
+                 .count());
+  }
+  if (!opened) {
+    Fail(_reader.Finish().error);
+  }
+  if (const auto status = _reader.GetHead().status; status != 200) {
+    std::string text(kErrorLimit, '\0');
+    text.resize(ReadUpTo(text));
+    Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
+  }
 }
 
-void ClickHouseConnection::Insert(optional_ptr<ClientContext> context, const string &table,
-                                  const clickhouse::Block &block) {
-	LoggedCall(context, absl::StrCat("INSERT INTO ", table, " (", block.GetRowCount(), " rows)"),
-	           [&] { GetClient().Insert(table, block); });
+size_t ClickHouseExchange::Read(std::span<char> into) {
+  const auto read = _reader.Read(into);
+  if (read < 0) {
+    Fail(_reader.Finish().error);
+  }
+  return static_cast<size_t>(read);
 }
 
-std::optional<clickhouse::Block> ClickHouseConnection::NextBlock() {
-	TaskScheduler::BlockingScope blocking;
-	return GetClient().NextBlock();
+size_t ClickHouseExchange::ReadUpTo(std::span<char> into) {
+  size_t filled = 0;
+  while (filled != into.size()) {
+    const auto read = Read(into.subspan(filled));
+    if (read == 0) {
+      break;
+    }
+    filled += read;
+  }
+  return filled;
 }
 
-void ClickHouseConnection::Ping() {
-	TaskScheduler::BlockingScope blocking;
-	GetClient().Ping();
+void ClickHouseExchange::Fail(std::string_view message) {
+  throw IOException("ClickHouse error %s: %s\nSQL: %s", _op,
+                    std::string{Clean(message)}, _sql);
 }
 
-void ClickHouseConnection::ThrowError(const char *op, const string &sql, const std::exception &error) {
-	throw IOException("ClickHouse error %s: %s\nSQL: %s", op, error.what(), sql);
+void ClickHouseExchange::FailWithBody(std::string_view read) {
+  std::string text{read};
+  const auto size = text.size();
+  text.resize(size + kErrorLimit);
+  text.resize(size + ReadUpTo(std::span{text}.subspan(size)));
+  Fail(text);
 }
 
-static std::atomic<bool> clickhouse_connection_cache_enabled {true};
-
-void ClickHouseConnection::SetConnectionCache(bool enabled) {
-	clickhouse_connection_cache_enabled.store(enabled, std::memory_order_relaxed);
+void ClickHouseExecute(optional_ptr<ClientContext> context,
+                       const ClickHouseConnectionParams& params,
+                       ClickHouseRequest request) {
+  request.params += "&wait_end_of_query=1";
+  ClickHouseExchange exchange{context, params, request};
+  std::array<char, 4096> sink;
+  while (exchange.Read(sink) != 0) {
+  }
 }
 
-bool ClickHouseConnection::ConnectionCacheEnabled() {
-	return clickhouse_connection_cache_enabled.load(std::memory_order_relaxed);
+void ClickHouseCast(ClientContext& context, DataChunk& source,
+                    DataChunk& target, idx_t count) {
+  for (idx_t i = 0; i < target.ColumnCount(); ++i) {
+    if (source.data[i].GetType() == target.data[i].GetType()) {
+      target.data[i].Reference(source.data[i]);
+    } else {
+      VectorOperations::Cast(context, source.data[i], target.data[i], count);
+    }
+  }
+  target.SetChildCardinality(count);
 }
 
-} // namespace duckdb
+ClickHouseResult::ClickHouseResult(ClientContext& context,
+                                   const ClickHouseConnectionParams& params,
+                                   const ClickHouseRequest& request,
+                                   const vector<LogicalType>* types)
+  : _context{context},
+    _exchange{&context, params, request},
+    _state{make_uniq<ArrowArrayWrapper>(), context} {
+  if (Message() != ArrowIpcMessageType::SCHEMA) {
+    _exchange.Fail("the response has no Arrow schema");
+  }
+  auto schema = ArrowIpcDecodeSchema(_message.schema);
+  _decoder = make_uniq<ArrowIpcDecoder>(schema, BufferAllocator::Get(_context));
+  _schema = std::move(schema.schema);
+  const auto columns = static_cast<idx_t>(_schema->n_children);
+  if (types) {
+    if (types->size() > columns) {
+      _exchange.Fail(absl::StrCat("the response has ", columns,
+                                  " columns, expected ", types->size()));
+    }
+    for (idx_t i = 0; i < types->size(); ++i) {
+      Align(*_schema->children[i], (*types)[i]);
+    }
+  }
+  ArrowTableFunction::PopulateArrowTableSchema(_context, _arrow,
+                                               *_schema.get());
+  const auto& wire = _arrow.GetTypes();
+  if (!types) {
+    _types = wire;
+    return;
+  }
+  _types = *types;
+  for (idx_t i = 0; i < _types.size(); ++i) {
+    _cast |= wire[i] != _types[i];
+  }
+  if (_cast) {
+    _wire.Initialize(
+      _context,
+      vector<LogicalType>(
+        wire.begin(), wire.begin() + static_cast<ptrdiff_t>(_types.size())));
+  }
+}
+
+ArrowIpcMessageType ClickHouseResult::Message() {
+  std::array<char, 2 * sizeof(uint32_t)> prefix;
+  const auto read = _exchange.ReadUpTo(prefix);
+  if (read == 0) {
+    return ArrowIpcMessageType::NONE;
+  }
+  uint32_t token = 0;
+  int32_t size = 0;
+  std::memcpy(&token, prefix.data(), sizeof(token));
+  std::memcpy(&size, prefix.data() + sizeof(token), sizeof(size));
+  if (read != prefix.size() || token != ARROW_IPC_CONTINUATION || size < 0) {
+    _exchange.FailWithBody({prefix.data(), read});
+  }
+  if (size == 0) {
+    return ArrowIpcMessageType::NONE;
+  }
+  const auto fill = [&](std::span<char> into) {
+    if (_exchange.ReadUpTo(into) != into.size()) {
+      _exchange.Fail("the response ends inside an Arrow message");
+    }
+  };
+  _metadata.resize(static_cast<size_t>(size));
+  fill(_metadata);
+  _message = ArrowIpcMessage::Parse(
+    reinterpret_cast<const_data_ptr_t>(_metadata.data()), _metadata.size());
+  _body = {};
+  if (_message.body_length > 0) {
+    const auto length = static_cast<idx_t>(_message.body_length);
+    auto buffer = make_shared_ptr<AllocatedData>(
+      BufferAllocator::Get(_context).Allocate(length));
+    fill({reinterpret_cast<char*>(buffer->get()), length});
+    _body.data = buffer->get();
+    _body.size = length;
+    _body.owner = std::move(buffer);
+  }
+  return _message.type;
+}
+
+bool ClickHouseResult::NextBatch() {
+  const auto type = Message();
+  if (type == ArrowIpcMessageType::NONE) {
+    _done = true;
+    return false;
+  }
+  if (type != ArrowIpcMessageType::RECORD_BATCH) {
+    _exchange.Fail("the response has an unexpected Arrow message");
+  }
+  auto batch = make_shared_ptr<ArrowArrayWrapper>();
+  _decoder->DecodeBatch(_message, _body, {}, batch->arrow_array);
+  _state.chunk = std::move(batch);
+  _state.Reset();
+  return true;
+}
+
+bool ClickHouseResult::Next(DataChunk& out) {
+  while (_state.chunk_offset >=
+         static_cast<idx_t>(_state.chunk->arrow_array.length)) {
+    if (_done || !NextBatch()) {
+      return false;
+    }
+  }
+  const auto count = MinValue<idx_t>(
+    STANDARD_VECTOR_SIZE,
+    static_cast<idx_t>(_state.chunk->arrow_array.length) - _state.chunk_offset);
+  if (_cast) {
+    _wire.Reset();
+    _wire.SetChildCardinality(count);
+    ArrowTableFunction::ArrowToDuckDB(_state, _arrow.GetColumns(), _wire);
+    ClickHouseCast(_context, _wire, out, count);
+  } else {
+    out.SetChildCardinality(count);
+    ArrowTableFunction::ArrowToDuckDB(_state, _arrow.GetColumns(), out);
+  }
+  _state.chunk_offset += count;
+  _rows += count;
+  return true;
+}
+
+ClickHouseArrowWriter::ClickHouseArrowWriter(ClientContext& context,
+                                             vector<LogicalType> types,
+                                             const vector<Identifier>& names,
+                                             ClickHouseCompression compression)
+  : _serializer{WriterProperties(context), BufferAllocator::Get(context),
+                ext_arrow::ArrowIpcCompressionOptions{
+                  .type = WriterCodec(compression)}},
+    _end{ArrowIpcEncoder::EndOfStream()} {
+  auto properties = WriterProperties(context);
+  auto schema = ext_arrow::CreateArrowIpcSchema(types, names, properties);
+  _serializer.Init(schema.get(), types);
+  _serializer.SerializeSchema(schema.get());
+  _schema = _serializer.GetHeader();
+}
+
+void ClickHouseArrowWriter::Append(DataChunk& chunk) {
+  if (!_appender) {
+    _appender = _serializer.NewAppender(kBatchRows);
+  }
+  _appender->Append(chunk, 0, chunk.size(), chunk.size());
+  _rows += chunk.size();
+  if (_appender->RowCount() >= kBatchRows) {
+    Seal();
+  }
+}
+
+void ClickHouseArrowWriter::Seal() {
+  if (!_appender) {
+    return;
+  }
+  _serializer.Serialize(*_appender);
+  _appender.reset();
+  auto message = _serializer.GetMessage();
+  _size += message.size;
+  _batches.push_back(std::move(message));
+}
+
+std::vector<std::span<const char>> ClickHouseArrowWriter::Body() {
+  Seal();
+  std::vector<std::span<const char>> body;
+  body.reserve(_batches.size() + 2);
+  body.push_back(Bytes(_schema));
+  for (const auto& batch : _batches) {
+    body.push_back(Bytes(batch));
+  }
+  body.emplace_back(_end);
+  return body;
+}
+
+void ClickHouseArrowWriter::Clear() {
+  _batches.clear();
+  _rows = 0;
+  _size = 0;
+}
+
+}  // namespace duckdb

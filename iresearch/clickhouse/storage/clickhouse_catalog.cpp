@@ -1,240 +1,165 @@
-#include "iresearch/duckdb.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/storage/database_size.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-
-#include <clickhouse/client.h>
-#include <clickhouse/block.h>
-#include <clickhouse/columns/string.h>
-#include <clickhouse/columns/numeric.h>
-#include <clickhouse/exceptions.h>
-
-#include "iresearch/clickhouse/clickhouse_connection.hpp"
-#include "iresearch/clickhouse/clickhouse_types.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_schema_entry.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_table_entry.hpp"
+#include "iresearch/storage/database_size.hpp"
 
 namespace duckdb {
 
-// The access-mode parameter is deliberately unused: access control is delegated to
-// ClickHouse RBAC via the mapped remote user, not re-implemented client-side.
-ClickHouseCatalog::ClickHouseCatalog(AttachedDatabase &db_p, const string &connection_string, AccessMode access_mode_p,
-                                     ClientContext &context)
-    : Catalog(db_p), params(ClickHouseConnectionParams::FromConnectionString(connection_string)),
-      default_schema(params.database) {
-	// After `params` is set: the pool's CreateNewConnection reads GetConnectionParams().
-	connection_pool = make_shared_ptr<ClickHouseConnectionPool>(*this, context);
+ClickHouseCatalog::ClickHouseCatalog(AttachedDatabase& db,
+                                     ClickHouseConnectionParams params)
+  : Catalog{db}, params{std::move(params)} {}
+
+ClickHouseSchemaEntry& ClickHouseCatalog::Schema(std::string_view name) {
+  absl::MutexLock lock{&_schemas_mutex};
+  auto& entry = _schemas[std::string{name}];
+  if (!entry) {
+    CreateSchemaInfo info;
+    info.SetSchema(Identifier{std::string{name}});
+    entry = std::make_unique<ClickHouseSchemaEntry>(*this, info);
+  }
+  return *entry;
 }
 
-ClickHouseCatalog::~ClickHouseCatalog() = default;
-
-void ClickHouseCatalog::Initialize(bool load_builtin) {
-	(void)load_builtin;
+optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(
+  CatalogTransaction transaction, CreateSchemaInfo& info) {
+  if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+    throw NotImplementedException(
+      "CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it "
+      "explicitly");
+  }
+  const auto& name = info.GetQualifiedName().Schema().GetIdentifierName();
+  const auto sql = absl::StrCat(
+    "CREATE DATABASE ",
+    info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS "
+                                                             : "",
+    ClickHouseQuoteIdentifier(name));
+  ClickHouseExecute(transaction.context, params,
+                    {.op = "creating database", .sql = sql});
+  return &Schema(name);
 }
 
-optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(CatalogTransaction transaction, CreateSchemaInfo &info) {
-	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		// Replacing a database silently drops every table in it and ClickHouse has no
-		// atomic OR REPLACE DATABASE -- require an explicit DROP instead.
-		throw NotImplementedException("CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it explicitly");
-	}
-	auto connection = connection_pool->GetConnection();
-	// Conflict handling delegated to ClickHouse: IF NOT EXISTS only when the statement
-	// asked for it; a plain CREATE on an existing database is CH's own loud error.
-	string sql = "CREATE DATABASE ";
-	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		sql += "IF NOT EXISTS ";
-	}
-	sql += ClickHouseQuoteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName());
-	try {
-		connection->Execute(transaction.context, sql);
-	} catch (const clickhouse::Error &e) {
-		connection.Invalidate();
-		ClickHouseConnection::ThrowError("creating database", sql, e);
-	} catch (...) {
-		// Socket-level failures (std::system_error) and exceptions thrown by
-		// block callbacks are not clickhouse::Error; the connection may be
-		// mid-stream either way, so never hand it back to the pool.
-		connection.Invalidate();
-		throw;
-	}
-	lock_guard<mutex> l(schema_lock);
-	auto entry = schemas.find(info.GetQualifiedName().Schema().GetIdentifierName());
-	if (entry == schemas.end()) {
-		auto schema_entry =
-		    make_uniq<ClickHouseSchemaEntry>(*this, info, info.GetQualifiedName().Schema().GetIdentifierName());
-		entry = schemas.emplace(info.GetQualifiedName().Schema().GetIdentifierName(), std::move(schema_entry)).first;
-	}
-	return entry->second.get();
-}
-
-void ClickHouseCatalog::DropSchema(ClientContext &context, DropInfo &info) {
-	auto connection = connection_pool->GetConnection();
-	auto sql =
-	    "DROP DATABASE IF EXISTS " + ClickHouseQuoteIdentifier(info.GetQualifiedName().Name().GetIdentifierName());
-	try {
-		connection->Execute(context, sql);
-	} catch (const clickhouse::Error &e) {
-		connection.Invalidate();
-		ClickHouseConnection::ThrowError("dropping database", sql, e);
-	} catch (...) {
-		// Socket-level failures (std::system_error) and exceptions thrown by
-		// block callbacks are not clickhouse::Error; the connection may be
-		// mid-stream either way, so never hand it back to the pool.
-		connection.Invalidate();
-		throw;
-	}
-	lock_guard<mutex> l(schema_lock);
-	auto it = schemas.find(info.GetQualifiedName().Name().GetIdentifierName());
-	if (it != schemas.end()) {
-		// Retire (do not destroy) the entry: a concurrently-bound statement may
-		// still hold a raw pointer into it or its (retired) table entries.
-		retired_schemas.push_back(std::move(it->second));
-		schemas.erase(it);
-	}
+void ClickHouseCatalog::DropSchema(ClientContext& context, DropInfo& info) {
+  const auto& name = info.GetQualifiedName().Name().GetIdentifierName();
+  const auto sql =
+    absl::StrCat("DROP DATABASE IF EXISTS ", ClickHouseQuoteIdentifier(name));
+  ClickHouseExecute(&context, params, {.op = "dropping database", .sql = sql});
+  absl::MutexLock lock{&_schemas_mutex};
+  if (auto it = _schemas.find(name); it != _schemas.end()) {
+    _retired.push_back(std::move(it->second));
+    _schemas.erase(it);
+  }
 }
 
 void ClickHouseCatalog::ClearCache() {
-	{
-		lock_guard<mutex> guard(describe_cache_lock);
-		describe_cache.clear();
-	}
-	lock_guard<mutex> l(schema_lock);
-	for (auto &entry : schemas) {
-		entry.second->ClearCache();
-	}
+  {
+    absl::MutexLock lock{&_describe_mutex};
+    _describe.clear();
+  }
+  absl::MutexLock lock{&_schemas_mutex};
+  for (auto& [name, schema] : _schemas) {
+    schema->ClearCache();
+  }
 }
 
-unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
-                                                               TableCatalogEntry &table,
-                                                               unique_ptr<LogicalOperator> plan) {
-	throw NotImplementedException("ClickHouse databases are read-only: CREATE INDEX not supported");
+bool ClickHouseCatalog::TryGetDescribe(std::string_view key,
+                                       ClickHouseColumns& columns) {
+  absl::MutexLock lock{&_describe_mutex};
+  const auto it = _describe.find(key);
+  if (it == _describe.end()) {
+    return false;
+  }
+  columns = it->second;
+  return true;
 }
 
-void ClickHouseCatalog::ScanSchemas(ClientContext &context, std::function<void(SchemaCatalogEntry &)> callback) {
-	auto connection = connection_pool->GetConnection();
-	vector<string> schema_names;
-	const string sql = "SELECT name FROM system.databases";
-	try {
-		connection->BeginSelect(context, sql);
-		while (auto block = connection->NextBlock()) {
-			if (block->GetColumnCount() == 0) {
-				continue;
-			}
-			auto name_col = (*block)[0]->As<clickhouse::ColumnString>();
-			if (!name_col) {
-				continue;
-			}
-			for (idx_t row = 0; row < block->GetRowCount(); row++) {
-				schema_names.emplace_back(name_col->At(row));
-			}
-		}
-	} catch (const clickhouse::Error &e) {
-		connection.Invalidate();
-		ClickHouseConnection::ThrowError("listing databases", sql, e);
-	} catch (...) {
-		// Socket-level failures (std::system_error) and exceptions thrown by
-		// block callbacks are not clickhouse::Error; the connection may be
-		// mid-stream either way, so never hand it back to the pool.
-		connection.Invalidate();
-		throw;
-	}
-	for (auto &schema_name : schema_names) {
-		lock_guard<mutex> l(schema_lock);
-		auto entry = schemas.find(schema_name);
-		if (entry == schemas.end()) {
-			CreateSchemaInfo info;
-			info.SetSchema(Identifier(schema_name));
-			auto schema_entry = make_uniq<ClickHouseSchemaEntry>(*this, info, schema_name);
-			entry = schemas.emplace(schema_name, std::move(schema_entry)).first;
-		}
-		callback(*entry->second);
-	}
+void ClickHouseCatalog::StoreDescribe(std::string key,
+                                      const ClickHouseColumns& columns) {
+  absl::MutexLock lock{&_describe_mutex};
+  _describe.try_emplace(std::move(key), columns);
 }
 
-optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(CatalogTransaction transaction,
-                                                                 const EntryLookupInfo &schema_lookup,
-                                                                 OnEntryNotFound if_not_found) {
-	auto schema_name = schema_lookup.GetEntryName();
-	auto connection = connection_pool->GetConnection();
-	bool found = false;
-	auto sql = "SELECT name FROM system.databases WHERE name = " + ClickHouseStringLiteral(schema_name);
-	try {
-		connection->BeginSelect(transaction.context, sql);
-		while (auto block = connection->NextBlock()) {
-			if (block->GetRowCount() > 0) {
-				found = true;
-			}
-		}
-	} catch (const clickhouse::Error &e) {
-		connection.Invalidate();
-		ClickHouseConnection::ThrowError("probing database", sql, e);
-	} catch (...) {
-		// Socket-level failures (std::system_error) and exceptions thrown by
-		// block callbacks are not clickhouse::Error; the connection may be
-		// mid-stream either way, so never hand it back to the pool.
-		connection.Invalidate();
-		throw;
-	}
-	if (!found) {
-		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-			return nullptr;
-		}
-		throw BinderException("Schema with name \"%s\" not found", schema_name);
-	}
-	lock_guard<mutex> l(schema_lock);
-	auto entry = schemas.find(schema_name);
-	if (entry == schemas.end()) {
-		CreateSchemaInfo info;
-		info.SetSchema(Identifier(schema_name));
-		auto schema_entry = make_uniq<ClickHouseSchemaEntry>(*this, info, schema_name);
-		entry = schemas.emplace(schema_name, std::move(schema_entry)).first;
-	}
-	return entry->second.get();
+unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(
+  Binder&, CreateStatement&, TableCatalogEntry&, unique_ptr<LogicalOperator>) {
+  throw NotImplementedException(
+    "ClickHouse databases are read-only: CREATE INDEX not supported");
 }
 
-DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext &context) {
-	auto connection = connection_pool->GetConnection();
-	auto sql =
-	    "SELECT sum(bytes_on_disk) FROM system.parts WHERE database = " + ClickHouseStringLiteral(default_schema) +
-	    " AND active";
-	DatabaseSize size;
-	try {
-		connection->BeginSelect(context, sql);
-		while (auto block = connection->NextBlock()) {
-			if (block->GetColumnCount() == 0 || block->GetRowCount() == 0) {
-				continue;
-			}
-			auto bytes_col = (*block)[0]->As<clickhouse::ColumnUInt64>();
-			if (bytes_col) {
-				size.bytes = bytes_col->At(0);
-			}
-		}
-	} catch (const clickhouse::Error &e) {
-		connection.Invalidate();
-		ClickHouseConnection::ThrowError("reading database size", sql, e);
-	} catch (...) {
-		// Socket-level failures (std::system_error) and exceptions thrown by
-		// block callbacks are not clickhouse::Error; the connection may be
-		// mid-stream either way, so never hand it back to the pool.
-		connection.Invalidate();
-		throw;
-	}
-	return size;
+void ClickHouseCatalog::ScanSchemas(
+  ClientContext& context, std::function<void(SchemaCatalogEntry&)> callback) {
+  std::vector<std::string> names;
+  ReadClickHouse(context, params, "listing databases",
+                 "SELECT name FROM system.databases", [&](DataChunk& chunk) {
+                   const auto* values =
+                     FlatVector::GetData<string_t>(chunk.data[0]);
+                   for (idx_t row = 0; row < chunk.size(); ++row) {
+                     names.emplace_back(values[row].AsView());
+                   }
+                 });
+  for (const auto& name : names) {
+    callback(Schema(name));
+  }
 }
 
-bool ClickHouseCatalog::InMemory() {
-	return false;
+optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(
+  CatalogTransaction transaction, const EntryLookupInfo& schema_lookup,
+  OnEntryNotFound if_not_found) {
+  const auto& name = schema_lookup.GetEntryName();
+  bool found = false;
+  ReadClickHouse(*transaction.context, params, "probing database",
+                 absl::StrCat("SELECT name FROM system.databases WHERE name = ",
+                              ClickHouseStringLiteral(name)),
+                 [&](DataChunk& chunk) { found |= chunk.size() != 0; });
+  if (found) {
+    return &Schema(name);
+  }
+  if (if_not_found == OnEntryNotFound::RETURN_NULL) {
+    return nullptr;
+  }
+  throw BinderException("Schema with name \"%s\" not found", name);
+}
+
+DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext& context) {
+  DatabaseSize size;
+  ReadClickHouse(
+    context, params, "reading database size",
+    absl::StrCat("SELECT sum(bytes_on_disk) FROM system.parts WHERE "
+                 "database = ",
+                 ClickHouseStringLiteral(params.database), " AND active"),
+    [&](DataChunk& chunk) {
+      if (chunk.size() != 0) {
+        size.bytes = FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+      }
+    });
+  return size;
 }
 
 string ClickHouseCatalog::GetDBPath() {
-	return absl::StrCat(params.host, ":", params.port, "/", params.database);
+  return absl::StrCat(params.host, ":", params.Port(), "/", params.database);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

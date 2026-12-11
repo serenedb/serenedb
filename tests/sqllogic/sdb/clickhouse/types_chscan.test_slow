@@ -108,3 +108,11 @@ id	s	d
 0	x	2026-11-01
 1	(empty)	2026-11-02
 2	NULL	NULL
+
+query
+SELECT typeof(ip) AS ti, ip, typeof(t) AS tt, t."1" AS t1, t."2" AS t2, typeof(n) AS tn, n, typeof(a) AS ta, a, e, ts, ts64, big, ubig
+FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default',
+  'SELECT toIPv6(''::1'') AS ip, tuple(1, ''x'') AS t, NULL AS n, [] AS a, CAST(-1000 AS Enum16(''x'' = -1000, ''y'' = 1)) AS e, toDateTime(''2021-01-01 12:00:00'', ''Asia/Tokyo'') AS ts, toDateTime64(''2021-01-01 12:00:00.123456789'', 9, ''UTC'') AS ts64, toInt128(''-170141183460469231731687303715884105728'') AS big, toUInt128(''340282366920938463463374607431768211455'') AS ubig');
+----
+ti	ip	tt	t1	t2	tn	n	ta	a	e	ts	ts64	big	ubig
+VARCHAR	::1	STRUCT("1" UTINYINT, "2" VARCHAR)	1	x	VARCHAR	NULL	VARCHAR[]	{}	x	2021-01-01 03:00:00	2021-01-01 12:00:00.123456	-170141183460469231731687303715884105728	340282366920938463463374607431768211455

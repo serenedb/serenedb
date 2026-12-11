@@ -14,7 +14,6 @@ exclude: |
     avro|
     azure|
     catalog|
-    clickhouse|
     common|
     core_functions|
     database_connector|

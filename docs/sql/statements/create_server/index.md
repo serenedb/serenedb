@@ -31,7 +31,7 @@ Create a server over ClickHouse:
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 ```
 
 …and over PostgreSQL:
@@ -47,7 +47,7 @@ The wrapper name selects the connector. Four are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
-| `clickhouse_fdw` | ClickHouse, over its native protocol |
+| `clickhouse_fdw` | ClickHouse, over its HTTP interface |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../configuration/iceberg_authentication.md) |
 | `postgres_fdw` | PostgreSQL, over the wire protocol |
 | `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
@@ -62,7 +62,7 @@ The name is also the **attach alias**, and that alias is instance-wide: it share
 
 ### `OPTIONS`
 
-`OPTIONS` is a list of `key 'value'` pairs. Keys are identifiers — unquoted or quoted, and normalized to lower case, so `"PASSWORD"` and `password` are the same key. Values are always **single-quoted strings**, including numeric ones like `port '9000'`.
+`OPTIONS` is a list of `key 'value'` pairs. Keys are identifiers — unquoted or quoted, and normalized to lower case, so `"PASSWORD"` and `password` are the same key. Values are always **single-quoted strings**, including numeric ones like `port '8123'`.
 
 Common keys, with the aliases each connector accepts:
 
@@ -75,7 +75,7 @@ Common keys, with the aliases each connector accepts:
 | `database` | `dbname`, `db` | Remote database |
 | `secure` | `ssl` (ClickHouse) | Use TLS |
 
-Keys beyond this list are passed through to the connector, so any connection parameter the underlying connector understands (for example `sslpassword`, `connect_timeout`) can be set the same way. An option the connector does not recognize surfaces as a connection error at `CREATE SERVER`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
+Keys beyond this list are passed through to the connector, so any connection parameter the underlying connector understands (for example `sslpassword`, `connect_timeout`) can be set the same way. An option the connector does not recognize surfaces as a connection error at `CREATE SERVER`. A `clickhouse_fdw` server connects to the HTTP port of ClickHouse, `8123` by default and `8443` with `secure`, where the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say. It also takes `compression` (`none`, the default, `lz4` or `zstd`), which compresses the rows sent in both directions, and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../configuration/secrets_manager.md#clickhouse-secrets), when there is one.
 
 Values are stored verbatim and are not parsed further, so a value containing spaces (`password 'pass word'`) round-trips intact.
 
@@ -178,7 +178,7 @@ A foreign server is stored in the catalog, so it survives a restart — includin
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 -- restart serened, then:
 SELECT count(*) FROM analytics.events.pageviews;   -- still works
 ```

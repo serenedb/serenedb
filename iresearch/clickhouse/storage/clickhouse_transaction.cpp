@@ -1,43 +1,47 @@
-#include "iresearch/duckdb.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
-#include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 
 namespace duckdb {
 
-ClickHouseTransaction::ClickHouseTransaction(ClickHouseCatalog &clickhouse_catalog, TransactionManager &manager,
-                                             ClientContext &context)
-    : Transaction(manager, context), clickhouse_catalog(clickhouse_catalog) {
+Transaction& ClickHouseTransactionManager::StartTransaction(
+  ClientContext& context) {
+  auto transaction = std::make_unique<Transaction>(*this, context);
+  auto& result = *transaction;
+  absl::MutexLock lock{&_mutex};
+  _transactions[result] = std::move(transaction);
+  return result;
 }
 
-ClickHouseTransaction::~ClickHouseTransaction() = default;
-
-void ClickHouseTransaction::Start() {
+ErrorData ClickHouseTransactionManager::CommitTransaction(
+  ClientContext&, Transaction& transaction) {
+  absl::MutexLock lock{&_mutex};
+  _transactions.erase(transaction);
+  return {};
 }
 
-void ClickHouseTransaction::Commit() {
-	// A committed statement's connection completed cleanly (discrete Execute/Select),
-	// so releasing it returns it to the pool for reuse. Read-only transactions never
-	// leased `connection` (scans use their own), so this is a no-op for them.
-	connection = ClickHousePoolConnection();
+void ClickHouseTransactionManager::RollbackTransaction(
+  Transaction& transaction) {
+  absl::MutexLock lock{&_mutex};
+  _transactions.erase(transaction);
 }
 
-void ClickHouseTransaction::Rollback() {
-	// On rollback the connection may have thrown mid-statement; drop it rather than
-	// risk poisoning the pool.
-	connection.Invalidate();
-	connection = ClickHousePoolConnection();
-}
-
-ClickHouseConnection &ClickHouseTransaction::GetConnection() {
-	if (!connection) {
-		connection = clickhouse_catalog.GetConnectionPool().GetConnection();
-	}
-	return connection.GetConnection();
-}
-
-ClickHouseTransaction &ClickHouseTransaction::Get(ClientContext &context, Catalog &catalog) {
-	return Transaction::Get(context, catalog).Cast<ClickHouseTransaction>();
-}
-
-} // namespace duckdb
+}  // namespace duckdb

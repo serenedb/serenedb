@@ -1,12 +1,5 @@
 control substitution on
 
-# Regression (bug finder): reading a ClickHouse Enum row whose stored ordinal is no
-# longer in the Enum definition -- here after ALTER ... MODIFY COLUMN shrinks it --
-# must yield the raw ordinal as text, not abort the whole scan. (NameAt() does
-# std::map::at on the ordinal, which throws for an out-of-dictionary value.) The
-# orphaned ordinal is set up server-side via clickhouse_execute; count(*)=1 confirms
-# each statement ran.
-
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'DROP TABLE IF EXISTS default.m7_en');
 ----
@@ -32,13 +25,17 @@ SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user
 n
 1
 
-# The defined ordinal resolves to its name; the orphaned one to its number -- no abort.
-query
+statement error
 SELECT id, e FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, e FROM default.m7_en ORDER BY id');
+----
+db error: ERROR: ClickHouse error running a scan: Code: 36. DB::Exception: Unexpected value 2 in enum<slt:ignore>
+
+
+query
+SELECT id, e FROM clickhouse_query('host=${CHHOST} port=${CHPORT} database=default user=default', 'SELECT id, e FROM default.m7_en WHERE id = 1');
 ----
 id	e
 1	a
-2	2
 
 query
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} user=default', 'DROP TABLE default.m7_en');

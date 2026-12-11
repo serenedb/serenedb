@@ -13,7 +13,6 @@ avro_metadata
 check_peg_parser
 checkpoint
 clickhouse_clear_cache
-clickhouse_configure_pool
 clickhouse_execute
 clickhouse_lookup
 clickhouse_query

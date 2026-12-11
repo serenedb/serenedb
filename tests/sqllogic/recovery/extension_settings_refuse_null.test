@@ -23,26 +23,14 @@ db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or '
 
 
 statement error
-SET ch_pool_acquire_mode = 'sometimes';
-----
-db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
-
-
-statement error
 SELECT * FROM postgres_configure_pool(catalog_name := 'espn_none', acquire_mode := 'sometimes');
-----
-db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
-
-
-statement error
-SELECT * FROM clickhouse_configure_pool(catalog_name := 'espn_none', acquire_mode := 'sometimes');
 ----
 db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
 
 
 query
 SELECT current_setting('s3_url_style') AS url_style, current_setting('iceberg_default_format_version') AS iceberg,
-       current_setting('pg_pool_acquire_mode') AS pg_mode, current_setting('ch_pool_acquire_mode') AS ch_mode;
+       current_setting('pg_pool_acquire_mode') AS pg_mode;
 ----
-url_style	iceberg	pg_mode	ch_mode
-vhost	2	force	force
+url_style	iceberg	pg_mode
+vhost	2	force

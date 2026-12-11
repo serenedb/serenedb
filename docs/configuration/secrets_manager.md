@@ -83,7 +83,7 @@ Now, if the user queries something from `s3://⟨my-other-bucket⟩/something`, 
 
 ## ClickHouse Secrets
 
-A `clickhouse` secret holds the connection options of a ClickHouse server: `host`, `port`, `user`, `password`, `database`, `secure` and `compression` (`none`, `zstd` or `lz4`), or a `uri` that gives them all. `ATTACH '' AS name (TYPE clickhouse, SECRET secret_name)` connects with a named secret. Without `SECRET`, a ClickHouse `ATTACH`, and a [`clickhouse_fdw` server](../sql/statements/create_server/index.md), take every option their connection string leaves out from the unnamed `clickhouse` secret (`__default_clickhouse`), if there is one; a connection string in URI form ignores it.
+A `clickhouse` secret holds the connection options of a ClickHouse server: `host`, `port` (its HTTP port, `8123` by default and `8443` with `secure`), `user`, `password`, `database`, `secure` and `compression` (`none`, `zstd` or `lz4`), or a `uri` that gives them all. `ATTACH '' AS name (TYPE clickhouse, SECRET secret_name)` connects with a named secret. Without `SECRET`, a ClickHouse `ATTACH`, and a [`clickhouse_fdw` server](../sql/statements/create_server/index.md), take every option their connection string leaves out from the unnamed `clickhouse` secret (`__default_clickhouse`), if there is one; a connection string in URI form ignores it.
 
 ```sql
 CREATE SECRET (TYPE clickhouse, host 'clickhouse.internal', user 'reader', password 'secret', compression 'zstd');

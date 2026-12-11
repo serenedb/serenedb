@@ -397,21 +397,13 @@ Local paths, remote object stores and the external file cache.
 
 ### Database connectors
 
-Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` and `ch_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` and `clickhouse_configure_pool()` change the pool of a database that is already attached.
+Settings for the PostgreSQL and ClickHouse connectors. The `pg_pool_*` settings apply to databases attached after the change; `postgres_configure_pool()` changes the pool of a database that is already attached. ClickHouse requests go over HTTP and keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries`, `http_proxy`, `enable_curl_server_cert_verification` and `ca_cert_file`; they have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query.
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `ch_binary_as_blob` | Read ClickHouse `String` and `FixedString` columns as `BLOB` instead of `VARCHAR`. | `BOOLEAN` | `SESSION` | `off` |
-| `ch_connection_cache` | Reuse pooled ClickHouse connections across statements; `false` bypasses the connection pool. The change applies to the queries of every session, although other sessions keep showing their own value. | `BOOLEAN` | `GLOBAL` | `on` |
 | `ch_experimental_filter_pushdown` | Push filters down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
 | `ch_order_pushdown` | Push `ORDER BY` and `LIMIT` down to ClickHouse. | `BOOLEAN` | `SESSION` | `on` |
-| `ch_pool_acquire_mode` | How a query gets a connection from the pool: `force` always connects, ignoring the pool limit; `wait` blocks until one is free; `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `force` |
-| `ch_pool_enable_reaper_thread` | Periodically close pooled connections that exceed `ch_pool_max_lifetime_millis` or `ch_pool_idle_timeout_millis`. | `BOOLEAN` | `GLOBAL` | `on` |
-| `ch_pool_enable_thread_local_cache` | Cache connections per thread: such a connection serves only its thread but still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `off` |
-| `ch_pool_idle_timeout_millis` | Maximum milliseconds a connection may sit idle in the pool; checked when a connection is taken and, with the reaper thread on, in the background. | `UBIGINT` | `GLOBAL` | `60000` |
-| `ch_pool_max_connections` | Maximum number of connections cached in the pool of each attached ClickHouse database. | `UBIGINT` | `GLOBAL` | 1.5 x the number of CPU threads, from 4 to 32 |
-| `ch_pool_max_lifetime_millis` | Maximum milliseconds a connection is kept open; checked when it is taken or returned and, with the reaper thread on, in the background. 0 = no limit. | `UBIGINT` | `GLOBAL` | `0` |
-| `ch_pool_wait_timeout_millis` | Maximum milliseconds to wait for a connection when every pooled connection is taken. | `UBIGINT` | `GLOBAL` | `30000` |
 | `ch_statement_timeout_millis` | Maximum milliseconds a ClickHouse query may run; NULL or 0 = no limit. | `UBIGINT` | `SESSION` | NULL |
 | `pg_array_as_varchar` | Read Postgres arrays as varchar - enables reading mixed dimensional arrays. | `BOOLEAN` | `SESSION` | `off` |
 | `pg_connection_cache` | Deprecated: use `pg_pool_max_connections` (`0` turns pooling off) for databases attached later, or `postgres_configure_pool()` for one already attached. `false` sets the pool limit of every attached PostgreSQL database to 0, and `true` back to its default. | `BOOLEAN` | `GLOBAL` | `on` |

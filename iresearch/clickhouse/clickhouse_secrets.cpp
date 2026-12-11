@@ -1,76 +1,90 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/clickhouse/clickhouse_secrets.hpp"
 
-#include <algorithm>
-#include <vector>
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+
+#include <string_view>
 
 namespace duckdb {
+namespace {
 
-// clang-format off
-static const vector<string> connection_option_names = {
-  "host",
-  "port",
-  "user",
-  "password",
-  "database",
-  "secure",
-  "compression"
+struct Option {
+  std::string_view name;
+  std::string_view option;
 };
 
-static const unordered_map<string, string> connection_option_aliases = {
+constexpr Option kOptions[] = {
+  {"host", "host"},
+  {"hostname", "host"},
+  {"port", "port"},
+  {"user", "user"},
   {"username", "user"},
+  {"password", "password"},
+  {"database", "database"},
   {"dbname", "database"},
   {"db", "database"},
-  {"hostname", "host"}
+  {"secure", "secure"},
+  {"compression", "compression"},
+  {"uri", "uri"},
 };
 
-static const vector<string> other_option_names = {
-  "uri"
-};
-// clang-format on
-
-static const string &ResolveAlias(const string &input_name) {
-	auto it = connection_option_aliases.find(input_name);
-	if (it == connection_option_aliases.end()) {
-		return input_name;
-	}
-	return it->second;
+unique_ptr<BaseSecret> CreateSecret(ClientContext&, CreateSecretInput& input) {
+  auto result =
+    make_uniq<KeyValueSecret>(vector<string>{}, Identifier{"clickhouse"},
+                              Identifier{"config"}, input.name);
+  for (const auto& [name, value] : input.options) {
+    const auto lower = absl::AsciiStrToLower(name);
+    const auto* option = absl::c_find_if(
+      kOptions, [&](const Option& entry) { return entry.name == lower; });
+    if (option == std::end(kOptions)) {
+      throw InvalidInputException(
+        "Unknown named parameter for a ClickHouse secret: '%s'", name);
+    }
+    result->secret_map[Identifier{std::string{option->option}}] =
+      value.ToString();
+  }
+  result->redact_keys = {Identifier{"password"}, Identifier{"uri"}};
+  return result;
 }
 
-SecretType ClickHouseSecrets::CreateType() {
-	SecretType secret_type;
-	secret_type.name = "clickhouse";
-	secret_type.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
-	secret_type.default_provider = "config";
-	return secret_type;
+}  // namespace
+
+SecretType ClickHouseSecretType() {
+  SecretType type;
+  type.name = "clickhouse";
+  type.deserializer = KeyValueSecret::Deserialize<KeyValueSecret>;
+  type.default_provider = "config";
+  return type;
 }
 
-unique_ptr<BaseSecret> ClickHouseSecrets::CreateFunction(ClientContext &context, CreateSecretInput &input) {
-	vector<string> prefix_paths;
-	auto result = make_uniq<KeyValueSecret>(prefix_paths, "clickhouse", "config", input.name);
-	for (const auto &named_param : input.options) {
-		auto input_name = StringUtil::Lower(named_param.first);
-		auto name = ResolveAlias(input_name);
-		if (std::find(connection_option_names.begin(), connection_option_names.end(), name) ==
-		        connection_option_names.end() &&
-		    std::find(other_option_names.begin(), other_option_names.end(), name) == other_option_names.end()) {
-			throw InternalException("Unknown named parameter for a ClickHouse secret: '" + named_param.first + "'");
-		}
-		result->secret_map[Identifier(string(name))] = named_param.second.ToString();
-	}
-	result->redact_keys = {"password", "uri"};
-	return std::move(result);
+CreateSecretFunction ClickHouseSecretFunction() {
+  CreateSecretFunction function{
+    "clickhouse", Identifier{"config"}, CreateSecret, {}};
+  for (const auto& option : kOptions) {
+    function.named_parameters[Identifier{std::string{option.name}}] =
+      LogicalType::VARCHAR;
+  }
+  return function;
 }
 
-void ClickHouseSecrets::SetSecretParameters(CreateSecretFunction &function) {
-	for (const string &name : connection_option_names) {
-		function.named_parameters[Identifier(name)] = LogicalType::VARCHAR;
-	}
-	for (auto &en : connection_option_aliases) {
-		function.named_parameters[Identifier(en.first)] = LogicalType::VARCHAR;
-	}
-	// other options
-	function.named_parameters[Identifier("uri")] = LogicalType::VARCHAR;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

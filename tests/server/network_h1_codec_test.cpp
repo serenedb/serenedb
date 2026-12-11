@@ -261,6 +261,25 @@ TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {
   EXPECT_EQ(result.error, 400);
 }
 
+TEST(NetworkH1Codec, RejectsTransferEncodingWithoutFinalChunked) {
+  for (const std::string_view request :
+       {"POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: gzip\r\n\r\n",
+        "GET /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: gzip\r\n\r\n",
+        "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: identity\r\n\r\n",
+        "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: gzip, "
+        "deflate\r\n\r\n"}) {
+    Connection connection;
+    const HeadResult result = connection.ReadHead(request);
+    EXPECT_FALSE(result.ok) << request;
+    EXPECT_EQ(result.error, 400) << request;
+  }
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: gzip, chunked\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  EXPECT_TRUE(result.chunked);
+}
+
 TEST(NetworkH1Codec, RejectsConflictingContentLength) {
   Connection connection;
   const HeadResult result = connection.ReadHead(

@@ -70,9 +70,9 @@ std::span<uint8_t> Buffer::Reserve(size_t min_capacity, size_t chunk_bytes) {
 }
 
 void Buffer::CommitWrite(size_t size) {
+	AddCommitted(size);
 	_tail->AdjustEnd(size);
 	_committed.store(BufferOffset {_tail, _tail->GetEnd()}, std::memory_order_release);
-	AddCommitted(size, std::memory_order_release);
 }
 
 namespace {
@@ -82,6 +82,22 @@ size_t ReadableEndOf(const Chunk *chunk, const BufferOffset &readable) {
 }
 
 } // namespace
+
+void Buffer::RefreshReadable() noexcept {
+	const BufferOffset committed = _committed.load(std::memory_order_acquire);
+	if (committed == _consumed) {
+		return;
+	}
+	const Chunk *chunk = _consumed ? _consumed.chunk : _head;
+	size_t pos = _consumed ? _consumed.in_chunk : _head->GetBegin();
+	while (chunk != committed.chunk) {
+		_total_readable += chunk->GetEnd() - pos;
+		chunk = chunk->Next();
+		pos = chunk->GetBegin();
+	}
+	_total_readable += committed.in_chunk - pos;
+	_consumed = committed;
+}
 
 std::string_view Buffer::Front() noexcept {
 	RefreshReadable();
@@ -94,9 +110,8 @@ std::string_view Buffer::Front() noexcept {
 }
 
 size_t Buffer::ReadableSize() noexcept {
-	const size_t committed = _total_committed.load(std::memory_order_acquire);
 	RefreshReadable();
-	return committed - _total_consumed.load(std::memory_order_relaxed);
+	return _total_readable - _total_consumed.load(std::memory_order_relaxed);
 }
 
 BufferOffset Buffer::FirstReadable() const noexcept {
@@ -168,7 +183,8 @@ void Buffer::Clear() noexcept {
 	_volatile_size = 0;
 	_committed.store(BufferOffset {}, std::memory_order_relaxed);
 	_consumed = BufferOffset {};
-	_total_consumed.store(TotalCommitted(), std::memory_order_relaxed);
+	_total_readable = TotalCommitted();
+	_total_consumed.store(_total_readable, std::memory_order_relaxed);
 }
 
 Chunk *Buffer::GrowFor(size_t n) {

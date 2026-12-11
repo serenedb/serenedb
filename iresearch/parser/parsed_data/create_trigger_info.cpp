@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/create_trigger_info.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -26,47 +27,32 @@ unique_ptr<CreateInfo> CreateTriggerInfo::Copy() const {
 }
 
 string CreateTriggerInfo::ToString() const {
-	duckdb::stringstream ss;
-	ss << "CREATE";
-	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		ss << " OR REPLACE";
-	}
-	ss << " TRIGGER ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		ss << "IF NOT EXISTS ";
-	}
+	auto result = absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                           " TRIGGER ",
+	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "");
 	if (!IsInvalidSchema(GetQualifiedName().Schema())) {
-		ss << SQLIdentifier(GetQualifiedName().Schema()) << ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(GetQualifiedName().Schema()), ".");
 	}
-	ss << SQLIdentifier(GetTriggerName());
-	ss << " ";
-	ss << magic_enum::enum_name(timing);
-	ss << " ";
-	ss << magic_enum::enum_name(event_type);
+	absl::StrAppend(&result, SQLIdentifier::ToString(GetTriggerName()), " ", magic_enum::enum_name(timing), " ",
+	                magic_enum::enum_name(event_type));
 	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		ss << " OF ";
+		result += " OF ";
 		for (idx_t i = 0; i < columns.size(); i++) {
-			if (i > 0) {
-				ss << ", ";
-			}
-			ss << SQLIdentifier(columns[i]);
+			absl::StrAppend(&result, i > 0 ? ", " : "", SQLIdentifier::ToString(columns[i]));
 		}
 	}
-	ss << " ON ";
-	ss << base_table->ToString();
+	absl::StrAppend(&result, " ON ", base_table->ToString());
 	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		ss << " REFERENCING";
+		result += " REFERENCING";
 		if (!referencing_new_table.empty()) {
-			ss << " NEW TABLE AS " << SQLIdentifier(referencing_new_table);
+			absl::StrAppend(&result, " NEW TABLE AS ", SQLIdentifier::ToString(referencing_new_table));
 		}
 		if (!referencing_old_table.empty()) {
-			ss << " OLD TABLE AS " << SQLIdentifier(referencing_old_table);
+			absl::StrAppend(&result, " OLD TABLE AS ", SQLIdentifier::ToString(referencing_old_table));
 		}
 	}
-	ss << " FOR EACH " << magic_enum::enum_name(for_each);
-	ss << " " << trigger_action->ToString();
-	ss << ";";
-	return ss.str();
+	absl::StrAppend(&result, " FOR EACH ", magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
+	return result;
 }
 
 } // namespace duckdb

@@ -1,6 +1,8 @@
 #include "iresearch/parser/parsed_data/create_database_info.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -22,25 +24,27 @@ unique_ptr<CreateInfo> CreateDatabaseInfo::Copy() const {
 }
 
 string CreateDatabaseInfo::ToString() const {
-	string result = GetCreatePrefix("DATABASE") + SQLIdentifier::ToString(GetQualifiedName().Name());
+	auto result = GetCreatePrefix("DATABASE");
+	result += SQLIdentifier::ToString(GetQualifiedName().Name());
 	if (!owner.empty()) {
-		result += " OWNER " + SQLIdentifier::ToString(owner);
+		absl::StrAppend(&result, " OWNER ", SQLIdentifier::ToString(owner));
 	}
 	if (!allow_connections) {
 		result += " ALLOW_CONNECTIONS FALSE";
 	}
 	if (connection_limit != -1) {
-		result += " CONNECTION LIMIT " + std::to_string(connection_limit);
+		absl::StrAppend(&result, " CONNECTION LIMIT ", connection_limit);
 	}
 	if (!options.empty()) {
 		vector<string> options_sql;
 		for (auto &option : options) {
-			options_sql.push_back(StringUtil::Upper(option.first) + " = " + option.second.ToSQLString());
+			options_sql.push_back(absl::StrCat(StringUtil::Upper(option.first), " = ", option.second.ToSQLString()));
 		}
-		std::sort(options_sql.begin(), options_sql.end());
-		result += " WITH (" + StringUtil::Join(options_sql, ", ") + ")";
+		absl::c_sort(options_sql);
+		absl::StrAppend(&result, " WITH (", absl::StrJoin(options_sql, ", "), ")");
 	}
-	return result + ";";
+	result += ";";
+	return result;
 }
 
 } // namespace duckdb

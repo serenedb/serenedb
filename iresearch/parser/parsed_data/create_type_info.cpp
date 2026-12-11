@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/sql_identifier.hpp"
@@ -33,7 +35,7 @@ unique_ptr<CreateInfo> CreateTypeInfo::Copy() const {
 }
 
 string CreateTypeInfo::ToString() const {
-	string result = GetCreatePrefix("TYPE");
+	auto result = GetCreatePrefix("TYPE");
 	result += QualifiedNameToString();
 	if (type.id() == LogicalTypeId::ENUM) {
 		auto &values_insert_order = EnumType::GetValuesInsertOrder(type);
@@ -41,19 +43,16 @@ string CreateTypeInfo::ToString() const {
 
 		result += " AS ENUM ( ";
 		for (idx_t i = 0; i < size; i++) {
-			result += SQLString(values_insert_order.GetValue(i).ToString());
-			if (i != size - 1) {
-				result += ", ";
-			}
+			absl::StrAppend(&result, i > 0 ? ", " : "",
+			                SQLString::ToString(values_insert_order.GetValue(i).ToString()));
 		}
 		result += " )";
 	} else if (type.id() == LogicalTypeId::INVALID) {
 		// CREATE TYPE mood AS ENUM (SELECT 'happy')
 		D_ASSERT(query);
-		result += " AS ENUM (" + query->ToString() + ")";
+		absl::StrAppend(&result, " AS ENUM (", query->ToString(), ")");
 	} else {
-		result += " AS ";
-		result += type.ToString();
+		absl::StrAppend(&result, " AS ", type.ToString());
 	}
 	result += ";";
 	return result;

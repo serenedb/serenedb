@@ -1,4 +1,6 @@
 #include "iresearch/parser/parsed_data/create_macro_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
@@ -18,16 +20,12 @@ CreateMacroInfo::CreateMacroInfo(CatalogType type, unique_ptr<MacroFunction> fun
 }
 
 string CreateMacroInfo::ToString() const {
-	auto prefix = GetCreatePrefix("MACRO");
-	prefix += QualifiedNameToString() + " ";
-	string definitions;
-	for (auto &function : macros) {
-		if (!definitions.empty()) {
-			definitions += ", ";
-		}
-		definitions += function->ToSQL();
-	}
-	return prefix + definitions + ";";
+	auto result = GetCreatePrefix("MACRO");
+	auto definitions = absl::StrJoin(macros, ", ", [](string *out, const unique_ptr<MacroFunction> &function) {
+		absl::StrAppend(out, function->ToSQL());
+	});
+	absl::StrAppend(&result, QualifiedNameToString(), " ", definitions, ";");
+	return result;
 }
 
 unique_ptr<CreateInfo> CreateMacroInfo::Copy() const {

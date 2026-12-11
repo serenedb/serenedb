@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/create_tablespace_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
@@ -16,11 +18,12 @@ unique_ptr<CreateInfo> CreateTablespaceInfo::Copy() const {
 }
 
 string CreateTablespaceInfo::ToString() const {
-	string result = "CREATE TABLESPACE " + SQLIdentifier(GetQualifiedName().Name());
+	auto result = absl::StrCat("CREATE TABLESPACE ", SQLIdentifier::ToString(GetQualifiedName().Name()));
 	if (!owner.empty()) {
-		result += " OWNER " + owner.ToString();
+		absl::StrAppend(&result, " OWNER ", owner.ToString());
 	}
-	return result + " LOCATION " + SQLString(location) + ";";
+	absl::StrAppend(&result, " LOCATION ", SQLString::ToString(location), ";");
+	return result;
 }
 
 } // namespace duckdb

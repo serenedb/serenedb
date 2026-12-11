@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
@@ -36,43 +37,32 @@ unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
 }
 
 string CreateSecretInfo::ToString() const {
-	string result;
-	string create_type;
-	if (persist_type == SecretPersistType::PERSISTENT) {
-		create_type = "PERSISTENT SECRET";
-	} else {
-		create_type = "SECRET";
-	}
-	result = GetCreatePrefix(create_type);
+	auto result = GetCreatePrefix(persist_type == SecretPersistType::PERSISTENT ? "PERSISTENT SECRET" : "SECRET");
 	if (!GetSecretName().empty()) {
-		result += " " + SQLIdentifier(GetSecretName());
+		absl::StrAppend(&result, " ", SQLIdentifier::ToString(GetSecretName()));
 	}
 	if (!storage_type.empty()) {
-		result += " IN" + SQLIdentifier(storage_type);
+		absl::StrAppend(&result, " IN", SQLIdentifier::ToString(storage_type));
 	}
-	string option_list;
+	result += "(";
+	std::string_view separator;
 	if (provider) {
-		option_list += "PROVIDER " + provider->ToString();
+		absl::StrAppend(&result, "PROVIDER ", provider->ToString());
+		separator = ", ";
 	}
 	if (type) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += "TYPE " + type->ToString();
+		absl::StrAppend(&result, separator, "TYPE ", type->ToString());
+		separator = ", ";
 	}
 	if (scope) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += "SCOPE " + scope->ToString();
+		absl::StrAppend(&result, separator, "SCOPE ", scope->ToString());
+		separator = ", ";
 	}
 	for (auto &opt : options) {
-		if (!option_list.empty()) {
-			option_list += ", ";
-		}
-		option_list += opt.first + " " + opt.second->ToString();
+		absl::StrAppend(&result, separator, opt.first, " ", opt.second->ToString());
+		separator = ", ";
 	}
-	result += "(" + option_list + ")";
+	result += ")";
 	return result;
 }
 

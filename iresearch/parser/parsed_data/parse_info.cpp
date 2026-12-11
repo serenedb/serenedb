@@ -1,6 +1,8 @@
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/sql_identifier.hpp"
@@ -12,7 +14,7 @@
 
 namespace duckdb {
 
-string ParseInfo::TypeToString(CatalogType type) {
+std::string_view ParseInfo::TypeToString(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_ENTRY:
 		return "TABLE";
@@ -76,7 +78,7 @@ string RoleSpec::ToString() const {
 }
 
 string RoleSpec::ToString(const vector<RoleSpec> &roles) {
-	return StringUtil::Join(roles, ", ", [](const RoleSpec &role) { return role.ToString(); });
+	return absl::StrJoin(roles, ", ", [](string *out, const RoleSpec &role) { absl::StrAppend(out, role.ToString()); });
 }
 
 string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
@@ -84,24 +86,27 @@ string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression
 	if (parsed_options.empty() && options.empty()) {
 		return string();
 	}
-	vector<string> stringified;
+	string result = " (";
+	std::string_view separator;
 	for (auto &opt : parsed_options) {
-		stringified.push_back(StringUtil::Format("%s %s", SQLIdentifier::ToString(opt.first), opt.second->ToString()));
+		absl::StrAppend(&result, separator, SQLIdentifier::ToString(opt.first), " ", opt.second->ToString());
+		separator = ", ";
 	}
 	for (auto &opt : options) {
-		stringified.push_back(
-		    StringUtil::Format("%s %s", SQLIdentifier::ToString(opt.first), opt.second.ToSQLString()));
+		absl::StrAppend(&result, separator, SQLIdentifier::ToString(opt.first), " ", opt.second.ToSQLString());
+		separator = ", ";
 	}
-	return " (" + StringUtil::Join(stringified, ", ") + ")";
+	result += ")";
+	return result;
 }
 
 string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options) {
 	vector<string> items;
 	for (auto &option : options) {
-		items.push_back(option.first + " = " + option.second.ToSQLString());
+		items.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
 	}
 	absl::c_sort(items);
-	return "(" + StringUtil::Join(items, ", ") + ")";
+	return absl::StrCat("(", absl::StrJoin(items, ", "), ")");
 }
 
 } // namespace duckdb

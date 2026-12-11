@@ -1,7 +1,9 @@
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 
 namespace duckdb {
 
@@ -34,14 +36,16 @@ unique_ptr<CreateInfo> CreateSubscriptionInfo::Copy() const {
 }
 
 string CreateSubscriptionInfo::ToString() const {
-	string result = "CREATE SUBSCRIPTION " + SQLIdentifier::ToString(GetQualifiedName().Name()) + " CONNECTION " +
-	                SQLString::ToString(conninfo) + " PUBLICATION " +
-	                StringUtil::Join(publications, ", ",
-	                                 [](const string &publication) { return SQLIdentifier::ToString(publication); });
+	auto publication_list = absl::StrJoin(publications, ", ", [](string *out, const string &publication) {
+		absl::StrAppend(out, SQLIdentifier::ToString(publication));
+	});
+	auto result = absl::StrCat("CREATE SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()),
+	                           " CONNECTION ", SQLString::ToString(conninfo), " PUBLICATION ", publication_list);
 	if (!options.empty()) {
-		result += " WITH " + RenderSubscriptionOptions(options);
+		absl::StrAppend(&result, " WITH ", RenderSubscriptionOptions(options));
 	}
-	return result + ";";
+	result += ";";
+	return result;
 }
 
 } // namespace duckdb

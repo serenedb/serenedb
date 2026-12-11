@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/alter_job_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
 
@@ -14,7 +16,8 @@ unique_ptr<AlterInfo> AlterJobInfo::Copy() const {
 }
 
 string AlterJobInfo::ToString() const {
-	string result = "ALTER JOB " + GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	auto result =
+	    absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
 	switch (alter_job_type) {
 	case AlterJobType::SUSPEND:
 		result += " SUSPEND";
@@ -23,13 +26,14 @@ string AlterJobInfo::ToString() const {
 		result += " RESUME";
 		break;
 	case AlterJobType::SET_SCHEDULE:
-		result += " SET SCHEDULE " + CreateJobInfo::ScheduleToString(schedule, parsed_schedule);
+		absl::StrAppend(&result, " SET SCHEDULE ", CreateJobInfo::ScheduleToString(schedule, parsed_schedule));
 		break;
 	case AlterJobType::RENAME:
-		result += " RENAME TO " + SQLIdentifier(new_name);
+		absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name));
 		break;
 	}
-	return result + ";";
+	result += ";";
+	return result;
 }
 
 } // namespace duckdb

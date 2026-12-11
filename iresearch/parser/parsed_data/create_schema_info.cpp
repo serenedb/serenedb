@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/exception/catalog_exception.hpp"
 
 namespace duckdb {
@@ -44,39 +45,36 @@ unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
 string CreateSchemaInfo::ToString() const {
 	auto qualified = SchemaName().empty() ? string() : GetQualifiedName().Parent().ToString();
 	if (!authorization.empty()) {
-		qualified += (qualified.empty() ? "AUTHORIZATION " : " AUTHORIZATION ") + authorization.ToString();
+		absl::StrAppend(&qualified, qualified.empty() ? "AUTHORIZATION " : " AUTHORIZATION ", authorization.ToString());
 	}
 
-	string temp = temporary ? "TEMPORARY " : "";
+	const std::string_view temp = temporary ? "TEMPORARY " : "";
 	if (!options.empty()) {
 		qualified += " WITH (";
-		idx_t i = 0;
+		std::string_view separator;
 		for (auto &entry : options) {
-			if (i > 0) {
-				qualified += ", ";
-			}
-			qualified += SQLString(entry.first) + "=" + entry.second->ToString();
-			i++;
+			absl::StrAppend(&qualified, separator, SQLString::ToString(entry.first), "=", entry.second->ToString());
+			separator = ", ";
 		}
 		qualified += ")";
 	}
 
-	string ret = "";
+	string ret;
 	switch (on_conflict) {
 	case OnCreateConflict::ALTER_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA " + qualified + " ON CONFLICT INSERT OR REPLACE;";
+		ret = absl::StrCat("CREATE ", temp, "SCHEMA ", qualified, " ON CONFLICT INSERT OR REPLACE;");
 		break;
 	}
 	case OnCreateConflict::IGNORE_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA IF NOT EXISTS " + qualified + ";";
+		ret = absl::StrCat("CREATE ", temp, "SCHEMA IF NOT EXISTS ", qualified, ";");
 		break;
 	}
 	case OnCreateConflict::REPLACE_ON_CONFLICT: {
-		ret += "CREATE OR REPLACE " + temp + "SCHEMA " + qualified + ";";
+		ret = absl::StrCat("CREATE OR REPLACE ", temp, "SCHEMA ", qualified, ";");
 		break;
 	}
 	case OnCreateConflict::ERROR_ON_CONFLICT: {
-		ret += "CREATE " + temp + "SCHEMA " + qualified + ";";
+		ret = absl::StrCat("CREATE ", temp, "SCHEMA ", qualified, ";");
 		break;
 	}
 	}

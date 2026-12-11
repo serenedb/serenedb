@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/alter_database_info.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/serializer/serializer.hpp"
 
 namespace duckdb {
@@ -35,14 +36,9 @@ unique_ptr<AlterInfo> RenameDatabaseInfo::Copy() const {
 }
 
 string RenameDatabaseInfo::ToString() const {
-	string result;
-	result = "ALTER DATABASE ";
-	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-		result += "IF EXISTS ";
-	}
-	result +=
-	    StringUtil::Format("%s SET ALIAS TO %s", SQLIdentifier(GetQualifiedName().Catalog()), SQLIdentifier(new_name));
-	return result;
+	return absl::StrCat("ALTER DATABASE ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
+	                    SQLIdentifier::ToString(GetQualifiedName().Catalog()), " SET ALIAS TO ",
+	                    SQLIdentifier::ToString(new_name));
 }
 
 } // namespace duckdb

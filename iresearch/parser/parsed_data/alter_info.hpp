@@ -123,7 +123,7 @@ protected:
 	QualifiedName qualified_name;
 };
 
-string RenameEntryToString(CatalogType entry_type, const string &target, OnEntryNotFound if_not_found,
+string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
                            const Identifier &new_name);
 
 template <class DERIVED, class BASE, auto RENAME_TYPE>

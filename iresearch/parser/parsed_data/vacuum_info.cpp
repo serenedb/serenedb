@@ -1,4 +1,6 @@
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
@@ -17,19 +19,17 @@ unique_ptr<VacuumInfo> VacuumInfo::Copy() {
 }
 
 string VacuumInfo::ToString() const {
-	string result = "";
-	result += "VACUUM";
+	string result = "VACUUM";
 	if (options.analyze) {
 		result += " ANALYZE";
 	}
 	if (ref) {
-		result += " " + ref->ToString();
+		absl::StrAppend(&result, " ", ref->ToString());
 		if (!columns.empty()) {
-			vector<string> names;
-			for (auto &column : columns) {
-				names.push_back(SQLIdentifier::ToString(column));
-			}
-			result += "(" + StringUtil::Join(names, ", ") + ")";
+			auto names = absl::StrJoin(columns, ", ", [](string *out, const Identifier &column) {
+				absl::StrAppend(out, SQLIdentifier::ToString(column));
+			});
+			absl::StrAppend(&result, "(", names, ")");
 		}
 	}
 	result += ";";

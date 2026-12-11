@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
@@ -24,12 +26,12 @@ unique_ptr<AlterInfo> AlterSubscriptionInfo::Copy() const {
 }
 
 string AlterSubscriptionInfo::ToString() const {
-	string result = "ALTER SUBSCRIPTION " + SQLIdentifier(GetQualifiedName().Name());
+	auto result = absl::StrCat("ALTER SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()));
 	string publication_list;
 	for (auto &publication : publications) {
-		publication_list += (publication_list.empty() ? " " : ", ") + SQLIdentifier::ToString(publication);
+		absl::StrAppend(&publication_list, publication_list.empty() ? " " : ", ", SQLIdentifier::ToString(publication));
 	}
-	const auto with = options.empty() ? string() : " WITH " + RenderSubscriptionOptions(options);
+	const auto with = options.empty() ? string() : absl::StrCat(" WITH ", RenderSubscriptionOptions(options));
 	switch (alter_subscription_type) {
 	case AlterSubscriptionType::ENABLE:
 		result += " ENABLE";
@@ -38,31 +40,32 @@ string AlterSubscriptionInfo::ToString() const {
 		result += " DISABLE";
 		break;
 	case AlterSubscriptionType::SET_CONNECTION:
-		result += " CONNECTION " + SQLString::ToString(connection);
+		absl::StrAppend(&result, " CONNECTION ", SQLString::ToString(connection));
 		break;
 	case AlterSubscriptionType::SET_PUBLICATION:
-		result += " SET PUBLICATION" + publication_list + with;
+		absl::StrAppend(&result, " SET PUBLICATION", publication_list, with);
 		break;
 	case AlterSubscriptionType::ADD_PUBLICATION:
-		result += " ADD PUBLICATION" + publication_list + with;
+		absl::StrAppend(&result, " ADD PUBLICATION", publication_list, with);
 		break;
 	case AlterSubscriptionType::DROP_PUBLICATION:
-		result += " DROP PUBLICATION" + publication_list + with;
+		absl::StrAppend(&result, " DROP PUBLICATION", publication_list, with);
 		break;
 	case AlterSubscriptionType::REFRESH_PUBLICATION:
-		result += " REFRESH PUBLICATION" + with;
+		absl::StrAppend(&result, " REFRESH PUBLICATION", with);
 		break;
 	case AlterSubscriptionType::SKIP:
-		result += " SKIP " + RenderSubscriptionOptions(options);
+		absl::StrAppend(&result, " SKIP ", RenderSubscriptionOptions(options));
 		break;
 	case AlterSubscriptionType::RENAME:
-		result += " RENAME TO " + SQLIdentifier(new_name);
+		absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name));
 		break;
 	case AlterSubscriptionType::SET_OPTIONS:
-		result += " SET " + RenderSubscriptionOptions(options);
+		absl::StrAppend(&result, " SET ", RenderSubscriptionOptions(options));
 		break;
 	}
-	return result + ";";
+	result += ";";
+	return result;
 }
 
 } // namespace duckdb

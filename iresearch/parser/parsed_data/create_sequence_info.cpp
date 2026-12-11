@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 CreateSequenceInfo::CreateSequenceInfo()
@@ -26,28 +28,16 @@ unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
 }
 
 string CreateSequenceInfo::ToString() const {
-	duckdb::stringstream ss;
-	ss << "CREATE";
-	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		ss << " OR REPLACE";
-	}
-	if (temporary) {
-		ss << " TEMPORARY";
-	}
-	ss << " SEQUENCE ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		ss << " IF NOT EXISTS ";
-	}
-	ss << QualifiedNameToString();
-	ss << " INCREMENT BY " << increment;
-	ss << " MINVALUE " << min_value;
-	ss << " MAXVALUE " << max_value;
-	ss << " START " << start_value;
+	auto result = absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                           temporary ? " TEMPORARY" : "", " SEQUENCE ",
+	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
+	                           QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value,
+	                           " MAXVALUE ", max_value, " START ", start_value);
 	if (cache != 1) {
-		ss << " CACHE " << cache;
+		absl::StrAppend(&result, " CACHE ", cache);
 	}
-	ss << " " << (cycle ? "CYCLE" : "NO CYCLE") << ";";
-	return ss.str();
+	absl::StrAppend(&result, " ", cycle ? "CYCLE" : "NO CYCLE", ";");
+	return result;
 }
 
 } // namespace duckdb

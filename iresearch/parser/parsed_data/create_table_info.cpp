@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include <absl/strings/str_cat.h>
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -46,7 +47,7 @@ string CreateTableInfo::ExtraOptionsToString() const {
 	if (!partition_keys.empty()) {
 		ret += " PARTITIONED BY (";
 		for (auto &partition : partition_keys) {
-			ret += partition->ToString() + ",";
+			absl::StrAppend(&ret, partition->ToString(), ",");
 		}
 		ret.pop_back();
 		ret += ")";
@@ -54,7 +55,7 @@ string CreateTableInfo::ExtraOptionsToString() const {
 	if (!sort_keys.empty()) {
 		ret += " SORTED BY (";
 		for (auto &order : sort_keys) {
-			ret += order->ToString() + ",";
+			absl::StrAppend(&ret, order->ToString(), ",");
 		}
 		ret.pop_back();
 		ret += ")";
@@ -62,7 +63,7 @@ string CreateTableInfo::ExtraOptionsToString() const {
 	if (!options.empty()) {
 		ret += " WITH (";
 		for (auto &entry : options) {
-			ret += "'" + entry.first + "'=" + entry.second->ToString() + ",";
+			absl::StrAppend(&ret, "'", entry.first, "'=", entry.second->ToString(), ",");
 		}
 		ret.pop_back();
 		ret += ")";
@@ -71,17 +72,14 @@ string CreateTableInfo::ExtraOptionsToString() const {
 }
 
 string CreateTableInfo::ToString() const {
-	string ret = GetCreatePrefix("TABLE");
+	auto ret = GetCreatePrefix("TABLE");
 	ret += QualifiedNameToString();
 
-	if (query != nullptr) {
-		ret += TableCatalogEntry::ColumnNamesToSQL(columns);
-		ret += ExtraOptionsToString();
-		ret += " AS " + query->ToString();
+	if (query) {
+		absl::StrAppend(&ret, TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",
+		                query->ToString());
 	} else {
-		ret += TableCatalogEntry::ColumnsToSQL(columns, constraints);
-		ret += ExtraOptionsToString();
-		ret += ";";
+		absl::StrAppend(&ret, TableCatalogEntry::ColumnsToSQL(columns, constraints), ExtraOptionsToString(), ";");
 	}
 	return ret;
 }

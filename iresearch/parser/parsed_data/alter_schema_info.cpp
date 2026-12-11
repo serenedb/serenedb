@@ -1,5 +1,7 @@
 #include "iresearch/parser/parsed_data/alter_schema_info.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -45,10 +47,7 @@ string AlterSchemaInfo::QualifiedSchemaToString() const {
 	}
 	auto &path = GetQualifiedName().Path();
 	for (idx_t i = 0; i + 1 < path.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(path[i]);
+		absl::StrAppend(&result, i > 0 ? "." : "", SQLIdentifier::ToString(path[i]));
 	}
 	return result;
 }
@@ -76,15 +75,12 @@ unique_ptr<AlterInfo> SetSchemaOptionsInfo::Copy() const {
 }
 
 string SetSchemaOptionsInfo::ToString() const {
-	string result = QualifiedSchemaToString();
+	auto result = QualifiedSchemaToString();
 	result += " SET (";
-	idx_t i = 0;
+	std::string_view separator;
 	for (auto &entry : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.first) + "=" + entry.second->ToString();
-		i++;
+		absl::StrAppend(&result, separator, SQLString::ToString(entry.first), "=", entry.second->ToString());
+		separator = ", ";
 	}
 	result += ")";
 	return result;
@@ -108,22 +104,21 @@ unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
 }
 
 string ResetSchemaOptionsInfo::ToString() const {
-	string result = QualifiedSchemaToString();
+	auto result = QualifiedSchemaToString();
 	result += " RESET (";
-	idx_t i = 0;
+	std::string_view separator;
 	for (auto &entry : options) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLString(entry.GetIdentifierName());
-		i++;
+		absl::StrAppend(&result, separator, SQLString::ToString(entry.GetIdentifierName()));
+		separator = ", ";
 	}
 	result += ")";
 	return result;
 }
 
 string RenameSchemaInfo::ToString() const {
-	return QualifiedSchemaToString() + " RENAME TO " + SQLIdentifier(new_name) + ";";
+	auto result = QualifiedSchemaToString();
+	absl::StrAppend(&result, " RENAME TO ", SQLIdentifier::ToString(new_name), ";");
+	return result;
 }
 
 } // namespace duckdb

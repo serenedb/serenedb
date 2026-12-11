@@ -1,5 +1,9 @@
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
@@ -48,22 +52,17 @@ vector<string> CreateIndexInfo::ExpressionsToList() const {
 			}
 		}
 
-		string entry;
-		if (add_parenthesis) {
-			entry = StringUtil::Format("(%s)", copy->ToString());
-		} else {
-			entry = copy->ToString();
-		}
+		auto entry = add_parenthesis ? absl::StrCat("(", copy->ToString(), ")") : copy->ToString();
 		if (i < column_opclasses.size() && !column_opclasses[i].empty()) {
-			entry += " " + column_opclasses[i];
+			absl::StrAppend(&entry, " ", column_opclasses[i]);
 			D_ASSERT(i < column_opclass_options.size());
 			if (column_opclass_options[i]) {
 				vector<string> opclass_options;
 				for (auto &option : *column_opclass_options[i]) {
-					opclass_options.push_back(StringUtil::Format("%s = %s", option.first, option.second.ToSQLString()));
+					opclass_options.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
 				}
-				sort(opclass_options.begin(), opclass_options.end());
-				entry += " (" + StringUtil::Join(opclass_options, ", ") + ")";
+				absl::c_sort(opclass_options);
+				absl::StrAppend(&entry, " (", absl::StrJoin(opclass_options, ", "), ")");
 			}
 		}
 		list.push_back(std::move(entry));
@@ -72,8 +71,7 @@ vector<string> CreateIndexInfo::ExpressionsToList() const {
 }
 
 string CreateIndexInfo::ExpressionsToString() const {
-	auto list = ExpressionsToList();
-	return StringUtil::Join(list, ", ");
+	return absl::StrJoin(ExpressionsToList(), ", ");
 }
 
 vector<string> CreateIndexInfo::GetOpclassesForSerialization() const {
@@ -104,19 +102,10 @@ void CreateIndexInfo::FinalizeDeserialization() {
 }
 
 string CreateIndexInfo::ToString() const {
-	string result;
-
-	result += "CREATE";
 	D_ASSERT(constraint_type == IndexConstraintType::UNIQUE || constraint_type == IndexConstraintType::NONE);
-	if (constraint_type == IndexConstraintType::UNIQUE) {
-		result += " UNIQUE";
-	}
-	result += " INDEX ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		result += "IF NOT EXISTS ";
-	}
-	result += SQLIdentifier(GetIndexName());
-	result += " ON ";
+	auto result = absl::StrCat("CREATE", constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
+	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                           SQLIdentifier::ToString(GetIndexName()), " ON ");
 	// the index lives in the same (possibly nested) schema as the table it is created on
 	auto table_name = GetQualifiedName().WithName(table);
 	if (temporary) {
@@ -124,32 +113,27 @@ string CreateIndexInfo::ToString() const {
 	}
 	result += table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 	if (index_type != "ART") {
-		result += " USING ";
-		result += SQLIdentifier(index_type);
-		result += " ";
+		absl::StrAppend(&result, " USING ", SQLIdentifier::ToString(index_type), " ");
 	}
-	result += "(";
-	result += ExpressionsToString();
-	result += ")";
+	absl::StrAppend(&result, "(", ExpressionsToString(), ")");
 	vector<string> rendered_options;
 	for (auto &opt : options) {
 		if (opt.second.type().id() == LogicalTypeId::BLOB) {
 			continue;
 		}
 		if (opt.second.IsNull()) {
-			rendered_options.push_back(StringUtil::Format("%s", SQLIdentifier(opt.first)));
+			rendered_options.push_back(SQLIdentifier::ToString(opt.first));
 		} else {
 			rendered_options.push_back(
-			    StringUtil::Format("%s = %s", SQLIdentifier(opt.first), opt.second.ToSQLString()));
+			    absl::StrCat(SQLIdentifier::ToString(opt.first), " = ", opt.second.ToSQLString()));
 		}
 	}
 	if (!rendered_options.empty()) {
-		sort(rendered_options.begin(), rendered_options.end());
-		result += " WITH (" + StringUtil::Join(rendered_options, ", ") + " )";
+		absl::c_sort(rendered_options);
+		absl::StrAppend(&result, " WITH (", absl::StrJoin(rendered_options, ", "), " )");
 	}
 	if (where_clause) {
-		result += " WHERE ";
-		result += where_clause->ToString();
+		absl::StrAppend(&result, " WHERE ", where_clause->ToString());
 	}
 	result += ";";
 	return result;

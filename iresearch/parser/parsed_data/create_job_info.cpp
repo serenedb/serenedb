@@ -1,9 +1,10 @@
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/parser.hpp"
 
 namespace duckdb {
@@ -16,9 +17,9 @@ string CreateJobInfo::BodyToString(const vector<unique_ptr<SQLStatement>> &body)
 	if (!IsScript(body)) {
 		return body[0]->ToString();
 	}
-	return StringUtil::Join(body, "", [](const unique_ptr<SQLStatement> &statement) {
+	return absl::StrJoin(body, "", [](string *out, const unique_ptr<SQLStatement> &statement) {
 		D_ASSERT(!statement->query.empty());
-		return statement->query;
+		absl::StrAppend(out, statement->query);
 	});
 }
 
@@ -67,24 +68,18 @@ string CreateJobInfo::ScheduleToString(const JobSchedule &schedule,
 }
 
 string CreateJobInfo::ToString() const {
-	string result = "CREATE";
-	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-		result += " OR REPLACE";
-	}
-	if (temporary) {
-		result += " TEMPORARY";
-	}
-	result += " JOB ";
-	if (on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
-		result += "IF NOT EXISTS ";
-	}
-	result += QualifiedNameToString();
-	result += " " + ScheduleToString(schedule, parsed_schedule);
-	if (suspended) {
-		result += " SUSPENDED";
-	}
+	auto result = absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
+	                           temporary ? " TEMPORARY" : "", " JOB ",
+	                           on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                           QualifiedNameToString(), " ", ScheduleToString(schedule, parsed_schedule),
+	                           suspended ? " SUSPENDED" : "", " AS ");
 	auto body_sql = BodyToString(body);
-	return result + " AS " + (IsScript(body) ? KeywordHelper::WriteQuoted(body_sql) : body_sql) + ";";
+	if (IsScript(body)) {
+		absl::StrAppend(&result, SQLString::ToString(body_sql), ";");
+	} else {
+		absl::StrAppend(&result, body_sql, ";");
+	}
+	return result;
 }
 
 } // namespace duckdb

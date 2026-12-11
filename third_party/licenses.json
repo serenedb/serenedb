@@ -404,13 +404,6 @@
       "paths": ["third_party/OpenBLAS/lapack-netlib"]
     },
     {
-      "name": "libpq",
-      "url": "https://www.postgresql.org",
-      "license": "PostgreSQL",
-      "files": ["third_party/postgres/COPYRIGHT"],
-      "paths": ["third_party/libpq-cmake", "third_party/postgres"]
-    },
-    {
       "name": "libxml2",
       "url": "https://gitlab.gnome.org/GNOME/libxml2",
       "license": "MIT",
@@ -486,6 +479,12 @@
       "license": "Zlib",
       "files": ["third_party/pdqsort/LICENSE"],
       "paths": ["third_party/pdqsort"]
+    },
+    {
+      "name": "PostgreSQL",
+      "url": "https://www.postgresql.org",
+      "license": "PostgreSQL",
+      "files": ["resources/licenses/postgresql/COPYRIGHT"]
     },
     {
       "name": "RE2",

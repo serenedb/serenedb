@@ -489,7 +489,6 @@ add_subdirectory(mbedtls)
 add_subdirectory(shapelib)
 add_subdirectory(skiplist)
 add_subdirectory(utf8proc)
-sdb_add_module(postgres DIR libpq-cmake NO_WARNINGS)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

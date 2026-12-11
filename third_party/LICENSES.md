@@ -114,7 +114,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### PostgreSQL
 
-* [libpq](https://www.postgresql.org): `third_party/postgres/COPYRIGHT`
+* [PostgreSQL](https://www.postgresql.org): `resources/licenses/postgresql/COPYRIGHT`
 
 ### Unicode-3.0
 

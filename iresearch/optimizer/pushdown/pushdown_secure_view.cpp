@@ -5,10 +5,67 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
+#include "iresearch/planner/operator/logical_set_operation.hpp"
 
 namespace duckdb {
+
+using ColumnDefinitions = unordered_map<TableIndex, reference<LogicalOperator>>;
+
+static void CollectColumnDefinitions(LogicalOperator &op, ColumnDefinitions &definitions) {
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+		definitions.emplace(op.Cast<LogicalProjection>().table_index, op);
+		break;
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		definitions.emplace(op.Cast<LogicalAggregate>().group_index, op);
+		break;
+	case LogicalOperatorType::LOGICAL_UNION:
+	case LogicalOperatorType::LOGICAL_EXCEPT:
+	case LogicalOperatorType::LOGICAL_INTERSECT:
+		definitions.emplace(op.Cast<LogicalSetOperation>().table_index, op);
+		break;
+	default:
+		break;
+	}
+	for (auto &child : op.children) {
+		CollectColumnDefinitions(*child, definitions);
+	}
+}
+
+static bool IsLeakproofInView(const Expression &expr, const ColumnDefinitions &definitions);
+
+static bool IsLeakproofColumn(ColumnBinding binding, const ColumnDefinitions &definitions) {
+	auto entry = definitions.find(binding.table_index);
+	if (entry == definitions.end()) {
+		return true;
+	}
+	auto &op = entry->second.get();
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+		return IsLeakproofInView(op.Cast<LogicalProjection>().GetExpression(binding), definitions);
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return IsLeakproofInView(op.Cast<LogicalAggregate>().GetExpression(binding), definitions);
+	default:
+		for (auto &child : op.children) {
+			if (!IsLeakproofColumn(child->GetColumnBindings()[binding.column_index], definitions)) {
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+static bool IsLeakproofInView(const Expression &expr, const ColumnDefinitions &definitions) {
+	bool leakproof = ExpressionBarrier::IsLeakproof(expr);
+	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &column) {
+		leakproof = leakproof && IsLeakproofColumn(column.Binding(), definitions);
+	});
+	return leakproof;
+}
 
 static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const LogicalSecureView &view) {
 	if (expression->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
@@ -47,6 +104,10 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 	auto &secure_view = op->Cast<LogicalSecureView>();
 	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 	bool index_conditions = false;
+	ColumnDefinitions definitions;
+	if (!filters.empty()) {
+		CollectColumnDefinitions(*op->children[0], definitions);
+	}
 	for (auto &f : filters) {
 		auto expr = std::move(f->filter);
 		if (secure_view.has_source) {
@@ -60,7 +121,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 		secure_view.pushed_filters.push_back(expr->ToString());
 		if (ExpressionBarrier::IsIndexCondition(*expr)) {
 			index_conditions = true;
-		} else if ((ExpressionBarrier::Required(*expr) || !ExpressionBarrier::IsLeakproof(*expr)) &&
+		} else if ((ExpressionBarrier::Required(*expr) || !IsLeakproofInView(*expr, definitions)) &&
 		           !ExpressionBarrier::Contains(*expr)) {
 			const bool answered = ExpressionBarrier::AnsweredByIndex(*expr);
 			if (answered && !expr->HasParameter()) {

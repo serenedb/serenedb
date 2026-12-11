@@ -21,10 +21,10 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/flags/flag.h>
-#include <absl/flags/parse.h>
-
+#include <algorithm>
 #include <iresearch/utils/application_exit.hpp>
+#include <iterator>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -41,15 +41,15 @@
 #include <filesystem>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/attributes.hpp>
+#include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <vector>
 
 #include "app/embedded.h"
+#include "gtest_command.h"
 #include "index/doc_generator.hpp"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
@@ -63,17 +63,33 @@
     : nullptr
 #endif
 
-ABSL_FLAG(bool, ires_log_stack, false, "always log stack trace");
-// String (not bool): the CI passes --ires_output=xml:<path>, so the flag must
-// accept a value. Any non-empty value enables the XML report; the value itself
-// is ignored (the report path is derived internally from gResPath), matching
-// the historical cmdline behaviour.
-ABSL_FLAG(std::string, ires_output, "", "generate an XML report");
-ABSL_FLAG(std::string, ires_output_path, "", "output directory");
-ABSL_FLAG(std::string, ires_resource_dir, IRS_TEST_RESOURCE_DIR,
-          "resource directory");
-
 namespace {
+
+std::string gOptionOutput;
+std::string gOptionOutputPath;
+std::string gOptionResourceDir = IRS_TEST_RESOURCE_DIR;
+
+constexpr std::pair<std::string_view, std::string*> kOptions[] = {
+  {"--ires_output=", &gOptionOutput},
+  {"--ires_output_path=", &gOptionOutputPath},
+  {"--ires_resource_dir=", &gOptionResourceDir},
+};
+
+int TakeOptions(int argc, char* argv[]) {
+  int kept = 1;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    const auto* option = std::ranges::find_if(
+      kOptions, [&](const auto& o) { return arg.starts_with(o.first); });
+    if (option == std::end(kOptions)) {
+      argv[kept++] = argv[i];
+    } else {
+      *option->second = arg.substr(option->first.size());
+    }
+  }
+  argv[kept] = nullptr;
+  return kept;
+}
 
 struct IterationTracker final : ::testing::Environment {
   static uint32_t gSIteration;
@@ -86,19 +102,7 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
 
-constinit duckdb::Connection* gEngineConnection = nullptr;
-
 }  // namespace
-
-duckdb::ClientContext& tests::EngineContext() {
-  return *gEngineConnection->context;
-}
-
-duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
-  return sdb::app::NewInstance(config);
-}
-
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }
 
 const std::string TestEnv::kTestResults("test_detail.xml");
 
@@ -136,7 +140,7 @@ bool TestEnv::prepare() {
   // DuckDBEngine::Initialize() (default: INFO with HTTP+SSL muted). Adjust
   // via SET logging_level inside the engine if needed.
 
-  if (!absl::GetFlag(FLAGS_ires_output).empty()) {
+  if (!gOptionOutput.empty()) {
     std::unique_ptr<char*[]> argv(new char*[2 + gArgc]);
     std::memcpy(argv.get(), gArgv, sizeof(char*) * (gArgc));
     gArgvIresOutput.append("--gtest_output=xml:").append(gResPath.string());
@@ -205,19 +209,14 @@ bool TestEnv::make_directories() {
 }
 
 void TestEnv::parse_command_line() {
-  gResourceDir = std::filesystem::path{absl::GetFlag(FLAGS_ires_resource_dir)};
-  gOutDir = std::filesystem::path{absl::GetFlag(FLAGS_ires_output_path)};
+  gResourceDir = std::filesystem::path{gOptionResourceDir};
+  gOutDir = std::filesystem::path{gOptionOutputPath};
 }
 
-int TestEnv::initialize(int argc, char* argv[]) {
-  gArgc = argc;
+int TestEnv::initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file)) {
+  gArgc = TakeOptions(argc, argv);
   gArgv = argv;
-
-  // Consume the --ires_* flags, leaving --gtest_* (and everything else)
-  // untouched in gArgv for InitGoogleTest below.
-  std::vector<char*> positional;
-  std::vector<absl::UnrecognizedFlag> unrecognized;
-  absl::ParseAbseilFlagsOnly(argc, argv, positional, unrecognized);
 
   parse_command_line();
   if (!prepare()) {
@@ -226,8 +225,9 @@ int TestEnv::initialize(int argc, char* argv[]) {
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
   ::testing::InitGoogleTest(&gArgc, gArgv);
-
-  irs::InitOptimizeRules();
+  if (!sdb::test::SelectTests(mine)) {
+    return -1;
+  }
 
   return RUN_ALL_TESTS();
 }
@@ -260,21 +260,27 @@ void TestBase::TearDown() {
   }
 }
 
-int main(int argc, char* argv[]) {
-  irs::CheckCpuFeatures(argv[0]);
+namespace {
+
+bool IsLoadTest(std::string_view file) {
+  return file.find("tests/iresearch/search/load_test.cpp") !=
+         std::string_view::npos;
+}
+
+int RunIResearchTests(int argc, char* argv[], const char* command,
+                      bool (*mine)(std::string_view file)) {
   // SDB_* needs a Logger installed before it fires. DuckDBEngine wires
   // duckdb::LogManager into the shim during Initialize(). Tear it down
-  // before main returns -- duckdb's BlockAllocator dtor reads a
+  // before the command returns -- duckdb's BlockAllocator dtor reads a
   // thread_local cache that libc destroys *before* static dtors, so any
   // duckdb::DuckDB whose lifetime extends to the static-dtor phase trips
   // heap-use-after-free.
   sdb::app::StartEmbedded(true);
 
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
-  gEngineConnection = connection.get();
-  const int code = TestEnv::initialize(argc, argv);
-  gEngineConnection = nullptr;
-  connection.reset();
+  auto args = sdb::test::CommandArgv(argc, argv, command);
+  const int code =
+    TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
+  tests::CloseEngineContext();
   if (code < 0) {
     sdb::app::StopEmbedded();
     return EXIT_FAILURE;
@@ -308,3 +314,20 @@ int main(int argc, char* argv[]) {
   sdb::app::StopEmbedded();
   return code;
 }
+
+int RunUnitTests(int argc, char* argv[]) {
+  return RunIResearchTests(
+    argc, argv, "iresearch-test", [](std::string_view file) {
+      return file.find("tests/iresearch/") != std::string_view::npos &&
+             !IsLoadTest(file);
+    });
+}
+
+int RunLoadTests(int argc, char* argv[]) {
+  return RunIResearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
+}
+
+SDB_COMMAND kIResearchTest{"iresearch-test", &RunUnitTests};
+SDB_COMMAND kIResearchLoadTest{"iresearch-load-test", &RunLoadTests};
+
+}  // namespace

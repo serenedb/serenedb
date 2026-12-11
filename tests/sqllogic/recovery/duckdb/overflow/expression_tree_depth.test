@@ -21,61 +21,67 @@ SELECT x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x
 statement ok
 CREATE TABLE deep_t(x INTEGER)
 
+statement ok
+SET sdb_faults = 'small_stack';
+
 # select list
 statement error
-FROM query('SELECT ' || repeat('abs(', 300000) || '1' || repeat(')', 300000))
+FROM query('SELECT ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # a STAR nested deep inside an expression
 statement error
-FROM query('SELECT ' || repeat('abs(', 300000) || 'COLUMNS(*)' || repeat(')', 300000) || ' FROM deep_t')
+FROM query('SELECT ' || repeat('abs(', 10000) || 'COLUMNS(*)' || repeat(')', 10000) || ' FROM deep_t')
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # WHERE
 statement error
-FROM query('SELECT 1 FROM deep_t WHERE ' || repeat('abs(', 300000) || '1' || repeat(')', 300000) || ' > 0')
+FROM query('SELECT 1 FROM deep_t WHERE ' || repeat('abs(', 10000) || '1' || repeat(')', 10000) || ' > 0')
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # GROUP BY
 statement error
-FROM query('SELECT 1 FROM deep_t GROUP BY ' || repeat('abs(', 300000) || '1' || repeat(')', 300000))
+FROM query('SELECT 1 FROM deep_t GROUP BY ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # HAVING
 statement error
-FROM query('SELECT 1 FROM deep_t GROUP BY x HAVING ' || repeat('abs(', 300000) || '1' || repeat(')', 300000) || ' > 0')
+FROM query('SELECT 1 FROM deep_t GROUP BY x HAVING ' || repeat('abs(', 10000) || '1' || repeat(')', 10000) || ' > 0')
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # QUALIFY
 statement error
-FROM query('SELECT 1 FROM deep_t QUALIFY ' || repeat('abs(', 300000) || '1' || repeat(')', 300000) || ' > 0')
+FROM query('SELECT 1 FROM deep_t QUALIFY ' || repeat('abs(', 10000) || '1' || repeat(')', 10000) || ' > 0')
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # ORDER BY
 statement error
-FROM query('SELECT 1 FROM deep_t ORDER BY ' || repeat('abs(', 300000) || '1' || repeat(')', 300000))
+FROM query('SELECT 1 FROM deep_t ORDER BY ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
 
 # nested list form, GROUP BY [[[ ... ]]]
 statement error
-FROM query('SELECT 1 FROM deep_t GROUP BY ' || repeat('[', 300000) || '1' || repeat(']', 300000))
+FROM query('SELECT 1 FROM deep_t GROUP BY ' || repeat('[', 10000) || '1' || repeat(']', 10000))
 ----
 <REGEX>:.*stack depth limit exceeded.*
 
+
+statement ok
+SET sdb_faults = '-small_stack';
 
 # CREATE statements store a query/expression that later passes (dependency extraction, copy,
 # serialization) walk recursively; a moderate depth goes through each statement type.

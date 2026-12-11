@@ -58,9 +58,9 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   IRESEARCH_SCAN (est=6000) Table: ct; Index or Column Filter: (d BETWEEN 0 AND 900), (f = 0), (k = 7); Output: row-count only
     Index Filter:
       And
-        Terms {Field: k(numeric); Values: 7}
-        Terms {Field: f(numeric); Values: 0}
         Granular Range {Field: d(numeric); Range: >=0, <900}
+        Term {Field: f(numeric); Value: 0}
+        Term {Field: k(numeric); Value: 7}
 
 
 query
@@ -75,9 +75,9 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       TABLE_SCAN (est=6000, rows=4277, time=0.000000s) Table: ct; Output: row-count only
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
           And {Estimated Matches: 4,529; Total: 0µs; Time: 0µs}
-            Terms {Field: k(numeric); Values: 7}
-            Terms {Field: f(numeric); Values: 0}
             Granular Range {Field: d(numeric); Range: >=0, <900; Posting Lists: 124; Estimated Matches: 26,722; Postings: 3,278; Time: 0µs}
+            Term {Field: f(numeric); Value: 0; Posting Lists: 2; Estimated Matches: 28,500; Postings: 28,500; Time: 0µs}
+            Term {Field: k(numeric); Value: 7; Posting Lists: 2; Estimated Matches: 5,300; Postings: 5,300; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 4,277
           count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 178}
           count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,099}
@@ -97,8 +97,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       TABLE_SCAN (est=6000, rows=4300, time=0.000000s) Table: ct; Output: row-count only
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
           And {Estimated Matches: 4,551; Total: 0µs; Time: 0µs}
-            Terms {Field: k(numeric); Values: 7}
-            Terms {Field: f(numeric); Values: 0}
+            Term {Field: f(numeric); Value: 0; Posting Lists: 2; Estimated Matches: 28,500; Postings: 28,500; Time: 0µs}
+            Term {Field: k(numeric); Value: 7; Posting Lists: 2; Estimated Matches: 5,300; Postings: 5,300; Time: 0µs}
             Starts With {Field: s(string); Prefix: p/; Posting Lists: 5,400; Estimated Matches: 27,000; Postings: 27,000; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 4,300
           count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 200}
@@ -256,8 +256,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
       TABLE_SCAN (est=800, rows=167, time=0.000000s) Table: cw; Output: row-count only
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
-          And {Posting Lists: 1; Estimated Matches: 59; Postings: 0; Total: 0µs; Time: 0µs}
-            Terms {Field: k(numeric); Values: 7}
+          And {Estimated Matches: 59; Total: 0µs; Time: 0µs}
+            Term {Field: k(numeric); Value: 7; Posting Lists: 2; Estimated Matches: 504; Postings: 504; Time: 0µs}
             Wildcard NGram {Field: w(string); Pattern: (?s)\\Ar/x.*\\z; Syntax: perl; Has Pos: false; Query: "\\"\\\\xffr/x\\""; Verify: false; Estimated Matches: 444; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 167
           count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 166}

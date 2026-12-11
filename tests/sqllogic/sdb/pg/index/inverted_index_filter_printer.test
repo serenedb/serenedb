@@ -29,18 +29,19 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 1) OR (b = 2) OR (c = 3)), ((a = 4) OR (b = 5)), ((a = 7) OR (c = 8) OR (b = 9) OR (a = 10)); Projections: id
   Index Filter:
     And
-      Terms {Field: t(string); Values: 'alpha'}
-      Or
-        Terms {Field: a(numeric); Values: 1}
-        Terms {Field: b(numeric); Values: 2}
-        Terms {Field: c(numeric); Values: 3}
-      Or
-        Terms {Field: a(numeric); Values: 4}
-        Terms {Field: b(numeric); Values: 5}
-      Or
-        Terms {Field: a(numeric); Values: 7, 10}
-        Terms {Field: b(numeric); Values: 9}
-        Terms {Field: c(numeric); Values: 8}
+      And
+        Or
+          Terms {Field: a(numeric); Values: 1}
+          Terms {Field: b(numeric); Values: 2}
+          Terms {Field: c(numeric); Values: 3}
+        Or
+          Terms {Field: a(numeric); Values: 4}
+          Terms {Field: b(numeric); Values: 5}
+        Or
+          Terms {Field: a(numeric); Values: 7, 10}
+          Terms {Field: b(numeric); Values: 9}
+          Terms {Field: c(numeric); Values: 8}
+      Term {Field: t(string); Value: alpha}
 
 
 query
@@ -75,20 +76,21 @@ WHERE (a = 1 OR b = 2 OR c = 3 OR a = 4 OR b = 5)
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 1) OR (b = 2) OR (c = 3) OR (a = 4) OR (b = 5)), (a != 7), (b != 8), (c != 6); Projections: id
   Index Filter:
-    Bool
-      Must
-        Terms {Field: t(string); Values: 'beta'}
-        Or
-          Terms {Field: a(numeric); Values: 1, 4}
-          Terms {Field: b(numeric); Values: 2, 5}
-          Terms {Field: c(numeric); Values: 3}
-      Must Not
-        Terms {Field: a(numeric); Values: 7}
-        Terms {Field: a(null)}
-        Terms {Field: b(numeric); Values: 8}
-        Terms {Field: b(null)}
-        Terms {Field: c(numeric); Values: 6}
-        Terms {Field: c(null)}
+    And
+      Bool
+        Must
+          Or
+            Terms {Field: a(numeric); Values: 1, 4}
+            Terms {Field: b(numeric); Values: 2, 5}
+            Terms {Field: c(numeric); Values: 3}
+        Must Not
+          Terms {Field: a(numeric); Values: 7}
+          Terms {Field: a(null)}
+          Terms {Field: b(numeric); Values: 8}
+          Terms {Field: b(null)}
+          Terms {Field: c(numeric); Values: 6}
+          Terms {Field: c(null)}
+      Term {Field: t(string); Value: beta}
 
 
 query
@@ -132,14 +134,15 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a = 4) OR (b = 5) OR (c = 6)), (a = 1), (b = 2), (c = 3); Projections: id
   Index Filter:
     And
-      Terms {Field: a(numeric); Values: 1}
-      Terms {Field: b(numeric); Values: 2}
-      Terms {Field: c(numeric); Values: 3}
-      Terms {Field: t(string); Values: 'delta'}
-      Or
-        Terms {Field: a(numeric); Values: 4}
-        Terms {Field: b(numeric); Values: 5}
-        Terms {Field: c(numeric); Values: 6}
+      And
+        Terms {Field: a(numeric); Values: 1}
+        Terms {Field: b(numeric); Values: 2}
+        Terms {Field: c(numeric); Values: 3}
+        Or
+          Terms {Field: a(numeric); Values: 4}
+          Terms {Field: b(numeric); Values: 5}
+          Terms {Field: c(numeric); Values: 6}
+      Term {Field: t(string); Value: delta}
 
 
 # Or-intersection anchoring: every branch of the positive disjunction
@@ -154,14 +157,15 @@ WHERE (a < 10 OR a > 20)
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Index or Column Filter: ((a < 10) OR (a > 20)), (a != 7); Projections: id
   Index Filter:
-    Bool
-      Must
-        Terms {Field: t(string); Values: 'beta'}
-        Or
-          Granular Range {Field: a(numeric); Range: <10}
-          Granular Range {Field: a(numeric); Range: >20}
-      Must Not
-        Terms {Field: a(numeric); Values: 7}
+    And
+      Bool
+        Must
+          Or
+            Granular Range {Field: a(numeric); Range: <10}
+            Granular Range {Field: a(numeric); Range: >20}
+        Must Not
+          Terms {Field: a(numeric); Values: 7}
+      Term {Field: t(string); Value: beta}
 
 
 query I

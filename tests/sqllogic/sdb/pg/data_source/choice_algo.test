@@ -49,7 +49,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 20), (score > 50); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: cat(numeric); Values: 20}
+      Term {Field: cat(numeric); Value: 20}
       Granular Range {Field: score(numeric); Range: >50}
 
 
@@ -74,9 +74,9 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat IN (10, 20, 30)), (code = 200); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: code(numeric); Values: 200}
       Or
         Terms {Field: cat(numeric); Values: 10, 20, 30}
+      Term {Field: code(numeric); Value: 200}
 
 
 # --- Case 3: For range lookups, PK beats SK (fewer effective columns) ---
@@ -124,8 +124,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 10), (pid = 1); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: pid(numeric); Values: 1}
-      Terms {Field: cat(numeric); Values: 10}
+      Term {Field: cat(numeric); Value: 10}
+      Term {Field: pid(numeric); Value: 1}
 
 
 # --- Case 5: SK unique point beats PK with more points ---
@@ -148,7 +148,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=3) Table: t_choice; Index or Column Filter: (code = 200), (pid IN (1, 2, 3)); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: code(numeric); Values: 200}
+      Term {Field: code(numeric); Value: 200}
       Or
         Terms {Field: pid(numeric); Values: 1, 2, 3}
 
@@ -172,7 +172,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat = 30), (pid > 2); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: cat(numeric); Values: 30}
+      Term {Field: cat(numeric); Value: 30}
       Granular Range {Field: pid(numeric); Range: >2}
 
 
@@ -200,5 +200,5 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: t_choice; Index or Column Filter: (cat > 5), (score = 150); Projections: pid, cat, code, score
   Index Filter:
     And
-      Terms {Field: score(numeric); Values: 150}
       Granular Range {Field: cat(numeric); Range: >5}
+      Term {Field: score(numeric); Value: 150}

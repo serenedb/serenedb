@@ -854,13 +854,6 @@ std::optional<GroupedClaim> GroupClaim(
   }
   GroupedClaim out;
   auto root = std::make_unique<irs::BooleanFilter>();
-  const auto claim = [&](irs::field_id field, uint8_t g) {
-    const auto known = irs::GroupOf(*groups, field);
-    if (known == irs::ClauseGroups::kNone) {
-      groups->fields.push_back({field, g});
-    }
-    return known == irs::ClauseGroups::kNone || known == g;
-  };
   for (uint8_t g = 0; g != count; ++g) {
     irs::Filter::ptr filter = std::move(nodes[g]);
     EnsureIncludeSides(*filter);
@@ -876,41 +869,7 @@ std::optional<GroupedClaim> GroupClaim(
     if (filter->type() == irs::Type<irs::Empty>::id()) {
       return std::nullopt;
     }
-    irs::BooleanFilter single;
-    auto* node = &single;
-    if (filter->type() == irs::Type<irs::BooleanFilter>::id() &&
-        irs::utils::downCast<irs::BooleanFilter>(*filter).Transparent()) {
-      node = &irs::utils::downCast<irs::BooleanFilter>(*filter);
-    } else {
-      single.Add(std::move(filter), irs::Occur::Must);
-    }
-    for (const auto occur : {irs::Occur::Must, irs::Occur::MustNot}) {
-      auto& bucket = node->Bucket(occur);
-      for (auto& term : bucket.terms) {
-        if (!claim(term.field, g)) {
-          return std::nullopt;
-        }
-        root->Add(std::move(term), occur);
-      }
-      for (auto& child : bucket.filters) {
-        if (child->type() == irs::Type<irs::ByTerm>::id()) {
-          if (!claim(irs::utils::downCast<irs::ByTerm>(*child).field_id(), g)) {
-            return std::nullopt;
-          }
-        } else if (occur == irs::Occur::Must &&
-                   child->type() == irs::Type<irs::All>::id()) {
-          continue;
-        } else {
-          (occur == irs::Occur::Must ? groups->must : groups->must_not)
-            .push_back(g);
-        }
-        root->Add(std::move(child), occur);
-      }
-    }
-  }
-  if (root->Size(irs::Occur::Must) == 0) {
-    root->Add(std::make_unique<irs::All>(), irs::Occur::Must);
-    groups->must.push_back(irs::ClauseGroups::kNone);
+    root->Bucket(irs::Occur::Must).filters.push_back(std::move(filter));
   }
   for (size_t k = 0; k != duals.size(); ++k) {
     out.duals.emplace_back(k, group[duals[k]]);

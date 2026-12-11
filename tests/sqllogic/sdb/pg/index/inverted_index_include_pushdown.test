@@ -57,8 +57,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: logs_idx; Lookup: search; Index or Column Filter: (service = 'frontend'), (sev >= 13); Projections: id
   Index Filter:
     And
-      Terms {Field: body(string); Values: 'connection'}
-      Terms {Field: service(string); Values: 'frontend'}
+      Term {Field: body(string); Value: connection}
+      Term {Field: service(string); Value: frontend}
       Granular Range {Field: sev(numeric); Range: >=13}
 
 

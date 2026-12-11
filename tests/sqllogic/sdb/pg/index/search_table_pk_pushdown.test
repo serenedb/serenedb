@@ -163,8 +163,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=2) Table: tec; Index or Column Filter: (a = 3), (b = 300); Projections: a, b, s
   Index Filter:
     And
-      Terms {Field: a(numeric); Values: 3}
-      Terms {Field: b(numeric); Values: 300}
+      Term {Field: a(numeric); Value: 3}
+      Term {Field: b(numeric); Value: 300}
 
 # Partial composite PK (leading column only): claimed -> no Column Filter.
 query

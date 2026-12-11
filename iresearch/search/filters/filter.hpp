@@ -28,7 +28,6 @@
 #include <functional>
 #include <limits>
 #include <span>
-#include <vector>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -65,19 +64,9 @@ struct ClauseGroups {
   static constexpr uint8_t kNone = std::numeric_limits<uint8_t>::max();
   static constexpr uint32_t kMax = 64;
 
-  struct Field {
-    field_id field;
-    uint8_t group;
-  };
-
-  std::vector<Field> fields;
-  std::vector<uint8_t> must;
-  std::vector<uint8_t> must_not;
   uint8_t count = 0;
   uint64_t checkable = 0;
 };
-
-uint8_t GroupOf(const ClauseGroups& groups, field_id field) noexcept;
 
 struct ColumnChoice {
   const ClauseGroups* groups = nullptr;

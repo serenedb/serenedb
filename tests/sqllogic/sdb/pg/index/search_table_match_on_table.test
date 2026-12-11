@@ -79,8 +79,8 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   IRESEARCH_SCAN (est=4) Table: mt; Index or Column Filter: (svc = 'svc0'); Output: row-count only
     Index Filter:
       And
-        Terms {Field: svc(string); Values: 'svc0'}
         Phrase {Field: body(string); Parts: "Term:module(0, 0); Term:2(1, 1);"}
+        Term {Field: svc(string); Value: svc0}
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM mt_expr WHERE split_by_non_alpha(body, case := 'lower') @@ ts_phrase('error');
@@ -116,8 +116,8 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: mt_pk; Index or Column Filter: (id = 3), (svc = 'svc0'); Projections: id
   Index Filter:
     And
-      Terms {Field: id(numeric); Values: 3}
-      Terms {Field: svc(string); Values: 'svc0'}
+      Term {Field: id(numeric); Value: 3}
+      Term {Field: svc(string); Value: svc0}
 
 query
 SELECT count(*) AS c FROM mt_pk WHERE svc = 'svc0' AND n > 100;

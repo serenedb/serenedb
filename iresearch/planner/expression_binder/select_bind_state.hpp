@@ -48,6 +48,9 @@ public:
 	void AddRegularColumn();
 	ProjectionIndex GetFinalIndex(idx_t index) const;
 
+	void AddWindowKeyTarget(const ParsedExpression &expr);
+	void MatchWindowKey(unique_ptr<ParsedExpression> &key);
+
 private:
 	//! The set of referenced aliases
 	unordered_set<idx_t> referenced_aliases;
@@ -57,6 +60,7 @@ private:
 	unordered_set<idx_t> subquery_expressions;
 	//! Column indices after expansion of Expanded expressions (e.g. UNNEST(STRUCT) clauses)
 	vector<ProjectionIndex> expanded_column_indices;
+	vector<unique_ptr<ParsedExpression>> window_key_targets;
 };
 
 } // namespace duckdb

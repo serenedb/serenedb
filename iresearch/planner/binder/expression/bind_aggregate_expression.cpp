@@ -339,15 +339,31 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 
 	// check for all the aggregates if this aggregate already exists
 	ProjectionIndex aggr_index;
-	auto entry = node.aggregate_map.find(*aggregate);
-	if (entry == node.aggregate_map.end()) {
-		// new aggregate: insert into aggregate list
-		auto &aggr_ref = *aggregate;
-		aggr_index = ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
-		node.aggregate_map[aggr_ref] = aggr_index;
+	if (aggregate->IsVolatile()) {
+		auto location = aggr.GetQueryLocation();
+		auto macro_place = aggr.MacroPlace();
+		for (auto &volatile_aggregate : node.volatile_aggregates) {
+			if (volatile_aggregate.location == location && volatile_aggregate.macro_place == macro_place &&
+			    node.aggregates[volatile_aggregate.index]->Equals(*aggregate)) {
+				aggr_index = volatile_aggregate.index;
+				break;
+			}
+		}
+		if (!aggr_index.IsValid()) {
+			aggr_index = ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
+			node.volatile_aggregates.push_back({location, macro_place, aggr_index});
+		}
 	} else {
-		// duplicate aggregate: simplify refer to this aggregate
-		aggr_index = entry->second;
+		auto entry = node.aggregate_map.find(*aggregate);
+		if (entry == node.aggregate_map.end()) {
+			// new aggregate: insert into aggregate list
+			auto &aggr_ref = *aggregate;
+			aggr_index = ColumnBinding::PushExpression(node.aggregates, std::move(aggregate));
+			node.aggregate_map[aggr_ref] = aggr_index;
+		} else {
+			// duplicate aggregate: simplify refer to this aggregate
+			aggr_index = entry->second;
+		}
 	}
 	auto &bound_aggr = *node.aggregates[aggr_index];
 

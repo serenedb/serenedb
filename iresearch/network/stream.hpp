@@ -41,7 +41,17 @@ using Clock = std::chrono::steady_clock;
 
 struct TlsOptions {
   bool verify = true;
+  bool verify_host = true;
+  bool sni = true;
   std::string_view ca_file;
+  std::string_view crl_file;
+  std::string_view crl_dir;
+  std::string_view cert_file;
+  std::string_view key_file;
+  std::string_view key_password;
+  std::string_view alpn;
+  int32_t min_version = 0;
+  int32_t max_version = 0;
 };
 
 std::string EndPointBinding(X509* certificate);
@@ -81,8 +91,10 @@ class Stream final {
   }
 
   bool Connect(std::string_view host, uint16_t port);
+  bool ConnectUnix(std::string_view path);
   bool StartTls(std::string_view host, uint16_t port,
                 const TlsOptions& options);
+  bool CertificateRequested() const noexcept { return _certificate_requested; }
   bool Alive();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
@@ -149,6 +161,7 @@ class Stream final {
   size_t BytesReceived() const noexcept { return _received; }
   bool TimedOut() const noexcept { return _timed_out; }
   const std::string& Error() const noexcept { return _error; }
+  const asio_ns::error_code& ErrorCode() const noexcept { return _code; }
   bool Fail(std::string_view what);
   bool Fail(std::string_view what, const asio_ns::error_code& ec);
 
@@ -157,6 +170,9 @@ class Stream final {
 
   template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
+  asio_ns::error_code Open(
+    const asio_ns::generic::stream_protocol::endpoint& endpoint);
+  bool FailErrno(std::string_view what, int error);
   bool Settle();
   Status RunTls(int result);
   size_t TakeInput(char* out, size_t size) noexcept;
@@ -173,12 +189,14 @@ class Stream final {
   bool _input_eof = false;
   bool _injected = false;
   bool _timed_out = false;
+  bool _certificate_requested = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
   int _io_errno = 0;
   const char* _io_what = "";
+  asio_ns::error_code _code;
   std::string _output;
   std::string _inflight;
   std::string _peer;

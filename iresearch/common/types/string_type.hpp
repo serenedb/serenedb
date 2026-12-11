@@ -18,6 +18,7 @@
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/types/hash.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
 
 #include <cstring>
@@ -166,7 +167,7 @@ public:
 		return GetString();
 	}
 
-	std::string_view AsView() const {
+	std::string_view AsView() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return std::string_view(GetData(), GetSize());
 	}
 

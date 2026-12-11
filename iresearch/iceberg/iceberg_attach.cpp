@@ -8,6 +8,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "regex"
 
+#include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -51,7 +52,7 @@ namespace {
 
 struct ParsedARN {
 public:
-	ParsedARN(std::string_view arn) {
+	ParsedARN(std::string_view arn ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 		idx_t section = 0;
 		for (const auto part : absl::StrSplit(arn, absl::MaxSplits(':', 5))) {
 			sections[section++] = part;
@@ -73,19 +74,19 @@ public:
 	}
 
 public:
-	std::string_view Partition() const {
+	std::string_view Partition() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[1];
 	}
-	std::string_view Service() const {
+	std::string_view Service() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[2];
 	}
-	std::string_view Region() const {
+	std::string_view Region() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[3];
 	}
-	std::string_view AccountID() const {
+	std::string_view AccountID() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[4];
 	}
-	std::string_view Resource() const {
+	std::string_view Resource() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return sections[5];
 	}
 

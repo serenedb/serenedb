@@ -6,6 +6,8 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/base/attributes.h>
+
 #define ZLIB_CONST
 #include <zlib.h>
 
@@ -25,7 +27,7 @@ int64_t ReadHeaderLong(HeaderCursor &reader) {
 	return EncodingUtil::ZigZagDecode(reader.ReadVarint());
 }
 
-std::string_view ReadHeaderBytes(HeaderCursor &reader) {
+std::string_view ReadHeaderBytes(HeaderCursor &reader ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	const auto length = ReadHeaderLong(reader);
 	if (length < 0) {
 		throw InvalidInputException("Avro file header has a negative length");

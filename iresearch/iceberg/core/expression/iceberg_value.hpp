@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"
 #include "iresearch/iceberg/storage/statistics/iceberg_statistics.hpp"
 
+#include <absl/base/attributes.h>
+
 namespace duckdb {
 
 enum class SerializeBound : uint8_t {
@@ -93,7 +95,8 @@ public:
 	                                      SerializeBound bound_type);
 	static SerializeResult SerializeValue(Value input_value, const LogicalType &column_type, SerializeBound bound_type,
 	                                      const IcebergMetricsConfig &metrics_config = IcebergMetricsConfig());
-	static std::string_view TruncateString(std::string_view input, idx_t max_length = MAX_STRING_UPPERBOUND_LENGTH);
+	static std::string_view TruncateString(std::string_view input ABSL_ATTRIBUTE_LIFETIME_BOUND,
+	                                       idx_t max_length = MAX_STRING_UPPERBOUND_LENGTH);
 	// Computes a truncated, incremented upper bound for a string. Returns false
 	// (and leaves `result` untouched) when no valid bound can be produced, so the
 	// caller can omit the optional upper bound instead of failing.

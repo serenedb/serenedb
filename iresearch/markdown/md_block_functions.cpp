@@ -1075,7 +1075,7 @@ static string MdBlockContent(const MdBlockView &block) {
 	return string(block.content);
 }
 
-static std::string_view GetAttributeOf(const MdBlockView &block, std::string_view key) {
+static std::string_view GetAttributeOf(const MdBlockView &block ABSL_ATTRIBUTE_LIFETIME_BOUND, std::string_view key) {
 	return MdBlockFunctions::GetAttribute(block.attributes, key);
 }
 

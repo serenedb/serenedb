@@ -3,6 +3,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
 
 #include <array>
@@ -82,7 +83,7 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str);
 
 // Extract raw frontmatter YAML content (without --- delimiters)
 // Returns empty string if no frontmatter found
-std::string_view ExtractRawFrontmatter(std::string_view markdown_str);
+std::string_view ExtractRawFrontmatter(std::string_view markdown_str ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 // Strip frontmatter from markdown content, returning only the body
 // This is needed because cmark-gfm doesn't understand YAML frontmatter

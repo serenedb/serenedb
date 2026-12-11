@@ -6,6 +6,7 @@
 #include "iresearch/common/exception.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
@@ -20,7 +21,7 @@ struct HostDecompositionResult {
 	vector<std::string_view> path_components;
 };
 
-inline HostDecompositionResult DecomposeHost(std::string_view host) {
+inline HostDecompositionResult DecomposeHost(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	HostDecompositionResult result;
 	auto start_of_path = host.find('/');
 	if (start_of_path != std::string_view::npos) {
@@ -42,7 +43,7 @@ inline bool IsAwsRegion(std::string_view token) {
 	       StringUtil::CharacterIsDigit(token.back());
 }
 
-inline std::string_view GetAwsRegion(std::string_view host) {
+inline std::string_view GetAwsRegion(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	for (const auto part : absl::StrSplit(host, '.')) {
 		if (IsAwsRegion(part)) {
 			return part;
@@ -51,7 +52,7 @@ inline std::string_view GetAwsRegion(std::string_view host) {
 	throw InvalidInputException("Could not parse AWS region from host: %s", host);
 }
 
-inline std::string_view GetAwsService(std::string_view host) {
+inline std::string_view GetAwsService(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	std::optional<std::string_view> previous;
 	for (const auto part : absl::StrSplit(host, '.')) {
 		if (previous && IsAwsRegion(part)) {
@@ -78,7 +79,7 @@ inline string DetectStorageType(const string &location) {
 
 //! The scheme a credential prefix refers to. A prefix is a plain string matched against file paths,
 //! so catalogs write it either as a url ("s3://bucket/path") or as a bare scheme ("s3").
-inline std::string_view CredentialPrefixScheme(std::string_view credential_prefix) {
+inline std::string_view CredentialPrefixScheme(std::string_view credential_prefix ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	return credential_prefix.substr(0, credential_prefix.find("://"));
 }
 

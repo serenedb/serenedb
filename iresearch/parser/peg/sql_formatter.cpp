@@ -10,6 +10,7 @@
 #include "iresearch/parser/peg/sql_formatter.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -50,7 +51,7 @@ private:
 
 	// Line helpers (shared by Phases 2-5)
 	static idx_t LeadingSpaces(std::string_view line);
-	static std::string_view TrimLeft(std::string_view line);
+	static std::string_view TrimLeft(std::string_view line ABSL_ATTRIBUTE_LIFETIME_BOUND);
 	static vector<string> SplitLines(const string &formatted);
 	static string JoinLines(const vector<string> &lines);
 
@@ -71,7 +72,7 @@ private:
 
 	// Phase 5: expand CREATE TABLE column list to one column per line
 	static void ForEachTopLevelPart(std::string_view s, auto &&on_part);
-	static vector<std::string_view> SplitTopLevelCommas(std::string_view s);
+	static vector<std::string_view> SplitTopLevelCommas(std::string_view s ABSL_ATTRIBUTE_LIFETIME_BOUND);
 	static idx_t FindMatchingClose(const string &s, idx_t open_pos);
 	static idx_t MatchCreateTablePrefix(std::string_view trimmed);
 	string ExpandTableDefinition(const string &formatted) const;

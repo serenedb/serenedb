@@ -15,6 +15,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/base/attributes.h>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 
@@ -605,7 +606,7 @@ struct DecimalType {
 };
 
 struct StringType {
-	DUCKDB_API static std::string_view GetCollation(const LogicalType &type);
+	DUCKDB_API static std::string_view GetCollation(const LogicalType &type ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
 
 struct ListType {

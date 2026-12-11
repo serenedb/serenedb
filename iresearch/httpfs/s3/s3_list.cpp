@@ -15,6 +15,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
@@ -25,7 +26,7 @@ namespace duckdb {
 
 enum class S3GlobMatchMode : uint8_t { PREFIX, COMPLETE };
 
-static vector<std::string_view> SplitPath(std::string_view path) {
+static vector<std::string_view> SplitPath(std::string_view path ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	vector<std::string_view> result = absl::StrSplit(path, '/', absl::SkipEmpty());
 	if (result.empty()) {
 		result.push_back(path);

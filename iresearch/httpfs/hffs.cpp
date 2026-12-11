@@ -6,6 +6,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -21,7 +22,7 @@ static string JoinHFPath(std::string_view base, std::string_view path) {
 
 HuggingFaceFileSystem::~HuggingFaceFileSystem() = default;
 
-static std::string_view ParseNextUrlFromLinkHeader(std::string_view link_header_content) {
+static std::string_view ParseNextUrlFromLinkHeader(std::string_view link_header_content ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	for (const auto split : absl::StrSplit(absl::StripSuffix(link_header_content, ","), ',')) {
 		const vector<std::string_view> split_inner = absl::StrSplit(absl::StripSuffix(split, ";"), ';');
 		if (split_inner.size() != 2) {

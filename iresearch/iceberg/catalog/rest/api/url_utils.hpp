@@ -13,6 +13,7 @@
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/unordered_map.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -20,7 +21,7 @@ namespace duckdb {
 string AddHttpHostIfMissing(string url);
 
 //! Strip the scheme (http:// or https://) from a URL string, returning the bare host+path
-std::string_view StripScheme(std::string_view url);
+std::string_view StripScheme(std::string_view url ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 struct IRCPathComponent {
 private:

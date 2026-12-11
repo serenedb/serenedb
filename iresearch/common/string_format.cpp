@@ -5,6 +5,7 @@
 #include "fmt/format.h"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <iterator>
@@ -160,7 +161,8 @@ PrintfInteger ConvertPrintfInteger(const FormatArgument &arg, PrintfLength lengt
 	return {Truncate(value.bits, IntegerArgumentSize(arg)), false};
 }
 
-std::string_view PrintfDigits(char (&buffer)[128], native_uint128_t value, uint32_t base, bool upper) {
+std::string_view PrintfDigits(char (&buffer ABSL_ATTRIBUTE_LIFETIME_BOUND)[128], native_uint128_t value, uint32_t base,
+                              bool upper) {
 	auto digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
 	auto begin = std::end(buffer);
 	do {
@@ -170,7 +172,8 @@ std::string_view PrintfDigits(char (&buffer)[128], native_uint128_t value, uint3
 	return {begin, std::end(buffer)};
 }
 
-std::string_view PrintfGroupedDecimal(char (&buffer)[128], native_uint128_t value, char separator) {
+std::string_view PrintfGroupedDecimal(char (&buffer ABSL_ATTRIBUTE_LIFETIME_BOUND)[128], native_uint128_t value,
+                                      char separator) {
 	auto begin = std::end(buffer);
 	for (idx_t count = 0; count == 0 || value != 0; count++) {
 		if (count > 0 && count % 3 == 0) {

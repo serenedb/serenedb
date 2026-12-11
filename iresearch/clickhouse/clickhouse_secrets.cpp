@@ -1,6 +1,7 @@
 #include "iresearch/clickhouse/clickhouse_secrets.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
 
 #include <vector>
@@ -31,7 +32,7 @@ static const vector<string> other_option_names = {
 };
 // clang-format on
 
-static std::string_view ResolveAlias(std::string_view input_name) {
+static std::string_view ResolveAlias(std::string_view input_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	auto it = connection_option_aliases.find(input_name);
 	if (it == connection_option_aliases.end()) {
 		return input_name;

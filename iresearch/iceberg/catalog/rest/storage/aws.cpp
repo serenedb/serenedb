@@ -14,6 +14,7 @@
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
@@ -67,7 +68,7 @@ const char *MethodName(RequestType request_type) {
 //! Aws::Http::URI::AddPathSegment stripped leading and trailing slashes from every segment it
 //! was given, and kept interior ones (which is why the canonical path needs the %2F rewrite
 //! below). Segments are stored raw here, so do it on the way out.
-std::string_view NormalizeSegment(std::string_view segment) {
+std::string_view NormalizeSegment(std::string_view segment ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	auto begin = segment.find_first_not_of('/');
 	if (begin == std::string_view::npos) {
 		return {};

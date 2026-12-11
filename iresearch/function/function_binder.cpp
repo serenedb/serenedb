@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -1232,7 +1233,7 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 	}
 }
 
-static std::string_view ExtractCollation(const vector<unique_ptr<Expression>> &children) {
+static std::string_view ExtractCollation(const vector<unique_ptr<Expression>> &children ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	std::string_view collation;
 	for (auto &arg : children) {
 		if (!RequiresCollationPropagation(arg->GetReturnType())) {

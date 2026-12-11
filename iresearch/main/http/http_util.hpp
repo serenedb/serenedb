@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/http_status_code.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/time_point.hpp"
+#include <absl/base/attributes.h>
 #include <functional>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -136,8 +137,8 @@ public:
 	void Append(string key, string value);
 	bool HasHeader(std::string_view key) const;
 	//! Return the first field value.
-	const string &GetHeaderValue(std::string_view key) const;
-	std::span<const string> GetHeaderValues(std::string_view key) const;
+	const string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
+	std::span<const string> GetHeaderValues(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	header_map_t::iterator begin() { // NOLINT: match stl API
 		return headers.begin();
@@ -183,7 +184,7 @@ struct HTTPResponse {
 
 public:
 	bool HasHeader(std::string_view key) const;
-	const string &GetHeaderValue(std::string_view key) const;
+	const string &GetHeaderValue(std::string_view key) const ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
 	bool Success() const;
 

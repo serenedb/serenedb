@@ -4,6 +4,8 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
+#include <absl/base/attributes.h>
+
 #include <span>
 #include <string_view>
 
@@ -128,7 +130,8 @@ public:
 	/**
 	 * @brief Look up a key in a md_block's attributes, or "" when absent
 	 */
-	static std::string_view GetAttribute(const MdBlockAttributes &attributes, std::string_view key);
+	static std::string_view GetAttribute(const MdBlockAttributes &attributes ABSL_ATTRIBUTE_LIFETIME_BOUND,
+	                                     std::string_view key);
 
 private:
 	static void RegisterMdBlockToMdFunction(ExtensionLoader &loader);

@@ -7,6 +7,7 @@
 
 #include "utf8proc.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -21,7 +22,7 @@ static string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
 }
 
 // Helper function for UTF-8 aware space trimming
-static std::string_view TrimWhitespace(std::string_view col_name) {
+static std::string_view TrimWhitespace(std::string_view col_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	utf8proc_int32_t codepoint;
 	const auto str = reinterpret_cast<const utf8proc_uint8_t *>(col_name.data());
 	const idx_t size = col_name.size();

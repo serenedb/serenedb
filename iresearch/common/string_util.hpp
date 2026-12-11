@@ -17,6 +17,7 @@
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
@@ -309,8 +310,8 @@ public:
 
 	DUCKDB_API static string ValidateJSON(const char *data, const idx_t &len);
 
-	DUCKDB_API static std::string_view GetFileName(std::string_view file_path);
-	DUCKDB_API static std::string_view GetFilePath(std::string_view file_path);
+	DUCKDB_API static std::string_view GetFileName(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
+	DUCKDB_API static std::string_view GetFilePath(std::string_view file_path ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
 
 struct ToStringFormatter {

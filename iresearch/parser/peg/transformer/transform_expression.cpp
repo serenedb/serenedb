@@ -23,6 +23,7 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -1487,7 +1488,7 @@ static unique_ptr<ParsedExpression> TransformOperatorFunction(const string &oper
 	return std::move(result);
 }
 
-static std::string_view BuiltinOperatorName(std::string_view operator_name) {
+static std::string_view BuiltinOperatorName(std::string_view operator_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
 	std::vector<std::string_view> split_operator = absl::StrSplit(operator_name, ".", absl::SkipEmpty());
 	if (split_operator.size() <= 1) {
 		return operator_name;

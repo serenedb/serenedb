@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/base/attributes.h>
+
 #include <string>
 #include <string_view>
 #include <cstring>
@@ -232,7 +234,7 @@ public:
 		return std::string(ptr, size());
 	}
 
-	std::string_view AsView() const {
+	std::string_view AsView() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
 		return {data(), size()};
 	}
 

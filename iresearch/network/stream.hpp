@@ -121,6 +121,13 @@ class Stream final {
 
   template<typename Handler>
   void ArmRead(std::span<char> into, Handler&& handler) {
+    ArmRead(
+      into, [](const asio_ns::error_code&, size_t) {},
+      std::forward<Handler>(handler));
+  }
+
+  template<typename Deliver, typename Handler>
+  void ArmRead(std::span<char> into, Deliver&& deliver, Handler&& handler) {
     _read_armed.store(true, std::memory_order_relaxed);
     auto target = asio_ns::buffer(into.data(), into.size());
     if (_ssl != nullptr || _injected) {
@@ -129,13 +136,15 @@ class Stream final {
       target = asio_ns::buffer(_input.get(), kInputSize);
     }
     _socket.async_read_some(
-      target, [this, handler = std::forward<Handler>(handler)](
+      target, [this, deliver = std::forward<Deliver>(deliver),
+               handler = std::forward<Handler>(handler)](
                 const asio_ns::error_code& ec, size_t read) mutable {
         _received += read;
         if (_ssl != nullptr || _injected) {
           _input_end = read;
           _input_eof = ec == asio_ns::error::eof;
         }
+        deliver(ec, read);
         _read_armed.store(false, std::memory_order_release);
         handler(ec, read);
       });

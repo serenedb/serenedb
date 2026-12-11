@@ -2983,6 +2983,32 @@ def test_copy_disconnect_ends_the_session(conn):
         conn.run("drop table if exists t_copy_done_wake")
 
 
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server")
+def test_bytes_read_while_a_query_runs_keep_their_place(conn):
+    c = WireConn()
+    try:
+        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        time.sleep(0.3)
+        c.send("Q", _cstr("select 1"))
+        first = c.drain_to_ready()
+        assert not errors(first), errors(first)
+        deadline = time.time() + 10
+        while "E" in types(conn.run("set sdb_faults='-pause_recv_completed:parked'")):
+            assert time.time() < deadline, "the read never completed"
+            time.sleep(0.05)
+        conn.run_ok("set sdb_faults='pause_recv_completed:release'")
+        assert first_field(c.drain_to_ready()) == b"1"
+        for i in range(2, 6):
+            c.send("Q", _cstr(f"select {i}"))
+            msgs = c.drain_to_ready()
+            assert not errors(msgs), errors(msgs)
+            assert first_field(msgs) == str(i).encode()
+    finally:
+        conn.run("reset sdb_faults")
+        c.close()
+
+
 @pytest.mark.parametrize("options,row,rows,taken", [
     ("format csv, sample_size 1000", b"%d,%s\n", 3072, 3072),
     ("format csv, auto_detect false", b"%d,%s\n", 3072, 3072),

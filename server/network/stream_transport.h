@@ -499,11 +499,11 @@ class StreamTransport : public TransportBase {
 
   void ArmRead() {
     auto into = _recv.Reserve(_read_block, _read_chunk);
-    const bool direct = _stream.ReadsInto();
     _stream.ArmRead(
       {reinterpret_cast<char*>(into.data()), into.size()},
-      [this, self = Self().shared_from_this(), direct](
-        const asio_ns::error_code& ec, size_t read) {
+      [this, direct = _stream.ReadsInto()](const asio_ns::error_code& ec,
+                                           size_t read) {
+        SDB_PARK_ONCE_ON_FAILURE("pause_recv_completed");
         if (direct && !ec && read != 0) {
           _recv.CommitWrite(read);
         }
@@ -513,6 +513,9 @@ class StreamTransport : public TransportBase {
           _read_failed.store(true, std::memory_order_release);
           Stop();
         }
+      },
+      [this, self = Self().shared_from_this()](const asio_ns::error_code&,
+                                               size_t) {
         if (auto* reader = _reader.load(std::memory_order_acquire)) {
           reader->RequestRun();
         } else {

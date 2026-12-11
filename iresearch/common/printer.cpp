@@ -4,7 +4,6 @@
 #include "iresearch/common/windows.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include <stdio.h>
 
@@ -26,11 +25,11 @@ void Printer::RawPrint(OutputStream stream, const string &str) {
 	if (IsTerminal(stream)) {
 		// print utf8 to terminal
 		auto unicode = WindowsUtil::UTF8ToMBCS(str.c_str());
-		absl::FPrintF(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", unicode.c_str());
+		fputs(unicode.c_str(), stream == OutputStream::STREAM_STDERR ? stderr : stdout);
 		return;
 	}
 #endif
-	absl::FPrintF(stream == OutputStream::STREAM_STDERR ? stderr : stdout, "%s", str.c_str());
+	fputs(str.c_str(), stream == OutputStream::STREAM_STDERR ? stderr : stdout);
 #endif
 }
 

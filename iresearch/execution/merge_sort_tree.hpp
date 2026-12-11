@@ -19,7 +19,7 @@
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_format.h>
+#include <absl/strings/str_cat.h>
 #include <thread>
 
 namespace duckdb {
@@ -284,13 +284,17 @@ public:
 				}
 			}
 		}
+		const auto append_number = [&](const char *number_separator, auto value) {
+			const absl::AlphaNum digits(value);
+			absl::StrAppend(&out, number_separator,
+			                std::string(number_width > digits.size() ? number_width - digits.size() : 0, ' '), digits);
+		};
 		for (auto &level : tree) {
 			// Print the elements themself
 			{
 				out += "d";
 				for (size_t i = 0; i < level.first.size(); ++i) {
-					absl::StrAppendFormat(&out, "%s%*d", (i && i % level_width == 0) ? group_separator : separator,
-					                      NumericCast<int32_t>(number_width), level.first[i]);
+					append_number((i && i % level_width == 0) ? group_separator : separator, level.first[i]);
 				}
 				out += "\n";
 			}
@@ -301,11 +305,9 @@ public:
 				for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
 					out += " ";
 					for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
-						absl::StrAppendFormat(&out, "%s%*d",
-						                      (idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0))
-						                          ? group_separator
-						                          : separator,
-						                      NumericCast<int32_t>(number_width), level.second[idx + child_nr]);
+						append_number((idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0)) ? group_separator
+						                                                                                 : separator,
+						              level.second[idx + child_nr]);
 					}
 					out += "\n";
 				}

@@ -2,7 +2,6 @@
 #include "iresearch/common/printer.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include <cmath>
 
@@ -48,7 +47,9 @@ string TerminalProgressBarDisplay::FormatETA(double seconds, bool elapsed) {
 	uint32_t secs = static_cast<uint32_t>(total_seconds % 60);
 	string result;
 	if (elapsed) {
-		result = absl::StrFormat("(%02d:%02d:%02d.%02d elapsed)", hours, minutes, secs, centiseconds);
+		result = absl::StrCat("(", absl::Dec(hours, absl::kZeroPad2), ":", absl::Dec(minutes, absl::kZeroPad2), ":",
+		                      absl::Dec(secs, absl::kZeroPad2), ".", absl::Dec(centiseconds, absl::kZeroPad2),
+		                      " elapsed)");
 	} else if (hours == 0 && minutes == 0 && secs == 0) {
 		result = "(<1 second remaining)";
 	} else if (hours == 0 && minutes == 0) {

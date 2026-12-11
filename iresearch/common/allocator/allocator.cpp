@@ -28,8 +28,9 @@
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/unordered_map.hpp"
 
-#include <absl/strings/str_format.h>
+#include <absl/strings/str_cat.h>
 
+#include <cstdio>
 #include <execinfo.h>
 #endif
 
@@ -268,10 +269,13 @@ void Allocator::MallocTrim(idx_t pad) {
 AllocatorDebugInfo::~AllocatorDebugInfo() {
 #ifdef DUCKDB_DEBUG_ALLOCATION
 	if (TotalAllocationCount() != 0) {
-		absl::PrintF("Outstanding allocations found for Allocator\n");
+		std::fputs("Outstanding allocations found for Allocator\n", stdout);
 		for (auto &entry : pointers) {
-			absl::PrintF("Allocation of size %d at address %p\nStack trace:\n%s\n\n", entry.second.first,
-			             static_cast<void *>(entry.first), entry.second.second);
+			std::fputs(absl::StrCat("Allocation of size ", entry.second.first, " at address 0x",
+			                        absl::Hex(reinterpret_cast<uintptr_t>(entry.first)), "\nStack trace:\n",
+			                        entry.second.second, "\n\n")
+			               .c_str(),
+			           stdout);
 		}
 	}
 #endif

@@ -31,7 +31,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include <cassert>
 
@@ -374,8 +373,10 @@ static unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
 		return TimeZone::TryCreate(abbreviation->zone);
 	}
 	const auto magnitude = abbreviation->utc_offset < 0 ? -abbreviation->utc_offset : abbreviation->utc_offset;
-	return TimeZone::TryCreate(absl::StrFormat("GMT%s%02d:%02d:%02d", abbreviation->utc_offset < 0 ? "-" : "+",
-	                                           magnitude / 3600, magnitude / 60 % 60, magnitude % 60));
+	return TimeZone::TryCreate(absl::StrCat("GMT", abbreviation->utc_offset < 0 ? "-" : "+",
+	                                        absl::Dec(magnitude / 3600, absl::kZeroPad2), ":",
+	                                        absl::Dec(magnitude / 60 % 60, absl::kZeroPad2), ":",
+	                                        absl::Dec(magnitude % 60, absl::kZeroPad2)));
 }
 
 unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(std::string_view tz_str) {

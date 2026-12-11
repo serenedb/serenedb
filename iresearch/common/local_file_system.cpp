@@ -23,7 +23,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
@@ -804,7 +803,6 @@ bool LocalFileSystem::CreateDirectoryExtended(const string &directory, const Cre
 
 int RemoveDirectoryRecursive(const char *path) {
 	DIR *d = opendir(path);
-	idx_t path_len = (idx_t)strlen(path);
 	int r = -1;
 
 	if (d) {
@@ -812,27 +810,18 @@ int RemoveDirectoryRecursive(const char *path) {
 		r = 0;
 		while (!r && (p = readdir(d))) {
 			int r2 = -1;
-			char *buf;
-			idx_t len;
 			/* Skip the names "." and ".." as we don't want to recurse on them. */
 			if (!strcmp(p->d_name, ".") || !strcmp(p->d_name, "..")) {
 				continue;
 			}
-			len = path_len + (idx_t)strlen(p->d_name) + 2;
-			buf = new (std::nothrow) char[len];
-			if (buf) {
-				struct stat statbuf;
-				absl::SNPrintF(buf, len, "%s/%s", path, p->d_name);
-				if (!lstat(buf, &statbuf)) {
-					if (S_ISDIR(statbuf.st_mode)) {
-						r2 = RemoveDirectoryRecursive(buf);
-					} else {
-						r2 = unlink(buf);
-					}
+			const auto child = absl::StrCat(path, "/", p->d_name);
+			struct stat statbuf;
+			if (!lstat(child.c_str(), &statbuf)) {
+				if (S_ISDIR(statbuf.st_mode)) {
+					r2 = RemoveDirectoryRecursive(child.c_str());
+				} else {
+					r2 = unlink(child.c_str());
 				}
-				const int error = errno;
-				delete[] buf;
-				errno = error;
 			}
 			r = r2;
 		}

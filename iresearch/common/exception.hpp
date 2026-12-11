@@ -14,10 +14,8 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/strings/str_cat.h>
-#ifdef DEBUG
-#include <absl/strings/str_format.h>
-#endif
 
+#include <cstdio>
 #include <vector>
 #include <stdexcept>
 #include <exception>
@@ -38,7 +36,7 @@ inline void AssertRestrictFunction(const void *left_start, const void *left_end,
 	// assert that the two pointers do not overlap
 #ifdef DEBUG
 	if (!(left_end <= right_start || right_end <= left_start)) {
-		absl::PrintF("ASSERT RESTRICT FAILED: %s:%d\n", fname, linenr);
+		std::fputs(absl::StrCat("ASSERT RESTRICT FAILED: ", fname, ":", linenr, "\n").c_str(), stdout);
 		D_ASSERT(0);
 	}
 #endif

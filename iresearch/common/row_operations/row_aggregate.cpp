@@ -153,41 +153,63 @@ void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &la
 	}
 }
 
-void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses,
-                                   DataChunk &result, idx_t aggr_idx) {
-	// Copy the addresses
+static Vector &OffsetAddresses(RowOperationsState &state, Vector &addresses, idx_t count, idx_t offset) {
 	if (!state.addresses) {
 		state.addresses = make_uniq<Vector>(LogicalType::POINTER);
 	}
-	auto &addresses_copy = *state.addresses;
-	VectorOperations::Copy(addresses, addresses_copy, result.size(), 0, 0);
-	FlatVector::SetSize(addresses_copy, count_t(result.size()));
-
-	//	Move to the first aggregate state
-	VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(layout.GetAggrOffset()));
-
-	auto &aggregates = layout.GetAggregates();
-	// initialize the finalize local states once - they are re-used across all finalize calls of this state
-	if (state.local_states.size() < aggregates.size()) {
-		state.local_states.resize(aggregates.size());
-		for (idx_t i = 0; i < aggregates.size(); i++) {
-			auto &callbacks = aggregates[i].function.GetCallbacks();
-			if (callbacks.HasInitLocalStateFinalizeCallback()) {
-				AggregateInputData aggr_input_data(aggregates[i], state.allocator);
-				state.local_states[i] =
-				    callbacks.GetInitLocalStateFinalizeCallback()(aggr_input_data.function, aggr_input_data.bind_data);
-			}
+	auto &states = *state.addresses;
+	UnifiedVectorFormat format;
+	addresses.ToUnifiedFormat(count, format);
+	const auto rows = UnifiedVectorFormat::GetData<data_ptr_t>(format);
+	const auto targets = FlatVector::GetDataMutable<data_ptr_t>(states);
+	if (format.sel->IsSet()) {
+		for (idx_t i = 0; i < count; i++) {
+			targets[i] = rows[format.sel->get_index_unsafe(i)] + offset;
+		}
+	} else {
+		for (idx_t i = 0; i < count; i++) {
+			targets[i] = rows[i] + offset;
 		}
 	}
-	for (idx_t i = 0; i < aggregates.size(); i++) {
-		auto &target = result.data[aggr_idx + i];
-		auto &aggr = aggregates[i];
-		AggregateFinalizeInputData finalize_input_data(aggr, state.allocator, state.local_states[i].get());
-		aggr.function.GetStateFinalizeCallback()(addresses_copy, finalize_input_data, target, result.size(), 0);
-		FlatVector::SetSize(target, count_t(result.size()));
+	FlatVector::SetSize(states, count_t(count));
+	return states;
+}
 
-		// Move to the next aggregate state
-		VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(aggr.payload_size));
+static void InitializeFinalizeStates(RowOperationsState &state, vector<AggregateObject> &aggregates) {
+	if (state.local_states.size() >= aggregates.size()) {
+		return;
+	}
+	state.local_states.resize(aggregates.size());
+	for (idx_t i = 0; i < aggregates.size(); i++) {
+		auto &callbacks = aggregates[i].function.GetCallbacks();
+		if (callbacks.HasInitLocalStateFinalizeCallback()) {
+			AggregateInputData aggr_input_data(aggregates[i], state.allocator);
+			state.local_states[i] =
+			    callbacks.GetInitLocalStateFinalizeCallback()(aggr_input_data.function, aggr_input_data.bind_data);
+		}
+	}
+}
+
+static void FinalizeAggregate(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t count,
+                              idx_t aggr_idx, Vector &result) {
+	auto &aggregates = layout.GetAggregates();
+	auto &states = OffsetAddresses(state, addresses, count, layout.GetAggrOffset(aggr_idx));
+	InitializeFinalizeStates(state, aggregates);
+	auto &aggr = aggregates[aggr_idx];
+	AggregateFinalizeInputData finalize_input_data(aggr, state.allocator, state.local_states[aggr_idx].get());
+	aggr.function.GetStateFinalizeCallback()(states, finalize_input_data, result, count, 0);
+	FlatVector::SetSize(result, count_t(count));
+}
+
+void RowOperations::FinalizeState(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
+                                  Vector &result) {
+	FinalizeAggregate(state, layout, addresses, addresses.size(), aggr_idx, result);
+}
+
+void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses,
+                                   DataChunk &result, idx_t aggr_idx) {
+	for (idx_t i = 0; i < layout.GetAggregates().size(); i++) {
+		FinalizeAggregate(state, layout, addresses, result.size(), i, result.data[aggr_idx + i]);
 	}
 }
 

@@ -181,8 +181,11 @@ private:
 
 } // namespace
 
-static vector<column_t> BoundColumns(idx_t group_count, const GroupLimit &group_limit) {
+static vector<column_t> BoundColumns(idx_t group_count, const GroupLimit &group_limit, bool unique_keys) {
 	vector<column_t> result(group_limit.columns.begin(), group_limit.columns.end());
+	if (!unique_keys) {
+		return result;
+	}
 	for (column_t column = 0; column < group_count; column++) {
 		if (absl::c_find(result, column) == result.end()) {
 			result.push_back(column);
@@ -199,10 +202,11 @@ static vector<OrderModifiers> BoundOrder(idx_t column_count, const GroupLimit &g
 	return result;
 }
 
-GroupLimitBound::GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit)
-    : columns(BoundColumns(group_types.size(), group_limit)), order(BoundOrder(columns.size(), group_limit)),
-      limit(group_limit.limit.GetIndex()), ordered(!group_limit.columns.empty()),
-      boundary(group_types[columns[0]], order[0], group_limit.filter) {
+GroupLimitBound::GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit,
+                                 bool unique_keys)
+    : columns(BoundColumns(group_types.size(), group_limit, unique_keys)),
+      order(BoundOrder(columns.size(), group_limit)), limit(group_limit.limit.GetIndex()),
+      ordered(!group_limit.columns.empty()), boundary(group_types[columns[0]], order[0], group_limit.filter) {
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}
@@ -231,7 +235,20 @@ unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const vector<LogicalType>
 	    (!group_limit.filter && group_limit.columns.empty())) {
 		return nullptr;
 	}
-	return make_uniq<GroupLimitBound>(group_types, group_limit);
+	if (!group_limit.RanksByAggregate(group_types.size())) {
+		return make_uniq<GroupLimitBound>(group_types, group_limit, true);
+	}
+	GroupLimit prefix;
+	prefix.limit = group_limit.limit;
+	prefix.filter = group_limit.filter;
+	for (idx_t i = 0; i < group_limit.columns.size() && group_limit.columns[i] < group_types.size(); i++) {
+		prefix.columns.push_back(group_limit.columns[i]);
+		prefix.order.push_back(group_limit.order[i]);
+	}
+	if (!prefix.filter || prefix.columns.empty()) {
+		return nullptr;
+	}
+	return make_uniq<GroupLimitBound>(group_types, prefix, false);
 }
 
 void GroupLimitBound::Publish(GroupBoundKeys &keys) {

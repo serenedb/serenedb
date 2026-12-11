@@ -11,6 +11,7 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/parser/group_by_node.hpp"
@@ -143,6 +144,8 @@ public:
 	//! Toggle multi-scan capability on a hash table, which prevents the scan of the aggregate from being destructive
 	//! If this is not toggled the GetData method will destroy the hash table as it is scanning it
 	static void SetMultiScan(GlobalSinkState &state);
+	static optional_ptr<PhysicalHashAggregate> GetLimitable(PhysicalOperator &plan,
+	                                                        optional_ptr<PhysicalProjection> &projection);
 
 private:
 	//! When we only have distinct aggregates, we can delay adding groups to the main ht

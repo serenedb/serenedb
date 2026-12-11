@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
+#include "iresearch/execution/operator/order/top_n_heap.hpp"
 #include "iresearch/common/atomic.hpp"
 
 #include "iresearch/common/assert.hpp"
@@ -28,73 +29,6 @@ PhysicalTopN::~PhysicalTopN() {
 //===--------------------------------------------------------------------===//
 // Heaps
 //===--------------------------------------------------------------------===//
-struct TopNScanState {
-	TopNScanState() : pos(0), sel(STANDARD_VECTOR_SIZE) {
-	}
-
-	idx_t pos;
-	vector<sel_t> scan_order;
-	SelectionVector sel;
-};
-
-class TopNHeap {
-public:
-	TopNHeap(ClientContext &context, const PhysicalTopN &op);
-	virtual ~TopNHeap() = default;
-
-	Allocator &allocator;
-	const vector<LogicalType> &payload_types;
-	const vector<BoundOrderByNode> &orders;
-	const vector<idx_t> &projections;
-	vector<OrderModifiers> modifiers;
-	idx_t limit;
-	idx_t offset;
-	idx_t heap_size;
-	ExpressionExecutor executor;
-	DataChunk sort_chunk;
-	DataChunk heap_data;
-	DataChunk sort_keys;
-
-	SelectionVector matching_sel;
-
-	unique_ptr<SortKeyBoundaryFilter> boundary_filter;
-	SelectionVector boundary_sel;
-	//! This heap's slot among the shared boundary's producers, and the size at which it next reports there
-	idx_t producer = DConstants::INVALID_INDEX;
-	idx_t next_contribution;
-
-public:
-	void Sink(DataChunk &input, optional_ptr<SortKeyBoundary> boundary = nullptr);
-	virtual void Combine(TopNHeap &other) = 0;
-	virtual void Reduce() = 0;
-	virtual void Finalize() = 0;
-	virtual idx_t Count() const = 0;
-
-	virtual void InitializeScan(TopNScanState &state, bool exclude_offset) = 0;
-	void Scan(TopNScanState &state, DataChunk &chunk, idx_t &pos);
-
-	bool CheckBoundaryValues(DataChunk &sort_chunk, DataChunk &payload, const SortKeyBoundary &boundary);
-
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-public:
-	idx_t ReduceThreshold() const {
-		return MaxValue<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
-	}
-
-	idx_t InitialHeapAllocSize() const {
-		return MinValue<idx_t>(STANDARD_VECTOR_SIZE * 100ULL, ReduceThreshold()) + STANDARD_VECTOR_SIZE;
-	}
-
-protected:
-	virtual void AddRows(DataChunk &input) = 0;
-	virtual void PublishBoundary(SortKeyBoundary &boundary) = 0;
-};
-
 template <SortKeyType SORT_KEY_TYPE>
 class TopNKeyHeap final : public TopNHeap {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
@@ -112,9 +46,11 @@ class TopNKeyHeap final : public TopNHeap {
 	};
 
 public:
-	TopNKeyHeap(ClientContext &context, const PhysicalTopN &op)
-	    : TopNHeap(context, op), arena_allocator(allocator), heap(arena_allocator), sort_key_heap(allocator) {
-		heap.reserve(InitialHeapAllocSize());
+	TopNKeyHeap(ClientContext &context, const vector<LogicalType> &payload_types,
+	            const vector<BoundOrderByNode> &orders, const vector<idx_t> &projections, idx_t limit, idx_t offset)
+	    : TopNHeap(context, payload_types, orders, projections, limit, offset), arena_allocator(allocator),
+	      heap(arena_allocator), sort_key_heap(allocator) {
+		heap.reserve(MinValue(heap_size, InitialHeapAllocSize()));
 		if (SORT_KEY::CONSTANT_SIZE) {
 			row_keys = make_unsafe_uniq_array_uninitialized<SORT_KEY>(STANDARD_VECTOR_SIZE);
 			row_targets = make_unsafe_uniq_array_uninitialized<data_ptr_t>(STANDARD_VECTOR_SIZE);
@@ -237,10 +173,12 @@ private:
 //===--------------------------------------------------------------------===//
 // TopNHeap
 //===--------------------------------------------------------------------===//
-TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
-    : allocator(BufferAllocator::Get(context)), payload_types(op.children[0].get().types), orders(op.orders),
-      projections(op.projections), limit(op.limit), offset(op.offset), heap_size(op.limit + op.offset),
-      executor(context), matching_sel(STANDARD_VECTOR_SIZE), boundary_sel(STANDARD_VECTOR_SIZE),
+TopNHeap::TopNHeap(ClientContext &context, const vector<LogicalType> &payload_types_p,
+                   const vector<BoundOrderByNode> &orders_p, const vector<idx_t> &projections_p, idx_t limit_p,
+                   idx_t offset_p)
+    : allocator(BufferAllocator::Get(context)), payload_types(payload_types_p), orders(orders_p),
+      projections(projections_p), limit(limit_p), offset(offset_p), heap_size(limit_p + offset_p), executor(context),
+      matching_sel(STANDARD_VECTOR_SIZE), boundary_sel(STANDARD_VECTOR_SIZE),
       next_contribution(MaxValue<idx_t>(heap_size / 16, 1)) {
 	// initialize the executor and the sort_chunk
 	vector<LogicalType> sort_types;
@@ -257,16 +195,24 @@ TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
 	boundary_filter = make_uniq<SortKeyBoundaryFilter>(allocator, sort_types, modifiers);
 }
 
-static unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const PhysicalTopN &op) {
-	switch (op.sort_key_type) {
+unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, SortKeyType sort_key_type,
+                                    const vector<LogicalType> &payload_types, const vector<BoundOrderByNode> &orders,
+                                    const vector<idx_t> &projections, idx_t limit, idx_t offset) {
+	switch (sort_key_type) {
 #define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
 	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
-		return make_uniq<TopNKeyHeap<SortKeyType::SORT_KEY_TYPE>>(context, op);
+		return make_uniq<TopNKeyHeap<SortKeyType::SORT_KEY_TYPE>>(context, payload_types, orders, projections, limit,  \
+		                                                          offset);
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("Top-N heap for %s", magic_enum::enum_name(op.sort_key_type));
+		throw NotImplementedException("Top-N heap for %s", magic_enum::enum_name(sort_key_type));
 	}
+}
+
+static unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const PhysicalTopN &op) {
+	return CreateTopNHeap(context, op.sort_key_type, op.children[0].get().types, op.orders, op.projections, op.limit,
+	                      op.offset);
 }
 
 template <SortKeyType SORT_KEY_TYPE>

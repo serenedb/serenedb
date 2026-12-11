@@ -24,6 +24,9 @@
 #include <absl/strings/str_split.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -33,6 +36,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "cloud/environment.hpp"
@@ -77,6 +81,8 @@ class Objects {
 
   bool ignore_range = false;
   bool forbid_head = false;
+  int together = 0;
+  std::atomic<bool> apart = false;
   bool change_etag = false;
   std::string version;
 
@@ -84,6 +90,16 @@ class Objects {
   Reply Serve(const std::string& head, const std::string& body) {
     const std::vector<std::string> line = absl::StrSplit(
       head.substr(0, head.find("\r\n")), absl::MaxSplits(' ', 2));
+    if (line[0] == "GET" && absl::StrContains(head, "\r\nRange: ")) {
+      std::unique_lock wait{_gate};
+      ++_arrived;
+      _arrival.notify_all();
+      if (together != 0 &&
+          !_arrival.wait_for(wait, std::chrono::seconds{2},
+                             [&] { return _arrived >= together; })) {
+        apart = true;
+      }
+    }
     std::lock_guard lock{_mutex};
     _seen.push_back({line[0], line[1], head});
     const auto& method = line[0];
@@ -152,6 +168,9 @@ class Objects {
     return Reply{std::move(reply)};
   }
 
+  std::mutex _gate;
+  std::condition_variable _arrival;
+  int _arrived = 0;
   std::mutex _mutex;
   std::map<std::string, std::string> _objects;
   std::vector<Seen> _seen;
@@ -407,6 +426,49 @@ TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
               Has(seen, "x-amz-copy-source: /bucket/dir/from.txt");
   }
   EXPECT_TRUE(copied);
+}
+
+TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
+  Objects store;
+  const std::string content(1 << 21, 'x');
+  store.Add("/devstoreaccount1/bucket/known.bin", content);
+  store.together = 2;
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection,
+          absl::StrCat("CREATE SECRET httpfs_known (TYPE azure, "
+                       "CONNECTION_STRING 'DefaultEndpointsProtocol=http;"
+                       "AccountName=devstoreaccount1;AccountKey=a2V5;"
+                       "BlobEndpoint=",
+                       store.Url("/devstoreaccount1"), ";')"));
+  auto& context = *connection->context;
+  context.RunFunctionInTransaction([&] {
+    duckdb::OpenFileInfo file{"az://bucket/known.bin"};
+    file.extended_info =
+      duckdb::make_shared_ptr<duckdb::ExtendedOpenFileInfo>();
+    auto& options = file.extended_info->options;
+    options["file_size"] = duckdb::Value::UBIGINT(content.size());
+    options["etag"] = duckdb::Value("\"e1\"");
+    options["last_modified"] =
+      duckdb::Value::TIMESTAMP(duckdb::timestamp_t{1704067200000000});
+    auto handle = duckdb::FileSystem::GetFileSystem(context).OpenFile(
+      file, duckdb::FileFlags::FILE_FLAGS_READ |
+              duckdb::FileFlags::FILE_FLAGS_PARALLEL_ACCESS);
+    std::vector<char> first(4096);
+    std::vector<char> second(4096);
+    std::thread other{
+      [&] { handle->Read(second.data(), second.size(), 1 << 20); }};
+    handle->Read(first.data(), first.size(), 0);
+    other.join();
+  });
+  Execute(*connection, "DROP SECRET httpfs_known");
+  EXPECT_EQ(std::ranges::count_if(store.Requests(),
+                                  [](const Seen& seen) {
+                                    return seen.method == "GET" &&
+                                           absl::StrContains(seen.head,
+                                                             "\r\nRange: ");
+                                  }),
+            2);
+  EXPECT_FALSE(store.apart);
 }
 
 TEST(HttpfsTest, SendsRequestsThroughTheProxy) {

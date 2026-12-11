@@ -130,6 +130,10 @@ struct BufferOffset {
 	}
 };
 
+inline std::string_view AsChars(std::span<const uint8_t> bytes) {
+	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
 class SequenceView {
 public:
 	SequenceView() = default;
@@ -171,6 +175,9 @@ public:
 			return _it.chunk->Data(_it.in_chunk, _it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
 		}
 		bool operator==(const ConstIterator &it) const = default;
+		BufferOffset Position() const {
+			return _it;
+		}
 
 	private:
 		BufferOffset _it;
@@ -182,6 +189,37 @@ public:
 	}
 	ConstIterator end() const {
 		return ConstIterator {_end, _end};
+	}
+
+	void RemovePrefix(size_t size) {
+		auto piece = begin();
+		for (; size != 0 && size >= (*piece).size(); ++piece) {
+			size -= (*piece).size();
+		}
+		_begin = piece.Position();
+		_begin.in_chunk += size;
+	}
+
+	void CopyTo(uint8_t *out) const {
+		for (const auto piece : *this) {
+			std::memcpy(out, piece.data(), piece.size());
+			out += piece.size();
+		}
+	}
+
+	std::string_view Copy(std::string &scratch) const {
+		scratch.clear();
+		for (const auto piece : *this) {
+			scratch.append(AsChars(piece));
+		}
+		return scratch;
+	}
+
+	std::string_view Contiguous(std::string &scratch) const {
+		if (_begin.chunk != _end.chunk) {
+			return Copy(scratch);
+		}
+		return Empty() ? std::string_view {} : AsChars(*begin());
 	}
 
 private:
@@ -283,7 +321,7 @@ public:
 	}
 
 	size_t ReadableSize() noexcept;
-	SequenceView ReadableView(size_t offset, size_t length) noexcept;
+	SequenceView ReadableView(size_t length) noexcept;
 
 	SequenceView Written() const noexcept {
 		return SequenceView {BufferOffset {_head, _head->GetBegin()}, BufferOffset {_tail, _tail->GetEnd()}};

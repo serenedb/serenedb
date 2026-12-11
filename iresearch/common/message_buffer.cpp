@@ -110,21 +110,13 @@ size_t Buffer::ReadableSize() noexcept {
 	}
 }
 
-SequenceView Buffer::ReadableView(size_t offset, size_t length) noexcept {
+SequenceView Buffer::ReadableView(size_t length) noexcept {
 	RefreshReadable();
 	const Chunk *chunk = _head;
-	size_t pos = chunk->GetBegin();
-	for (;;) {
-		const size_t available = ReadableEndOf(chunk, _consumed) - pos;
-		if (offset < available || chunk == _consumed.chunk) {
-			pos += offset;
-			break;
-		}
-		offset -= available;
+	while (length != 0 && chunk->GetBegin() == ReadableEndOf(chunk, _consumed)) {
 		chunk = chunk->Next();
-		D_ASSERT(chunk);
-		pos = chunk->GetBegin();
 	}
+	size_t pos = chunk->GetBegin();
 	const BufferOffset begin {chunk, pos};
 	while (length != 0) {
 		const size_t available = ReadableEndOf(chunk, _consumed) - pos;

@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <deque>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,14 +36,34 @@ namespace {
 
 std::string Flatten(sdb::message::SequenceView view) {
   std::string out;
-  for (const auto buffer : view) {
-    out.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
+  for (const auto piece : view) {
+    out.append(sdb::message::AsChars(piece));
   }
   return out;
 }
 
+void Write(sdb::message::Buffer& buffer, std::string_view data) {
+  while (!data.empty()) {
+    const auto span = buffer.Reserve(1);
+    const size_t take = std::min(span.size(), data.size());
+    std::copy_n(data.data(), take, span.data());
+    buffer.CommitWrite(take);
+    data.remove_prefix(take);
+  }
+}
+
+bool Aliases(sdb::message::Buffer& buffer, std::string_view view) {
+  for (const auto piece : buffer.ReadableView(buffer.ReadableSize())) {
+    const auto bytes = sdb::message::AsChars(piece);
+    if (std::less_equal<>{}(bytes.data(), view.data()) &&
+        std::less<>{}(view.data(), bytes.data() + bytes.size())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 struct HeadResult {
-  std::deque<std::string> pieces;
   bool ok = false;
   bool cont = false;
   int error = 0;
@@ -54,35 +74,52 @@ struct HeadResult {
   HttpRequest request;
 };
 
-HeadResult DriveHead(H1Codec& codec, std::string_view input, size_t chunk_size,
-                     bool scattered = false) {
-  HeadResult result;
-  size_t offset = 0;
-  while (offset < input.size()) {
-    std::string_view piece =
-      input.substr(offset, std::min(chunk_size, input.size() - offset));
-    if (scattered) {
-      piece = result.pieces.emplace_back(piece);
-    }
-    const auto fed = codec.ParseHead(piece);
-    offset += fed.consumed;
-    if (fed.event == H1Event::Head || fed.event == H1Event::Continue) {
-      result.head_size = codec.HeadSize();
-      result.ok = true;
-      result.cont = fed.event == H1Event::Continue;
-      result.content_length = codec.ContentLength();
-      result.chunked = codec.IsChunked();
-      result.keep_alive = codec.KeepAlive();
-      result.request = codec.TakeHead();
-      return result;
-    }
-    if (fed.event == H1Event::Error) {
-      result.error = std::to_underlying(codec.ErrorStatus());
-      return result;
+struct Connection {
+  explicit Connection(size_t chunk = 4096, H1Limits limits = {})
+    : codec{limits}, recv{chunk, chunk} {}
+
+  // Feeds `input` in writes of `step` bytes, parsing like HttpSession does.
+  HeadResult ReadHead(std::string_view input, size_t step = 4096) {
+    HeadResult result;
+    for (;;) {
+      const size_t avail = recv.ReadableSize();
+      if (avail > codec.HeadSize()) {
+        auto unparsed = recv.ReadableView(avail);
+        unparsed.RemovePrefix(codec.HeadSize());
+        const auto fed =
+          codec.ParseHead(sdb::message::AsChars(*unparsed.begin()));
+        if (fed.event == H1Event::Head) {
+          result.request = codec.TakeHead(recv.ReadableView(codec.HeadSize()));
+        }
+        if (codec.Failed()) {
+          result.error = std::to_underlying(codec.ErrorStatus());
+          return result;
+        }
+        if (fed.event == H1Event::Head) {
+          result.ok = true;
+          result.cont = codec.ExpectsContinue();
+          result.content_length = codec.ContentLength();
+          result.chunked = codec.IsChunked();
+          result.keep_alive = codec.KeepAlive();
+          result.head_size = codec.HeadSize();
+          return result;
+        }
+        if (fed.consumed != 0) {
+          continue;
+        }
+      }
+      if (input.empty()) {
+        return result;
+      }
+      const auto write = input.substr(0, step);
+      Write(recv, write);
+      input.remove_prefix(write.size());
     }
   }
-  return result;
-}
+
+  H1Codec codec;
+  sdb::message::Buffer recv;
+};
 
 }  // namespace
 
@@ -93,11 +130,11 @@ TEST(NetworkH1Codec, HeadFragmentationInvariant) {
     "X-Trace: abc\r\n"
     "X-Request-Identifier: 0123456789abcdef0123456789abcdef\r\n"
     "\r\n";
-  for (const bool scattered : {false, true}) {
-    for (const size_t chunk : {size_t{1}, size_t{3}, size_t{7}, size_t{4096}}) {
-      H1Codec codec;
-      const HeadResult result = DriveHead(codec, request, chunk, scattered);
-      ASSERT_TRUE(result.ok) << "chunk=" << chunk;
+  for (const size_t chunk : {size_t{16}, size_t{4096}}) {
+    for (const size_t step : {size_t{1}, size_t{3}, size_t{7}, size_t{4096}}) {
+      Connection connection{chunk};
+      const HeadResult result = connection.ReadHead(request, step);
+      ASSERT_TRUE(result.ok) << "chunk=" << chunk << " step=" << step;
       EXPECT_EQ(result.request.method, HttpMethod::Get);
       EXPECT_EQ(result.request.target,
                 "/path/longer-than-any-inline-string?q=1");
@@ -109,32 +146,49 @@ TEST(NetworkH1Codec, HeadFragmentationInvariant) {
       EXPECT_FALSE(result.chunked);
       EXPECT_TRUE(result.keep_alive);
       EXPECT_EQ(result.head_size, request.size());
+      EXPECT_EQ(Aliases(connection.recv, result.request.target), chunk == 4096);
     }
   }
 }
 
-TEST(NetworkH1Codec, HeadViewsInput) {
-  const std::string_view request =
-    "GET /views HTTP/1.1\r\nHost: example\r\nX-Trace: abc\r\n\r\n";
-  H1Codec codec;
-  const HeadResult result = DriveHead(codec, request, 5);
-  ASSERT_TRUE(result.ok);
-  EXPECT_EQ(result.request.target.data(), request.data() + 4);
-  EXPECT_EQ(result.request.Header("x-trace").data(),
-            request.data() + request.find("abc"));
+TEST(NetworkH1Codec, PipelinedRequests) {
+  Connection connection;
+  Write(connection.recv,
+        "GET /first HTTP/1.1\r\nHost: h\r\n\r\n"
+        "POST /second HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody"
+        "GET /third HTTP/1.1\r\nHost: h\r\n\r\n");
+  for (const std::string_view target : {"/first", "/second", "/third"}) {
+    const HeadResult result = connection.ReadHead({});
+    ASSERT_TRUE(result.ok) << target;
+    EXPECT_EQ(result.request.target, target);
+    connection.recv.Consume(result.head_size + result.content_length);
+    connection.codec.Reset();
+  }
 }
 
-TEST(NetworkH1Codec, OwnHeadOutlivesInput) {
-  std::string input =
+TEST(NetworkH1Codec, HeadAfterConsumedChunk) {
+  Connection connection{16};
+  Write(connection.recv, "0123456789abcdef");
+  connection.recv.Consume(16);
+  const HeadResult result =
+    connection.ReadHead("GET /after HTTP/1.1\r\nHost: h\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  EXPECT_EQ(result.request.target, "/after");
+}
+
+TEST(NetworkH1Codec, ChunkedHeadOutlivesReceiveBuffer) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
     "POST /owned/target HTTP/1.1\r\nHost: example\r\n"
     "X-Long: 0123456789abcdef0123456789abcdef\r\n"
-    "Transfer-Encoding: chunked\r\n\r\n";
-  H1Codec codec;
-  HeadResult result = DriveHead(codec, input, 7);
+    "Transfer-Encoding: chunked\r\n\r\n",
+    7);
   ASSERT_TRUE(result.ok);
   EXPECT_TRUE(result.chunked);
-  codec.OwnHead(result.request);
-  std::ranges::fill(input, '#');
+  EXPECT_FALSE(Aliases(connection.recv, result.request.target));
+  EXPECT_FALSE(
+    Aliases(connection.recv, result.request.Header(HttpHeader::Host)));
+  connection.recv.Consume(result.head_size);
   EXPECT_EQ(result.request.target, "/owned/target");
   EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
   EXPECT_EQ(result.request.Header("x-long"),
@@ -142,28 +196,10 @@ TEST(NetworkH1Codec, OwnHeadOutlivesInput) {
   EXPECT_EQ(result.request.Header(HttpHeader::TransferEncoding), "chunked");
 }
 
-TEST(NetworkH1Codec, ReadableViewFromOffset) {
-  sdb::message::Buffer buffer{16, 16};
-  const std::string_view data = "head-bytes|body-across-several-chunks";
-  for (size_t offset = 0; offset < data.size();) {
-    const auto span = buffer.Reserve(1);
-    const size_t take = std::min(span.size(), data.size() - offset);
-    std::copy_n(data.data() + offset, take, span.data());
-    buffer.CommitWrite(take);
-    offset += take;
-  }
-  for (size_t skip = 0; skip <= data.size(); ++skip) {
-    EXPECT_EQ(Flatten(buffer.ReadableView(skip, data.size() - skip)),
-              data.substr(skip))
-      << "skip=" << skip;
-  }
-}
-
 TEST(NetworkH1Codec, ContentLengthFraming) {
-  H1Codec codec;
-  const HeadResult result = DriveHead(
-    codec, "POST /ingest HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\n",
-    4096);
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /ingest HTTP/1.1\r\nHost: h\r\nContent-Length: 11\r\n\r\n");
   ASSERT_TRUE(result.ok);
   EXPECT_EQ(result.request.method, HttpMethod::Post);
   EXPECT_EQ(result.content_length, 11u);
@@ -171,20 +207,19 @@ TEST(NetworkH1Codec, ContentLengthFraming) {
 }
 
 TEST(NetworkH1Codec, DecodeChunkedBody) {
-  H1Codec codec;
-  const auto head = codec.ParseHead(
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
     "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n");
-  ASSERT_EQ(head.event, H1Event::Head);
-  EXPECT_TRUE(codec.IsChunked());
-  const HttpRequest request = codec.TakeHead();
-  EXPECT_EQ(request.method, HttpMethod::Post);
+  ASSERT_TRUE(result.ok);
+  EXPECT_TRUE(result.chunked);
+  EXPECT_EQ(result.request.method, HttpMethod::Post);
 
   sdb::message::Buffer out{256, 4096};
   sdb::message::Writer writer{out};
   std::string_view body = "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
   bool done = false;
   while (!done) {
-    const auto step = codec.DecodeBody(body, writer);
+    const auto step = connection.codec.DecodeBody(body, writer);
     body.remove_prefix(step.consumed);
     ASSERT_FALSE(step.error);
     if (step.done) {
@@ -198,23 +233,19 @@ TEST(NetworkH1Codec, DecodeChunkedBody) {
 }
 
 TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {
-  H1Codec codec;
-  const HeadResult result =
-    DriveHead(codec,
-              "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n"
-              "Content-Length: 5\r\n\r\n",
-              4096);
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n"
+    "Content-Length: 5\r\n\r\n");
   EXPECT_FALSE(result.ok);
   EXPECT_EQ(result.error, 400);
 }
 
 TEST(NetworkH1Codec, RejectsConflictingContentLength) {
-  H1Codec codec;
-  const HeadResult result =
-    DriveHead(codec,
-              "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: "
-              "5\r\nContent-Length: 6\r\n\r\n",
-              4096);
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: "
+    "5\r\nContent-Length: 6\r\n\r\n");
   EXPECT_FALSE(result.ok);
   EXPECT_EQ(result.error, 400);
 }
@@ -223,30 +254,60 @@ TEST(NetworkH1Codec, RejectsOversizedHead) {
   std::string request = "GET / HTTP/1.1\r\nHost: example\r\nBig: ";
   request.append(2048, 'a');
   request.append("\r\n\r\n");
-  H1Limits limits;
-  limits.max_head_bytes = 256;
-  H1Codec codec{limits};
-  const HeadResult result = DriveHead(codec, request, 4096);
+  Connection connection{4096, H1Limits{.max_head_bytes = 256}};
+  const HeadResult result = connection.ReadHead(request);
   EXPECT_FALSE(result.ok);
   EXPECT_EQ(result.error, 431);
 }
 
 TEST(NetworkH1Codec, ExpectContinueWithBody) {
-  H1Codec codec;
-  const HeadResult result =
-    DriveHead(codec,
-              "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n"
-              "Expect: 100-continue\r\n\r\n",
-              4096);
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n"
+    "Expect: 100-continue\r\n\r\n");
   ASSERT_TRUE(result.ok);
   EXPECT_TRUE(result.cont);
   EXPECT_EQ(result.content_length, 4u);
 }
 
 TEST(NetworkH1Codec, ExpectContinueWithoutBodyIsHead) {
-  H1Codec codec;
-  const HeadResult result = DriveHead(
-    codec, "GET / HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\n\r\n", 4096);
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "GET / HTTP/1.1\r\nHost: h\r\nExpect: 100-continue\r\n\r\n");
   ASSERT_TRUE(result.ok);
   EXPECT_FALSE(result.cont);
+}
+
+TEST(NetworkH1Codec, RejectsUnknownExpectation) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n"
+    "Expect: something-else\r\n\r\n");
+  EXPECT_FALSE(result.ok);
+  EXPECT_EQ(result.error, 417);
+}
+
+TEST(MessageSequenceView, RemovePrefixAndContiguous) {
+  const std::string_view data = "head-bytes|body-across-several-chunks";
+  sdb::message::Buffer buffer{16, 16};
+  Write(buffer, data);
+  std::string scratch;
+  for (size_t skip = 0; skip <= data.size(); ++skip) {
+    auto view = buffer.ReadableView(data.size());
+    view.RemovePrefix(skip);
+    EXPECT_EQ(Flatten(view), data.substr(skip)) << "skip=" << skip;
+    EXPECT_EQ(view.Contiguous(scratch), data.substr(skip)) << "skip=" << skip;
+  }
+  const auto first = buffer.ReadableView(10);
+  EXPECT_EQ(first.Contiguous(scratch), "head-bytes");
+  EXPECT_NE(first.Contiguous(scratch).data(), scratch.data());
+}
+
+TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {
+  sdb::message::Buffer buffer{16, 16};
+  Write(buffer, "0123456789abcdef");
+  buffer.Consume(16);
+  Write(buffer, "next");
+  const auto view = buffer.ReadableView(4);
+  EXPECT_EQ(sdb::message::AsChars(*view.begin()), "next");
 }

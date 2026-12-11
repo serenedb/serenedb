@@ -422,7 +422,10 @@ vector<OpenFileInfo> AzureBlobStorageFileSystem::Glob(const string &path, FileOp
 			if (StringUtil::EndsWith(key.Name, "/")) {
 				continue;
 			}
-			const vector<std::string_view> key_splits = absl::StrSplit(key.Name, '/', absl::SkipEmpty());
+			vector<std::string_view> key_splits = absl::StrSplit(key.Name, '/', absl::SkipEmpty());
+			if (key_splits.empty()) {
+				key_splits.emplace_back(key.Name);
+			}
 			bool is_match = Match(key_splits.begin(), key_splits.end(), pattern_splits.begin(), pattern_splits.end());
 
 			if (is_match) {

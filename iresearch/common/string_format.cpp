@@ -214,45 +214,35 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 	                              : specs.sign == FormatSign::PLUS  ? "+"
 	                              : specs.sign == FormatSign::SPACE ? " "
 	                                                                : "";
-	std::string_view base_prefix;
 	char buffer[128];
-	std::string_view digits;
-	if (specs.thousands != '\0') {
-		digits = PrintfGroupedDecimal(buffer, abs_value, specs.thousands);
-	} else {
+	const auto [base_prefix, digits] = [&]() -> std::pair<std::string_view, std::string_view> {
+		if (specs.thousands != '\0') {
+			return {"", PrintfGroupedDecimal(buffer, abs_value, specs.thousands)};
+		}
 		switch (specs.type) {
 		case '\0':
 		case 'd':
 		case 'n':
 		case 'l':
 		case 'L':
-			digits = PrintfDigits(buffer, abs_value, 10, false);
-			break;
+			return {"", PrintfDigits(buffer, abs_value, 10, false)};
 		case 'x':
 		case 'X':
-			if (specs.alt) {
-				base_prefix = specs.type == 'X' ? "0X" : "0x";
-			}
-			digits = PrintfDigits(buffer, abs_value, 16, specs.type == 'X');
-			break;
+			return {specs.alt ? (specs.type == 'X' ? "0X" : "0x") : "",
+			        PrintfDigits(buffer, abs_value, 16, specs.type == 'X')};
 		case 'b':
 		case 'B':
-			if (specs.alt) {
-				base_prefix = specs.type == 'B' ? "0B" : "0b";
-			}
-			digits = PrintfDigits(buffer, abs_value, 2, false);
-			break;
-		case 'o':
-			digits = PrintfDigits(buffer, abs_value, 8, false);
-			if (specs.alt && specs.precision <= static_cast<int32_t>(digits.size()) && abs_value != 0) {
-				base_prefix = "0";
-			}
-			break;
+			return {specs.alt ? (specs.type == 'B' ? "0B" : "0b") : "", PrintfDigits(buffer, abs_value, 2, false)};
+		case 'o': {
+			const auto octal = PrintfDigits(buffer, abs_value, 8, false);
+			const bool prefixed = specs.alt && specs.precision <= static_cast<int32_t>(octal.size()) && abs_value != 0;
+			return {prefixed ? "0" : "", octal};
+		}
 		default:
 			throw InvalidInputException(absl::StrCat("Invalid type specifier \"", std::string_view(&specs.type, 1),
 			                                         "\" for formatting a value of type int"));
 		}
-	}
+	}();
 	const auto prefix_size = sign.size() + base_prefix.size();
 	auto num_digits = digits.size();
 	auto size = prefix_size + num_digits;

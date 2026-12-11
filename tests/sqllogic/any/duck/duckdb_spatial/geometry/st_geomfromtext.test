@@ -28,10 +28,21 @@ SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
 <slt:ignore>Expected number at position '12' near: 'POINT Z (1 2)'|<---<slt:ignore>
 
 
-statement error
-SELECT ST_AsText(ST_GeomFromText('POINT (0x1A 1)'));
+query
+SELECT ST_AsText(ST_GeomFromText('POINT (0x1A +1)'));
 ----
-db error: ERROR: Expected number at position '8' near: 'POINT (0x'|<---
+POINT (26 1)
+
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT (+-1 2)'));
+----
+<REGEX>:.*Expected number at position '7' near: 'POINT \(\+'\|<---.*
+
+
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT (. 1)'));
+----
+<REGEX>:.*Expected number at position '7' near: 'POINT \(\.'\|<---.*
 
 
 # Mixed dimensionality not allowed

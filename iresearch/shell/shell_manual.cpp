@@ -202,7 +202,7 @@ public:
 	}
 
 	//! Highlighted content whose `marker` sits in the indent gap, with the text aligned at `level`.
-	void HighlightedItem(idx_t level, const string &marker, std::string_view text) {
+	void HighlightedItem(idx_t level, std::string_view marker, std::string_view text) {
 		if (highlight) {
 			lines.push_back(absl::StrCat(MarkerPrefix(level, marker), highlight(string(text))));
 		} else {
@@ -212,26 +212,18 @@ public:
 
 	//! Render the accumulated lines.
 	string Render() const {
-		if (lines.empty()) {
-			return {};
-		}
-		auto out = absl::StrJoin(lines, "\n");
-		out += "\n";
-		return out;
+		return absl::StrJoin(lines, "", [](string *out, const string &line) { absl::StrAppend(out, line, "\n"); });
 	}
 
 private:
 	//! The first-line prefix for a marked entry: `marker` placed in the indent gap so the following
 	//! text starts at `level` columns (short markers are padded, over-long markers push the text right).
-	string MarkerPrefix(idx_t level, const string &marker) const {
+	string MarkerPrefix(idx_t level, std::string_view marker) const {
 		idx_t indent = level * INDENT;
 		idx_t marker_indent = level >= 2 ? (level - 2) * INDENT : 0;
-		auto prefix = absl::StrCat(string(marker_indent, ' '), marker);
-		const auto prefix_width = RenderLength(prefix);
-		if (prefix_width < indent) {
-			prefix.append(indent - prefix_width, ' ');
-		}
-		return prefix;
+		const auto prefix_width = marker_indent + RenderLength(marker);
+		return absl::StrCat(string(marker_indent, ' '), marker,
+		                    string(prefix_width < indent ? indent - prefix_width : 0, ' '));
 	}
 
 	//! Word-wrap budget for content sitting at `indent` columns.

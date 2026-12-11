@@ -2763,15 +2763,14 @@ InsertionOrderPreservingMap<string> PhysicalHashJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 
-	auto condition_info = absl::StrJoin(conditions, "\n", [](string *out, const JoinCondition &join_condition) {
-		absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
-		                ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
-		                join_condition.GetRHS().GetName().GetIdentifierName());
-	});
-	if (predicate) {
-		absl::StrAppend(&condition_info, condition_info.empty() ? "" : "\n", predicate->ToString());
-	}
-	result["Conditions"] = std::move(condition_info);
+	result["Conditions"] = absl::StrCat(
+	    absl::StrJoin(conditions, "\n",
+	                  [](string *out, const JoinCondition &join_condition) {
+		                  absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
+		                                  ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
+		                                  join_condition.GetRHS().GetName().GetIdentifierName());
+	                  }),
+	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : string());
 
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

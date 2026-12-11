@@ -1,8 +1,9 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/charconv.h>
 #include <absl/strings/str_cat.h>
-#include <fast_float/fast_float.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -3678,9 +3679,11 @@ bool wkt_reader::match_number(double &val) {
 	if (pos == end || (*pos != '+' && *pos != '-' && *pos != '.' && !absl::ascii_isdigit(*pos))) {
 		return false;
 	}
-	const auto parsed = fast_float::from_chars_advanced(
-	    pos, end, val,
-	    fast_float::parse_options {fast_float::chars_format::general | fast_float::chars_format::allow_leading_plus});
+	std::string_view number {pos, static_cast<size_t>(end - pos)};
+	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
+		return false;
+	}
+	const auto parsed = absl::from_chars(number.data(), end, val);
 	if (parsed.ec != std::errc {} && parsed.ec != std::errc::result_out_of_range) {
 		return false;
 	}

@@ -42,16 +42,18 @@ string DropInfo::ToString() const {
 		}
 		return absl::StrCat("DEALLOCATE PREPARE ", SQLIdentifier::ToString(GetQualifiedName().Name()), ";");
 	}
-	std::string_view keyword;
-	if (is_routine) {
-		keyword = "ROUTINE";
-	} else if (is_procedure) {
-		keyword = "PROCEDURE";
-	} else if (type == CatalogType::MACRO_ENTRY && !is_macro) {
-		keyword = "FUNCTION";
-	} else {
-		keyword = ParseInfo::TypeToString(type);
-	}
+	const auto keyword = [&]() -> std::string_view {
+		if (is_routine) {
+			return "ROUTINE";
+		}
+		if (is_procedure) {
+			return "PROCEDURE";
+		}
+		if (type == CatalogType::MACRO_ENTRY && !is_macro) {
+			return "FUNCTION";
+		}
+		return ParseInfo::TypeToString(type);
+	}();
 	bool has_base_table = false;
 	string base_table;
 	if (type == CatalogType::TRIGGER_ENTRY && extra_drop_info) {

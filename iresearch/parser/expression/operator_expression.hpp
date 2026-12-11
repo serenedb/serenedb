@@ -52,7 +52,7 @@ private:
 	OperatorExpression();
 
 public:
-	template <class T>
+	template <typename T>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
 		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());

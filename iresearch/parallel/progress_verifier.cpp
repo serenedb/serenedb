@@ -63,7 +63,7 @@ static string FormatPercentage(double fraction) {
 }
 
 static string FormatProgress(const ProgressData &progress) {
-	return absl::StrFormat("done=%g, total=%g", progress.done, progress.total);
+	return absl::StrCat("done=", progress.done, ", total=", progress.total);
 }
 
 ProgressVerifier::PipelineTrace &ProgressVerifier::GetTrace(Pipeline &pipeline) {

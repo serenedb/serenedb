@@ -2033,12 +2033,11 @@ public:
 		auto file_paths = gstate.file_list.GetDisplayFileList(FILE_NAME_LIST_LIMIT + 1);
 		if (!file_paths.empty()) {
 			const auto shown = static_cast<ptrdiff_t>(MinValue<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT));
-			auto file_names = absl::StrJoin(file_paths.begin(), file_paths.begin() + shown, ", ",
-			                                [](string *out, const OpenFileInfo &file) { out->append(file.path); });
-			if (files_loaded > FILE_NAME_LIST_LIMIT) {
-				file_names += ", ...";
-			}
-			input.operator_metrics.AddExtraInfo("Filename(s)", std::move(file_names));
+			input.operator_metrics.AddExtraInfo(
+			    "Filename(s)",
+			    absl::StrCat(absl::StrJoin(file_paths.begin(), file_paths.begin() + shown, ", ",
+			                               [](string *out, const OpenFileInfo &file) { out->append(file.path); }),
+			                 files_loaded > FILE_NAME_LIST_LIMIT ? ", ..." : ""));
 		}
 	}
 

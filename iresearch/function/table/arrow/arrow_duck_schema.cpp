@@ -14,7 +14,7 @@ namespace duckdb {
 namespace {
 
 template <typename T>
-T ParseArrowFormatInteger(std::string_view text, const string &format) {
+T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
 	constexpr fast_float::parse_options kStoSyntax {fast_float::chars_format::allow_leading_plus |
 	                                                fast_float::chars_format::skip_white_space};
 	T value = 0;

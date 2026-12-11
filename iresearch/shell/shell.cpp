@@ -1280,7 +1280,7 @@ static string getTableSchema(duckdb::Connection &con, std::string_view zTable) {
 /*
 ** Build a qualified name: schema.table
 */
-static string buildQualifiedName(const string &zSchema, const string &zTable) {
+static string buildQualifiedName(std::string_view zSchema, std::string_view zTable) {
 	return absl::StrCat(SQLIdentifier::ToString(zSchema), ".", SQLIdentifier::ToString(zTable));
 }
 

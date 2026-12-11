@@ -32,53 +32,31 @@ string AlterSubscriptionInfo::ToString() const {
 			absl::StrAppend(out, " ", SQLIdentifier::ToString(publication));
 		});
 	};
-	std::string_view action;
-	string argument;
-	bool with_options = false;
-	switch (alter_subscription_type) {
-	case AlterSubscriptionType::ENABLE:
-		action = " ENABLE";
-		break;
-	case AlterSubscriptionType::DISABLE:
-		action = " DISABLE";
-		break;
-	case AlterSubscriptionType::SET_CONNECTION:
-		action = " CONNECTION ";
-		argument = SQLString::ToString(connection);
-		break;
-	case AlterSubscriptionType::SET_PUBLICATION:
-		action = " SET PUBLICATION";
-		argument = publication_list();
-		with_options = true;
-		break;
-	case AlterSubscriptionType::ADD_PUBLICATION:
-		action = " ADD PUBLICATION";
-		argument = publication_list();
-		with_options = true;
-		break;
-	case AlterSubscriptionType::DROP_PUBLICATION:
-		action = " DROP PUBLICATION";
-		argument = publication_list();
-		with_options = true;
-		break;
-	case AlterSubscriptionType::REFRESH_PUBLICATION:
-		action = " REFRESH PUBLICATION";
-		with_options = true;
-		break;
-	case AlterSubscriptionType::SKIP:
-		action = " SKIP ";
-		argument = RenderSubscriptionOptions(options);
-		break;
-	case AlterSubscriptionType::RENAME:
-		action = " RENAME TO ";
-		argument = SQLIdentifier::ToString(new_name);
-		break;
-	case AlterSubscriptionType::SET_OPTIONS:
-		action = " SET ";
-		argument = RenderSubscriptionOptions(options);
-		break;
-	}
-	with_options = with_options && !options.empty();
+	const auto [action, argument, takes_options] = [&]() -> std::tuple<std::string_view, string, bool> {
+		switch (alter_subscription_type) {
+		case AlterSubscriptionType::ENABLE:
+			return {" ENABLE", "", false};
+		case AlterSubscriptionType::DISABLE:
+			return {" DISABLE", "", false};
+		case AlterSubscriptionType::SET_CONNECTION:
+			return {" CONNECTION ", SQLString::ToString(connection), false};
+		case AlterSubscriptionType::SET_PUBLICATION:
+			return {" SET PUBLICATION", publication_list(), true};
+		case AlterSubscriptionType::ADD_PUBLICATION:
+			return {" ADD PUBLICATION", publication_list(), true};
+		case AlterSubscriptionType::DROP_PUBLICATION:
+			return {" DROP PUBLICATION", publication_list(), true};
+		case AlterSubscriptionType::REFRESH_PUBLICATION:
+			return {" REFRESH PUBLICATION", "", true};
+		case AlterSubscriptionType::SKIP:
+			return {" SKIP ", RenderSubscriptionOptions(options), false};
+		case AlterSubscriptionType::RENAME:
+			return {" RENAME TO ", SQLIdentifier::ToString(new_name), false};
+		case AlterSubscriptionType::SET_OPTIONS:
+			return {" SET ", RenderSubscriptionOptions(options), false};
+		}
+	}();
+	const bool with_options = takes_options && !options.empty();
 	return absl::StrCat("ALTER SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()), action, argument,
 	                    with_options ? " WITH " : "", with_options ? RenderSubscriptionOptions(options) : string(),
 	                    ";");

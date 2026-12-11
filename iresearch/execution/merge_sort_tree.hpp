@@ -289,7 +289,7 @@ public:
 			{
 				out += "d";
 				for (size_t i = 0; i < level.first.size(); ++i) {
-					const absl::AlphaNum digits(level.first[i]);
+					const auto digits = absl::StrCat(level.first[i]);
 					absl::StrAppend(&out, (i && i % level_width == 0) ? group_separator : separator,
 					                std::string(number_width > digits.size() ? number_width - digits.size() : 0, ' '),
 					                digits);
@@ -303,7 +303,7 @@ public:
 				for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
 					out += " ";
 					for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
-						const absl::AlphaNum digits(level.second[idx + child_nr]);
+						const auto digits = absl::StrCat(level.second[idx + child_nr]);
 						absl::StrAppend(&out,
 						                (idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0)) ? group_separator
 						                                                                               : separator,

@@ -51,19 +51,14 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 			throw InternalException("Unsupported type for postgres copy format");
 		}
 	}();
-	const auto column_list =
-	    column_names.empty()
-	        ? string()
-	        : absl::StrCat("(",
-	                       absl::StrJoin(column_names, ", ",
-	                                     [](string *out, const string &column_name) {
-		                                     absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
-	                                     }),
-	                       ") ");
 	const auto query = absl::StrCat(
 	    "COPY ", schema_name.empty() ? string() : PostgresUtils::WriteIdentifier(schema_name),
-	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_list,
-	    "FROM STDIN (FORMAT ", format_options);
+	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
+	    absl::StrJoin(column_names, ", ",
+	                  [](string *out, const string &column_name) {
+		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
+	                  }),
+	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
 
 	PostgresResult pg_res(PQExecute(context, query.c_str()));
 	auto result = pg_res.res;

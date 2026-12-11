@@ -89,15 +89,16 @@ unique_ptr<AlterInfo> ChangeOwnershipInfo::Copy() const {
 }
 
 string ChangeOwnershipInfo::ToString() const {
-	string owner;
-	if (!owner_path.empty()) {
-		owner = IdentifierPathToSQL(owner_path);
-	} else if (owner_name.empty()) {
-		owner = "NONE";
-	} else {
-		owner = QualifiedName(GetQualifiedName().Catalog(), owner_schema, owner_name)
-		            .ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	}
+	const auto owner = [&]() -> string {
+		if (!owner_path.empty()) {
+			return IdentifierPathToSQL(owner_path);
+		}
+		if (owner_name.empty()) {
+			return "NONE";
+		}
+		return QualifiedName(GetQualifiedName().Catalog(), owner_schema, owner_name)
+		    .ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	}();
 	return absl::StrCat("ALTER ", TypeToString(entry_catalog_type), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " OWNED BY ",
@@ -239,15 +240,12 @@ static string PermissionsTargetToSQL(const AlterPermissionsInfo &info, const Qua
 }
 
 string AlterPermissionsInfo::ToString() const {
-	string targets;
-	if (objects.empty()) {
-		targets = PermissionsTargetToSQL(*this, GetQualifiedName(), func_parameters, has_func_args);
-	} else {
-		targets = absl::StrJoin(objects, ", ", [this](string *out, const ObjectReference &object) {
-			absl::StrAppend(out,
-			                PermissionsTargetToSQL(*this, object.name, object.func_parameters, object.has_func_args));
-		});
-	}
+	const auto targets =
+	    objects.empty() ? PermissionsTargetToSQL(*this, GetQualifiedName(), func_parameters, has_func_args)
+	                    : absl::StrJoin(objects, ", ", [this](string *out, const ObjectReference &object) {
+		                      absl::StrAppend(out, PermissionsTargetToSQL(*this, object.name, object.func_parameters,
+		                                                                  object.has_func_args));
+	                      });
 	if (!new_owner.empty()) {
 		return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
 		                    if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ", targets, " OWNER TO ",

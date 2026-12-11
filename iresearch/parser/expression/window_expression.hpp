@@ -175,7 +175,7 @@ public:
 		}
 	}
 
-	template <class T>
+	template <typename T>
 	static string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
 		const auto &arguments = [&]() -> const auto & {
 			if constexpr (std::is_same_v<T, WindowExpression>) {

@@ -51,15 +51,7 @@ using Vocab = MdBlockVocabulary;
 
 // Maximum Pandoc inline-nesting depth walked by ExtractPandocTextFromVal. Guards
 // against unbounded recursion (stack overflow) on adversarially nested JSON.
-// Sized so the guard is REACHABLE, which at 1000 it was not. Each frame of
-// ExtractPandocTextFromVal costs ~275 bytes (measured: a 512 KB stack dies
-// between depth 900 and 950, a 256 KB stack between 400 and 500). A macOS
-// worker thread gets 512 KB by default, so a cap of 1000 needed ~275 KB of
-// walker plus whatever DuckDB's execution stack was already using -- the
-// process died before the check could fire. That is what it looks like from
-// CI: SIGBUS/SIGSEGV mid-suite, not an error. 200 keeps the walker under
-// ~55 KB on every platform while still allowing ~100 levels of nested
-// emphasis, far past any real document.
+// Sized so the guard is REACHABLE, which at 1000 it was not.
 static constexpr int MAX_PANDOC_DEPTH = 200;
 
 //===--------------------------------------------------------------------===//

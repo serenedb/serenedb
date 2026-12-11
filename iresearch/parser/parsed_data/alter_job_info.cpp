@@ -16,24 +16,18 @@ unique_ptr<AlterInfo> AlterJobInfo::Copy() const {
 }
 
 string AlterJobInfo::ToString() const {
-	std::string_view action;
-	string argument;
-	switch (alter_job_type) {
-	case AlterJobType::SUSPEND:
-		action = " SUSPEND";
-		break;
-	case AlterJobType::RESUME:
-		action = " RESUME";
-		break;
-	case AlterJobType::SET_SCHEDULE:
-		action = " SET SCHEDULE ";
-		argument = CreateJobInfo::ScheduleToString(schedule, parsed_schedule);
-		break;
-	case AlterJobType::RENAME:
-		action = " RENAME TO ";
-		argument = SQLIdentifier::ToString(new_name);
-		break;
-	}
+	const auto [action, argument] = [&]() -> std::pair<std::string_view, string> {
+		switch (alter_job_type) {
+		case AlterJobType::SUSPEND:
+			return {" SUSPEND", ""};
+		case AlterJobType::RESUME:
+			return {" RESUME", ""};
+		case AlterJobType::SET_SCHEDULE:
+			return {" SET SCHEDULE ", CreateJobInfo::ScheduleToString(schedule, parsed_schedule)};
+		case AlterJobType::RENAME:
+			return {" RENAME TO ", SQLIdentifier::ToString(new_name)};
+		}
+	}();
 	return absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    action, argument, ";");
 }

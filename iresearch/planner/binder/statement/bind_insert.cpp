@@ -759,12 +759,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	const auto target = NewRelationChecks();
 
 	auto values_list = node.GetValuesList();
-	BoundStatement root_select;
-	shared_ptr<Binder> select_by_name;
-	const auto bind_by_name = [&]() {
-		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
-			return;
-		}
+	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 		if (values_list) {
 			throw BinderException("INSERT BY NAME can only be used when inserting from a SELECT statement");
 		}
@@ -773,6 +768,13 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		}
 		if (!node.columns.empty()) {
 			throw BinderException("INSERT BY NAME cannot be combined with an explicit column list");
+		}
+	}
+	BoundStatement root_select;
+	shared_ptr<Binder> select_by_name;
+	const auto bind_by_name = [&]() {
+		if (select_by_name || node.column_order != InsertColumnOrder::INSERT_BY_NAME) {
+			return;
 		}
 		D_ASSERT(node.select_statement);
 		select_by_name = Binder::CreateBinder(context, this);

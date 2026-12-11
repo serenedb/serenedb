@@ -76,7 +76,5 @@ sqllogic:*:sdb/duck/duckdb_spatial/join/spatial_join_test.test_slow	slow	takes 3
 sqllogic:*:sdb/pg/index/geo_deferred_matrix.1.gen.test	slow	takes 3 min under asan; dev runs it
 sqllogic:*:sdb/pg/index/geo_deferred_matrix.3.gen.test	slow	takes 4 min under asan; dev runs it
 sqllogic:*:sdb/pg/index/geo_deferred_matrix.6.gen.test	slow	takes 3 min under asan; dev runs it
-sqllogic:*:sdb/pg/simple/json_structure_depth.test	slow	takes 3 min under asan; dev runs it
-sqllogic:*:sdb/pg/simple/nesting_depth.test	slow	takes 4 min under asan; dev runs it
 sqllogic:*:sdb/pg/simple/result_column_limit.test	slow	takes 4 min under asan; dev runs it
 recovery:recovery/range_agg_window_memory.test	memory	peak RSS grows 690 MB under asan (200 MB with its quarantine off, 100 MB in dev), over the test's 384 MiB bound; dev, tsan and msan run it

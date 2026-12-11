@@ -1,0 +1,18 @@
+mode skip https://github.com/serenedb/serenedb/issues/3123
+show-column-names false
+control comparemode duckdb
+
+# description: INSERT with ON CONFLICT DO UPDATE or OR REPLACE checks its column list like a plain INSERT
+
+statement ok
+CREATE TABLE w (i INT UNIQUE, j INT, g AS (j * 2));
+
+statement error Table "w" does not have a column with name "r"
+INSERT INTO w (r) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+statement error Table "w" does not have a column with name "zz"
+INSERT OR REPLACE INTO w (zz) SELECT 1;
+
+query
+SELECT * FROM w;
+----

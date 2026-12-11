@@ -25,9 +25,10 @@ MAX_PARTS = 64
 RECOVERY_RETRY = {"RETRY_ATTEMPTS": "60", "BACKOFF_DURATION": "500ms"}
 RETRY = re.compile(r"^(?:statement|query|system)\s.*\sretry\s+(\S+)\s+backoff\s+(\S+)\s*$", re.M)
 SERVER_WIDE = re.compile(r"^\s*(?:create\s+(?:or\s+replace\s+)?(?:persistent\s+|temporary\s+)?secret"
-                         r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global)\b",
+                         r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global|show\s+all)\b",
                          re.I | re.M)
 OWN_SERVER_MEM_GB = 1.0
+SHARED_SERVER_SETTINGS = {"fsync_mode": "none"}
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
@@ -249,6 +250,10 @@ def retry_seconds(path, env):
     return seconds
 
 
+def suite_of(path, suite):
+    return "internet" if "_internet" in path.name.split(".", 1)[0] else suite
+
+
 def changes_the_server(path):
     return SERVER_WIDE.search(path.read_text(errors="replace")) is not None
 
@@ -300,7 +305,8 @@ def sqllogic_units(ctx, args, skips):
                 cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
                 if inference:
                     timeout = max(timeout, INFERENCE_TIMEOUT)
-                units.append(Unit(uid, "sqllogic", _sqllogic_run(ctx, args, rel, engine, alone=alone),
+                units.append(Unit(uid, suite_of(path, "sqllogic"),
+                                  _sqllogic_run(ctx, args, rel, engine, alone=alone),
                                   cpus=cpus, mem_gb=OWN_SERVER_MEM_GB if alone else 0.3,
                                   fixtures=pool + fixtures, shared=() if alone else shared, cost=cost,
                                   timeout=timeout, group=f"sqllogic:{rel}"))
@@ -457,7 +463,7 @@ def recovery_units(ctx, args, skips):
             continue
         cost, timeout = plan(ctx, uid, 60.0 if rel.endswith(".test_slow") else 10.0)
         timeout = unit_timeout(args, timeout, path, RECOVERY_RETRY)
-        units.append(Unit(uid, "recovery", _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
+        units.append(Unit(uid, suite_of(path, "recovery"), _recovery_run(ctx, args, rel), cpus=2, mem_gb=1.5,
                           fixtures=fixtures, cost=cost, timeout=timeout))
     return units
 
@@ -498,6 +504,6 @@ def fixture_factories(ctx, args):
         return factories
     factories["servers"] = lambda c: ServerPool(c, count=args.servers or max(
         1, c.jobs // c.config.units_per_server), threads=0,
-        extra_env={"POSTGRES_PASSWORD": "postgres"})
+        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SHARED_SERVER_SETTINGS)
     factories["pgref"] = PostgresReference
     return factories

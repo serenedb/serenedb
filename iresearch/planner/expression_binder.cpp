@@ -126,7 +126,7 @@ BindResult ExpressionBinder::BindExpression(unique_ptr<ParsedExpression> &expr, 
 	default:
 		return BindResult(
 		    NotImplementedException("Unimplemented expression class in ExpressionBinder::BindExpression: %s",
-		                            EnumUtil::ToString(expr_ref.GetExpressionClass())));
+		                            magic_enum::enum_name(expr_ref.GetExpressionClass())));
 	}
 }
 

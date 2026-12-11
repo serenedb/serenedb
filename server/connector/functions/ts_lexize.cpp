@@ -36,6 +36,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "catalog/catalog.h"
 #include "catalog/entry/tokenizer.h"
@@ -71,11 +72,10 @@ catalog::Tokenizer::TokenizerWrapper AcquireForRows(
   const auto term_type = pool->Config().term_type;
   if (element.id() == duckdb::LogicalTypeId::VARCHAR &&
       term_type != duckdb::LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("text search dictionary \"", dict_name, "\" produces ",
-              duckdb::LogicalTypeIdToString(term_type),
-              " tokens; pass the dictionary name as a constant"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("text search dictionary \"", dict_name,
+                            "\" produces ", magic_enum::enum_name(term_type),
+                            " tokens; pass the dictionary name as a constant"));
   }
   return irs::analysis::TokenizerPool::Acquire(pool, ctx);
 }

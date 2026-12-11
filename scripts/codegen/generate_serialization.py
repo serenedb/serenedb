@@ -31,8 +31,6 @@ def get_file_list():
         for fname in sorted(os.listdir(source_base)):
             if ".json" not in fname:
                 continue
-            if "_enums.json" in fname:
-                continue
             file_list.append(
                 {
                     "source": os.path.join(source_base, fname),

@@ -3,7 +3,7 @@
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
@@ -71,11 +71,11 @@ DatePartSpecifier GetDateTypePartSpecifier(const string &specifier, const Logica
 		break;
 	}
 
-	const auto type_name = StringUtil::Lower(EnumUtil::ToString(type.id()));
+	const auto type_name = StringUtil::Lower(magic_enum::enum_name(type.id()));
 	throw NotImplementedException("\"%s\" units \"%s\" not recognized", type_name, specifier);
 }
 
-string DatePartUnaryFunctionName(DatePartSpecifier part) {
+std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
 	switch (part) {
 	case DatePartSpecifier::DOW:
 		return DayOfWeekFun::Name;
@@ -88,7 +88,7 @@ string DatePartUnaryFunctionName(DatePartSpecifier part) {
 	case DatePartSpecifier::MICROSECONDS:
 		return MicrosecondsFun::Name;
 	default:
-		return EnumUtil::ToChars(part);
+		return magic_enum::enum_name(part);
 	}
 }
 
@@ -1340,12 +1340,16 @@ int64_t DatePart::NanosecondsOperator::Operation(dtime_ns_t input) {
 	return input.value % Interval::NANOS_PER_MINUTE;
 }
 
+template <int64_t UNIT>
+static inline int64_t FloorRemainder(int64_t value) {
+	const auto remainder = value % UNIT;
+	return remainder < 0 ? remainder + UNIT : remainder;
+}
+
 template <>
 int64_t DatePart::MicrosecondsOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove everything but the second & microsecond part
-	return time.value % Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_MINUTE>(input.value);
 }
 
 template <>
@@ -1425,9 +1429,7 @@ int64_t DatePart::SecondsOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::MinutesOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	auto time = Timestamp::GetTime(input);
-	// remove the hour part, and truncate to minutes
-	return (time.value % Interval::MICROS_PER_HOUR) / Interval::MICROS_PER_MINUTE;
+	return FloorRemainder<Interval::MICROS_PER_HOUR>(input.value) / Interval::MICROS_PER_MINUTE;
 }
 
 template <>
@@ -1455,7 +1457,7 @@ int64_t DatePart::MinutesOperator::Operation(dtime_tz_t input) {
 template <>
 int64_t DatePart::HoursOperator::Operation(timestamp_t input) {
 	D_ASSERT(input.IsFinite());
-	return Timestamp::GetTime(input).value / Interval::MICROS_PER_HOUR;
+	return FloorRemainder<Interval::MICROS_PER_DAY>(input.value) / Interval::MICROS_PER_HOUR;
 }
 
 template <>

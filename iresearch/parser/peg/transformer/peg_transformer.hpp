@@ -65,6 +65,8 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
+#include "iresearch/parser/tableref/showref.hpp"
+#include "iresearch/common/enums/date_part_specifier.hpp"
 
 #include <span>
 

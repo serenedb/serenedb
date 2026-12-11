@@ -1,0 +1,31 @@
+show-column-names false
+
+query
+SELECT list_sort([3, 1, NULL, 2], 'DESC', 'NULLS_FIRST')
+----
+{NULL,3,2,1}
+
+query
+SELECT list_sort([3, 1, NULL, 2], 'ASC', 'NULLS_LAST')
+----
+{1,2,3,NULL}
+
+query
+SELECT list_sort([3, 1, NULL, 2], 'DEFAULT', 'DEFAULT')
+----
+{1,2,3,NULL}
+
+query
+SELECT list_reverse_sort([3, 1, NULL, 2], 'NULLS_FIRST')
+----
+{NULL,3,2,1}
+
+query
+SELECT list_grade_up([3, 1, NULL, 2], 'DESC', 'NULLS_FIRST')
+----
+{3,1,4,2}
+
+statement error
+SELECT list_sort([3, 1, 2], 'NULLS_FIRST')
+----
+<REGEX>:.*unrecognized value "NULLS_FIRST" for enum "OrderType".*

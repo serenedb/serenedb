@@ -265,7 +265,7 @@ static unique_ptr<TopNHeap> CreateTopNHeap(ClientContext &context, const Physica
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("Top-N heap for %s", EnumUtil::ToString(op.sort_key_type));
+		throw NotImplementedException("Top-N heap for %s", magic_enum::enum_name(op.sort_key_type));
 	}
 }
 

@@ -36,7 +36,7 @@ Release binaries are statically linked and built for a baseline architecture:
 | **x86-64** | Intel Haswell, AMD Excavator or newer: x86-64-v3 (AVX2, BMI1, BMI2, FMA and the rest of the level) with AES and PCLMULQDQ |
 | **ARM64** | ARMv8-A with the CRC32 and cryptography extensions (AWS Graviton, Ampere Altra or newer) |
 
-On a CPU that does not report one of these extensions, `serened` exits at startup and names what is missing, for example `serened cannot run on this CPU: it lacks AVX2 BMI1 BMI2 F16C FMA LZCNT MOVBE`. A virtual machine, including the one Docker Desktop runs, can hide extensions the host CPU has. A CPU that predates them altogether can instead stop with an illegal-instruction error before the check runs. Newer CPUs run faster code paths chosen at runtime: AVX-512 on x86-64 and SVE/SVE2 on ARM64 speed up vector search, matrix math and text analysis. More cores mean faster search and analytics — SereneDB parallelizes queries across the available CPUs.
+On a CPU that does not report one of these extensions, `serened` exits at startup and names what is missing, for example `serened cannot run on this CPU: it lacks AVX2 BMI1 BMI2 F16C FMA LZCNT MOVBE`. A virtual machine, including the one Docker Desktop runs, can hide extensions the host CPU has. Newer CPUs run faster code paths chosen at runtime: AVX-512 on x86-64 and SVE/SVE2 on ARM64 speed up vector search, matrix math and text analysis. More cores mean faster search and analytics — SereneDB parallelizes queries across the available CPUs.
 
 ### Memory
 
@@ -61,6 +61,8 @@ Memory use scales with your dataset size, index size and query concurrency. Full
 | **Linux** | Fully supported on any modern 64-bit distribution. Release binaries are statically linked, so there is no system library version to match. |
 | **macOS** | No native binary yet — run it with [Docker](./docker.md). |
 | **Windows** | No native binary yet — run it with [Docker](./docker.md). |
+
+Release binaries look users, groups and host names up in `/etc/passwd`, `/etc/group`, `/etc/hosts` and DNS only. Sources that `/etc/nsswitch.conf` adds through modules, such as sssd, LDAP, systemd or mDNS, are skipped: a statically linked program cannot load them.
 
 ### Open file limit
 

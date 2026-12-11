@@ -41,6 +41,7 @@ Naming is in `.clang-tidy` (clangd shows it), formatting and include order in `.
 ## Libraries
 
 - Never reimplement what abseil, `server/utils/`, `iresearch/utils/` or DuckDB has: use, extend or patch it. No pass-through wrappers around a library call.
+- The exception is `iresearch/utils/startup.cpp`, the entry point of every binary that links iresearch (`-e SdbStart`): it checks that the CPU has what the rest of the binary is built for before any other code runs, glibc's own startup and its first `malloc` included, so it is built for the baseline CPU and makes raw system calls, never calling libc, a library or an inline function another file may have built for the newer CPU.
 - Algorithms: `absl::c_*` over `std::ranges` and iterator pairs (`check-banned-calls`); a projection becomes a lambda; `std::ranges` only for what absl lacks (`unique`, `min`, `to`, views). Loops over `std::views` pipelines.
 - Strings: `absl::StrCat`/`StrAppend`/`StrJoin`/`StrSplit`, `absl::Substitute` for repeated arguments, `absl::StrFormat`/`FPrintF`/`SNPrintF` for printf-like formatting, `fmt` only where none fits. Never the printf family or `std::format` (`check-banned-calls`; the crash handler's `snprintf` is the exception). No streams.
 - Numbers: `fast_float::from_chars`, checking `ec`; never `std::sto*`, `std::from_chars`, `strto*`, `ato*` or the scanf family (`check-banned-calls`).

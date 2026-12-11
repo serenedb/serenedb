@@ -24,7 +24,6 @@
 
 #include <cstddef>
 #include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/cpu_features.hpp>
 
 #include "app/command.h"
 #include "server/utils/asio_ns.h"
@@ -50,7 +49,6 @@ void SetLargeThreadStackSize() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  irs::CheckCpuFeatures(argv[0]);
   sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();
   irs::InitOptimizeRules();

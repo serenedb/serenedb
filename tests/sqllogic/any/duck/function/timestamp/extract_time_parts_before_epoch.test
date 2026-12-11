@@ -1,0 +1,41 @@
+query
+SELECT i, extract(hour FROM ts) AS h, extract(minute FROM ts) AS m, extract(second FROM ts) AS s,
+	extract(millisecond FROM ts) AS ms, extract(microsecond FROM ts) AS us
+FROM (VALUES
+	(1, TIMESTAMP '1969-12-31 23:59:30.5'),
+	(2, TIMESTAMP '1969-12-31 00:00:00'),
+	(3, TIMESTAMP '1900-02-28 13:07:59.999999'),
+	(4, TIMESTAMP '1970-01-01 00:00:00' + to_microseconds(-62135596800000001)),
+	(5, TIMESTAMP '1970-01-01 00:00:00.000001')) t(i, ts)
+ORDER BY i;
+----
+i	h	m	s	ms	us
+1	23	59	30	30500	30500000
+2	0	0	0	0	0
+3	13	7	59	59999	59999999
+4	23	59	59	59999	59999999
+5	0	0	0	0	1
+
+statement ok
+CREATE TABLE before_epoch AS
+SELECT TIMESTAMP '1970-01-01 00:00:00' + to_microseconds(i * 1999999999973) AS ts
+FROM range(-50000, 50001) t(i);
+
+query
+SELECT count(*) FILTER (WHERE ts < TIMESTAMP '1970-01-01 00:00:00') AS before_epoch,
+	count(*) FILTER (WHERE ts < TIMESTAMP '0001-01-01 00:00:00') AS before_year_one, count(*) AS total
+FROM before_epoch;
+----
+before_epoch	before_year_one	total
+50000	18933	100001
+
+query
+SELECT count(*) AS mismatches FROM before_epoch
+WHERE extract(microsecond FROM ts) <> struct_extract(date_part(['microsecond'], ts), 'microsecond')
+	OR extract(millisecond FROM ts) <> struct_extract(date_part(['millisecond'], ts), 'millisecond')
+	OR extract(second FROM ts) <> struct_extract(date_part(['second'], ts), 'second')
+	OR extract(minute FROM ts) <> struct_extract(date_part(['minute'], ts), 'minute')
+	OR extract(hour FROM ts) <> struct_extract(date_part(['hour'], ts), 'hour');
+----
+mismatches
+0

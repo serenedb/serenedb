@@ -43,6 +43,7 @@ class ScalarArg {
  public:
   explicit ScalarArg(const duckdb::Vector& vector) {
     vector.ToUnifiedFormat(_format);
+    _data = duckdb::UnifiedVectorFormat::GetData<T>(_format);
   }
 
   std::optional<T> operator[](duckdb::idx_t row) const {
@@ -50,11 +51,12 @@ class ScalarArg {
     if (!_format.validity.RowIsValid(index)) {
       return std::nullopt;
     }
-    return duckdb::UnifiedVectorFormat::GetData<T>(_format)[index];
+    return _data[index];
   }
 
  private:
   duckdb::UnifiedVectorFormat _format;
+  const T* _data = nullptr;
 };
 
 template<typename T, auto Read>

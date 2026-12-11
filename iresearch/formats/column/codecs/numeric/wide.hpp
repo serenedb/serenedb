@@ -320,9 +320,7 @@ struct WideValues final : State {
     narrow = true;
     least = *lowest;
     most = *highest;
-    base = absl::Uint128High64(most) == absl::Uint128High64(least)
-             ? absl::MakeUint128(absl::Uint128High64(least), 0)
-             : least;
+    base = least;
     lows.resize(data.rows.count);
     low.emplace(data, lows);
     ScratchVector<uint64_t> values(count);
@@ -405,9 +403,12 @@ struct WideValues final : State {
     }
     const uint64_t key = upper ^ kWideBias<W>;
     narrow = true;
-    base = absl::MakeUint128(key, 0);
     least = absl::MakeUint128(key, lo);
     most = absl::MakeUint128(key, hi);
+    base = least;
+    for (auto& lower : lows) {
+      lower -= lo;
+    }
     low.emplace(data, lows);
     return true;
   }

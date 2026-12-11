@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 #if defined(__SSSE3__)
 #include <immintrin.h>
@@ -127,6 +129,38 @@ IRS_FORCE_INLINE V Load(const void* from) noexcept {
 template<typename V>
 IRS_FORCE_INLINE void Store(void* to, const V& v) noexcept {
   std::memcpy(to, &v, sizeof v);
+}
+
+template<int... I, typename V>
+IRS_FORCE_INLINE auto Shuffle(const V& v) noexcept {
+  return __builtin_shufflevector(v, v, I...);
+}
+
+template<int... I, typename V>
+IRS_FORCE_INLINE auto Shuffle(const V& a, const V& b) noexcept {
+  return __builtin_shufflevector(a, b, I...);
+}
+
+template<bool kUpper, typename V>
+IRS_FORCE_INLINE V InterleaveBlocks(const V& a, const V& b) noexcept {
+  constexpr size_t kN = kLanes<V>;
+  constexpr size_t kBlock = std::min(kN, 16 / sizeof(Element<V>));
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      a, b,
+      (I - I % kBlock + size_t{kUpper} * kBlock / 2 + I % kBlock / 2 +
+       I % 2 * kN)...);
+  }(std::make_index_sequence<kN>{});
+}
+
+template<typename V>
+IRS_FORCE_INLINE V InterleaveLower(const V& a, const V& b) noexcept {
+  return InterleaveBlocks<false>(a, b);
+}
+
+template<typename V>
+IRS_FORCE_INLINE V InterleaveUpper(const V& a, const V& b) noexcept {
+  return InterleaveBlocks<true>(a, b);
 }
 
 #if defined(__x86_64__)
@@ -376,8 +410,8 @@ IRS_FORCE_INLINE Element<V> ReduceAdd(const V& v) noexcept {
   } else {
     static_assert(kLanes<V> == 4);
     const auto o = Opaque(v);
-    const auto s = o + __builtin_shufflevector(o, o, 2, 3, 0, 1);
-    return (s + __builtin_shufflevector(s, s, 1, 0, 3, 2))[0];
+    const auto s = o + Shuffle<2, 3, 0, 1>(o);
+    return (s + Shuffle<1, 0, 3, 2>(s))[0];
   }
 }
 

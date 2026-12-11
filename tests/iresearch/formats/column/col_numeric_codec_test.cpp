@@ -1563,6 +1563,37 @@ TEST_F(ColNumericCodecTest, BitpackingPacksEveryWidth) {
   }
 }
 
+TEST_F(ColNumericCodecTest, ExtendedUnpackDecodesEveryWidthInBothHighWords) {
+  namespace numeric = irs::codecs::numeric;
+  constexpr uint64_t kScale = 3;
+  std::vector<uint64_t> values(numeric::kBlockValues);
+  std::vector<uint64_t> out(2 * numeric::kBlockValues);
+  for (unsigned bits = 1; bits <= numeric::kMostExtendedBits; ++bits) {
+    SCOPED_TRACE("width " + std::to_string(bits));
+    for (uint64_t i = 0; i < values.size(); ++i) {
+      values[i] = Mix(bits * numeric::kBlockValues + i) >> (64 - bits);
+    }
+    std::vector<uint64_t> packed(numeric::PackedBytes(bits) / sizeof(uint64_t));
+    numeric::Pack<uint64_t>(bits, values.data(), packed.data(), 0);
+    for (const bool sign_extend : {false, true}) {
+      const numeric::Extension extension{
+        .base = 0 - (uint64_t{1} << (bits - 1)) * kScale,
+        .scale = kScale,
+        .high = 7,
+        .sign_extend = sign_extend,
+      };
+      numeric::UnpackExtend(bits, packed.data(), extension, out.data());
+      for (uint64_t i = 0; i < values.size(); ++i) {
+        const uint64_t low = values[i] * kScale + extension.base;
+        const uint64_t sign = static_cast<int64_t>(low) < 0 ? ~uint64_t{0} : 0;
+        ASSERT_EQ(out[2 * i], low) << "row " << i;
+        ASSERT_EQ(out[2 * i + 1], sign_extend ? sign : extension.high)
+          << "row " << i;
+      }
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, RunsOfEveryLength) {
   constexpr uint64_t kRows = 50000;
   std::vector<int64_t> values;

@@ -197,17 +197,28 @@ struct SplitNumber {
 template <class T>
 [[gnu::always_inline]] inline bool FastDecimal(const char *value, idx_t size, const char *limit, T &out, char separator,
                                                uint8_t width, uint8_t scale) {
+	static constexpr idx_t MAX_DIGITS = 19;
+	static constexpr bool WIDE = std::is_same<T, hugeint_t>::value;
 	SplitNumber split;
-	if (width > 18 || !SplitDecimalDigits(value, size, limit, separator, split) ||
+	if ((!WIDE && width > 18) || !SplitDecimalDigits(value, size, limit, separator, split) ||
 	    split.integer_digits > static_cast<idx_t>(width - scale) || split.fraction_digits > scale) {
+		return false;
+	}
+	const idx_t missing_digits = scale - split.fraction_digits;
+	if (WIDE && (split.integer_digits + split.fraction_digits > MAX_DIGITS || missing_digits > MAX_DIGITS)) {
 		return false;
 	}
 	uint64_t joined;
 	if (!JoinedDigits(split, limit, joined)) {
 		return false;
 	}
-	const auto result = static_cast<int64_t>(joined * PowerOfTen(scale - split.fraction_digits));
-	out = static_cast<T>(split.negative ? -result : result);
+	if constexpr (WIDE) {
+		const auto result = hugeint_t::FromUint128(absl::uint128(joined) * PowerOfTen(missing_digits));
+		out = split.negative ? -result : result;
+	} else {
+		const auto result = static_cast<int64_t>(joined * PowerOfTen(missing_digits));
+		out = static_cast<T>(split.negative ? -result : result);
+	}
 	return true;
 }
 
@@ -386,10 +397,8 @@ struct TextParse {
 	template <class T>
 	[[gnu::always_inline]] static TextParsed Decimal(const char *value, idx_t size, const char *limit, char separator,
 	                                                 uint8_t width, uint8_t scale, T &out) {
-		if constexpr (sizeof(T) <= sizeof(int64_t)) {
-			if (FastDecimal<T>(value, size, limit, out, separator, width, scale)) {
-				return Parsed(size);
-			}
+		if (FastDecimal<T>(value, size, limit, out, separator, width, scale)) {
+			return Parsed(size);
 		}
 		return DecimalSlow<T>(value, size, separator, width, scale, out);
 	}

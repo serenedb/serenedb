@@ -734,13 +734,13 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row) {
       auto& entry = duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
         multirange)[row];
       auto& child = duckdb::ListVector::GetChildMutable(multirange);
-      duckdb::RecursiveUnifiedVectorFormat format;
-      duckdb::Vector::RecursiveToUnifiedFormat(child, format);
+      const auto format = ranges::RecursiveFormat(child);
+      const ranges::RangeReader<T> reader{format};
       ranges::Multirange<T> values;
       values.reserve(entry.length);
       for (duckdb::idx_t i = 0; i < entry.length; ++i) {
-        values.push_back(ranges::ReadRange<T>(
-          format, format.unified.sel->get_index(entry.offset + i)));
+        values.push_back(
+          reader[format.unified.sel->get_index(entry.offset + i)]);
       }
       values = ranges::Normalize<Traits>(std::move(values));
       for (duckdb::idx_t i = 0; i < values.size(); ++i) {

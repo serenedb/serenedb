@@ -114,10 +114,6 @@ option(
     OFF
 )
 
-if(SDB_IVF_BUILD_CUDA AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "SDB_IVF_BUILD_CUDA requires Linux")
-endif()
-
 option(
     SDB_TPC_EXTENSIONS
     "link the tpch and tpcds extensions, whose data generators are under the TPC End User License Agreement"
@@ -561,7 +557,7 @@ else()
     # TODO(mbkkt) think about -lrt -lpthread -ldl
     string(APPEND SDB_DEFAULT_LIBS " -lc -lm")
 endif()
-if(SDB_STATIC AND NOT SDB_IVF_BUILD_CUDA)
+if(SDB_STATIC)
     set(SDB_DEFAULT_LIBS "-static ${SDB_DEFAULT_LIBS}")
 endif()
 set(CMAKE_CXX_STANDARD_LIBRARIES ${SDB_DEFAULT_LIBS})

@@ -112,8 +112,9 @@ SequenceView Buffer::ReadableView(size_t length, ReadCursor &cursor) noexcept {
 	if (length == 0 || !_consumed) {
 		return {};
 	}
-	if (!cursor.at) {
-		cursor = {FirstReadable(), length};
+	const size_t consumed = _total_consumed.load(std::memory_order_relaxed);
+	if (!cursor.at || cursor.consumed != consumed) {
+		cursor = {FirstReadable(), length, consumed};
 	}
 	auto &[at, left] = cursor;
 	for (;;) {

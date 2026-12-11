@@ -115,7 +115,6 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
       return Frame{.status = FrameStatus::TooLarge};
     }
     if (const auto view = _recv.ReadableView(*total, _wait); !view.Empty()) {
-      _wait = {};
       const auto flat = view.Copy(_scratch);
       _recv.Consume(*total);
       const auto split = ParseFrame(flat, kind, max_len);

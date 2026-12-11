@@ -133,6 +133,7 @@ struct BufferOffset {
 struct ReadCursor {
 	BufferOffset at;
 	size_t left = 0;
+	size_t consumed = 0;
 };
 
 inline std::string_view AsChars(std::span<const uint8_t> bytes) {

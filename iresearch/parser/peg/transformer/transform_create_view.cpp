@@ -113,7 +113,8 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
 					throw InvalidInputException("security_invoker option must be a constant value");
 				}
-				auto value = StringUtil::Lower(option_entry.second->Cast<ConstantExpression>().GetLiteral().text);
+				auto &literal = option_entry.second->Cast<ConstantExpression>().GetLiteral();
+				auto value = StringUtil::Lower(literal.kind == LiteralKind::INTEGER ? literal.ToString() : literal.text);
 				info->security_invoker = value == "true" || value == "t" || value == "on" || value == "1";
 				continue;
 			}

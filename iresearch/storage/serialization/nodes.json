@@ -1634,7 +1634,8 @@
         "type": "string"
       }
     ],
-    "pointer_type": "none"
+    "pointer_type": "none",
+    "custom_implementation": true
   },
   {
     "class": "interval_t",

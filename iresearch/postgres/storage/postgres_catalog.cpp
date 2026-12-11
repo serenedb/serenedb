@@ -49,8 +49,12 @@ string PostgresCatalog::GetConnectDisplay() {
 	}
 	// `postgres://<host>[:<port>]` — standard postgres URI shorthand. dbname is already shown
 	// via current_database in the prompt, so it's omitted here.
+	const auto connection = [&] {
+		const absl::MutexLock rds_token_lock(rds_token_mutex);
+		return connection_string;
+	}();
 	std::string_view host, port;
-	for (std::string_view pair : absl::StrSplit(connection_string, ' ', absl::SkipEmpty())) {
+	for (std::string_view pair : absl::StrSplit(connection, ' ', absl::SkipEmpty())) {
 		auto eq = pair.find('=');
 		if (eq == std::string_view::npos) {
 			continue;

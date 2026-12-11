@@ -235,7 +235,7 @@ string IcebergTransform::PartitionValueToString(const Value &partition_value) co
 		return absl::StrFormat("%04d-%02d", year, month);
 	}
 	case IcebergTransformType::YEAR: {
-		return std::to_string(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
+		return absl::StrCat(Date::EPOCH_YEAR + partition_value.GetValue<int32_t>());
 	}
 	case IcebergTransformType::HOUR: {
 		int64_t hours = partition_value.GetValue<int32_t>();

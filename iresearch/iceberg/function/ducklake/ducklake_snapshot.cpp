@@ -1,5 +1,9 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_snapshot.hpp"
 
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -27,7 +31,7 @@ string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
 	int64_t next_catalog_id = serializer.next_catalog_id;
 	int64_t next_file_id = serializer.next_file_id;
 
-	const auto SNAPSHOT_SQL = R"(
+	constexpr std::string_view SNAPSHOT_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_snapshot VALUES
 			(
 				%d,	-- snapshot_id
@@ -38,17 +42,17 @@ string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
 			);
 	)";
 
-	return StringUtil::Format(SNAPSHOT_SQL,
-	                          // snapshot_id
-	                          snapshot_id,
-	                          // snapshot_time
-	                          Timestamp::ToString(snapshot_time),
-	                          // schema_version
-	                          schema_version,
-	                          // next_catalog_id
-	                          next_catalog_id,
-	                          // next_file_id
-	                          next_file_id);
+	return absl::StrFormat(SNAPSHOT_SQL,
+	                       // snapshot_id
+	                       snapshot_id,
+	                       // snapshot_time
+	                       Timestamp::ToString(snapshot_time),
+	                       // schema_version
+	                       schema_version,
+	                       // next_catalog_id
+	                       next_catalog_id,
+	                       // next_file_id
+	                       next_file_id);
 }
 
 int64_t DuckLakeSnapshot::AddSchema(const string &schema_name) {

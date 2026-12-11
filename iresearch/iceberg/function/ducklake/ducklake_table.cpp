@@ -1,6 +1,10 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -146,7 +150,7 @@ string DuckLakeTable::FinalizeEntry(int64_t schema_id, const map<timestamp_t, Du
 
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, false, timestamp_t(0), snapshots);
 
-	const auto TABLE_SQL = R"(
+	constexpr std::string_view TABLE_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_table VALUES(
 			%d, -- table_id
 			'%s', -- table_uuid
@@ -159,23 +163,23 @@ string DuckLakeTable::FinalizeEntry(int64_t schema_id, const map<timestamp_t, Du
 		);
 	)";
 
-	return StringUtil::Format(TABLE_SQL,
-	                          // table_id
-	                          table_id,
-	                          // table_uuid
-	                          table_uuid,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // schema_id
-	                          schema_id,
-	                          // table_name
-	                          table_name,
-	                          // path
-	                          "",
-	                          // path_is_relative
-	                          "false");
+	return absl::StrFormat(TABLE_SQL,
+	                       // table_id
+	                       table_id,
+	                       // table_uuid
+	                       table_uuid,
+	                       // begin_snapshot
+	                       snapshot_ids.first,
+	                       // end_snapshot
+	                       snapshot_ids.second,
+	                       // schema_id
+	                       schema_id,
+	                       // table_name
+	                       table_name,
+	                       // path
+	                       "",
+	                       // path_is_relative
+	                       "false");
 }
 
 } // namespace ducklake

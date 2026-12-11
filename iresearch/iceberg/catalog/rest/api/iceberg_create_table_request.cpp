@@ -19,6 +19,8 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 IcebergCreateTableRequest::IcebergCreateTableRequest(string name_p, shared_ptr<IcebergTableSchema> schema_p,
@@ -257,7 +259,7 @@ string IcebergCreateTableRequest::CreateTableToJSON(bool stage_create) const {
 
 	auto properties = writer.CreateObject();
 	root_object.Add("properties", properties);
-	properties.AddString("format-version", std::to_string(iceberg_version));
+	properties.AddString("format-version", absl::AlphaNum(iceberg_version).Piece());
 	for (auto &property : table_properties) {
 		properties.AddString(property.first, property.second);
 	}

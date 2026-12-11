@@ -25,6 +25,8 @@
 #include "iresearch/iceberg/rest_catalog/objects/load_credentials_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 
+#include <fast_float/fast_float.h>
+
 #include <chrono>
 #include <thread>
 
@@ -352,22 +354,17 @@ static idx_t GetPollDelay(ClientContext &context, const HTTPResponse &response, 
 		return fallback_ms;
 	}
 	auto retry_after = response.GetHeaderValue("Retry-After");
-	try {
-		auto seconds = std::stoull(retry_after);
-		return NumericCast<idx_t>(MinValue<uint64_t>(seconds * 1000, 60000));
-	} catch (std::exception &e) {
-		auto error = ErrorData(e);
-		DUCKDB_LOG(context, IcebergLogType,
-		           "Iceberg server-side scan planning ignored invalid Retry-After header '%s': %s", retry_after,
-		           error.Message());
+	uint64_t seconds = 0;
+	if (fast_float::from_chars_advanced(retry_after.data(), retry_after.data() + retry_after.size(), seconds,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
+		DUCKDB_LOG(context, IcebergLogType, "Iceberg server-side scan planning ignored invalid Retry-After header '%s'",
+		           retry_after);
 		// HTTP-date Retry-After values are uncommon here; retain exponential polling for values we cannot parse.
 		return fallback_ms;
-	} catch (...) { // LCOV_EXCL_START
-		DUCKDB_LOG(context, IcebergLogType,
-		           "Iceberg server-side scan planning ignored invalid Retry-After header '%s': unknown exception",
-		           retry_after);
-		return fallback_ms;
-	} // LCOV_EXCL_STOP
+	}
+	return NumericCast<idx_t>(MinValue<uint64_t>(seconds, 60) * 1000);
 }
 
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {

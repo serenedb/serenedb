@@ -2,7 +2,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/string.hpp"
-#include "iresearch/common/to_string.hpp"
+#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -51,7 +51,7 @@ struct DuckLakeUtils {
 		string end_snapshot;
 		if (has_end) {
 			auto &snapshot = snapshots.at(end);
-			end_snapshot = to_string(snapshot.snapshot_id.GetIndex());
+			end_snapshot = absl::StrCat(snapshot.snapshot_id.GetIndex());
 		} else {
 			end_snapshot = "NULL";
 		}
@@ -62,17 +62,7 @@ struct DuckLakeUtils {
 		auto &type_map = GetDuckLakeTypeMap();
 
 		if (StringUtil::StartsWith(type_string, "decimal")) {
-			D_ASSERT(type_string[7] == '(');
-			D_ASSERT(type_string.back() == ')');
-			auto start = type_string.find('(');
-			auto end = type_string.rfind(')');
-			auto raw_digits = type_string.substr(start + 1, end - start);
-			auto digits = StringUtil::Split(raw_digits, ',');
-			D_ASSERT(digits.size() == 2);
-
-			auto width = std::stoi(digits[0]);
-			auto scale = std::stoi(digits[1]);
-			return LogicalType::DECIMAL(width, scale);
+			return IcebergColumnDefinition::ParseDecimalType(type_string);
 		}
 
 		for (auto it : type_map) {

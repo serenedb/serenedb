@@ -62,15 +62,15 @@ unordered_map<string, string> GetManifestMetadataMap(const IcebergTableMetadata 
 	writer.SetRoot(schema_root_obj);
 	IcebergCreateTableRequest::PopulateSchema(writer, schema_root_obj, table_metadata.GetSchemaFromId(schema_id));
 	result.emplace("schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN));
-	result.emplace("schema-id", std::to_string(schema_id));
+	result.emplace("schema-id", absl::StrCat(schema_id));
 
 	auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
 	if (!partition_spec) {
 		throw InvalidConfigurationException(absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
 	}
 	result.emplace("partition-spec", partition_spec->FieldsToJSONString());
-	result.emplace("partition-spec-id", std::to_string(partition_spec_id));
-	result.emplace("format-version", std::to_string(format_version));
+	result.emplace("partition-spec-id", absl::StrCat(partition_spec_id));
+	result.emplace("format-version", absl::StrCat(format_version));
 	result.emplace("content", content == IcebergManifestContentType::DATA ? "data" : "deletes");
 	return result;
 }
@@ -265,8 +265,8 @@ static IcebergManifestListEntry CreateManifestListEntry(sequence_number_t sequen
 	// Rewrites can use a historical spec even when the table's current spec is unpartitioned.
 	auto partition_spec_it = table_metadata.partition_specs.find(manifest_partition_spec_id);
 	if (partition_spec_it == table_metadata.partition_specs.end()) {
-		throw InvalidConfigurationException("Cannot find partition spec with id " +
-		                                    std::to_string(manifest_partition_spec_id));
+		throw InvalidConfigurationException(
+		    absl::StrCat("Cannot find partition spec with id ", manifest_partition_spec_id));
 	}
 	auto &partition_spec = partition_spec_it->second;
 	if (partition_spec.IsPartitioned()) {

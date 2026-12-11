@@ -13,9 +13,8 @@
 #include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
-
-#include <map>
 
 namespace duckdb {
 
@@ -145,7 +144,7 @@ void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input,
 }
 
 void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input,
-                      std::map<string, RewriteBucket> &per_partition) {
+                      absl::btree_map<string, RewriteBucket> &per_partition) {
 	bool capped;
 	idx_t remaining = RemainingRewriteCap(input, capped);
 	for (auto &kv : per_partition) {
@@ -233,7 +232,7 @@ string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
 	return out;
 }
 
-void CollectPartitionedCandidates(std::map<string, RewriteBucket> &per_partition,
+void CollectPartitionedCandidates(absl::btree_map<string, RewriteBucket> &per_partition,
                                   const vector<IcebergManifestListEntry> &manifest_files,
                                   const RewriteDataFilesPlanInput &input, int32_t default_spec_id) {
 	for (const auto &list_entry : manifest_files) {
@@ -319,7 +318,7 @@ RewritePlan PlanRewrite(ClientContext &context, RewriteDataFilesPlanInput input)
 		CollectUnpartitionedCandidates(bucket, manifest_files, input, default_spec_id, plan.target_file_size_bytes);
 		SelectCandidates(plan, input, bucket);
 	} else {
-		std::map<string, RewriteBucket> per_partition;
+		absl::btree_map<string, RewriteBucket> per_partition;
 		CollectPartitionedCandidates(per_partition, manifest_files, input, default_spec_id);
 		SelectCandidates(plan, input, per_partition);
 	}

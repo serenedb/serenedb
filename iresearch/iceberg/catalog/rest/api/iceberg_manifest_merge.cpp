@@ -13,6 +13,7 @@
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
 #include <string>
@@ -67,7 +68,7 @@ T ParseIntProperty(ClientContext &context, const char *property_name, const stri
 	DUCKDB_LOG_WARNING(context,
 	                   "Invalid value '%s' for Iceberg table property '%s'; expected a positive integer, using "
 	                   "default value '%s'.",
-	                   value, property_name, std::to_string(fallback));
+	                   value, property_name, absl::StrCat(fallback));
 	return fallback;
 }
 

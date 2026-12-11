@@ -3,6 +3,9 @@
 #include "iresearch/common/string.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -68,13 +71,13 @@ bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
 
 string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
-	string parent_column = this->parent_column.IsValid() ? to_string(this->parent_column.GetIndex()) : "NULL";
+	string parent_column = this->parent_column.IsValid() ? absl::StrCat(this->parent_column.GetIndex()) : "NULL";
 	auto initial_default =
 	    this->initial_default.IsNull() ? "NULL" : absl::StrCat("'", this->initial_default.ToString(), "'");
 	auto default_value = this->default_value.IsNull() ? "NULL" : absl::StrCat("'", this->default_value.ToString(), "'");
 	auto nulls_allowed = this->nulls_allowed ? "true" : "false";
 
-	const auto COLUMN_SQL = R"(
+	constexpr std::string_view COLUMN_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_column VALUES
 			(
 				%d, -- column_id
@@ -93,33 +96,33 @@ string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, Du
 			);
 	)";
 
-	return StringUtil::Format(COLUMN_SQL,
-	                          //! column_id
-	                          column_id,
-	                          //! begin_snapshot
-	                          snapshot_ids.first,
-	                          //! end_snapshot
-	                          snapshot_ids.second,
-	                          //! table_id
-	                          table_id,
-	                          //! column_order
-	                          column_order,
-	                          //! column_name
-	                          column_name,
-	                          //! column_type
-	                          column_type,
-	                          //! initial_default
-	                          initial_default,
-	                          //! default_value
-	                          default_value,
-	                          //! nulls_allowed
-	                          nulls_allowed,
-	                          //! parent_column
-	                          parent_column,
-	                          //! default_value_type
-	                          "literal",
-	                          //! default_value_dialect
-	                          "duckdb");
+	return absl::StrFormat(COLUMN_SQL,
+	                       //! column_id
+	                       column_id,
+	                       //! begin_snapshot
+	                       snapshot_ids.first,
+	                       //! end_snapshot
+	                       snapshot_ids.second,
+	                       //! table_id
+	                       table_id,
+	                       //! column_order
+	                       column_order,
+	                       //! column_name
+	                       column_name,
+	                       //! column_type
+	                       column_type,
+	                       //! initial_default
+	                       initial_default,
+	                       //! default_value
+	                       default_value,
+	                       //! nulls_allowed
+	                       nulls_allowed,
+	                       //! parent_column
+	                       parent_column,
+	                       //! default_value_type
+	                       "literal",
+	                       //! default_value_dialect
+	                       "duckdb");
 }
 
 } // namespace ducklake

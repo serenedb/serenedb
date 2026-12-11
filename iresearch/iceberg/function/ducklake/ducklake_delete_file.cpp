@@ -1,6 +1,10 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -76,7 +80,7 @@ string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, vector<DuckLakeDataFi
 	auto &data_file = all_data_files[referenced_data_file];
 	int64_t data_file_id = data_file.data_file_id.GetIndex();
 
-	const auto DELETE_FILE_SQL = R"(
+	constexpr std::string_view DELETE_FILE_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_delete_file VALUES (
 			%d, -- delete_file_id
 			%d, -- table_id
@@ -94,33 +98,33 @@ string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, vector<DuckLakeDataFi
 		);
 	)";
 
-	return StringUtil::Format(DELETE_FILE_SQL,
-	                          // delete_file_id
-	                          delete_file_id,
-	                          // table_id
-	                          table_id,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // data_file_id
-	                          data_file_id,
-	                          // path
-	                          path,
-	                          // path_is_relative
-	                          "false",
-	                          // format
-	                          file_format,
-	                          // delete_count
-	                          record_count,
-	                          // file_size_bytes
-	                          file_size_bytes,
-	                          // footer_size
-	                          "NULL",
-	                          // encryption_key
-	                          "NULL",
-	                          // partial_max
-	                          "NULL");
+	return absl::StrFormat(DELETE_FILE_SQL,
+	                       // delete_file_id
+	                       delete_file_id,
+	                       // table_id
+	                       table_id,
+	                       // begin_snapshot
+	                       snapshot_ids.first,
+	                       // end_snapshot
+	                       snapshot_ids.second,
+	                       // data_file_id
+	                       data_file_id,
+	                       // path
+	                       path,
+	                       // path_is_relative
+	                       "false",
+	                       // format
+	                       file_format,
+	                       // delete_count
+	                       record_count,
+	                       // file_size_bytes
+	                       file_size_bytes,
+	                       // footer_size
+	                       "NULL",
+	                       // encryption_key
+	                       "NULL",
+	                       // partial_max
+	                       "NULL");
 }
 
 } // namespace ducklake

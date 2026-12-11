@@ -50,7 +50,10 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -92,7 +95,7 @@ static string GetNumericStats(const unordered_map<int32_t, int64_t> &stats, int6
 	if (it == stats.end()) {
 		return "NULL";
 	}
-	return to_string(it->second);
+	return absl::StrCat(it->second);
 }
 
 struct IcebergToDuckLakeBindData : public TableFunctionData {
@@ -326,7 +329,7 @@ public:
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot;");
 		sql.push_back("DELETE FROM {METADATA_CATALOG}.ducklake_snapshot_changes;");
 
-		const auto SCHEMA_VERSION_SQL = R"(
+		constexpr std::string_view SCHEMA_VERSION_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_schema_versions VALUES(
 				%llu, -- begin_snapshot
 				%llu, -- schema_version
@@ -334,7 +337,7 @@ public:
 			);
 		)";
 
-		const auto FILE_COLUMN_STATS_SQL = R"(
+		constexpr std::string_view FILE_COLUMN_STATS_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(
 				%d, -- data_file_id
 				%d, -- table_id
@@ -349,7 +352,7 @@ public:
 			);
 		)";
 
-		const auto FILE_PARTITION_VALUE_SQL = R"(
+		constexpr std::string_view FILE_PARTITION_VALUE_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_file_partition_value VALUES(
 				%d, -- data_file_id
 				%d, -- table_id
@@ -358,7 +361,7 @@ public:
 			);
 		)";
 
-		const auto TABLE_STATS_SQL = R"(
+		constexpr std::string_view TABLE_STATS_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_table_stats VALUES(
 				%d, -- table_id
 				%d, -- record_count
@@ -367,7 +370,7 @@ public:
 			);
 		)";
 
-		const auto TABLE_COLUMN_STATS_SQL = R"(
+		constexpr std::string_view TABLE_COLUMN_STATS_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(
 				%d, -- table_id
 				%d, -- column_id
@@ -379,7 +382,7 @@ public:
 			);
 		)";
 
-		const auto SNAPSHOT_CHANGES_SQL = R"(
+		constexpr std::string_view SNAPSHOT_CHANGES_SQL = R"(
 			INSERT INTO {METADATA_CATALOG}.ducklake_snapshot_changes VALUES(
 				%d, -- snapshot_id
 				'%s', -- changes_made
@@ -404,9 +407,9 @@ public:
 				new_schema_version.table_uuids.insert(snapshot.created_table.begin(), snapshot.created_table.end());
 				new_schema_version.table_uuids.insert(snapshot.altered_table.begin(), snapshot.altered_table.end());
 				//! Push a new schema version
-				schema_versions.push_back(new_schema_version);
+				schema_versions.push_back(std::move(new_schema_version));
 			}
-			sql.push_back(insert_statement);
+			sql.push_back(std::move(insert_statement));
 		}
 
 		//! ducklake_schema
@@ -418,8 +421,7 @@ public:
 				//! FIXME: we *could* assign it to the earliest snapshot in existence???
 				continue;
 			}
-			auto insert_statement = schema.FinalizeEntry(snapshots);
-			sql.push_back(insert_statement);
+			sql.push_back(schema.FinalizeEntry(snapshots));
 		}
 
 		//! ducklake_table
@@ -428,36 +430,31 @@ public:
 
 			auto &schema = schemas.at(table.schema_name);
 			auto schema_id = schema.schema_id.GetIndex();
-			auto insert_statement = table.FinalizeEntry(schema_id, snapshots);
-			sql.push_back(insert_statement);
+			sql.push_back(table.FinalizeEntry(schema_id, snapshots));
 
 			int64_t table_id = table.table_id.GetIndex();
 			//! ducklake_partition_info
 			for (auto &partition : table.all_partitions) {
-				auto insert_statement = partition->FinalizeEntry(table_id, serializer, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(partition->FinalizeEntry(table_id, serializer, snapshots));
 				D_ASSERT(partition->partition_id.IsValid());
 				auto partition_id = partition->partition_id.GetIndex();
 				//! ducklake_partition_column
 				for (idx_t i = 0; i < partition->columns.size(); i++) {
 					auto &column = partition->columns[i];
-					auto insert_statement = column.FinalizeEntry(table_id, partition_id, i);
-					sql.push_back(insert_statement);
+					sql.push_back(column.FinalizeEntry(table_id, partition_id, i));
 				}
 			}
 
 			//! ducklake_column
 			for (auto &column : table.all_columns) {
-				auto insert_statement = column.FinalizeEntry(table_id, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(column.FinalizeEntry(table_id, snapshots));
 			}
 
 			unordered_map<int32_t, DuckLakeColumnStats> column_stats;
 
 			//! ducklake_data_file
 			for (auto &data_file : table.all_data_files) {
-				auto insert_statement = data_file.FinalizeEntry(table_id, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(data_file.FinalizeEntry(table_id, snapshots));
 
 				auto data_file_id = data_file.data_file_id.GetIndex();
 				auto &start_snapshot = snapshots.at(data_file.start_snapshot);
@@ -515,28 +512,27 @@ public:
 					                     ? "NULL"
 					                     : absl::StrCat("'", stats.upper_bound->ToString(), "'");
 
-					auto insert_statement = StringUtil::Format(FILE_COLUMN_STATS_SQL,
-					                                           // data_file_id
-					                                           data_file_id,
-					                                           // table_id
-					                                           table_id,
-					                                           // column_id
-					                                           column_id,
-					                                           // column_size_bytes
-					                                           column_size_bytes,
-					                                           // value_count
-					                                           value_count,
-					                                           // null_count
-					                                           null_count.ToString(),
-					                                           // min_value
-					                                           min_value,
-					                                           // max_value
-					                                           max_value,
-					                                           // contains_nan
-					                                           contains_nan,
-					                                           // extra_stats
-					                                           "NULL");
-					sql.push_back(std::move(insert_statement));
+					sql.push_back(absl::StrFormat(FILE_COLUMN_STATS_SQL,
+					                              // data_file_id
+					                              data_file_id,
+					                              // table_id
+					                              table_id,
+					                              // column_id
+					                              column_id,
+					                              // column_size_bytes
+					                              column_size_bytes,
+					                              // value_count
+					                              value_count,
+					                              // null_count
+					                              null_count.ToString(),
+					                              // min_value
+					                              min_value,
+					                              // max_value
+					                              max_value,
+					                              // contains_nan
+					                              contains_nan,
+					                              // extra_stats
+					                              "NULL"));
 
 					if (!data_file.has_end && !column.has_end && !column.IsNested()) {
 						//! This data file is currently active, collect stats for it
@@ -570,16 +566,16 @@ public:
 					} else {
 						partition_value = absl::StrCat("'", partition_it->second.get().value.ToString(), "'");
 					}
-					auto values = StringUtil::Format(FILE_PARTITION_VALUE_SQL,
-					                                 // data_file_id
-					                                 data_file_id,
-					                                 // table_id
-					                                 table_id,
-					                                 // partition_key_index
-					                                 partition_key_index,
-					                                 // partition_value
-					                                 partition_value);
-					sql.push_back(absl::StrCat(" ", values));
+					auto &values = sql.emplace_back(" ");
+					absl::StrAppendFormat(&values, FILE_PARTITION_VALUE_SQL,
+					                      // data_file_id
+					                      data_file_id,
+					                      // table_id
+					                      table_id,
+					                      // partition_key_index
+					                      partition_key_index,
+					                      // partition_value
+					                      partition_value);
 				}
 			}
 
@@ -610,16 +606,15 @@ public:
 
 			if (!column_stats.empty()) {
 				//! FIXME: for v2 compatibility this uses the 'record_count' as the 'next_row_id'
-				auto insert_statement = StringUtil::Format(TABLE_STATS_SQL,
-				                                           // table_id
-				                                           table_id,
-				                                           // record_count
-				                                           record_count,
-				                                           // next_row_id
-				                                           record_count,
-				                                           // file_size_bytes
-				                                           file_size_bytes);
-				sql.push_back(std::move(insert_statement));
+				sql.push_back(absl::StrFormat(TABLE_STATS_SQL,
+				                              // table_id
+				                              table_id,
+				                              // record_count
+				                              record_count,
+				                              // next_row_id
+				                              record_count,
+				                              // file_size_bytes
+				                              file_size_bytes));
 			}
 
 			//! ducklake_table_column_stats
@@ -633,22 +628,21 @@ public:
 				    stats.min_value.IsNull() ? "NULL" : absl::StrCat("'", stats.min_value.ToString(), "'");
 				auto max_value =
 				    stats.max_value.IsNull() ? "NULL" : absl::StrCat("'", stats.max_value.ToString(), "'");
-				auto insert_statement = StringUtil::Format(TABLE_COLUMN_STATS_SQL,
-				                                           // table_id
-				                                           table_id,
-				                                           // column_id
-				                                           column_id,
-				                                           // contains_null
-				                                           contains_null,
-				                                           // contains_nan
-				                                           contains_nan,
-				                                           // min_value
-				                                           min_value,
-				                                           // max_value
-				                                           max_value,
-				                                           // extra_stats
-				                                           "NULL");
-				sql.push_back(std::move(insert_statement));
+				sql.push_back(absl::StrFormat(TABLE_COLUMN_STATS_SQL,
+				                              // table_id
+				                              table_id,
+				                              // column_id
+				                              column_id,
+				                              // contains_null
+				                              contains_null,
+				                              // contains_nan
+				                              contains_nan,
+				                              // min_value
+				                              min_value,
+				                              // max_value
+				                              max_value,
+				                              // extra_stats
+				                              "NULL"));
 			}
 		}
 
@@ -666,13 +660,13 @@ public:
 				auto &table = table_it->second;
 				auto table_id = table.table_id.GetIndex();
 
-				sql.push_back(StringUtil::Format(SCHEMA_VERSION_SQL,
-				                                 //! begin_snapshot
-				                                 snapshot_id,
-				                                 //! schema_version
-				                                 schema_version,
-				                                 //! table_id
-				                                 table_id));
+				sql.push_back(absl::StrFormat(SCHEMA_VERSION_SQL,
+				                              //! begin_snapshot
+				                              snapshot_id,
+				                              //! schema_version
+				                              schema_version,
+				                              //! table_id
+				                              table_id));
 			}
 		}
 
@@ -737,18 +731,17 @@ public:
 				changes.push_back(absl::StrCat("altered_table:", table_id));
 			}
 			auto snapshot_id = snapshot.snapshot_id.GetIndex();
-			auto insert_statement = StringUtil::Format(SNAPSHOT_CHANGES_SQL,
-			                                           // snapshot_id
-			                                           snapshot_id,
-			                                           // changes_made
-			                                           absl::StrJoin(changes, ","),
-			                                           // author
-			                                           "NULL",
-			                                           // commit_message
-			                                           "NULL",
-			                                           // commit_extra_info
-			                                           "NULL");
-			sql.push_back(std::move(insert_statement));
+			sql.push_back(absl::StrFormat(SNAPSHOT_CHANGES_SQL,
+			                              // snapshot_id
+			                              snapshot_id,
+			                              // changes_made
+			                              absl::StrJoin(changes, ","),
+			                              // author
+			                              "NULL",
+			                              // commit_message
+			                              "NULL",
+			                              // commit_extra_info
+			                              "NULL"));
 		}
 		sql.push_back("COMMIT TRANSACTION;");
 

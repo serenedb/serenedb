@@ -1,5 +1,9 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_partition_column.hpp"
 
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -28,7 +32,7 @@ DuckLakePartitionColumn::DuckLakePartitionColumn(const IcebergPartitionSpecField
 }
 
 string DuckLakePartitionColumn::FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index) {
-	const auto PARTITION_COLUMN_SQL = R"(
+	constexpr std::string_view PARTITION_COLUMN_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_partition_column VALUES(
 			%d, -- partition_id
 			%d, -- table_id
@@ -38,17 +42,17 @@ string DuckLakePartitionColumn::FinalizeEntry(int64_t table_id, int64_t partitio
 		);
 	)";
 
-	return StringUtil::Format(PARTITION_COLUMN_SQL,
-	                          // partition_id
-	                          partition_id,
-	                          // table_id
-	                          table_id,
-	                          // partition_key_index
-	                          partition_key_index,
-	                          // column_id
-	                          column_id,
-	                          // transform
-	                          transform);
+	return absl::StrFormat(PARTITION_COLUMN_SQL,
+	                       // partition_id
+	                       partition_id,
+	                       // table_id
+	                       table_id,
+	                       // partition_key_index
+	                       partition_key_index,
+	                       // column_id
+	                       column_id,
+	                       // transform
+	                       transform);
 }
 
 } // namespace ducklake

@@ -230,16 +230,7 @@ static string GenerateMetaDataUrl(FileSystem &fs, const string &meta_path, strin
 
 string IcebergTableMetadata::GetTableVersionFromHint(const string &meta_path, FileSystem &fs,
                                                      string version_file = DEFAULT_VERSION_HINT_FILE) {
-	auto version_file_path = fs.JoinPath(meta_path, version_file);
-	auto version_file_content = IcebergUtils::FileToString(version_file_path, fs);
-
-	try {
-		return version_file_content;
-	} catch (std::invalid_argument &e) {
-		throw InvalidConfigurationException("Iceberg version hint file contains invalid value");
-	} catch (std::out_of_range &e) {
-		throw InvalidConfigurationException("Iceberg version hint file contains invalid value");
-	}
+	return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
 }
 
 bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {

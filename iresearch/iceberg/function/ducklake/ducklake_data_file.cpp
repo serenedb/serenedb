@@ -1,6 +1,10 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_data_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_format.h>
+
+#include <string_view>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -31,7 +35,7 @@ string DuckLakeDataFile::FinalizeEntry(int64_t table_id, const map<timestamp_t, 
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
 	int64_t partition_id = partition.partition_id.GetIndex();
 
-	const auto DATA_FILE_SQL = R"(
+	constexpr std::string_view DATA_FILE_SQL = R"(
 		INSERT INTO {METADATA_CATALOG}.ducklake_data_file VALUES(
 			%d, -- data_file_id
 			%d, -- table_id
@@ -52,39 +56,39 @@ string DuckLakeDataFile::FinalizeEntry(int64_t table_id, const map<timestamp_t, 
 		);
 	)";
 
-	return StringUtil::Format(DATA_FILE_SQL,
-	                          // data_file_id
-	                          data_file_id,
-	                          // table_id
-	                          table_id,
-	                          // begin_snapshot
-	                          snapshot_ids.first,
-	                          // end_snapshot
-	                          snapshot_ids.second,
-	                          // file_order
-	                          "NULL",
-	                          // path
-	                          path,
-	                          // path_is_relative
-	                          "False",
-	                          // file_format
-	                          "parquet",
-	                          // record_count
-	                          record_count,
-	                          // file_size_bytes
-	                          file_size_bytes,
-	                          // footer_size
-	                          "NULL",
-	                          // row_id_start
-	                          "NULL",
-	                          // partition_id
-	                          partition_id,
-	                          // encryption_key
-	                          "NULL",
-	                          // mapping_id
-	                          "NULL",
-	                          // partial_max
-	                          "NULL");
+	return absl::StrFormat(DATA_FILE_SQL,
+	                       // data_file_id
+	                       data_file_id,
+	                       // table_id
+	                       table_id,
+	                       // begin_snapshot
+	                       snapshot_ids.first,
+	                       // end_snapshot
+	                       snapshot_ids.second,
+	                       // file_order
+	                       "NULL",
+	                       // path
+	                       path,
+	                       // path_is_relative
+	                       "False",
+	                       // file_format
+	                       "parquet",
+	                       // record_count
+	                       record_count,
+	                       // file_size_bytes
+	                       file_size_bytes,
+	                       // footer_size
+	                       "NULL",
+	                       // row_id_start
+	                       "NULL",
+	                       // partition_id
+	                       partition_id,
+	                       // encryption_key
+	                       "NULL",
+	                       // mapping_id
+	                       "NULL",
+	                       // partial_max
+	                       "NULL");
 }
 
 } // namespace ducklake

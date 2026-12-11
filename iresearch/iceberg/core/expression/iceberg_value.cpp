@@ -11,6 +11,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -393,18 +394,6 @@ bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &re
 	return false;
 }
 
-std::vector<uint8_t> HexStringToBytes(const std::string &hex) {
-	std::vector<uint8_t> bytes;
-	D_ASSERT(hex.size() % 2 == 0);
-	bytes.reserve(hex.size() / 2);
-
-	for (size_t i = 0; i < hex.size(); i += 2) {
-		uint8_t byte = std::stoi(hex.substr(i, 2), nullptr, 16);
-		bytes.push_back(byte);
-	}
-	return bytes;
-}
-
 SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalType &column_type,
                                              SerializeBound bound_type, const IcebergMetricsConfig &metrics_config) {
 	switch (column_type.id()) {
@@ -577,14 +566,12 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 		if (input_value.type() != LogicalType::VARCHAR) {
 			return SerializeResult(column_type, input_value);
 		}
-		// get const data ptr for the string value
-		auto val = input_value.GetValue<string>();
-		auto bytes = HexStringToBytes(val);
-		auto serialized_const_data_ptr = const_data_ptr_cast<uint8_t>(bytes.data());
-		// create blob value of int32
-		auto ret_val = Value::BLOB(serialized_const_data_ptr, bytes.size());
-		auto ret = SerializeResult(column_type, ret_val);
-		return ret;
+		const auto &hex = StringValue::Get(input_value);
+		string bytes;
+		if (!absl::HexStringToBytes(hex, &bytes)) {
+			throw ConversionException("Cannot write a blob bound from '%s': it is not a hex string", hex);
+		}
+		return SerializeResult(column_type, Value::BLOB(const_data_ptr_cast(bytes.data()), bytes.size()));
 	}
 	case LogicalTypeId::BOOLEAN: {
 		//! Iceberg serializes boolean bounds as a single byte: 0x00 = false, 0x01 = true.

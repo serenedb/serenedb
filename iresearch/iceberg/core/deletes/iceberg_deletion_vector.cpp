@@ -7,6 +7,7 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <zlib.h>
 
 namespace duckdb {
@@ -236,7 +237,7 @@ vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const vector<data_t> &blo
 	auto props = writer.CreateObject();
 	blob_meta.Add("properties", props);
 	props.AddString("referenced-data-file", referenced_data_file);
-	props.AddString("cardinality", std::to_string(cardinality));
+	props.AddString("cardinality", absl::AlphaNum(cardinality).Piece());
 	auto footer_payload = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
 
 	const idx_t footer_payload_size = footer_payload.size();

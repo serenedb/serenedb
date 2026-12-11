@@ -12,6 +12,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
 
 namespace duckdb {
@@ -58,7 +59,7 @@ static const IcebergSnapshotMetricItem SNAPSHOT_METRIC_KEYS[] = {
 
 static const idx_t SNAPSHOT_METRIC_KEYS_SIZE = sizeof(SNAPSHOT_METRIC_KEYS) / sizeof(IcebergSnapshotMetricItem);
 
-static string MetricsTypeToString(IcebergSnapshotMetricType type) {
+static std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
 	for (idx_t i = 0; i < SNAPSHOT_METRIC_KEYS_SIZE; i++) {
 		auto &item = SNAPSHOT_METRIC_KEYS[i];
 		if (item.type == type) {
@@ -306,7 +307,7 @@ void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
 case_insensitive_map_t<string> IcebergSnapshotMetrics::ToString() const {
 	case_insensitive_map_t<string> result;
 	for (auto &entry : metrics) {
-		result[MetricsTypeToString(entry.first)] = std::to_string(entry.second);
+		result[MetricsTypeToString(entry.first)] = absl::StrCat(entry.second);
 	}
 	return result;
 }

@@ -271,6 +271,39 @@ TEST(HttpClientTest, ReadsBodiesAsTheyArrive) {
   EXPECT_EQ(read("/late", options).first, "hello world");
 }
 
+TEST(HttpClientTest, ReadsALargeBodyThatTricklesInWithGaps) {
+  std::string body(300000, 'x');
+  for (size_t i = 0; i < body.size(); i += 4096) {
+    body[i] = static_cast<char>('a' + i / 4096 % 26);
+  }
+  Server server{[&](const std::string&, const std::string&) {
+    return Reply{
+      .bytes = Ok(body), .piece = 16384, .gap = std::chrono::milliseconds{15}};
+  }};
+  const auto url = server.Url("/");
+  auto response = Fetch({.url = url, .expected_bytes = body.size()}, Fast());
+  EXPECT_EQ(response.status, 200);
+  EXPECT_TRUE(response.error.empty()) << response.error;
+  EXPECT_EQ(response.body, body);
+}
+
+TEST(HttpClientTest, FailsByItsDeadlineWhenTheServerStopsShort) {
+  Server server{[](const std::string&, const std::string&) {
+    return Reply{
+      .bytes = absl::StrCat("HTTP/1.1 200 OK\r\nContent-Length: 300000\r\n\r\n",
+                            std::string(100000, 'x')),
+      .hold = true};
+  }};
+  auto options = Fast();
+  options.retries = 0;
+  options.timeout = std::chrono::milliseconds{300};
+  const auto url = server.Url("/");
+  const auto start = Clock::now();
+  auto response = Fetch({.url = url, .expected_bytes = 300000}, options);
+  EXPECT_EQ(response.error, "Timeout was reached");
+  EXPECT_LT(Clock::now() - start, std::chrono::seconds{5});
+}
+
 TEST(HttpClientTest, ReconnectsWhenThePooledConnectionDied) {
   Server server{[](const std::string&, const std::string&) {
     return Reply{Ok("once"), true};

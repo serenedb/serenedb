@@ -40,8 +40,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <utility>
 #include <cmath>
+#include <ranges>
+#include <utility>
 
 namespace duckdb {
 
@@ -1790,24 +1791,20 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 	switch (type.id()) {
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT: {
-		bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
-		string ret = is_unnamed ? "(" : "{";
+		const bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
 		auto &child_types = StructType::GetChildTypes(type);
 		auto &struct_values = StructValue::GetChildren(value);
-		for (idx_t i = 0; i < struct_values.size(); i++) {
-			auto &name = child_types[i].first;
-			auto &child = struct_values[i];
-			const char *separator = i < struct_values.size() - 1 ? ", " : "";
-			if (is_unnamed) {
-				absl::StrAppend(&ret, child_to_sql(child), separator);
-			} else {
-				absl::StrAppend(&ret, "'", StringUtil::Replace(name.GetIdentifierName(), "'", "''"), "': ",
-				                child_to_sql(child), separator);
-			}
-		}
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
-		absl::StrAppend(&ret, is_unnamed && struct_values.size() == 1 ? "," : "", is_unnamed ? ")" : "}");
-		return ret;
+		return absl::StrCat(is_unnamed ? "(" : "{",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, struct_values.size()), ", ",
+		                                  [&](string *out, idx_t i) {
+			                                  if (!is_unnamed) {
+				                                  SQLStringFormatter()(out, child_types[i].first);
+				                                  out->append(": ");
+			                                  }
+			                                  out->append(child_to_sql(struct_values[i]));
+		                                  }),
+		                    is_unnamed && struct_values.size() == 1 ? "," : "", is_unnamed ? ")" : "}");
 	}
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY: {
@@ -1822,14 +1819,13 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 		// A bare `MAP {...}` literal infers its element types from the entries
 		// (and `MAP {}` infers MAP(INTEGER, INTEGER)), so it does not faithfully
 		// round-trip on its own. Append an explicit cast to the real type
-		auto &entries = MapValue::GetChildren(value);
-		string ret = "MAP {";
-		for (idx_t i = 0; i < entries.size(); i++) {
-			auto &kv = StructValue::GetChildren(entries[i]);
-			absl::StrAppend(&ret, i > 0 ? ", " : "", child_to_sql(kv[0]), ": ", child_to_sql(kv[1]));
-		}
-		absl::StrAppend(&ret, "}::", type.ToString());
-		return ret;
+		return absl::StrCat("MAP {",
+		                    absl::StrJoin(MapValue::GetChildren(value), ", ",
+		                                  [&](string *out, const Value &entry) {
+			                                  auto &kv = StructValue::GetChildren(entry);
+			                                  absl::StrAppend(out, child_to_sql(kv[0]), ": ", child_to_sql(kv[1]));
+		                                  }),
+		                    "}::", type.ToString());
 	}
 	case LogicalTypeId::UNION: {
 		auto union_tag = UnionValue::GetTag(value);

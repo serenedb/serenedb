@@ -1083,7 +1083,7 @@ public:
 			if (render_width > max_width) {
 				max_width = render_width;
 			}
-			output = string();
+			output.clear();
 			return;
 		}
 		output += c;

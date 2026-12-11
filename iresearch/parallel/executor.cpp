@@ -395,6 +395,7 @@ void Executor::CancelTasks() {
 	for (auto &pipeline : finished) {
 		pipeline->ClearStates();
 	}
+	NotifyFinished();
 }
 
 bool Executor::WorkOnTasks() {

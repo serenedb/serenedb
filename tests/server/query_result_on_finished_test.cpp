@@ -257,6 +257,30 @@ TEST(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {
   ExpectAnswers(con);
 }
 
+TEST(QueryResultOnFinished, FiresOnTheThreadThatClosesOrReplacesARunningQuery) {
+  auto db = GatedInstance(false);
+  duckdb::Connection con{db};
+
+  auto closed = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
+  ASSERT_TRUE(gGate.AwaitParked());
+  FinishCount on_close;
+  closed->OnFinished(on_close.Callback());
+  EXPECT_EQ(on_close.Count(), 0U);
+  closed->Close();
+  EXPECT_EQ(on_close.Count(), 1U);
+  EXPECT_EQ(on_close.Thread(), std::this_thread::get_id());
+
+  gGate.Reset(false);
+  auto replaced = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
+  ASSERT_TRUE(gGate.AwaitParked());
+  FinishCount on_replace;
+  replaced->OnFinished(on_replace.Callback());
+  EXPECT_EQ(on_replace.Count(), 0U);
+  ExpectAnswers(con);
+  EXPECT_EQ(on_replace.Count(), 1U);
+  EXPECT_EQ(on_replace.Thread(), std::this_thread::get_id());
+}
+
 TEST(QueryResultOnFinished, FiresAtOnceOutsideTheContextLockOnAFinishedQuery) {
   auto db = app::NewInstance();
   duckdb::Connection con{db};

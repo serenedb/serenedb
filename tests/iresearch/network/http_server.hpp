@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
@@ -49,6 +50,9 @@ struct Reply {
   std::string bytes;
   bool close = false;
   bool hang = false;
+  size_t piece = 0;
+  std::chrono::milliseconds gap{0};
+  bool hold = false;
 };
 
 struct Certificate {
@@ -227,7 +231,21 @@ class Server {
           }
           goto done;
         }
-        write(reply.bytes);
+        if (reply.piece == 0) {
+          write(reply.bytes);
+        }
+        for (size_t at = 0; reply.piece != 0 && at < reply.bytes.size();
+             at += reply.piece) {
+          if (at != 0) {
+            std::this_thread::sleep_for(reply.gap);
+          }
+          write(std::string_view{reply.bytes}.substr(at, reply.piece));
+        }
+        if (reply.hold) {
+          while (read(chunk, sizeof(chunk)) > 0) {
+          }
+          goto done;
+        }
         if (reply.close) {
           goto done;
         }

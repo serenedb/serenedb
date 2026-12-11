@@ -194,7 +194,7 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 		return;
 	}
 	idx_t unused = 1;
-	while (parameters.contains(absl::AlphaNum(unused).Piece())) {
+	while (parameters.contains(absl::StrCat(unused))) {
 		unused++;
 	}
 	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);

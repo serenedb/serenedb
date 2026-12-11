@@ -51,7 +51,7 @@ string SelectNode::ToString() const {
 	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : string(),
 	    sample && sample->is_percentage ? "%" : "", sample ? " (" : "",
 	    sample ? magic_enum::enum_name(sample->method) : std::string_view(), has_seed ? ", " : "",
-	    has_seed ? absl::AlphaNum(sample->seed.GetIndex()).Piece() : std::string_view(), sample ? ")" : "",
+	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : "",
 	    ResultModifiersToString());
 }
 

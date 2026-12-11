@@ -24,7 +24,7 @@ string TableRef::SampleToString() const {
 	const bool has_seed = sample->seed.IsValid();
 	return absl::StrCat(" TABLESAMPLE ", magic_enum::enum_name(sample->method), "(", sample->sample_size.ToString(),
 	                    " ", sample->is_percentage ? "PERCENT" : "ROWS", ")", has_seed ? "REPEATABLE (" : "",
-	                    has_seed ? absl::AlphaNum(sample->seed.GetIndex()).Piece() : std::string_view(),
+	                    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(),
 	                    has_seed ? ")" : "");
 }
 

@@ -795,7 +795,7 @@ string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parser, st
 			}
 			int item_num = start;
 			const auto list = absl::StrJoin(items, "", [&](string *out, const string &item) {
-				absl::StrAppend(out, ordered ? absl::AlphaNum(item_num++).Piece() : std::string_view("-"),
+				absl::StrAppend(out, ordered ? absl::StrCat(item_num++) : std::string_view("-"),
 				                ordered ? ". " : " ", item, "\n");
 			});
 			result = absl::StrCat(list, "\n");

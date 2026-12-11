@@ -741,7 +741,8 @@ FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, Exp
 	if (min_type == StringStatsType::TRUNCATED_STATS && constant.GetSize() == min.GetSize() &&
 	    min_string_length.IsValid() && min_string_length.GetIndex() > constant.GetSize() &&
 	    CompareStringStats(constant, min, min_type) == 0) {
-		min_bound = absl::StrCat(min.AsView(), std::string_view("\0", 1));
+		min_bound = min.AsView();
+		min_bound.push_back('\0');
 		min = string_t(min_bound);
 		min_type = StringStatsType::EXACT_STATS;
 	}

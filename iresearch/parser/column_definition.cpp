@@ -179,7 +179,7 @@ string ColumnDefinition::ToSQLString() const {
 	    has_compression ? " USING COMPRESSION " : "",
 	    has_compression ? CompressionTypeToString(CompressionType()) : std::string_view(),
 	    has_level ? "(compression_level = " : "",
-	    has_level ? absl::AlphaNum(compression_level).Piece() : std::string_view(), has_level ? ")" : "");
+	    has_level ? absl::StrCat(compression_level) : std::string_view(), has_level ? ")" : "");
 }
 
 //===--------------------------------------------------------------------===//

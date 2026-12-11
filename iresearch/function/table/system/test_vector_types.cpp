@@ -274,7 +274,7 @@ static unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context, Tabl
 			throw NotImplementedException("Unimplemented type for test_vector_types");
 		}
 
-		names.emplace_back(i > 0 ? absl::StrCat("test_vector", i + 1) : string("test_vector"));
+		names.emplace_back(i > 0 ? absl::StrCat("test_vector", i + 1) : "test_vector");
 		return_types.push_back(input_val.type());
 		result->types.push_back(input_val.type());
 	}

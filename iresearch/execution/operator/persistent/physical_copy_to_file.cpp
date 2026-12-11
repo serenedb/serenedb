@@ -4322,8 +4322,8 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCopyToFile", "FlushBatch",
 			           {{"file", ready_file_state->path},
-			            {"rows", absl::AlphaNum(batch_analyzer.current_batch_size).Piece()},
-			            {"size", absl::AlphaNum(batch_analyzer.current_batch_size_bytes).Piece()},
+			            {"rows", absl::StrCat(batch_analyzer.current_batch_size)},
+			            {"size", absl::StrCat(batch_analyzer.current_batch_size_bytes)},
 			            {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
 			if (UsesLegacyCopyBatchAPI(function)) {
 				FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state, *prepared_batch);

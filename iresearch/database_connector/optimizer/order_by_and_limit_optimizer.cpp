@@ -326,7 +326,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 				const bool has_offset = topn.offset > 0;
 				order_by_and_limit_bind_data.limit_clause =
 				    absl::StrCat(" LIMIT ", topn.limit, has_offset ? " OFFSET " : "",
-				                 has_offset ? absl::AlphaNum(topn.offset).Piece() : std::string_view());
+				                 has_offset ? absl::StrCat(topn.offset) : std::string_view());
 				op = std::move(op->children[0]);
 				return;
 			}
@@ -390,9 +390,9 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		}
 		order_by_and_limit_bind_data.limit_clause = absl::StrCat(
 		    has_limit ? " LIMIT " : "",
-		    has_limit ? absl::AlphaNum(limit.limit_val.GetConstantValue()).Piece() : std::string_view(),
+		    has_limit ? absl::StrCat(limit.limit_val.GetConstantValue()) : std::string_view(),
 		    has_offset ? " OFFSET " : "",
-		    has_offset ? absl::AlphaNum(limit.offset_val.GetConstantValue()).Piece() : std::string_view());
+		    has_offset ? absl::StrCat(limit.offset_val.GetConstantValue()) : std::string_view());
 		op = std::move(op->children[0]);
 		return;
 	}

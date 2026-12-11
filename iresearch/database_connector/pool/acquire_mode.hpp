@@ -37,7 +37,7 @@ struct AcquireModeHelpers {
 		case AcquireMode::TRY:
 			return "try";
 		default:
-			throw PoolException(absl::StrCat("Invalid unsupported acquire mode: d", static_cast<int>(mode)));
+			throw PoolException(absl::StrCat("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
 		}
 	}
 };

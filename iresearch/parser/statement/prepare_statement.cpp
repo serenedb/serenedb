@@ -23,7 +23,7 @@ unique_ptr<SQLStatement> PrepareStatement::Copy() const {
 string PrepareStatement::ToString() const {
 	vector<const LogicalType *> hints;
 	for (idx_t i = 1;; i++) {
-		auto hint = parameter_type_hints.find(absl::AlphaNum(i).Piece());
+		auto hint = parameter_type_hints.find(absl::StrCat(i));
 		if (hint == parameter_type_hints.end()) {
 			break;
 		}

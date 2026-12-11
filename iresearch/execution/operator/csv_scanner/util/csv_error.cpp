@@ -113,7 +113,7 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	const bool has_row = print_line && !error_to_throw.csv_row.empty();
 	const auto error = absl::StrCat(
 	    print_line ? "CSV Error on Line: " : "",
-	    print_line ? absl::AlphaNum(error_to_throw_row).Piece() : std::string_view(), print_line ? "\n" : "",
+	    print_line ? absl::StrCat(error_to_throw_row) : std::string_view(), print_line ? "\n" : "",
 	    has_row ? "Original Line: " : "", has_row ? std::string_view(error_to_throw.csv_row) : std::string_view(),
 	    has_row ? "\n" : "",
 	    error_to_throw.full_error_message.empty() ? error_to_throw.error_message : error_to_throw.full_error_message);
@@ -464,10 +464,10 @@ CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const ve
 	        options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
 	        header_set ? "* Header is set to '"
 	                   : "* Set header (header = true) if your CSV has a header, or (header = false) if it doesn't\n",
-	        header_set ? absl::AlphaNum(options.dialect_options.header.GetValue()).Piece() : std::string_view(),
+	        header_set ? absl::StrCat(options.dialect_options.header.GetValue()) : std::string_view(),
 	        header_set ? "'. Consider unsetting it.\n" : "",
 	        skip_set ? "* Skip is set to '" : "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n",
-	        skip_set ? absl::AlphaNum(options.dialect_options.skip_rows.GetValue()).Piece() : std::string_view(),
+	        skip_set ? absl::StrCat(options.dialect_options.skip_rows.GetValue()) : std::string_view(),
 	        skip_set ? "'. Consider unsetting it.\n" : "",
 	        options.ignore_errors.GetValue() ? ""
 	                                         : "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n",
@@ -491,9 +491,9 @@ CSVError CSVError::SniffingError(const CSVReaderOptions &options, const string &
 	    state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
 	    columns_set ? "* Columns are set as: \"" : "", columns_set ? set_columns.ToString() : string(),
 	    columns_set ? "\", and they contain: " : "",
-	    columns_set ? absl::AlphaNum(set_columns.Size()).Piece() : std::string_view(),
+	    columns_set ? absl::StrCat(set_columns.Size()) : std::string_view(),
 	    columns_set ? " columns. It does not match the number of columns found by the sniffer: " : "",
-	    columns_set ? absl::AlphaNum(max_columns_found).Piece() : std::string_view(),
+	    columns_set ? absl::StrCat(max_columns_found) : std::string_view(),
 	    columns_set ? ". Verify the columns parameter is correctly set.\n" : "",
 	    "* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n",
 	    delimiter_set ? "* Delimiter is set to '" : "* Set delimiter (e.g., delim=',')\n",

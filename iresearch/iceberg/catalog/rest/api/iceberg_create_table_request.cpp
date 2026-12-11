@@ -259,7 +259,7 @@ string IcebergCreateTableRequest::CreateTableToJSON(bool stage_create) const {
 
 	auto properties = writer.CreateObject();
 	root_object.Add("properties", properties);
-	properties.AddString("format-version", absl::AlphaNum(iceberg_version).Piece());
+	properties.AddString("format-version", absl::StrCat(iceberg_version));
 	for (auto &property : table_properties) {
 		properties.AddString(property.first, property.second);
 	}

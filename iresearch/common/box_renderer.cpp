@@ -231,13 +231,13 @@ BoxRendererImplementation::BoxRendererImplementation(BoxRendererConfig config_p,
 
 void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered_rows) {
 	footer.column_count_str = absl::StrCat(result.ColumnCount(), result.ColumnCount() > 1 ? " columns" : " column");
-	footer.row_count_str = absl::StrCat(FormatNumber(absl::AlphaNum(row_count).Piece()), " rows");
+	footer.row_count_str = absl::StrCat(FormatNumber(absl::StrCat(row_count)), " rows");
 	bool has_limited_rows = config.limit > 0 && row_count == config.limit;
 	if (has_limited_rows) {
 		footer.row_count_str = "? rows";
 	}
 	if (config.large_number_rendering == LargeNumberRendering::FOOTER && !has_limited_rows) {
-		string readable_str = TryFormatLargeNumber(absl::AlphaNum(row_count).Piece());
+		string readable_str = TryFormatLargeNumber(absl::StrCat(row_count));
 		if (!readable_str.empty()) {
 			footer.readable_rows_str = absl::StrCat(row_count, " total");
 			footer.row_count_str = absl::StrCat(readable_str, " rows");
@@ -246,8 +246,8 @@ void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered
 	footer.has_hidden_rows = rendered_rows < row_count;
 	if (footer.has_hidden_rows) {
 		absl::StrAppend(&footer.shown_str, has_limited_rows ? ">" : "",
-		                has_limited_rows ? FormatNumber(absl::AlphaNum(config.limit - 1).Piece()) : string(),
-		                has_limited_rows ? " rows, " : "", FormatNumber(absl::AlphaNum(rendered_rows).Piece()),
+		                has_limited_rows ? FormatNumber(absl::StrCat(config.limit - 1)) : string(),
+		                has_limited_rows ? " rows, " : "", FormatNumber(absl::StrCat(rendered_rows)),
 		                " shown");
 	}
 	footer.must_show_footer = has_limited_rows || footer.has_hidden_rows || row_count == 0;

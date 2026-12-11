@@ -327,9 +327,9 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 		render_width = PerColumnWidth();
 	}
 	if (table.estimated_size.IsValid()) {
-		const absl::AlphaNum estimated_size(table.estimated_size.GetIndex());
-		const auto formatted = duckdb::BoxRenderer::TryFormatLargeNumber(estimated_size.Piece(), decimal_sep);
-		estimated_size_text = absl::StrCat(formatted.empty() ? estimated_size.Piece() : formatted, " rows");
+		const auto estimated_size = absl::StrCat(table.estimated_size.GetIndex());
+		const auto formatted = duckdb::BoxRenderer::TryFormatLargeNumber(estimated_size, decimal_sep);
+		estimated_size_text = absl::StrCat(formatted.empty() ? estimated_size : formatted, " rows");
 		estimated_size_length = ShellState::RenderLength(estimated_size_text);
 		if (estimated_size_length.GetIndex() + 4 > render_width) {
 			render_width = estimated_size_length.GetIndex() + 4;
@@ -433,7 +433,7 @@ static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo>
 		state.Print(absl::StrCat(
 		    table.database_name, ".", table.schema_name, ".", table.table_name, table.is_view ? " (view" : " (table",
 		    has_size ? ", ~" : "",
-		    has_size ? absl::AlphaNum(table.estimated_size.GetIndex()).Piece() : std::string_view(),
+		    has_size ? absl::StrCat(table.estimated_size.GetIndex()) : "",
 		    has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns, "\n"));
 	}
 }

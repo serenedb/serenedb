@@ -400,7 +400,7 @@ public:
 
 	~HashJoinGlobalSinkState() override {
 		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "GetData",
-		           {{"total_probe_matches", absl::AlphaNum(hash_table->total_probe_matches.load()).Piece()}});
+		           {{"total_probe_matches", absl::StrCat(hash_table->total_probe_matches.load())}});
 	}
 
 	void ScheduleFinalize(Pipeline &pipeline, Event &event);
@@ -1587,7 +1587,7 @@ static void PublishDeferredRuntimeFilters(ClientContext &context, JoinHashTable 
 		            {"storage_type", deferred.column.storage_type.ToString()},
 		            {"reconstruction_mode", GetRuntimeFilterReconstructionModeName(deferred.column.mode)},
 		            {"uses_try_cast",
-		             absl::AlphaNum(RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(deferred.column)).Piece()}});
+		             absl::StrCat(RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(deferred.column))}});
 	}
 	gstate.deferred_runtime_filters.clear();
 }
@@ -1900,7 +1900,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 		}
 	}
 	DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalHashJoin", "Finalize",
-	           {{"external", absl::AlphaNum(sink.external).Piece()}});
+	           {{"external", absl::StrCat(sink.external)}});
 	if (sink.external) {
 		// External Hash Join
 		// Recursive preserved-build reuse only applies to the in-memory finalized HT. External hash join
@@ -1920,9 +1920,9 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 			                           sink.max_partition_count);
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalHashJoin", "Repartition",
 			           {{"partitions_before",
-			             absl::AlphaNum(RadixPartitioning::NumberOfPartitions(radix_bits_before)).Piece()},
+			             absl::StrCat(RadixPartitioning::NumberOfPartitions(radix_bits_before))},
 			            {"partitions_after",
-			             absl::AlphaNum(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits())).Piece()}});
+			             absl::StrCat(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()))}});
 			auto new_event = make_shared_ptr<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables);
 			event.InsertEvent(std::move(new_event));
 		} else {

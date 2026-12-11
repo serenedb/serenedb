@@ -172,8 +172,7 @@ struct LogicalPlanVerificationState {
 		issue.construct = GetOperatorConstruct(op);
 		issue.facts.emplace_back("invariant", Value("duplicate_table_index"));
 		issue.facts.emplace_back("table_index", Value::UBIGINT(table_index.index));
-		issue.message =
-		    absl::StrCat("Duplicate table index \"", static_cast<int64_t>(table_index.index), "\" found");
+		issue.message = absl::StrCat("Duplicate table index \"", table_index.index, "\" found");
 		issues.push_back(std::move(issue));
 	}
 

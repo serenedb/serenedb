@@ -237,7 +237,7 @@ vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const vector<data_t> &blo
 	auto props = writer.CreateObject();
 	blob_meta.Add("properties", props);
 	props.AddString("referenced-data-file", referenced_data_file);
-	props.AddString("cardinality", absl::AlphaNum(cardinality).Piece());
+	props.AddString("cardinality", absl::StrCat(cardinality));
 	auto footer_payload = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
 
 	const idx_t footer_payload_size = footer_payload.size();

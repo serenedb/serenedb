@@ -84,7 +84,7 @@ string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, Du
 	    "\t\t\t\t", default_null ? "NULL" : "'", default_null ? string() : default_value.ToString(),
 	    default_null ? "" : "'", ", -- default_value\n",
 	    "\t\t\t\t", nulls_allowed ? "true" : "false", ", -- nulls_allowed\n",
-	    "\t\t\t\t", parent_column.IsValid() ? absl::AlphaNum(parent_column.GetIndex()).Piece() : "NULL",
+	    "\t\t\t\t", parent_column.IsValid() ? absl::StrCat(parent_column.GetIndex()) : "NULL",
 	    ", -- parent_column\n",
 	    "\t\t\t\t'literal', -- default_value_type\n",
 	    "\t\t\t\t'duckdb' -- default_value_dialect\n",

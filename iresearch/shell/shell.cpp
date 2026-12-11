@@ -2301,22 +2301,24 @@ MetadataResult ShellState::DisplayTables(const vector<string> &args) {
 	}
 	auto &con = *conn;
 	auto &config = duckdb::DBConfig::GetConfig(*con.context);
-	auto query = absl::Substitute(R"(
+	auto query = absl::StrCat(R"(
 SELECT columns.database_name, columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
 	t.estimated_size AS estimated_size, t.table_oid AS table_oid
-FROM $0() columns
-LEFT JOIN $1() t USING (table_oid)
+FROM )",
+	                          config.SystemObjectName("columns"), R"(() columns
+LEFT JOIN )",
+	                          config.SystemObjectName("tables"), R"(() t USING (table_oid)
 LEFT JOIN (
 	SELECT table_oid, UNNEST(constraint_column_indexes)+1 column_index
-	FROM $2()
+	FROM )",
+	                          config.SystemObjectName("constraints"), R"(()
 	WHERE constraint_type='PRIMARY KEY') c
 USING (table_oid, column_index)
-WHERE NOT columns.internal$3$4
+WHERE NOT columns.internal)",
+	                          schema_filter_str, name_filter, R"(
 GROUP BY ALL;
-)",
-	                              config.SystemObjectName("columns"), config.SystemObjectName("tables"),
-	                              config.SystemObjectName("constraints"), schema_filter_str, name_filter);
+)");
 
 	auto query_result = con.Query(query);
 	if (query_result->HasError()) {
@@ -2397,13 +2399,13 @@ MetadataResult ShellState::DisplayManual(const vector<string> &args) {
 	// while wildcards ("%abs") are honored. A pattern may resolve to several distinct functions - each
 	// is rendered as its own manual entry
 	auto functions = duckdb::DBConfig::GetConfig(*con.context).SystemObjectName("functions");
-	auto prepared = con.Prepare(absl::Substitute(R"(
+	auto prepared = con.Prepare(absl::StrCat(R"(
 SELECT function_name, function_type, return_type, parameters, parameter_types, varargs, description, examples,
        database_name, schema_name
-FROM $0()
+FROM )",
+	                                         functions, R"(()
 WHERE database_name ILIKE ? AND schema_name ILIKE ? AND function_name ILIKE ?
-ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
-	                                             functions));
+ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)"));
 	if (prepared->HasError()) {
 		PrintDatabaseError(prepared->GetError());
 		return MetadataResult::FAIL;
@@ -2434,17 +2436,17 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 		Print(PrintOutput::STDERR, absl::StrCat("No function matches '", args[1], "'\n"));
 		// suggest similarly-named functions within the same qualifiers (typo tolerance) via
 		// Jaro-Winkler similarity
-		auto suggest_prepared = con.Prepare(absl::Substitute(R"(
+		auto suggest_prepared = con.Prepare(absl::StrCat(R"(
 SELECT name FROM (
   SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower(?))) AS score
-  FROM $0()
+  FROM )",
+		                                                 functions, R"(()
   WHERE database_name ILIKE ? AND schema_name ILIKE ?
   GROUP BY lower(function_name)
 )
 WHERE score >= 0.7
 ORDER BY score DESC, name
-LIMIT 5)",
-		                                                     functions));
+LIMIT 5)"));
 		if (!suggest_prepared->HasError()) {
 			auto suggest_result =
 			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
@@ -3955,9 +3957,9 @@ void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatemen
 		    "estimate: ~", rows_read, " rows read (",
 		    absl::StrJoin(std::span(scans).first(std::min(scans.size(), shown_scans)), ", ",
 		                  [](string *out, const ScanEstimate &scan) { absl::StrAppend(out, scan.name, " ~", scan.rows); }),
-		    more_scans ? ", " : "", more_scans ? absl::AlphaNum(scans.size() - shown_scans).Piece() : std::string_view(),
+		    more_scans ? ", " : "", more_scans ? absl::StrCat(scans.size() - shown_scans) : std::string_view(),
 		    more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
-		    returns_rows ? absl::AlphaNum(plan->EstimateCardinality(context)).Piece() : std::string_view(),
+		    returns_rows ? absl::StrCat(plan->EstimateCardinality(context)) : std::string_view(),
 		    returns_rows ? " rows returned" : "");
 		Print(PrintOutput::STDERR, absl::StrCat(line, "\n"));
 	} catch (std::exception &) {

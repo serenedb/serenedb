@@ -668,7 +668,7 @@ bool JsonScanGlobal::Claim(idx_t &unit, idx_t &begin) {
 }
 
 static void ThrowJsonError(const string &message, idx_t line) {
-	throw InvalidInputException(absl::StrReplaceAll(message, {{"{line}", absl::AlphaNum(line).Piece()}}));
+	throw InvalidInputException(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}}));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {

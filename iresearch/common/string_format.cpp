@@ -361,8 +361,8 @@ void AppendPrintfDouble(string &out, double value, const PrintfSpecs &specs) {
 	    : specs.sign == FormatSign::SPACE ? " "
 	                                      : "",
 	    specs.alt ? "#" : "", specs.align == FormatAlign::NUMERIC ? "0" : "",
-	    specs.width > 0 ? absl::AlphaNum(specs.width).Piece() : std::string_view(), specs.precision >= 0 ? "." : "",
-	    specs.precision >= 0 ? absl::AlphaNum(specs.precision).Piece() : std::string_view(), localized ? "L" : "",
+	    specs.width > 0 ? absl::StrCat(specs.width) : std::string_view(), specs.precision >= 0 ? "." : "",
+	    specs.precision >= 0 ? absl::StrCat(specs.precision) : std::string_view(), localized ? "L" : "",
 	    type != '\0' ? std::string_view(&type, 1) : std::string_view(), "}");
 	WithFmtErrors([&]() {
 		fmt::vformat_to(std::back_inserter(out), GroupingLocale(specs.thousands), fmt::string_view(spec),

@@ -1089,8 +1089,8 @@ void JoinHashTable::AllocatePointerTable() {
 	bitmask = capacity - 1;
 
 	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
-	           {{"rows", absl::AlphaNum(data_collection->Count()).Piece()},
-	            {"size", absl::AlphaNum(data_collection->SizeInBytes() + hash_map.GetSize()).Piece()}});
+	           {{"rows", absl::StrCat(data_collection->Count())},
+	            {"size", absl::StrCat(data_collection->SizeInBytes() + hash_map.GetSize())}});
 }
 
 void JoinHashTable::PrepareBloomFilterForFinalize() {

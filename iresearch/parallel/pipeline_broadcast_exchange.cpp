@@ -2002,8 +2002,8 @@ void PipelineBroadcastExchange::LogTransitions(const vector<ExchangeLogEntry> &l
 			}
 		}();
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *log_operator, "PipelineBroadcastExchange", event,
-		           {{"active_consumers", absl::AlphaNum(entry.consumer_count).Piece()},
-		            {"buffered_chunks", absl::AlphaNum(entry.buffered_chunks).Piece()}});
+		           {{"active_consumers", absl::StrCat(entry.consumer_count)},
+		            {"buffered_chunks", absl::StrCat(entry.buffered_chunks)}});
 	}
 }
 

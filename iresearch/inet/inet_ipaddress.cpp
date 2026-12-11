@@ -334,7 +334,7 @@ static void append_piece(char *buffer, size_t buffer_size, size_t &pos, std::str
 
 template <typename... Pieces>
 static void append_pieces(char *buffer, size_t buffer_size, size_t &pos, const Pieces &...pieces) {
-	(append_piece(buffer, buffer_size, pos, absl::AlphaNum(pieces).Piece()), ...);
+	(append_piece(buffer, buffer_size, pos, absl::StrCat(pieces)), ...);
 }
 
 static size_t ipadress_to_string_ipv4(const INET_IPAddress *ip, char *buffer, size_t buffer_size) {

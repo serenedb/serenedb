@@ -1118,11 +1118,11 @@ void PipelineBuildState::ResolveExternalInputs(const vector<shared_ptr<MetaPipel
 		if (candidate.UsesExternalInput()) {
 			cte.RegisterDirectConsumer(pipeline, candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", absl::AlphaNum(candidate.consumer_idx).Piece()}, {"mode", "DIRECT"}});
+			           {{"consumer", absl::StrCat(candidate.consumer_idx)}, {"mode", "DIRECT"}});
 		} else {
 			cte.RegisterMaterializedConsumer(candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", absl::AlphaNum(candidate.consumer_idx).Piece()},
+			           {{"consumer", absl::StrCat(candidate.consumer_idx)},
 			            {"mode", "MATERIALIZED"},
 			            {"reason", candidate.input_mode == PipelineExternalInputCandidate::InputMode::MATERIALIZED_CYCLE
 			                           ? "CYCLE"

@@ -78,7 +78,7 @@ VariantNumberKey IntegerNumberKey(T value) {
 			magnitude = static_cast<uint64_t>(0) - magnitude; // unsigned negate -> |value| (also handles the minimum)
 		}
 	}
-	return BuildNumberKey(negative, absl::AlphaNum(magnitude).Piece(), 0);
+	return BuildNumberKey(negative, absl::StrCat(magnitude), 0);
 }
 } // namespace
 

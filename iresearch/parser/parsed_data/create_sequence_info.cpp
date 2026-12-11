@@ -33,8 +33,8 @@ string CreateSequenceInfo::ToString() const {
 	                    temporary ? " TEMPORARY" : "", " SEQUENCE ",
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
 	                    QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value, " MAXVALUE ",
-	                    max_value, " START ", start_value, has_cache ? " CACHE " : "",
-	                    has_cache ? absl::StrCat(cache) : string(), cycle ? " CYCLE;" : " NO CYCLE;");
+	                    max_value, " START ", start_value, has_cache ? absl::StrCat(" CACHE ", cache) : "",
+	                    cycle ? " CYCLE;" : " NO CYCLE;");
 }
 
 } // namespace duckdb

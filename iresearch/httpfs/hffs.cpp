@@ -432,7 +432,7 @@ string HuggingFaceFileSystem::GetTreeUrl(const ParsedHFUrl &url, idx_t limit) {
 	// Bucket /tree defaults to recursive listings; force directory listings for glob traversal.
 	const std::string_view limit_key = url.IsBucket() ? "&limit=" : "?limit=";
 	absl::StrAppend(&http_url, url.path, url.IsBucket() ? "?recursive=false" : "", limit > 0 ? limit_key : "",
-	                limit > 0 ? absl::AlphaNum(limit).Piece() : std::string_view());
+	                limit > 0 ? absl::StrCat(limit) : std::string_view());
 	return http_url;
 }
 

@@ -259,7 +259,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			}
 			if (cte.TryRegisterDirectConsumer(current, source.consumer_idx)) {
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", absl::AlphaNum(source.consumer_idx).Piece()}, {"mode", "DIRECT"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "DIRECT"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
@@ -267,7 +267,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 				cte.RegisterBufferedConsumer(current, source.consumer_idx);
 				current.AddDataflowDependency(cte_dependency);
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-				           {{"consumer", absl::AlphaNum(source.consumer_idx).Piece()}, {"mode", "BUFFERED"}});
+				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "BUFFERED"}});
 				state.SetPipelineSource(current, *cte_source);
 				return;
 			}
@@ -275,7 +275,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			cte.RegisterMaterializedConsumer(source.consumer_idx);
 			current.AddDependency(cte_dependency);
 			DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", absl::AlphaNum(source.consumer_idx).Piece()}, {"mode", "MATERIALIZED"}});
+			           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "MATERIALIZED"}});
 			state.SetPipelineSource(current, *this);
 			return;
 		}

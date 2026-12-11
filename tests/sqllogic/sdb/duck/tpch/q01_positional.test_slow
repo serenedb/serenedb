@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3094
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test positional join decomposition in Q01
+
+statement ok
+CALL dbgen(sf=1, suffix='_positional');
+
+statement ok
+CREATE VIEW lineitem AS (SELECT * FROM
+	(SELECT l_returnflag FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_linestatus FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_quantity FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_extendedprice FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_discount FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_tax FROM lineitem_positional)
+	POSITIONAL JOIN
+	(SELECT l_shipdate FROM lineitem_positional)
+)
+
+query
+PRAGMA tpch(1)
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q01.csv

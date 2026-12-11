@@ -1,6 +1,7 @@
 ---
 title: FAQ and Troubleshooting
 sidebar_label: FAQ
+description: "Troubleshoot common langchain-serenedb problems, such as slow bulk loads, metadata filters that skip the index and hybrid search errors."
 sidebar_position: 7
 split: headings
 ---

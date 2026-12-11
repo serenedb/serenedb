@@ -1,0 +1,80 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+# description: ADD COLUMN with a serial type numbers the existing rows from a sequence of its own
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement ok
+INSERT INTO t VALUES (10), (20)
+
+statement ok
+ALTER TABLE t ADD COLUMN id serial
+
+query
+SELECT i, id FROM t ORDER BY i
+----
+i	id
+10	1
+20	2
+
+statement ok
+INSERT INTO t (i) VALUES (30)
+
+query
+SELECT id FROM t WHERE i = 30
+----
+id
+3
+
+statement error
+INSERT INTO t VALUES (40, NULL)
+----
+db error: ERROR: null value in column "id" of relation "t" violates not-null constraint
+DETAIL: Failing row contains (40, null).
+
+
+statement error multiple default values specified for column "bad" of table "t"
+ALTER TABLE t ADD COLUMN bad serial DEFAULT 5
+
+statement error conflicting NULL/NOT NULL declarations for column "bad" of table "t"
+ALTER TABLE t ADD COLUMN bad serial NULL
+
+statement ok
+CREATE SEQUENCE t_big_seq
+
+statement ok
+ALTER TABLE t ADD COLUMN big bigserial
+
+statement ok
+ALTER TABLE t ADD COLUMN IF NOT EXISTS id serial
+
+statement ok
+ALTER TABLE t ADD COLUMN IF NOT EXISTS small smallserial
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN id serial
+
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE t ADD COLUMN gone serial
+
+statement ok
+ROLLBACK
+
+statement ok
+CREATE TEMP TABLE tt(i INTEGER)
+
+statement ok
+INSERT INTO tt VALUES (1), (2)
+
+statement ok
+ALTER TABLE tt ADD COLUMN id serial
+
+query
+SELECT i, id FROM tt ORDER BY i
+----
+i	id
+1	1
+2	2

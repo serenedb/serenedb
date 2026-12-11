@@ -1,0 +1,149 @@
+mode skip https://github.com/serenedb/serenedb/issues/3091
+show-column-names false
+control comparemode duckdb
+
+# description: SQL export preserves range invocations, system rows and scan projections
+
+# Ordinary registered sources need no export callback.
+foreach serializer false true
+
+foreach mode none explain_sql_strict
+
+query
+SELECT count(*)>0 FROM sdb_functions();
+----
+1
+
+endloop
+
+endloop
+
+query
+SELECT count(*) FROM range(4);
+----
+4
+
+query
+SELECT * FROM range(NULL::BIGINT);
+----
+
+query
+SELECT x,x FROM range(5) t(x) WHERE x>=2 ORDER BY x DESC;
+----
+4	4
+3	3
+2	2
+
+foreach mode none explain_sql_strict
+
+query nosort source_rows_0
+SELECT * FROM sdb_keywords() ORDER BY ALL;
+----
+
+endloop
+
+reset label source_rows_0
+
+foreach mode none explain_sql_strict
+
+query nosort source_rows_1
+SELECT * FROM sdb_optimizers() ORDER BY ALL;
+----
+
+endloop
+
+reset label source_rows_1
+
+foreach mode none explain_sql_strict
+
+query nosort source_rows_2
+SELECT database_name,schema_name,table_name FROM system.main.sdb_tables() ORDER BY ALL;
+----
+
+endloop
+
+reset label source_rows_2
+
+foreach mode none explain_sql_strict
+
+query rowsort source_rows_3
+SELECT * FROM pragma_user_agent();
+----
+
+endloop
+
+reset label source_rows_3
+
+statement ok
+CREATE TABLE scan_rows(i INTEGER, j INTEGER, "text value" VARCHAR, n DECIMAL(12,3), xs INTEGER[]);
+
+statement ok
+INSERT INTO scan_rows VALUES (1,3,'first',1.125,[1,NULL]),(2,2,NULL,NULL,[]),(2,2,'duplicate',2.250,[2]),(2,2,'duplicate',2.250,[2]),(NULL,4,'null',4.500,NULL);
+
+query rowsort
+SELECT * FROM scan_rows;
+----
+1	3	first	1.125	{1,NULL}
+2	2	NULL	NULL	{}
+2	2	duplicate	2.250	{2}
+2	2	duplicate	2.250	{2}
+NULL	4	null	4.500	NULL
+
+query rowsort
+SELECT "text value",i,"text value" FROM scan_rows WHERE i>=2;
+----
+NULL	2	NULL
+duplicate	2	duplicate
+duplicate	2	duplicate
+
+query rowsort
+SELECT n,xs FROM scan_rows WHERE i IS NULL OR i=1;
+----
+1.125	{1,NULL}
+4.500	NULL
+
+query rowsort
+SELECT rowid,i FROM scan_rows WHERE j=2;
+----
+1	2
+2	2
+3	2
+
+query rowsort
+SELECT "text value" FROM scan_rows WHERE j=2;
+----
+NULL
+duplicate
+duplicate
+
+query rowsort
+SELECT n FROM scan_rows WHERE i<j;
+----
+1.125
+
+query rowsort
+SELECT count(*) FROM scan_rows WHERE j=2;
+----
+3
+
+query rowsort
+SELECT a,e,b FROM scan_rows AS q(a,b,c,d,e) WHERE b=2;
+----
+2	{2}	2
+2	{2}	2
+2	{}	2
+
+query rowsort
+SELECT i FROM scan_rows WHERE i+j=4;
+----
+1
+2
+2
+2
+
+query rowsort
+SELECT n FROM scan_rows WHERE j=2;
+----
+2.250
+2.250
+NULL

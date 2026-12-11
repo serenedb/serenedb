@@ -24,7 +24,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/enums/compression_type.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
@@ -47,7 +47,6 @@ enum class ByteCodec : uint8_t {
   Lz4,
   Zstd,
   Fsst,
-  Zxc,
   FsstPlus,
   OnPair,
   Fsst12,
@@ -75,7 +74,6 @@ inline constexpr duckdb::CompressionType kCodecTypes[] = {
   duckdb::CompressionType::COMPRESSION_LZ4,
   duckdb::CompressionType::COMPRESSION_ZSTD,
   duckdb::CompressionType::COMPRESSION_FSST,
-  duckdb::CompressionType::COMPRESSION_ZXC,
   duckdb::CompressionType::COMPRESSION_COL_FSST_PLUS,
   duckdb::CompressionType::COMPRESSION_COL_ONPAIR,
   duckdb::CompressionType::COMPRESSION_COL_FSST12,
@@ -83,7 +81,6 @@ inline constexpr duckdb::CompressionType kCodecTypes[] = {
   duckdb::CompressionType::COMPRESSION_DICT_LZ4,
   duckdb::CompressionType::COMPRESSION_DICT_ZSTD,
   duckdb::CompressionType::COMPRESSION_DICT_FSST,
-  duckdb::CompressionType::COMPRESSION_DICT_ZXC,
   duckdb::CompressionType::COMPRESSION_COL_DICT_FSST_PLUS,
   duckdb::CompressionType::COMPRESSION_COL_DICT_ONPAIR,
   duckdb::CompressionType::COMPRESSION_COL_DICT_FSST12,

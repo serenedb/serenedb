@@ -26,13 +26,13 @@
 #include <s2/s2earth.h>
 #include <s2/s2point_region.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/geo_parsers.hpp"

@@ -1,5 +1,6 @@
 ---
 title: "strip_html"
+description: "Remove HTML markup and decode entities such as `&amp;` to index the text of web pages and emails. Script and style content is dropped."
 split: headings
 ---
 

@@ -31,6 +31,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/formats/norm_reader_impl.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
@@ -44,6 +45,8 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 #include "token_sink_utils.hpp"
 #include "utils/write_helpers.hpp"
 
@@ -58,10 +61,8 @@ constexpr std::string_view kTerm = "x";
 // `filler_count` copies of "f" (filler). Tokenizer side: tf("x") =
 // target_count. Norm side: stats.len = target_count + filler_count, so
 // dl != tf and BM25 length normalisation has signal across the corpus.
-class MixedAnalyzer : public irs::analysis::TypedTokenizer<MixedAnalyzer> {
+class MixedAnalyzer : public tests::MockTokenizer<MixedAnalyzer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "ScorePruneNormMergeAnalyzer";
   }
@@ -356,7 +357,7 @@ TEST_P(ScorePruneNormMergeCase, NormMultiRgInOneSegment) {
   const auto* field = seg.Field(kBody);
   ASSERT_NE(nullptr, field);
   const auto norm_id = field->meta().norm;
-  const auto* col = seg.Base().Index().Norms().Column(norm_id);
+  const auto* col = seg.Base().Reader().Norms().Column(norm_id);
   ASSERT_NE(nullptr, col);
   ASSERT_EQ(3u, col->RegionCount())
     << "expected 4+4+2 layout, got " << col->RegionCount();

@@ -20,19 +20,26 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/validity_mask.hpp>
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 namespace irs::codecs {
 
+void SetInvalidRange(duckdb::ValidityMask& result, duckdb::idx_t start,
+                     duckdb::idx_t end);
+void AlignedScan(const duckdb::validity_t* input, duckdb::idx_t input_start,
+                 duckdb::ValidityMask& result_mask, duckdb::idx_t scan_count);
+void UnalignedScan(const duckdb::validity_t* input, duckdb::idx_t input_size,
+                   duckdb::idx_t input_start, duckdb::ValidityMask& result_mask,
+                   duckdb::idx_t result_offset, duckdb::idx_t scan_count);
+
 extern const Codec kDictLz4Codec;
 extern const Codec kLz4Codec;
 extern const Codec kDictZstdCodec;
 extern const Codec kZstdCodec;
-extern const Codec kDictZxcCodec;
-extern const Codec kZxcCodec;
 extern const Codec kDictFsstFrontCodec;
 extern const Codec kFsstFrontCodec;
 extern const Codec kDictFsstPlusCodec;

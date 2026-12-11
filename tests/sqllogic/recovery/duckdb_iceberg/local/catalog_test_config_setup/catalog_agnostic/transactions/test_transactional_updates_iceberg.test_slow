@@ -1,0 +1,94 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Perform an INSERT and COMMIT it so table has a snapshot id other transactions can find
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_update;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_update (
+	a int,
+	b int
+);
+
+# Insert 0,0
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_update VALUES
+	(0, 0);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# Insert 2,2
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_update VALUES
+	(2, 2);
+
+connection con2
+statement ok
+commit
+
+# con1 doesn't see 2,2 yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
+----
+0	0
+
+# con1 updates 0 to 50 for column a (doesn't affect row inserted by con2)
+connection con1
+statement ok
+update my_datalake.default_${__DATABASE__}.multi_transaction_update set a = 50;
+
+# con1 doesn't see 2,2 yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update;
+----
+50	0
+
+connection con1
+statement error
+commit;
+----
+<REGEX>:.*Failed to commit.*
+
+
+# con1 UPDATE didn't go through
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_update order by all
+----
+0	0
+2	2

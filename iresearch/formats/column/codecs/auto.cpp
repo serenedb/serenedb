@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <span>
 #include <utility>
 
@@ -206,9 +206,8 @@ constexpr CodecSet kAlwaysAsked =
     .set(std::to_underlying(COMPRESSION_COL_DELTA));
 
 constexpr duckdb::CompressionType kNamedOnly[] = {
-  COMPRESSION_COL_DELTA,      COMPRESSION_COL_DELTA_LZ4,
-  COMPRESSION_COL_DELTA_ZSTD, COMPRESSION_BEST_SPEED,
-  COMPRESSION_BEST_SIZE,
+  COMPRESSION_COL_DELTA,  COMPRESSION_COL_DELTA_LZ4, COMPRESSION_COL_DELTA_ZSTD,
+  COMPRESSION_BEST_SPEED, COMPRESSION_BEST_SIZE,
 };
 
 static_assert([] {
@@ -276,7 +275,6 @@ std::span<const Variant> NamedVariants(
   switch (type) {
     case COMPRESSION_DICT_LZ4:
     case COMPRESSION_DICT_ZSTD:
-    case COMPRESSION_DICT_ZXC:
       return kNamedDictionaryFrames;
     default:
       return {};

@@ -149,7 +149,17 @@
           "flag": "--http_cors_origins",
           "type": "",
           "defaultValue": "",
-          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes an allowed Origin and answers preflight OPTIONS.",
+          "description": "CORS allow-origin list for the HTTP/ES API: comma-separated origins or '*' (empty disables CORS). Echoes a listed Origin with credentials allowed, answers '*' without them, and answers preflight OPTIONS.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
+          "name": "ident_config",
+          "flag": "--ident_config",
+          "type": "",
+          "defaultValue": "",
+          "description": "Path to the user name map file (pg_ident.conf syntax). Empty (the default) uses <server directory>/pg_ident.conf; a relative path is resolved against the server directory.",
           "source": "server",
           "category": "server",
           "categoryLabel": "Server"

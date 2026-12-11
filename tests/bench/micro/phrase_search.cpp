@@ -27,12 +27,13 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/count/make.hpp>
@@ -52,16 +53,16 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "mock_tokenizer.hpp"
+#include "test_resources.hpp"
 
 namespace {
 
 constexpr irs::field_id kBodyId = 2;
 
 class WhitespaceTokenizer final
-  : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
+  : public tests::MockTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
-
   static constexpr std::string_view type_name() noexcept {
     return "bench_whitespace";
   }
@@ -526,10 +527,10 @@ void RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     gIndexes = {};
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

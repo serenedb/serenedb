@@ -25,37 +25,33 @@
 
 #include <algorithm>
 #include <atomic>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/execution/execution_context.hpp>
-#include <duckdb/execution/operator/projection/physical_projection.hpp>
-#include <duckdb/execution/operator/scan/physical_empty_result.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/statement/create_statement.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_binder/index_binder.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/operator/logical_create_index.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
-#include <duckdb/storage/data_table.hpp>
-#include <duckdb/storage/storage_lock.hpp>
-#include <duckdb/storage/storage_manager.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/execution/execution_context.hpp>
+#include <iresearch/execution/operator/projection/physical_projection.hpp>
+#include <iresearch/execution/operator/scan/physical_empty_result.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/index_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/operator/logical_create_index.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -262,7 +258,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
         const auto column_ids = KeyColumnIds(_relation, _info->column_ids);
         std::vector<search::UniqueIndexPart> parts;
         for (size_t i = 0; i < _info->parsed_expressions.size(); ++i) {
-          if (_info->column_opclasses[i] == "included") {
+          if (catalog::IsIncluded(index_entry, i)) {
             continue;
           }
           const auto& expr = *_info->parsed_expressions[i];
@@ -535,7 +531,7 @@ duckdb::SinkFinalizeType SereneDBPhysicalCreateIndex::Finalize(
     const auto& table = _relation.Cast<catalog::SearchTableEntry>();
     if (gstate.unique_key) {
       ConnectionContext::Get(context).Transaction().SearchTxn().VerifyUniqueKey(
-        context, table.Storage(), *gstate.unique_key);
+        context, table, *gstate.unique_key);
     }
     table.AdoptAsWritten(context);
     gstate.build_claim.Finish();

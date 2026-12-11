@@ -30,7 +30,7 @@ INSERT INTO cp SELECT a,
   1000000 + a * 7,
   (a % 300)::SMALLINT,
   TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND,
-  DATE '2020-01-01' + (a // 50),
+  DATE '2020-01-01' + (a // 50)::INTEGER,
   ((a * 13) % 100000) / 100.0,
   CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END,
   [a % 10, a % 7],
@@ -81,7 +81,7 @@ WHERE runs IS DISTINCT FROM a // 1000
    OR steps IS DISTINCT FROM 1000000 + a * 7
    OR small IS DISTINCT FROM (a % 300)::SMALLINT
    OR ts IS DISTINCT FROM TIMESTAMP '2026-01-01' + (a * 37) * INTERVAL 1 SECOND
-   OR day IS DISTINCT FROM DATE '2020-01-01' + (a // 50)
+   OR day IS DISTINCT FROM DATE '2020-01-01' + (a // 50)::INTEGER
    OR price IS DISTINCT FROM ((a * 13) % 100000) / 100.0
    OR ratio IS DISTINCT FROM CASE WHEN a % 9 = 0 THEN NULL ELSE (a % 1000) / 8.0 END
    OR tags IS DISTINCT FROM [a % 10, a % 7]
@@ -163,11 +163,11 @@ WHERE column_name IN ('n', 'f', 'b', 'h', 'v') AND segment_type <> 'VALIDITY'
 GROUP BY ALL ORDER BY column_name;
 ----
 column_name	preset
-b	false
-f	false
-h	false
-n	true
-v	true
+b	f
+f	f
+h	f
+n	t
+v	t
 
 
 query

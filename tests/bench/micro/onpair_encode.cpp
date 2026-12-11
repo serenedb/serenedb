@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/text/onpair.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <span>

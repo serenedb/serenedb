@@ -23,12 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdio>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
 #include <iresearch/analysis/geo_tokenizer.hpp>
+#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -149,13 +150,6 @@ class InetTermWriter {
     ERR_MSG("JSON expression indexed by an inverted index must point to "
             "a primitive (string/number/boolean/null) leaf; got an "
             "object or array"));
-}
-
-void SetByteInput(irs::analysis::Tokenizer& tokenizer) {
-  if (tokenizer.type() == irs::Type<irs::analysis::WildcardTokenizer>::id()) {
-    irs::utils::downCast<irs::analysis::WildcardTokenizer>(tokenizer)
-      .SetByteInput(true);
-  }
 }
 
 }  // namespace
@@ -826,9 +820,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
 
   if (is_list_or_array) {
     const auto child_kind =
-      term_dict::IndexedKind(kind == duckdb::LogicalTypeId::LIST
-                               ? duckdb::ListType::GetChildType(type)
-                               : duckdb::ArrayType::GetChildType(type));
+      term_dict::IndexedKind(irs::analysis::ElementType(type));
     const duckdb::idx_t array_size =
       (kind == duckdb::LogicalTypeId::ARRAY ? duckdb::ArrayType::GetSize(type)
                                             : 0);
@@ -843,9 +835,6 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       auto& tokenizer = ResolveTokenizer(field_id);
       _field.PrepareForStringValue(
         tokenizer, {.layout = _layout, .member = irs::DictMember::Strings});
-      if (child_kind == duckdb::LogicalTypeId::BLOB) {
-        SetByteInput(*tokenizer.analyzer);
-      }
     } else if (term_dict::IsNumeric(child_kind)) {
       _field.PrepareForNumericValue(
         {.layout = _layout, .member = irs::DictMember::Numbers});
@@ -869,12 +858,6 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     case duckdb::LogicalTypeId::GEOMETRY: {
       auto& tokenizer = ResolveTokenizer(field_id);
       _field.PrepareForStringValue(tokenizer, irs::StringLayout::kStrings);
-      if (kind == duckdb::LogicalTypeId::GEOMETRY) {
-        irs::analysis::GeoTokenizer::Cast(*tokenizer.analyzer)
-          .SetWkbInput(true);
-      } else if (kind == duckdb::LogicalTypeId::BLOB) {
-        SetByteInput(*tokenizer.analyzer);
-      }
       append_stored();
       if (_field.keyword) {
         WriteKeywordColumn(_field, vec, count);
@@ -1055,15 +1038,16 @@ SearchTableInsertSink MakeSearchTableInsertSink(
   for (const auto& key : config->constraint_keys) {
     constraint_keys.emplace_back(context, shard.GetId(), key);
   }
-  auto tokenizers =
-    catalog::IndexTokenizers{context, catalog, *config}.AcquireAll(context);
+  auto tokenizers = [dicts =
+                       catalog::IndexTokenizers{context, catalog, config}](
+                      irs::field_id id) { return dicts.Acquire(id); };
   auto entry_of = [config](irs::field_id field_id) {
     const auto* entry = config->FindEntry(field_id);
     return entry ? entry : AllStoredEntry();
   };
   trx.SetFieldOptions(config);
   return {.sink = std::make_unique<SearchSinkInsertBaseImpl>(
-            trx, BoundTokenizers(std::move(tokenizers)), std::move(entry_of),
+            trx, std::move(tokenizers), std::move(entry_of),
             catalog::PkColumnKind::None, std::move(indexed_exprs), config.get(),
             std::move(constraint_keys)),
           .version = version};

@@ -23,15 +23,14 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -48,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 #include "iresearch/formats/column/codecs/text/string_scan.hpp"
 #include "iresearch/formats/column/codecs/text/values.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -2384,7 +2384,7 @@ struct ModelScan final : SegmentScanState {
 
 std::shared_ptr<const ModelScan> OpenModel(const ColumnSegment& segment) {
   auto* slot = segment.shared_state;
-  if (slot && slot->decoded && slot->file_id == segment.cache_slot.file_id &&
+  if (slot && slot->decoded && slot->cache_id == segment.cache_slot.cache_id &&
       slot->offset == segment.shared_offset &&
       slot->size == segment.shared_size) {
     if (auto held = std::dynamic_pointer_cast<const ModelScan>(slot->decoded)) {
@@ -2424,7 +2424,7 @@ std::shared_ptr<const ModelScan> OpenModel(const ColumnSegment& segment) {
   }
   if (slot) {
     *slot = {
-      .file_id = segment.cache_slot.file_id,
+      .cache_id = segment.cache_slot.cache_id,
       .offset = segment.shared_offset,
       .size = segment.shared_size,
       .decoded = model,
@@ -2696,7 +2696,7 @@ struct TextScan final : SegmentScanState {
     const auto bytes = heap_bytes + entries * sizeof(duckdb::string_t);
     if (irs::codecs::text::HasRoom(cache_slot, bytes)) {
       cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.file_id,
+        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
                                            cache_slot.file_offset),
         duckdb::make_shared_ptr<DecodedDictionary>(dictionary, bytes));
     }
@@ -3055,8 +3055,7 @@ struct TextScan final : SegmentScanState {
     EnsureDictionary();
     duckdb::SelectionVector picked;
     idx_t approved = entries;
-    duckdb::ColumnSegment::FilterSelection(picked, dictionary->data,
-                                           filter_state, entries, approved);
+    FilterSelection(picked, dictionary->data, filter_state, entries, approved);
     verdicts.Accept(picked, approved, static_cast<uint32_t>(entries));
   }
 
@@ -3078,8 +3077,8 @@ struct TextScan final : SegmentScanState {
       }
       duckdb::SelectionVector kept;
       idx_t kept_count = pending.size();
-      duckdb::ColumnSegment::FilterSelection(kept, candidates, filter_state,
-                                             pending.size(), kept_count);
+      FilterSelection(kept, candidates, filter_state, pending.size(),
+                      kept_count);
       verdicts.AcceptPending(kept, kept_count);
     }
     count = verdicts.KeepAccepted(codes, rows, count);

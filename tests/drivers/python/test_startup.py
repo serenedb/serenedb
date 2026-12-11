@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -212,6 +213,22 @@ def test_a_directory_of_a_running_server_is_refused(
         first.stop()
 
 
+@pytest.mark.parametrize("spelling", ["{}", "{}/../shared/"])
+def test_one_directory_for_the_wal_and_the_temporary_files_is_refused(
+        tmp_path: Path, spelling: str) -> None:
+    shared = tmp_path / "shared"
+    temp = spelling.format(shared)
+    server = _Server(tmp_path / "data", args=(f"--wal_directory={shared}",
+                                              f"--temp_directory={temp}"))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert ("the WAL directory and the temporary directory are both "
+                f"'{temp}': give --wal_directory and --temp_directory "
+                "different directories" in server.output()), server.output()
+    finally:
+        server.stop()
+
+
 SEARCH_FAULT = "search_start_throws"
 SUBSCRIPTIONS_FAULT = "subscriptions_start_throws"
 JOBS_FAULT = "jobs_start_throws"
@@ -232,6 +249,54 @@ def test_a_component_failing_to_start_stops_the_ones_before_it(
     assert "serened terminated because of an exception" in output, output
     assert "SereneDB is shut down" in output, output
     assert "ready for business" not in output, output
+
+
+PRELOAD_FAULT = "search_preload_skipped"
+
+
+def _segment_files(datadir: Path) -> set[str]:
+    return {path.name for path in (datadir / "segments").iterdir()}
+
+
+def _execute(server: _Server, *statements: str) -> None:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres", autocommit=True) as conn:
+        for statement in statements:
+            conn.execute(statement)
+
+
+@pytest.mark.faults
+def test_dropping_an_unread_segment_removes_every_file_it_lists(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE kept (id BIGINT, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO kept SELECT i, 'w' || i FROM range(0, 1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) kept")
+        columns = {name for name in _segment_files(datadir)
+                   if name.endswith(".col")}
+        _execute(server, "CREATE INDEX kept_idx ON kept USING inverted (body)")
+    finally:
+        server.stop()
+    assert len(columns) == 1
+    written = _segment_files(datadir)
+    assert columns < written, written
+    assert any(name.endswith(".idx") for name in written), written
+
+    server = _Server(datadir, env={"SDB_FAULTS": PRELOAD_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "DROP TABLE kept")
+        deadline = time.monotonic() + 30
+        while _segment_files(datadir) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert _segment_files(datadir) == set(), server.output()
+    finally:
+        server.stop()
 
 
 def _setting(server: _Server, name: str) -> str:
@@ -422,6 +487,31 @@ def test_unknown_unix_socket_group(tmp_path: Path, socket_dir: Path) -> None:
         server.stop()
 
 
+@pytest.mark.parametrize(("listen", "message"), [
+    ("postgres://127.0.0.1:{port}?proxy_from=10.0.0.0/8",
+     "'proxy_from' needs proxy_protocol in endpoint"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require",
+     "needs proxy_from: the addresses of the proxies trusted to send a "
+     "client's address"),
+    ("postgres://127.0.0.1:{port}?proxy_protocol=require&proxy_from=nowhere",
+     "invalid proxy_from in endpoint"),
+    ("postgres://{socket_dir}?proxy_protocol=optional&proxy_from=10.0.0.1",
+     "'proxy_from' is not valid on a unix endpoint"),
+])
+def test_a_proxy_listener_without_trusted_proxies_is_refused(
+        tmp_path: Path, socket_dir: Path, listen: str, message: str) -> None:
+    reserved = reserve_port()
+    server = _Server(tmp_path / "data",
+                     listen.format(port=reserved.getsockname()[1],
+                                   socket_dir=socket_dir))
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert message in server.output(), server.output()
+    finally:
+        server.stop()
+        reserved.close()
+
+
 @pytest.mark.parametrize("port", ["0", "65536", "70000"])
 def test_unix_socket_port_out_of_range(tmp_path: Path, socket_dir: Path,
                                        port: str) -> None:
@@ -564,6 +654,48 @@ def test_startup_parameters_on_a_unix_socket(tmp_path: Path,
                     "unix_startup", "5s")
     finally:
         server.stop()
+
+
+def test_copy_and_binds_on_a_unix_socket_and_over_tls(tmp_path: Path,
+                                                       socket_dir: Path) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
+    reserved = reserve_port()
+    tls_port = reserved.getsockname()[1]
+    server = _Server(tmp_path / "data",
+                     f"postgres://{socket_dir}?port=5432,"
+                     f"postgres://127.0.0.1:{tls_port}?sslmode=require"
+                     f"&cert={pem}&key={pem}")
+    targets = [{"host": str(socket_dir), "port": 5432},
+               {"host": "127.0.0.1", "port": tls_port, "sslmode": "require"}]
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                psycopg.connect(user="postgres", dbname="postgres",
+                                **targets[0]).close()
+                break
+            except psycopg.OperationalError:
+                assert (server.proc.poll() is None
+                        and time.monotonic() < deadline), server.output()
+                time.sleep(0.2)
+        _wait_listening(server, tls_port)
+        for k, target in enumerate(targets):
+            with psycopg.connect(user="postgres", dbname="postgres",
+                                 autocommit=True, **target) as conn:
+                table = f"transport_copy_{k}"
+                conn.execute(f"CREATE TABLE {table} (x INT, label TEXT)")
+                with conn.cursor() as cur:
+                    with cur.copy(f"COPY {table} FROM STDIN") as cp:
+                        cp.write(b"1\tone\n")
+                        time.sleep(0.2)
+                        cp.write(b"2\ttwo\n")
+                    cur.execute(f"SELECT count(*), sum(x) FROM {table}")
+                    assert cur.fetchone() == (2, 3)
+                    cur.execute("SELECT %b::numeric + 1", [Decimal("1.5")])
+                    assert cur.fetchone() == (Decimal("2.5"),)
+    finally:
+        server.stop()
+        reserved.close()
 
 
 def _qemu_x86_64() -> str | None:

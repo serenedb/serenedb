@@ -21,7 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/enums/statement_type.hpp>
+#include <iresearch/common/enums/statement_type.hpp>
+#include <iresearch/common/unique_ptr.hpp>
+#include <span>
 #include <string_view>
 
 namespace duckdb {
@@ -37,9 +39,9 @@ struct CommandTag {
   // Static-lifetime verb: a string literal or a StatementTypeToString() view,
   // so the tag never allocates.
   std::string_view tag;
-  // The "effective" statement type -- same as `prepared.GetStatementType()`
-  // except for EXECUTE, where it's the underlying prepared's type. Selects the
-  // `INSERT 0 N` form (INSERT) from the plain `<TAG> N` form.
+  // The statement type the tag reports -- for EXECUTE, the underlying prepared
+  // statement's. Selects the `INSERT 0 N` form (INSERT) from the plain
+  // `<TAG> N` form.
   duckdb::StatementType effective_type;
   // PG's display_rowcount: whether CommandComplete appends an affected/returned
   // row count. True for SELECT / INSERT / UPDATE / DELETE / MERGE / COPY (and
@@ -52,14 +54,15 @@ struct CommandTag {
 // "DROP INDEX", "INSERT") plus the rowcount flag. Not all DuckDB statement
 // types exist in PG; those fall back to DuckDB's string representation. The
 // trailing row count is written straight into the send buffer by
-// WriteCommandComplete (no intermediate string).
-CommandTag BuildCommandTag(const duckdb::PreparedStatement& prepared);
-
-// Same, computed straight from the parsed statement (the single-lifecycle
-// simple-protocol path has no PreparedStatement). `context` resolves the
+// WriteCommandComplete (no intermediate string). `context` resolves the
 // underlying statement of EXECUTE tags.
 CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                            duckdb::ClientContext& context);
+
+CommandTag ExpandedCommandTag(
+  const CommandTag& written,
+  std::span<const duckdb::unique_ptr<duckdb::SQLStatement>> expansion,
+  duckdb::ClientContext& context);
 
 const duckdb::SQLStatement* UnboundStatement(
   const duckdb::PreparedStatement& prepared);

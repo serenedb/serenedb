@@ -1,0 +1,121 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a legacy-encoded geometry index blocks merging fully-live row groups across a rowid gap
+
+# Build a legacy-encoded geometry index on v1.4.0 storage.
+
+statement ok
+CREATE DATABASE geom_no_merge WITH (ROW_GROUP_SIZE = 4096);
+
+onlyif duckdb
+statement ok
+SET max_vacuum_tasks = 0;
+
+statement ok
+CREATE TABLE geom_no_merge.t(i INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO geom_no_merge.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(1000) tbl(i);
+
+statement ok
+CHECKPOINT geom_no_merge;
+
+statement ok
+INSERT INTO geom_no_merge.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(1000, 2000) tbl(i);
+
+statement ok
+CHECKPOINT geom_no_merge;
+
+statement ok
+INSERT INTO geom_no_merge.t
+SELECT i, ('POINT (' || i || ' ' || i || ')')::GEOMETRY FROM range(2000, 3000) tbl(i);
+
+statement ok
+CHECKPOINT geom_no_merge;
+
+# The geometry index is serialized with the legacy pre-v1.5.0 key encoding.
+
+statement ok
+CREATE INDEX t_i_idx ON geom_no_merge.t(i);
+
+statement ok
+CREATE INDEX t_geom_idx ON geom_no_merge.t(geom);
+
+statement ok
+CHECKPOINT geom_no_merge;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (1500 1500)'::GEOMETRY;
+----
+1500	1500
+
+# Kill the middle row group entirely and vacuum.
+
+statement ok
+DELETE FROM geom_no_merge.t WHERE i >= 1000 AND i < 2000;
+
+onlyif duckdb
+statement ok
+SET max_vacuum_tasks = 99;
+
+query
+SELECT min(rowid), max(rowid), count(*) FROM geom_no_merge.t;
+----
+0	2999	2000
+
+query
+SELECT count(*) FROM geom_no_merge.t WHERE rowid >= 1000 AND rowid < 2000;
+----
+0
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
+----
+999	999
+2000	2000
+
+# Both indexes are still consulted and still return the original rowids.
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE i = 2000;
+----
+2000	2000
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
+----
+2000	2000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE i IN (999, 2000) ORDER BY i;
+----
+999	999
+2000	2000
+
+query
+SELECT rowid, i FROM geom_no_merge.t WHERE geom = 'POINT (2000 2000)'::GEOMETRY;
+----
+2000	2000

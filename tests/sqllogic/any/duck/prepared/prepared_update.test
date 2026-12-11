@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Test order of unmarked prepared statements
+
+statement ok
+CREATE TABLE integers(i INTEGER, j VARCHAR)
+
+statement ok
+INSERT INTO integers VALUES (1, 'hello')
+
+statement ok
+PREPARE ps1 AS UPDATE integers SET i=?, j=?;
+
+statement ok
+EXECUTE ps1(2, 'world')
+
+query
+SELECT * FROM integers
+----
+2	world
+
+statement ok
+PREPARE ps2 AS UPDATE integers SET j=? WHERE i=?;
+
+statement ok
+EXECUTE ps2('test', 2)
+
+query
+SELECT * FROM integers
+----
+2	test
+
+statement ok
+PREPARE ps3 AS UPDATE integers SET j=? WHERE i=? AND j=?;
+
+statement ok
+EXECUTE ps3('test2', 2, 'test')
+
+query
+SELECT * FROM integers
+----
+2	test2

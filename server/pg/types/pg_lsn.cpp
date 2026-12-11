@@ -23,9 +23,9 @@
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -64,11 +64,11 @@ std::optional<irs::pg::SqlErrorData> TryParseLsn(std::string_view text,
 
 bool LsnToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters&) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<uint64_t, duckdb::string_t>(
     source, result, count, [&](uint64_t lsn) {
       char buffer[kLsnBufferSize];
-      return duckdb::StringVector::AddString(result, buffer,
-                                             WriteLsn(lsn, buffer));
+      return heap.AddString(buffer, WriteLsn(lsn, buffer));
     });
   return true;
 }

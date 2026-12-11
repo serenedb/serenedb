@@ -24,15 +24,15 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -69,15 +69,6 @@ inline EntryInfoProvider MakeEntryInfoProvider(
   const catalog::InvertedIndexConfig& config) {
   return
     [&config](irs::field_id field_id) { return config.FindEntry(field_id); };
-}
-
-inline TokenizerProvider BoundTokenizers(
-  catalog::IndexTokenizers::Bound tokenizers) {
-  return [tokenizers = std::move(tokenizers)](irs::field_id id) mutable {
-    const auto it = tokenizers.find(id);
-    return it == tokenizers.end() ? catalog::ColumnTokenizer{}
-                                  : std::move(it->second);
-  };
 }
 
 inline std::vector<ColumnId> IndexedColumnIds(

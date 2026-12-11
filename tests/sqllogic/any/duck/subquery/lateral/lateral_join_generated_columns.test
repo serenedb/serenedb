@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test lateral joins with generated columns
+
+statement ok
+CREATE TABLE tbl (
+	x INTEGER,
+	gen_x AS (x + 5)
+);
+
+statement ok
+INSERT INTO tbl VALUES (1), (2), (3), (NULL);
+
+query
+SELECT * FROM tbl, (SELECT gen_x + 10) ORDER BY x NULLS LAST
+----
+1	6	16
+2	7	17
+3	8	18
+NULL	NULL	NULL

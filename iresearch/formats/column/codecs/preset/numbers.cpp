@@ -19,13 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/planner/filter/zonemap_checker.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <limits>
 #include <memory>
 #include <type_traits>
@@ -34,6 +33,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
 #include "iresearch/formats/column/codecs/preset/scratch.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -387,8 +387,7 @@ bool FilterRuns(NumberScan& scan, uint64_t start, idx_t count,
   }
   duckdb::SelectionVector accepted;
   idx_t accepted_count = runs;
-  duckdb::ColumnSegment::FilterSelection(accepted, vector, filter_state, runs,
-                                         accepted_count);
+  FilterSelection(accepted, vector, filter_state, runs, accepted_count);
   auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
   auto* picked = sel.data();
   const bool every_row = sel_count == count;

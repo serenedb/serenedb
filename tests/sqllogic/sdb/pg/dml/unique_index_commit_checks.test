@@ -172,3 +172,73 @@ SELECT count(*) FROM uicc_dropped_table
 ----
 db error: ERROR: Table with name uicc_dropped_table does not exist!
 Did you mean "uicc_drop"?
+
+
+statement ok
+CREATE TABLE uicc_patch (id INT PRIMARY KEY, x INT)
+
+connection b
+statement ok
+BEGIN
+
+connection b
+statement ok
+INSERT INTO uicc_patch VALUES (1, 10)
+
+connection b
+statement ok
+UPDATE uicc_patch SET x = 20 WHERE id = 1
+
+connection b
+statement ok
+INSERT INTO uicc_patch VALUES (2, 10)
+
+statement ok
+CREATE UNIQUE INDEX uicc_patch_x ON uicc_patch (x)
+
+connection b
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update
+
+
+query
+SELECT count(*) AS n FROM uicc_patch
+----
+n
+0
+
+statement ok
+CREATE TABLE uicc_patch_committed (id INT PRIMARY KEY, x INT)
+
+statement ok
+INSERT INTO uicc_patch_committed VALUES (5, 50)
+
+connection b
+statement ok
+BEGIN
+
+connection b
+statement ok
+INSERT INTO uicc_patch_committed VALUES (1, 50)
+
+connection b
+statement ok
+UPDATE uicc_patch_committed SET x = 60 WHERE id = 1
+
+statement ok
+CREATE UNIQUE INDEX uicc_patch_committed_x ON uicc_patch_committed (x)
+
+connection b
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update
+
+
+query
+SELECT id, x FROM uicc_patch_committed ORDER BY id
+----
+id	x
+5	50

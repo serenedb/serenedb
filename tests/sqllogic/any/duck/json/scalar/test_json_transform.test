@@ -1,0 +1,732 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+control substitution on
+
+# description: Test json_transform function
+
+# aliases
+query
+select from_json('42', '"UBIGINT"')
+----
+42
+
+query
+select from_json_strict('42', '"UBIGINT"')
+----
+42
+
+onlyif duckdb
+statement error
+select from_json_strict('42', '"DATE"')
+----
+Invalid Input Error: Unable to cast '42' to DATE
+
+
+# DUCKDB_ERROR: Invalid Input Error: Unable to cast '42' to DATE
+skipif duckdb
+statement error
+select from_json_strict('42', '"DATE"')
+
+
+# singletons
+statement error
+select json_transform('42', '42')
+----
+<REGEX>:.*invalid JSON structure.*
+
+
+query
+select json_transform('42', '"UBIGINT"')
+----
+42
+
+query
+select json_transform('4.2', '"DOUBLE"')
+----
+4.2
+
+query
+select json_transform('null', '"NULL"')
+----
+NULL
+
+query
+select json_transform('true', '"BOOLEAN"')
+----
+t
+
+query
+select json_transform('"duck"', '"VARCHAR"')
+----
+duck
+
+query
+select json_transform('"duuuuuuuuuuuuuuuuck"', '"VARCHAR"')
+----
+duuuuuuuuuuuuuuuuck
+
+# simple structs
+query
+select json_transform('{"a": 42}', '{"a":"UBIGINT"}')
+----
+(42)
+
+statement error
+select json_transform_strict('{"a": 42, "a":43}', '{"a":"UBIGINT"}')
+----
+<REGEX>:.*has duplicate key.*
+
+
+statement error
+select json_transform_strict('{}', '{"a":"UBIGINT"}')
+----
+<REGEX>:.*does not have key.*
+
+
+statement error
+select json_transform_strict('{}', '["UBIGINT"]')
+----
+<REGEX>:.*Expected ARRAY, but got OBJECT.*
+
+
+query
+select json_transform('[{}, [42]]', '[["UBIGINT"]]')
+----
+{NULL,{42}}
+
+query
+select json_transform('{"a": null}', '{"a":"UBIGINT"}')
+----
+()
+
+query
+select json_transform('{"a": 42}', '{"a":"NULL"}')
+----
+()
+
+onlyif duckdb
+statement error
+select json_transform('{"a": 42}', '{"a":"ARRAY"}')
+----
+Invalid Input Error: Value "ARRAY" can not be converted to a DuckDB Type.
+Possible examples as suggestions: 
+* VARCHAR
+* VARBINARY
+* REAL
+* BINARY,
+* INTERVAL
+
+
+# DUCKDB_ERROR: Invalid Input Error: Value "ARRAY" can not be converted to a DuckDB Type.\nPossible examples as suggestions: \n* VARCHAR\n* VARBINARY\n* REAL\n* BINARY,\n* INTERVAL
+skipif duckdb
+statement error
+select json_transform('{"a": 42}', '{"a":"ARRAY"}')
+
+
+# arrays
+statement error
+select json_transform('[1,2,3]', '["UBIGINT", "BIGINT"]')
+----
+<REGEX>:.*Too many values in array.*
+
+
+query
+select list_sum(json_transform(range(5000)::JSON, '["UBIGINT"]'))::UBIGINT s
+----
+12497500
+
+query
+select json_transform('[1,2,3]', '["UBIGINT"]')
+----
+{1,2,3}
+
+query
+select json_transform('[1,2,3]', '["NULL"]')
+----
+{NULL,NULL,NULL}
+
+query
+select json_transform('[{"a": 42}, {"a": null}, {"a": 7}]', '[{"a": "UBIGINT"}]')
+----
+{(42),(),(7)}
+
+# Vectorized primitive, fixed-array, and struct transforms
+query rowsort
+SELECT from_json(j, '"DOUBLE"')
+FROM (VALUES ('1'::JSON), ('2.5'::JSON), ('"3"'::JSON), ('null'::JSON)) values_(j);
+----
+1
+2.5
+3
+NULL
+
+query rowsort
+SELECT from_json(j, '"INTEGER[2]"')
+FROM (VALUES ('[1,2]'::JSON), ('[3,4]'::JSON), ('null'::JSON)) values_(j);
+----
+NULL
+{1,2}
+{3,4}
+
+query rowsort
+SELECT from_json(j, '{"a":"INTEGER"}')
+FROM (VALUES ('{"a":1}'::JSON), ('[]'::JSON), ('null'::JSON)) values_(j);
+----
+()
+(1)
+NULL
+
+# Strict vectorized transforms report container and fixed-array mismatches
+statement error
+SELECT from_json_strict(j, '"INTEGER[2]"')
+FROM (VALUES ('[1]'::JSON), ('[2,3]'::JSON)) values_(j);
+----
+<REGEX>:.*Expected array of size 2.*
+
+
+statement error
+SELECT from_json_strict(j, '["INTEGER"]')
+FROM (VALUES ('{}'::JSON), ('[1]'::JSON)) values_(j);
+----
+<REGEX>:.*Expected ARRAY, but got OBJECT.*
+
+
+statement error
+SELECT from_json_strict(j, '{"a":"INTEGER"}')
+FROM (VALUES ('[]'::JSON), ('{"a":1}'::JSON)) values_(j);
+----
+<REGEX>:.*Expected OBJECT, but got ARRAY.*
+
+
+# we can have missing keys, these become NULL
+query
+select json_transform('[{"a": 42}, {"a": null, "b": 33}, {"b": 7}]', '[{"a": "UBIGINT", "b": "UBIGINT"}]')
+----
+{"(42,)","(,33)","(,7)"}
+
+statement ok
+create table test (j json);
+
+statement ok
+insert into test values
+    ('{"family": "anatidae", "species": ["duck", "goose", "swan", null], "coolness": 1000}'),
+    ('{"family": "canidae", "species": ["labrador", null, "bulldog", "shepherd"], "hair": true, "coolness": 999}'),
+    (NULL),
+    ('{"family": null, "species": null, "hair": null, "coolness": null}'),
+    ('{"family": "felidae", "species": ["tiger", "lion", null, "british shorthair"], "hair": true, "coolness": 999}')
+
+query rowsort
+select json_transform(j, '{"family": "VARCHAR", "coolness": "UBIGINT", "species": ["VARCHAR"]}') from test
+----
+(,,)
+(anatidae,1000,"{duck,goose,swan,NULL}")
+(canidae,999,"{labrador,NULL,bulldog,shepherd}")
+(felidae,999,"{tiger,lion,NULL,""british shorthair""}")
+NULL
+
+# conflicting names
+statement error
+select json_transform('{"a": 4, "a": 2}', '{"a": "UBIGINT", "a": "UBIGINT"}')
+----
+<REGEX>:.*Duplicate keys in object.*
+
+
+# can actually get parts of the JSON back as string
+query
+select json_transform('{"a": {"duck": 42, "goose": 7}}', '{"a": "JSON"}')
+----
+("{""duck"":42,""goose"":7}")
+
+# loops over all types for coverage
+
+# all integer types
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
+
+query
+select json_transform('42', '"${type}"')
+----
+42
+
+query
+select json_transform('42.42', '"${type}"')
+----
+42
+
+query
+select json_transform('"42"', '"${type}"')
+----
+42
+
+query
+select json_transform('true', '"${type}"')
+----
+1
+
+query
+select json_transform('false', '"${type}"')
+----
+0
+
+query
+select json_transform('[]', '"${type}"')
+----
+NULL
+
+query
+select json_transform('{}', '"${type}"')
+----
+NULL
+
+statement error
+select json_transform_strict('[]', '"${type}"')
+----
+Invalid Input Error: Failed to cast value to numerical: []
+
+
+statement error
+select json_transform_strict('{}', '"${type}"')
+----
+Invalid Input Error: Failed to cast value to numerical: {}
+
+
+query
+select json_transform('null', '"${type}"')
+----
+NULL
+
+endloop
+
+query
+select json_transform('-42', '"INTEGER"')
+----
+-42
+
+query
+select json_transform('-42', '"UINTEGER"')
+----
+NULL
+
+onlyif duckdb
+statement error
+select json_transform_strict('-42', '"UINTEGER"')
+----
+Invalid Input Error: Failed to cast value to numerical: -42
+
+
+# DUCKDB_ERROR: Invalid Input Error: Failed to cast value to numerical: -42
+skipif duckdb
+statement error
+select json_transform_strict('-42', '"UINTEGER"')
+
+
+# varchar
+query
+select json_transform('42', '"VARCHAR"')
+----
+42
+
+query
+select json_transform('42', '"JSON"')
+----
+42
+
+query
+select json_transform('42', '"BLOB"')
+----
+\\x3432
+
+query
+select json_transform('-42', '"VARCHAR"')
+----
+-42
+
+query
+select json_transform('42.42', '"VARCHAR"')
+----
+42.42
+
+query
+select json_transform('true', '"VARCHAR"')
+----
+true
+
+query
+select json_transform('[]', '"VARCHAR"')
+----
+[]
+
+query
+select json_transform('{}', '"VARCHAR"')
+----
+{}
+
+query
+select json_transform('null', '"VARCHAR"')
+----
+NULL
+
+# decimal
+query
+select json_transform('42', '"DECIMAL"')
+----
+42.000
+
+query
+select json_transform('42', '"DECIMAL(2)"')
+----
+42
+
+query
+select json_transform('42', '"DECIMAL(3,1)"')
+----
+42.0
+
+query
+select json_transform('-42', '"DECIMAL(3,1)"')
+----
+-42.0
+
+query
+select json_transform('"42"', '"DECIMAL(3,1)"')
+----
+42.0
+
+query
+select json_transform('42.42', '"DECIMAL(4,2)"')
+----
+42.42
+
+query
+select json_transform('42.42', '"DECIMAL(10,2)"')
+----
+42.42
+
+query
+select json_transform('42.42', '"DECIMAL(20,2)"')
+----
+42.42
+
+query
+select json_transform('42.42', '"DECIMAL(38,2)"')
+----
+42.42
+
+query
+select json_transform('42.42', '"DECIMAL(38,17)"')
+----
+42.42000000000000000
+
+query
+select json_transform('true', '"DECIMAL(3,1)"')
+----
+1.0
+
+query
+select json_transform('false', '"DECIMAL(3,1)"')
+----
+0.0
+
+query
+select json_transform('null', '"DECIMAL(3,1)"')
+----
+NULL
+
+query
+select json_transform('42', '"DECIMAL(2,1)"')
+----
+NULL
+
+query
+select json_transform('[]', '"DECIMAL(2,1)"')
+----
+NULL
+
+query
+select json_transform('{}', '"DECIMAL(2,1)"')
+----
+NULL
+
+statement error
+select json_transform_strict('42', '"DECIMAL(2,1)"')
+----
+Invalid Input Error: Failed to cast value to decimal: 42
+
+
+statement error DECIMAL type width must be between 1 and 38
+select json_transform('42', '"DECIMAL(39)"')
+
+statement error DECIMAL type scale cannot be greater than width
+select json_transform('42', '"DECIMAL(2,4)"')
+
+statement error
+select json_transform('42', '"DECIMAL(5,1,1)"')
+----
+<REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
+
+
+# uuid
+query
+select json_transform('"A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11"', '"UUID"')
+----
+a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+
+query
+select json_transform('42', '"UUID"')
+----
+NULL
+
+statement error
+select json_transform_strict('42', '"UUID"')
+----
+Invalid Input Error: Unable to cast '42' to UUID
+
+
+query
+select json_transform('-42', '"UUID"')
+----
+NULL
+
+query
+select json_transform('42.42', '"UUID"')
+----
+NULL
+
+query
+select json_transform('true', '"UUID"')
+----
+NULL
+
+query
+select json_transform('false', '"UUID"')
+----
+NULL
+
+query
+select json_transform('null', '"UUID"')
+----
+NULL
+
+statement error
+select json_transform_strict('42', '"UUID"')
+----
+Invalid Input Error: Unable to cast '42' to UUID
+
+
+# date / time
+query
+select json_transform('"1996-03-27"', '"DATE"')
+----
+1996-03-27
+
+query
+select json_transform('"11:59:59"', '"TIME"')
+----
+11:59:59
+
+query
+select json_transform('42', '"DATE"')
+----
+NULL
+
+query
+select json_transform('-42', '"DATE"')
+----
+NULL
+
+query
+select json_transform('42.42', '"DATE"')
+----
+NULL
+
+query
+select json_transform('"42"', '"DATE"')
+----
+NULL
+
+query
+select json_transform('null', '"DATE"')
+----
+NULL
+
+query
+select json_transform('true', '"DATE"')
+----
+NULL
+
+query
+select json_transform('false', '"DATE"')
+----
+NULL
+
+query
+select json_transform('[]', '"DATE"')
+----
+NULL
+
+query
+select json_transform('{}', '"DATE"')
+----
+NULL
+
+statement error
+select json_transform_strict('false', '"DATE"')
+----
+Invalid Input Error: Unable to cast 'false' to DATE
+
+
+# timestamp
+query
+select json_transform('"1996-03-27 11:59:59"', '"TIMESTAMP"')
+----
+1996-03-27 11:59:59
+
+query
+select json_transform('"1996-03-27 11:59:59"', '"TIMESTAMP_MS"')
+----
+1996-03-27 11:59:59
+
+query
+select json_transform('"1996-03-27 11:59:59"', '"TIMESTAMP_NS"')
+----
+1996-03-27 11:59:59
+
+query
+select json_transform('"1996-03-27 11:59:59"', '"TIMESTAMP_S"')
+----
+1996-03-27 11:59:59
+
+query
+select json_transform('null', '"TIMESTAMP"')
+----
+NULL
+
+query
+select json_transform('42', '"TIMESTAMP"')
+----
+NULL
+
+statement error
+select json_transform_strict('42', '"TIMESTAMP"')
+----
+Invalid Input Error: Unable to cast '42' to TIMESTAMP
+
+
+# enum tests
+statement ok
+CREATE OR REPLACE TYPE test_enum AS ENUM ('a', 'b', 'c');
+
+query
+select json_transform('{"test": "a"}', '{"test": "test_enum"}')
+----
+(a)
+
+query
+select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[]"}')
+----
+("{a,b}")
+
+query
+select json_transform('{"test": ["a","b"]}', '{"test": "test_enum[2]"}')
+----
+("{a,b}")
+
+statement ok
+DROP TYPE test_enum;
+
+# object keys containing an embedded NUL byte must not be truncated
+query
+select to_json(json_transform('{"a\u0000b":1}', '{"a\u0000b":"INTEGER"}'))
+----
+{"a\\u0000b":1}
+
+query
+select to_json(json_transform_strict('{"a\u0000b":1}', '{"a\u0000b":"INTEGER"}'))
+----
+{"a\\u0000b":1}
+
+query
+SELECT json_transform('{"a": 18446744073709551616}', '{"a": "VARCHAR"}')
+----
+(18446744073709551616)
+
+statement error
+SELECT json_transform(j, '{"a": "INTEGER"}') FROM (VALUES ('{"a": 1}'), ('{"a": ')) t(j)
+----
+<REGEX>:.*Malformed JSON at byte.*
+
+
+query
+SELECT from_json('{"a":1}', '"INTEGER[2]"')
+----
+NULL
+
+statement error
+SELECT from_json_strict(j, '"INTEGER[2]"') FROM (VALUES ('{}'::JSON), ('[1,2]'::JSON)) values_(j)
+----
+<REGEX>:.*Expected ARRAY, but got OBJECT.*
+
+
+statement error
+SELECT from_json_strict('["x", 1]', '"INTEGER[2]"')
+----
+Invalid Input Error: Failed to cast value to numerical: "x"
+
+
+query
+SELECT from_json('[1]', '"MAP(VARCHAR, INTEGER)"')
+----
+NULL
+
+statement error
+SELECT from_json_strict(j, '"MAP(VARCHAR, INTEGER)"') FROM (VALUES ('[1]'::JSON), ('2'::JSON), ('{"a":1}'::JSON)) values_(j)
+----
+<REGEX>:.*Expected OBJECT, but got ARRAY.*
+
+
+statement error
+SELECT j::TUPLE(INTEGER, VARCHAR) FROM (VALUES ('{"a":1}'::JSON), ('2'::JSON)) t(j)
+----
+<REGEX>:.*Expected ARRAY, but got OBJECT.*
+
+
+query
+SELECT 'null'::JSON::TUPLE(INTEGER, VARCHAR), TRY_CAST('{"a":1}'::JSON AS TUPLE(INTEGER, VARCHAR))
+----
+NULL	NULL
+
+query rowsort
+SELECT from_json(j, '"TUPLE(INTEGER, VARCHAR)"') FROM (VALUES ('[1,"a"]'::JSON), ('{"a":1}'::JSON)) t(j)
+----
+(1,a)
+NULL
+
+statement error
+SELECT '[1, "x"]'::JSON::TUPLE(INTEGER, INTEGER)
+----
+Conversion Error: Failed to cast value to numerical: "x"
+
+LINE 1: SELECT '[1, "x"]'::JSON::TUPLE(INTEGER, INTEGER)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error
+SELECT '{"a": "x"}'::JSON::UNION(a INTEGER, b VARCHAR)
+----
+Conversion Error: Failed to cast value to numerical: "x"
+
+LINE 1: SELECT '{"a": "x"}'::JSON::UNION(a INTEGER, b VARCHAR)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+query rowsort
+SELECT ST_AsText(json_transform(j, '{"g": "GEOMETRY"}')['g']) FROM (VALUES ('{}'), ('{"g": {"type": "Point", "coordinates": [1, 2]}}'), ('{"g": 1}')) t(j)
+----
+NULL
+NULL
+POINT (1 2)
+
+statement error
+SELECT json_transform_strict(j, '{"g": "GEOMETRY"}') FROM (VALUES ('{"g": {"type": "Point", "coordinates": [1, 2]}}'), ('{"g": 1}')) t(j)
+----
+Invalid Input Error: Unable to cast '1' to GEOMETRY

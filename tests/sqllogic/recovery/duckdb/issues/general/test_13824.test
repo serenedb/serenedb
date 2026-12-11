@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+# description: min() and max() should use default collation
+
+statement ok
+create table test(id int, name text)
+
+statement ok
+insert into test values (1, 'a'), (2, 'b'), (3, 'c'), (4, 'A'), (5, 'G'), (6, 'd')
+
+query
+select min(name) from test
+----
+A
+
+query
+select max(name) from test
+----
+d
+
+statement ok
+set default_collation = 'EN_US';
+
+query
+select min(name) from test
+----
+a
+
+query
+select max(name) from test
+----
+G

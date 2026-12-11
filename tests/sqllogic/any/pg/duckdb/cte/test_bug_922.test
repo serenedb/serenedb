@@ -1,0 +1,11 @@
+# description: Test for a crash reported in issue #922
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+WITH my_list(value) AS (VALUES (1), (2), (3))
+    SELECT * FROM my_list LIMIT 0 OFFSET 1
+----
+value

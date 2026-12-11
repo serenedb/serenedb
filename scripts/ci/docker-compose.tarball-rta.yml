@@ -20,7 +20,7 @@ services:
       test-tmp-init:
         condition: service_completed_successfully
     tmpfs:
-      - /var/lib/serenedb
+      - "/var/lib/serenedb:uid=${DOCKER_UID:-1000},gid=${DOCKER_GID:-1000},mode=0700"
       - /var/log/serenedb
     volumes:
       - "${WORKSPACE}:/workspace:ro"
@@ -67,6 +67,9 @@ services:
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     depends_on:
       - serenedb
+    sysctls:
+      - net.ipv4.ip_local_port_range=1024 65535
+      - net.ipv4.tcp_tw_reuse=1
     volumes:
       - "${WORKSPACE}:/workspace"
       - "sdb-test-tmp:/test-tmp"

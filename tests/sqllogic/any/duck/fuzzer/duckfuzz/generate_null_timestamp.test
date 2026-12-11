@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Generate Series NULL timestamp
+
+query
+SELECT NULL 
+FROM generate_series(CAST('294247-01-10 04:00:54.775806' AS TIMESTAMP), NULL, NULL) AS t3(c1, c2)
+----

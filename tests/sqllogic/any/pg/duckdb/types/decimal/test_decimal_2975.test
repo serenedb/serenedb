@@ -1,0 +1,17 @@
+# description: Test #2975: Insert with large decimal fails
+
+statement ok
+create table q (big decimal (38,10))
+
+statement ok
+insert into q (big ) values (9999999999999999899999999999.9999999999);
+
+statement ok
+insert into q (big ) values (-9999999999999999899999999999.9999999999);
+
+query rowsort
+SELECT * FROM q
+----
+big
+-9999999999999999899999999999.9999999999
+9999999999999999899999999999.9999999999

@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test metadata reuse with multiple tables and restarts
+
+statement ok
+SET experimental_metadata_reuse=true;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE ducklake_table(end_snapshot BIGINT);
+
+statement ok
+CREATE TABLE ducklake_column(end_snapshot BIGINT);
+
+statement ok
+COMMIT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET experimental_metadata_reuse=true;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO ducklake_table VALUES (1);
+
+statement ok
+INSERT INTO ducklake_column VALUES (1);
+
+statement ok
+COMMIT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET experimental_metadata_reuse=true;
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+UPDATE ducklake_table SET end_snapshot = 3
+
+statement ok
+UPDATE ducklake_column SET end_snapshot = 3
+
+statement ok
+COMMIT;
+
+statement ok
+CREATE TABLE my_table (a INTEGER, b INTEGER);

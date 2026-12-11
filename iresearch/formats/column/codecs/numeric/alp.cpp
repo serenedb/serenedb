@@ -28,19 +28,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/planner/filter/zonemap_checker.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -60,8 +59,12 @@
 namespace irs::codecs {
 namespace {
 
+using alp::AlpTypedConstants;
+using alp::kEncodingUpperLimit;
 using alp::kExceptionPositionSize;
 using alp::kExceptionsCountSize;
+using alp::kFactArr;
+using alp::kMaxCombinations;
 using alp::kMetadataPointerSize;
 using alp::kVectorSize;
 using duckdb::idx_t;
@@ -76,105 +79,8 @@ constexpr uint32_t kVectorHeaderSize =
   kExponentSize + kFactorSize + kExceptionsCountSize + kForSize + kBitWidthSize;
 constexpr uint8_t kMaxBitWidth = sizeof(uint64_t) * 8;
 constexpr idx_t kSamplingEarlyExitThreshold = 2;
-constexpr double kEncodingUpperLimit = 9223372036854774784.0;
 constexpr double kEncodingLowerLimit = -9223372036854774784.0;
 constexpr auto kEncodedUpperLimit = static_cast<int64_t>(kEncodingUpperLimit);
-constexpr size_t kMaxCombinations = 5;
-
-constexpr int64_t kFactArr[] = {
-  1,
-  10,
-  100,
-  1000,
-  10000,
-  100000,
-  1000000,
-  10000000,
-  100000000,
-  1000000000,
-  10000000000,
-  100000000000,
-  1000000000000,
-  10000000000000,
-  100000000000000,
-  1000000000000000,
-  10000000000000000,
-  100000000000000000,
-  1000000000000000000,
-};
-
-template<typename T>
-struct AlpTypedConstants;
-
-template<>
-struct AlpTypedConstants<float> {
-  static constexpr float kMagicNumber = 12582912.0F;
-  static constexpr uint8_t kMaxExponent = 10;
-  static constexpr float kExpArr[] = {
-    1.0F,         10.0F,         100.0F,         1000.0F,
-    10000.0F,     100000.0F,     1000000.0F,     10000000.0F,
-    100000000.0F, 1000000000.0F, 10000000000.0F,
-  };
-  static constexpr float kFracArr[] = {
-    1.0F,      0.1F,       0.01F,       0.001F,       0.0001F,       0.00001F,
-    0.000001F, 0.0000001F, 0.00000001F, 0.000000001F, 0.0000000001F,
-  };
-};
-
-template<>
-struct AlpTypedConstants<double> {
-  static constexpr double kMagicNumber = 6755399441055744.0;
-  static constexpr uint8_t kMaxExponent = 18;
-  static constexpr double kExpArr[] = {
-    1.0,
-    10.0,
-    100.0,
-    1000.0,
-    10000.0,
-    100000.0,
-    1000000.0,
-    10000000.0,
-    100000000.0,
-    1000000000.0,
-    10000000000.0,
-    100000000000.0,
-    1000000000000.0,
-    10000000000000.0,
-    100000000000000.0,
-    1000000000000000.0,
-    10000000000000000.0,
-    100000000000000000.0,
-    1000000000000000000.0,
-    10000000000000000000.0,
-    100000000000000000000.0,
-    1000000000000000000000.0,
-    10000000000000000000000.0,
-    100000000000000000000000.0,
-  };
-  static constexpr double kFracArr[] = {
-    1.0,
-    0.1,
-    0.01,
-    0.001,
-    0.0001,
-    0.00001,
-    0.000001,
-    0.0000001,
-    0.00000001,
-    0.000000001,
-    0.0000000001,
-    0.00000000001,
-    0.000000000001,
-    0.0000000000001,
-    0.00000000000001,
-    0.000000000000001,
-    0.0000000000000001,
-    0.00000000000000001,
-    0.000000000000000001,
-    0.0000000000000000001,
-    0.00000000000000000001,
-  };
-};
 
 [[noreturn]] IRS_NO_INLINE void ThrowAlpVectorOutOfRange() {
   ThrowCorrupted("ALP", "vector exceeds its data range");

@@ -177,32 +177,15 @@ count
 0
 
 query
-EXPLAIN SELECT category, body FROM vqs_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT category, body FROM vqs_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: file_index, file_row_number  │
-│ ~1 row                            │
-╰─────────────────┬─────────────────╯
-                  ├─────────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ INDEX_SOURCE ─────────╮
-│ Top: 2                            │  │ Lookup: iceberg        │
-│ Order By: #0 DESC                 │  │ Projections: body,     │
-│ ~1 row                            │  │              category  │
-╰─────────────────┬─────────────────╯  │ ~1 row                 │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  ╰────────────────────────╯
-│ Index: vqs_idx                    │
-│ Lookup: iceberg                   │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: pudge        │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (id > ?) │
-│ Projections: id, pk               │
-│ ~1 row                            │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=1) Key: file_index, file_row_number
+  TOP_N (est=1) Top: 2; Order By: #0 DESC
+    IRESEARCH_SCAN (est=1) Index: vqs_idx; Lookup: iceberg; Column Filter: optional: Dynamic Filter (id > ?); Projections: id, pk
+      Index Filter:
+        Term {Field: body(string); Value: pudge}
+  INDEX_SOURCE (est=1) Lookup: iceberg; Projections: body, category
 
 query
 SELECT id, category, body FROM vqs_idx WHERE body @@ ts_phrase('pudge') ORDER BY id DESC LIMIT 2;

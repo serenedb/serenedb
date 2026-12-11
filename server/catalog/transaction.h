@@ -30,11 +30,12 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/enums/checkpoint_abort.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/transaction/transaction.hpp>
-#include <duckdb/transaction/transaction_manager.hpp>
+#include <iresearch/common/enums/checkpoint_abort.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/optional_ptr.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/transaction.hpp>
+#include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <memory>
@@ -157,7 +158,7 @@ class SessionTransaction final {
 
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
-  void Rollback() noexcept;
+  void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
   void Release() noexcept;
@@ -207,6 +208,7 @@ class Transactions final {
   Log* GetLog() noexcept { return _log.get(); }
 
   void SetReplaying(bool replaying) noexcept { _replaying = replaying; }
+  bool Replaying() const noexcept { return _replaying; }
   std::optional<Lsn> CommitEnd(duckdb::transaction_t commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
@@ -234,7 +236,7 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
-    std::vector<uint64_t> segments;
+    std::vector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };

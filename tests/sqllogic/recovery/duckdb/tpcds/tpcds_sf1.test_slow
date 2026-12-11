@@ -1,0 +1,152 @@
+mode skip https://github.com/serenedb/serenedb/issues/3093
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test TPC-DS SF1
+
+statement ok
+CALL dsdgen(sf=1)
+
+statement ok
+PRAGMA default_null_order='postgres'
+
+# check table counts
+query
+SELECT COUNT(*) FROM call_center
+----
+6
+
+query
+SELECT COUNT(*) FROM catalog_page
+----
+11718
+
+query
+SELECT COUNT(*) FROM catalog_returns
+----
+144067
+
+query
+SELECT COUNT(*) FROM catalog_sales
+----
+1441548
+
+query
+SELECT COUNT(*) FROM customer
+----
+100000
+
+query
+SELECT COUNT(*) FROM customer_demographics
+----
+1920800
+
+query
+SELECT COUNT(*) FROM customer_address
+----
+50000
+
+query
+SELECT COUNT(*) FROM date_dim
+----
+73049
+
+query
+SELECT COUNT(*) FROM household_demographics
+----
+7200
+
+query
+SELECT COUNT(*) FROM inventory
+----
+11745000
+
+query
+SELECT COUNT(*) FROM income_band
+----
+20
+
+query
+SELECT COUNT(*) FROM item
+----
+18000
+
+query
+SELECT COUNT(*) FROM promotion
+----
+300
+
+query
+SELECT COUNT(*) FROM reason
+----
+75
+
+query
+SELECT COUNT(*) FROM ship_mode
+----
+20
+
+query
+SELECT COUNT(*) FROM store
+----
+12
+
+query
+SELECT COUNT(*) FROM store_returns
+----
+287514
+
+query
+SELECT COUNT(*) FROM store_sales
+----
+2880404
+
+query
+SELECT COUNT(*) FROM time_dim
+----
+86400
+
+query
+SELECT COUNT(*) FROM warehouse
+----
+5
+
+query
+SELECT COUNT(*) FROM web_page
+----
+60
+
+query
+SELECT COUNT(*) FROM web_returns
+----
+71763
+
+query
+SELECT COUNT(*) FROM web_sales
+----
+719384
+
+query
+SELECT COUNT(*) FROM web_site
+----
+30
+
+loop i 1 9
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf1/0${i}.csv
+
+endloop
+
+loop i 10 100
+
+query
+PRAGMA tpcds(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpcds/dsdgen/answers/sf1/${i}.csv
+
+endloop

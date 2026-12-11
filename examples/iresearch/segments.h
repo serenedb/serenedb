@@ -21,13 +21,13 @@
 #pragma once
 
 #include <atomic>
-#include <duckdb/main/database.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
 #include <span>

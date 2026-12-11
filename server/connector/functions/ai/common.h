@@ -29,12 +29,12 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/http_util.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/function.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/client_context_state.hpp>
 #include <exception>
+#include <iresearch/common/http_util.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/function.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/client_context_state.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -97,6 +97,7 @@ inline constexpr Api kSystemOneApi{
 struct Endpoint {
   std::string fn;
   std::string url;
+  std::string shown;
   std::string api_key;
   std::string model;
   std::string_view usage_key;
@@ -107,18 +108,17 @@ struct EndpointRef {
   const Api* api = nullptr;
   std::optional<std::string> secret_name;
   std::optional<std::string> model;
+  bool superuser = false;
 
   bool operator==(const EndpointRef&) const = default;
 };
 
-std::optional<duckdb::Value> FoldArgument(duckdb::ClientContext& context,
-                                          duckdb::Expression& expr,
-                                          std::string_view fn,
-                                          std::string_view arg);
+std::optional<duckdb::Value> FoldArgument(
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
+  std::string_view fn, std::string_view arg);
 
-std::optional<std::string> FoldString(duckdb::ClientContext& context,
-                                      duckdb::Expression& expr,
-                                      std::string_view fn,
+std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
+                                      duckdb::idx_t index, std::string_view fn,
                                       std::string_view arg);
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref);

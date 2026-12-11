@@ -1,5 +1,6 @@
 ---
 title: MERGE INTO
+description: "Upsert with MERGE INTO: match source rows to a table on any condition, then update, insert or delete them in one statement."
 split: headings
 ---
 

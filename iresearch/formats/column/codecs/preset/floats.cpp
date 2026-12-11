@@ -26,19 +26,19 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <duckdb/storage/compression/alp/alp_constants.hpp>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/preset/preset.hpp"
 
 namespace irs::codecs::preset {
 namespace {
 
-using AlpDouble = duckdb::AlpTypedConstants<double>;
+using AlpDouble = alp::AlpTypedConstants<double>;
 
 enum class FKind : uint8_t {
   Bits,
@@ -47,14 +47,14 @@ enum class FKind : uint8_t {
 };
 
 constexpr std::array kFKinds{FKind::Bits, FKind::Alp, FKind::Mult};
-constexpr size_t kVector = duckdb::AlpConstants::ALP_VECTOR_SIZE;
-constexpr size_t kTopCombos = duckdb::AlpConstants::MAX_COMBINATIONS;
-constexpr int kMaxExponent = AlpDouble::MAX_EXPONENT;
-constexpr double kAlpLimit = duckdb::AlpConstants::ENCODING_UPPER_LIMIT;
+constexpr size_t kVector = alp::kVectorSize;
+constexpr size_t kTopCombos = alp::kMaxCombinations;
+constexpr int kMaxExponent = AlpDouble::kMaxExponent;
+constexpr double kAlpLimit = alp::kEncodingUpperLimit;
 constexpr size_t kMultSample = 512;
 constexpr double kMultLimit = 0x1p62;
 constexpr uint64_t kMagicBits =
-  std::bit_cast<uint64_t>(AlpDouble::MAGIC_NUMBER);
+  std::bit_cast<uint64_t>(AlpDouble::kMagicNumber);
 
 std::string_view FKindName(FKind kind) {
   switch (kind) {
@@ -114,18 +114,18 @@ struct Combo {
 };
 
 double Fact(Combo c) noexcept {
-  return static_cast<double>(duckdb::AlpConstants::FACT_ARR[c.f]);
+  return static_cast<double>(alp::kFactArr[c.f]);
 }
 
-double Frac(Combo c) noexcept { return AlpDouble::FRAC_ARR[c.e]; }
+double Frac(Combo c) noexcept { return AlpDouble::kFracArr[c.e]; }
 
 bool AlpExact(double x, Combo c, int64_t& v) noexcept {
-  const auto scaled = x * AlpDouble::EXP_ARR[c.e] * AlpDouble::FRAC_ARR[c.f];
+  const auto scaled = x * AlpDouble::kExpArr[c.e] * AlpDouble::kFracArr[c.f];
   if (!(std::abs(scaled) <= kAlpLimit)) {
     return false;
   }
-  v = static_cast<int64_t>(scaled + AlpDouble::MAGIC_NUMBER -
-                           AlpDouble::MAGIC_NUMBER);
+  v = static_cast<int64_t>(scaled + AlpDouble::kMagicNumber -
+                           AlpDouble::kMagicNumber);
   return Same(static_cast<double>(v) * Fact(c) * Frac(c), x);
 }
 
@@ -150,11 +150,11 @@ struct AlpTest {
 
 AlpTest TestAlp(std::span<const double> xs, Combo c) noexcept {
   const auto e = c.e;
-  const auto up = _mm256_set1_pd(AlpDouble::EXP_ARR[e]);
-  const auto down = _mm256_set1_pd(AlpDouble::FRAC_ARR[e]);
-  const auto shrink = _mm256_set1_pd(AlpDouble::FRAC_ARR[c.f]);
+  const auto up = _mm256_set1_pd(AlpDouble::kExpArr[e]);
+  const auto down = _mm256_set1_pd(AlpDouble::kFracArr[e]);
+  const auto shrink = _mm256_set1_pd(AlpDouble::kFracArr[c.f]);
   const auto grow = _mm256_set1_pd(Fact(c));
-  const auto magic = _mm256_set1_pd(AlpDouble::MAGIC_NUMBER);
+  const auto magic = _mm256_set1_pd(AlpDouble::kMagicNumber);
   const auto limit = _mm256_set1_pd(kExactLimit);
   const auto magnitude =
     _mm256_castsi256_pd(_mm256_set1_epi64x(0x7FFF'FFFF'FFFF'FFFF));
@@ -466,7 +466,7 @@ void AddBases(double g, std::vector<Base>& out) {
     if (d < 1 || d > 22) {
       continue;
     }
-    const auto scale = AlpDouble::EXP_ARR[d];
+    const auto scale = AlpDouble::kExpArr[d];
     const auto m = std::nearbyint(g * scale);
     if (m >= 1 && m <= 10000 && std::abs(g * scale - m) <= 1e-6 * m) {
       out.push_back({m / scale, scale / m});
@@ -663,7 +663,7 @@ FBlock EncodeAuto(std::span<const double> values, const AutoParams& params,
     }
     const auto span = static_cast<double>(static_cast<uint64_t>(t.hi) -
                                           static_cast<uint64_t>(t.lo)) *
-                      AlpDouble::EXP_ARR[scale - (c.e - c.f)];
+                      AlpDouble::kExpArr[scale - (c.e - c.f)];
     alp_bytes += Packed(static_cast<size_t>(count),
                         static_cast<uint64_t>(std::min(span, kMultLimit)));
     exceptions += count - static_cast<double>(t.exact);
@@ -766,7 +766,7 @@ template<bool N>
 double ToDouble(int64_t v) noexcept {
   if constexpr (N) {
     return std::bit_cast<double>(static_cast<uint64_t>(v) + kMagicBits) -
-           AlpDouble::MAGIC_NUMBER;
+           AlpDouble::kMagicNumber;
   } else {
     return static_cast<double>(v);
   }

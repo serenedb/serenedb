@@ -20,9 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
+
+#include "iresearch/formats/format_utils.hpp"
 
 namespace irs::codecs {
 
@@ -34,21 +36,21 @@ namespace irs {
 class WriteContext final {
  public:
   WriteContext(duckdb::BufferManager& buffers,
-               duckdb::WriteStream& out) noexcept
+               format_utils::LazyOutput& out) noexcept
     : _buffers{&buffers}, _out{&out} {}
 
   WriteContext(const WriteContext&) = delete;
   WriteContext& operator=(const WriteContext&) = delete;
 
   duckdb::BufferManager& BufferManager() noexcept { return *_buffers; }
-  duckdb::WriteStream& Out() noexcept { return *_out; }
+  duckdb::WriteStream& Out() { return _out->Get(); }
   std::shared_ptr<codecs::State>& CodecScratch() noexcept {
     return _codec_scratch;
   }
 
  private:
   duckdb::BufferManager* _buffers;
-  duckdb::WriteStream* _out;
+  format_utils::LazyOutput* _out;
   std::shared_ptr<codecs::State> _codec_scratch;
 };
 

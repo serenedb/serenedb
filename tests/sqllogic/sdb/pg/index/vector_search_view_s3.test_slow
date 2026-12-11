@@ -2,7 +2,7 @@ control substitution on
 
 
 let dim
-SELECT NULL AS "8" WHERE false;
+SELECT 8;
 
 
 statement ok

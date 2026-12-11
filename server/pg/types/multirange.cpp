@@ -23,9 +23,9 @@
 #include <absl/strings/match.h>
 
 #include <array>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/aggregate_function.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <vector>
 

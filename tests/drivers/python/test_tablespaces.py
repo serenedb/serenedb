@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -32,14 +33,14 @@ pytestmark = pytest.mark.skipif(
 
 
 class _Server:
-    def __init__(self, datadir: Path) -> None:
+    def __init__(self, datadir: Path, *args: str) -> None:
         self.reserved = reserve_port()
         self.port = self.reserved.getsockname()[1]
         self.log = datadir.parent / f"serened-{self.port}.log"
         with self.log.open("w") as out:
             self.proc = subprocess.Popen(
                 [SERENED_BIN, str(datadir),
-                 f"--listen=postgres://127.0.0.1:{self.port}"],
+                 f"--listen=postgres://127.0.0.1:{self.port}", *args],
                 stdout=out, stderr=subprocess.STDOUT)
 
     def connect(self, dbname: str = "postgres",
@@ -82,7 +83,8 @@ def _create_index(server: _Server, tablespace: bool = True) -> None:
         conn.execute(
             "CREATE TEXT SEARCH DICTIONARY words AS "
             "split_by_non_alpha(case := 'lower')")
-        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT)"
+        conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                     "WITH (compaction_interval = 0)"
                      + (" TABLESPACE idx" if tablespace else ""))
         conn.execute(CREATE_INDEX)
         conn.execute(
@@ -108,8 +110,8 @@ def _matches(server: _Server) -> list[int]:
     return [row[0] for row in rows]
 
 
-def _refused(datadir: Path) -> str:
-    server = _Server(datadir)
+def _refused(datadir: Path, *args: str) -> str:
+    server = _Server(datadir, *args)
     try:
         assert not server.wait_ready(timeout=30)
         assert server.proc.wait(timeout=30) != 0
@@ -171,6 +173,142 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
+
+
+def test_a_missing_location_takes_no_table_until_it_is_back(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _create_tablespace(server, str(location))
+        with server.connect() as conn:
+            conn.execute("CREATE DATABASE placed TABLESPACE idx")
+        with server.connect("placed") as conn:
+            conn.execute(
+                "CREATE TABLE t (a INT, body TEXT) TABLESPACE pg_default")
+    finally:
+        server.stop()
+    shutil.rmtree(location)
+
+    missing = _Server(datadir)
+    try:
+        assert missing.wait_ready(), missing.output()
+        with missing.connect() as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+        with missing.connect("placed") as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE z (a INT)")
+        with missing.connect("placed") as conn:
+            conn.execute("CREATE INDEX t_body ON t USING inverted (body)")
+            conn.execute("INSERT INTO t VALUES (1, 'kept with its table')")
+            conn.execute("VACUUM (FLUSH_TABLE) t")
+    finally:
+        missing.stop()
+    assert (f"the tablespace location '{location}' does not exist, and no "
+            "table or index can be placed in it" in missing.output()), \
+        missing.output()
+
+    location.mkdir()
+    empty = _Server(datadir)
+    try:
+        assert empty.wait_ready(), empty.output()
+        with empty.connect() as conn, \
+                pytest.raises(psycopg.Error, match="is missing its directory"):
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+        (location / "segments").mkdir()
+        with empty.connect() as conn:
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+            conn.execute("INSERT INTO y VALUES (1)")
+            conn.execute("VACUUM (FLUSH_TABLE) y")
+        with empty.connect("placed") as conn:
+            conn.execute("CREATE TABLE z (a INT)")
+            conn.execute("INSERT INTO z VALUES (2)")
+            conn.execute("VACUUM (FLUSH_TABLE) z")
+    finally:
+        empty.stop()
+    assert (f"the tablespace location '{location}' has no directory "
+            "'segments'" in empty.output()), empty.output()
+    assert "does not exist" not in empty.output(), empty.output()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            assert conn.execute("SELECT a FROM y").fetchall() == [(1,)]
+        with again.connect("placed") as conn:
+            assert conn.execute("SELECT a FROM z").fetchall() == [(2,)]
+            assert conn.execute("SELECT a FROM t").fetchall() == [(1,)]
+    finally:
+        again.stop()
+
+
+def test_a_location_back_after_the_start_is_claimed_by_its_first_table(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    owner = location / "OWNER"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+    shutil.rmtree(location)
+
+    first = _Server(datadir)
+    other = _Server(tmp_path / "other")
+    try:
+        assert first.wait_ready(), first.output()
+        assert other.wait_ready(), other.output()
+        (location / "segments").mkdir(parents=True)
+        with first.connect() as conn:
+            conn.execute("CREATE TABLE y (a INT) TABLESPACE idx")
+            conn.execute("INSERT INTO y VALUES (1)")
+            conn.execute("VACUUM (FLUSH_TABLE) y")
+        assert _locked(owner)
+        with other.connect() as conn, \
+                pytest.raises(psycopg.Error,
+                              match="belongs to another server"):
+            conn.execute(f"CREATE TABLESPACE theirs LOCATION '{location}'")
+    finally:
+        other.stop()
+        first.stop()
+
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with again.connect() as conn:
+            assert conn.execute("SELECT a FROM y").fetchall() == [(1,)]
+    finally:
+        again.stop()
+
+
+def test_a_tablespace_location_is_never_the_wal_or_temporary_directory(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    location = tmp_path / "location"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            for kind, directory in (("the WAL directory", datadir / "wal"),
+                                    ("the temporary directory",
+                                     datadir / "temp")):
+                with pytest.raises(psycopg.Error,
+                                   match=f"is {kind} of this server"):
+                    conn.execute(f"CREATE TABLESPACE w LOCATION '{directory}'")
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+
+    wal = _refused(datadir, f"--wal_directory={location}")
+    assert "names a server and no WAL directory" in wal, wal
+    temp = _refused(datadir, f"--temp_directory={location}")
+    assert (f"the tablespace location '{location}' is also the temporary "
+            "directory of this server" in temp), temp
 
 
 def _files(conn: psycopg.Connection, names: list[str]) -> int:
@@ -313,6 +451,33 @@ def test_a_database_in_a_tablespace_needs_create_on_it(
     assert not list(home.glob("segments/*"))
 
 
+def test_a_prepared_create_table_is_checked_where_it_lands(
+        tmp_path: Path) -> None:
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                f"CREATE TABLESPACE fenced LOCATION '{tmp_path / 'fenced'}'")
+            conn.execute("CREATE ROLE app LOGIN PASSWORD 'app_pw'")
+            conn.execute("GRANT ALL ON SCHEMA public TO app")
+        with psycopg.connect(host="127.0.0.1", port=server.port, user="app",
+                             password="app_pw", dbname="postgres",
+                             autocommit=True) as conn:
+            prepared = conn.pgconn.prepare(b"later",
+                                           b"CREATE TABLE later (id INT)")
+            assert prepared.status == psycopg.pq.ExecStatus.COMMAND_OK, (
+                prepared.error_message)
+            conn.execute("SET default_tablespace = fenced")
+            result = conn.pgconn.exec_prepared(b"later", [])
+            assert result.status == psycopg.pq.ExecStatus.FATAL_ERROR
+            assert (b"permission denied for tablespace fenced"
+                    in result.error_message)
+            assert _placement(conn, ["later"]) == {}
+    finally:
+        server.stop()
+
+
 MINIO = ("MINIO_HOST", "MINIO_PORT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY",
          "MINIO_BUCKET")
 
@@ -400,7 +565,7 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                 conn.execute("SET GLOBAL logging_storage = 'memory'")
                 conn.execute("CALL enable_logging('HTTP')")
                 fake.keep_alive = False
-                fake.close_after("HEAD", 2)
+                fake.close_after("HEAD", 1)
                 with pytest.raises(psycopg.Error):
                     conn.execute(
                         "COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
@@ -411,7 +576,7 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                     ("%uploads%",)).fetchone()[0]
         finally:
             server.stop()
-    assert fake.requests["HEAD"] == 2 and fake.requests["CREATE_UPLOAD"] == 0, fake.requests
+    assert fake.requests["HEAD"] == 1 and fake.requests["CREATE_UPLOAD"] == 0, fake.requests
     assert attempts == 4, attempts
 
 
@@ -1334,6 +1499,22 @@ def test_a_copy_to_a_dfs_file_reads_back(tmp_path: Path) -> None:
         finally:
             server.stop()
     assert fake.requests["APPEND"] > 1 and fake.requests["FLUSH"] > 0, fake.requests
+
+
+def test_an_empty_file_is_written_to_dfs(tmp_path: Path) -> None:
+    target = f"abfss://files/export-{tmp_path.name}"
+    with FakeAzure() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("CREATE PERSISTENT SECRET dfs_store (TYPE azure, "
+                             f"CONNECTION_STRING '{fake.connection_string}', SCOPE 'abfss://files')")
+                conn.execute(f"EXPORT DATABASE '{target}'")
+                assert conn.execute(f"SELECT content FROM read_text('{target}/load.sql')").fetchone() == ("",)
+        finally:
+            server.stop()
+    assert f"export-{tmp_path.name}/load.sql" in fake.names("files"), fake.names("files")
 
 
 def test_a_table_in_a_dfs_tablespace_survives_a_restart(tmp_path: Path) -> None:

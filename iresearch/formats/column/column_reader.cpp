@@ -25,24 +25,23 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/common/type_visitor.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
-#include <duckdb/storage/statistics/array_stats.hpp>
-#include <duckdb/storage/statistics/list_stats.hpp>
-#include <duckdb/storage/statistics/struct_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
 #include <functional>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/statistics/array_stats.hpp>
+#include <iresearch/storage/statistics/list_stats.hpp>
+#include <iresearch/storage/statistics/struct_stats.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -51,8 +50,8 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
@@ -209,7 +208,7 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(ScanState&&) =
 ColumnReader::ScanState::~ScanState() = default;
 
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
-                           std::vector<ColumnBlockMeta> segments,
+                           std::span<const ColumnBlockMeta> segments,
                            std::unique_ptr<ColumnReader> validity,
                            std::vector<std::unique_ptr<ColumnReader>> children)
   : _type{std::move(type)},
@@ -220,7 +219,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   ? duckdb::ArrayType::GetSize(_type)
                   : 0},
     _id{id},
-    _segments{std::move(segments)} {
+    _segments{segments} {
   _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
@@ -276,8 +275,9 @@ BlockWindow ColumnReader::Locate(uint64_t row,
   return BlockWindow{rg, _offsets[rg], _offsets[rg + 1]};
 }
 
-void ColumnReader::CollectBlocks(uint64_t first, uint64_t last,
-                                 std::vector<duckdb::FileRange>& out) const {
+uint64_t ColumnReader::CollectBlocks(
+  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
+  auto end = std::numeric_limits<uint64_t>::max();
   if (!_segments.empty() && first < _row_count) {
     const auto from = Locate(first).block;
     const auto to = Locate(std::min(last, _row_count - 1)).block;
@@ -292,10 +292,12 @@ void ColumnReader::CollectBlocks(uint64_t first, uint64_t last,
         out.push_back({.offset = m.file_offset, .size = m.byte_size});
       }
     }
+    end = _offsets[to + 1];
   }
   if (_validity) {
-    _validity->CollectBlocks(first, last, out);
+    end = std::min(end, _validity->CollectBlocks(first, last, out));
   }
+  return end;
 }
 
 bool ColumnReader::NextSegment(BlockWindow& w) const noexcept {
@@ -335,7 +337,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
     return segment;
   }
   auto& slot = segment->cache_slot;
-  slot.file_id = _file_id;
+  slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
   slot.touched = &_touched[block];
   slot.cache = ctx.Cache();
@@ -533,6 +535,23 @@ IRS_NO_INLINE void DropRetired(ColumnReader::ScanState& s) {
   }
 }
 
+template<typename Scan>
+void ScanWithSpare(duckdb::ValidityMask& result, duckdb::ValidityMask& spare,
+                   Scan&& scan) {
+  if (result.GetData()) {
+    scan();
+    return;
+  }
+  spare.Reset(result.Capacity());
+  result = std::move(spare);
+  scan();
+  if (result.GetData()) {
+    spare.Initialize(result);
+    return;
+  }
+  spare = std::move(result);
+}
+
 }  // namespace
 
 void ColumnReader::NewOutputVector(ScanState& s) const {
@@ -603,12 +622,23 @@ duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
                                        duckdb::idx_t count,
                                        duckdb::ScanVectorType scan_type,
                                        duckdb::idx_t result_offset) const {
+  const auto* buffer = result.GetBufferRef().get();
   const auto n = ScanVector(s, result, count, scan_type, result_offset);
-  if (_validity) {
-    SDB_ASSERT(!s.child_states.empty());
+  if (!_validity) {
+    return n;
+  }
+  SDB_ASSERT(!s.child_states.empty());
+  const auto scan = [&] {
     _validity->ScanVector(s.child_states[0], result, count, scan_type,
                           result_offset);
+  };
+  if (result.GetBufferRef().get() == buffer ||
+      result.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) {
+    scan();
+    return n;
   }
+  ScanWithSpare(duckdb::FlatVector::ValidityMutable(result), s.validity_spare,
+                scan);
   return n;
 }
 
@@ -1108,11 +1138,11 @@ void KeepShared(ColumnReader::ScanState& from,
 class ListColumnReader final : public ColumnReader {
  public:
   ListColumnReader(field_id id, duckdb::LogicalType type,
-                   std::vector<ColumnBlockMeta> segments,
+                   std::span<const ColumnBlockMeta> segments,
                    std::unique_ptr<ColumnReader> validity,
                    std::vector<std::unique_ptr<ColumnReader>> children)
-    : ColumnReader{id, std::move(type), std::move(segments),
-                   std::move(validity), std::move(children)} {
+    : ColumnReader{id, std::move(type), segments, std::move(validity),
+                   std::move(children)} {
     SDB_ENSURE(_children.size() == 2, "list column: corrupted list ends");
     _element_strings = duckdb::TypeVisitor::Contains(
       _children.front()->Type(), [](const duckdb::LogicalType& type) {
@@ -1633,12 +1663,13 @@ class StructColumnReader final : public ColumnReader {
     return row;
   }
 
-  void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final {
-    ColumnReader::CollectBlocks(first, last, out);
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         std::vector<duckdb::FileRange>& out) const final {
+    auto end = ColumnReader::CollectBlocks(first, last, out);
     for (const auto& child : _children) {
-      child->CollectBlocks(first, last, out);
+      end = std::min(end, child->CollectBlocks(first, last, out));
     }
+    return end;
   }
 
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
@@ -1791,11 +1822,12 @@ class ArrayColumnReader final : public ColumnReader {
     return (end + _array_size - 1) / _array_size;
   }
 
-  void CollectBlocks(uint64_t first, uint64_t last,
-                     std::vector<duckdb::FileRange>& out) const final {
-    ColumnReader::CollectBlocks(first, last, out);
-    _children.front()->CollectBlocks(first * _array_size,
-                                     (last + 1) * _array_size - 1, out);
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         std::vector<duckdb::FileRange>& out) const final {
+    const auto end = ColumnReader::CollectBlocks(first, last, out);
+    const auto child_end = _children.front()->CollectBlocks(
+      first * _array_size, (last + 1) * _array_size - 1, out);
+    return std::min(end, child_end / _array_size);
   }
 
   duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
@@ -1829,8 +1861,8 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_DENSE
 };
 
-std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
-                                                 uint64_t file_id) {
+std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
+                                                 uint64_t cache_id) {
   const auto id = meta.type.id();
   const bool fieldless =
     meta.children.empty() &&
@@ -1844,17 +1876,17 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
     validity.reset(new ColumnReader{
       meta.id,
       duckdb::LogicalTypeId::VALIDITY,
-      std::move(meta.validity),
+      std::span<const ColumnBlockMeta>{meta.validity},
       nullptr,
       {},
     });
-    validity->_file_id = file_id;
+    validity->_cache_id = cache_id;
   }
 
   std::vector<std::unique_ptr<ColumnReader>> children;
   children.reserve(meta.children.size());
-  for (auto& c : meta.children) {
-    children.push_back(Make(std::move(c), file_id));
+  for (const auto& c : meta.children) {
+    children.push_back(Make(c, cache_id));
   }
 
   std::unique_ptr<ColumnReader> col;
@@ -1862,40 +1894,37 @@ std::unique_ptr<ColumnReader> ColumnReader::Make(ColumnMeta&& meta,
     case duckdb::LogicalTypeId::VARIANT:
       SDB_ASSERT(children.empty());
       col = std::make_unique<VariantColumnReader>(
-        meta.id, std::move(meta.type), std::move(validity),
-        std::move(meta.variant_rgs), file_id);
+        meta.id, meta.type, std::move(validity), meta.variant_rgs, cache_id);
       break;
     case duckdb::LogicalTypeId::UNION:
     case duckdb::LogicalTypeId::STRUCT:
     case duckdb::LogicalTypeId::TUPLE:
-      col = std::make_unique<StructColumnReader>(meta.id, std::move(meta.type),
-                                                 std::move(validity),
-                                                 std::move(children));
+      col = std::make_unique<StructColumnReader>(
+        meta.id, meta.type, std::move(validity), std::move(children));
       break;
     case duckdb::LogicalTypeId::ARRAY:
-      col = std::make_unique<ArrayColumnReader>(meta.id, std::move(meta.type),
-                                                std::move(validity),
-                                                std::move(children));
+      col = std::make_unique<ArrayColumnReader>(
+        meta.id, meta.type, std::move(validity), std::move(children));
       break;
     case duckdb::LogicalTypeId::LIST:
     case duckdb::LogicalTypeId::MAP:
-      col = std::make_unique<ListColumnReader>(
-        meta.id, std::move(meta.type), std::move(meta.data),
-        std::move(validity), std::move(children));
+      col = std::make_unique<ListColumnReader>(meta.id, meta.type, meta.data,
+                                               std::move(validity),
+                                               std::move(children));
       break;
     default:
       col.reset(new ColumnReader{
         meta.id,
-        std::move(meta.type),
-        std::move(meta.data),
+        meta.type,
+        std::span<const ColumnBlockMeta>{meta.data},
         std::move(validity),
         std::move(children),
       });
       break;
   }
-  col->_distinct = std::move(meta.distinct);
+  col->_distinct = meta.distinct.get();
   col->_compression_level = meta.compression_level;
-  col->_file_id = file_id;
+  col->_cache_id = cache_id;
   return col;
 }
 

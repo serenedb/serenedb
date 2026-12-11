@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# With 'target-file-size-bytes' set, 500_000 rows -> 4-6 files
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (
+	user_id INT,
+	data VARCHAR,
+	partition_id INT
+) WITH (
+	'write.target-file-size-bytes' = '250000000',
+	'write.parquet.row-group-size-bytes' = '134217728'
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table
+  SELECT i, concat('thisisalongstring', i), 1
+  FROM range(80000000) t(i);
+
+statement ok
+set variable data_file = (select file_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.my_table') limit 1);
+
+query
+select size > 200000000 from read_blob(getvariable('data_file'));
+----
+1
+
+query
+select avg(row_group_num_rows) > 10000 from parquet_metadata(getvariable('data_file'));
+----
+1
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;

@@ -1,11 +1,12 @@
 ---
-layout: docu
 redirect_from:
 - /docs/operations_manual/non-deterministic_behavior
 - /docs/preview/operations_manual/non-deterministic_behavior
 - /docs/stable/operations_manual/non-deterministic_behavior
 - /docs/contribution/non-deterministic_behavior
-title: Non-Deterministic Behavior
+title: "Non-Deterministic Behavior: when query results vary"
+sidebar_label: Non-Deterministic Behavior
+description: "Why a query can return rows in another order or slightly different floating-point aggregates, and how to make results repeatable with ORDER BY ALL."
 split: headings
 ---
 

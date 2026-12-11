@@ -20,537 +20,687 @@
 
 #include "connector/copy_from_batches.h"
 
+#include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/serializer/async_memory_governor.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parallel/async_result.hpp>
-#include <duckdb/parallel/scan_read_ahead.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <exception>
+#include <cstring>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/multi_file/table_function_multi_file.hpp>
+#include <iresearch/execution/operator/csv_scanner/csv_buffer_manager.hpp>
+#include <iresearch/execution/operator/csv_scanner/csv_reader_options.hpp>
+#include <iresearch/formats/copy_from.hpp>
+#include <iresearch/formats/range_lines.hpp>
+#include <iresearch/formats/row_chain.hpp>
+#include <iresearch/formats/row_input.hpp>
+#include <iresearch/formats/row_ranges.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/system_compiler.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "connector/copy_batch_parse.h"
-#include "pg/connection_context.h"
+#include "formats/binary_copy_decoder.h"
 #include "pg/copy_batch_builder.h"
+#include "pg/copy_binary.h"
 
 namespace sdb::connector {
 namespace {
 
-constexpr std::string_view kCopyStdinPath = "/dev/stdin";
-constexpr size_t kOrderedRun = 16;
-constexpr uint64_t kCopyFileRangeBytes = 8 << 20;
+constexpr size_t kProbeRows = 4;
 
-class CopyFileReader {
- public:
-  CopyFileReader(duckdb::ClientContext& context,
-                 std::unique_ptr<duckdb::FileHandle> file, bool binary)
-    : _file{std::move(file)},
-      _builder{binary ? pg::CopyBatchFormat::Binary : pg::CopyBatchFormat::Text,
-               pg::kCopyBatchBytes, !binary},
-      _memory{context},
-      _fixed_budget{duckdb::TaskScheduler::QueryThreads(context) * kOrderedRun *
-                    pg::kCopyBatchBytes},
-      _executor{context, duckdb::TaskSchedulerType::ASYNC},
-      _chunk(pg::kCopyBatchBytes, '\0') {
-    UpdateBudget();
+int32_t BinaryWidth(const duckdb::LogicalType& type) {
+  if (type.HasAlias()) {
+    return -1;
   }
-
-  ~CopyFileReader() {
-    _ended.store(true, std::memory_order_release);
-    _executor.CancelAndDrain();
+  switch (type.id()) {
+    using enum duckdb::LogicalTypeId;
+    case BOOLEAN:
+      return 1;
+    case SMALLINT:
+      return 2;
+    case INTEGER:
+    case DATE:
+    case FLOAT:
+      return 4;
+    case BIGINT:
+    case DOUBLE:
+    case TIMESTAMP:
+    case TIMESTAMP_TZ:
+      return 8;
+    case UUID:
+      return 16;
+    default:
+      return -1;
   }
-
-  pg::CopyInBatches& Batches() noexcept { return _batches; }
-
-  void Resume() {
-    if (_ended.load(std::memory_order_acquire) || !HasRoom() ||
-        _reading.exchange(true, std::memory_order_acq_rel)) {
-      return;
-    }
-    _executor.ScheduleTask(duckdb::make_uniq<ReadTask>(_executor, *this));
-  }
-
- private:
-  class ReadTask final : public duckdb::BaseExecutorTask {
-   public:
-    ReadTask(duckdb::TaskExecutor& executor, CopyFileReader& reader)
-      : BaseExecutorTask{executor}, _reader{reader} {}
-
-    void ExecuteTask() final { _reader.Read(); }
-
-   private:
-    CopyFileReader& _reader;
-  };
-
-  bool HasRoom() const {
-    const size_t budget =
-      std::max(_budget.load(std::memory_order_relaxed), pg::kCopyBatchBytes);
-    return _batches.RetainedBytes() < budget;
-  }
-
-  void UpdateBudget() {
-    const size_t budget =
-      _memory.IsActive() ? _memory.BackpressureBudget() : _fixed_budget;
-    _budget.store(budget, std::memory_order_relaxed);
-  }
-
-  bool KeepReading() {
-    return !_ended.load(std::memory_order_acquire) && HasRoom() &&
-           !_reading.exchange(true, std::memory_order_acq_rel);
-  }
-
-  void Read() {
-    do {
-      ReadWhileRoom();
-      _reading.store(false, std::memory_order_release);
-    } while (KeepReading());
-  }
-
-  void ReadWhileRoom() {
-    try {
-      while (!_ended.load(std::memory_order_acquire) && HasRoom()) {
-        ReadBatch();
-      }
-      _batches.Flush();
-    } catch (...) {
-      _ended.store(true, std::memory_order_release);
-      _batches.Fail(std::current_exception());
-    }
-  }
-
-  void ReadBatch() {
-    while (!_builder.Ready()) {
-      const auto got =
-        static_cast<size_t>(_file->Read(_chunk.data(), _chunk.size()));
-      if (got == 0) {
-        FinishFile();
-        return;
-      }
-      _builder.Feed({_chunk.data(), got}, false);
-    }
-    Push(_builder.Take());
-  }
-
-  void FinishFile() {
-    _builder.Finish();
-    while (_builder.HasRows()) {
-      Push(_builder.Take());
-    }
-    _ended.store(true, std::memory_order_release);
-    _batches.Finish();
-  }
-
-  void Push(std::unique_ptr<pg::CopyBatch> batch) {
-    _batches.Push(std::move(batch), {});
-    _memory.UpdateReservation(_batches.RetainedBytes());
-    UpdateBudget();
-  }
-
-  std::unique_ptr<duckdb::FileHandle> _file;
-  pg::CopyBatchBuilder _builder;
-  pg::CopyInBatches _batches;
-  duckdb::ManagedAsyncMemoryGovernor _memory;
-  const size_t _fixed_budget;
-  std::atomic<size_t> _budget{0};
-  std::atomic_bool _reading{false};
-  std::atomic_bool _ended{false};
-  duckdb::TaskExecutor _executor;
-  std::string _chunk;
-};
-
-enum class CopyFromSource : uint8_t {
-  Batches,
-  Ranges,
-};
-
-struct CopyFromGlobalState : public duckdb::GlobalTableFunctionState {
-  CopyFromGlobalState(CopyFromSource source, pg::CopyInTarget target,
-                      bool ordered)
-    : source{source}, target{std::move(target)}, ordered{ordered} {}
-
-  CopyFromSource source;
-  pg::CopyInTarget target;
-  bool ordered;
-  CopyTextEnd end;
-  std::atomic<uint64_t> rejected{0};
-};
-
-struct CopyFromLocalState : public duckdb::LocalTableFunctionState {
-  std::optional<CopyBatchParser> parser;
-  duckdb::idx_t batch_index = 0;
-};
-
-struct BatchesGlobalState final : public CopyFromGlobalState {
-  BatchesGlobalState(duckdb::ClientContext& context, pg::CopyInBatches& queue,
-                     pg::CopyInTarget target, bool ordered)
-    : CopyFromGlobalState{CopyFromSource::Batches, std::move(target), ordered},
-      max_threads{duckdb::TaskScheduler::QueryThreads(context)},
-      queue{queue} {}
-
-  BatchesGlobalState(duckdb::ClientContext& context,
-                     std::unique_ptr<duckdb::FileHandle> file,
-                     pg::CopyInTarget target, bool ordered)
-    : CopyFromGlobalState{CopyFromSource::Batches, std::move(target), ordered},
-      max_threads{duckdb::TaskScheduler::QueryThreads(context)},
-      reader{std::in_place, context, std::move(file), this->target.binary},
-      queue{reader->Batches()} {
-    reader->Resume();
-  }
-
-  duckdb::idx_t MaxThreads() const final { return max_threads; }
-
-  duckdb::idx_t max_threads;
-  std::optional<CopyFileReader> reader;
-  pg::CopyInBatches& queue;
-};
-
-struct BatchesLocalState final : public CopyFromLocalState {
-  std::vector<pg::CopyBatchLease> run;
-  size_t next = 0;
-};
-
-struct RangeJobState {
-  uint64_t range = 0;
-  std::string buffer;
-};
-
-using RangeJob = duckdb::ScanReadAheadJobWrapper<RangeJobState>;
-
-struct RangesGlobalState final : public CopyFromGlobalState {
-  RangesGlobalState(duckdb::ClientContext& context,
-                    std::unique_ptr<duckdb::FileHandle> file,
-                    pg::CopyInTarget target, bool ordered)
-    : CopyFromGlobalState{CopyFromSource::Ranges, std::move(target), ordered},
-      file{std::move(file)},
-      size{this->file->GetFileSize()},
-      range_count{(size + kCopyFileRangeBytes - 1) / kCopyFileRangeBytes},
-      read_ahead{duckdb::ScanReadAhead::Create(context)} {}
-
-  duckdb::idx_t MaxThreads() const final {
-    return std::max<uint64_t>(range_count, 1);
-  }
-
-  std::unique_ptr<duckdb::FileHandle> file;
-  uint64_t size;
-  uint64_t range_count;
-  std::atomic<uint64_t> next{0};
-  duckdb::unique_ptr<duckdb::ScanReadAhead> read_ahead;
-};
-
-struct RangesLocalState final : public CopyFromLocalState {
-  pg::CopyBatch batch;
-  duckdb::unique_ptr<RangeJob> job;
-};
-
-duckdb::OperatorPartitionData CopyFromPartitionData(
-  duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
-  if (input.partition_info.RequiresPartitionColumns()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("COPY FROM: partition columns are not supported"));
-  }
-  return duckdb::OperatorPartitionData{
-    input.local_state->Cast<CopyFromLocalState>().batch_index};
 }
 
-void ScanBatches(duckdb::ClientContext& context,
-                 duckdb::TableFunctionInput& input, duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<BatchesGlobalState>();
-  auto& l = input.local_state->Cast<BatchesLocalState>();
-  if (!l.parser) {
-    l.parser.emplace(context, g.target, g.end, g.rejected);
-  }
-  auto& parser = *l.parser;
-  duckdb::idx_t row = 0;
-  while (row < STANDARD_VECTOR_SIZE) {
-    if (!parser.Active()) {
-      if (l.next == l.run.size()) {
-        l.run.clear();
-        l.next = 0;
-        if (row != 0) {
-          if (g.ordered || !g.queue.TryTake(1, l.run)) {
-            break;
-          }
-        } else if (g.queue.Take(input, g.ordered ? kOrderedRun : 1, l.run) !=
-                   pg::CopyTake::Batches) {
-          break;
-        }
-        l.batch_index = l.run.front()->seq;
-      }
-      parser.Start(*l.run[l.next++]);
+bool PlausibleRows(std::string_view bytes, size_t pos,
+                   std::span<const int32_t> widths) {
+  for (size_t row = 0; row < kProbeRows; ++row) {
+    const auto stop = pg::StepBinaryRow(bytes, pos, widths.size(), widths);
+    if (stop == pg::BinaryStop::Trailer) {
+      return row != 0 && bytes.size() - pos == sizeof(int16_t);
     }
-    row = parser.Parse(output, row);
-    if (parser.Exhausted()) {
-      parser.Stop();
-      l.run[l.next - 1].Reset();
-      if (g.reader) {
-        g.reader->Resume();
-      }
+    if (stop != pg::BinaryStop::Row) {
+      return false;
     }
   }
-  output.SetChildCardinality(row);
+  return true;
 }
 
-size_t ReadAt(RangesGlobalState& g, std::string& buffer, uint64_t location,
-              size_t bytes) {
-  bytes = std::min<uint64_t>(bytes, g.size - std::min(location, g.size));
-  const size_t old = buffer.size();
-  buffer.resize(old + bytes);
-  if (bytes != 0) {
-    g.file->Read(buffer.data() + old, bytes, location);
-  }
-  return bytes;
-}
-
-size_t FindCut(std::string_view bytes, size_t from) {
-  for (auto pos = bytes.find('\n', from); pos != std::string_view::npos;
-       pos = bytes.find('\n', pos + 1)) {
-    if (pos == 0 || bytes[pos - 1] != '\\') {
+size_t FindBinaryRow(std::string_view bytes, std::span<const int32_t> widths) {
+  const auto columns = static_cast<uint16_t>(widths.size());
+  for (size_t pos = 0; bytes.size() - pos >= sizeof(int16_t); ++pos) {
+    if (absl::big_endian::Load16(bytes.data() + pos) == columns &&
+        PlausibleRows(bytes, pos, widths)) {
       return pos;
     }
   }
   return std::string_view::npos;
 }
 
-size_t SkipBlankLines(std::string_view bytes, size_t cut) {
-  for (;;) {
-    if (cut + 1 < bytes.size() && bytes[cut + 1] == '\n') {
-      ++cut;
-    } else if (cut + 2 < bytes.size() && bytes[cut + 1] == '\r' &&
-               bytes[cut + 2] == '\n') {
-      cut += 2;
-    } else {
-      return cut;
-    }
-  }
-}
+constexpr duckdb::idx_t kMinRangeBytes = duckdb::idx_t{1} << 20;
+constexpr duckdb::idx_t kMaxRangeBytes = duckdb::idx_t{1} << 23;
+constexpr size_t kProbeBytes = size_t{1} << 16;
+constexpr size_t kNoPos = std::string_view::npos;
 
-bool BlankRunOpen(std::string_view bytes, size_t cut) {
-  return cut + 1 == bytes.size() ||
-         (cut + 2 == bytes.size() && bytes[cut + 1] == '\r');
-}
-
-uint64_t RangeFrom(uint64_t range) {
-  const uint64_t begin = range * kCopyFileRangeBytes;
-  return begin == 0 ? 0 : begin - 2;
-}
-
-void ReadRange(RangesGlobalState& g, RangeJobState& job) {
-  const uint64_t end =
-    std::min<uint64_t>((job.range + 1) * kCopyFileRangeBytes, g.size);
-  const uint64_t from = RangeFrom(job.range);
-  job.buffer.clear();
-  ReadAt(g, job.buffer, from, end - from);
-}
-
-class RangeReadTask final : public duckdb::AsyncTask {
- public:
-  RangeReadTask(RangesGlobalState& g, RangeJobState& job) : _g{g}, _job{job} {}
-
-  void Execute() final { ReadRange(_g, _job); }
-
-  duckdb::idx_t GetIOSize() const final { return kCopyFileRangeBytes; }
-
- private:
-  RangesGlobalState& _g;
-  RangeJobState& _job;
+struct BinaryEntry {
+  size_t begin = kNoPos;
+  size_t end = kNoPos;
+  bool computed = false;
 };
 
-bool CutRange(RangesGlobalState& g, RangeJobState& job, pg::CopyBatch& batch) {
-  const uint64_t from = RangeFrom(job.range);
-  auto& buffer = job.buffer;
-  if (buffer.empty()) {
-    return false;
+struct BinaryStart {
+  size_t offset = kNoPos;
+
+  uint8_t Origin() const { return 0; }
+  bool Accepts(const BinaryEntry& entry) const {
+    return offset == kNoPos || entry.begin == offset;
   }
-  size_t first = 0;
-  if (job.range != 0) {
-    auto cut = FindCut(buffer, 1);
-    if (cut == std::string::npos) {
+  BinaryStart Next(const BinaryEntry& entry) const {
+    return {offset == kNoPos ? kNoPos : entry.end};
+  }
+};
+
+struct BinaryRangeScan {
+  std::unique_ptr<duckdb::RowWindow> window;
+  duckdb::vector<duckdb::RowView> views;
+  pg::CopyBatch batch;
+  duckdb::idx_t range = 0;
+  std::exception_ptr error;
+};
+
+class BinaryRanges {
+ public:
+  static std::unique_ptr<BinaryRanges> Open(
+    duckdb::ClientContext& context, std::unique_ptr<duckdb::ScanFile> file,
+    std::span<const duckdb::LogicalType> types) {
+    return std::unique_ptr<BinaryRanges>{
+      new BinaryRanges{context, std::move(file), types}};
+  }
+
+  double Progress() const { return _file->Progress(); }
+
+  std::unique_ptr<duckdb::RowLookup> Lookup() const {
+    return std::make_unique<duckdb::RowLookup>(*_ranges);
+  }
+
+  bool ReadRow(duckdb::RowLookup& lookup, duckdb::idx_t offset,
+               const pg::CopyInTarget& target, std::string& out) const {
+    if (offset < _start) {
       return false;
     }
-    cut = SkipBlankLines(buffer, cut);
-    if (BlankRunOpen(buffer, cut)) {
+    const auto columns = target.types.size();
+    auto stop = pg::BinaryStop::More;
+    duckdb::idx_t end = 0;
+    const auto found = lookup.Record(
+      offset, end,
+      [&](const char* start, duckdb::idx_t available) -> duckdb::optional_idx {
+        size_t size = 0;
+        stop = pg::StepBinaryRow({start, available}, size, columns, {});
+        if (stop == pg::BinaryStop::More) {
+          return {};
+        }
+        return size;
+      });
+    if (!found.IsValid()) {
       return false;
     }
-    first = cut + 1;
-  }
-  auto last = FindCut(buffer, buffer.size() - 1);
-  while (last == std::string::npos) {
-    const auto scanned = buffer.size();
-    if (ReadAt(g, buffer, from + scanned, pg::kCopyBatchBytes) == 0) {
-      last = scanned - 1;
-      break;
-    }
-    last = FindCut(buffer, scanned);
-  }
-  for (last = SkipBlankLines(buffer, last);
-       BlankRunOpen(buffer, last) &&
-       ReadAt(g, buffer, from + buffer.size(), pg::kCopyBatchBytes) != 0;
-       last = SkipBlankLines(buffer, last)) {
-  }
-  batch.segments.clear();
-  batch.bytes = 0;
-  batch.seq = job.range;
-  batch.AddView(std::string_view{buffer}.substr(first, last + 1 - first));
-  return true;
-}
-
-duckdb::unique_ptr<RangeJob> ClaimRange(RangesGlobalState& g) {
-  const auto range = g.next.fetch_add(1, std::memory_order_relaxed);
-  if (range >= g.range_count) {
-    return nullptr;
-  }
-  auto job = duckdb::make_uniq<RangeJob>();
-  job->range = range;
-  job->batch_index = range;
-  return job;
-}
-
-bool AcquireRange(duckdb::ClientContext& context,
-                  duckdb::TableFunctionInput& input, RangesGlobalState& g,
-                  RangesLocalState& l) {
-  if (!g.read_ahead) {
-    l.job = ClaimRange(g);
-    if (l.job) {
-      ReadRange(g, *l.job);
-    }
-    return static_cast<bool>(l.job);
-  }
-  duckdb::unique_ptr<duckdb::ScanReadAheadJob> claimed;
-  const auto acquired = g.read_ahead->AcquireJob(
-    context, input,
-    [&](duckdb::vector<duckdb::unique_ptr<duckdb::AsyncTask>>& io_tasks)
-      -> duckdb::unique_ptr<duckdb::ScanReadAheadJob> {
-      auto job = ClaimRange(g);
-      if (job) {
-        io_tasks.emplace_back(duckdb::make_uniq<RangeReadTask>(g, *job));
-      }
-      return job;
-    },
-    claimed);
-  if (acquired == duckdb::ScanReadAheadAcquire::EXHAUSTED) {
-    return false;
-  }
-  l.job = duckdb::unique_ptr_cast<duckdb::ScanReadAheadJob, RangeJob>(
-    std::move(claimed));
-  return acquired == duckdb::ScanReadAheadAcquire::ACQUIRED;
-}
-
-bool NextRange(duckdb::ClientContext& context,
-               duckdb::TableFunctionInput& input, RangesGlobalState& g,
-               RangesLocalState& l) {
-  for (;;) {
-    if (!l.job) {
-      if (!AcquireRange(context, input, g, l)) {
-        return false;
-      }
-    } else if (l.job->io_completion) {
-      g.read_ahead->WaitForJob(*l.job);
-    }
-    if (CutRange(g, *l.job, l.batch)) {
-      l.batch_index = l.job->batch_index;
+    const auto base = found.GetIndex();
+    if (stop == pg::BinaryStop::Row) {
+      out.append(lookup.At(base), end - base);
       return true;
     }
-    l.job.reset();
+    const std::string_view bytes{lookup.At(base), lookup.End() - base};
+    if (auto error = pg::BinaryStopError(stop, bytes, 0, columns)) {
+      formats::ThrowCopyRowError(target, {.error = std::move(error)},
+                                 absl::StrCat("byte offset ", offset));
+    }
+    return false;
   }
+
+  bool Claim(BinaryRangeScan& scan) {
+    duckdb::idx_t range;
+    if (!_ranges->Claim(range)) {
+      return false;
+    }
+    scan.range = range;
+    scan.error = nullptr;
+    scan.batch = {};
+    scan.batch.seq = range;
+    return true;
+  }
+
+  bool Intake() const { return _ranges->Intake(); }
+
+  bool Park(duckdb::idx_t range, duckdb::TableFunctionInput& input) {
+    return _ranges->Park(range, input);
+  }
+
+  bool Read(BinaryRangeScan& scan) {
+    const auto range = scan.range;
+    if (_ranges->Intake()) {
+      return NextViews(scan, range);
+    }
+    auto& window = Window(scan);
+    const auto begin = _ranges->RangeBegin(range);
+    const auto limit = _ranges->RangeEnd(range);
+    const auto count = _ranges->RangeCount();
+    window.Start(begin, true);
+    Ensure(window, begin, limit + kProbeBytes);
+    if (range != 0) {
+      _chain.Speculate(range, [&] {
+        if (const auto guess = Guess(window, begin, limit); guess != kNoPos) {
+          if (const auto walked = Walk(window, guess, limit, nullptr);
+              walked != kNoPos) {
+            _chain.Publish(range, 0, {guess, walked, true}, count);
+          }
+        }
+      });
+    }
+    const auto start = _chain.StartState(
+      range, count, [&](duckdb::idx_t missing, const BinaryStart& from) {
+        duckdb::RowWindow other{*_ranges};
+        other.Start(_ranges->RangeBegin(missing), true);
+        std::exception_ptr ignored;
+        size_t stop = 0;
+        return Exact(other, missing, from, ignored, stop);
+      });
+    if (start.offset == kNoPos) {
+      return true;
+    }
+    auto end = kNoPos;
+    if (const auto entry = _chain.Entry(range, 0);
+        entry.computed && entry.begin == start.offset && entry.end != kNoPos) {
+      end = entry.end;
+      Ensure(window, begin, end);
+    } else {
+      _chain.Speculate(range, [&] {
+        _chain.Publish(range, 0, Exact(window, range, start, scan.error, end),
+                       count, true);
+      });
+    }
+    if (end > start.offset) {
+      const auto& bytes = *window.bytes;
+      scan.batch.offset = start.offset;
+      scan.batch.AddView(
+        {bytes.data + (start.offset - bytes.offset), end - start.offset});
+    }
+    return true;
+  }
+
+  void Finish(duckdb::idx_t range) { _ranges->Finish(range); }
+
+  void FailIntake() { _ranges->FailIntake(); }
+
+ private:
+  bool NextViews(BinaryRangeScan& scan, duckdb::idx_t range) {
+    duckdb::RowIntake intake{Window(scan)};
+    if (!intake.StartViews(range, _stream_bytes, scan.views)) {
+      return false;
+    }
+    const auto begin = intake.claim.begin;
+    if (_halted.load(std::memory_order_relaxed)) {
+      intake.CutViews(intake.read_to, nullptr);
+      return true;
+    }
+    pg::CopyBatchBuilder builder{pg::CopyBatchFormat::Binary,
+                                 std::numeric_limits<size_t>::max()};
+    builder.ExpectFields(_widths.size());
+    try {
+      if (_trailer.load(std::memory_order_relaxed) && intake.read_to > begin) {
+        pg::ThrowCopyFormat("received copy data after EOF marker");
+      }
+      if (const auto& carry = intake.claim.carry; intake.from > begin) {
+        builder.Feed(
+          {carry->data + (begin - carry->offset), intake.from - begin}, false);
+      }
+      for (const auto& view : scan.views) {
+        builder.Feed({view.data, view.size}, true);
+      }
+      if (intake.read_to >= _ranges->Size()) {
+        builder.Finish();
+      }
+    } catch (...) {
+      scan.error = std::current_exception();
+      _halted.store(true, std::memory_order_relaxed);
+    }
+    if (builder.Ended()) {
+      _trailer.store(true, std::memory_order_relaxed);
+    }
+    const auto partial = scan.error ? std::string_view{} : builder.Partial();
+    const auto end = intake.read_to - partial.size();
+    auto carry = partial.empty() ? nullptr : Carry(end, partial);
+    if (end > begin || scan.error || intake.read_to >= _ranges->Size()) {
+      intake.CutViews(end, std::move(carry));
+    } else {
+      intake.CarryViews(std::move(carry));
+    }
+    if (auto batch = builder.Take()) {
+      scan.batch = std::move(*batch);
+      scan.batch.seq = range;
+      scan.batch.offset = begin;
+    }
+    return true;
+  }
+
+  duckdb::shared_ptr<duckdb::RowBytes> Carry(duckdb::idx_t offset,
+                                             std::string_view partial) const {
+    auto carry = duckdb::make_shared_ptr<duckdb::RowBytes>();
+    carry->owned =
+      _allocator.Allocate(partial.size() + duckdb::RowWindow::PADDING);
+    auto* data = reinterpret_cast<char*>(carry->owned.get());
+    std::memcpy(data, partial.data(), partial.size());
+    std::memset(data + partial.size(), 0, duckdb::RowWindow::PADDING);
+    carry->capacity = partial.size();
+    carry->data = data;
+    carry->offset = offset;
+    carry->size = partial.size();
+    return carry;
+  }
+
+  BinaryRanges(duckdb::ClientContext& context,
+               std::unique_ptr<duckdb::ScanFile> file,
+               std::span<const duckdb::LogicalType> types)
+    : _file{std::move(file)},
+      _allocator{duckdb::BufferAllocator::Get(context)} {
+    _widths.reserve(types.size());
+    for (const auto& type : types) {
+      _widths.push_back(BinaryWidth(type));
+    }
+    std::array<char, pg::kPgCopyHeader.size()> header;
+    const auto size = _file->Size();
+    const auto got = _file->Rows().ReadFully(header.data(), header.size(), 0);
+    _start =
+      header.size() + pg::BinaryCopyHeaderExtension({header.data(), got});
+    if (!_file->Stream() && _start > size) {
+      pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
+    }
+    if (_file->Stream()) {
+      for (auto at = header.size(); at < _start;) {
+        const auto want = std::min(_start - at, header.size());
+        if (_file->Rows().ReadFully(header.data(), want, at) < want) {
+          pg::ThrowCopyFormat("invalid COPY file header (wrong length)");
+        }
+        at += want;
+      }
+      _file->ReadInOrder();
+      _stream_bytes = duckdb::RowInput::StreamBytes(_file->HostStream());
+      SDB_ASSERT(_file->Rows().Viewable());
+      _ranges = std::make_unique<duckdb::RowRanges>(
+        duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
+        _stream_bytes);
+      return;
+    }
+    const auto range_bytes = duckdb::RowRanges::RangeBytes(
+      size - _start, duckdb::TaskScheduler::QueryThreads(context),
+      kMinRangeBytes, kMaxRangeBytes);
+    _ranges = std::make_unique<duckdb::RowRanges>(
+      duckdb::BufferAllocator::Get(context), _file->Rows(), _start, size,
+      range_bytes, true);
+    _chain.Assign(std::max<duckdb::idx_t>(_ranges->RangeCount(), 1),
+                  BinaryStart{_start});
+  }
+
+  void Ensure(duckdb::RowWindow& window, size_t keep, size_t to) {
+    const auto size = _ranges->Size();
+    while (window.read_to < std::min<duckdb::idx_t>(to, size)) {
+      const auto before = window.read_to;
+      window.Read(keep, std::max<duckdb::idx_t>(duckdb::RowWindow::PIECE,
+                                                to - window.read_to));
+      if (window.read_to == before) {
+        return;
+      }
+    }
+  }
+
+  duckdb::RowWindow& Window(BinaryRangeScan& scan) {
+    if (!scan.window) {
+      scan.window = std::make_unique<duckdb::RowWindow>(*_ranges);
+    }
+    return *scan.window;
+  }
+
+  BinaryEntry Exact(duckdb::RowWindow& window, duckdb::idx_t range,
+                    const BinaryStart& from, std::exception_ptr& error,
+                    size_t& stop) {
+    if (from.offset == kNoPos) {
+      return {kNoPos, kNoPos, true};
+    }
+    const auto limit = _ranges->RangeEnd(range);
+    Ensure(window, window.bytes ? window.bytes->offset : from.offset,
+           std::max<duckdb::idx_t>(from.offset, limit) + kProbeBytes);
+    bool stopped = false;
+    stop = Walk(window, from.offset, limit, &error, &stopped);
+    return {from.offset, stopped ? kNoPos : stop, true};
+  }
+
+  size_t Guess(duckdb::RowWindow& window, size_t begin, size_t limit) {
+    const auto& bytes = *window.bytes;
+    const std::string_view view{bytes.data + (begin - bytes.offset),
+                                window.read_to - begin};
+    const auto found = FindBinaryRow(view, _widths);
+    return found == kNoPos || begin + found >= limit ? kNoPos : begin + found;
+  }
+
+  size_t Walk(duckdb::RowWindow& window, size_t pos, size_t limit,
+              std::exception_ptr* error, bool* stopped = nullptr) {
+    const auto keep = pos;
+    const auto size = _ranges->Size();
+    while (pos < limit) {
+      const auto& bytes = *window.bytes;
+      const std::string_view view{bytes.data, window.read_to - bytes.offset};
+      size_t at = pos - bytes.offset;
+      const auto stop = pg::WalkBinaryRows(view, at, limit - bytes.offset);
+      pos = bytes.offset + at;
+      if (pos >= limit) {
+        break;
+      }
+      if (stop == pg::BinaryStop::More && window.read_to < size) {
+        Ensure(window, keep, window.read_to + kProbeBytes);
+        continue;
+      }
+      if (!error) {
+        return kNoPos;
+      }
+      *stopped = true;
+      if (stop == pg::BinaryStop::Trailer) {
+        Ensure(window, keep, pos + sizeof(int16_t) + 1);
+      }
+      const auto& end_bytes = *window.bytes;
+      *error = pg::BinaryStopError(
+        stop, {end_bytes.data, window.read_to - end_bytes.offset},
+        pos - end_bytes.offset, _widths.size());
+      break;
+    }
+    return pos;
+  }
+
+  std::unique_ptr<duckdb::ScanFile> _file;
+  duckdb::Allocator& _allocator;
+  std::unique_ptr<duckdb::RowRanges> _ranges;
+  std::vector<int32_t> _widths;
+  size_t _start = 0;
+  duckdb::idx_t _stream_bytes = 0;
+  std::atomic_bool _trailer{false};
+  std::atomic_bool _halted{false};
+  duckdb::RowChain<BinaryStart, BinaryEntry, 1> _chain;
+};
+
+class CopyErrors {
+ private:
+  auto Raise() const {
+    return [this](const formats::CopyRowError& error, duckdb::idx_t line) {
+      formats::ThrowCopyRowError(_target, error, absl::StrCat("line ", line));
+    };
+  }
+
+ public:
+  explicit CopyErrors(const pg::CopyInTarget& target) : _target{target} {}
+
+  void Finish(uint64_t seq, uint64_t lines) {
+    _errors.Finish(seq, lines, Raise());
+  }
+
+  void FailRow(uint64_t seq, const formats::CopyRowError& error) {
+    _errors.Fail(seq, error.record, error, Raise());
+  }
+
+  bool Failed() const { return _errors.Failed(); }
+
+ private:
+  const pg::CopyInTarget& _target;
+  duckdb::RangeErrors<formats::CopyRowError> _errors;
+};
+
+struct CopyFromGlobalState final : public duckdb::GlobalTableFunctionState {
+  CopyFromGlobalState(duckdb::ClientContext& context,
+                      std::unique_ptr<BinaryRanges> ranges_p,
+                      pg::CopyInTarget target)
+    : target{std::move(target)},
+      max_threads{duckdb::TaskScheduler::QueryThreads(context)},
+      ranges{std::move(ranges_p)} {}
+
+  duckdb::idx_t MaxThreads() const final { return max_threads; }
+
+  pg::CopyInTarget target;
+  duckdb::idx_t max_threads;
+  CopyErrors errors{target};
+  std::unique_ptr<BinaryRanges> ranges;
+  std::vector<duckdb::column_t> outputs;
+  size_t row_number = formats::kNoColumn;
+};
+
+struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
+  bool read = false;
+  bool claimed_externally = false;
+  bool holding = false;
+  std::unique_ptr<duckdb::RowLookup> lookup;
+  std::string lookup_bytes;
+  std::vector<int64_t> lookup_starts;
+  duckdb::PushedFilters filters;
+  std::optional<formats::BinaryCopyDecoder> parser;
+  BinaryRangeScan scan;
+};
+
+}  // namespace
+
+std::unique_ptr<duckdb::ScanFile> OpenCopyFromFile(
+  duckdb::ClientContext& context, const std::string& path) {
+  duckdb::CSVReaderOptions options;
+  const duckdb::OpenFileInfo info{path};
+  auto manager = duckdb::CSVBufferManager::Open(context, options, info, false);
+  return std::make_unique<duckdb::ScanFile>(context, info, std::move(manager));
 }
 
-void ScanRanges(duckdb::ClientContext& context,
-                duckdb::TableFunctionInput& input, duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<RangesGlobalState>();
-  auto& l = input.local_state->Cast<RangesLocalState>();
+double CopyFromProgress(const duckdb::GlobalTableFunctionState& state) {
+  return 100.0 * state.Cast<CopyFromGlobalState>().ranges->Progress();
+}
+
+duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input,
+  std::unique_ptr<duckdb::ScanFile> file, pg::CopyInTarget target) {
+  auto ranges = BinaryRanges::Open(context, std::move(file), target.types);
+  auto result = duckdb::make_uniq<CopyFromGlobalState>(
+    context, std::move(ranges), std::move(target));
+  result->outputs.assign(input.column_ids.begin(), input.column_ids.end());
+  const auto& file_input = duckdb::TableFunctionFileInitInput::Get(input);
+  for (size_t i = 0; i < result->outputs.size(); ++i) {
+    if (file_input.VirtualColumn(result->outputs[i]) ==
+        duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
+      result->row_number = i;
+    }
+  }
+  return result;
+}
+
+duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
+  duckdb::GlobalTableFunctionState*) {
+  auto result = duckdb::make_uniq<CopyFromLocalState>();
+  result->filters.Initialize(context.client, input.filters.get());
+  return result;
+}
+
+bool ClaimCopyFromRange(duckdb::ClientContext& context,
+                        duckdb::TableFunctionInput& input) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  l.read = false;
+  l.claimed_externally = true;
+  return !g.errors.Failed() && g.ranges->Claim(l.scan);
+}
+
+namespace {
+
+formats::BinaryCopyDecoder& Parser(duckdb::ClientContext& context,
+                                   const CopyFromGlobalState& g,
+                                   CopyFromLocalState& l) {
   if (!l.parser) {
-    l.parser.emplace(context, g.target, g.end, g.rejected);
+    l.parser.emplace(context, g.target.types, g.outputs,
+                     l.filters.Empty() ? nullptr : &l.filters, g.row_number);
+  }
+  return *l.parser;
+}
+
+void ScanClaimedRange(duckdb::ClientContext& context,
+                      duckdb::TableFunctionInput& input,
+                      duckdb::DataChunk& output) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  l.filters.UseOrder(input.filter_order);
+  auto& scan = l.scan;
+  absl::Cleanup fail = [&] { g.ranges->FailIntake(); };
+  if (!l.read) {
+    if (g.ranges->Park(scan.range, input)) {
+      std::move(fail).Cancel();
+      output.SetChildCardinality(0);
+      return;
+    }
+    l.read = true;
+    if (!g.ranges->Read(scan)) {
+      std::move(fail).Cancel();
+      output.SetChildCardinality(0);
+      return;
+    }
+    Parser(context, g, l).Start(scan.batch);
   }
   auto& parser = *l.parser;
   duckdb::idx_t row = 0;
-  while (row < STANDARD_VECTOR_SIZE) {
-    if (!parser.Active()) {
-      if (row != 0 || !NextRange(context, input, g, l)) {
-        break;
-      }
-      parser.Start(l.batch);
-    }
+  while (parser.Active() && row < STANDARD_VECTOR_SIZE) {
+    const auto before = row;
     row = parser.Parse(output, row);
+    if (parser.Failed()) {
+      output.SetChildCardinality(0);
+      g.errors.FailRow(parser.Seq(), parser.Error());
+      std::move(fail).Cancel();
+      return;
+    }
     if (parser.Exhausted()) {
+      const auto lines = parser.Lines();
       parser.Stop();
-      l.job.reset();
+      scan.batch = {};
+      scan.views.clear();
+      g.ranges->Finish(scan.range);
+      g.errors.Finish(scan.range, lines);
+      if (scan.error) {
+        output.SetChildCardinality(0);
+        g.errors.FailRow(scan.range,
+                         {.error = std::move(scan.error), .record = lines});
+        std::move(fail).Cancel();
+        return;
+      }
+    } else if (row == before) {
+      break;
     }
   }
+  std::move(fail).Cancel();
   output.SetChildCardinality(row);
 }
 
 }  // namespace
 
-bool BindCopyFrom(duckdb::ClientContext& context,
-                  duckdb::CopyFromFunctionBindInput& input) {
-  const auto table = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-    context, input.info.GetQualifiedName(),
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  const bool ordered =
-    table && table->IsDuckTable() &&
-    duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
-  if (ordered) {
-    input.tf.get_partition_data = CopyFromPartitionData;
-  } else {
-    input.tf.get_partition_data = nullptr;
-    input.tf.order_preservation_type = duckdb::OrderPreservationType::NO_ORDER;
-  }
-  return ordered;
-}
-
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
-  duckdb::ClientContext& context, const std::string& path,
-  pg::CopyInTarget target, bool ordered) {
-  if (auto* queue =
-        ConnectionContext::Get(context).GetSideChannel<pg::CopyInBatches>();
-      queue && path == kCopyStdinPath) {
-    return duckdb::make_uniq<BatchesGlobalState>(context, *queue,
-                                                 std::move(target), ordered);
-  }
-  const auto flags =
-    (target.binary ? duckdb::FileFlags::FILE_FLAGS_READ
-                   : duckdb::FileFlags::FILE_FLAGS_READ |
-                       duckdb::FileFlags::FILE_FLAGS_PARALLEL_ACCESS) |
-    duckdb::FileCompressionType::AUTO_DETECT;
-  auto file = duckdb::FileSystem::GetFileSystem(context).OpenFile(path, flags);
-  if (target.binary || !file->CanSeek()) {
-    return duckdb::make_uniq<BatchesGlobalState>(context, std::move(file),
-                                                 std::move(target), ordered);
-  }
-  return duckdb::make_uniq<RangesGlobalState>(context, std::move(file),
-                                              std::move(target), ordered);
-}
-
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
-  duckdb::GlobalTableFunctionState* global) {
-  if (global->Cast<CopyFromGlobalState>().source == CopyFromSource::Ranges) {
-    return duckdb::make_uniq<RangesLocalState>();
-  }
-  return duckdb::make_uniq<BatchesLocalState>();
-}
-
 void ScanCopyFrom(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  if (input.global_state->Cast<CopyFromGlobalState>().source ==
-      CopyFromSource::Ranges) {
-    ScanRanges(context, input, output);
-  } else {
-    ScanBatches(context, input, output);
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  if (l.claimed_externally) {
+    ScanClaimedRange(context, input, output);
+    return;
   }
+  while (true) {
+    if (!l.holding) {
+      if (g.errors.Failed() || !g.ranges->Claim(l.scan)) {
+        output.SetChildCardinality(0);
+        return;
+      }
+      l.holding = true;
+      l.read = false;
+    }
+    ScanClaimedRange(context, input, output);
+    if (input.async_result.GetResultType() ==
+        duckdb::AsyncResultType::BLOCKED) {
+      return;
+    }
+    if (l.read && (!l.parser || !l.parser->Active())) {
+      l.holding = false;
+    }
+    if (output.size() != 0) {
+      return;
+    }
+  }
+}
+
+void LookupCopyFrom(duckdb::ClientContext& context,
+                    duckdb::TableFunctionInput& input,
+                    duckdb::DataChunk& output) {
+  auto& g = input.global_state->Cast<CopyFromGlobalState>();
+  auto& l = input.local_state->Cast<CopyFromLocalState>();
+  l.filters.UseOrder(input.filter_order);
+  if (!l.lookup) {
+    l.lookup = g.ranges->Lookup();
+  }
+  l.lookup_bytes.clear();
+  l.lookup_starts.clear();
+  for (duckdb::idx_t i = 0; i < input.pk_lookups.size(); ++i) {
+    const auto offset = input.pk_lookups[i];
+    if (offset >= 0 &&
+        g.ranges->ReadRow(*l.lookup, static_cast<duckdb::idx_t>(offset),
+                          g.target, l.lookup_bytes)) {
+      input.pk_survivors[l.lookup_starts.size()] = i;
+      l.lookup_starts.push_back(offset);
+    }
+  }
+  pg::CopyBatch batch;
+  batch.AddView(l.lookup_bytes);
+  auto& parser = Parser(context, g, l);
+  parser.Start(batch, l.lookup_starts);
+  const auto rows = l.lookup_starts.empty() ? 0 : parser.Parse(output, 0);
+  if (parser.Failed()) {
+    formats::ThrowCopyRowError(
+      g.target, parser.Error(),
+      absl::StrCat("byte offset ", l.lookup_starts[parser.Error().record]));
+  }
+  parser.Stop();
+  if (!l.filters.Empty() && rows < l.lookup_starts.size()) {
+    l.filters.Remap(input.pk_survivors, rows);
+  }
+  output.SetChildCardinality(rows);
 }
 
 }  // namespace sdb::connector

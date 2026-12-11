@@ -38,8 +38,10 @@
 #include <simdjson.h>
 
 #include <chrono>
+#include <iresearch/http/client.hpp>
+#include <iresearch/http/settings.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/http/http_util.hpp>
+#include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -135,24 +137,19 @@ std::string Fetch(const std::string& url) {
              "\": OAuth documents are fetched only over https");
     return {};
   }
-  auto& db = irs::Runtime::Get().Db();
-  auto& http = duckdb::HTTPUtil::Get(db);
-  auto params = http.InitializeParameters(db, url);
-  duckdb::HTTPHeaders headers;
-  duckdb::GetRequestInfo request{url, headers, *params, nullptr, nullptr};
-  request.try_request = true;
-  auto response = http.Request(request);
-  if (!response || response->HasRequestError()) {
-    SDB_INFO(GENERAL, "could not fetch \"", url,
-             "\": ", response ? response->GetRequestError() : "no response");
+  duckdb::DatabaseFileOpener opener{irs::Runtime::Get().Db()};
+  auto response =
+    irs::http::Fetch({.url = url}, irs::http::ReadOptions(&opener));
+  if (response.status == 0) {
+    SDB_INFO(GENERAL, "could not fetch \"", url, "\": ", response.error);
     return {};
   }
-  if (response->status != duckdb::HTTPStatusCode::OK_200) {
+  if (response.status != 200) {
     SDB_INFO(GENERAL, "could not fetch \"", url, "\": HTTP status ",
-             static_cast<int>(response->status));
+             response.status);
     return {};
   }
-  return std::move(response->body);
+  return std::move(response.body);
 }
 
 Key FromParams(const char* type, OSSL_PARAM* params) {

@@ -1,0 +1,198 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/network/stream.hpp>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "network/http_server.hpp"
+
+namespace irs::network {
+namespace {
+
+using TimePtr = std::unique_ptr<ASN1_TIME, decltype(&ASN1_TIME_free)>;
+
+struct Authority {
+  EVP_PKEY* key = EVP_EC_gen("P-256");
+  X509* cert = X509_new();
+
+  Authority() {
+    X509_set_version(cert, 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert), -60);
+    X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
+    X509_set_pubkey(cert, key);
+    auto* name = X509_get_subject_name(cert);
+    X509_NAME_add_entry_by_txt(
+      name, "CN", MBSTRING_ASC,
+      reinterpret_cast<const unsigned char*>("stream tls test ca"), -1, -1, 0);
+    X509_set_issuer_name(cert, name);
+    X509V3_CTX context;
+    X509V3_set_ctx_nodb(&context);
+    X509V3_set_ctx(&context, cert, cert, nullptr, nullptr, 0);
+    auto* constraints = X509V3_EXT_conf_nid(
+      nullptr, &context, NID_basic_constraints, "critical,CA:TRUE");
+    X509_add_ext(cert, constraints, -1);
+    X509_EXTENSION_free(constraints);
+    X509_sign(cert, key, EVP_sha256());
+  }
+
+  ~Authority() {
+    X509_free(cert);
+    EVP_PKEY_free(key);
+  }
+
+  void Issue(X509* leaf) const {
+    X509_set_version(leaf, 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(leaf), 2);
+    X509_set_issuer_name(leaf, X509_get_subject_name(cert));
+    X509_sign(leaf, key, EVP_sha256());
+  }
+
+  bool Revoke(X509* leaf, FILE* out) const {
+    std::unique_ptr<X509_CRL, decltype(&X509_CRL_free)> crl{X509_CRL_new(),
+                                                            &X509_CRL_free};
+    X509_CRL_set_version(crl.get(), 1);
+    X509_CRL_set_issuer_name(crl.get(), X509_get_subject_name(cert));
+    TimePtr now{X509_gmtime_adj(nullptr, 0), &ASN1_TIME_free};
+    TimePtr later{X509_gmtime_adj(nullptr, 3600), &ASN1_TIME_free};
+    X509_CRL_set1_lastUpdate(crl.get(), now.get());
+    X509_CRL_set1_nextUpdate(crl.get(), later.get());
+    auto* revoked = X509_REVOKED_new();
+    X509_REVOKED_set_serialNumber(revoked, X509_get_serialNumber(leaf));
+    X509_REVOKED_set_revocationDate(revoked, now.get());
+    X509_CRL_add0_revoked(crl.get(), revoked);
+    X509_CRL_sort(crl.get());
+    return X509_CRL_sign(crl.get(), key, EVP_sha256()) > 0 &&
+           PEM_write_X509_CRL(out, crl.get()) > 0;
+  }
+};
+
+class StreamTlsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    std::filesystem::create_directories(_dir / "crls");
+    _authority.Issue(_leaf.cert);
+    _ca = Write(_dir / "ca.pem", [&](FILE* out) {
+      return PEM_write_X509(out, _authority.cert) > 0;
+    });
+    _server.emplace([](const std::string&,
+                       const std::string&) { return http::test::Reply{}; },
+                    &_leaf);
+    _pool.Start();
+  }
+
+  void TearDown() override {
+    _pool.Stop();
+    _server.reset();
+    std::filesystem::remove_all(_dir);
+  }
+
+  template<typename Writer>
+  std::string Write(const std::filesystem::path& path, Writer writer) {
+    FILE* out = std::fopen(path.c_str(), "w");
+    EXPECT_NE(out, nullptr);
+    EXPECT_TRUE(writer(out));
+    std::fclose(out);
+    return path.string();
+  }
+
+  bool Handshake(const TlsOptions& options) {
+    Stream stream{_pool.Next()};
+    const bool done = stream.Connect("127.0.0.1", _server->Port()) &&
+                      stream.StartTls("127.0.0.1", _server->Port(), options);
+    _error = stream.Error();
+    stream.Close();
+    return done;
+  }
+
+  const std::filesystem::path _dir =
+    std::filesystem::temp_directory_path() /
+    absl::StrCat(
+      "sdb_stream_tls_", ::getpid(), "_",
+      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+  Authority _authority;
+  http::test::Certificate _leaf;
+  std::optional<http::test::Server> _server;
+  IoThreadPool _pool{1};
+  std::string _ca;
+  std::string _error;
+};
+
+TEST_F(StreamTlsTest, EncryptedClientKeyNeedsItsPassword) {
+  const auto cert = Write(_dir / "client.pem", [&](FILE* out) {
+    return PEM_write_X509(out, _authority.cert) > 0;
+  });
+  const std::string_view password = "open sesame";
+  const auto key = Write(_dir / "client.key", [&](FILE* out) {
+    return PEM_write_PrivateKey(
+             out, _authority.key, EVP_aes_256_cbc(),
+             reinterpret_cast<const unsigned char*>(password.data()),
+             static_cast<int>(password.size()), nullptr, nullptr) > 0;
+  });
+  TlsOptions options{.ca_file = _ca,
+                     .cert_file = cert,
+                     .key_file = key,
+                     .key_password = password};
+  EXPECT_TRUE(Handshake(options)) << _error;
+  options.key_password = "wrong";
+  EXPECT_FALSE(Handshake(options));
+  EXPECT_TRUE(absl::StartsWith(_error, "could not load private key file"))
+    << _error;
+}
+
+TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
+  TlsOptions options{.ca_file = _ca};
+  EXPECT_TRUE(Handshake(options)) << _error;
+
+  const auto crl = Write(_dir / "revoked.crl", [&](FILE* out) {
+    return _authority.Revoke(_leaf.cert, out);
+  });
+  options.crl_file = crl;
+  EXPECT_FALSE(Handshake(options));
+  EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+
+  const auto hash = X509_NAME_hash_ex(X509_get_subject_name(_authority.cert),
+                                      nullptr, nullptr, nullptr);
+  const auto crl_dir = (_dir / "crls").string();
+  Write(std::filesystem::path{crl_dir} /
+          absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r0"),
+        [&](FILE* out) { return _authority.Revoke(_leaf.cert, out); });
+  options.crl_file = {};
+  options.crl_dir = crl_dir;
+  EXPECT_FALSE(Handshake(options));
+  EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+}
+
+}  // namespace
+}  // namespace irs::network

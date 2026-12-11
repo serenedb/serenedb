@@ -24,7 +24,8 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
-#include <stdexcept>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace sdb::network {
 namespace {
@@ -59,8 +60,8 @@ int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
 SslContext BuildServerTlsContext(const TlsOptions& options) {
   SslContext context{SSL_CTX_new(TLS_server_method())};
   if (!context) {
-    throw std::runtime_error{
-      absl::StrCat("could not create a TLS context: ", LastSslError())};
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG("could not create SSL context: ", LastSslError()));
   }
   auto* native = context.get();
   SSL_CTX_set_options(native, SSL_OP_ALL | SSL_OP_SINGLE_DH_USE);
@@ -81,74 +82,34 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
 
   if (SSL_CTX_use_certificate_chain_file(native, options.cert_file.c_str()) !=
       1) {
-    throw std::runtime_error{
-      absl::StrCat("could not load certificate file \"", options.cert_file,
-                   "\": ", LastSslError())};
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG("could not load server certificate file \"",
+                            options.cert_file, "\": ", LastSslError()));
   }
   if (SSL_CTX_use_PrivateKey_file(native, options.key_file.c_str(),
                                   SSL_FILETYPE_PEM) != 1) {
-    throw std::runtime_error{
-      absl::StrCat("could not load private key file \"", options.key_file,
-                   "\": ", LastSslError())};
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG("could not load private key file \"",
+                            options.key_file, "\": ", LastSslError()));
   }
   if (!options.ca_file.empty()) {
     if (SSL_CTX_load_verify_locations(native, options.ca_file.c_str(),
                                       nullptr) != 1) {
-      throw std::runtime_error{
-        absl::StrCat("could not load root certificate file \"",
-                     options.ca_file, "\": ", LastSslError())};
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                      ERR_MSG("could not load root certificate file \"",
+                              options.ca_file, "\": ", LastSslError()));
     }
-    SSL_CTX_set_verify(native,
-                       SSL_VERIFY_PEER | (options.require_client_cert
-                                            ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT
-                                            : 0),
-                       nullptr);
+    SSL_CTX_set_verify(
+      native,
+      SSL_VERIFY_PEER |
+        (options.require_client_cert ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT : 0),
+      nullptr);
   } else {
     SSL_CTX_set_verify(native, SSL_VERIFY_NONE, nullptr);
   }
 
   SSL_CTX_set_alpn_select_cb(native, AlpnSelect, nullptr);
   return context;
-}
-
-asio_ns::ssl::context BuildClientTlsContext(const TlsClientOptions& options) {
-  asio_ns::ssl::context ctx{asio_ns::ssl::context::tls_client};
-  auto* native = ctx.native_handle();
-  SSL_CTX_set_min_proto_version(native, TLS1_2_VERSION);
-  SSL_CTX_set_options(native, SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_COMPRESSION);
-  if (!options.key_password.empty()) {
-    ctx.set_password_callback(
-      [password = options.key_password](
-        std::size_t, asio_ns::ssl::context::password_purpose) {
-        return password;
-      });
-  }
-  if (!options.cert_file.empty()) {
-    ctx.use_certificate_chain_file(options.cert_file);
-    ctx.use_private_key_file(
-      options.key_file.empty() ? options.cert_file : options.key_file,
-      asio_ns::ssl::context::pem);
-  }
-  if (!options.verify_peer) {
-    ctx.set_verify_mode(asio_ns::ssl::verify_none);
-    return ctx;
-  }
-  if (options.root_cert.empty() || options.root_cert == "system") {
-    ctx.set_default_verify_paths();
-  } else {
-    ctx.load_verify_file(options.root_cert);
-  }
-  if (!options.crl_file.empty() || !options.crl_dir.empty()) {
-    auto* store = SSL_CTX_get_cert_store(native);
-    if (X509_STORE_load_locations(
-          store, options.crl_file.empty() ? nullptr : options.crl_file.c_str(),
-          options.crl_dir.empty() ? nullptr : options.crl_dir.c_str()) == 1) {
-      X509_STORE_set_flags(store,
-                           X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
-    }
-  }
-  ctx.set_verify_mode(asio_ns::ssl::verify_peer);
-  return ctx;
 }
 
 }  // namespace sdb::network

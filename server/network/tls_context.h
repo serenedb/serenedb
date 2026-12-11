@@ -23,7 +23,6 @@
 #include <openssl/ssl.h>
 
 #include <cstdint>
-#include <iresearch/network/asio_ns.hpp>
 #include <memory>
 #include <string>
 
@@ -56,17 +55,5 @@ struct TlsOptions {
 // renegotiation) and ALPN-capable (advertises http/1.1 today, ready for h2 /
 // pg direct-SSL). Throws on a missing/invalid cert or key.
 SslContext BuildServerTlsContext(const TlsOptions& options);
-
-struct TlsClientOptions {
-  bool verify_peer = false;
-  std::string root_cert;
-  std::string cert_file;
-  std::string key_file;
-  std::string key_password;
-  std::string crl_file;
-  std::string crl_dir;
-};
-
-asio_ns::ssl::context BuildClientTlsContext(const TlsClientOptions& options);
 
 }  // namespace sdb::network

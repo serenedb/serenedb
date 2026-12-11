@@ -231,6 +231,7 @@ add_library(
     network/http_client_test.cpp
     network/io_thread_pool_test.cpp
     network/stream_test.cpp
+    network/stream_tls_test.cpp
     pg/conninfo_test.cpp
     pg/handshake_test.cpp
     pg/scram_test.cpp

@@ -143,6 +143,7 @@ class Server {
                         "://127.0.0.1:", _port, path);
   }
 
+  uint16_t Port() const { return _port; }
   int Accepted() const { return _accepted.load(); }
   int Requests() const { return _requests.load(); }
 

@@ -24,7 +24,6 @@
 
 #include <csignal>
 #include <cstddef>
-#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 
@@ -32,8 +31,6 @@
 #include "server/utils/init.h"
 
 namespace {
-
-const boost::asio::ssl::detail::openssl_init<true> kSslInit{};
 
 void SetLargeThreadStackSize() {
 #if defined(__GLIBC__) &&                  \

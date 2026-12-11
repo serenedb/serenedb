@@ -34,6 +34,7 @@
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/pg/conninfo.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -46,7 +47,6 @@
 #include "catalog/transaction.h"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/publisher_session.h"
 #include "replication/subscription_engine.h"
 

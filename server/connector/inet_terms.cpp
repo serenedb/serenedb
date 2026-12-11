@@ -31,10 +31,9 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/inet/inet_type.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
-
-#include "pg/types/logical.h"
 
 namespace sdb::connector::inet_terms {
 namespace {

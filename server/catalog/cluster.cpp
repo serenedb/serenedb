@@ -49,6 +49,7 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -70,7 +71,6 @@
 #include "catalog/entry/replication_lsn.h"
 #include "catalog/schema.h"
 #include "network/credentials.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"

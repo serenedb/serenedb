@@ -39,6 +39,8 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -62,10 +64,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {

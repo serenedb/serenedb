@@ -49,7 +49,11 @@
 #include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
@@ -92,10 +96,6 @@
 #include "network/stream_transport.h"
 #include "pg/command_tag.h"
 #include "pg/connection_context.h"
-#include "pg/copy_in_batches.h"
-#include "pg/deserialize.h"
-#include "pg/serialize.h"
-#include "pg/types/mapping.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network::pg {

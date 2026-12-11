@@ -51,9 +51,14 @@
 #include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/parser/statement/multi_statement.hpp>
 #include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/pg/copy_batch_builder.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
+#include <iresearch/pg/input_error.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
 
@@ -70,10 +75,7 @@
 #include "network/pg/simple_query.h"
 #include "network/pg/startup_request.h"
 #include "network/pg/tls_peer.h"
-#include "pg/copy_batch_builder.h"
-#include "pg/copy_in_stream.h"
-#include "pg/input_error.h"
-#include "pg/serialize.h"
+#include "pg/catalog/utils/types.h"
 #include "query/config.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/metrics.h"
@@ -695,7 +697,7 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
   _wire_ctx->formats.assign(formats.begin(), formats.end());
   static constexpr auto kRenderings = magic_enum::enum_names<Rendering>();
   _wire_ctx->duckdb_rendering =
-    GetEnumSetting(*_connection_ctx, "sdb_rendering", kRenderings) ==
+    irs::GetEnumSetting(*_connection_ctx, "sdb_rendering", kRenderings) ==
     static_cast<uint32_t>(Rendering::Duckdb);
   return _wire_ctx;
 }
@@ -1676,8 +1678,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Future<> PgWireSession::RunCopyInFeeder(
-  sdb::pg::CopyInBatches& batches, CopyFormat format) {
+yaclib::Future<> PgWireSession::RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
+                                                CopyFormat format) {
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
     _feeder_done.store(true, std::memory_order_release);

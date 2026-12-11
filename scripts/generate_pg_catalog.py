@@ -33,7 +33,7 @@ holds no OIDs for them; they are numbered here in the order the SQL files
 create them, from FirstUnpinnedObjectId.
 
 SereneDB's own choices live in scripts/pg_catalog/config.py (which PostgreSQL
-objects SereneDB names), in server/pg/types/mapping.cpp (which PostgreSQL
+objects SereneDB names), in iresearch/pg/types/mapping.cpp (which PostgreSQL
 types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (which
 views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
 (the set-returning functions behind PostgreSQL views), in
@@ -42,7 +42,8 @@ in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
 DuckDB's catalog entry types is, where SereneDB keeps it, and what each
 predefined role allows).
 Those outputs are server/pg/catalog/generated/*.gen.inc,
-iresearch/catalog/privileges.hpp and iresearch/common/enums/role_capability.hpp.
+iresearch/pg/catalog/generated/*.gen.inc, iresearch/catalog/privileges.hpp and
+iresearch/common/enums/role_capability.hpp.
 
 Three outputs come from this repository alone: generated/registry.gen.inc,
 which registers each file in server/pg/catalog/tables, table_functions and

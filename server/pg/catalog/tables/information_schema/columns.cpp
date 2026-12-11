@@ -24,6 +24,7 @@
 
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
@@ -32,8 +33,8 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

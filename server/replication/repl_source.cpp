@@ -50,13 +50,13 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/pg/deserialize.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <stdexcept>
 #include <utility>
 
 #include "pg/connection_context.h"
-#include "pg/deserialize.h"
 #include "replication/repl_stream.h"
 
 namespace sdb::replication {

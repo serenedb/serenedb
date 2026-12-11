@@ -32,6 +32,7 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -48,7 +49,6 @@
 #include "connector/index_expression.hpp"
 #include "connector/inet_terms.h"
 #include "connector/primary_key.h"
-#include "pg/types/logical.h"
 #include "search/search_analyzer_impl.h"
 #include "search/store.h"
 

@@ -30,6 +30,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/pg/copy_batch_builder.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -41,9 +44,6 @@
 #include <vector>
 
 #include "iresearch/common/fault_points.hpp"
-#include "pg/copy_batch_builder.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
 
 namespace {
 

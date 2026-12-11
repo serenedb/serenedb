@@ -45,6 +45,8 @@
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <span>
@@ -62,8 +64,6 @@
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

@@ -37,6 +37,7 @@ namespace duckdb {
 class ClientContext;
 class Expression;
 class Vector;
+struct RecursiveUnifiedVectorFormat;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -120,6 +121,9 @@ duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
 using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
 
 void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
+
+void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
+                         duckdb::idx_t row, TSQueryTextWrite write);
 
 std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
                                         std::string& scratch);

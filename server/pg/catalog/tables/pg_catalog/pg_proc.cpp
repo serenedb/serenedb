@@ -20,6 +20,7 @@
 
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/function/macro_function.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <ranges>
 
 #include "pg/catalog/engine/builtin_functions.h"
@@ -27,7 +28,6 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

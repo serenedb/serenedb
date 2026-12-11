@@ -22,6 +22,7 @@
 
 #include <iresearch/duckdb.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <string_view>
 
 #include "query/config.h"
@@ -38,7 +39,7 @@ duckdb::ClientContext& Context() {
 void GetIntSetting(benchmark::State& state) {
   auto& context = Context();
   for (auto _ : state) {
-    benchmark::DoNotOptimize(sdb::GetIntSetting(context, kName));
+    benchmark::DoNotOptimize(irs::GetIntSetting(context, kName));
   }
 }
 

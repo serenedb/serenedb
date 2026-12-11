@@ -182,8 +182,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::Forbidden, kCodePermissionDenied,
             std::move(sql.errmsg)};
   }
-  char state[pg::kSqlStateSize];
-  pg::UnpackSqlState(state, sql.errcode);
+  char state[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(state, sql.errcode);
   const std::string_view sql_class{state, 2};
   if (sql_class == "22" || sql_class == "23") {
     return {HttpStatus::BadRequest, kCodeInvalidArgument,

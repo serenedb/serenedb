@@ -24,13 +24,14 @@
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/copy_rows_writer.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "connector/copy_options.h"
-#include "pg/serialize.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::connector {
 

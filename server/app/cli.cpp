@@ -23,6 +23,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <string>
 
@@ -30,7 +31,6 @@
 #include "app/embedded.h"
 #include "docs/docs_shell_backend.h"
 #include "iresearch/shell/duckdb_shell.hpp"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::app {

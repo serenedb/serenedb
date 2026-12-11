@@ -45,6 +45,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -270,7 +271,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   };
   auto base_url = get("base_url", api.base_url);
   if (IsInsecureEndpoint(base_url) &&
-      !GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
+      !irs::GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
@@ -805,17 +806,20 @@ AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
 
 void AIQuery::Begin(duckdb::ClientContext& context) {
   settings = {
-    .max_calls = GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
+    .max_calls = irs::GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
     .max_output_tokens =
-      GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
-    .max_retries = GetIntSetting(context, "sdb_ai_max_retries"),
-    .retry_delay_ms = GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
-    .timeout = GetIntSetting(context, "sdb_ai_request_timeout"),
-    .concurrency = GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
+      irs::GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
+    .max_retries = irs::GetIntSetting(context, "sdb_ai_max_retries"),
+    .retry_delay_ms =
+      irs::GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
+    .timeout = irs::GetIntSetting(context, "sdb_ai_request_timeout"),
+    .concurrency =
+      irs::GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
     .embedding_batch =
-      GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
-    .throw_on_error = GetBoolSetting(context, "sdb_ai_throw_on_error"),
-    .throw_on_quota = GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
+      irs::GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
+    .throw_on_error = irs::GetBoolSetting(context, "sdb_ai_throw_on_error"),
+    .throw_on_quota =
+      irs::GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);

@@ -29,6 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,7 +40,6 @@
 #include "backup/backup_label.h"
 #include "backup/backup_session.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {

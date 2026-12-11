@@ -22,6 +22,8 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string>
@@ -30,8 +32,6 @@
 #include "catalog/catalog.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/subscription_engine.h"
 
 namespace sdb::pg {

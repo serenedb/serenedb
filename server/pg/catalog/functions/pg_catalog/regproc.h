@@ -24,6 +24,9 @@
 #include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
 #include <iresearch/function/macro_function.hpp>
 #include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>
@@ -31,23 +34,8 @@
 #include <variant>
 
 #include "pg/catalog/utils/session.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
-
-enum class RegKind : uint8_t {
-  Proc,
-  Procedure,
-  Oper,
-  Operator,
-  Class,
-  Type,
-  Collation,
-  Config,
-  Dictionary,
-  Role,
-  Namespace,
-};
 
 using OutText = std::variant<std::string_view, std::string>;
 
@@ -60,15 +48,12 @@ inline std::string_view AsView(const OutText& text) {
 
 std::string QualifiedOutName(std::string_view schema, std::string_view name);
 
-std::string_view SqlTypeName(int32_t oid);
-
 OutText FormatTypeOut(const Session& session, uint64_t oid,
                       std::optional<int32_t> typmod);
 std::string TypeIdentity(const Session& session, uint64_t oid);
 std::string ProcIdentity(const Session& session, uint64_t oid);
 
 std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid);
-std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type);
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
                               std::string_view text,

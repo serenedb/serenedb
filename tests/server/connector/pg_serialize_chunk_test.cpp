@@ -35,6 +35,7 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/icu/icu-helpers.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -45,7 +46,6 @@
 #include <utility>
 #include <vector>
 
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace {
@@ -790,7 +790,7 @@ std::string ByChunk(sdb::pg::SerializationContext& ctx,
 
 sdb::pg::SerializationContext Context() {
   sdb::pg::SerializationContext ctx;
-  ctx.bytea_output = sdb::ByteaOutput::Hex;
+  ctx.bytea_output = sdb::pg::ByteaOutput::Hex;
   ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();
   return ctx;
 }

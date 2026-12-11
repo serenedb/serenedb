@@ -35,6 +35,9 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/pg/copy_binary.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -47,9 +50,6 @@
 #include "connector/copy_to_file.h"
 #include "connector/duckdb_pg_text_copy.h"
 #include "pg/connection_context.h"
-#include "pg/copy_binary.h"
-#include "pg/serialize.h"
-#include "pg/types/logical.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::connector {

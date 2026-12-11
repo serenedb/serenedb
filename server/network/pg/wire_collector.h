@@ -24,6 +24,7 @@
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -31,7 +32,6 @@
 #include "absl/container/inlined_vector.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/wire_frames.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace duckdb {

@@ -31,6 +31,7 @@
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
@@ -39,7 +40,6 @@
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
 
 namespace sdb::catalog {
 namespace {

@@ -38,5 +38,6 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
+        settings.cpp
         snowball_stemmer.cpp
 )

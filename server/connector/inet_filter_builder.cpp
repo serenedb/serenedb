@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -35,7 +36,6 @@
 
 #include "connector/functions/ts_common.hpp"
 #include "connector/inet_terms.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {

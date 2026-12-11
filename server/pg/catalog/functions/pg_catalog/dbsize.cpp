@@ -32,6 +32,8 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -53,10 +55,8 @@
 #include "catalog/transaction.h"
 #include "connector/common.h"
 #include "pg/catalog/functions/functions.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "search/store.h"
 
 namespace sdb::pg {

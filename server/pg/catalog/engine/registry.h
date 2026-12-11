@@ -29,11 +29,11 @@
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <span>
 #include <string_view>
 
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
 
 namespace sdb::pg {
 

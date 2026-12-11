@@ -30,6 +30,8 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/pg/deserialize.hpp>
+#include <iresearch/pg/serialize.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -38,8 +40,6 @@
 #include <utility>
 #include <vector>
 
-#include "pg/deserialize.h"
-#include "pg/serialize.h"
 #include "server/utils/message_buffer.h"
 
 namespace {
@@ -79,7 +79,7 @@ std::string Difference(std::string_view expected, std::string_view actual) {
 
 sdb::pg::SerializationContext Context() {
   sdb::pg::SerializationContext ctx;
-  ctx.bytea_output = sdb::ByteaOutput::Hex;
+  ctx.bytea_output = sdb::pg::ByteaOutput::Hex;
   ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();
   return ctx;
 }

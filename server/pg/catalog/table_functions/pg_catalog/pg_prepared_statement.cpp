@@ -23,13 +23,13 @@
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 
@@ -31,7 +32,6 @@
 #include "catalog/dependency.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 
 namespace sdb::pg {

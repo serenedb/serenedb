@@ -30,6 +30,11 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/statement/copy_statement.hpp>
+#include <iresearch/pg/copy_batch_builder.hpp>
+#include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/pg/copy_in_stream.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -44,12 +49,7 @@
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
 #include "pg/connection_context.h"
-#include "pg/copy_batch_builder.h"
-#include "pg/copy_in_batches.h"
-#include "pg/copy_in_stream.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 
 namespace sdb::replication {

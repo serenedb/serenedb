@@ -74,40 +74,17 @@ target_sources(
         catalog/utils/columns.cpp
         catalog/utils/lookup.cpp
         catalog/utils/session.cpp
+        catalog/utils/types.cpp
         catalog/views/information_schema/foreign_server_options.cpp
         catalog/views/information_schema/triggers.cpp
         catalog/views/pg_catalog/pg_stat_progress_basebackup.cpp
         catalog/views/pg_catalog/pg_stat_progress_create_index.cpp
         catalog/views/sdb/pg_stat_progress_create_table_as.cpp
         command_tag.cpp
-        copy_in_batches.cpp
-        copy_in_stream.cpp
-        copy_batch_builder.cpp
         connection_context.cpp
-        encoding.cpp
         types/aclitem.cpp
-        types/bytea.cpp
-        types/cast.cpp
-        types/char.cpp
-        types/float.cpp
-        types/function.cpp
-        types/geometric.cpp
-        types/json.cpp
-        types/mac.cpp
-        types/mapping.cpp
-        types/money.cpp
-        types/multirange.cpp
-        types/pg_lsn.cpp
-        types/range.cpp
         types/reg.cpp
         types/register.cpp
-        types/tid.cpp
-        types/time_zone.cpp
-        types/vector.cpp
-        types/xml.cpp
-        serialize.cpp
-        deserialize.cpp
-        input_error.cpp
         progress_registry.cpp
         sql_utils.cpp
         option_help.cpp

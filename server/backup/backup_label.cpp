@@ -30,11 +30,11 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include <iresearch/pg/types/pg_lsn.hpp>
 #include <string>
 #include <vector>
 
 #include "backup/pg_control.h"
-#include "pg/types/pg_lsn.h"
 
 namespace sdb::backup {
 namespace {

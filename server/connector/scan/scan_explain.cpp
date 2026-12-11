@@ -24,6 +24,7 @@
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <ranges>
 #include <span>
@@ -36,7 +37,6 @@
 #include "connector/scan/scan_state.h"
 #include "connector/search_filter_printer.hpp"
 #include "connector/term_dict.h"
-#include "pg/types/logical.h"
 #include "search/scorer_options.h"
 
 namespace sdb::connector {

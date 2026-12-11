@@ -27,7 +27,9 @@
 #include <cstdint>
 #include <iresearch/common/number_text.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
@@ -35,9 +37,7 @@
 
 #include "connector/duckdb_pg_text_copy.h"
 #include "pg/command_tag.h"
-#include "pg/copy_binary.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -257,13 +257,13 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
 void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
                      const irs::pg::SqlErrorData& data) {
   message::Writer w{out};
-  char sql_state[sdb::pg::kSqlStateSize];
-  sdb::pg::UnpackSqlState(sql_state, data.errcode);
+  char sql_state[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(sql_state, data.errcode);
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
   WriteNoticeField(w, 'S', severity);
   WriteNoticeField(w, 'V', severity);
-  WriteNoticeField(w, 'C', {sql_state, sdb::pg::kSqlStateSize});
+  WriteNoticeField(w, 'C', {sql_state, irs::pg::kSqlStateSize});
   WriteNoticeField(w, 'M', data.errmsg);
   if (!data.errdetail.empty()) {
     WriteNoticeField(w, 'D', data.errdetail);

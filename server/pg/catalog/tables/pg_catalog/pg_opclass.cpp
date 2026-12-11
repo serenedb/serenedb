@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/pg/types/mapping.hpp>
 #include <string_view>
 
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/tokenizer.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {

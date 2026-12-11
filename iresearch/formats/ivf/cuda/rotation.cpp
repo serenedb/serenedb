@@ -24,7 +24,7 @@
 #include <faiss/gpu/utils/DeviceUtils.h>
 
 #include <algorithm>
-#include <duckdb/common/vector_size.hpp>
+#include <iresearch/common/vector_size.hpp>
 
 namespace irs::cuda {
 namespace {

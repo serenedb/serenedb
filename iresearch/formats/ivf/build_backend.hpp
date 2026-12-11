@@ -24,7 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <memory>
 #include <span>
 #include <vector>

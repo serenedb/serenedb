@@ -21,7 +21,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/ivf/build_backend_cpu.hpp>
 #include <iresearch/formats/ivf/build_backend_cuda.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>

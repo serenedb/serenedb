@@ -316,8 +316,8 @@ static bool ParseConnectionTarget(ShellState &state, const char *option, const s
 	type = argument.substr(0, separator);
 	secret = separator == string::npos ? string() : argument.substr(separator + 1);
 	if (type.empty() || (separator != string::npos && secret.empty())) {
-		state.PrintF(PrintOutput::STDERR, "%s: Error: invalid argument (%s) for '-%s': expected TYPE[:SECRET]\n",
-		             state.program_name, argument.c_str(), option);
+		state.FPrintF(PrintOutput::STDERR, "%s: Error: invalid argument (%s) for '-%s': expected TYPE[:SECRET]\n",
+		              state.program_name, argument.c_str(), option);
 		return false;
 	}
 	return true;
@@ -357,9 +357,9 @@ MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
 		return MetadataResult::EXIT;
 	}
 	if (!StringUtil::CIEquals(type, SERVE_TYPE)) {
-		state.PrintF(PrintOutput::STDERR,
-		             "%s: Error: cannot serve a database of type '%s' - only '%s' is supported by '-serve'\n",
-		             state.program_name, type.c_str(), SERVE_TYPE);
+		state.FPrintF(PrintOutput::STDERR,
+		              "%s: Error: cannot serve a database of type '%s' - only '%s' is supported by '-serve'\n",
+		              state.program_name, type.c_str(), SERVE_TYPE);
 		ShellState::Exit(1);
 		return MetadataResult::EXIT;
 	}
@@ -440,9 +440,9 @@ MetadataResult FormatStdin(ShellState &state, const vector<string> &args) {
 	state.readStdin = false;
 
 	if (duckdb::Terminal::IsAtty()) {
-		state.PrintF(PrintOutput::STDERR,
-		             "%s: Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n",
-		             state.program_name);
+		state.FPrintF(PrintOutput::STDERR,
+		              "%s: Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n",
+		              state.program_name);
 		return MetadataResult::FAIL;
 	}
 

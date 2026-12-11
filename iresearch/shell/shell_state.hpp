@@ -413,12 +413,12 @@ public:
 	void Print(const char *str);
 	void Print(const string &str);
 	template <typename... ARGS>
-	void PrintF(PrintOutput stream, const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
+	void FPrintF(PrintOutput stream, const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
 		Print(stream, absl::StrFormat(format, params...));
 	}
 	template <typename... ARGS>
 	void PrintF(const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
-		PrintF(PrintOutput::STDOUT, format, params...);
+		Print(absl::StrFormat(format, params...));
 	}
 	bool ColumnTypeIsInteger(const char *type);
 	unique_ptr<ShellRenderer> GetRenderer();

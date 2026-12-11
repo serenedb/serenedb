@@ -428,7 +428,7 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {
-			state.PrintF(PrintOutput::STDERR, "%s: missing required argument\n", context);
+			state.FPrintF(PrintOutput::STDERR, "%s: missing required argument\n", context);
 			return MetadataResult::FAIL;
 		}
 		return ToResult(state.ReadFromFile(duckdb::FileSystem::ExpandPath(argument, nullptr)));
@@ -475,8 +475,8 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 	if (command == "timing") {
 		auto enable = !ShellState::TimerEnabled();
 		if (line.NextArgument(argument) && !ParsePsqlBoolean(argument.c_str(), enable)) {
-			state.PrintF(PrintOutput::STDERR, "unrecognized value \"%s\" for \"%s\": Boolean expected\n", argument,
-			             context);
+			state.FPrintF(PrintOutput::STDERR, "unrecognized value \"%s\" for \"%s\": Boolean expected\n", argument,
+			              context);
 			return MetadataResult::FAIL;
 		}
 		if (!state.SetTimer(enable)) {
@@ -494,13 +494,13 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 		return ToResult(state.ExecuteSQL("SHOW DATABASES"));
 	}
 	if (!command.empty() && command[0] == 'd') {
-		state.PrintF(PrintOutput::STDERR,
-		             "%s: catalog commands are not supported; use .tables, .schema or DESCRIBE instead\n", context);
+		state.FPrintF(PrintOutput::STDERR,
+		              "%s: catalog commands are not supported; use .tables, .schema or DESCRIBE instead\n", context);
 		return MetadataResult::FAIL;
 	}
-	state.PrintF(PrintOutput::STDERR, "invalid command %s\n", context);
+	state.FPrintF(PrintOutput::STDERR, "invalid command %s\n", context);
 	if (!state.in && state.stdin_is_interactive) {
-		state.PrintF(PrintOutput::STDERR, "Try \\? for help.\n");
+		state.FPrintF(PrintOutput::STDERR, "Try \\? for help.\n");
 	}
 	return MetadataResult::FAIL;
 }
@@ -521,7 +521,7 @@ int ShellState::DoBackslashCommand(std::string_view text, std::string_view query
 			return 1;
 		}
 		while (line.NextArgument(argument)) {
-			PrintF(PrintOutput::STDERR, "\\%s: extra argument \"%s\" ignored\n", command, argument);
+			FPrintF(PrintOutput::STDERR, "\\%s: extra argument \"%s\" ignored\n", command, argument);
 		}
 		if (query_consumed) {
 			query_buffer = std::string_view();
@@ -537,7 +537,7 @@ const char *ShellState::PsqlNullValue() const {
 bool ShellState::SetPrintOption(const string &name, const char *value, bool silent, const char *context) {
 	auto option = StringUtil::Lower(name);
 	auto fail = [&](std::string_view message) {
-		PrintF(PrintOutput::STDERR, "%s: %s\n", context, message);
+		FPrintF(PrintOutput::STDERR, "%s: %s\n", context, message);
 		return false;
 	};
 	auto info = [&](std::string_view message) {
@@ -774,20 +774,20 @@ SuccessState ShellState::CopyClientSide(const string &arguments) {
 	ClientCopy copy;
 	string error;
 	if (!ParseClientCopy(arguments, copy, error)) {
-		PrintF(PrintOutput::STDERR, "\\copy: %s\n", error);
+		FPrintF(PrintOutput::STDERR, "\\copy: %s\n", error);
 		return SuccessState::FAILURE;
 	}
 	FILE *stream = nullptr;
 	FILE *file = nullptr;
 	if (copy.target == ClientCopyTarget::FILE) {
 		if (safe_mode) {
-			PrintF(PrintOutput::STDERR, "\\copy cannot access files in -safe mode\n");
+			FPrintF(PrintOutput::STDERR, "\\copy cannot access files in -safe mode\n");
 			return SuccessState::FAILURE;
 		}
 		auto path = duckdb::FileSystem::ExpandPath(copy.file, nullptr);
 		file = fopen(path.c_str(), copy.from ? "rb" : "wb");
 		if (!file) {
-			PrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
+			FPrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
 			return SuccessState::FAILURE;
 		}
 		stream = file;
@@ -804,7 +804,7 @@ SuccessState ShellState::CopyClientSide(const string &arguments) {
 	copy_in_file = nullptr;
 	copy_out_file = nullptr;
 	if (file && fclose(file) != 0 && result == SuccessState::SUCCESS) {
-		PrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
+		FPrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
 		result = SuccessState::FAILURE;
 	}
 	if (stream == stdout) {

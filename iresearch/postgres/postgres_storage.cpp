@@ -169,7 +169,7 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 		} else if (lower_name == "connect_display") {
 			connect_display = ExtractConnectDisplay(entry.second);
 		} else {
-			auto &name = PostgresSecrets::ResolveAlias(lower_name);
+			const auto name = PostgresSecrets::ResolveAlias(lower_name);
 			auto &names = PostgresSecrets::ConnectionOptionNames();
 			if (!absl::c_linear_search(names, name)) {
 				throw BinderException("Unrecognized option for Postgres attach: %s", entry.first);

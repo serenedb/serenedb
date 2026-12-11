@@ -102,7 +102,7 @@ static void PutBe64(vector<char> &buf, uint64_t v) {
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
 
-static bool ParseTidText(std::string_view text, uint64_t &block, uint32_t &offset) {
+static bool ParseTidText(std::string_view text, int64_t &block, int64_t &offset) {
 	constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
 	                                            fast_float::chars_format::skip_white_space};
 	if (!absl::ConsumePrefix(&text, "(")) {
@@ -182,8 +182,8 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 		} else {
 			const auto text = v.DefaultCastAs(LogicalType::VARCHAR);
 			const auto &s = StringValue::Get(text);
-			uint64_t parsed_block = 0;
-			uint32_t parsed_offset = 0;
+			int64_t parsed_block = 0;
+			int64_t parsed_offset = 0;
 			if (!ParseTidText(s, parsed_block, parsed_offset)) {
 				throw BinderException("Invalid tid array element: %s", s.c_str());
 			}

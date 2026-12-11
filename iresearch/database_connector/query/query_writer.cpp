@@ -29,8 +29,7 @@ void QueryWriter::AppendQuotedAndEscaped(std::string &out, const QueryWriter::Co
 		throw QueryWriterException(absl::StrCat("Invalid unsupported escape style specified: ",
 		                                        static_cast<int>(config.escape_style)));
 	}
-	const auto escapes =
-	    static_cast<size_t>(absl::c_count_if(text, [&](char c) { return c == quote || (backslash && c == '\\'); }));
+	const auto escapes = absl::c_count_if(text, [&](char c) { return c == quote || (backslash && c == '\\'); });
 	const auto start = out.size();
 	out.resize_and_overwrite(start + text.size() + escapes + 2, [&](char *buffer, size_t size) {
 		auto *pos = buffer + start;

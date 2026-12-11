@@ -27,7 +27,7 @@ MetadataResult ToggleAbout(ShellState &state, const vector<string> &args) {
 	                    "For more information, visit https://serenedb.com or "
 	                    "https://github.com/serenedb/serenedb\n\n";
 
-	state.PrintF(PrintOutput::STDOUT, "SereneDB %s\n\n", SERENEDB_SHELL_VERSION);
+	state.FPrintF(PrintOutput::STDOUT, "SereneDB %s\n\n", SERENEDB_SHELL_VERSION);
 	state.Print(PrintOutput::STDOUT, about_text);
 	return MetadataResult::SUCCESS;
 }
@@ -54,7 +54,7 @@ MetadataResult ToggleBinary(ShellState &state, const vector<string> &args) {
 
 MetadataResult ChangeDirectory(ShellState &state, const vector<string> &args) {
 	if (state.safe_mode) {
-		state.PrintF(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
+		state.FPrintF(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	auto result = state.ChangeDirectory(args[1]);
@@ -82,7 +82,7 @@ MetadataResult SetSeparator(ShellState &state, const vector<string> &args, const
 	} else if (StringUtil::Equals(args[1], "none")) {
 		separator = '\0';
 	} else if (args[1].size() != 1) {
-		state.PrintF(PrintOutput::STDERR, ".%s_sep SEP must be one byte, \"space\" or \"none\"\n", separator_name);
+		state.FPrintF(PrintOutput::STDERR, ".%s_sep SEP must be one byte, \"space\" or \"none\"\n", separator_name);
 		return MetadataResult::FAIL;
 	} else {
 		separator = args[1][0];
@@ -128,7 +128,7 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 			if (StringUtil::Equals(z, "newlines")) {
 				state.ShellSetFlag(ShellFlags::SHFLG_Newlines);
 			} else {
-				state.PrintF(PrintOutput::STDERR, "Unknown option \"%s\" on \".dump\"\n", args[i].c_str());
+				state.FPrintF(PrintOutput::STDERR, "Unknown option \"%s\" on \".dump\"\n", args[i].c_str());
 				return MetadataResult::FAIL;
 			}
 		} else {
@@ -304,7 +304,7 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 	// query the history through the shell_history() table function
 	auto result = state.conn->Query("SELECT id, sql FROM shell_history()");
 	if (result->HasError()) {
-		state.PrintF(PrintOutput::STDERR, "%s: %s\n", state.program_name, result->GetError().c_str());
+		state.FPrintF(PrintOutput::STDERR, "%s: %s\n", state.program_name, result->GetError().c_str());
 		return MetadataResult::FAIL;
 	}
 	idx_t row_count = result->RowCount();
@@ -332,7 +332,7 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 
 MetadataResult ToggleLog(ShellState &state, const vector<string> &args) {
 	if (state.safe_mode) {
-		state.PrintF(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
+		state.FPrintF(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	const char *zFile = args[1].c_str();
@@ -537,7 +537,7 @@ MetadataResult RunShellCommand(ShellState &state, const vector<string> &args) {
 	});
 	x = system(zCmd.c_str());
 	if (x) {
-		state.PrintF(PrintOutput::STDERR, "System command returns %d\n", x);
+		state.FPrintF(PrintOutput::STDERR, "System command returns %d\n", x);
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -690,10 +690,10 @@ MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &arg
 		hint = literal;
 		break;
 	case DeprecatedHighlightColors::CONSTANT:
-		state.PrintF(PrintOutput::STDERR,
-		             ".constant has been split into numeric_constant and string_constant, use .highlight_colors "
-		             "numeric_constant %s and .highlight_colors string_constant %s instead\n",
-		             args[1].c_str(), args[1].c_str());
+		state.FPrintF(PrintOutput::STDERR,
+		              ".constant has been split into numeric_constant and string_constant, use .highlight_colors "
+		              "numeric_constant %s and .highlight_colors string_constant %s instead\n",
+		              args[1].c_str(), args[1].c_str());
 		return MetadataResult::FAIL;
 	case DeprecatedHighlightColors::KEYWORD:
 		literal = "keyword";
@@ -714,9 +714,9 @@ MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &arg
 	default:
 		throw std::runtime_error("eek");
 	}
-	state.PrintF(PrintOutput::STDERR,
-	             "WARNING: .%s [COLOR] will be removed in a future release, use .highlight_colors %s %s instead\n",
-	             literal.c_str(), hint.c_str(), args[1].c_str());
+	state.FPrintF(PrintOutput::STDERR,
+	              "WARNING: .%s [COLOR] will be removed in a future release, use .highlight_colors %s %s instead\n",
+	              literal.c_str(), hint.c_str(), args[1].c_str());
 	return TrySetHighlightColor(state, hint, args[1]);
 }
 

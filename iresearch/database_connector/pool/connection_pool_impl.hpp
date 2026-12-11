@@ -3,7 +3,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
-#include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 #include <memory>
@@ -190,7 +189,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 		return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(tl_conn));
 	}
 
-	const auto deadline = absl::Now() + absl::Milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
+	const auto deadline = std::chrono::steady_clock::now() +
+	                      std::chrono::milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
 
 	while (true) {
 		CachedConnection<ConnectionT> cached_conn;
@@ -201,7 +201,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 				       total_connections.load(std::memory_order_relaxed) <
 				           max_connections.load(std::memory_order_relaxed);
 			};
-			if (!pool_lock.AwaitWithDeadline(absl::Condition(&ready), deadline)) {
+			if (!pool_lock.AwaitWithTimeout(absl::Condition(&ready),
+			                                absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
 				throw PoolException(absl::StrCat("Connection pool timeout: all ",
 				                                 max_connections.load(std::memory_order_relaxed),
 				                                 " connections in use, waited ",
@@ -608,9 +609,6 @@ void ConnectionPool<ConnectionT>::ReaperLoop() {
 		const auto stopped = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
 			return reaper_thread.get_id() != self;
 		};
-		if (stopped()) {
-			return;
-		}
 		const auto slept_max_lifetime = max_lifetime_millis.load(std::memory_order_relaxed);
 		const auto slept_idle_timeout = idle_timeout_millis.load(std::memory_order_relaxed);
 		const auto woken = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
@@ -618,6 +616,9 @@ void ConnectionPool<ConnectionT>::ReaperLoop() {
 			       idle_timeout_millis.load(std::memory_order_relaxed) != slept_idle_timeout;
 		};
 		pool_lock.AwaitWithTimeout(absl::Condition(&woken), absl::Seconds(CalcReaperSleepSeconds()));
+		if (stopped()) {
+			return;
+		}
 
 		uint64_t max_lifetime_val = max_lifetime_millis.load(std::memory_order_relaxed);
 		uint64_t idle_timeout_val = idle_timeout_millis.load(std::memory_order_relaxed);

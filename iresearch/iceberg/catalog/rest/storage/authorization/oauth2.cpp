@@ -116,7 +116,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
                                                                      const OAuth2Credentials &credentials,
                                                                      const string &uri, const string &scope) {
 	vector<string> parameters;
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	// Forward user-supplied headers (e.g. `Polaris-Realm` for multi-tenant Polaris catalogs, see
 	// issue #978) before the service headers so the latter always take precedence.
 	for (auto &entry : credentials.extra_http_headers) {
@@ -155,10 +155,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 
 	string post_data = StringUtil::Join(parameters, "&");
 
-	unique_ptr<HTTPResponse> response;
+	irs::http::Response response;
 	try {
 		auto endpoint_builder = IRCEndpointBuilder::FromURL(uri);
-		response = APIUtils::Request(RequestType::POST_REQUEST, context, endpoint_builder, headers, post_data);
+		response = APIUtils::Request(irs::http::Method::Post, context, endpoint_builder, headers, post_data);
 	} catch (std::exception &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
 		ErrorData error(ex);
@@ -166,10 +166,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 	}
 
 	// Check HTTP status code
-	if (response->status >= HTTPStatusCode::OK_200 && response->status < HTTPStatusCode::MultipleChoices_300) {
+	if (response.status >= 200 && response.status < 300) {
 		// Success: Parse OAuthTokenResponse
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (!doc) {
 			throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
 		}
@@ -184,17 +184,17 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 
 		return token_response;
-	} else if (response->status >= HTTPStatusCode::BadRequest_400 &&
-	           response->status < HTTPStatusCode::InternalServerError_500) {
+	} else if (response.status >= 400 &&
+	           response.status < 500) {
 		// Client error: Try to parse OAuth2 error response (RFC 6749 Section 5.2)
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (doc) {
 			auto root = doc->GetRoot();
 			try {
 				auto oauth_error = rest_api_objects::OAuthError::FromJSON(root);
 				string error_msg = StringUtil::Format("OAuth2 token request failed (%s): %s",
-				                                      EnumUtil::ToString(response->status), oauth_error._error);
+				                                      EnumUtil::ToString(ToHTTPStatusCode(response.status)), oauth_error._error);
 				if (oauth_error.error_description) {
 					error_msg += StringUtil::Format(" - %s", *oauth_error.error_description);
 				}
@@ -208,11 +208,11 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 		// Generic client error
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response->status), response->body);
+		                                    EnumUtil::ToString(ToHTTPStatusCode(response.status)), response.body);
 	} else {
 		// Server error or other status
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response->status), response->reason);
+		                                    EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)));
 	}
 }
 
@@ -462,8 +462,8 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 	return std::move(result);
 }
 
-unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, ClientContext &context,
-                                                      const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+irs::http::Response OAuth2Authorization::Request(irs::http::Method method, ClientContext &context,
+                                                      const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
                                                       const string &data) {
 	// --- Step 1: Proactive refresh under lock, then copy token ---
 	// Serialized refresh: at most one thread refreshes at a time.
@@ -485,15 +485,15 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+		headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
 	}
 
-	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+	auto response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 
 	// --- Step 3: Reactive 401 refresh (exactly once) ---
 	// If the server rejected our token (e.g., revoked before expiry, clock skew,
 	// audience change), refresh once and retry. Guard against infinite loops.
-	if (response->status == HTTPStatusCode::Unauthorized_401) {
+	if (response.status == 401) {
 		bool should_retry = false;
 		{
 			annotated_lock_guard<annotated_mutex> lock(token_mutex);
@@ -505,8 +505,8 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
-			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+			headers.Set("Authorization", StringUtil::Format("Bearer %s", bearer_token));
+			response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 		}
 	}
 

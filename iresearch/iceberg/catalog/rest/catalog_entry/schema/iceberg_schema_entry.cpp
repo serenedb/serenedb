@@ -1069,7 +1069,7 @@ void IcebergSchemaEntry::LoadProperties(ClientContext &context) {
 	auto get_namespace_result = IRCAPI::GetNamespace(context, ic_catalog, *this);
 	if (get_namespace_result.error_) {
 		throw HTTPException(StringUtil::Format("GetNamespace endpoint returned response code %s with message \"%s\"",
-		                                       EnumUtil::ToString(get_namespace_result.status_),
+		                                       EnumUtil::ToString(ToHTTPStatusCode(get_namespace_result.status_)),
 		                                       get_namespace_result.error_->_error.message));
 	}
 

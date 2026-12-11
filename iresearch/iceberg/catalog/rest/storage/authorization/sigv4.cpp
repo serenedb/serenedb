@@ -169,8 +169,8 @@ void SIGV4Authorization::MaybeRefreshSecret(ClientContext &context) {
 	}
 }
 
-unique_ptr<HTTPResponse> SIGV4Authorization::Request(RequestType request_type, ClientContext &context,
-                                                     const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+irs::http::Response SIGV4Authorization::Request(irs::http::Method method, ClientContext &context,
+                                                     const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
                                                      const string &data) {
 	// Note: For SIGV4, custom headers should be added BEFORE signing so they're included in the signature
 	// Merge extra HTTP headers first
@@ -179,7 +179,7 @@ unique_ptr<HTTPResponse> SIGV4Authorization::Request(RequestType request_type, C
 	}
 
 	auto aws_input = CreateAWSInput(context, endpoint_builder);
-	return aws_input.Request(request_type, context, headers, data);
+	return aws_input.Request(method, context, headers, data);
 }
 
 } // namespace duckdb

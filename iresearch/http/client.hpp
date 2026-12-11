@@ -24,7 +24,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <iresearch/network/stream.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -41,7 +40,7 @@ class Logger;
 }  // namespace duckdb
 namespace irs::http {
 
-using Clock = network::Clock;
+using Clock = std::chrono::steady_clock;
 
 enum class Method : uint8_t {
   Get,
@@ -113,7 +112,7 @@ struct Request {
   Method method = Method::Get;
   std::string_view url;
   std::span<const Header> headers;
-  std::span<const asio_ns::const_buffer> body;
+  std::span<const std::span<const char>> body;
   uint64_t expected_bytes = 0;
   RetryBudget* budget = nullptr;
 };
@@ -201,7 +200,7 @@ class Exchange {
   std::string_view _url;
   std::string _redirected;
   Method _method;
-  std::span<const asio_ns::const_buffer> _body_out;
+  std::span<const std::span<const char>> _body_out;
   uint64_t _body_size = 0;
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
@@ -266,13 +265,37 @@ Result Send(const Request& request, const Options& options, Handler& handler) {
 
 struct Response {
   uint16_t status = 0;
+  std::string url;
   std::string error;
   std::vector<std::pair<std::string, std::string>> headers;
   std::string body;
 
   std::optional<std::string_view> Find(std::string_view name) const noexcept;
+  bool Success() const noexcept {
+    return (status >= 200 && status < 300) || status == 304;
+  }
 };
 
 Response Fetch(const Request& request, const Options& options);
+
+class HeaderMap {
+ public:
+  void Insert(std::string_view name, std::string_view value);
+  void Set(std::string_view name, std::string_view value);
+  void Erase(std::string_view name) noexcept;
+  std::optional<std::string_view> Find(std::string_view name) const noexcept;
+  bool Contains(std::string_view name) const noexcept {
+    return Find(name).has_value();
+  }
+
+  std::span<const Header> View();
+
+  auto begin() const noexcept { return _entries.begin(); }
+  auto end() const noexcept { return _entries.end(); }
+
+ private:
+  std::vector<std::pair<std::string, std::string>> _entries;
+  std::vector<Header> _view;
+};
 
 }  // namespace irs::http

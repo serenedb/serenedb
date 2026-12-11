@@ -62,8 +62,8 @@ public:
 public:
 	static unique_ptr<OAuth2Authorization> FromAttachOptions(AttachedDatabase &db, ClientContext &context,
 	                                                         IcebergAttachOptions &input);
-	unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
-	                                 const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+	irs::http::Response Request(irs::http::Method method, ClientContext &context,
+	                                 const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
 	                                 const string &data = "") override DUCKDB_EXCLUDES(token_mutex);
 	static void SetCatalogSecretParameters(CreateSecretFunction &function);
 	static unique_ptr<BaseSecret> CreateCatalogSecretFunction(ClientContext &context, CreateSecretInput &input);

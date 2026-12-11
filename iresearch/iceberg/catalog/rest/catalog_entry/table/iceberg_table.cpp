@@ -717,7 +717,7 @@ void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableRe
 	if (get_table_result.error_) {
 		throw HTTPException(
 		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       EnumUtil::ToString(get_table_result.status_), get_table_result.error_->_error.message));
+		                       EnumUtil::ToString(ToHTTPStatusCode(get_table_result.status_)), get_table_result.error_->_error.message));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();

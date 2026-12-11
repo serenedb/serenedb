@@ -36,6 +36,7 @@
 #include <iresearch/http/client.hpp>
 #include <iresearch/logging/log_type.hpp>
 #include <iresearch/logging/logger.hpp>
+#include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -217,6 +218,46 @@ std::optional<std::string_view> Response::Find(
     }
   }
   return std::nullopt;
+}
+
+void HeaderMap::Insert(std::string_view name, std::string_view value) {
+  if (!Contains(name)) {
+    _entries.emplace_back(name, value);
+  }
+}
+
+void HeaderMap::Set(std::string_view name, std::string_view value) {
+  for (auto& [key, existing] : _entries) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      existing.assign(value);
+      return;
+    }
+  }
+  _entries.emplace_back(name, value);
+}
+
+void HeaderMap::Erase(std::string_view name) noexcept {
+  std::erase_if(_entries, [&](const auto& entry) {
+    return absl::EqualsIgnoreCase(entry.first, name);
+  });
+}
+
+std::optional<std::string_view> HeaderMap::Find(
+  std::string_view name) const noexcept {
+  for (const auto& [key, value] : _entries) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
+std::span<const Header> HeaderMap::View() {
+  _view.clear();
+  for (const auto& [name, value] : _entries) {
+    _view.push_back({name, value});
+  }
+  return _view;
 }
 
 namespace detail {
@@ -725,7 +766,9 @@ bool Exchange::Attempt() {
                            _options);
       absl::InlinedVector<asio_ns::const_buffer, 8> pieces;
       pieces.emplace_back(connection.head.data(), connection.head.size());
-      pieces.insert(pieces.end(), _body_out.begin(), _body_out.end());
+      for (const auto& piece : _body_out) {
+        pieces.emplace_back(piece.data(), piece.size());
+      }
       connection.error.clear();
       if (connection.stream.Write(pieces) &&
           connection.ReadHead(_method == Method::Head)) {
@@ -952,6 +995,7 @@ Response Fetch(const Request& request, const Options& options) {
     }
   };
   Response response;
+  response.url = request.url;
   Sink sink{response};
   auto result = Send(request, options, sink);
   response.status = result.status;

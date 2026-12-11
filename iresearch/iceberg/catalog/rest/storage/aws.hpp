@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/string.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
@@ -12,7 +12,7 @@ namespace duckdb {
 //! aws-sdk-cpp.
 class AWSInput {
 public:
-	unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context, HTTPHeaders &headers,
+	irs::http::Response Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,
 	                                 const string &data);
 
 	//! The path that goes into the SigV4 canonical request. Mirrors

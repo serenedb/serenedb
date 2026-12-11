@@ -1,7 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/storage/aws.hpp"
 
-#include "iresearch/common/http_util.hpp"
-#include "iresearch/common/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
@@ -12,6 +11,7 @@
 
 #include "iresearch/iceberg/iceberg_logging.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/iceberg_authorization.hpp"
+#include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
 
 namespace duckdb {
 
@@ -39,24 +39,6 @@ void hex256(hash_bytes &in, hash_str &out) {
 	for (; pin < in + sizeof(in); pout += 2, pin++) {
 		pout[0] = hex[(*pin >> 4) & 0xF];
 		pout[1] = hex[*pin & 0xF];
-	}
-}
-
-//! The verb as it appears on the first line of the SigV4 canonical request.
-const char *MethodName(RequestType request_type) {
-	switch (request_type) {
-	case RequestType::GET_REQUEST:
-		return "GET";
-	case RequestType::PUT_REQUEST:
-		return "PUT";
-	case RequestType::HEAD_REQUEST:
-		return "HEAD";
-	case RequestType::DELETE_REQUEST:
-		return "DELETE";
-	case RequestType::POST_REQUEST:
-		return "POST";
-	default:
-		throw NotImplementedException("Cannot sign a request of type %s", EnumUtil::ToString(request_type));
 	}
 }
 
@@ -155,13 +137,11 @@ string AWSInput::URL() const {
 	return string(use_https ? "https://" : "http://") + authority + WirePath() + QueryString();
 }
 
-unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientContext &context, HTTPHeaders &headers,
+irs::http::Response AWSInput::Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,
                                            const string &data) {
-	auto &db = DatabaseInstance::GetDatabase(context);
+	irs::http::HeaderMap res;
 
-	HTTPHeaders res(db);
-
-	res["host"] = authority;
+	res.Set("host", authority);
 	// If access key is not set, we don't set the headers at all to allow accessing public files through s3 urls
 
 	string payload_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"; // Empty payload hash
@@ -177,36 +157,36 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	string date_now = StrfTimeFormat::Format(timestamp, "%Y%m%d");
 	string datetime_now = StrfTimeFormat::Format(timestamp, "%Y%m%dT%H%M%SZ");
 
-	res["x-amz-date"] = datetime_now;
-	res["x-amz-content-sha256"] = payload_hash;
+	res.Set("x-amz-date", datetime_now);
+	res.Set("x-amz-content-sha256", payload_hash);
 	if (session_token.length() > 0) {
-		res["x-amz-security-token"] = session_token;
+		res.Set("x-amz-security-token", session_token);
 	}
 	string content_type;
-	if (headers.HasHeader("Content-Type")) {
-		content_type = headers.GetHeaderValue("Content-Type");
+	if (headers.Find("Content-Type")) {
+		content_type = string(*headers.Find("Content-Type"));
 	}
 	if (!content_type.empty()) {
-		res["Content-Type"] = content_type;
+		res.Set("Content-Type", content_type);
 	}
 	string signed_headers = "";
 	hash_bytes canonical_request_hash;
 	hash_str canonical_request_hash_str;
 	if (content_type.length() > 0) {
 		signed_headers += "content-type;";
-		res["Content-Type"] = content_type;
+		res.Set("Content-Type", content_type);
 	}
 	signed_headers += "host;x-amz-content-sha256;x-amz-date";
 	if (session_token.length() > 0) {
 		signed_headers += ";x-amz-security-token";
 	}
 	string access_delegation;
-	if (headers.HasHeader("X-Iceberg-Access-Delegation")) {
-		access_delegation = headers.GetHeaderValue("X-Iceberg-Access-Delegation");
+	if (headers.Find("X-Iceberg-Access-Delegation")) {
+		access_delegation = string(*headers.Find("X-Iceberg-Access-Delegation"));
 	}
 	if (!access_delegation.empty()) {
 		signed_headers += ";x-iceberg-access-delegation";
-		res["X-Iceberg-Access-Delegation"] = access_delegation;
+		res.Set("X-Iceberg-Access-Delegation", access_delegation);
 	}
 
 	string url_encoded_path = CanonicalPath();
@@ -219,7 +199,7 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 
 	auto query_string = QueryString();
 
-	auto canonical_request = string(MethodName(request_type)) + "\n" + url_encoded_path + "\n";
+	auto canonical_request = string(irs::http::MethodName(method)) + "\n" + url_encoded_path + "\n";
 	if (query_string.size()) {
 		canonical_request += query_string.substr(1);
 	}
@@ -255,39 +235,11 @@ unique_ptr<HTTPResponse> AWSInput::Request(RequestType request_type, ClientConte
 	hmac256(string_to_sign, signing_key, signature);
 	hex256(signature, signature_str);
 
-	res["Authorization"] = "AWS4-HMAC-SHA256 Credential=" + key_id + "/" + date_now + "/" + region + "/" + service +
+	res.Set("Authorization", "AWS4-HMAC-SHA256 Credential=" + key_id + "/" + date_now + "/" + region + "/" + service +
 	                       "/aws4_request, SignedHeaders=" + signed_headers +
-	                       ", Signature=" + string((char *)signature_str, sizeof(hash_str));
+	                       ", Signature=" + string((char *)signature_str, sizeof(hash_str)));
 
-	string request_url = URL();
-	auto session = db.config.GetHTTPTransportManager().CreateSession(context, request_url);
-	auto &params = session.Parameters();
-
-	switch (request_type) {
-	case RequestType::HEAD_REQUEST: {
-		HeadRequestInfo head_request(request_url, res, params);
-		return session.Request(head_request);
-	}
-	case RequestType::DELETE_REQUEST: {
-		DeleteRequestInfo delete_request(request_url, res, params);
-		return session.Request(delete_request);
-	}
-	case RequestType::GET_REQUEST: {
-		GetRequestInfo get_request(request_url, res, params, nullptr, nullptr);
-		return session.Request(get_request);
-	}
-	case RequestType::POST_REQUEST: {
-		PostRequestInfo post_request(request_url, res, params, reinterpret_cast<const_data_ptr_t>(data.c_str()),
-		                             data.size());
-		auto x = session.Request(post_request);
-		if (x) {
-			x->body = post_request.buffer_out;
-		}
-		return x;
-	}
-	default:
-		throw NotImplementedException("Cannot make request of type %s", EnumUtil::ToString(request_type));
-	}
+	return APIUtils::Send(method, context, URL(), res, data);
 }
 
 } // namespace duckdb

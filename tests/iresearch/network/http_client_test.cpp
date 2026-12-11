@@ -313,7 +313,7 @@ TEST(HttpClientTest, HeadHasNoBodyAndPostSendsOne) {
 
   const std::string first = "abc";
   const std::string second = "defg";
-  const asio_ns::const_buffer pieces[] = {{first.data(), first.size()},
+  const std::span<const char> pieces[] = {{first.data(), first.size()},
                                           {second.data(), second.size()}};
   response = Fetch(
     {.method = Method::Post, .url = server.Url("/"), .body = pieces}, Fast());

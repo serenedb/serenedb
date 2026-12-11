@@ -108,10 +108,10 @@ string SignRs256(const string &private_key_pem, const string &message) {
 	return signature;
 }
 
-rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPResponse &response) {
-	if (response.status < HTTPStatusCode::OK_200 || response.status >= HTTPStatusCode::MultipleChoices_300) {
+rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, irs::http::Response &response) {
+	if (response.status < 200 || response.status >= 300) {
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response.status), response.body);
+		                                    EnumUtil::ToString(ToHTTPStatusCode(response.status)), response.body);
 	}
 	JSONParseError parse_error;
 	auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
@@ -127,18 +127,18 @@ rest_api_objects::OAuthTokenResponse ParseTokenResponse(const string &uri, HTTPR
 	return token_response;
 }
 
-MintedToken FetchToken(ClientContext &context, RequestType request_type, const string &url,
-                       IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers, const string &body,
+MintedToken FetchToken(ClientContext &context, irs::http::Method method, const string &url,
+                       IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers, const string &body,
                        const string &transport_error_hint) {
-	unique_ptr<HTTPResponse> response;
+	irs::http::Response response;
 	try {
-		response = APIUtils::Request(request_type, context, endpoint_builder, headers, body);
+		response = APIUtils::Request(method, context, endpoint_builder, headers, body);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		throw InvalidConfigurationException("Could not get token from %s: %s%s", url, error.RawMessage(),
 		                                    transport_error_hint);
 	}
-	auto token_response = ParseTokenResponse(url, *response);
+	auto token_response = ParseTokenResponse(url, response);
 	return {token_response.access_token, token_response.expires_in.value_or(0)};
 }
 
@@ -151,15 +151,15 @@ MintedToken MintServiceAccountToken(ClientContext &context, const Config &config
 
 	//! grant_type is pre-encoded and the assertion is base64url, so the body needs no further form-encoding
 	auto post_data = JWT_BEARER_GRANT_BODY + jwt;
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	headers.Insert("Content-Type", "application/x-www-form-urlencoded");
 
 	auto endpoint_builder = IRCEndpointBuilder::FromURL(config.token_uri);
-	return FetchToken(context, RequestType::POST_REQUEST, config.token_uri, endpoint_builder, headers, post_data, "");
+	return FetchToken(context, irs::http::Method::Post, config.token_uri, endpoint_builder, headers, post_data, "");
 }
 
 MintedToken MintMetadataToken(ClientContext &context, const Config &config) {
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	headers.Insert("Metadata-Flavor", "Google");
 
 	auto endpoint_builder = IRCEndpointBuilder::FromURL(config.token_uri);
@@ -167,7 +167,7 @@ MintedToken MintMetadataToken(ClientContext &context, const Config &config) {
 		endpoint_builder.SetParam("scopes",
 		                          IRCPathComponent::RegularComponent(StringUtil::Replace(config.scope, " ", ",")));
 	}
-	return FetchToken(context, RequestType::GET_REQUEST, config.token_uri, endpoint_builder, headers, "",
+	return FetchToken(context, irs::http::Method::Get, config.token_uri, endpoint_builder, headers, "",
 	                  ". PROVIDER google without 'client_email'+'private_key' only works when running on Google Cloud "
 	                  "(GCE/GKE)");
 }

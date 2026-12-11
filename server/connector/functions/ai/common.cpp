@@ -311,7 +311,7 @@ class Sender {
     const auto& target = _exec.target;
     const auto& endpoint = target.endpoint;
     const auto& settings = _exec.query.settings;
-    const asio_ns::const_buffer piece{body.data(), body.size()};
+    const std::span<const char> piece{body};
     Response response;
     for (uint32_t attempt = 0;; ++attempt) {
       _exec.context.InterruptCheck();

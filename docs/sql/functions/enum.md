@@ -16,7 +16,7 @@ An `ENUM` is a type with a fixed list of text values, such as the states of an o
 | [`enum_range(value)`](#enum_rangeenum) | All values of the type, as a list |
 | [`enum_range_boundary(first, last)`](#enum_range_boundaryenum-enum) | The values from `first` to `last`, as a list |
 | [`enum_first(value)`](#enum_firstenum) | The first value of the type |
-| [`enum_last(value)`](#enum_lastenum) | The last value of the type |
+| [`enum_last(value)`](#enum_firstenum) | The last value of the type |
 | [`enum_code(value)`](#enum_codeenum_value) | The position of the value in the type, starting at 0 |
 
 `enum_range`, `enum_first` and `enum_last` look only at the type of the argument. `NULL::order_status` is enough, and a column of the type works too. Text without a cast to the type is an error:

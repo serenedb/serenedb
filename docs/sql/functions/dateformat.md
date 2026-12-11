@@ -224,9 +224,7 @@ Names and numbers have a fixed width by default. `FM` before a pattern removes t
 
 These functions use [format specifiers](#format-specifiers). [Format and parse](../../reference/sql/functions/date-and-time.md#format-and-parse) describes their arguments.
 
-<a id="strftime-examples"></a>
-
-### Format a timestamp with strftime
+### Format a timestamp with strftime {#strftime-examples}
 
 [`strftime`](../../reference/sql/functions/date-and-time.md#strftimetimestamp-format) writes a date or a timestamp as text:
 
@@ -234,9 +232,7 @@ These functions use [format specifiers](#format-specifiers). [Format and parse](
 
 The format must be a constant that isn't empty. For a `TIME` or an `INTERVAL`, use [`to_char`](#to_charinterval-format).
 
-<a id="strptime-examples"></a>
-
-### Read a timestamp with strptime
+### Read a timestamp with strptime {#strptime-examples}
 
 [`strptime`](../../reference/sql/functions/date-and-time.md#strptimetext-format) returns a `TIMESTAMP`. With `%z` or `%Z` in the format, it returns a `TIMESTAMPTZ`:
 

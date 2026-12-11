@@ -1,0 +1,388 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "cloud/environment.hpp"
+#include "network/http_server.hpp"
+
+namespace irs::httpfs {
+namespace {
+
+using http::test::Certificate;
+using http::test::Reply;
+using http::test::Server;
+
+struct Seen {
+  std::string method;
+  std::string target;
+  std::string head;
+};
+
+class Objects {
+ public:
+  explicit Objects(const Certificate* tls = nullptr)
+    : _server{[this](const std::string& head, const std::string& body) {
+                return Serve(head, body);
+              },
+              tls} {}
+
+  void Add(std::string path, std::string body) {
+    std::lock_guard lock{_mutex};
+    _objects[std::move(path)] = std::move(body);
+  }
+
+  std::vector<Seen> Requests() {
+    std::lock_guard lock{_mutex};
+    return _seen;
+  }
+
+  std::string Endpoint() const {
+    const auto url = _server.Url("");
+    return url.substr(url.find("://") + 3);
+  }
+  std::string Url(std::string_view path) const { return _server.Url(path); }
+
+  bool ignore_range = false;
+  bool forbid_head = false;
+  bool change_etag = false;
+  std::string version;
+
+ private:
+  Reply Serve(const std::string& head, const std::string& body) {
+    const std::vector<std::string> line = absl::StrSplit(
+      head.substr(0, head.find("\r\n")), absl::MaxSplits(' ', 2));
+    std::lock_guard lock{_mutex};
+    _seen.push_back({line[0], line[1], head});
+    const auto& method = line[0];
+    auto path = line[1].substr(0, line[1].find('?'));
+    if (method == "PUT") {
+      _objects[path] = body;
+      return Reply{
+        "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+    }
+    auto it = _objects.find(path);
+    if (it == _objects.end()) {
+      return Reply{"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"};
+    }
+    if (method == "HEAD" && forbid_head) {
+      return Reply{"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"};
+    }
+    const auto& content = it->second;
+    auto etag = absl::StrCat("\"e", change_etag ? _seen.size() : 1, "\"");
+    std::string headers =
+      absl::StrCat("ETag: ", etag, "\r\nAccept-Ranges: bytes\r\n",
+                   "Last-Modified: Mon, 01 Jan 2024 00:00:00 GMT\r\n");
+    if (!version.empty()) {
+      absl::StrAppend(&headers, "x-amz-version-id: ", version, "\r\n");
+    }
+    std::string_view part = content;
+    std::string status = "200 OK";
+    const auto range = head.find("\r\nRange: bytes=");
+    if (method == "GET" && range != std::string::npos && !ignore_range) {
+      const auto begin = range + 15;
+      const std::vector<std::string> bounds = absl::StrSplit(
+        head.substr(begin, head.find("\r\n", begin) - begin), '-');
+      size_t from = 0;
+      size_t to = 0;
+      EXPECT_TRUE(absl::SimpleAtoi(bounds[0], &from));
+      EXPECT_TRUE(absl::SimpleAtoi(bounds[1], &to));
+      to = std::min(to, content.size() - 1);
+      part = part.substr(from, to - from + 1);
+      status = "206 Partial Content";
+      absl::StrAppend(&headers, "Content-Range: bytes ", from, "-", to, "/",
+                      content.size(), "\r\n");
+    }
+    auto reply = absl::StrCat("HTTP/1.1 ", status, "\r\n", headers,
+                              "Content-Length: ", part.size(), "\r\n\r\n");
+    if (method == "GET") {
+      reply.append(part);
+    }
+    return Reply{std::move(reply)};
+  }
+
+  std::mutex _mutex;
+  std::map<std::string, std::string> _objects;
+  std::vector<Seen> _seen;
+  Server _server;
+};
+
+std::string Execute(duckdb::Connection& connection, const std::string& sql) {
+  auto result = connection.Query(sql);
+  if (result->HasError()) {
+    return result->GetError();
+  }
+  std::string out;
+  while (auto chunk = result->FetchRaw()) {
+    for (duckdb::idx_t row = 0; row != chunk->size(); ++row) {
+      for (duckdb::idx_t column = 0; column != chunk->ColumnCount(); ++column) {
+        absl::StrAppend(&out, chunk->GetValue(column, row).ToString(), "\t");
+      }
+      out += '\n';
+    }
+  }
+  return out;
+}
+
+bool Has(const Seen& seen, std::string_view header) {
+  return absl::StrContains(seen.head, absl::StrCat("\r\n", header, "\r\n"));
+}
+
+TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
+  cloud::test::Environment env;
+  env.Unset("HF_ENDPOINT");
+  Objects hub;
+  hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
+  hub.Add("/api/datasets/owner/repo/tree/main/data",
+          R"([{"type": "file", "path": "data/a.csv", "size": 4}])");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
+  {
+    const auto output = Execute(
+      *connection,
+      "SELECT sum(x) FROM read_csv('hf://datasets/owner/repo/data/*.csv')");
+    EXPECT_TRUE(absl::StrContains(output, "1")) << output;
+  }
+  Execute(*connection, "RESET hf_endpoint");
+  env.Set("HF_ENDPOINT", hub.Url(""));
+  {
+    const auto output = Execute(
+      *connection,
+      "SELECT content FROM read_text('hf://datasets/owner/repo/data/a.csv')");
+    EXPECT_TRUE(absl::StrContains(output, "x")) << output;
+  }
+  bool listed = false;
+  for (const auto& seen : hub.Requests()) {
+    listed |=
+      seen.target.starts_with("/api/datasets/owner/repo/tree/main/data");
+  }
+  EXPECT_TRUE(listed);
+}
+
+TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
+  Objects store;
+  store.Add("/bucket/file.txt", "hello");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_gcss (TYPE gcs, KEY_ID "
+                 "'k', SECRET 's', ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  {
+    const auto output = Execute(
+      *connection, "SELECT content FROM read_text('gcss://bucket/file.txt')");
+    EXPECT_TRUE(absl::StrContains(output, "hello")) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_gcss");
+  auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(seen.target.starts_with("/bucket/file.txt")) << seen.target;
+    EXPECT_TRUE(
+      absl::StrContains(seen.head, "Authorization: AWS4-HMAC-SHA256"));
+  }
+}
+
+TEST(HttpfsTest, SendsEncryptionAndPayerHeaders) {
+  Certificate certificate;
+  Objects store{&certificate};
+  store.Add("/bucket/sealed.txt", "sealed");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection,
+          absl::StrCat("SET ca_cert_file = '", certificate.path, "'"));
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_kms (TYPE s3, KEY_ID 'k', SECRET 's', "
+                 "REGION 'us-east-1', ENDPOINT '",
+                 store.Endpoint(),
+                 "', URL_STYLE 'path', KMS_KEY_ID 'alias/data', "
+                 "REQUESTER_PAYS true, SCOPE 's3://bucket/kms')"));
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_ssec (TYPE s3, KEY_ID 'k', SECRET 's', "
+                 "REGION 'us-east-1', ENDPOINT '",
+                 store.Endpoint(),
+                 "', URL_STYLE 'path', SSE_C_KEY "
+                 "'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=', SCOPE "
+                 "'s3://bucket/sealed.txt')"));
+  {
+    const auto output = Execute(
+      *connection,
+      "COPY (SELECT 42 AS x) TO 's3://bucket/kms/out.csv' (FORMAT csv)");
+    EXPECT_FALSE(absl::StrContains(output, "Error")) << output;
+  }
+  {
+    const auto output = Execute(
+      *connection, "SELECT content FROM read_text('s3://bucket/sealed.txt')");
+    EXPECT_TRUE(absl::StrContains(output, "sealed")) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_kms");
+  Execute(*connection, "DROP SECRET httpfs_ssec");
+  Execute(*connection, "RESET ca_cert_file");
+  bool put = false;
+  bool read = false;
+  for (const auto& seen : store.Requests()) {
+    if (seen.method == "PUT") {
+      put = true;
+      EXPECT_TRUE(Has(seen, "x-amz-server-side-encryption: aws:kms"));
+      EXPECT_TRUE(
+        Has(seen, "x-amz-server-side-encryption-aws-kms-key-id: alias/data"));
+      EXPECT_TRUE(Has(seen, "x-amz-request-payer: requester"));
+    } else if (seen.target.starts_with("/bucket/sealed.txt")) {
+      read = true;
+      EXPECT_TRUE(
+        Has(seen, "x-amz-server-side-encryption-customer-algorithm: AES256"));
+      EXPECT_TRUE(absl::StrContains(
+        seen.head, "x-amz-server-side-encryption-customer-key-md5: "));
+    }
+  }
+  EXPECT_TRUE(put);
+  EXPECT_TRUE(read);
+}
+
+TEST(HttpfsTest, PinsVersionsAndChecksTheEtag) {
+  Objects store;
+  store.Add("/bucket/data.csv", "x\n1\n2\n");
+  store.version = "v7";
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_versions (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION 'us-east-1', ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  Execute(*connection, "SET s3_version_id_pinning = true");
+  {
+    const auto output = Execute(
+      *connection, "SELECT sum(x) FROM read_csv('s3://bucket/data.csv')");
+    EXPECT_TRUE(absl::StrContains(output, "3")) << output;
+  }
+  Execute(*connection, "RESET s3_version_id_pinning");
+  bool pinned = false;
+  for (const auto& seen : store.Requests()) {
+    pinned |=
+      seen.method == "GET" && absl::StrContains(seen.target, "versionId=v7");
+  }
+  EXPECT_TRUE(pinned);
+  {
+    const auto output = Execute(
+      *connection,
+      "SELECT content FROM read_text('s3://bucket/data.csv?s3_version_id=v3')");
+    EXPECT_TRUE(absl::StrContains(output, "x")) << output;
+  }
+  bool explicit_version = false;
+  for (const auto& seen : store.Requests()) {
+    explicit_version |= absl::StrContains(seen.target, "versionId=v3");
+  }
+  EXPECT_TRUE(explicit_version);
+
+  store.change_etag = true;
+  {
+    const auto output = Execute(
+      *connection, "SELECT sum(x) FROM read_csv('s3://bucket/data.csv')");
+    EXPECT_TRUE(absl::StrContains(output, "ETag")) << output;
+  }
+  Execute(*connection, "SET unsafe_disable_etag_checks = true");
+  {
+    const auto output = Execute(
+      *connection, "SELECT sum(x) FROM read_csv('s3://bucket/data.csv')");
+    EXPECT_TRUE(absl::StrContains(output, "3")) << output;
+  }
+  Execute(*connection, "RESET unsafe_disable_etag_checks");
+  Execute(*connection, "DROP SECRET httpfs_versions");
+}
+
+TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
+  cloud::test::Directory directory;
+  auto connection = Runtime::Get().CreateConnection();
+  const auto local = directory.Path("data.parquet");
+  Execute(*connection,
+          absl::StrCat("COPY (SELECT range AS x FROM range(1000000)) TO '",
+                       local, "' (FORMAT parquet)"));
+  std::ifstream file{local, std::ios::binary};
+  std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+  ASSERT_FALSE(bytes.empty());
+  Objects store;
+  store.Add("/files/data.parquet", bytes);
+  store.ignore_range = true;
+  store.forbid_head = true;
+  auto query = [&](std::string_view path) {
+    return absl::StrCat("SELECT sum(x) FROM read_parquet('", store.Url(path),
+                        "')");
+  };
+  {
+    const auto output = Execute(*connection, query("/files/data.parquet"));
+    EXPECT_TRUE(absl::StrContains(output, "499999500000")) << output;
+  }
+  store.ignore_range = false;
+  store.forbid_head = false;
+  store.Add("/files/whole.parquet", bytes);
+  Execute(*connection, "SET force_download = true");
+  const auto before = store.Requests().size();
+  {
+    const auto output = Execute(*connection, query("/files/whole.parquet"));
+    EXPECT_TRUE(absl::StrContains(output, "499999500000")) << output;
+  }
+  Execute(*connection, "RESET force_download");
+  auto requests = store.Requests();
+  for (size_t i = before; i != requests.size(); ++i) {
+    EXPECT_FALSE(absl::StrContains(requests[i].head, "\r\nRange: "))
+      << requests[i].head;
+  }
+}
+
+TEST(HttpfsTest, SendsRequestsThroughTheProxy) {
+  Objects proxy;
+  proxy.Add("http://files.invalid/data.txt", "proxied");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
+  Execute(*connection, "SET http_proxy_username = 'user'");
+  Execute(*connection, "SET http_proxy_password = 'secret'");
+  {
+    const auto output =
+      Execute(*connection,
+              "SELECT content FROM read_text('http://files.invalid/data.txt')");
+    EXPECT_TRUE(absl::StrContains(output, "proxied")) << output;
+  }
+  Execute(*connection, "RESET http_proxy");
+  Execute(*connection, "RESET http_proxy_username");
+  Execute(*connection, "RESET http_proxy_password");
+  auto requests = proxy.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_EQ(seen.target, "http://files.invalid/data.txt");
+    EXPECT_TRUE(Has(seen, "Proxy-Authorization: Basic dXNlcjpzZWNyZXQ="));
+  }
+}
+
+}  // namespace
+}  // namespace irs::httpfs

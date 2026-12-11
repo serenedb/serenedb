@@ -223,6 +223,11 @@ void RegisterSettings(duckdb::DBConfig& config) {
                             "Disable checks on ETag consistency",
                             LogicalType::BOOLEAN, Value::BOOLEAN(false));
   config.AddExtensionOption(
+    "hf_endpoint",
+    "Hugging Face Hub that hf:// paths read from; empty means the "
+    "HF_ENDPOINT environment variable, else https://huggingface.co",
+    LogicalType::VARCHAR, Value(""));
+  config.AddExtensionOption(
     "hf_max_per_page",
     "Debug option to limit number of items returned in list requests",
     LogicalType::UBIGINT, Value::UBIGINT(0));

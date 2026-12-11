@@ -362,6 +362,7 @@ Local paths, remote object stores and the external file cache.
 | `file_search_path` | A comma separated list of directories to search for input files | `VARCHAR` | `SESSION` |  |
 | `force_download` | Forces upfront download of file | `BOOLEAN` | `SESSION` | `false` |
 | `gcs_user_project` | GCS billing project for Requester Pays. | `VARCHAR` | `SESSION` |  |
+| `hf_endpoint` | Hugging Face Hub that `hf://` paths read from, for a mirror or a private Hub; empty means the `HF_ENDPOINT` environment variable, else `https://huggingface.co`. | `VARCHAR` | `SESSION` | |
 | `hf_max_per_page` | Debug option to limit number of items returned in list requests. | `UBIGINT` | `SESSION` | `0` |
 | `home_directory` | Sets the home directory used by the system | `VARCHAR` | `SESSION` |  |
 | `http_client_pool_capacity` | The most idle HTTP connections the server keeps open for reuse; past it, the connection idle the longest closes. Unless set, the larger of twice the number of CPU cores (at least 16, at most 256) and the number of async I/O threads (`async_threads`), at most an eighth of the server's open-file limit. | `BIGINT` | `GLOBAL` | automatic |

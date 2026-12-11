@@ -65,7 +65,7 @@ duckdb::vector<std::string> DefaultScope(std::string_view type) {
     return {"r2://"};
   }
   if (type == "gcs") {
-    return {"gcs://", "gs://"};
+    return {"gcs://", "gs://", "gcss://"};
   }
   return {""};
 }

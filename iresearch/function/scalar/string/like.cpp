@@ -969,8 +969,7 @@ static void AppendEscape(string &result, std::string_view pattern, idx_t &i) {
 		}
 		break;
 	}
-	result += '\\';
-	result += escaped;
+	absl::StrAppend(&result, "\\", std::string_view(&escaped, 1));
 }
 
 static string SimilarToRegex(const string_t &pattern_str, std::string_view escape) {

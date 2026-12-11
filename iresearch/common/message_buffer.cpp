@@ -55,7 +55,7 @@ void Buffer::SpliceCommitted(Chain &&chain, bool need_flush) {
 	_tail = chain.tail;
 	chain.head = nullptr;
 	chain.tail = nullptr;
-	_total_committed += chain.bytes;
+	AddCommitted(chain.bytes);
 	_volatile_size += std::exchange(chain.bytes, 0);
 	if (need_flush || _volatile_size >= _flush_size) {
 		FlushStart();
@@ -70,9 +70,9 @@ std::span<uint8_t> Buffer::Reserve(size_t min_capacity, size_t chunk_bytes) {
 }
 
 void Buffer::CommitWrite(size_t size) {
-	_total_committed += size;
 	_tail->AdjustEnd(size);
 	_committed.store(BufferOffset {_tail, _tail->GetEnd()}, std::memory_order_release);
+	AddCommitted(size);
 }
 
 namespace {
@@ -94,31 +94,34 @@ std::string_view Buffer::Front() noexcept {
 }
 
 size_t Buffer::ReadableSize() noexcept {
+	const size_t committed = _total_committed.load(std::memory_order_acquire);
 	RefreshReadable();
-	if (!_consumed) {
-		return 0;
-	}
-	size_t size = 0;
+	return committed - _total_consumed.load(std::memory_order_relaxed);
+}
+
+BufferOffset Buffer::FirstReadable() const noexcept {
+	D_ASSERT(_consumed);
 	const Chunk *chunk = _head;
-	for (;;) {
-		size += ReadableEndOf(chunk, _consumed) - chunk->GetBegin();
-		if (chunk == _consumed.chunk) {
-			return size;
-		}
+	while (chunk != _consumed.chunk && chunk->GetBegin() == chunk->GetEnd()) {
 		chunk = chunk->Next();
-		D_ASSERT(chunk);
 	}
+	return {chunk, chunk->GetBegin()};
+}
+
+SequenceView Buffer::ReadableView() noexcept {
+	RefreshReadable();
+	return _consumed ? SequenceView {FirstReadable(), _consumed} : SequenceView {};
 }
 
 SequenceView Buffer::ReadableView(size_t length) noexcept {
 	RefreshReadable();
-	const Chunk *chunk = _head;
-	while (length != 0 && chunk->GetBegin() == ReadableEndOf(chunk, _consumed)) {
-		chunk = chunk->Next();
+	if (length == 0) {
+		return {};
 	}
-	size_t pos = chunk->GetBegin();
-	const BufferOffset begin {chunk, pos};
-	while (length != 0) {
+	const BufferOffset begin = FirstReadable();
+	const Chunk *chunk = begin.chunk;
+	size_t pos = begin.in_chunk;
+	for (;;) {
 		const size_t available = ReadableEndOf(chunk, _consumed) - pos;
 		if (length <= available) {
 			return SequenceView {begin, BufferOffset {chunk, pos + length}};
@@ -129,7 +132,6 @@ SequenceView Buffer::ReadableView(size_t length) noexcept {
 		D_ASSERT(chunk);
 		pos = chunk->GetBegin();
 	}
-	return SequenceView {begin, begin};
 }
 
 void Buffer::Consume(size_t size) {
@@ -166,6 +168,7 @@ void Buffer::Clear() noexcept {
 	_volatile_size = 0;
 	_committed.store(BufferOffset {}, std::memory_order_relaxed);
 	_consumed = BufferOffset {};
+	_total_consumed.store(TotalCommitted(), std::memory_order_relaxed);
 }
 
 Chunk *Buffer::GrowFor(size_t n) {

@@ -83,7 +83,7 @@ struct Connection {
     for (;;) {
       const size_t avail = recv.ReadableSize();
       if (avail > codec.HeadSize()) {
-        auto unparsed = recv.ReadableView(avail);
+        auto unparsed = recv.ReadableView();
         unparsed.RemovePrefix(codec.HeadSize());
         const auto fed =
           codec.ParseHead(sdb::message::AsChars(*unparsed.begin()));
@@ -280,6 +280,16 @@ TEST(NetworkH1Codec, RejectsOversizedHead) {
   EXPECT_EQ(result.error, 431);
 }
 
+TEST(NetworkH1Codec, HeadLimitCountsTheWholeHead) {
+  const std::string_view request = "GET / HTTP/1.1\r\nHost: example\r\n\r\n";
+  for (const size_t step : {size_t{1}, size_t{4096}}) {
+    Connection exact{4096, H1Limits{.max_head_bytes = request.size()}};
+    EXPECT_TRUE(exact.ReadHead(request, step).ok) << "step=" << step;
+    Connection over{4096, H1Limits{.max_head_bytes = request.size() - 1}};
+    EXPECT_EQ(over.ReadHead(request, step).error, 431) << "step=" << step;
+  }
+}
+
 TEST(NetworkH1Codec, ExpectContinueWithBody) {
   Connection connection;
   const HeadResult result = connection.ReadHead(
@@ -328,6 +338,7 @@ TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {
   Write(buffer, "0123456789abcdef");
   buffer.Consume(16);
   Write(buffer, "next");
-  const auto view = buffer.ReadableView(4);
-  EXPECT_EQ(sdb::message::AsChars(*view.begin()), "next");
+  EXPECT_EQ(buffer.ReadableSize(), 4u);
+  EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView(4).begin()), "next");
+  EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView().begin()), "next");
 }

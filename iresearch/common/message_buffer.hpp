@@ -293,7 +293,7 @@ public:
 	Buffer &operator=(const Buffer &) = delete;
 
 	size_t TotalCommitted() const {
-		return _total_committed;
+		return _total_committed.load(std::memory_order_relaxed);
 	}
 
 	void Flush();
@@ -305,7 +305,7 @@ public:
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);
 	void CommitWrite(size_t size);
 	size_t Backlog() const noexcept {
-		return _total_committed - _total_consumed.load(std::memory_order_acquire);
+		return _total_committed.load(std::memory_order_acquire) - _total_consumed.load(std::memory_order_acquire);
 	}
 	bool Readable() noexcept {
 		RefreshReadable();
@@ -321,6 +321,7 @@ public:
 	}
 
 	size_t ReadableSize() noexcept;
+	SequenceView ReadableView() noexcept;
 	SequenceView ReadableView(size_t length) noexcept;
 
 	SequenceView Written() const noexcept {
@@ -351,11 +352,15 @@ private:
 	void RefreshReadable() noexcept {
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
+	BufferOffset FirstReadable() const noexcept;
+	void AddCommitted(size_t size) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_release);
+	}
 
 	std::function<void(SequenceView)> _flush_callback;
 	const size_t _flush_size;
 	size_t _volatile_size {0};
-	size_t _total_committed {0};
+	std::atomic<size_t> _total_committed {0};
 	std::atomic<size_t> _total_consumed {0};
 
 	const size_t _max_growth;
@@ -451,7 +456,7 @@ public:
 
 	[[gnu::always_inline]] size_t Commit(bool need_flush) {
 		auto *buf = std::exchange(_buffer, nullptr);
-		buf->_total_committed += _written;
+		buf->AddCommitted(_written);
 		buf->_volatile_size += _written;
 		if (need_flush || buf->_volatile_size >= buf->_flush_size) [[unlikely]] {
 			buf->FlushStart();

@@ -566,7 +566,7 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
     const size_t avail = _recv.ReadableSize();
     if (const size_t parsed = _codec.HeadSize(); avail > parsed) {
       _read_phase.store(ReadPhase::Request, std::memory_order_release);
-      auto unparsed = _recv.ReadableView(avail);
+      auto unparsed = _recv.ReadableView();
       unparsed.RemovePrefix(parsed);
       const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
       if (fed.event != H1Event::NeedMore) {

@@ -107,7 +107,7 @@ class H1Codec final {
   static int OnMessageComplete(llhttp_t* parser);
 
   int Fail(http::HttpStatus status) noexcept;
-  int Extend(Range& range, const char* at, size_t length) noexcept;
+  void Extend(Range& range, const char* at, size_t length) noexcept;
 
   H1Limits _limits;
   llhttp_t _parser;

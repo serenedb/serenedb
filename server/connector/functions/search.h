@@ -140,6 +140,10 @@ duckdb::LogicalType MakeTSQueryType();
                                duckdb::ExpressionState& state,
                                duckdb::Vector& result);
 
+duckdb::ScalarFunction SearchPredicate(
+  duckdb::vector<duckdb::LogicalType> args,
+  duckdb::LogicalType result = duckdb::LogicalType::BOOLEAN);
+
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
 duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(

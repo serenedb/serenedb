@@ -577,6 +577,13 @@ public:
 		leakproof = value;
 	}
 
+	auto IsIndexOnly() const -> bool {
+		return index_only;
+	}
+	auto SetIndexOnly(bool value) -> void {
+		index_only = value;
+	}
+
 	// Helpers
 	auto SetFallible() -> void {
 		errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR;
@@ -608,6 +615,7 @@ public:
 	//! Whether an error or other observable effect of this function never reveals its arguments, so that a secure view
 	//! may evaluate it on rows it does not return
 	bool leakproof = false;
+	bool index_only = false;
 };
 
 class BoundSimpleFunction {

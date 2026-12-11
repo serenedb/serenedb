@@ -1,6 +1,7 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
@@ -40,6 +41,13 @@ ScalarFunction GetBarrierFunction(const LogicalType &type) {
 	// evaluates an expression on more rows than it would otherwise see (dictionary execution, filter reordering)
 	fun.SetFallible();
 	return fun;
+}
+
+constexpr const char *INDEX_CONDITION_NAME = "__internal_index_condition";
+
+bool ReadsColumns(const Expression &expr) {
+	return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+	    expr, [](const BoundColumnRefExpression &) { return true; });
 }
 
 } // namespace
@@ -121,6 +129,72 @@ unique_ptr<Expression> ExpressionBarrier::Wrap(unique_ptr<Expression> expr) {
 	arguments.push_back(std::move(expr));
 	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
 	                                          make_uniq<VariableReturnBindData>(return_type));
+}
+
+bool ExpressionBarrier::AnsweredByIndex(const Expression &expr) {
+	if (expr.IsVolatile() || expr.HasSubquery()) {
+		return false;
+	}
+	const auto type = expr.GetExpressionType();
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION || type == ExpressionType::OPERATOR_NOT ||
+	    type == ExpressionType::OPERATOR_IS_NULL || type == ExpressionType::OPERATOR_IS_NOT_NULL) {
+		bool answered = false;
+		bool safe = true;
+		ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
+			const bool child_answered = AnsweredByIndex(child);
+			answered = answered || child_answered;
+			safe = safe && (child_answered || IsLeakproof(child));
+		});
+		return answered && safe;
+	}
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+		return false;
+	}
+	auto &function = expr.Cast<BoundFunctionExpression>();
+	if (BoundCastExpression::IsCast(expr)) {
+		return AnsweredByIndex(BoundCastExpression::Child(function));
+	}
+	const bool compares = BoundComparisonExpression::IsComparison(expr) || type == ExpressionType::COMPARE_BETWEEN;
+	if (!compares && !function.Function().IsIndexOnly()) {
+		return false;
+	}
+	idx_t operands = 0;
+	bool answered = !compares;
+	for (auto &child : function.GetChildren()) {
+		if (ReadsColumns(*child)) {
+			operands++;
+			answered = answered || AnsweredByIndex(*child);
+		}
+	}
+	return answered && operands == 1;
+}
+
+unique_ptr<Expression> ExpressionBarrier::WrapIndexCondition(unique_ptr<Expression> expr) {
+	auto return_type = expr->GetReturnType();
+	ScalarFunction function(INDEX_CONDITION_NAME, {}, return_type, BarrierFunction);
+	function.GetSignature().AddParameter("arg", return_type);
+
+	vector<unique_ptr<Expression>> arguments;
+	arguments.push_back(std::move(expr));
+	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(function), std::move(arguments),
+	                                          make_uniq<VariableReturnBindData>(return_type));
+}
+
+bool ExpressionBarrier::IsIndexCondition(const Expression &expr) {
+	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	       expr.Cast<BoundFunctionExpression>().Function().GetName() == INDEX_CONDITION_NAME;
+}
+
+const Expression &ExpressionBarrier::IndexConditionChild(const Expression &expr) {
+	D_ASSERT(IsIndexCondition(expr));
+	return *expr.Cast<BoundFunctionExpression>().GetChildren()[0];
+}
+
+void ExpressionBarrier::RejectIndexCondition(const Expression &expr) {
+	if (IsIndexCondition(expr)) {
+		throw NotImplementedException("a search condition on a secure view needs an inverted index that answers it");
+	}
+	ExpressionIterator::EnumerateChildren(expr, [](const Expression &child) { RejectIndexCondition(child); });
 }
 
 } // namespace duckdb

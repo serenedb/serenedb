@@ -28,6 +28,12 @@ struct ExpressionBarrier {
 	static bool IsLeakproof(const Expression &expr);
 	//! Wrap the given expression in a barrier
 	static unique_ptr<Expression> Wrap(unique_ptr<Expression> expr);
+
+	static bool AnsweredByIndex(const Expression &expr);
+	static unique_ptr<Expression> WrapIndexCondition(unique_ptr<Expression> expr);
+	static bool IsIndexCondition(const Expression &expr);
+	static const Expression &IndexConditionChild(const Expression &expr);
+	static void RejectIndexCondition(const Expression &expr);
 };
 
 } // namespace duckdb

@@ -312,6 +312,9 @@ public: // Properties
 	auto IsLeakproof() const -> bool { return properties.leakproof; }
 	auto SetLeakproof(bool value = true) -> void { properties.leakproof = value; }
 
+	auto IsIndexOnly() const -> bool { return properties.index_only; }
+	auto SetIndexOnly(bool value = true) -> void { properties.index_only = value; }
+
 	auto GetLazyArguments() const -> bool { return properties.lazy_arguments; }
 	auto SetLazyArguments(bool value) -> void { properties.lazy_arguments = value; }
 

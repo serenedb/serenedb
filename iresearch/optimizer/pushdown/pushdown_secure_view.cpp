@@ -1,8 +1,10 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 
@@ -28,6 +30,14 @@ static bool RetainSecureViewFilter(unique_ptr<Expression> &expression, const Log
 	return valid;
 }
 
+static void RejectIndexConditions(LogicalOperator &op) {
+	LogicalOperatorVisitor::EnumerateExpressions(
+	    op, [](unique_ptr<Expression> *expr) { ExpressionBarrier::RejectIndexCondition(**expr); });
+	for (auto &child : op.children) {
+		RejectIndexConditions(*child);
+	}
+}
+
 unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_SECURE_VIEW);
 	// filters can be pushed into a secure view, but only if evaluating them on rows that the view does not emit
@@ -36,6 +46,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 	// evaluated after the filters they end up next to.
 	auto &secure_view = op->Cast<LogicalSecureView>();
 	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	bool index_conditions = false;
 	for (auto &f : filters) {
 		auto expr = std::move(f->filter);
 		if (secure_view.has_source) {
@@ -47,10 +58,22 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 		}
 		// the operators inside the view are never shown - report the filter as part of the boundary node instead
 		secure_view.pushed_filters.push_back(expr->ToString());
-		if ((ExpressionBarrier::Required(*expr) || !ExpressionBarrier::IsLeakproof(*expr)) &&
-		    !ExpressionBarrier::Contains(*expr)) {
-			expr = ExpressionBarrier::Wrap(std::move(expr));
+		if (ExpressionBarrier::IsIndexCondition(*expr)) {
+			index_conditions = true;
+		} else if ((ExpressionBarrier::Required(*expr) || !ExpressionBarrier::IsLeakproof(*expr)) &&
+		           !ExpressionBarrier::Contains(*expr)) {
+			const bool answered = ExpressionBarrier::AnsweredByIndex(*expr);
+			if (answered && !expr->HasParameter()) {
+				index_conditions = true;
+				expr = ExpressionBarrier::WrapIndexCondition(std::move(expr));
+			} else {
+				if (answered) {
+					optimizer.binder.SetAlwaysRequireRebind();
+				}
+				expr = ExpressionBarrier::Wrap(std::move(expr));
+			}
 		}
+		expr->SetRewriteGuard(RewriteGuard::DERIVED);
 		if (child_pushdown.AddFilter(std::move(expr)) == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
 			return make_uniq<LogicalEmptyResult>(std::move(op));
@@ -62,6 +85,9 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(unique_ptr<Logica
 	// note that the boundary node is always kept in place, even if the child collapses into an empty result - the
 	// plan outside the view must not depend on anything the optimizer learns about the contents of the view
 	op->children[0] = child_pushdown.Rewrite(std::move(op->children[0]));
+	if (index_conditions) {
+		RejectIndexConditions(*op->children[0]);
+	}
 	return op;
 }
 

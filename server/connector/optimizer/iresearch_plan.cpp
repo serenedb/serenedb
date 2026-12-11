@@ -45,6 +45,7 @@
 #include <iresearch/planner/expression/bound_parameter_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression/bound_window_expression.hpp>
+#include <iresearch/planner/expression/expression_barrier.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
@@ -1597,15 +1598,25 @@ duckdb::unique_ptr<duckdb::Expression> SplitRowFilter(
       duckdb::Identifier{expr.ToString()}, duckdb::LogicalType::BOOLEAN,
       leaves.size() - 1);
   }
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONJUNCTION) {
+  const bool index_condition =
+    duckdb::ExpressionBarrier::IsIndexCondition(expr);
+  const auto& condition =
+    index_condition ? duckdb::ExpressionBarrier::IndexConditionChild(expr)
+                    : expr;
+  if (condition.GetExpressionClass() !=
+      duckdb::ExpressionClass::BOUND_CONJUNCTION) {
     return nullptr;
   }
   auto split = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
-    expr.GetExpressionType());
+    condition.GetExpressionType());
   for (const auto& child :
-       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
-    auto part =
-      SplitRowFilter(*child, get, bind_data, getters, context, leaves);
+       condition.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+    const auto wrapped =
+      index_condition && CallsSearchStub(*child)
+        ? duckdb::ExpressionBarrier::WrapIndexCondition(child->Copy())
+        : nullptr;
+    auto part = SplitRowFilter(wrapped ? *wrapped : *child, get, bind_data,
+                               getters, context, leaves);
     if (!part) {
       return nullptr;
     }

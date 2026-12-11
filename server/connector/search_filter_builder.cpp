@@ -45,6 +45,7 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/expression_barrier.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
@@ -3551,13 +3552,25 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
 
 namespace {
 
+absl::Status FromCondition(BoolTarget filter, const FilterContext& ctx,
+                           const duckdb::Expression& condition) {
+  if (!duckdb::ExpressionBarrier::IsIndexCondition(condition)) {
+    return FromExpression(filter, ctx, condition);
+  }
+  auto uncapped = ctx;
+  uncapped.levenshtein_max_terms = 0;
+  return FromExpression(
+    filter, uncapped,
+    duckdb::ExpressionBarrier::IndexConditionChild(condition));
+}
+
 absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
                           const duckdb::Expression& conjunct) {
   if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
-    return FromExpression(filter, ctx, conjunct);
+    return FromCondition(filter, ctx, conjunct);
   }
   auto scope = OpenScope();
-  if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
+  if (auto s = FromCondition(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
     return s;
   }
   ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());

@@ -47,6 +47,7 @@ public:
 		unique_ptr<Expression> filter;
 		//! Whether the filter contains a barrier - see ExpressionBarrier
 		bool has_barrier = false;
+		bool is_index_condition = false;
 
 		Filter() {
 		}

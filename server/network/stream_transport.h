@@ -159,6 +159,7 @@ class StreamTransport : public TransportBase {
           co_return true;
         }
       }
+      KickSend();
       co_await Park();
     }
   }

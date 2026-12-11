@@ -218,6 +218,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
     // as an ErrorData result too, not an escaped exception.
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -228,6 +229,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
     try {
+      KickSend();
       duckdb::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -237,6 +239,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
     duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(
         conn.Submit(std::move(statement), MaterializedQuery()));

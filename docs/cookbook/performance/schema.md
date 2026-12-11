@@ -22,7 +22,7 @@ If you run in a memory-constrained environment, using smaller data types (e.g., 
 
 Encode temporal data with a native temporal type such as `TIMESTAMP` or `DATE` rather than storing it as text. Native temporal types are stored more compactly and are substantially faster to filter, aggregate and extract parts from than the equivalent string representation, and the gap grows as tables get larger.
 
-With a `TIMESTAMP` column, you can operate on the value directly with the [`extract` datetime function](../../sql/functions/timestamp.md):
+With a `TIMESTAMP` column, you can operate on the value directly with the [`extract` datetime function](../../reference/sql/functions/date-and-time.md#extractfield-from-timestamp):
 
 <SqlLogicTest id="cookbook/performance/schema/example_001" />
 

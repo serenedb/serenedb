@@ -33,7 +33,7 @@ public:
 	DUCKDB_API static unique_ptr<ConstantExpression> Null();
 	DUCKDB_API static unique_ptr<ConstantExpression> Boolean(bool value);
 	DUCKDB_API static unique_ptr<ConstantExpression> Integer(int64_t value);
-	DUCKDB_API static unique_ptr<ConstantExpression> Number(string text);
+	DUCKDB_API static unique_ptr<ConstantExpression> Number(std::string_view text);
 	DUCKDB_API static unique_ptr<ConstantExpression> String(string text);
 	DUCKDB_API static unique_ptr<ConstantExpression> Hex(string text);
 	DUCKDB_API static unique_ptr<ConstantExpression> Bit(string text);

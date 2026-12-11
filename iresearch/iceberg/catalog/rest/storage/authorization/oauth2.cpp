@@ -194,7 +194,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 			try {
 				auto oauth_error = rest_api_objects::OAuthError::FromJSON(root);
 				string error_msg = StringUtil::Format("OAuth2 token request failed (%s): %s",
-				                                      EnumUtil::ToString(response->status), oauth_error._error);
+				                                      magic_enum::enum_name(response->status), oauth_error._error);
 				if (oauth_error.error_description) {
 					error_msg += StringUtil::Format(" - %s", *oauth_error.error_description);
 				}
@@ -208,11 +208,11 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 		// Generic client error
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response->status), response->body);
+		                                    magic_enum::enum_name(response->status), response->body);
 	} else {
 		// Server error or other status
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    EnumUtil::ToString(response->status), response->reason);
+		                                    magic_enum::enum_name(response->status), response->reason);
 	}
 }
 

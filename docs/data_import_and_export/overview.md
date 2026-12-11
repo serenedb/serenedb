@@ -22,7 +22,7 @@ On this page, we provide an overview of these methods so you can select which on
 
 When importing data from another system into SereneDB, we recommend the following order:
 
-1. If the source system has a bulk export feature, export the data to Parquet, Arrow or CSV, then load it with SereneDB's [Parquet](../data_import_and_export/parquet/overview.md), [Arrow](../data_import_and_export/arrow/overview.md) or [CSV](../data_import_and_export/csv/overview.md) reader.
+1. If the source system has a bulk export feature, export the data to Parquet, Arrow or CSV, then load it with SereneDB's [Parquet](../data/formats/parquet.md), [Arrow](../data_import_and_export/arrow/overview.md) or [CSV](../data_import_and_export/csv/overview.md) reader.
 2. If that is not possible, stream the rows over the PostgreSQL [`COPY ... FROM STDIN`](../sql/statements/copy/index.md#stdin-and-stdout) protocol, in the `text`, `csv`, `binary`, `json` or Arrow IPC stream (`arrows`) format. Every PostgreSQL driver exposes it, for example libpq's `PQputCopyData`, psycopg's `copy`, JDBC's `CopyManager` or Go's `pq.CopyIn`, and it is far faster than row-by-row `INSERT`s.
 
 Avoid looping row-by-row (tuple-at-a-time): performing row-by-row inserts, even with prepared statements, is detrimental to performance and results in slow load times. Prefer bulk operations instead.
@@ -41,8 +41,7 @@ For a more detailed description, see the [page on the `INSERT` statement](../dat
 
 ## File Loading: Relative Paths
 
-Use the configuration option [`file_search_path`](../configuration/overview.md#files-object-stores-and-caching) to configure to which "root directories" relative paths are expanded on.
-If `file_search_path` is not set, the working directory is used as the basis for relative paths.
+Use the setting [`file_search_path`](../reference/settings.md#files-object-stores-and-caching) to configure to which "root directories" relative paths are expanded on. If `file_search_path` is not set, the working directory is used as the basis for relative paths.
 
 ## File Formats
 
@@ -76,7 +75,7 @@ Parquet files can be efficiently loaded and queried using their filename:
 
 <SqlLogicTest id="data_import_and_export/overview/example_007" />
 
-Alternatively, use the [`read_parquet` function](../data_import_and_export/parquet/overview.md):
+Alternatively, use the [`read_parquet` function](../data/formats/parquet.md):
 
 <SqlLogicTest id="data_import_and_export/overview/example_008" />
 
@@ -84,7 +83,7 @@ Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_009" />
 
-For more details, see the [page on Parquet loading](../data_import_and_export/parquet/overview.md).
+For more details, see the [page on Parquet loading](../data/formats/parquet.md).
 
 ### JSON Loading
 
@@ -92,7 +91,7 @@ JSON files can be efficiently loaded and queried using their filename:
 
 <SqlLogicTest id="data_import_and_export/overview/example_010" />
 
-Alternatively, use the [`read_json_auto` function](../data_import_and_export/json/overview.md):
+Alternatively, use the [`read_json_auto` function](../data/formats/json.md#read-parameters):
 
 <SqlLogicTest id="data_import_and_export/overview/example_011" />
 
@@ -100,7 +99,7 @@ Or use the [`COPY` statement](../sql/statements/copy/index.md#copy--from):
 
 <SqlLogicTest id="data_import_and_export/overview/example_012" />
 
-For more details, see the [page on JSON loading](../data_import_and_export/json/overview.md).
+For more details, see the [page on JSON loading](../data/formats/json.md).
 
 ### Arrow Loading
 

@@ -24,7 +24,6 @@
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/common/enum_util.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -34,6 +33,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -120,7 +120,7 @@ duckdb::InsertionOrderPreservingMap<std::string>
 SereneDBSearchUpdate::ParamsToString() const {
   duckdb::InsertionOrderPreservingMap<std::string> result;
   result["Table"] = _table.name.GetIdentifierName();
-  result["Row Ids"] = duckdb::EnumUtil::ToString(_row_id_handling);
+  result["Row Ids"] = magic_enum::enum_name(_row_id_handling);
   if (_patch) {
     std::vector<std::string_view> names;
     names.reserve(_update_column_count);

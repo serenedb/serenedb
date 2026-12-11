@@ -16,7 +16,6 @@
 #include <utility>
 
 #include "iresearch/duckdb.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/common.hpp"
@@ -111,12 +110,6 @@ enum class ParquetPrefetchStrategyOption : uint8_t {
 };
 
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const string &value);
-
-template <>
-const char *EnumUtil::ToChars<ParquetPrefetchStrategyOption>(ParquetPrefetchStrategyOption value);
-
-template <>
-ParquetPrefetchStrategyOption EnumUtil::FromString<ParquetPrefetchStrategyOption>(std::string_view value);
 
 struct ParquetScanFilter {
 	ParquetScanFilter(ClientContext &context, ProjectionIndex filter_idx, TableFilter &filter);
@@ -327,13 +320,6 @@ struct ParquetUnionData : public BaseUnionData {
 enum class ParquetReaderProjectionExpressionType : uint8_t {
 	BYTE_LENGTH,
 };
-
-template <>
-const char *EnumUtil::ToChars<ParquetReaderProjectionExpressionType>(ParquetReaderProjectionExpressionType value);
-
-template <>
-ParquetReaderProjectionExpressionType
-EnumUtil::FromString<ParquetReaderProjectionExpressionType>(std::string_view value);
 
 struct ParquetReaderProjectionExpression {
 	ParquetReaderProjectionExpressionType type;

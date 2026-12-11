@@ -28,14 +28,14 @@ SELECT X'F'
 statement error non-binary character
 SELECT B'012'
 
-# the view keeps the literals as written
+# the view keeps the literals as written, an integer as its decimal value
 statement ok
 CREATE VIEW v AS SELECT 1_000 a, 1e3 b, 1.50 c, X'FF' d, B'0101' e, 'it''s' f, DATE '2020-01-01' g, [1, 2, 3][:2] h, [1, 2, 3][2:] i, [1, 2, 3][:-1] j, TRUE k, NULL l
 
 query
 SELECT sql FROM sdb_views() WHERE view_name = 'v'
 ----
-CREATE VIEW v AS SELECT 1_000 AS a, 1e3 AS b, 1.50 AS c, X'FF' AS d, B'0101' AS e, 'it''s' AS f, CAST('2020-01-01' AS DATE) AS g, list_value(1, 2, 3)[:2] AS h, list_value(1, 2, 3)[2:] AS i, list_value(1, 2, 3)[:-1] AS j, true AS k, NULL AS l;
+CREATE VIEW v AS SELECT 1000 AS a, 1e3 AS b, 1.50 AS c, X'FF' AS d, B'0101' AS e, 'it''s' AS f, CAST('2020-01-01' AS DATE) AS g, list_value(1, 2, 3)[:2] AS h, list_value(1, 2, 3)[2:] AS i, list_value(1, 2, 3)[:-1] AS j, true AS k, NULL AS l;
 
 # macro defaults and column defaults are literals too
 statement ok

@@ -101,7 +101,7 @@ FROM articles_idx          -- the index, by name
 WHERE body @@ 'search';    -- @@ match on an indexed column
 ```
 
-A `TSQUERY` predicate (`@@`, `ST_*`, range functions) needs **a column an inverted index covers**: it resolves against the table itself and against the index relation, and raises an error on any other column. [Vector kNN](./vector-search.md) reads the index the same way: `ORDER BY emb <-> $q LIMIT k` against the base table still answers, but from a full scan of the table.
+A `TSQUERY` predicate (`@@`, `ST_*`, range functions) needs **a column an inverted index covers**: it resolves against the table itself and against the index relation, and raises an error on any other column. [Vector kNN](./vector-search.md) reads the index the same way, against the table and against the index relation; without a matching vector index on the column, `ORDER BY emb <-> $q LIMIT k` still answers, from a full scan of the table.
 
 <DocCallout type="tip">
 

@@ -577,7 +577,7 @@ LogicalType OrderByEntryType() {
 
 // renders an order modifier (e.g. ASC NULLS LAST) into the string form parsed by OrderModifiers::Parse
 string OrderModifierToString(OrderType order_type, OrderByNullType null_order) {
-	return StringUtil::Format("%s %s", EnumUtil::ToChars(order_type), EnumUtil::ToChars(null_order));
+	return StringUtil::Format("%s %s", magic_enum::enum_name(order_type), magic_enum::enum_name(null_order));
 }
 
 // constructs the AGGREGATE_STATE type for the given bound aggregate function

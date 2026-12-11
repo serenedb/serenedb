@@ -938,7 +938,7 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(const LogicalType &
 	}
 	default:
 		throw InternalException("Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-		                        EnumUtil::ToString(type.InternalType()));
+		                        magic_enum::enum_name(type.InternalType()));
 	}
 	result.function = function;
 	return result;

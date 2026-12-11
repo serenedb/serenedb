@@ -17,9 +17,9 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
-from testlib import cli, proc, report, scheduler  # noqa: E402
-from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
-                               Unit)
+from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
+                               Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
 from testlib.timing import TYPICAL_MIN_UNITS, Timing  # noqa: E402
 
@@ -300,7 +300,8 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
                        ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
                        ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
                        ("set.test", "statement ok\nset global threads = 1\n"),
-                       ("reset.test", "statement ok\nRESET GLOBAL threads\n")):
+                       ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
+                       ("show.test", "query\nSHOW ALL;\n----\n")):
         (base / name).write_text(text)
     monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
@@ -309,6 +310,126 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     units = sqllogic.sqllogic_units(ctx, args, [])
     assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+
+
+def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("statement ok\nSELECT 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(fault_injection=True))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False, test=None,
+                           exclude=None)
+
+    def files(suites):
+        return sorted({u.id.split(":")[-1] for u in cli.build_units(ctx, args, suites, [])})
+
+    assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
+    assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
+    assert "internet" in cli.DEFAULT_SUITES
+
+
+def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
+    ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
+                                                sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),
+                          root=tmp_path, out_dir=tmp_path, base_env={})
+    issued = []
+    monkeypatch.setattr(servers.proc, "spawn", lambda *args, **kwargs: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
+    monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server.start()
+    assert issued == ["SET GLOBAL fsync_mode = 'none'"]
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)
+    with pytest.raises(RuntimeError, match="did not take SET GLOBAL fsync_mode"):
+        server.start()
+
+
+
+@pytest.mark.parametrize("suite", ["sqllogic", "drivers"])
+def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records_pass(monkeypatch, tmp_path, suite):
+    released = []
+    pool = SimpleNamespace(acquire=lambda: (0, 1), release=released.append,
+                           watch=lambda r, i: SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None),
+                           crashed_during=lambda i, generation: "SIGSEGV in x")
+    r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda *args, **kwargs: None,
+                        outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
+    ctx = SimpleNamespace(root=tmp_path)
+    if suite == "sqllogic":
+        monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+        run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
+                                   "servers", "serenedb")
+    else:
+        monkeypatch.setattr(drivers, "_run_lang", lambda *args: None)
+        run = drivers._driver_run(ctx, "python", False, "")
+    out = run(r)
+    assert (out.status, out.signature) == (CRASHED, "SIGSEGV in x")
+    assert released == [0]
+
+
+def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
+    rows = [{"unit": "server:servers:0", "suite": "server", "status": CRASHED, "attempt": 0,
+             "signature": "SIGSEGV in x"},
+            {"unit": "sqllogic:pg-wire-simple:sdb/a.test#1/2", "suite": "sqllogic", "status": FAILED,
+             "attempt": 0, "signature": "query result mismatch"}]
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "meta.json").write_text(json.dumps({"run": "9-1", "pr": "5"}))
+    monkeypatch.setattr(ci.store, "recent", lambda prefix, days: ["failures/2026-12-10/1-1.parquet"])
+    monkeypatch.setattr(ci.store, "fetch_all", lambda keys, work: [tmp_path / "1-1.parquet"])
+    queries = []
+
+    def shell(sql, work):
+        queries.append(sql)
+        return [{"key": "signature:SIGSEGV in x", "pr": "7", "runs": 1, "configs": "tsan", "last": "2026-12-10"},
+                {"key": "sqllogic:pg-wire-simple:sdb/a.test", "pr": "", "runs": 2, "configs": "dev",
+                 "last": "2026-12-09"}]
+
+    monkeypatch.setattr(ci.store, "shell", shell)
+    ci.cmd_elsewhere(SimpleNamespace(results=str(results), days=7))
+    assert "key IN ('signature:SIGSEGV in x', 'sqllogic:pg-wire-simple:sdb/a.test')" in queries[0]
+    assert [json.loads(line).get("elsewhere") for line in results.read_text().splitlines()] == [
+        "#7 (tsan, 1 run(s), last 2026-12-10)", "main (dev, 2 run(s), last 2026-12-09)"]
+
+def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(services, "_docker", lambda *args, **kwargs: SimpleNamespace(
+        stdout=f"log of {args[-1]}\n".encode() if args[0] == "logs" else b"", stderr=b"", returncode=0))
+    names = []
+    for _ in range(2):
+        s = services.ServiceSet(log_dir=tmp_path)
+        names.append(s.run("minio", "image"))
+        s.stop()
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{name}.log" for name in names)
+    assert [(tmp_path / f"{name}.log").read_text() for name in names] == [f"log of {name}\n" for name in names]
+
+
+def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "run":
+            raise subprocess.CalledProcessError(125, ["docker", *args])
+        return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path))
+    s = services.ServiceSet()
+    with pytest.raises(subprocess.CalledProcessError):
+        s.run("minio", "image", extra=s.volatile_volume("minio", "/data"))
+    (base,) = tmp_path.iterdir()
+    assert (base / "upper").stat().st_mode & 0o7777 == 0o1777
+    created = next(c for c in calls if c[:2] == ("volume", "create"))
+    assert created[-2] == f"o=lowerdir={base}/lower,upperdir={base}/upper,workdir={base}/work,volatile"
+    run = next(c for c in calls if c[0] == "run")
+    assert f"type=volume,src={s.name}-minio-data,dst=/data,volume-nocopy" in run
+    s.stop()
+    assert [c for c in calls if c[0] == "rm" or c[:2] == ("volume", "rm")] == [
+        ("rm", "-fv", f"{s.name}-minio"), ("volume", "rm", "-f", f"{s.name}-minio-data")]
+    assert not base.exists()
 
 
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):

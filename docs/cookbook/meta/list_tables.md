@@ -31,4 +31,4 @@ To view the schema of an individual table, use the [`DESCRIBE` command](./descri
 
 ## See Also
 
-The SQL-standard [`information_schema`](../../sql/information_schema.md) views are also defined. Moreover, SereneDB defines `sqlite_master` and many [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) for compatibility with SQLite and PostgreSQL respectively.
+The SQL-standard [`information_schema`](../../reference/system-catalogs/information-schema.md) views are also defined. Moreover, SereneDB defines `sqlite_master` and many [PostgreSQL system catalog tables](https://www.postgresql.org/docs/18/catalogs.html) for compatibility with SQLite and PostgreSQL respectively.

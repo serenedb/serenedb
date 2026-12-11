@@ -407,7 +407,7 @@ CSVError CSVError::CastError(const CSVReaderOptions &options, const string &colu
 	// What was the cast error
 	error << cast_error << '\n';
 	std::ostringstream how_to_fix_it;
-	how_to_fix_it << "Column " << column_name << " is being converted as type " << LogicalTypeIdToString(type) << '\n';
+	how_to_fix_it << "Column " << column_name << " is being converted as type " << magic_enum::enum_name(type) << '\n';
 	if (!options.WasTypeManuallySet(column_idx)) {
 		how_to_fix_it << "This type was auto-detected from the CSV file." << '\n';
 		how_to_fix_it << "Possible solutions:" << '\n';

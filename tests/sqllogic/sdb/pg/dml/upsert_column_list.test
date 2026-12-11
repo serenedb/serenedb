@@ -1,0 +1,41 @@
+mode skip https://github.com/serenedb/serenedb/issues/3123
+
+statement ok
+CREATE TABLE ubn_g (i INT UNIQUE, j INT, g INT GENERATED ALWAYS AS (j * 2) VIRTUAL);
+
+
+statement error
+INSERT INTO ubn_g (zz) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Table "ubn_g" does not have a column with name "zz"
+
+Did you mean: "g", "i", "j"
+
+
+statement error
+INSERT INTO ubn_g (i, i) SELECT 1, 2 ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT INTO ubn_g (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Column name/value mismatch for insert on "ubn_g": expected 1 columns but 2 values were supplied
+
+
+statement error
+INSERT INTO ubn_g (g) SELECT 4 ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+query
+SELECT count(*) AS n FROM ubn_g;
+----
+n
+0
+
+
+statement ok
+DROP TABLE ubn_g;

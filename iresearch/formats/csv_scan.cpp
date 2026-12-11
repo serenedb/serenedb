@@ -321,7 +321,7 @@ void LeanStrings(const LeanSource &source, idx_t count, const CsvScanColumn &col
 	}
 }
 
-string CastMessage(const char *value, idx_t size, const string &type) {
+string CastMessage(const char *value, idx_t size, std::string_view type) {
 	string message = CastStringExceptionText(std::string_view(value, size), type);
 	CsvSanitize(message);
 	return message;
@@ -1033,7 +1033,7 @@ bool CsvScan::DecodeValue(const CsvScanColumn &column, const CsvField &field, Ve
 	if (field.flags & CSV_FIELD_ESCAPED) {
 		if (parse_id != LogicalTypeId::VARCHAR) {
 			error = {CSVErrorType::CAST_ERROR, column.file_column, base + field.start,
-			         global.ignore_errors ? string() : CastMessage(value, size, LogicalTypeIdToString(parse_id))};
+			         global.ignore_errors ? string() : CastMessage(value, size, magic_enum::enum_name(parse_id))};
 			return false;
 		}
 		unescaped = CsvRemoveEscape(value, size, grammar.escape, grammar.quote, grammar.strict_mode, vector);
@@ -1155,7 +1155,7 @@ bool CsvScan::ParseField(const CsvScanColumn &column, const char *value, idx_t s
 	}
 	if (!success) {
 		error = {CSVErrorType::CAST_ERROR, column.file_column, position,
-		         global.ignore_errors ? string() : CastMessage(value, size, LogicalTypeIdToString(parse_id))};
+		         global.ignore_errors ? string() : CastMessage(value, size, magic_enum::enum_name(parse_id))};
 		return false;
 	}
 	return true;
@@ -1434,7 +1434,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count, DataChunk &ou
 			auto line = LineText(csv_row, first_nl);
 			auto value = FlatVector::GetData<string_t>(parse)[i];
 			auto message = CastMessage(value.GetData(), value.GetSize(),
-			                           first ? column.type.ToString() : LogicalTypeIdToString(column.type.id()));
+			                           first ? column.type.ToString() : magic_enum::enum_name(column.type.id()));
 			idx_t row_position = csv_row.begin + first_nl;
 			if (first && csv_row.begin == csv_row.end) {
 				row_position = 0;

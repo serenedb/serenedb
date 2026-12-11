@@ -13,7 +13,7 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/hugeint.hpp"
@@ -397,7 +397,7 @@ static idx_t AnalyzeValueData(const UnifiedVariantVectorData &variant, idx_t row
 	case VariantLogicalType::TIME_NANOS:
 	default:
 		throw InvalidInputException("Can't convert VARIANT of type '%s' to Parquet VARIANT",
-		                            EnumUtil::ToString(type_id));
+		                            magic_enum::enum_name(type_id));
 	}
 
 	return total_size;
@@ -621,7 +621,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData &variant, idx
 	case VariantLogicalType::TIME_NANOS:
 	default:
 		throw InvalidInputException("Can't convert VARIANT of type '%s' to Parquet VARIANT",
-		                            EnumUtil::ToString(type_id));
+		                            magic_enum::enum_name(type_id));
 	}
 }
 

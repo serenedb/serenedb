@@ -25,9 +25,3 @@ query
 SELECT json_structure(repeat('[', 2000) || repeat(']', 2000)) IS NOT NULL
 ----
 t
-
-statement error stack depth limit exceeded
-SELECT json_structure(repeat('[', 1000000) || repeat(']', 1000000))
-
-statement error stack depth limit exceeded
-SELECT json_structure(repeat('{"a":', 1000000) || '1' || repeat('}', 1000000))

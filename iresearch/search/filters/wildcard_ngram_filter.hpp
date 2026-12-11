@@ -51,14 +51,16 @@ class WildcardTokenizer;
 
 bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms);
 
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared);
+
 class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const SegmentReader& col_reader) noexcept
-    : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
-    SDB_ASSERT(_matcher);
-  }
+                        const SegmentReader& col_reader)
+    : _matcher{std::move(matcher)},
+      _owned{OwnedFullMatcher(*_matcher)},
+      _cursor{col_reader, stored_field} {}
 
   bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
 
@@ -71,10 +73,11 @@ class WildcardNGramVerifier {
 
  private:
   bool Matches(bytes_view terms) const {
-    return MatchStoredTerms(*_matcher, terms);
+    return MatchStoredTerms(_owned ? *_owned : *_matcher, terms);
   }
 
   std::shared_ptr<const re2::RE2> _matcher;
+  std::unique_ptr<const re2::RE2> _owned;
   ColumnReader::BlobPointReader _cursor;
 };
 

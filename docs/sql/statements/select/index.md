@@ -63,7 +63,7 @@ As the `SELECT` statement is so complex, we have split up the syntax diagrams in
 The [`SELECT` clause](../../query_syntax/select/index.md) specifies the list of columns that will be returned by the query. While it appears first in the clause, _logically_ the expressions here are executed only at the end. The `SELECT` clause can contain arbitrary expressions that transform the output, as well as aggregates and window functions. The `DISTINCT` keyword ensures that only unique tuples are returned.
 
 <DocCallout type="tip">
-Column names are case-insensitive. See the [Rules for Case Sensitivity](../../../compatibility/keywords_and_identifiers.md#rules-for-case-sensitivity) for more details.
+Unquoted column names fold to lowercase, so they match in any case. See [Case sensitivity](../../../reference/sql/identifiers-and-keywords.md#rules-for-case-sensitivity) for more details.
 </DocCallout>
 
 ### `FROM` Clause

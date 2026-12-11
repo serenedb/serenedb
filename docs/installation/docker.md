@@ -38,4 +38,4 @@ docker rm serenedb       # remove
 
 Use `serenedb/serenedb:<version>` (for example `26.04.4`) to pin a release instead of the latest one.
 
-Your server is running. Continue with the [Quick Start](../quick-start.md) to run your first query.
+Your server is running. Continue with the [Quick Start](../get-started/quick-start.md) to run your first query.

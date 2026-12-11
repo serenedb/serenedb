@@ -92,3 +92,11 @@ if(
 endif()
 message(STATUS "Optimize for ${SDB_ARCH_SELECTED}")
 string(JOIN " " SDB_ARCH_FLAGS ${SDB_ARCH_FLAGS_${SDB_ARCH_SELECTED}})
+
+if(ARCH_AMD64)
+    set(SDB_ARCH_BASELINE_FLAGS ${AMD64_V2} ${AMD64_V3} ${AMD64_V4})
+    list(TRANSFORM SDB_ARCH_BASELINE_FLAGS REPLACE "^-m" "-mno-")
+    list(PREPEND SDB_ARCH_BASELINE_FLAGS -march=x86-64)
+elseif(ARCH_AARCH64)
+    set(SDB_ARCH_BASELINE_FLAGS -march=armv8-a)
+endif()

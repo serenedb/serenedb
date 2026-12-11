@@ -1,6 +1,6 @@
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/bignum.hpp"
@@ -177,7 +177,7 @@ struct JSONConverterBase {
 	}
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantJSONWriter &) {
-		throw InternalException("VariantLogicalType(%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
 	}
 };
 

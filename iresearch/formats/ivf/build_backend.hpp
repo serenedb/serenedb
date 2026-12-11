@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -30,6 +29,7 @@
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
 

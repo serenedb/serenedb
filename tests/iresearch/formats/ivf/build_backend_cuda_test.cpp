@@ -21,7 +21,6 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <random>
 #include <span>
 #include <vector>
@@ -30,6 +29,7 @@
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 using namespace irs;

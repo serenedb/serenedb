@@ -32,6 +32,7 @@
 #include "iresearch/common/enums/order_type.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -496,7 +497,7 @@ TopNWindowElimination::CreateProjectionOperator(unique_ptr<LogicalOperator> op,
 	vector<unique_ptr<Expression>> proj_exprs;
 	// Only project necessary group columns, but in the same order as they appear in the aggregate operator.
 	// For that, we need the group_idxs ordered by value.
-	std::set<idx_t> ordered_group_projection_idxs;
+	absl::btree_set<idx_t> ordered_group_projection_idxs;
 	for (const auto &group_idx : group_idxs) {
 		ordered_group_projection_idxs.insert(group_idx.second);
 	}
@@ -802,7 +803,7 @@ TopNWindowElimination::UpdateTopmostBindings(TableIndex window_idx, unique_ptr<L
 	const auto compact_group_columns = group_table_idx == aggregate_table_idx;
 	map<idx_t, idx_t> compact_group_projection_idxs;
 	if (compact_group_columns) {
-		set<idx_t> ordered_group_projection_idxs;
+		absl::btree_set<idx_t> ordered_group_projection_idxs;
 		for (const auto &group_idx : group_idxs) {
 			ordered_group_projection_idxs.insert(group_idx.second);
 		}

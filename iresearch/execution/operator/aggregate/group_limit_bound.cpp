@@ -40,7 +40,7 @@ bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
 			break;
 		}
 		duckdb_pdqsort::pdqsort_branchless(keys.begin(), end);
-		const auto distinct_end = std::unique(keys.begin(), end);
+		const auto distinct_end = std::ranges::unique(keys.begin(), end).begin();
 		if (distinct_end == end) {
 			break;
 		}

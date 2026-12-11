@@ -7,7 +7,6 @@
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/original/std/sstream.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 

@@ -10,8 +10,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/query_result.hpp"
-
-#include <set>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -169,7 +168,7 @@ public:
 		return Value();
 	}
 	bool IsNullable(idx_t col) override {
-		return not_null_cols.find(col) == not_null_cols.end();
+		return !not_null_cols.contains(col);
 	}
 	const Value ColumnComment(idx_t col) override {
 		return entry.GetColumn(LogicalIndex(col)).Comment();
@@ -190,7 +189,7 @@ public:
 
 private:
 	TableCatalogEntry &entry;
-	std::set<idx_t> not_null_cols;
+	irs::containers::FlatHashSet<idx_t> not_null_cols;
 };
 
 class ViewColumnHelper : public ColumnHelper {

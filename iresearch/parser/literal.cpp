@@ -10,10 +10,12 @@
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
 #include <bit>
+#include <string_view>
 
 namespace duckdb {
 
@@ -136,7 +138,8 @@ static Value PrefixedIntegerToValue(const string &text, uint32_t digit_bits) {
 			return Value::UHUGEINT(uhugeint_t(high, low));
 		}
 	}
-	const auto rest_digits = static_cast<idx_t>(end - pos) - static_cast<idx_t>(std::count(pos, end, '_'));
+	const std::string_view rest(pos, end);
+	const auto rest_digits = rest.size() - static_cast<idx_t>(absl::c_count(rest, '_'));
 	const idx_t bit_count = 128 - static_cast<idx_t>(std::countl_zero(high)) + rest_digits * digit_bits;
 	return Value::BIGNUM(
 	    PrefixedIntegerToBignum(text.data() + (negative ? 3 : 2), end, digit_bits, bit_count, negative));

@@ -28,6 +28,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+
 namespace duckdb {
 
 //======================================================================================================================
@@ -198,8 +200,8 @@ public:
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
 			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
-			std::sort(indexes.begin() + slice_beg, indexes.begin() + slice_end,
-			          [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
+			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
+			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
 
 		// Reorder the box_array and idx_array based on the sorted indexes

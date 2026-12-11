@@ -10,7 +10,10 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -362,8 +365,8 @@ void InvokeInliningRule::InlinePredicate(unique_ptr<Expression> &predicate) {
 		auto &function = predicate->Cast<BoundFunctionExpression>();
 		auto &children = function.GetChildren();
 		if (function.Function().GetName() == InvokeFun::Name &&
-		    std::none_of(children.begin() + 1, children.end(),
-		                 [](const unique_ptr<Expression> &argument) { return argument->IsVolatile(); }) &&
+		    absl::c_none_of(std::span {children}.subspan(1),
+		                    [](const unique_ptr<Expression> &argument) { return argument->IsVolatile(); }) &&
 		    !CapturesArgument(function)) {
 			predicate = Inline(function);
 		}

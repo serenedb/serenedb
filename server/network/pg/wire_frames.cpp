@@ -26,8 +26,10 @@
 
 #include <cstdint>
 #include <iresearch/common/number_text.hpp>
+#include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <utility>
 #include <vector>
 
@@ -55,7 +57,28 @@ constexpr size_t kMaxShortMessage = 30000;
 constexpr size_t kMaxCopyColumns =
   (kMaxShortMessage - kInt32 - 1 - kInt16) / kInt16;
 
-void WriteCString(message::Writer& w, std::string_view value) {
+bool HasNul(std::string_view value) {
+  const auto* data = value.data();
+  const auto size = value.size();
+  if (size > 2 * sizeof(uint64_t)) {
+    return value.find('\0') != std::string_view::npos;
+  }
+  if (size >= sizeof(uint64_t)) {
+    return (duckdb::SwarWord::MaybeZeroBytes(
+              absl::little_endian::Load64(data)) |
+            duckdb::SwarWord::MaybeZeroBytes(absl::little_endian::Load64(
+              data + size - sizeof(uint64_t)))) != 0;
+  }
+  if (size >= sizeof(uint32_t)) {
+    const uint64_t head = absl::little_endian::Load32(data);
+    const uint64_t tail =
+      absl::little_endian::Load32(data + size - sizeof(uint32_t));
+    return duckdb::SwarWord::MaybeZeroBytes(head | tail << 32) != 0;
+  }
+  return size != 0 && !(data[0] && data[size / 2] && data[size - 1]);
+}
+
+void WriteEscaped(message::Writer& w, std::string_view value) {
   for (auto nul = value.find('\0'); nul != std::string_view::npos;
        nul = value.find('\0')) {
     w.Write(value.substr(0, nul));
@@ -63,6 +86,14 @@ void WriteCString(message::Writer& w, std::string_view value) {
     value.remove_prefix(nul + 1);
   }
   w.Write(value);
+}
+
+IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {
+  if (HasNul(value)) [[unlikely]] {
+    WriteEscaped(w, value);
+  } else {
+    w.Write(value);
+  }
   w.Write(kNull);
 }
 

@@ -412,8 +412,10 @@ public:
 		if (matched_rows->Register(matched, row_id_index) == count) {
 			return;
 		}
-		const auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
+		auto extra_info = Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
 		if (on_conflict_update) {
+			extra_info["hint"] = "Ensure that no rows proposed for insertion within the same command have duplicate "
+			                     "constrained values.";
 			throw InvalidInputException(extra_info, "ON CONFLICT DO UPDATE command cannot affect row a second time");
 		}
 		throw InvalidInputException(

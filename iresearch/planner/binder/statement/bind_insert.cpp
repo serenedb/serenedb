@@ -1,4 +1,6 @@
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
@@ -35,6 +37,8 @@
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -574,9 +578,7 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 				and_children.push_back(std::move(new_condition));
 				distinct_on_columns.emplace_back(column.Name());
 			}
-			if (!per_row) {
-				all_distinct_on_columns.push_back(std::move(distinct_on_columns));
-			}
+			all_distinct_on_columns.push_back(std::move(distinct_on_columns));
 			unique_ptr<ParsedExpression> condition;
 			if (and_children.size() == 1) {
 				condition = std::move(and_children[0]);
@@ -596,9 +598,7 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		}
 		merge_into->node->join_condition = std::move(join_condition);
 	} else {
-		if (!per_row) {
-			all_distinct_on_columns.emplace_back(on_conflict_info.indexed_columns);
-		}
+		all_distinct_on_columns.emplace_back(on_conflict_info.indexed_columns);
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	}
 
@@ -661,6 +661,32 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		for (auto &column : columns.Physical()) {
 			source->column_name_alias.emplace_back(column.Name());
 		}
+	}
+	auto cast_star = make_uniq<StarExpression>();
+	for (auto &distinct_on_columns : all_distinct_on_columns) {
+		for (auto &col : distinct_on_columns) {
+			auto &type = columns.GetColumn(col).Type();
+			if (!TypeExpression::CanRepresent(type) || type.HasAlias() || type.id() == LogicalTypeId::ENUM) {
+				continue;
+			}
+			unique_ptr<ParsedExpression> key = make_uniq<CastExpression>(type, make_uniq<ColumnRefExpression>(col));
+			if (type.id() == LogicalTypeId::VARCHAR) {
+				auto collation = StringType::GetCollation(type);
+				key = make_uniq<CollateExpression>(per_row && collation.empty() ? "binary" : collation, std::move(key));
+			}
+			cast_star->ReplaceListMutable()[col] = std::move(key);
+		}
+	}
+	if (!cast_star->ReplaceList().empty()) {
+		auto cast_node = make_uniq<SelectNode>();
+		cast_node->select_list.push_back(std::move(cast_star));
+		cast_node->from_table = std::move(source);
+		auto cast_stmt = make_uniq<SelectStatement>();
+		cast_stmt->node = std::move(cast_node);
+		source = make_uniq<SubqueryRef>(std::move(cast_stmt), "excluded");
+	}
+	if (per_row) {
+		all_distinct_on_columns.clear();
 	}
 	// push DISTINCT ON(unique_columns)
 	for (auto &distinct_on_columns : all_distinct_on_columns) {

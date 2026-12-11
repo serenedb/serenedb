@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <iresearch/common/message_buffer.hpp>
 #include <iresearch/pg/conninfo.hpp>
+#include <iresearch/pg/frame_reader.hpp>
 #include <iresearch/pg/handshake.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
@@ -36,6 +37,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace irs::network {
@@ -155,6 +157,12 @@ class Connection {
   bool StartCopyOut(std::string_view sql);
   bool StartCopyBoth(std::string_view sql);
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
+  CopyStatus NextCopyPiece(std::string_view& piece, Deadline until);
+  bool InPlace() const noexcept { return _borrowed != 0; }
+  void RetainConsumed(duckdb::message::Chain* sink) noexcept {
+    _in.RetainConsumed(sink);
+  }
+  void UsePool(duckdb::message::ChunkPool* pool) noexcept { _in.UsePool(pool); }
 
   bool StartCopyIn(std::string_view sql);
   bool PutCopyData(std::string_view data);
@@ -176,6 +184,12 @@ class Connection {
   bool TakeFrame(char& type, std::string_view& payload);
   bool Fill();
   bool ReadFrame(char& type, std::string_view& payload);
+  std::optional<CopyStatus> CopyMessage(char type, std::string_view payload);
+  void Release() noexcept {
+    if (_borrowed != 0) {
+      _in.Consume(std::exchange(_borrowed, 0));
+    }
+  }
   bool Collect(std::string_view query, Result* result,
                std::vector<Result>* results, char* copy);
   bool Lost(bool sending);
@@ -188,10 +202,10 @@ class Connection {
   std::unique_ptr<network::Stream> _stream;
   duckdb::message::Buffer _out{1 << 10, 1 << 20};
   size_t _flushed = 0;
-  std::unique_ptr<char[]> _in;
-  size_t _capacity = 0;
-  size_t _begin = 0;
-  size_t _end = 0;
+  duckdb::message::Buffer _in{1 << 16, 1 << 20};
+  FrameReader _frames{_in};
+  size_t _borrowed = 0;
+  uint64_t _copy_left = 0;
   std::optional<ConnInfo> _conninfo;
   StartupOptions _options;
   std::vector<ServerParameter> _parameters;

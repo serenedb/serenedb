@@ -31,6 +31,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/pg/protocol.hpp>
@@ -43,7 +44,7 @@
 namespace irs::pg {
 namespace {
 
-constexpr size_t kInputSize = 64 * 1024;
+constexpr size_t kMinRead = 16 * 1024;
 constexpr size_t kDirectWrite = 64 * 1024;
 constexpr size_t kFlushBacklog = 256 * 1024;
 constexpr uint32_t kMaxMessage = std::numeric_limits<int32_t>::max();
@@ -193,9 +194,8 @@ bool Result::AddRow(std::string_view payload) {
 }
 
 Connection::Connection()
-  : _stream{std::make_unique<network::Stream>(Runtime::Get().IoPool().Next())},
-    _in{std::make_unique_for_overwrite<char[]>(kInputSize)},
-    _capacity{kInputSize} {}
+  : _stream{std::make_unique<network::Stream>(Runtime::Get().IoPool().Next())} {
+}
 
 Connection::~Connection() { Close(); }
 
@@ -269,8 +269,9 @@ void Connection::Close() noexcept {
   _stream->Close();
   _out.Clear();
   _flushed = _out.TotalCommitted();
-  _begin = 0;
-  _end = 0;
+  _in.Clear();
+  _borrowed = 0;
+  _copy_left = 0;
   _broken = false;
   _copy = 0;
   _transaction = 0;
@@ -293,10 +294,18 @@ bool Connection::Flush() {
 }
 
 bool Connection::TakeFrame(char& type, std::string_view& payload) {
-  const auto frame = ParseFrame({_in.get() + _begin, _end - _begin},
-                                FrameKind::Typed, kMaxMessage);
+  Release();
+  if (_copy_left != 0) {
+    const auto skip = std::min<uint64_t>(_copy_left, _in.ReadableSize());
+    _in.Consume(skip);
+    _copy_left -= skip;
+    if (_copy_left != 0) {
+      return false;
+    }
+  }
+  const auto frame = _frames.TryAssemble(FrameKind::Typed, kMaxMessage);
   if (frame.status == FrameStatus::Ok) {
-    _begin += frame.consumed;
+    _borrowed = frame.recv_consume;
     type = frame.type;
     payload = frame.payload;
     return true;
@@ -311,26 +320,13 @@ bool Connection::TakeFrame(char& type, std::string_view& payload) {
 }
 
 bool Connection::Fill() {
-  if (_begin != 0) {
-    std::memmove(_in.get(), _in.get() + _begin, _end - _begin);
-    _end -= _begin;
-    _begin = 0;
-  }
-  if (_end >= kFrameHeader) {
-    const size_t need =
-      kFrameTag + absl::big_endian::Load32(_in.get() + kFrameTag);
-    if (need > _capacity) {
-      auto bigger = std::make_unique_for_overwrite<char[]>(need);
-      std::memcpy(bigger.get(), _in.get(), _end);
-      _in = std::move(bigger);
-      _capacity = need;
-    }
-  }
-  const auto read = _stream->ReadSome({_in.get() + _end, _capacity - _end});
+  const auto space = _in.Reserve(kMinRead);
+  const auto read =
+    _stream->ReadSome({reinterpret_cast<char*>(space.data()), space.size()});
   if (read <= 0) {
     return Lost(false);
   }
-  _end += static_cast<size_t>(read);
+  _in.CommitWrite(static_cast<size_t>(read));
   return true;
 }
 
@@ -534,8 +530,9 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   }
   _out.Clear();
   _flushed = _out.TotalCommitted();
-  _begin = 0;
-  _end = 0;
+  _in.Clear();
+  _borrowed = 0;
+  _copy_left = 0;
   _broken = false;
   _address.clear();
   const auto deadline = conninfo.connect_timeout.count() > 0
@@ -862,31 +859,81 @@ CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {
       }
       continue;
     }
-    switch (type) {
-      case PQ_MSG_COPY_DATA:
-        data = payload;
-        return CopyStatus::Data;
-      case PQ_MSG_COPY_DONE:
-        if (_copy == PQ_MSG_COPY_BOTH_RESPONSE) {
-          _copy = 0;
-          _broken = true;
-          return CopyStatus::Done;
-        }
-        break;
-      case PQ_MSG_ERROR_RESPONSE:
-        ServerError(payload, _query);
-        break;
-      case PQ_MSG_PARAMETER_STATUS:
-        StoreParameter(_parameters, payload);
-        break;
-      case PQ_MSG_READY_FOR_QUERY:
-        _transaction = payload.empty() ? 'I' : payload.front();
-        _copy = 0;
-        return _error.errmsg.empty() ? CopyStatus::Done : CopyStatus::Failed;
-      default:
-        break;
+    if (type == PQ_MSG_COPY_DATA) {
+      data = payload;
+      return CopyStatus::Data;
+    }
+    if (const auto status = CopyMessage(type, payload)) {
+      return *status;
     }
   }
+}
+
+CopyStatus Connection::NextCopyPiece(std::string_view& piece, Deadline until) {
+  for (;;) {
+    Release();
+    if (_copy_left != 0) {
+      if (const auto front = _in.Front(); !front.empty()) {
+        const auto take = std::min<uint64_t>(_copy_left, front.size());
+        piece = front.substr(0, take);
+        _copy_left -= take;
+        _borrowed = take;
+        return CopyStatus::Data;
+      }
+    } else if (const auto head = _frames.Peek(FrameKind::Typed);
+               head && head->type == PQ_MSG_COPY_DATA &&
+               head->length >= kInt32 && head->length <= kMaxMessage) {
+      _in.Consume(kFrameHeader);
+      _copy_left = head->length - kInt32;
+      continue;
+    } else {
+      char type = 0;
+      std::string_view payload;
+      if (TakeFrame(type, payload)) {
+        if (const auto status = CopyMessage(type, payload)) {
+          return *status;
+        }
+        continue;
+      }
+      if (_broken) {
+        _copy = 0;
+        return CopyStatus::Failed;
+      }
+    }
+    if (until == kNoWait || !_stream->WaitReadable(until)) {
+      return CopyStatus::Pending;
+    }
+    if (!Fill()) {
+      _copy = 0;
+      return CopyStatus::Failed;
+    }
+  }
+}
+
+std::optional<CopyStatus> Connection::CopyMessage(char type,
+                                                  std::string_view payload) {
+  switch (type) {
+    case PQ_MSG_COPY_DONE:
+      if (_copy == PQ_MSG_COPY_BOTH_RESPONSE) {
+        _copy = 0;
+        _broken = true;
+        return CopyStatus::Done;
+      }
+      break;
+    case PQ_MSG_ERROR_RESPONSE:
+      ServerError(payload, _query);
+      break;
+    case PQ_MSG_PARAMETER_STATUS:
+      StoreParameter(_parameters, payload);
+      break;
+    case PQ_MSG_READY_FOR_QUERY:
+      _transaction = payload.empty() ? 'I' : payload.front();
+      _copy = 0;
+      return _error.errmsg.empty() ? CopyStatus::Done : CopyStatus::Failed;
+    default:
+      break;
+  }
+  return std::nullopt;
 }
 
 bool Connection::PutCopyData(std::string_view data) {

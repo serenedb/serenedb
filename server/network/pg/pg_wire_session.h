@@ -51,6 +51,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/deserialize.hpp>
+#include <iresearch/pg/frame_reader.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/mapping.hpp>
@@ -87,7 +88,6 @@
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
 #include "network/credentials.h"
-#include "network/pg/frame_reader.h"
 #include "network/pg/hba.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
@@ -216,7 +216,8 @@ class PgWireSession final
     Close,
   };
   yaclib::Task<StartupOutcome> NegotiateStartup(StartupRequest& startup);
-  yaclib::Task<Frame> NextFrame(irs::pg::FrameKind kind, uint32_t max_len);
+  yaclib::Task<irs::pg::Frame> NextFrame(irs::pg::FrameKind kind,
+                                         uint32_t max_len);
   void DrainNotices();
   void ReportChangedParameters();
   void ReportParameter(std::string_view name, std::string_view value);
@@ -385,7 +386,7 @@ class PgWireSession final
   std::span<const hba::Subnet> _proxy_from;
   hba::HostLookup _host;
   std::string _system_user;
-  FrameReader _frames;
+  irs::pg::FrameReader _frames;
   // The current command frame's pending _recv consume. Normally the command
   // loop applies it after the handler; COPY FROM STDIN consumes it early (so
   // the feeder reads past it) and zeroes this.

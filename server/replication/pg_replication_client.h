@@ -117,11 +117,11 @@ class PgReplicationClient final : public SyncSession {
   void AwaitDrained();
   bool Full() const noexcept;
   bool Flush();
-  bool Enqueue(std::string_view payload, bool in_stream);
+  bool Enqueue(std::string_view payload, bool in_stream, bool in_place);
   bool Enqueue(PgOutputMessage message);
   bool ReplayStream(uint32_t xid, const StreamCommitMessage& commit);
   bool CancelEager();
-  bool Receive(std::string_view payload);
+  bool Receive(std::string_view payload, bool in_place);
   void SendFeedback(bool reply, bool force);
 
   void ReplicationLoop();
@@ -168,11 +168,13 @@ class PgReplicationClient final : public SyncSession {
   struct Outbox {
     std::vector<PgOutputMessage> messages;
     message::Buffer copies{4 << 10, 1 << 20};
+    message::Chain received;
     size_t bytes = 0;
 
-    void Clear() noexcept;
+    void Clear(message::ChunkPool& pool) noexcept;
   };
   std::array<Outbox, 2> _outboxes;
+  message::ChunkPool _received{8};
   size_t _staging = 0;
   bool _in_flight = false;
 

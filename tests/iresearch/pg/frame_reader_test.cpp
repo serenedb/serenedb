@@ -21,20 +21,19 @@
 #include <absl/base/internal/endian.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
+#include <iresearch/common/message_buffer.hpp>
+#include <iresearch/pg/frame_reader.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <string>
 #include <string_view>
 
-#include "network/pg/frame_reader.h"
-#include "server/utils/message_buffer.h"
-
-using namespace sdb::network::pg;
-using irs::pg::FrameKind;
-using irs::pg::FrameStatus;
-using irs::pg::StartupCode;
-
+namespace irs::pg {
 namespace {
+
+using duckdb::message::Buffer;
+using duckdb::message::Chain;
 
 constexpr uint32_t kMax = 1u << 20;
 
@@ -48,11 +47,7 @@ std::string TypedFrame(char type, std::string_view payload) {
   return frame;
 }
 
-// Append `data` through Reserve/CommitWrite, filling each returned span fully.
-// A small min_growth means a large frame spans several chunks, so Front() only
-// ever exposes the head chunk -- exactly the case FrameReader must linearize
-// and the codec test (contiguous strings) cannot reach.
-void Feed(sdb::message::Buffer& buf, std::string_view data) {
+void Feed(Buffer& buf, std::string_view data) {
   size_t off = 0;
   while (off < data.size()) {
     const auto span = buf.Reserve(1);
@@ -63,12 +58,8 @@ void Feed(sdb::message::Buffer& buf, std::string_view data) {
   }
 }
 
-}  // namespace
-
-// A frame that fits in the head chunk is borrowed in place: recv_consume is its
-// length and Consume advances the recv buffer past it.
-TEST(NetworkPgFrameReader, ContiguousBorrowed) {
-  sdb::message::Buffer buf{64, kMax};
+TEST(PgFrameReader, ContiguousBorrowed) {
+  Buffer buf{64, kMax};
   FrameReader reader{buf};
   const std::string frame =
     TypedFrame(PQ_MSG_QUERY, std::string_view{"hi\0", 3});
@@ -79,18 +70,14 @@ TEST(NetworkPgFrameReader, ContiguousBorrowed) {
   EXPECT_EQ(f.type, PQ_MSG_QUERY);
   EXPECT_EQ(f.payload, std::string_view("hi\0", 3));
   EXPECT_EQ(f.recv_consume, frame.size());
-  // A single-chunk frame is borrowed straight from the recv buffer -- the
-  // reader's scratch is never touched. The payload points into the head chunk,
-  // just past the 1-byte type + 4-byte length header.
   EXPECT_EQ(static_cast<const void*>(f.payload.data()),
             static_cast<const void*>(buf.Front().data() + 5));
   reader.Consume(f);
   EXPECT_FALSE(buf.Readable());
 }
 
-// Partial arrival yields NeedMore until the whole frame is present.
-TEST(NetworkPgFrameReader, IncrementalNeedMore) {
-  sdb::message::Buffer buf{64, kMax};
+TEST(PgFrameReader, IncrementalNeedMore) {
+  Buffer buf{64, kMax};
   FrameReader reader{buf};
   const std::string frame = TypedFrame(PQ_MSG_QUERY, "hello");
   Feed(buf, std::string_view{frame}.substr(0, 4));
@@ -102,11 +89,8 @@ TEST(NetworkPgFrameReader, IncrementalNeedMore) {
   EXPECT_EQ(f.payload, "hello");
 }
 
-// A frame larger than a chunk spans several chunks: Front() never shows it
-// whole, so it is linearized -- recv_consume is 0 (already consumed) and the
-// payload is the reader's scratch view.
-TEST(NetworkPgFrameReader, SpanningLinearized) {
-  sdb::message::Buffer buf{16, kMax};  // tiny chunks force spanning
+TEST(PgFrameReader, SpanningLinearized) {
+  Buffer buf{16, kMax};
   FrameReader reader{buf};
   const std::string payload(1024, 'x');
   const std::string frame = TypedFrame(PQ_MSG_QUERY, payload);
@@ -118,17 +102,14 @@ TEST(NetworkPgFrameReader, SpanningLinearized) {
   const auto f = reader.TryAssemble(FrameKind::Typed, kMax);
   EXPECT_EQ(f.status, FrameStatus::Ok);
   EXPECT_EQ(f.type, PQ_MSG_QUERY);
-  EXPECT_EQ(f.payload.size(), payload.size());
   EXPECT_EQ(f.payload, payload);
-  EXPECT_EQ(f.recv_consume, 0u);  // linearized -> already consumed
-  reader.Consume(f);              // no-op
+  EXPECT_EQ(f.recv_consume, 0u);
+  reader.Consume(f);
   EXPECT_FALSE(buf.Readable());
 }
 
-// Two pipelined frames in one buffer: assemble + Consume the first, then the
-// second resumes from where the first left off.
-TEST(NetworkPgFrameReader, Pipelined) {
-  sdb::message::Buffer buf{64, kMax};
+TEST(PgFrameReader, Pipelined) {
+  Buffer buf{64, kMax};
   FrameReader reader{buf};
   Feed(buf, TypedFrame(PQ_MSG_SYNC, "") + TypedFrame(PQ_MSG_QUERY, "x"));
 
@@ -146,19 +127,28 @@ TEST(NetworkPgFrameReader, Pipelined) {
   EXPECT_FALSE(buf.Readable());
 }
 
-// An over-cap frame surfaces TooLarge even while spanning chunks.
-TEST(NetworkPgFrameReader, TooLargeWhileSpanning) {
-  sdb::message::Buffer buf{16, kMax};
+TEST(PgFrameReader, TooLargeWhileSpanning) {
+  Buffer buf{2, 2};
   FrameReader reader{buf};
-  const std::string frame = TypedFrame(PQ_MSG_QUERY, std::string(100, 'a'));
-  Feed(buf, frame);
-  const auto f = reader.TryAssemble(FrameKind::Typed, 8);
-  EXPECT_EQ(f.status, FrameStatus::TooLarge);
+  Feed(buf, TypedFrame(PQ_MSG_QUERY, std::string(100, 'a')));
+  ASSERT_LT(buf.Front().size(), kFrameHeader);
+  EXPECT_EQ(reader.TryAssemble(FrameKind::Typed, 8).status,
+            FrameStatus::TooLarge);
 }
 
-// Startup frames carry no type byte; the length prefix covers the whole frame.
-TEST(NetworkPgFrameReader, StartupFrame) {
-  sdb::message::Buffer buf{64, kMax};
+TEST(PgFrameReader, MalformedWhileSpanning) {
+  Buffer buf{2, 2};
+  FrameReader reader{buf};
+  std::string frame = TypedFrame(PQ_MSG_QUERY, "");
+  absl::big_endian::Store32(frame.data() + 1, 3);
+  Feed(buf, frame);
+  ASSERT_LT(buf.Front().size(), kFrameHeader);
+  EXPECT_EQ(reader.TryAssemble(FrameKind::Typed, kMax).status,
+            FrameStatus::Malformed);
+}
+
+TEST(PgFrameReader, StartupFrame) {
+  Buffer buf{64, kMax};
   FrameReader reader{buf};
   const std::string_view rest{"user\0postgres\0\0", 15};
   std::string frame;
@@ -171,6 +161,11 @@ TEST(NetworkPgFrameReader, StartupFrame) {
   frame.append(rest);
   Feed(buf, frame);
 
+  const auto head = reader.Peek(FrameKind::Startup);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->type, '\0');
+  EXPECT_EQ(head->length, frame.size());
+
   const auto f =
     reader.TryAssemble(FrameKind::Startup, MAX_STARTUP_PACKET_LENGTH);
   EXPECT_EQ(f.status, FrameStatus::Ok);
@@ -178,10 +173,38 @@ TEST(NetworkPgFrameReader, StartupFrame) {
   EXPECT_EQ(StartupCode(f.payload), static_cast<uint32_t>(PG_PROTOCOL_LATEST));
 }
 
-TEST(NetworkPgFrameReader, RetainedChunksOutliveConsume) {
-  sdb::message::Buffer buf{32, 32};
+TEST(PgFrameReader, PeekLeavesTheFrameUnread) {
+  Buffer buf{64, kMax};
   FrameReader reader{buf};
-  sdb::message::Chain retained;
+  EXPECT_FALSE(reader.Peek(FrameKind::Typed));
+  const std::string frame = TypedFrame(PQ_MSG_COPY_DATA, "row");
+  Feed(buf, std::string_view{frame}.substr(0, 4));
+  EXPECT_FALSE(reader.Peek(FrameKind::Typed));
+  Feed(buf, std::string_view{frame}.substr(4));
+
+  const auto head = reader.Peek(FrameKind::Typed);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->type, PQ_MSG_COPY_DATA);
+  EXPECT_EQ(head->length, 4u + 3u);
+  EXPECT_EQ(buf.ReadableSize(), frame.size());
+}
+
+TEST(PgFrameReader, PeekAcrossChunks) {
+  Buffer buf{2, 2};
+  FrameReader reader{buf};
+  Feed(buf, TypedFrame(PQ_MSG_COPY_DATA, std::string(300, 'r')));
+  ASSERT_LT(buf.Front().size(), kFrameHeader);
+
+  const auto head = reader.Peek(FrameKind::Typed);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->type, PQ_MSG_COPY_DATA);
+  EXPECT_EQ(head->length, 4u + 300u);
+}
+
+TEST(PgFrameReader, RetainedChunksOutliveConsume) {
+  Buffer buf{32, 32};
+  FrameReader reader{buf};
+  Chain retained;
   buf.RetainConsumed(&retained);
   const std::string first(27, 'a');
   const std::string second(27, 'b');
@@ -202,3 +225,6 @@ TEST(NetworkPgFrameReader, RetainedChunksOutliveConsume) {
   EXPECT_EQ(f2.payload, second);
   buf.RetainConsumed(nullptr);
 }
+
+}  // namespace
+}  // namespace irs::pg

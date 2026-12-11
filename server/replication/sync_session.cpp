@@ -20,6 +20,7 @@
 
 #include "replication/sync_session.h"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
@@ -27,6 +28,7 @@
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/message_buffer.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/statement/copy_statement.hpp>
@@ -182,7 +184,11 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
     Fail(_publisher.Error());
     return false;
   }
+  duckdb::message::ChunkPool chunks{irs::pg::kCopyBatchesInFlight};
   irs::pg::CopyInBatches batches;
+  batches.UsePool(&chunks);
+  _publisher.UsePool(&chunks);
+  absl::Cleanup unpool = [&] { _publisher.UsePool(nullptr); };
   _connection_ctx->SetSideChannel(&batches);
   auto statement =
     BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
@@ -223,6 +229,12 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
 
 bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
                            absl::FunctionRef<void()> wait_space) {
+  duckdb::message::Chain retained;
+  _publisher.RetainConsumed(&retained);
+  absl::Cleanup release = [&] {
+    _publisher.RetainConsumed(nullptr);
+    batches.Release(std::move(retained));
+  };
   try {
     irs::pg::CopyBatchBuilder builder{irs::pg::CopyBatchFormat::Raw,
                                       irs::pg::kCopyBatchBytes};
@@ -234,17 +246,17 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
         wait_space();
       }
       if (!batches.Aborted()) {
-        batches.Push(builder.Take(), {});
+        batches.Push(builder.Take(), std::exchange(retained, {}));
       }
     };
     for (;;) {
-      std::string_view data;
-      auto status = _publisher.NextCopyData(data, irs::pg::kNoWait);
+      std::string_view piece;
+      auto status = _publisher.NextCopyPiece(piece, irs::pg::kNoWait);
       if (status == irs::pg::CopyStatus::Pending) {
         if (batches.Starving()) {
           publish();
         }
-        status = _publisher.NextCopyData(data, irs::pg::kForever);
+        status = _publisher.NextCopyPiece(piece, irs::pg::kForever);
       }
       if (batches.Aborted()) {
         return false;
@@ -253,7 +265,7 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
         case irs::pg::CopyStatus::Pending:
           continue;
         case irs::pg::CopyStatus::Data:
-          builder.Feed(data, false);
+          builder.Feed(piece, true);
           if (builder.Ready()) {
             publish();
           }

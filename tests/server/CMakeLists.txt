@@ -28,7 +28,6 @@ add_library(
     network_http_test.cpp
     network_listen_spec_test.cpp
     network_pg_bind_decoder_test.cpp
-    network_pg_frame_reader_test.cpp
     network_pg_frames_test.cpp
     network_pg_hba_test.cpp
     network_pg_implicit_txn_test.cpp

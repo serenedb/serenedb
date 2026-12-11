@@ -532,9 +532,10 @@ bool PgReplicationClient::StartReplication() {
   return true;
 }
 
-void PgReplicationClient::Outbox::Clear() noexcept {
+void PgReplicationClient::Outbox::Clear(message::ChunkPool& pool) noexcept {
   messages.clear();
   copies.Clear();
+  pool.Give(std::move(received));
   bytes = 0;
 }
 
@@ -554,7 +555,7 @@ void PgReplicationClient::AwaitDrained() {
   _stream.ResetDrained();
   _in_flight = false;
   _last_activity = SteadyMicros();
-  _outboxes[_staging ^ 1].Clear();
+  _outboxes[_staging ^ 1].Clear(_received);
 }
 
 bool PgReplicationClient::Full() const noexcept {
@@ -575,19 +576,23 @@ bool PgReplicationClient::Flush() {
   _in_flight = true;
   _published = true;
   _staging ^= 1;
+  _publisher.RetainConsumed(&_outboxes[_staging].received);
   return true;
 }
 
-bool PgReplicationClient::Enqueue(std::string_view payload, bool in_stream) {
+bool PgReplicationClient::Enqueue(std::string_view payload, bool in_stream,
+                                  bool in_place) {
   if (Full() && !Flush()) {
     return false;
   }
   auto& outbox = _outboxes[_staging];
-  message::Writer writer{outbox.copies};
-  auto* data = writer.Alloc(payload.size());
-  std::memcpy(data, payload.data(), payload.size());
-  writer.Commit(false);
-  payload = {reinterpret_cast<const char*>(data), payload.size()};
+  if (!in_place) {
+    message::Writer writer{outbox.copies};
+    auto* data = writer.Alloc(payload.size());
+    std::memcpy(data, payload.data(), payload.size());
+    writer.Commit(false);
+    payload = {reinterpret_cast<const char*>(data), payload.size()};
+  }
   outbox.bytes += payload.size();
   outbox.messages.push_back(DecodePgOutput(payload, in_stream));
   return true;
@@ -612,7 +617,7 @@ bool PgReplicationClient::ReplayStream(uint32_t xid,
     auto reader = spool->second.Read();
     std::string_view payload;
     while (reader.Next(payload)) {
-      if (!Enqueue(payload, true)) {
+      if (!Enqueue(payload, true, false)) {
         return false;
       }
     }
@@ -641,6 +646,12 @@ void PgReplicationClient::Feeder() {
   _next_tick = _last_activity + kFeedbackTickMicros;
   _pinged_at = _last_activity;
   _reported_at = _last_activity;
+  _publisher.UsePool(&_received);
+  _publisher.RetainConsumed(&_outboxes[_staging].received);
+  absl::Cleanup unretain = [this] {
+    _publisher.RetainConsumed(nullptr);
+    _publisher.UsePool(nullptr);
+  };
   while (!Interrupted() && !_stream.Aborted()) {
     std::string_view payload;
     auto status = _publisher.NextCopyData(payload, irs::pg::kNoWait);
@@ -675,7 +686,7 @@ void PgReplicationClient::Feeder() {
       }
       break;
     }
-    if (!payload.empty() && !Receive(payload)) {
+    if (!payload.empty() && !Receive(payload, _publisher.InPlace())) {
       break;
     }
   }
@@ -685,7 +696,7 @@ void PgReplicationClient::Feeder() {
   _stream.Finish();
 }
 
-bool PgReplicationClient::Receive(std::string_view payload) {
+bool PgReplicationClient::Receive(std::string_view payload, bool in_place) {
   _last_receipt_time.store(NowMicros(), std::memory_order_relaxed);
   _last_activity = SteadyMicros();
   const auto record_lsn = [&](uint64_t lsn) {
@@ -782,7 +793,7 @@ bool PgReplicationClient::Receive(std::string_view payload) {
     if (!_streamed_xid) {
       const bool ok =
         (message.front() != 'B' || !_eager_xid || CancelEager()) &&
-        Enqueue(message, false);
+        Enqueue(message, false, in_place);
       if (message.front() == 'B' || message.front() == 'C') {
         _txn_open = message.front() == 'B';
       }
@@ -816,7 +827,7 @@ bool PgReplicationClient::Receive(std::string_view payload) {
     }
     spool.Append(message);
     if (ok && _eager_xid == _streamed_xid) {
-      ok = Enqueue(message, true);
+      ok = Enqueue(message, true, in_place);
     }
     return ok;
   } catch (const std::exception& ex) {

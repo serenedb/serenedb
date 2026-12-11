@@ -85,6 +85,7 @@ namespace sdb::network::pg {
 using irs::pg::Base64Decode;
 using irs::pg::BuildMd5Response;
 using irs::pg::ConstantTimeEqual;
+using irs::pg::Frame;
 using irs::pg::FrameKind;
 using irs::pg::FrameStatus;
 using irs::pg::kScramKeyLen;
@@ -1702,7 +1703,6 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       this->Stop();
     }
   };
-  constexpr size_t kHeader = 1 + sizeof(uint32_t);
   duckdb::CopyEndMarkerScanner scanner;
   irs::pg::CopyBatchBuilder builder{irs::pg::CopyBatchFormat::Raw,
                                     irs::pg::kCopyBatchBytes};
@@ -1739,7 +1739,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
     co_return {};
   };
   for (;;) {
-    while (this->_recv.ReadableSize() < kHeader) {
+    auto head = _frames.Peek(FrameKind::Typed);
+    while (!head) {
       if (this->SendBroken()) {
         fail(ERRCODE_CONNECTION_EXCEPTION,
              "unexpected EOF during COPY from stdin");
@@ -1751,17 +1752,15 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       if (!this->PullInput()) {
         co_await _feeder_task->Park();
       }
+      head = _frames.Peek(FrameKind::Typed);
     }
-    std::array<uint8_t, kHeader> head;
-    this->_recv.ReadableView(kHeader).CopyTo(head.data());
-    const char type = static_cast<char>(head[0]);
-    const uint32_t length = absl::big_endian::Load32(head.data() + 1);
-    if (length < sizeof(uint32_t)) {
+    const char type = head->type;
+    if (head->length < irs::pg::kInt32) {
       fail(ERRCODE_PROTOCOL_VIOLATION, "invalid COPY message length");
       co_return {};
     }
-    this->_recv.Consume(kHeader);
-    uint64_t body = length - sizeof(uint32_t);
+    this->_recv.Consume(irs::pg::kFrameHeader);
+    uint64_t body = head->length - irs::pg::kInt32;
 
     if (type == PQ_MSG_COPY_DATA) {
       SDB_IF_FAILURE("copy_feeder_throw") {

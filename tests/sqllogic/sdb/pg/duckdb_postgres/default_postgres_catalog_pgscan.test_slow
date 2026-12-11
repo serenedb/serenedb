@@ -33,6 +33,14 @@ CREATE SUBSCRIPTION pgdc_sub CONNECTION 'host=127.0.0.1 port=1' PUBLICATION pgdc
 db error: ERROR: CREATE SUBSCRIPTION is not supported by a postgres catalog
 
 
+query
+WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT a.n + 1 FROM x AS a JOIN x AS b ON a.n = b.n WHERE a.n < 3) SELECT n FROM x ORDER BY n;
+----
+n
+1
+2
+3
+
 statement ok
 PRAGMA sdb_reindex_by_id(999999);
 

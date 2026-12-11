@@ -6,7 +6,7 @@ from pathlib import Path
 
 import services
 
-from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
+from ..scheduler import CRASHED, FAILED, STUCK, Fixture, Outcome, Unit
 from ..servers import RestartingServer, Server, ServerPool, private_outcome
 from . import Skip, plan, skipped
 
@@ -422,7 +422,7 @@ def _shared_run(ctx, args, rel, engine, fixture, label, part=None):
             pool.release(i)
         out = r.outcome(res)
         crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"shared serened died during this unit: {crash}", signature=crash)
         if out.status == FAILED and not out.signature:
             out.detail = _runner_failure(r.log) or out.detail

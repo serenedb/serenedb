@@ -36,7 +36,8 @@ paths:
 
 - A PR's first comment is the CI report (it starts with `<!-- serenedb-ci-report -->`), which only the runs write: the latest run's report, with one line per config, the failures with their first lines, sanitizer report signatures and the coverage of the change, and the earlier runs folded below it with their verdicts. The trigger comment follows it, and only people and the trigger write it; the `spawn-build-bot` label replaces it with a fresh one. `gh run download <id> -n report` fetches `report.json` with every failure.
 - A failed unit reran alone: FLAKY when a rerun passed, deterministic otherwise; the run stays red either way. A crash or a hang (STUCK, with every thread's stack) is critical.
-- A unit that also failed on main or in another PR within a week says where (`also failed in main (asan, 2 run(s), ...)`).
+- A shared serened that dies takes every unit running on it to CRASHED with its crash, a unit whose records all passed too: a file whose statements accept any error (`statement maybe .*`) passes over a dead connection, and may be the one that crashed it.
+- A unit that also failed on main or in another PR within a week says where (`also failed in main (asan, 2 run(s), ...)`). A shared server's crash and a failure of the randomized suites (cancellation, sqlsmith, stress) match by their signature instead: their unit names a server slot or a suite, not a test.
 - `gh run download <id> -n failure-<config>-<location>` (with `-<shard>` for a config tested in shards) fetches the failed units' logs, server logs, sanitizer reports and stacks; `gh run view <id> --log-failed` shows each shard's summary.
 - A failure whose fix isn't simple is skipped in that config with an issue: a line in `scripts/ci/skips/<config>.txt` (unit glob, kind, reason with the issue), never a retry or a weaker test.
 

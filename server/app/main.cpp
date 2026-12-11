@@ -20,15 +20,21 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/config.h>
+#include <absl/strings/str_format.h>
 #include <pthread.h>
 
 #include <cstddef>
+#include <cstdlib>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 
 #include "app/command.h"
 #include "server/utils/asio_ns.h"
 #include "server/utils/init.h"
+
+#if defined(__GLIBC__) && SDB_STATIC
+#include <nss.h>
+#endif
 
 namespace {
 
@@ -47,10 +53,34 @@ void SetLargeThreadStackSize() {
 #endif
 }
 
+void UseBuiltinNameServices() {
+#if defined(__GLIBC__) && SDB_STATIC
+  struct Database {
+    const char* name;
+    const char* services;
+  };
+  constexpr Database kDatabases[] = {
+    {"aliases", "files"},   {"ethers", "files"},       {"group", "files"},
+    {"gshadow", "files"},   {"hosts", "files dns"},    {"initgroups", "files"},
+    {"netgroup", "files"},  {"networks", "files dns"}, {"passwd", "files"},
+    {"protocols", "files"}, {"publickey", "files"},    {"rpc", "files"},
+    {"services", "files"},  {"shadow", "files"},
+  };
+  for (const auto& database : kDatabases) {
+    if (__nss_configure_lookup(database.name, database.services) != 0) {
+      absl::FPrintF(stderr, "cannot limit the name service database %s to %s\n",
+                    database.name, database.services);
+      std::exit(EXIT_FAILURE);
+    }
+  }
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
   irs::CheckCpuFeatures(argv[0]);
+  UseBuiltinNameServices();
   sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();
   irs::InitOptimizeRules();

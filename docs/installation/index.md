@@ -62,6 +62,8 @@ Memory use scales with your dataset size, index size and query concurrency. Full
 | **macOS** | No native binary yet — run it with [Docker](./docker.md). |
 | **Windows** | No native binary yet — run it with [Docker](./docker.md). |
 
+Release binaries look users, groups and host names up in `/etc/passwd`, `/etc/group`, `/etc/hosts` and DNS only. Sources that `/etc/nsswitch.conf` adds through modules, such as sssd, LDAP, systemd or mDNS, are skipped: a statically linked program cannot load them.
+
 ### Open file limit
 
 SereneDB keeps many data and index files open at once, so the process needs a high open-file limit. The `.deb` service sets this for you (`LimitNOFILE=131072`). For a [shell-script](./shell-script.md) or [tarball](./tarball.md) install, raise it yourself before starting the server:

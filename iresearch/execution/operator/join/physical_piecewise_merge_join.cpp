@@ -739,7 +739,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(ExecutionConte
 			if (gstate.table->found_match) {
 				//	Absolute position of the block + start position inside that block
 				for (idx_t i = 0; i < result_count; i++) {
-					gstate.table->found_match[state.right_base + right_info.rhs[sel->get_index(i)]] = true;
+					StoreRacy(gstate.table->found_match[state.right_base + right_info.rhs[sel->get_index(i)]], true);
 				}
 			}
 			chunk.Verify(context.client.db);

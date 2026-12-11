@@ -1856,13 +1856,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
       co_await WaitCopyInput();
     }
     std::array<uint8_t, kHeader> head;
-    {
-      size_t off = 0;
-      for (const auto buffer : this->_recv.ReadableView(kHeader)) {
-        std::memcpy(head.data() + off, buffer.data(), buffer.size());
-        off += buffer.size();
-      }
-    }
+    this->_recv.ReadableView(kHeader).CopyTo(head.data());
     const char type = static_cast<char>(head[0]);
     const uint32_t length = absl::big_endian::Load32(head.data() + 1);
     if (length < sizeof(uint32_t)) {

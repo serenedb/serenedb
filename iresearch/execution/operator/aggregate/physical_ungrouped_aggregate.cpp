@@ -223,6 +223,9 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(ClientContext &co
 		auto &aggr = aggregate->Cast<BoundAggregateExpression>();
 		// initialize the payload chunk
 		for (auto &child : aggr.GetChildren()) {
+			if (child->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+				written_columns.push_back(payload_types.size());
+			}
 			payload_types.push_back(child->GetReturnType());
 			child_executor.AddExpression(*child);
 		}
@@ -235,7 +238,9 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(ClientContext &co
 }
 
 void UngroupedAggregateExecuteState::Reset() {
-	aggregate_input_chunk.Reset();
+	for (auto column : written_columns) {
+		aggregate_input_chunk.ResetColumn(column);
+	}
 }
 
 void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState &state, DataChunk &input) {

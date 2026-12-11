@@ -96,7 +96,7 @@ void permute_dist(distribution *d, int needed, seed_t *seed, DBGenContext *ctx);
  * value; otherwise return the default supplied
  */
 const char *tpch_env_config(const char *var, const char *dflt) {
-	char *evar;
+	static char *evar;
 
 	if ((evar = getenv(var)) != NULL)
 		return (evar);
@@ -162,7 +162,7 @@ static char read_line_into_buffer(char *buffer, size_t bufsiz, const char **src)
  */
 void read_dist(const char *path, const char *name, distribution *target) {
 	const char *src = dists_dss;
-	char line[256], keyword[256], token[256], *c;
+	char line[256], token[256], *c;
 	long weight, count = 0, name_set = 0;
 
 	while (read_line_into_buffer(line, sizeof(line), &src)) {
@@ -174,11 +174,9 @@ void read_dist(const char *path, const char *name, distribution *target) {
 			continue;
 
 		if (!name_set) {
-			if (sscanf(line, "%255s %255s", keyword, token) != 2)
+			if (dsscasecmp(strtok(line, "\n\t "), "BEGIN"))
 				continue;
-			if (dsscasecmp(keyword, "BEGIN"))
-				continue;
-			if (dsscasecmp(token, name))
+			if (dsscasecmp(strtok(NULL, "\n\t "), name))
 				continue;
 			name_set = 1;
 			continue;

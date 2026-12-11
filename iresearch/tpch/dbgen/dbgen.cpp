@@ -214,11 +214,11 @@ static void AppendRandomAlphaNumeric(tpch_append_information &info, int average_
 	result.Finalize();
 }
 
-static void AppendText(tpch_append_information &info, int average_length, seed_t *seed, DBGenContext *ctx) {
+static void AppendText(tpch_append_information &info, int average_length, seed_t *seed, DBGenTextPool &text_pool) {
 	const char *source;
 	auto length =
-	    dbg_text_source(int(average_length * V_STR_LOW), int(average_length * V_STR_HGH), seed, &source, ctx);
-	// Text pool memory is stable until the generator frees its distributions, after all pending chunks are appended.
+	    dbg_text_source(int(average_length * V_STR_LOW), int(average_length * V_STR_HGH), seed, &source, text_pool);
+	// Text pool memory is stable until the generator frees its text pool, after all pending chunks have been appended.
 	append_string_reference(info, source, NumericCast<idx_t>(length));
 }
 
@@ -259,7 +259,6 @@ static DSS_HUGE PartSuppBridge(DBGenContext *ctx, DSS_HUGE part_key, DSS_HUGE su
 }
 
 static void AppendPartName(tpch_append_information &info, DBGenContext *ctx) {
-	auto &colors = ctx->dists->colors;
 	permute_dist(&colors, P_NAME_SCL, &ctx->Seed[P_NAME_SD], ctx);
 	idx_t length = 0;
 	for (idx_t i = 0; i < P_NAME_SCL; i++) {
@@ -285,7 +284,7 @@ static void AppendPartName(tpch_append_information &info, DBGenContext *ctx) {
 static void AppendSupplierComment(tpch_append_information &info, DBGenContext *ctx) {
 	const char *source;
 	auto length = dbg_text_source(int(S_CMNT_LEN * V_STR_LOW), int(S_CMNT_LEN * V_STR_HGH), &ctx->Seed[S_CMNT_SD],
-	                              &source, ctx);
+	                              &source, *ctx->text_pool);
 	// Supplier comments can be patched with BBB text, so they need writable vector-owned storage.
 	auto &result = append_empty_string(info, NumericCast<idx_t>(length));
 	auto target = result.GetDataWriteable();
@@ -339,13 +338,13 @@ static void GenerateOrderLine(DSS_HUGE index, tpch_append_information *info, DBG
 
 	DSS_HUGE order_date;
 	RANDOM(order_date, O_ODATE_MIN, O_ODATE_MAX, &ctx->Seed[O_ODATE_SD]);
-	auto order_priority = PickDistribution(&ctx->dists->o_priority_set, &ctx->Seed[O_PRIO_SD]);
+	auto order_priority = PickDistribution(&o_priority_set, &ctx->Seed[O_PRIO_SD]);
 	DSS_HUGE clerk_number;
 	RANDOM(clerk_number, 1, MAX((ctx->scale_factor * O_CLRK_SCL), O_CLRK_SCL), &ctx->Seed[O_CLRK_SD]);
 	const char *order_comment;
 	auto order_comment_length =
 	    dbg_text_source(int(O_CMNT_LEN * V_STR_LOW), int(O_CMNT_LEN * V_STR_HGH), &ctx->Seed[O_CMNT_SD],
-	                    &order_comment, ctx);
+	                    &order_comment, *ctx->text_pool);
 
 	DSS_HUGE line_count;
 	RANDOM(line_count, O_LCNT_MIN, O_LCNT_MAX, &ctx->Seed[O_LCNT_SD]);
@@ -357,12 +356,12 @@ static void GenerateOrderLine(DSS_HUGE index, tpch_append_information *info, DBG
 		RANDOM(quantity, L_QTY_MIN, L_QTY_MAX, &ctx->Seed[L_QTY_SD]);
 		RANDOM(discount, L_DCNT_MIN, L_DCNT_MAX, &ctx->Seed[L_DCNT_SD]);
 		RANDOM(tax, L_TAX_MIN, L_TAX_MAX, &ctx->Seed[L_TAX_SD]);
-		auto ship_instruct = PickDistribution(&ctx->dists->l_instruct_set, &ctx->Seed[L_SHIP_SD]);
-		auto ship_mode = PickDistribution(&ctx->dists->l_smode_set, &ctx->Seed[L_SMODE_SD]);
+		auto ship_instruct = PickDistribution(&l_instruct_set, &ctx->Seed[L_SHIP_SD]);
+		auto ship_mode = PickDistribution(&l_smode_set, &ctx->Seed[L_SMODE_SD]);
 		const char *line_comment;
 		auto line_comment_length =
 		    dbg_text_source(int(L_CMNT_LEN * V_STR_LOW), int(L_CMNT_LEN * V_STR_HGH), &ctx->Seed[L_CMNT_SD],
-		                    &line_comment, ctx);
+		                    &line_comment, *ctx->text_pool);
 		if (ctx->scale_factor >= 30000) {
 			dss_random64(&part_key, L_PKEY_MIN, L_PKEY_MAX, &ctx->Seed[L_PKEY_SD]);
 		} else {
@@ -384,7 +383,7 @@ static void GenerateOrderLine(DSS_HUGE index, tpch_append_information *info, DBG
 
 		char return_flag = 'N';
 		if (receipt_date <= CURRENT_DATE_RAW) {
-			return_flag = PickDistribution(&ctx->dists->l_rflag_set, &ctx->Seed[L_RFLG_SD]).data[0];
+			return_flag = PickDistribution(&l_rflag_set, &ctx->Seed[L_RFLG_SD]).data[0];
 		}
 		char line_status;
 		if (ship_date <= CURRENT_DATE_RAW) {
@@ -442,7 +441,7 @@ static void GenerateSupplier(DSS_HUGE index, tpch_append_information *info, DBGe
 	AppendTaggedNumber(append_info, S_NAME_TAG, sizeof(S_NAME_TAG) - 1, index, 9);
 	AppendRandomAlphaNumeric(append_info, S_ADDR_LEN, &ctx->Seed[S_ADDR_SD]);
 	DSS_HUGE nation_code;
-	RANDOM(nation_code, 0, ctx->dists->nations.count - 1, &ctx->Seed[S_NTRG_SD]);
+	RANDOM(nation_code, 0, nations.count - 1, &ctx->Seed[S_NTRG_SD]);
 	append_int32(append_info, NumericCast<int32_t>(nation_code));
 	AppendPhone(append_info, nation_code, &ctx->Seed[S_PHNE_SD]);
 	DSS_HUGE acctbal;
@@ -459,14 +458,14 @@ static void GenerateCustomer(DSS_HUGE index, tpch_append_information *info, DBGe
 	AppendTaggedNumber(append_info, C_NAME_TAG, sizeof(C_NAME_TAG) - 1, index, 9);
 	AppendRandomAlphaNumeric(append_info, C_ADDR_LEN, &ctx->Seed[C_ADDR_SD]);
 	DSS_HUGE nation_code;
-	RANDOM(nation_code, 0, ctx->dists->nations.count - 1, &ctx->Seed[C_NTRG_SD]);
+	RANDOM(nation_code, 0, nations.count - 1, &ctx->Seed[C_NTRG_SD]);
 	append_int32(append_info, NumericCast<int32_t>(nation_code));
 	AppendPhone(append_info, nation_code, &ctx->Seed[C_PHNE_SD]);
 	DSS_HUGE acctbal;
 	RANDOM(acctbal, C_ABAL_MIN, C_ABAL_MAX, &ctx->Seed[C_ABAL_SD]);
 	append_decimal(append_info, acctbal);
-	AppendDistribution(append_info, &ctx->dists->c_mseg_set, &ctx->Seed[C_MSEG_SD]);
-	AppendText(append_info, C_CMNT_LEN, &ctx->Seed[C_CMNT_SD], ctx);
+	AppendDistribution(append_info, &c_mseg_set, &ctx->Seed[C_MSEG_SD]);
+	AppendText(append_info, C_CMNT_LEN, &ctx->Seed[C_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -481,13 +480,13 @@ static void GeneratePartAndPartsupp(DSS_HUGE index, tpch_append_information *inf
 	DSS_HUGE brand;
 	RANDOM(brand, P_BRND_MIN, P_BRND_MAX, &ctx->Seed[P_BRND_SD]);
 	AppendBrand(part_info, manufacturer, brand);
-	AppendDistribution(part_info, &ctx->dists->p_types_set, &ctx->Seed[P_TYPE_SD]);
+	AppendDistribution(part_info, &p_types_set, &ctx->Seed[P_TYPE_SD]);
 	DSS_HUGE size;
 	RANDOM(size, P_SIZE_MIN, P_SIZE_MAX, &ctx->Seed[P_SIZE_SD]);
 	append_int32(part_info, NumericCast<int32_t>(size));
-	AppendDistribution(part_info, &ctx->dists->p_cntr_set, &ctx->Seed[P_CNTR_SD]);
+	AppendDistribution(part_info, &p_cntr_set, &ctx->Seed[P_CNTR_SD]);
 	append_decimal(part_info, RetailPrice(index));
-	AppendText(part_info, P_CMNT_LEN, &ctx->Seed[P_CMNT_SD], ctx);
+	AppendText(part_info, P_CMNT_LEN, &ctx->Seed[P_CMNT_SD], *ctx->text_pool);
 	append_end_row(part_info);
 
 	auto &partsupp_info = info[PSUPP];
@@ -501,7 +500,7 @@ static void GeneratePartAndPartsupp(DSS_HUGE index, tpch_append_information *inf
 		DSS_HUGE supply_cost;
 		RANDOM(supply_cost, PS_SCST_MIN, PS_SCST_MAX, &ctx->Seed[PS_SCST_SD]);
 		append_decimal(partsupp_info, supply_cost);
-		AppendText(partsupp_info, PS_CMNT_LEN, &ctx->Seed[PS_CMNT_SD], ctx);
+		AppendText(partsupp_info, PS_CMNT_LEN, &ctx->Seed[PS_CMNT_SD], *ctx->text_pool);
 		append_end_row(partsupp_info);
 	}
 }
@@ -510,10 +509,9 @@ static void GenerateNation(DSS_HUGE index, tpch_append_information *info, DBGenC
 	auto &append_info = info[NATION];
 	append_begin_row(append_info);
 	append_int32(append_info, NumericCast<int32_t>(index - 1));
-	auto &nation = ctx->dists->nations.list[index - 1];
-	append_string_reference(append_info, nation.text, NumericCast<idx_t>(nation.length));
-	append_int32(append_info, NumericCast<int32_t>(nation.weight));
-	AppendText(append_info, N_CMNT_LEN, &ctx->Seed[N_CMNT_SD], ctx);
+	append_string_reference(append_info, nations.list[index - 1].text, NumericCast<idx_t>(nations.list[index - 1].length));
+	append_int32(append_info, NumericCast<int32_t>(nations.list[index - 1].weight));
+	AppendText(append_info, N_CMNT_LEN, &ctx->Seed[N_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -521,9 +519,8 @@ static void GenerateRegion(DSS_HUGE index, tpch_append_information *info, DBGenC
 	auto &append_info = info[REGION];
 	append_begin_row(append_info);
 	append_int32(append_info, NumericCast<int32_t>(index - 1));
-	auto &region = ctx->dists->regions.list[index - 1];
-	append_string_reference(append_info, region.text, NumericCast<idx_t>(region.length));
-	AppendText(append_info, R_CMNT_LEN, &ctx->Seed[R_CMNT_SD], ctx);
+	append_string_reference(append_info, regions.list[index - 1].text, NumericCast<idx_t>(regions.list[index - 1].length));
+	AppendText(append_info, R_CMNT_LEN, &ctx->Seed[R_CMNT_SD], *ctx->text_pool);
 	append_end_row(append_info);
 }
 
@@ -1035,13 +1032,13 @@ public:
 		auto &catalog = Catalog::GetCatalog(context, catalog_name);
 		parameters = make_uniq<TPCHDBgenParameters>(context, catalog, schema, suffix);
 
-		distributions = make_uniq<DBGenDistributions>();
-		base_context.dists = distributions.get();
 		load_dists(TEXT_POOL_SIZE, &base_context);
+		text_pool = make_uniq<DBGenTextPool>();
+		base_context.text_pool = text_pool.get();
 		SDB_PARK_ONCE_ON_FAILURE("dbgen_after_load");
 		/* have to do this after init */
-		base_context.tdefs[NATION].base = distributions->nations.count;
-		base_context.tdefs[REGION].base = distributions->regions.count;
+		base_context.tdefs[NATION].base = nations.count;
+		base_context.tdefs[REGION].base = regions.count;
 
 #ifndef DUCKDB_NO_THREADS
 		auto thread_count = TaskScheduler::QueryThreads(context);
@@ -1307,8 +1304,7 @@ private:
 		if (parameters) {
 			parameters->Finish();
 		}
-		base_context.dists = nullptr;
-		distributions.reset();
+		text_pool.reset();
 		generated_work.store(total_work);
 		flushed_work.store(total_work);
 		finished.store(true);
@@ -1321,7 +1317,7 @@ private:
 	int current_step;
 	DBGenContext base_context;
 	unique_ptr<TPCHDBgenParameters> parameters;
-	unique_ptr<DBGenDistributions> distributions;
+	unique_ptr<DBGenTextPool> text_pool;
 	atomic<bool> finished {false};
 	DBGenMode mode = DBGenMode::SEQUENTIAL;
 	atomic<idx_t> generated_work {0};

@@ -31,7 +31,9 @@
 
 #include "iresearch/tpch/dbgen/config.h"
 #include "iresearch/tpch/dbgen/shared.h"
+#include "iresearch/tpch/dbgen/text_pool_checkpoints.h"
 
+#include <atomic>
 #include <memory>
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,56 +178,49 @@ void dump_seeds_ds(int t, seed_t *seeds);
 #define TEXT_POOL_SIZE  (300 * 1024 * 1024) /* size of the pseudo-text pool */
 #define RNG_PER_SENT    27  /* max number of RNG calls per sentence */
 
-struct DBGenTextPool;
+enum class TextPoolChunkState : uint8_t { EMPTY = 0, GENERATING = 1, READY = 2 };
 
-struct DBGenTextPoolDeleter {
-	void operator()(DBGenTextPool *pool) const;
-};
-
-struct DBGenDistributions {
-	DBGenDistributions() = default;
-	DBGenDistributions(const DBGenDistributions &) = delete;
-	DBGenDistributions &operator=(const DBGenDistributions &) = delete;
-	~DBGenDistributions();
-
-	distribution nations {};
-	distribution regions {};
-	distribution o_priority_set {};
-	distribution l_instruct_set {};
-	distribution l_smode_set {};
-	distribution l_category_set {};
-	distribution l_rflag_set {};
-	distribution c_mseg_set {};
-	distribution colors {};
-	distribution p_types_set {};
-	distribution p_cntr_set {};
-
-	/* distributions that control text generation */
-	distribution articles {};
-	distribution nouns {};
-	distribution adjectives {};
-	distribution adverbs {};
-	distribution prepositions {};
-	distribution verbs {};
-	distribution terminators {};
-	distribution auxillaries {};
-	distribution np {};
-	distribution vp {};
-	distribution grammar {};
-
-	std::unique_ptr<DBGenTextPool, DBGenTextPoolDeleter> text_pool;
+struct DBGenTextPool {
+	std::unique_ptr<char[]> text = std::make_unique_for_overwrite<char[]>(TEXT_POOL_SIZE);
+	std::atomic<TextPoolChunkState> chunk_state[TEXT_POOL_CHUNK_COUNT];
 };
 
 void init_text_pool PROTO((long bSize, DBGenContext *ctx));
 
-void dbg_text PROTO((char *t, int min, int max, seed_t *seed, DBGenContext *ctx));
-int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source, DBGenContext *ctx));
+void dbg_text PROTO((char *t, int min, int max, seed_t *seed));
+int dbg_text_source PROTO((int min, int max, seed_t *seed, const char **source, DBGenTextPool &pool));
 
 #ifdef DECLARER
 #define EXTERN
 #else
 #define EXTERN extern
 #endif /* DECLARER */
+
+EXTERN distribution nations;
+EXTERN distribution nations2;
+EXTERN distribution regions;
+EXTERN distribution o_priority_set;
+EXTERN distribution l_instruct_set;
+EXTERN distribution l_smode_set;
+EXTERN distribution l_category_set;
+EXTERN distribution l_rflag_set;
+EXTERN distribution c_mseg_set;
+EXTERN distribution colors;
+EXTERN distribution p_types_set;
+EXTERN distribution p_cntr_set;
+
+/* distributions that control text generation */
+EXTERN distribution articles;
+EXTERN distribution nouns;
+EXTERN distribution adjectives;
+EXTERN distribution adverbs;
+EXTERN distribution prepositions;
+EXTERN distribution verbs;
+EXTERN distribution terminators;
+EXTERN distribution auxillaries;
+EXTERN distribution np;
+EXTERN distribution vp;
+EXTERN distribution grammar;
 
 EXTERN int refresh;
 EXTERN int resume;
@@ -562,7 +557,7 @@ struct DBGenContext {
 
 	long scale_factor = 1;
 	long *permute = NULL;
-	DBGenDistributions *dists = NULL;
+	DBGenTextPool *text_pool = NULL;
 };
 
 #endif /* DSS_H */

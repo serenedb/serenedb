@@ -77,7 +77,7 @@ using duckdb::idx_t;
 using duckdb::InternalException;
 using duckdb::MinValue;
 
-static char *gen_text(char *dest, seed_t *seed, const distribution *s) {
+static char *gen_text(char *dest, seed_t *seed, distribution *s) {
 	long i = 0;
 	DSS_HUGE j;
 
@@ -101,36 +101,15 @@ static char *gen_text(char *dest, seed_t *seed, const distribution *s) {
 #define VERBS_MAX_WEIGHT 174
 #define PREPOSITIONS_MAX_WEIGHT 456
 
-/*
- * The text pool is 300MiB of pseudo-text in one contiguous arena, split into chunks that are generated in
- * place on first use. Every chunk starts from a precomputed checkpoint (sentence offset + RNG state), so
- * chunks are independent of each other and can be generated in parallel by the dbgen worker threads.
- * Untouched chunks cost no physical memory.
- */
-static_assert(TEXT_POOL_SIZE == ((long)TEXT_POOL_CHUNK_COUNT << TEXT_POOL_CHUNK_SHIFT),
-              "text pool checkpoints do not match TEXT_POOL_SIZE");
-static_assert((idx_t(1) << TEXT_POOL_CHUNK_SHIFT) == DEFAULT_BLOCK_ALLOC_SIZE,
-              "a text pool chunk is sized like a memory block");
-
-enum class TextPoolChunkState : uint8_t { EMPTY = 0, GENERATING = 1, READY = 2 };
-
-struct DBGenTextPool {
-	explicit DBGenTextPool(const DBGenDistributions &dists) : dists(dists) {
-	}
-
-	const DBGenDistributions &dists;
-	char *noun_index[NOUN_MAX_WEIGHT + 1];
-	char *adjectives_index[ADJECTIVES_MAX_WEIGHT + 1];
-	char *adverbs_index[ADVERBS_MAX_WEIGHT + 1];
-	char *auxillaries_index[AUXILLARIES_MAX_WEIGHT + 1];
-	char *verbs_index[VERBS_MAX_WEIGHT + 1];
-	char *prepositions_index[PREPOSITIONS_MAX_WEIGHT + 1];
-	duckdb::unsafe_unique_array<char> text;
-	std::atomic<TextPoolChunkState> chunk_state[TEXT_POOL_CHUNK_COUNT];
-};
+static char *noun_index[NOUN_MAX_WEIGHT + 1];
+static char *adjectives_index[ADJECTIVES_MAX_WEIGHT + 1];
+static char *adverbs_index[ADVERBS_MAX_WEIGHT + 1];
+static char *auxillaries_index[AUXILLARIES_MAX_WEIGHT + 1];
+static char *verbs_index[VERBS_MAX_WEIGHT + 1];
+static char *prepositions_index[PREPOSITIONS_MAX_WEIGHT + 1];
 
 // generate a lookup table for weight -> str
-static void gen_index(char **index, const distribution *s) {
+static void gen_index(char **index, distribution *s) {
 	for (size_t w = 0; w <= s->list[s->count - 1].weight; w++) {
 		long i = 0;
 		while (s->list[i].weight < w)
@@ -139,7 +118,7 @@ static void gen_index(char **index, const distribution *s) {
 	}
 }
 
-static char *gen_text_index(char *dest, seed_t *seed, char *const *index, const distribution *s) {
+static char *gen_text_index(char *dest, seed_t *seed, char **index, distribution *s) {
 	DSS_HUGE j;
 
 	RANDOM(j, 1, s->list[s->count - 1].weight, seed);
@@ -153,75 +132,72 @@ static char *gen_text_index(char *dest, seed_t *seed, char *const *index, const 
 	return dest + ind + 1;
 }
 
-static char *gen_vp(char *dest, seed_t *seed, const DBGenTextPool &pool) {
-	auto &d = pool.dists;
+static char *gen_vp(char *dest, seed_t *seed) {
 	DSS_HUGE j;
-	RANDOM(j, 1, d.vp.list[d.vp.count - 1].weight, seed);
+	RANDOM(j, 1, vp.list[vp.count - 1].weight, seed);
 	int index = 0;
-	index += d.vp.list[0].weight < j;
-	index += d.vp.list[1].weight < j;
-	index += d.vp.list[2].weight < j;
+	index += vp.list[0].weight < j;
+	index += vp.list[1].weight < j;
+	index += vp.list[2].weight < j;
 
 	if (index == 0) {
-		dest = gen_text_index(dest, seed, pool.verbs_index, &d.verbs);
+		dest = gen_text_index(dest, seed, verbs_index, &verbs);
 	} else if (index == 1) {
-		dest = gen_text_index(dest, seed, pool.auxillaries_index, &d.auxillaries);
-		dest = gen_text_index(dest, seed, pool.verbs_index, &d.verbs);
+		dest = gen_text_index(dest, seed, auxillaries_index, &auxillaries);
+		dest = gen_text_index(dest, seed, verbs_index, &verbs);
 	} else if (index == 2) {
-		dest = gen_text_index(dest, seed, pool.verbs_index, &d.verbs);
-		dest = gen_text_index(dest, seed, pool.adverbs_index, &d.adverbs);
+		dest = gen_text_index(dest, seed, verbs_index, &verbs);
+		dest = gen_text_index(dest, seed, adverbs_index, &adverbs);
 	} else {
-		dest = gen_text_index(dest, seed, pool.auxillaries_index, &d.auxillaries);
-		dest = gen_text_index(dest, seed, pool.verbs_index, &d.verbs);
-		dest = gen_text_index(dest, seed, pool.adverbs_index, &d.adverbs);
+		dest = gen_text_index(dest, seed, auxillaries_index, &auxillaries);
+		dest = gen_text_index(dest, seed, verbs_index, &verbs);
+		dest = gen_text_index(dest, seed, adverbs_index, &adverbs);
 	}
 	return dest;
 }
 
-static char *gen_np(char *dest, seed_t *seed, const DBGenTextPool &pool) {
-	auto &d = pool.dists;
+static char *gen_np(char *dest, seed_t *seed) {
 	DSS_HUGE j;
-	RANDOM(j, 1, d.np.list[d.np.count - 1].weight, seed);
+	RANDOM(j, 1, np.list[np.count - 1].weight, seed);
 	int index = 0;
-	index += d.np.list[0].weight < j;
-	index += d.np.list[1].weight < j;
-	index += d.np.list[2].weight < j;
+	index += np.list[0].weight < j;
+	index += np.list[1].weight < j;
+	index += np.list[2].weight < j;
 
 	if (index == 0) {
-		dest = gen_text_index(dest, seed, pool.noun_index, &d.nouns);
+		dest = gen_text_index(dest, seed, noun_index, &nouns);
 	} else if (index == 1) {
-		dest = gen_text_index(dest, seed, pool.adjectives_index, &d.adjectives);
-		dest = gen_text_index(dest, seed, pool.noun_index, &d.nouns);
+		dest = gen_text_index(dest, seed, adjectives_index, &adjectives);
+		dest = gen_text_index(dest, seed, noun_index, &nouns);
 	} else if (index == 2) {
-		dest = gen_text_index(dest, seed, pool.adjectives_index, &d.adjectives);
+		dest = gen_text_index(dest, seed, adjectives_index, &adjectives);
 		dest[-1] = ',';
 		*(dest++) = ' ';
-		dest = gen_text_index(dest, seed, pool.adjectives_index, &d.adjectives);
-		dest = gen_text_index(dest, seed, pool.noun_index, &d.nouns);
+		dest = gen_text_index(dest, seed, adjectives_index, &adjectives);
+		dest = gen_text_index(dest, seed, noun_index, &nouns);
 	} else {
-		dest = gen_text_index(dest, seed, pool.adverbs_index, &d.adverbs);
-		dest = gen_text_index(dest, seed, pool.adjectives_index, &d.adjectives);
-		dest = gen_text_index(dest, seed, pool.noun_index, &d.nouns);
+		dest = gen_text_index(dest, seed, adverbs_index, &adverbs);
+		dest = gen_text_index(dest, seed, adjectives_index, &adjectives);
+		dest = gen_text_index(dest, seed, noun_index, &nouns);
 	}
 	return dest;
 }
 
-static char *gen_preposition(char *dest, seed_t *seed, const DBGenTextPool &pool) {
-	dest = gen_text_index(dest, seed, pool.prepositions_index, &pool.dists.prepositions);
+static char *gen_preposition(char *dest, seed_t *seed) {
+	dest = gen_text_index(dest, seed, prepositions_index, &prepositions);
 	*(dest++) = 't';
 	*(dest++) = 'h';
 	*(dest++) = 'e';
 	*(dest++) = ' ';
-	return gen_np(dest, seed, pool);
+	return gen_np(dest, seed);
 }
 
-static char *gen_terminator(char *dest, seed_t *seed, const DBGenTextPool &pool) {
-	dest = gen_text(--dest, seed, &pool.dists.terminators);
+static char *gen_terminator(char *dest, seed_t *seed) {
+	dest = gen_text(--dest, seed, &terminators);
 	return dest - 1;
 }
 
-static char *gen_sentence(char *dest, seed_t *seed, const DBGenTextPool &pool) {
-	auto &grammar = pool.dists.grammar;
+static char *gen_sentence(char *dest, seed_t *seed) {
 	const char *cptr;
 	int i;
 
@@ -235,38 +211,49 @@ static char *gen_sentence(char *dest, seed_t *seed, const DBGenTextPool &pool) {
 	cptr = grammar.list[index].text;
 
 	if (index == 0) {
-		dest = gen_np(dest, seed, pool);
-		dest = gen_vp(dest, seed, pool);
-		dest = gen_terminator(dest, seed, pool);
+		dest = gen_np(dest, seed);
+		dest = gen_vp(dest, seed);
+		dest = gen_terminator(dest, seed);
 	} else if (index == 1) {
-		dest = gen_np(dest, seed, pool);
-		dest = gen_vp(dest, seed, pool);
-		dest = gen_preposition(dest, seed, pool);
-		dest = gen_terminator(dest, seed, pool);
+		dest = gen_np(dest, seed);
+		dest = gen_vp(dest, seed);
+		dest = gen_preposition(dest, seed);
+		dest = gen_terminator(dest, seed);
 	} else if (index == 2) {
-		dest = gen_np(dest, seed, pool);
-		dest = gen_vp(dest, seed, pool);
-		dest = gen_np(dest, seed, pool);
-		dest = gen_terminator(dest, seed, pool);
+		dest = gen_np(dest, seed);
+		dest = gen_vp(dest, seed);
+		dest = gen_np(dest, seed);
+		dest = gen_terminator(dest, seed);
 	} else if (index == 3) {
-		dest = gen_np(dest, seed, pool);
-		dest = gen_preposition(dest, seed, pool);
-		dest = gen_vp(dest, seed, pool);
-		dest = gen_np(dest, seed, pool);
-		dest = gen_terminator(dest, seed, pool);
+		dest = gen_np(dest, seed);
+		dest = gen_preposition(dest, seed);
+		dest = gen_vp(dest, seed);
+		dest = gen_np(dest, seed);
+		dest = gen_terminator(dest, seed);
 	} else {
-		dest = gen_np(dest, seed, pool);
-		dest = gen_preposition(dest, seed, pool);
-		dest = gen_vp(dest, seed, pool);
-		dest = gen_preposition(dest, seed, pool);
-		dest = gen_terminator(dest, seed, pool);
+		dest = gen_np(dest, seed);
+		dest = gen_preposition(dest, seed);
+		dest = gen_vp(dest, seed);
+		dest = gen_preposition(dest, seed);
+		dest = gen_terminator(dest, seed);
 	}
 	*dest = ' ';
 	return dest + 1;
 }
 
+/*
+ * The text pool is 300MiB of pseudo-text in one contiguous arena, split into chunks that are generated in
+ * place on first use. Every chunk starts from a precomputed checkpoint (sentence offset + RNG state), so
+ * chunks are independent of each other and can be generated in parallel by the dbgen worker threads.
+ * Untouched chunks cost no physical memory.
+ */
+static_assert(TEXT_POOL_SIZE == ((long)TEXT_POOL_CHUNK_COUNT << TEXT_POOL_CHUNK_SHIFT),
+              "text pool checkpoints do not match TEXT_POOL_SIZE");
+static_assert((idx_t(1) << TEXT_POOL_CHUNK_SHIFT) == DEFAULT_BLOCK_ALLOC_SIZE,
+              "a text pool chunk is sized like a memory block");
+
 // generate the bytes [chunk_start, chunk_end) in place
-static void gen_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
+static void gen_text_pool_chunk(char *text_pool, idx_t chunk) {
 	auto &start_checkpoint = TEXT_POOL_CHECKPOINTS[chunk];
 	auto &end_checkpoint = TEXT_POOL_CHECKPOINTS[chunk + 1];
 	const idx_t chunk_start = chunk << TEXT_POOL_CHUNK_SHIFT;
@@ -283,13 +270,13 @@ static void gen_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
 		// the sentence covering the chunk end must match the next checkpoint
 		sentence_start = pos;
 		sentence_seed = seed.value;
-		auto length = idx_t(gen_sentence(sentence, &seed, pool) - sentence);
+		auto length = idx_t(gen_sentence(sentence, &seed) - sentence);
 		D_ASSERT(length <= TEXT_POOL_MAX_SENTENCE_LEN);
 		// copy the part of the sentence that falls inside this chunk
 		idx_t copy_begin = pos < chunk_start ? chunk_start - pos : 0;
 		idx_t copy_end = MinValue<idx_t>(length, chunk_end - pos);
 		if (copy_begin < copy_end) {
-			memcpy(pool.text.get() + (pos + copy_begin), sentence + copy_begin, copy_end - copy_begin);
+			memcpy(text_pool + (pos + copy_begin), sentence + copy_begin, copy_end - copy_begin);
 		}
 		pos += length;
 	}
@@ -312,7 +299,7 @@ static void ensure_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
 	if (current == TextPoolChunkState::EMPTY &&
 	    state.compare_exchange_strong(current, TextPoolChunkState::GENERATING, std::memory_order_acq_rel)) {
 		try {
-			gen_text_pool_chunk(pool, chunk);
+			gen_text_pool_chunk(pool.text.get(), chunk);
 		} catch (...) {
 			state.store(TextPoolChunkState::EMPTY, std::memory_order_release);
 			throw;
@@ -328,7 +315,7 @@ static void ensure_text_pool_chunk(DBGenTextPool &pool, idx_t chunk) {
 
 /*
  * init_text_pool() --
- *    reserve the text pool; chunks are generated lazily by dbg_text_source().
+ *    index the words text pool chunks are generated from; dbg_text_source() generates the chunks lazily.
  */
 void init_text_pool(long bSize, DBGenContext *ctx) {
 	if (bSize != TEXT_POOL_SIZE) {
@@ -337,30 +324,19 @@ void init_text_pool(long bSize, DBGenContext *ctx) {
 	if ((DSS_HUGE)TEXT_POOL_CHECKPOINTS[0].seed != ctx->Seed[5].value || TEXT_POOL_CHECKPOINTS[0].offset != 0) {
 		throw InternalException("TPC-H text pool checkpoints do not match the text seed");
 	}
-	auto &dists = *ctx->dists;
-	D_ASSERT(!dists.text_pool);
-	decltype(dists.text_pool) pool(new DBGenTextPool(dists));
-	gen_index(pool->noun_index, &dists.nouns);
-	gen_index(pool->adjectives_index, &dists.adjectives);
-	gen_index(pool->adverbs_index, &dists.adverbs);
-	gen_index(pool->auxillaries_index, &dists.auxillaries);
-	gen_index(pool->verbs_index, &dists.verbs);
-	gen_index(pool->prepositions_index, &dists.prepositions);
-
-	pool->text = duckdb::make_unsafe_uniq_array_uninitialized<char>(TEXT_POOL_SIZE);
-	dists.text_pool = std::move(pool);
-}
-
-void DBGenTextPoolDeleter::operator()(DBGenTextPool *pool) const {
-	delete pool;
+	gen_index(noun_index, &nouns);
+	gen_index(adjectives_index, &adjectives);
+	gen_index(adverbs_index, &adverbs);
+	gen_index(auxillaries_index, &auxillaries);
+	gen_index(verbs_index, &verbs);
+	gen_index(prepositions_index, &prepositions);
 }
 
 /*
  * dbg_text_source() --
- *		select a random slice of the text pool; the result stays valid while the generator's distributions live
+ *		select a random slice of the text pool; the result stays valid while the pool lives
  */
-int dbg_text_source(int min, int max, seed_t *seed, const char **source, DBGenContext *ctx) {
-	auto &pool = *ctx->dists->text_pool;
+int dbg_text_source(int min, int max, seed_t *seed, const char **source, DBGenTextPool &pool) {
 	DSS_HUGE hgLength = 0, hgOffset;
 	RANDOM(hgOffset, 0, TEXT_POOL_SIZE - max, seed);
 	RANDOM(hgLength, min, max, seed);

@@ -70,12 +70,12 @@ void ParsedGrammar::RegisterStrings(PEGRule &rule) {
 }
 
 void ParsedGrammar::AddParsedRule(ParsedGrammarRule rule) {
-	if (GetRule(rule.name)) {
-		throw InvalidInputException("Grammar rule '%s' already exists", rule.name);
-	}
 	RegisterStrings(rule.recipe);
-	auto name = rule.name;
-	rules.emplace(std::move(name), make_uniq<ParsedGrammarRule>(std::move(rule)));
+	auto parsed = make_uniq<ParsedGrammarRule>(std::move(rule));
+	const auto &name = parsed->name;
+	if (!rules.try_emplace(name, std::move(parsed)).second) {
+		throw InvalidInputException("Grammar rule '%s' already exists", name);
+	}
 }
 
 void ParsedGrammar::AddRule(const string &rule_definition, grammar_transform_process_function_t transform_process) {

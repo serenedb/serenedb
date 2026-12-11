@@ -101,8 +101,6 @@ class RequestContext {
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;
   virtual std::string_view Schema() const = 0;
-  // Authenticated user; empty = trust/anonymous.
-  virtual std::string_view User() const = 0;
 };
 
 // Runs on the session's duckdb task (NOT an io thread): handlers may drive

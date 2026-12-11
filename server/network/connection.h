@@ -32,6 +32,7 @@
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <optional>
@@ -48,6 +49,7 @@
 #include "network/cpu_resumer.h"
 #include "network/gate.h"
 #include "network/io_context.h"
+#include "network/pg/ident_client.h"
 #include "network/pg/login.h"
 #include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
@@ -134,6 +136,18 @@ class Transport : public TransportBase {
   void Close() noexcept { _socket.Close(); }
   auto& Lowest() noexcept { return _socket.Lowest(); }
 
+  yaclib::Task<std::string> PeerName() {
+    if constexpr (Kind == SocketKind::Unix) {
+      const auto uid = pg::PeerUid(_socket.Lowest().native_handle());
+      if (!uid) {
+        SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
+        co_return {};
+      }
+      co_return co_await OffIo([uid = *uid] { return pg::LocalUserName(uid); });
+    }
+    co_return {};
+  }
+
   // Begin teardown. Any of the three coroutines calls this on its terminal
   // condition (recv EOF/error, send error, cpu side finished), and
   // CancelToken::Terminate at pg_terminate_backend / server shutdown;
@@ -156,6 +170,33 @@ class Transport : public TransportBase {
     auto future = Runtime::Get().Run(std::move(func));
     co_await yaclib::AwaitOn(*_ioexec, future);
     co_return co_await std::move(future);
+  }
+
+  template<typename V>
+  yaclib::Task<V> RunOnIo(yaclib::Task<V> task) {
+    return ParkUntil(std::move(task).ToFuture(*_ioexec).On(nullptr));
+  }
+
+  template<typename Func>
+  yaclib::Task<std::invoke_result_t<Func>> OffTask(Func func) {
+    return ParkUntil(Runtime::Get().Run(std::move(func)).On(nullptr));
+  }
+
+  yaclib::Task<std::string> QueryClientIdent(
+    std::chrono::milliseconds timeout) {
+    if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
+      auto& socket = _socket.Lowest();
+      asio_ns::error_code remote_ec;
+      asio_ns::error_code local_ec;
+      const auto remote = socket.remote_endpoint(remote_ec);
+      const auto local = socket.local_endpoint(local_ec);
+      if (!_proxy_client && !remote_ec && !local_ec) {
+        co_return co_await pg::QueryIdent(_ioexec->Context(), local, remote,
+                                          timeout);
+      }
+      SDB_INFO(GENERAL, "ident authentication needs a direct TCP connection");
+    }
+    co_return {};
   }
 
   void ReleaseWriters() {
@@ -487,6 +528,21 @@ class Transport : public TransportBase {
   pg::SslFacts _tls;
 
  private:
+  template<typename V>
+  yaclib::Task<V> ParkUntil(yaclib::Future<V> future) {
+    yaclib::Result<V> result;
+    std::atomic_bool ready = false;
+    std::move(future).DetachInline([&, task = _task](yaclib::Result<V> value) {
+      result = std::move(value);
+      ready.store(true, std::memory_order_release);
+      task->RequestRun();
+    });
+    while (!ready.load(std::memory_order_acquire)) {
+      co_await _task->Park();
+    }
+    co_return std::move(result).Ok();
+  }
+
   static duckdb::shared_ptr<CpuResumer> MakeResumer() {
     return duckdb::make_shared_ptr<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(

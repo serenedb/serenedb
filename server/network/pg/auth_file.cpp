@@ -27,7 +27,6 @@
 #include <absl/strings/str_split.h>
 #include <simdutf.h>
 
-#include <algorithm>
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -44,23 +43,24 @@
 
 namespace sdb::network::pg {
 
-std::string ToUtf8(std::string_view text) {
+std::string ToUtf8(std::string text) {
   auto valid = simdutf::validate_utf8_with_errors(text);
   if (valid.error == simdutf::error_code::SUCCESS) {
-    return std::string{text};
+    return text;
   }
+  std::string_view rest = text;
   std::string utf8;
   utf8.resize_and_overwrite(
-    simdutf::utf8_length_from_latin1(text), [&](char* out, size_t) {
+    simdutf::utf8_length_from_latin1(rest), [&](char* out, size_t) {
       auto* end = out;
       do {
-        end = std::copy_n(text.data(), valid.count, end);
+        end = absl::c_copy_n(rest, valid.count, end);
         end +=
-          simdutf::convert_latin1_to_utf8(text.data() + valid.count, 1, end);
-        text.remove_prefix(valid.count + 1);
-        valid = simdutf::validate_utf8_with_errors(text);
+          simdutf::convert_latin1_to_utf8(rest.data() + valid.count, 1, end);
+        rest.remove_prefix(valid.count + 1);
+        valid = simdutf::validate_utf8_with_errors(rest);
       } while (valid.error != simdutf::error_code::SUCCESS);
-      return std::copy(text.begin(), text.end(), end) - out;
+      return absl::c_copy(rest, end) - out;
     });
   return utf8;
 }
@@ -81,14 +81,6 @@ constinit const re2::LazyRE2 kQuoted = {
 
 duckdb::FileSystem& Fs() {
   return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
-}
-
-std::string ReadText(const std::string& path) {
-  auto text = irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path);
-  if (simdutf::validate_utf8(text)) {
-    return text;
-  }
-  return ToUtf8(text);
 }
 
 std::string_view StripCr(std::string_view line) {
@@ -218,10 +210,11 @@ class Tokenizer {
                                          "\": No such file or directory"));
         }
         SDB_INFO(GENERAL, "skipping missing authentication file \"",
-                 ToUtf8(path), "\"");
+                 ToUtf8(std::move(path)), "\"");
         return true;
       }
-      text = ReadText(path);
+      text =
+        ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
     } catch (const std::exception& e) {
       return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
                                      duckdb::ErrorData{e}.RawMessage()));
@@ -291,7 +284,7 @@ AuthFile TokenizeAuthFile(std::string_view text, std::string_view file,
     return {};
   }
   for (auto& name : result.files) {
-    name = ToUtf8(name);
+    name = ToUtf8(std::move(name));
   }
   return std::move(result);
 }
@@ -350,7 +343,8 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     if (!Fs().FileExists(path)) {
       return {};
     }
-    text = ReadText(path);
+    text =
+      ToUtf8(irs::ReadWhole<std::string>(duckdb::QueryContext{}, Fs(), path));
   } catch (const std::exception& e) {
     return absl::StrCat(what, " config file '", path, "' could not be read: ",
                         duckdb::ErrorData{e}.RawMessage());

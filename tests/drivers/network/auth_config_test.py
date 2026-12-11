@@ -192,6 +192,7 @@ def run(binary):
     root = os.path.join(os.fsencode(base), "règles".encode("latin-1"))
     os.makedirs(root)
     for name, text in ((b"pg_hba.conf", b"host all nobody 127.0.0.1/32 reject\n"
+                                        b"include_if_exists missing.conf\n"
                                         b"include extra.conf\n"),
                        (b"extra.conf", b"include more.conf\n"),
                        (b"more.conf", b"host all all 127.0.0.1/32 trust\n")):
@@ -199,7 +200,8 @@ def run(binary):
             out.write(text)
     hba_file = os.fsdecode(os.path.join(root, b"pg_hba.conf"))
     srv = Serened(binary, prefix="auth_config_latin_",
-                  extra_args=[f"--hba_config={hba_file}"])
+                  extra_args=[f"--hba_config={hba_file}"],
+                  log_path=os.path.join(base, "serened.log"))
     srv.start()
     try:
         with connect() as conn:
@@ -210,6 +212,8 @@ def run(binary):
                 .fetchall(),
                 [(os.path.join(shown, "pg_hba.conf"), 1),
                  (os.path.join(shown, "more.conf"), 1)])
+            check("latin-1 log", os.path.join(shown, "missing.conf")
+                  in srv.log.tail(0), True)
             check("latin-1 directory reload", conn.execute(
                 "SELECT pg_reload_conf()").fetchone()[0], True)
 

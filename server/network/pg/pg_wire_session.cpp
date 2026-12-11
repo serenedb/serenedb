@@ -409,6 +409,16 @@ inline constexpr auto kReportParams = std::to_array<std::string_view>({
   "TimeZone",
 });
 
+duckdb::Value NeutralValue(const duckdb::LogicalType& type) {
+  if (type.IsNumeric()) {
+    return duckdb::Value::Numeric(type, 0);
+  }
+  if (type.id() == duckdb::LogicalTypeId::VARCHAR) {
+    return duckdb::Value{"0"};
+  }
+  return duckdb::Value{type};
+}
+
 }  // namespace
 
 // Startup-phase frames: RecvLoop is both byte producer and frame consumer,
@@ -1586,41 +1596,52 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
     this->_recv.Consume(_dispatch_consume);
     _dispatch_consume = 0;
   }
-  // parquet needs a seekable file (footer at EOF); it cannot be read from a
-  // non-seekable STDIN pipe. Reject here -- before CopyInResponse -- so the
-  // client gets a clear error instead of a deep filesystem failure mid-COPY.
-  if (format == CopyFormat::Parquet) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("COPY FROM STDIN (FORMAT parquet) is not supported: "
-              "parquet requires a regular file"));
-  }
-  if (format == CopyFormat::Arrow) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
-              "file format requires a regular file; use FORMAT arrows"));
-  }
-  _connection_ctx->copy_stdin_open_count = 0;
-  // CopyInResponse's column count: the explicit COPY column list, else the
-  // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
-  const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
-  if (IsNativeCopyFormat(format)) {
-    duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                     bound_info->options),
-      true);
-  }
-  auto copy_columns = copy_info.select_list.size();
-  if (copy_columns == 0) {
-    auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
-    if (table) {
-      copy_columns = table->GetColumns().LogicalColumnCount();
+  const auto copy_columns = [&] {
+    try {
+      // parquet needs a seekable file (footer at EOF); it cannot be read from
+      // a non-seekable STDIN pipe. Reject here -- before CopyInResponse -- so
+      // the client gets a clear error instead of a deep filesystem failure
+      // mid-COPY.
+      if (format == CopyFormat::Parquet) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("COPY FROM STDIN (FORMAT parquet) is not supported: "
+                  "parquet requires a regular file"));
+      }
+      if (format == CopyFormat::Arrow) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
+                  "file format requires a regular file; use FORMAT arrows"));
+      }
+      _connection_ctx->copy_stdin_open_count = 0;
+      const auto bound_info =
+        sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
+      if (IsNativeCopyFormat(format)) {
+        duckdb::CheckCopyFormatOptions(
+          duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
+                                         bound_info->options),
+          true);
+      }
+      // CopyInResponse's column count: the explicit COPY column list, else the
+      // target table's column count (PG sends natts + one per-column format
+      // code).
+      auto columns = copy_info.select_list.size();
+      if (columns == 0) {
+        auto table =
+          FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
+        if (table) {
+          columns = table->GetColumns().LogicalColumnCount();
+        }
+      }
+      CheckCopyColumns(columns);
+      return columns;
+    } catch (...) {
+      _connection_ctx->ReportRefusedQuery(statement->query);
+      throw;
     }
-  }
-  CheckCopyColumns(copy_columns);
+  }();
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
                       sdb::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
@@ -2461,7 +2482,8 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
     }
     sdb::pg::CheckColumnCount(prepared.ColumnCount());
   }
-  stmt.MarkDescribed(prepared);
+  auto shape = DescribedShape(stmt, prepared, {});
+  stmt.MarkDescribed(shape.types, shape.names);
   const auto param_count = prepared.GetNamedParameterMap().size();
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
@@ -2480,8 +2502,8 @@ void PgWireSession<Kind>::DescribeStatement(Statement& stmt) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
-  WriteRowDescription(this->_send, *_connection_ctx, prepared.GetTypes(),
-                      prepared.GetNames(), {});
+  WriteRowDescription(this->_send, *_connection_ctx, shape.types, shape.names,
+                      {});
 }
 
 template<SocketKind Kind>
@@ -2505,9 +2527,38 @@ void PgWireSession<Kind>::DescribePortal(Portal& portal) {
   }
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
-  portal.stmt->MarkDescribed(prepared);
-  WriteRowDescription(this->_send, *_connection_ctx, prepared.GetTypes(),
-                      prepared.GetNames(), portal.bind_info.output_formats);
+  auto shape =
+    DescribedShape(*portal.stmt, prepared, portal.bind_info.param_values);
+  portal.stmt->MarkDescribed(shape.types, shape.names);
+  WriteRowDescription(this->_send, *_connection_ctx, shape.types, shape.names,
+                      portal.bind_info.output_formats);
+}
+
+template<SocketKind Kind>
+duckdb::StatementSignature PgWireSession<Kind>::DescribedShape(
+  Statement& stmt, duckdb::PreparedStatement& plan,
+  std::span<const duckdb::Value> values) {
+  if (plan.GetStatementProperties().bound_all_parameters || !stmt.Source()) {
+    return {.names = plan.GetNames(), .types = plan.GetTypes()};
+  }
+  const auto& hints = stmt.TypeHints();
+  duckdb::identifier_map_t<duckdb::BoundParameterData> args;
+  const auto param_count = plan.GetNamedParameterMap().size();
+  for (uint16_t i = 0; i < param_count; ++i) {
+    args.emplace(
+      duckdb::Identifier{absl::AlphaNum(i + 1).Piece()},
+      duckdb::BoundParameterData{
+        i < values.size() ? values[i]
+                          : NeutralValue(ResolveExpectedType(plan, hints, i))});
+  }
+  try {
+    return _conn->context->BindStatement(stmt.Source()->Copy(), &hints, &args);
+  } catch (const duckdb::Exception&) {
+    if (!values.empty()) {
+      throw;
+    }
+    return {.names = plan.GetNames(), .types = plan.GetTypes()};
+  }
 }
 
 template<SocketKind Kind>

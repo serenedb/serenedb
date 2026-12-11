@@ -106,6 +106,7 @@ public:
 	atomic<ClientInterruptState> interrupt_state {ClientInterruptState::NOT_INTERRUPTED};
 	//! The deadline for the current query (TimePoint ticks)
 	optional_idx query_deadline;
+	optional_ptr<const ClientContext> caller;
 	//! Set of optional states (e.g. Caches) that can be held by the ClientContext
 	unique_ptr<RegisteredStateManager> registered_state;
 	//! The logger to be used by this ClientContext
@@ -299,6 +300,10 @@ public:
 	DUCKDB_API unique_ptr<PreparedStatement>
 	PrepareCustomPlan(const shared_ptr<PreparedStatementEntry> &entry, unique_ptr<SQLStatement> statement,
 	                  optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
+	DUCKDB_API StatementSignature
+	BindStatement(unique_ptr<SQLStatement> statement,
+	              optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr,
+	              optional_ptr<const identifier_map_t<BoundParameterData>> parameter_values = nullptr);
 	//! Deallocate the prepared statement with the given name - does nothing if it does not exist
 	DUCKDB_API void RemovePreparedStatement(const string &name);
 	DUCKDB_API shared_ptr<PreparedStatementEntry> RegisterPreparedStatement(const Identifier &name,

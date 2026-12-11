@@ -630,6 +630,41 @@ ClientContext::Prepare(unique_ptr<SQLStatement> statement,
 	}
 }
 
+StatementSignature
+ClientContext::BindStatement(unique_ptr<SQLStatement> statement,
+                             optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
+                             optional_ptr<const identifier_map_t<BoundParameterData>> parameter_values) {
+	auto lock = LockContext();
+	auto named_param_map = statement->named_param_map;
+	StatementSignature signature;
+	RunFunctionInTransactionInternal(
+	    *lock,
+	    [&]() {
+		    Planner planner(*this);
+		    if (parameter_type_hints) {
+			    planner.parameter_type_hints = *parameter_type_hints;
+		    }
+		    if (parameter_values) {
+			    planner.parameter_data = *parameter_values;
+		    }
+		    planner.CreatePlan(std::move(statement));
+		    signature.names = planner.names;
+		    signature.types = planner.types;
+		    signature.properties = std::move(planner.properties);
+		    for (auto &entry : named_param_map) {
+			    LogicalType type(LogicalTypeId::UNKNOWN);
+			    auto it = planner.value_map.find(entry.first);
+			    if (it != planner.value_map.end()) {
+				    type = it->second->return_type.id() != LogicalTypeId::INVALID ? it->second->return_type
+				                                                                  : it->second->GetValue().type();
+			    }
+			    signature.parameters.push_back({entry.first, entry.second, std::move(type)});
+		    }
+	    },
+	    false);
+	return signature;
+}
+
 unique_ptr<PreparedStatement>
 ClientContext::Prepare(std::string_view query,
                        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
@@ -1101,7 +1136,14 @@ void ClientContext::Block(const absl::Condition &ready) {
 }
 
 bool ClientContext::IsInterrupted() const {
-	return interrupt_state.load(std::memory_order_relaxed) == ClientInterruptState::INTERRUPTED;
+	switch (interrupt_state.load(std::memory_order_relaxed)) {
+	case ClientInterruptState::INTERRUPTED:
+		return true;
+	case ClientInterruptState::NOT_INTERRUPTED:
+		return caller && caller->IsInterrupted();
+	default:
+		return false;
+	}
 }
 
 void ClientContext::ClearInterrupt() {

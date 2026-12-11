@@ -36,6 +36,7 @@
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/parsed_data/alter_job_info.hpp>
@@ -367,6 +368,32 @@ duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   return catalog;
 }
 
+namespace {
+
+duckdb::optional_ptr<TokenizerCatalogEntry> FindDictionary(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog, duckdb::idx_t oid) {
+  const auto find = [&](duckdb::Catalog& in) {
+    return in.Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+      in.GetCatalogTransaction(context), oid);
+  };
+  if (!catalog.GetAttached().IsTemporary()) {
+    return find(catalog);
+  }
+  for (const auto& database :
+       duckdb::DatabaseManager::Get(context).GetDatabases(context)) {
+    auto& in = database->GetCatalog();
+    if (database->IsTemporary() || !IsSereneDB(in)) {
+      continue;
+    }
+    if (const auto dict = find(in)) {
+      return dict;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
 IndexTokenizers::IndexTokenizers(
   duckdb::ClientContext& context, duckdb::Catalog& catalog,
   std::shared_ptr<const InvertedIndexConfig> config)
@@ -374,16 +401,11 @@ IndexTokenizers::IndexTokenizers(
   if (!catalog.GetAttached().IsTemporary()) {
     return;
   }
-  auto dictionaries = DictionaryCatalog(context, catalog);
   for (const auto& [_, field] : _config->fields) {
     if (!field.HasTextDictionary()) {
       continue;
     }
-    const auto dict =
-      dictionaries
-        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
-        : nullptr;
+    const auto dict = FindDictionary(context, catalog, field.text_dictionary);
     if (!dict) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("text search dictionary with OID ",

@@ -5411,3 +5411,124 @@ def test_text_parameters_take_postgres_input_forms(conn):
         b"07:08:09",
         b"2026-10-10 09:55:01.123+00",
     ]
+
+
+def test_value_dependent_result_types_are_described(conn):
+    conn.parse(
+        "value_dependent",
+        "SELECT round(1.2345::numeric, $1) AS r, "
+        "percentile_cont($2::float8) WITHIN GROUP (ORDER BY x) AS p "
+        "FROM (VALUES (1), (2)) t(x)",
+    )
+    conn.describe("S", "value_dependent")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert [(n, oid) for n, oid, _ in row_description(msgs)] == [
+        ("r", 1700),
+        ("p", 701),
+    ]
+    conn.bind("", "value_dependent", params=(b"2", b"0.25"))
+    conn.describe("P", "")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert [(n, oid) for n, oid, _ in row_description(msgs)] == [
+        ("r", 1700),
+        ("p", 701),
+    ]
+    assert all_fields(msgs) == [b"1.23", b"1.25"]
+
+
+def test_typed_value_dependent_parameters_are_described(conn):
+    conn.parse(
+        "typed_value_dependent",
+        "SELECT round(1.2345::numeric, $1) AS r, $2 AS d",
+        oids=(23, 1082),
+    )
+    conn.describe("S", "typed_value_dependent")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert [(n, oid) for n, oid, _ in row_description(msgs)] == [
+        ("r", 1700),
+        ("d", 1082),
+    ]
+
+
+def test_file_path_parameter_is_described_with_the_file_columns(conn, tmp_path):
+    path = str(tmp_path / "tickets.parquet")
+    conn.run_ok(
+        "COPY (SELECT 1 AS id, 'high' AS priority, 'search' AS product) "
+        f"TO '{path}' (FORMAT parquet)"
+    )
+    conn.parse(
+        "file_path_parameter",
+        "SELECT id, priority FROM read_parquet($1) WHERE product = $2 ORDER BY id",
+    )
+    conn.bind("", "file_path_parameter", params=(path.encode(), b"search"))
+    conn.describe("P", "")
+    conn.execute("")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    assert [(n, oid) for n, oid, _ in row_description(msgs)] == [
+        ("id", 23),
+        ("priority", 25),
+    ]
+    assert all_fields(msgs) == [b"1", b"high"]
+
+
+def test_activity_shows_a_statement_refused_before_it_runs(conn):
+    observer = WireConn()
+    try:
+        pid = first_field(conn.run_ok("SELECT pg_backend_pid()")).decode()
+        query = "SELECT $1 + 1 AS refused_activity"
+
+        def activity():
+            return all_fields(observer.run_ok(
+                f"SELECT state, query FROM pg_stat_activity WHERE pid = {pid}"))
+
+        conn.parse("refused_activity", query, oids=(23,))
+        conn.sync()
+        assert not errors(conn.drain_to_ready())
+        conn.run_ok("SELECT 1")
+        conn.bind("", "refused_activity", params=(b"x",))
+        conn.sync()
+        assert sqlstates(conn.drain_to_ready()) == ["22P02"]
+        assert activity() == [b"idle", query.encode()]
+
+        conn.run_ok("DROP TABLE IF EXISTS refused_copy")
+        conn.run_ok("CREATE TABLE refused_copy (i INT)")
+        copy = "COPY refused_copy FROM STDIN (FORMAT parquet)"
+        assert sqlstates(_simple(conn, copy)) == ["0A000"]
+        assert activity() == [b"idle", copy.encode()]
+        conn.run_ok("SELECT 1")
+        conn.parse("", copy)
+        conn.bind("", "")
+        conn.execute("")
+        conn.sync()
+        assert sqlstates(conn.drain_to_ready()) == ["0A000"]
+        assert activity() == [b"idle", copy.encode()]
+        conn.run_ok("DROP TABLE refused_copy")
+
+        assert not errors(_simple(conn, "BEGIN"))
+        conn.bind("refused_portal", "refused_activity", params=(b"1",))
+        conn.sync()
+        assert statuses(conn.drain_to_ready()) == ["T"]
+        assert errors(_simple(conn, "SELECT 1/0"))
+        conn.bind("", "refused_activity", params=(b"1",))
+        conn.sync()
+        assert sqlstates(conn.drain_to_ready()) == ["25P02"]
+        assert activity() == [b"idle in transaction (aborted)", query.encode()]
+
+        assert sqlstates(_simple(conn, "SELECT 2")) == ["25P02"]
+        assert activity() == [b"idle in transaction (aborted)", b"SELECT 2"]
+        conn.execute("refused_portal")
+        conn.sync()
+        assert sqlstates(conn.drain_to_ready()) == ["25P02"]
+        assert activity() == [b"idle in transaction (aborted)", query.encode()]
+        assert not errors(_simple(conn, "ROLLBACK"))
+    finally:
+        observer.close()

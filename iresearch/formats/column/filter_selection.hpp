@@ -33,4 +33,7 @@ duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
                               duckdb::idx_t scan_count,
                               duckdb::idx_t& approved_tuple_count);
 
+bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
+                     duckdb::idx_t span);
+
 }  // namespace irs

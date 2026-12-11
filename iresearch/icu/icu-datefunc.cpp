@@ -62,9 +62,9 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 	    memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
 		return last->second;
 	}
-	auto tz_str = tz_id.GetString();
-	auto entry = cache.find(tz_str);
+	auto entry = cache.find(tz_id.AsView());
 	if (entry == cache.end()) {
+		auto tz_str = tz_id.GetString();
 		CacheEntry new_entry;
 		//	GetTimeZone may normalize the name - keep the original as the cache key
 		auto resolved = tz_str;

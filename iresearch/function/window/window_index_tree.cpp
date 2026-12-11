@@ -1,9 +1,6 @@
 #include "iresearch/function/window/window_index_tree.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <span>
 #include <utility>
 
 namespace duckdb {
@@ -54,11 +51,11 @@ void WindowIndexTreeLocalState::BuildLeaves() {
 		if (window_tree.mst32) {
 			auto &sorted = window_tree.mst32->LowestLevel();
 			auto data = FlatVector::GetData<int32_t>(indices);
-			absl::c_copy(std::span {data, count}, sorted.data() + row_idx);
+			std::copy(data, data + count, sorted.data() + row_idx);
 		} else {
 			auto &sorted = window_tree.mst64->LowestLevel();
 			auto data = FlatVector::GetData<int64_t>(indices);
-			absl::c_copy(std::span {data, count}, sorted.data() + row_idx);
+			std::copy(data, data + count, sorted.data() + row_idx);
 		}
 		row_idx += count;
 	}

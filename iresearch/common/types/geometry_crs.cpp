@@ -631,12 +631,12 @@ void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, Coo
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<string>(100, "definition", definition);
+	serializer.WritePropertyWithDefault<string>(100, "definition", definition, string());
 }
 
 CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(Deserializer &deserializer) {
 	string definition;
-	deserializer.ReadPropertyWithDefault<string>(100, "definition", definition);
+	deserializer.ReadPropertyWithExplicitDefault<string>(100, "definition", definition, string());
 
 	// If this fails for whatever reason, just return an invalid CRS
 	CoordinateReferenceSystem result;

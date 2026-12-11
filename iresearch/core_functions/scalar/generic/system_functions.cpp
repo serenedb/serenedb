@@ -159,8 +159,8 @@ void InSearchPathFunction(DataChunk &input, ExpressionState &state, Vector &resu
 	auto &search_path = ClientData::Get(context).catalog_search_path;
 	BinaryExecutor::Execute<string_t, string_t, bool>(
 	    input.data[0], input.data[1], result, [&](string_t db_name, string_t schema_name) {
-		    return search_path->SchemaInSearchPath(context, Identifier(db_name.GetString()),
-		                                           Identifier(schema_name.GetString()));
+		    return search_path->SchemaInSearchPath(context, Identifier(db_name.AsView()),
+		                                           Identifier(schema_name.AsView()));
 	    });
 }
 
@@ -176,7 +176,8 @@ void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &resu
 // version
 void VersionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	auto &product_version = DBConfig::GetConfig(state.GetContext()).options.product_version;
-	auto val = Value(product_version.empty() ? string(DuckDB::LibraryVersion()) : product_version);
+	auto val = Value(product_version.empty() ? std::string_view(DuckDB::LibraryVersion())
+	                                         : std::string_view(product_version));
 	result.Reference(val, count_t(input.size()));
 }
 

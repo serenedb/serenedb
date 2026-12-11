@@ -11,8 +11,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include <absl/algorithm/container.h>
-
-#include <span>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -56,7 +55,7 @@ unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, ve
 	};
 	if (ExpressionIterator::CapturesErrors(*children[1]->Cast<BoundLambdaExpression>().LambdaExpr()) &&
 	    (absl::c_any_of(elements, can_throw) ||
-	     absl::c_any_of(std::span {children}.subspan(2), can_throw))) {
+	     std::any_of(children.begin() + 2, children.end(), can_throw))) {
 		return nullptr;
 	}
 	auto &bind_data = transform.BindInfo()->Cast<ListLambdaBindData>();

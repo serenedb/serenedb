@@ -189,7 +189,7 @@ idx_t Blob::FromBase64Size(string_t str) {
 idx_t Blob::FromBase64(string_t str, data_ptr_t output, idx_t output_size) {
 	size_t decoded_size = output_size;
 	if (!TryFromBase64(str, char_ptr_cast(output), decoded_size)) {
-		throw ConversionException("Could not decode string \"%s\" as base64", str.GetString());
+		throw ConversionException("Could not decode string \"%s\" as base64", str.AsView());
 	}
 	return decoded_size;
 }

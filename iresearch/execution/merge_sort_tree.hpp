@@ -284,17 +284,15 @@ public:
 				}
 			}
 		}
-		const auto append_number = [&](const char *number_separator, auto value) {
-			const absl::AlphaNum digits(value);
-			absl::StrAppend(&out, number_separator,
-			                std::string(number_width > digits.size() ? number_width - digits.size() : 0, ' '), digits);
-		};
 		for (auto &level : tree) {
 			// Print the elements themself
 			{
 				out += "d";
 				for (size_t i = 0; i < level.first.size(); ++i) {
-					append_number((i && i % level_width == 0) ? group_separator : separator, level.first[i]);
+					const absl::AlphaNum digits(level.first[i]);
+					absl::StrAppend(&out, (i && i % level_width == 0) ? group_separator : separator,
+					                std::string(number_width > digits.size() ? number_width - digits.size() : 0, ' '),
+					                digits);
 				}
 				out += "\n";
 			}
@@ -305,9 +303,12 @@ public:
 				for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
 					out += " ";
 					for (idx_t idx = 0; idx < cascading_idcs_cnt; idx += FANOUT) {
-						append_number((idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0)) ? group_separator
-						                                                                                 : separator,
-						              level.second[idx + child_nr]);
+						const absl::AlphaNum digits(level.second[idx + child_nr]);
+						absl::StrAppend(&out,
+						                (idx && ((idx / FANOUT) % (level_width / CASCADING + 2) == 0)) ? group_separator
+						                                                                               : separator,
+						                std::string(number_width > digits.size() ? number_width - digits.size() : 0, ' '),
+						                digits);
 					}
 					out += "\n";
 				}

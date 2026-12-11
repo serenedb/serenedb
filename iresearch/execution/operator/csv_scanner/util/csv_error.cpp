@@ -109,14 +109,14 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	if (!error_to_throw.sqlstate.empty()) {
 		ThrowCopyError(error_to_throw);
 	}
-	string error;
-	if (PrintLineNumber(error_to_throw)) {
-		const bool has_row = !error_to_throw.csv_row.empty();
-		absl::StrAppend(&error, "CSV Error on Line: ", error_to_throw_row, "\n", has_row ? "Original Line: " : "",
-		                error_to_throw.csv_row, has_row ? "\n" : "");
-	}
-	error += error_to_throw.full_error_message.empty() ? error_to_throw.error_message
-	                                                   : error_to_throw.full_error_message;
+	const bool print_line = PrintLineNumber(error_to_throw);
+	const bool has_row = print_line && !error_to_throw.csv_row.empty();
+	const auto error = absl::StrCat(
+	    print_line ? "CSV Error on Line: " : "",
+	    print_line ? absl::AlphaNum(error_to_throw_row).Piece() : std::string_view(), print_line ? "\n" : "",
+	    has_row ? "Original Line: " : "", has_row ? std::string_view(error_to_throw.csv_row) : std::string_view(),
+	    has_row ? "\n" : "",
+	    error_to_throw.full_error_message.empty() ? error_to_throw.error_message : error_to_throw.full_error_message);
 	switch (csv_error.type) {
 	case CAST_ERROR:
 		throw ConversionException(error);
@@ -448,39 +448,32 @@ CSVError CSVError::InvalidState(const CSVReaderOptions &options, idx_t current_c
 }
 CSVError CSVError::HeaderSniffingError(const CSVReaderOptions &options, const vector<HeaderValue> &best_header_row,
                                        const idx_t column_count, const string &delimiter) {
-	auto error = absl::StrCat(
-	    "Error when sniffing file \"", options.file_path,
-	    "\".\nIt was not possible to detect the CSV Header, due to the header having less columns than expected\n"
-	    "Number of expected columns: ",
-	    column_count, ". Actual number of columns ", best_header_row.size(), "\nDetected row as Header:\n",
-	    absl::StrJoin(best_header_row, absl::StrCat(delimiter, " "),
-	                  [](string *out, const HeaderValue &value) {
-		                  out->append(value.is_null ? std::string_view("NULL") : std::string_view(value.value));
-	                  }),
-	    "\nPossible fixes:\n",
-	    options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "");
-	// header
-	if (!options.dialect_options.header.IsSetByUser()) {
-		error += "* Set header (header = true) if your CSV has a header, or (header = false) if it doesn't\n";
-	} else {
-		absl::StrAppend(&error, "* Header is set to '", options.dialect_options.header.GetValue(),
-		                "'. Consider unsetting it.\n");
-	}
-	// skip_rows
-	if (!options.dialect_options.skip_rows.IsSetByUser()) {
-		error += "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n";
-	} else {
-		absl::StrAppend(&error, "* Skip is set to '", options.dialect_options.skip_rows.GetValue(),
-		                "'. Consider unsetting it.\n");
-	}
-	absl::StrAppend(
-	    &error,
-	    options.ignore_errors.GetValue() ? ""
-	                                     : "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n",
-	    options.null_padding ? ""
-	                         : "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n");
-
-	return CSVError(std::move(error), SNIFFING, {});
+	const bool header_set = options.dialect_options.header.IsSetByUser();
+	const bool skip_set = options.dialect_options.skip_rows.IsSetByUser();
+	return CSVError(
+	    absl::StrCat(
+	        "Error when sniffing file \"", options.file_path,
+	        "\".\nIt was not possible to detect the CSV Header, due to the header having less columns than expected\n"
+	        "Number of expected columns: ",
+	        column_count, ". Actual number of columns ", best_header_row.size(), "\nDetected row as Header:\n",
+	        absl::StrJoin(best_header_row, absl::StrCat(delimiter, " "),
+	                      [](string *out, const HeaderValue &value) {
+		                      out->append(value.is_null ? std::string_view("NULL") : std::string_view(value.value));
+	                      }),
+	        "\nPossible fixes:\n",
+	        options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
+	        header_set ? "* Header is set to '"
+	                   : "* Set header (header = true) if your CSV has a header, or (header = false) if it doesn't\n",
+	        header_set ? absl::AlphaNum(options.dialect_options.header.GetValue()).Piece() : std::string_view(),
+	        header_set ? "'. Consider unsetting it.\n" : "",
+	        skip_set ? "* Skip is set to '" : "* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n",
+	        skip_set ? absl::AlphaNum(options.dialect_options.skip_rows.GetValue()).Piece() : std::string_view(),
+	        skip_set ? "'. Consider unsetting it.\n" : "",
+	        options.ignore_errors.GetValue() ? ""
+	                                         : "* Enable ignore errors (ignore_errors=true) to ignore potential errors\n",
+	        options.null_padding ? ""
+	                             : "* Enable null padding (null_padding=true) to pad missing columns with NULL values\n"),
+	    SNIFFING, {});
 }
 
 CSVError CSVError::SniffingError(const CSVReaderOptions &options, const string &search_space, idx_t max_columns_found,

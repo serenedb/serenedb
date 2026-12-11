@@ -360,14 +360,14 @@ struct ICUScalarFast {
 				return StringVector::AddString(result, Date::ToInfinity(input));
 			}
 			if (!last_format || spec != last_spec) {
-				const auto key = spec.GetString();
-				auto entry = cache.find(key);
+				auto entry = cache.find(spec.AsView());
 				if (entry == cache.end()) {
+					auto key = spec.GetString();
 					auto format = make_uniq<StrfTimeFormat>();
 					if (!StrTimeFormat::ParseFormatSpecifier(key, *format).empty()) {
 						return fallback(input, spec);
 					}
-					entry = cache.emplace(key, std::move(format)).first;
+					entry = cache.emplace(std::move(key), std::move(format)).first;
 				}
 				last_spec = spec;
 				last_format = entry->second.get();
@@ -646,7 +646,7 @@ struct ICUScalarFast {
 				    last_spec = spec;
 				    have_last = true;
 				    last_supported =
-				        TryGetDatePartSpecifier(spec.GetString(), last_part) && SupportedPart(last_part, truncate);
+				        TryGetDatePartSpecifier(spec.AsView(), last_part) && SupportedPart(last_part, truncate);
 			    }
 			    int64_t value = 0;
 			    if (!last_supported || !TryDifferenceRow(lut, last_part, truncate, a.value, b.value, value)) {

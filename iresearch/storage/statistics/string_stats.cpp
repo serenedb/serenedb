@@ -12,6 +12,8 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 bool StringStatsData::HasMinStringLength() const {
@@ -739,7 +741,7 @@ FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, Exp
 	if (min_type == StringStatsType::TRUNCATED_STATS && constant.GetSize() == min.GetSize() &&
 	    min_string_length.IsValid() && min_string_length.GetIndex() > constant.GetSize() &&
 	    CompareStringStats(constant, min, min_type) == 0) {
-		min_bound = min.GetString() + '\0';
+		min_bound = absl::StrCat(min.AsView(), std::string_view("\0", 1));
 		min = string_t(min_bound);
 		min_type = StringStatsType::EXACT_STATS;
 	}

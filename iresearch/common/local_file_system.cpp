@@ -2029,7 +2029,7 @@ static bool TryMoveFileWithPosixSemantics(HANDLE source_handle, const std::wstri
 	rename_info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
 	rename_info->RootDirectory = nullptr;
 	rename_info->FileNameLength = NumericCast<DWORD>(file_name_length);
-	absl::c_copy(std::span(target.c_str(), target.size() + 1), rename_info->FileName);
+	std::copy(target.c_str(), target.c_str() + target.size() + 1, rename_info->FileName);
 
 	return SetFileInformationByHandle(source_handle, file_rename_info_ex, rename_info, rename_info_size_dw);
 }

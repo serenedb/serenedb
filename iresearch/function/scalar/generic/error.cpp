@@ -12,7 +12,7 @@ static void ErrorFunction(DataChunk &args, ExpressionState &state, Vector &resul
 			FlatVector::SetNull(result, entry.GetIndex(), true);
 			continue;
 		}
-		throw InvalidInputException(entry.GetValue().GetString());
+		throw InvalidInputException(entry.GetValue().AsView());
 	}
 }
 

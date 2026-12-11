@@ -453,15 +453,15 @@ public:
 			if (!action->op) {
 				if (action->action_type == MergeActionType::MERGE_ERROR) {
 					// abort - generate an error message
-					string merge_condition {MergeQueryNode::ActionConditionToString(range.condition)};
-					if (action->condition) {
-						absl::StrAppend(&merge_condition, " AND ", action->condition->ToString());
-					}
-					if (action_state.expression_executor) {
-						// if there are any user-provided error messages: add the first error message encountered
-						absl::StrAppend(&merge_condition, ": ", input_chunk->data[0].GetValue(0).ToString());
-					}
-					throw ConstraintException("Merge error condition %s", merge_condition);
+					// if there are any user-provided error messages: add the first error message encountered
+					throw ConstraintException(
+					    "Merge error condition %s",
+					    absl::StrCat(MergeQueryNode::ActionConditionToString(range.condition),
+					                 action->condition ? " AND " : "",
+					                 action->condition ? action->condition->ToString() : string(),
+					                 action_state.expression_executor ? ": " : "",
+					                 action_state.expression_executor ? input_chunk->data[0].GetValue(0).ToString()
+					                                                  : string()));
 				}
 				D_ASSERT(action->action_type == MergeActionType::MERGE_DO_NOTHING);
 				input_chunk = nullptr;

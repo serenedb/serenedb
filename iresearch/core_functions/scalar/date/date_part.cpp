@@ -2017,7 +2017,7 @@ void DatePartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, T, double>(
 	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> optional<double> {
 		    if (date.IsFinite()) {
-			    const auto part_code = GetDatePartSpecifier(specifier.GetString());
+			    const auto part_code = GetDatePartSpecifier(specifier.AsView());
 			    if (IsBigintDatepart(part_code)) {
 				    return ExtractElement<T>(part_code, date);
 			    } else {

@@ -466,7 +466,7 @@ void SQLAutoCompleteFunction(ClientContext &context, TableFunctionInput &data_p,
 		suggestion_start.Append(Value::INTEGER(NumericCast<int32_t>(entry.pos)));
 		suggestion_type.Append(Value(entry.type));
 		suggestion_score.Append(Value::UBIGINT(entry.score));
-		extra_char.Append(entry.extra_char == '\0' ? Value() : Value(string(1, entry.extra_char)));
+		extra_char.Append(entry.extra_char == '\0' ? Value() : Value(std::string_view(&entry.extra_char, 1)));
 		count++;
 	}
 }

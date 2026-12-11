@@ -3,8 +3,7 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/pair.hpp"
 
-#include <absl/algorithm/container.h>
-#include <span>
+#include <algorithm>
 #include <utility>
 
 #ifndef _WIN32
@@ -51,8 +50,8 @@ bool PageResidency::IsResident(const void *addr, idx_t size) noexcept {
 	for (idx_t done = 0; done < range.second; done += MAX_PAGES * page) {
 		const auto len = MinValue(range.second - done, MAX_PAGES * page);
 		if (::mincore(reinterpret_cast<void *>(range.first + done), len, resident) != 0 ||
-		    !absl::c_all_of(std::span(resident, (len + page - 1) / page),
-		                    [](unsigned char value) { return (value & 1) != 0; })) {
+		    !std::all_of(resident, resident + (len + page - 1) / page,
+		                 [](unsigned char value) { return (value & 1) != 0; })) {
 			return false;
 		}
 	}

@@ -20,9 +20,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <span>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -258,8 +256,9 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 			continue;
 		}
 		const auto length = entry.GetValue().length;
-		absl::c_sort(std::span {entries}.subspan(list_start, length),
-		             [&](const ListSortEntry &l, const ListSortEntry &r) { return ListSortLess(l, r, keys); });
+		const auto begin = entries.begin() + NumericCast<int64_t>(list_start);
+		std::sort(begin, begin + NumericCast<int64_t>(length),
+		          [&](const ListSortEntry &l, const ListSortEntry &r) { return ListSortLess(l, r, keys); });
 		list_start += length;
 	}
 	auto &order = lstate.order;

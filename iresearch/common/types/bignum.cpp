@@ -390,7 +390,7 @@ bool Bignum::TryVarcharToBignum(const string_t &value, Vector &result, string_t 
 string Bignum::VarcharToBignum(const string_t &value) {
 	string result;
 	if (!TryVarcharToBignum(value, result)) {
-		throw ConversionException("Could not convert string \'%s\' to Bignum", value.GetString());
+		throw ConversionException("Could not convert string \'%s\' to Bignum", value.AsView());
 	}
 	return result;
 }

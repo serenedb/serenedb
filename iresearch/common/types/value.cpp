@@ -159,13 +159,13 @@ Value::Value(double val) : type_(LogicalType::DOUBLE), is_null(false) {
 Value::Value(const Identifier &val) : Value(val.GetIdentifierName()) {
 }
 
-Value::Value(const char *val) : Value(val ? string(val) : string()) {
+Value::Value(const char *val) : Value(val ? std::string_view(val) : std::string_view()) {
 }
 
 Value::Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {
 }
 
-Value::Value(string_t val) : Value(val.GetString()) {
+Value::Value(string_t val) : Value(val.AsView()) {
 }
 
 Value::Value(string val) : type_(LogicalType::VARCHAR), is_null(false) {
@@ -1147,7 +1147,7 @@ Value Value::CreateValue(timestamp_tz_ns_t value) {
 
 template <>
 Value Value::CreateValue(const char *value) {
-	return Value(string(value));
+	return Value(std::string_view(value));
 }
 
 template <>

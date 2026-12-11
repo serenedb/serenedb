@@ -72,7 +72,7 @@ struct ICUStrptime : public ICUDateFunc {
 	};
 
 	static void ParseFormatSpecifier(string_t &format_specifier, StrpTimeFormat &format) {
-		format.format_specifier = format_specifier.GetString();
+		format.format_specifier = format_specifier.AsView();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
 		if (!error.empty()) {
 			throw InvalidInputException("Failed to parse format specifier %s: %s", format.format_specifier, error);

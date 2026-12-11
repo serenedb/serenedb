@@ -138,7 +138,7 @@ struct ICUCalendarSub : public ICUDateFunc {
 			                                       });
 		} else {
 			auto row = [&](string_t specifier, T start_date, T end_date) {
-				auto part_func = SubtractFactory(GetDatePartSpecifier(specifier.GetString()));
+				auto part_func = SubtractFactory(GetDatePartSpecifier(specifier.AsView()));
 				return part_func(calendar.get(), start_date, end_date);
 			};
 			if (ICUScalarFast::TryDifferenceDynamic(info, part_arg, startdate_arg, enddate_arg, result, false, row)) {
@@ -316,7 +316,7 @@ struct ICUCalendarDiff : public ICUDateFunc {
 			}
 		} else {
 			auto row = [&](string_t specifier, T start_date, T end_date) {
-				const auto part = GetDatePartSpecifier(specifier.GetString());
+				const auto part = GetDatePartSpecifier(specifier.AsView());
 				if (part == DatePartSpecifier::ERA) {
 					return DifferenceEra(calendar, start_date, end_date);
 				}

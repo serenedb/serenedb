@@ -31,16 +31,14 @@ void CompactTreeRenderer::Configure(const unordered_map<string, Value> &settings
 void CompactTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) {
 	auto &metrics = profiler.GetQueryMetrics();
 	auto total_time = deterministic ? 0.0 : metrics.GetStringMetricInSeconds("query.total_time");
-	auto stats = StringUtil::Format("time=%.4fs", total_time);
 	auto bytes_read = deterministic ? 0 : metrics.GetBytesRead();
-	if (bytes_read > 0) {
-		absl::StrAppend(&stats, ", read=", StringUtil::BytesToHumanReadableString(bytes_read, 1000));
-	}
 	auto bytes_written = deterministic ? 0 : metrics.GetBytesWritten();
-	if (bytes_written > 0) {
-		absl::StrAppend(&stats, ", written=", StringUtil::BytesToHumanReadableString(bytes_written, 1000));
-	}
-	ss << "QUERY (" << stats << ")\n";
+	ss << "QUERY ("
+	   << absl::StrCat(StringUtil::Format("time=%.4fs", total_time), bytes_read > 0 ? ", read=" : "",
+	                   bytes_read > 0 ? StringUtil::BytesToHumanReadableString(bytes_read, 1000) : string(),
+	                   bytes_written > 0 ? ", written=" : "",
+	                   bytes_written > 0 ? StringUtil::BytesToHumanReadableString(bytes_written, 1000) : string())
+	   << ")\n";
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 

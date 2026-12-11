@@ -207,21 +207,25 @@ public:
 					file_string = absl::StrJoin(first_named, files.end(), ",",
 					                            [](string *out, const OpenFileInfo &file) { out->append(file.path); });
 				}
-				const auto schema_text = [](const auto &column_names, const vector<LogicalType> &types) {
-					return absl::StrJoin(std::views::iota(idx_t {0}, types.size()), ", ",
-					                     [&](string *out, idx_t col_idx) {
-						                     absl::StrAppend(out, column_names[col_idx].GetIdentifierName(), " ",
-						                                     types[col_idx].ToString());
-					                     });
-				};
 				throw ConversionException(
 				    "Failed to read file(s) \"%s\" - column count mismatch: expected %d columns but found %d\n%s",
 				    file_string, return_types.size(), result->types.size(),
-				    absl::StrCat("Table schema: ", schema_text(names, return_types), "\nFile schema: ",
-				                 schema_text(result->names, result->types),
-				                 "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
-				                 "INTO tbl SELECT ... FROM ",
-				                 function_name.GetIdentifierName(), "(...)\""));
+				    absl::StrCat(
+				        "Table schema: ",
+				        absl::StrJoin(std::views::iota(idx_t {0}, return_types.size()), ", ",
+				                      [&](string *out, idx_t col_idx) {
+					                      absl::StrAppend(out, names[col_idx].GetIdentifierName(), " ",
+					                                      return_types[col_idx].ToString());
+				                      }),
+				        "\nFile schema: ",
+				        absl::StrJoin(std::views::iota(idx_t {0}, result->types.size()), ", ",
+				                      [&](string *out, idx_t col_idx) {
+					                      absl::StrAppend(out, result->names[col_idx].GetIdentifierName(), " ",
+					                                      result->types[col_idx].ToString());
+				                      }),
+				        "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
+				        "INTO tbl SELECT ... FROM ",
+				        function_name.GetIdentifierName(), "(...)\""));
 			}
 			// expected types - overwrite the types we want to read instead
 			result->types = return_types;

@@ -131,7 +131,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (reader.TryGetSecretKey(duckdb::Identifier{"http_proxy"}, value) &&
       !value.IsNull()) {
     if (auto proxy = value.ToString(); !proxy.empty()) {
-      http::ParseProxy(proxy, options);
+      http::ParseProxy(proxy, options.proxy);
     }
   }
   if (reader.TryGetSecretKey(duckdb::Identifier{"verify_ssl"}, value) &&
@@ -139,9 +139,9 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
     options.verify = value.GetValue<bool>();
   }
   reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_username"},
-                         options.proxy_username);
+                         options.proxy.username);
   reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_password"},
-                         options.proxy_password);
+                         options.proxy.password);
   reader.TryGetSecretKey(duckdb::Identifier{"bearer_token"},
                          options.bearer_token);
   if (reader.TryGetSecretKey(duckdb::Identifier{"extra_http_headers"}, value)) {

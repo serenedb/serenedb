@@ -42,22 +42,22 @@ std::shared_ptr<irs::cloud::TokenSource> TokenSource(ClientContext &context, con
 	                                 .private_key = Text(secret, "private_key"),
 	                                 .private_key_id = Text(secret, "private_key_id"),
 	                                 .token_uri = Text(secret, "token_uri")};
+	ClientContextFileOpener opener(context);
+	FileOpenerInfo info {key.token_uri.empty() ? string(irs::gcp::kTokenUri) : key.token_uri};
+	auto options = irs::http::ReadOptions(&opener, &info);
 	if (key.email.empty() && key.private_key.empty()) {
 		if (!key.token_uri.empty()) {
 			throw InvalidInputException("'token_uri' belongs to a service account key: give 'client_email' and "
 			                            "'private_key' too, or leave all three out to use the application default "
 			                            "credentials");
 		}
-		return irs::gcp::Default(scope);
+		return irs::gcp::Default(scope, options.proxy);
 	}
 	if (key.email.empty() || key.private_key.empty()) {
 		throw InvalidInputException(
 		    "Google service-account credentials require both 'client_email' and 'private_key'. Provide both (from the "
 		    "service-account key file), or neither to use the application default credentials");
 	}
-	ClientContextFileOpener opener(context);
-	FileOpenerInfo info {key.token_uri.empty() ? string(irs::gcp::kTokenUri) : key.token_uri};
-	auto options = irs::http::ReadOptions(&opener, &info);
 	return irs::gcp::FromKey(std::move(key), scope, options);
 }
 

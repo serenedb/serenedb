@@ -121,6 +121,9 @@ struct Config {
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
                std::string_view path, bool proactive = true);
 
+http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
+                             duckdb::FileOpenerInfo& info);
+
 struct Object {
   std::string bucket;
   std::string key;

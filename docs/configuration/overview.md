@@ -335,6 +335,8 @@ What the server records about itself.
 
 Local paths, remote object stores and the external file cache.
 
+Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azure, or the `http_proxy` of the secret the path uses. So do the requests that fetch credentials from a public endpoint: AWS STS and SSO, Microsoft Entra ID and Google's OAuth token endpoint. The metadata endpoints of the machine or container a server runs on are reached directly: the EC2 instance metadata service, ECS and EKS container credentials, Azure managed identity and the GCE metadata server.
+
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `azure_account_name` | Azure storage account name. When set, credentials are detected automatically. | `VARCHAR` | `SESSION` | NULL |

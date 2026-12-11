@@ -31,13 +31,13 @@
 
 namespace irs::http {
 
-void ParseProxy(std::string_view value, Options& options) {
+void ParseProxy(std::string_view value, Proxy& proxy) {
   if (absl::StartsWithIgnoreCase(value, "http://")) {
     value.remove_prefix(7);
   }
   const auto colon = value.find(':');
-  options.proxy_host = std::string{value.substr(0, colon)};
-  options.proxy_port = 80;
+  proxy.host = std::string{value.substr(0, colon)};
+  proxy.port = 80;
   if (colon == std::string_view::npos) {
     return;
   }
@@ -48,7 +48,7 @@ void ParseProxy(std::string_view value, Options& options) {
     throw duckdb::InvalidInputException(absl::StrCat(
       "Failed to parse http_proxy '", value, "' into a host and port"));
   }
-  options.proxy_port = static_cast<uint16_t>(port);
+  proxy.port = static_cast<uint16_t>(port);
 }
 
 Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -78,8 +78,8 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   read("http_keep_alive", options.keep_alive);
   read("enable_curl_server_cert_verification", options.verify);
   read("ca_cert_file", options.ca_file);
-  read("http_proxy_username", options.proxy_username);
-  read("http_proxy_password", options.proxy_password);
+  read("http_proxy_username", options.proxy.username);
+  read("http_proxy_password", options.proxy.password);
   duckdb::Value headers;
   if (duckdb::FileOpener::TryGetCurrentSetting(opener, "extra_http_headers",
                                                headers) &&
@@ -102,7 +102,7 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
     if (const auto& proxy = db->config.options.http_proxy; !proxy.empty()) {
-      ParseProxy(proxy, options);
+      ParseProxy(proxy, options.proxy);
     }
     options.user_agent =
       absl::StrCat(db->config.UserAgent(), " ", duckdb::DuckDB::SourceID());

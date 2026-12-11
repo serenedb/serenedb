@@ -162,7 +162,7 @@ class Objects {
     }
     auto reply = absl::StrCat("HTTP/1.1 ", status, "\r\n", headers,
                               "Content-Length: ", part.size(), "\r\n\r\n");
-    if (method == "GET") {
+    if (method != "HEAD") {
       reply.append(part);
     }
     return Reply{std::move(reply)};
@@ -532,6 +532,66 @@ TEST(HttpfsTest, SendsRequestsThroughTheProxy) {
   for (const auto& seen : requests) {
     EXPECT_EQ(seen.target, "http://files.invalid/data.txt");
     EXPECT_TRUE(Has(seen, "Proxy-Authorization: Basic dXNlcjpzZWNyZXQ="));
+  }
+}
+
+TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
+  cloud::test::Environment env;
+  cloud::test::Directory home;
+  env.Set("AWS_CONFIG_FILE", home.Path("config"));
+  env.Set("AWS_SHARED_CREDENTIALS_FILE", home.Path("credentials"));
+  env.Set("AWS_EC2_METADATA_DISABLED", "true");
+  env.Set("AWS_ACCESS_KEY_ID", "key-env");
+  env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
+  env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
+  Objects proxy;
+  proxy.Add("http://sts.invalid/",
+            "<AssumeRoleResponse><AssumeRoleResult><Credentials>"
+            "<AccessKeyId>key-assumed</AccessKeyId>"
+            "<SecretAccessKey>secret-assumed</SecretAccessKey>"
+            "<SessionToken>token-assumed</SessionToken>"
+            "<Expiration>2099-01-01T00:00:00Z</Expiration>"
+            "</Credentials></AssumeRoleResult></AssumeRoleResponse>");
+  proxy.Add("http://files.invalid/bucket/data.txt", "assumed");
+  std::atomic<int> asked = 0;
+  Server container{[&](const std::string& head, const std::string&) {
+    ++asked;
+    EXPECT_TRUE(head.starts_with("GET /v2/creds ")) << head;
+    return Reply{http::test::Ok(
+      R"({"AccessKeyId": "key-container", "SecretAccessKey": "s",
+          "Token": "token-container",
+          "Expiration": "2099-01-01T00:00:00Z"})")};
+  }};
+  env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", container.Url("/v2/creds"));
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(*connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
+  const auto assumed =
+    Execute(*connection,
+            "CREATE SECRET httpfs_assumed (TYPE s3, PROVIDER credential_chain, "
+            "CHAIN 'sts', ASSUME_ROLE_ARN 'arn:aws:iam::1:role/proxied', "
+            "REGION 'us-east-1', ENDPOINT 'files.invalid', URL_STYLE 'path', "
+            "USE_SSL false, SCOPE 's3://bucket')");
+  const auto read = Execute(
+    *connection, "SELECT content FROM read_text('s3://bucket/data.txt')");
+  const auto local = Execute(
+    *connection,
+    "CREATE SECRET httpfs_container (TYPE s3, PROVIDER credential_chain, "
+    "CHAIN 'container', REGION 'us-east-1', SCOPE 's3://other')");
+  Execute(*connection, "RESET http_proxy");
+  Execute(*connection, "DROP SECRET httpfs_assumed");
+  Execute(*connection, "DROP SECRET httpfs_container");
+  EXPECT_FALSE(absl::StrContains(assumed, "Error")) << assumed;
+  EXPECT_TRUE(absl::StrContains(read, "assumed")) << read;
+  EXPECT_FALSE(absl::StrContains(local, "Error")) << local;
+  EXPECT_EQ(asked.load(), 1);
+  auto requests = proxy.Requests();
+  ASSERT_FALSE(requests.empty());
+  EXPECT_EQ(requests[0].method, "POST");
+  EXPECT_EQ(requests[0].target, "http://sts.invalid/");
+  EXPECT_TRUE(absl::StrContains(requests[0].head, "Credential=key-env/"));
+  for (size_t i = 1; i != requests.size(); ++i) {
+    EXPECT_EQ(requests[i].target, "http://files.invalid/bucket/data.txt");
+    EXPECT_TRUE(absl::StrContains(requests[i].head, "Credential=key-assumed/"));
   }
 }
 

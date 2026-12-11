@@ -55,6 +55,8 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
 }};
 
 constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
+constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
+                                               "http"};
 
 bool ValidScheme(std::string_view scheme) {
   if (scheme.empty() ||
@@ -265,8 +267,9 @@ void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
   if (!config.credentials.Empty() || !config.bearer.empty()) {
     return;
   }
+  auto proxy = [&] { return RequestOptions(&opener, info).proxy; };
   if (gcs_provider == "credential_chain") {
-    config.tokens = gcp::Default();
+    config.tokens = gcp::Default(gcp::kScope, proxy());
     return;
   }
   GoogleReader reader{opener, info};
@@ -277,9 +280,10 @@ void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
   if (provider == "access_token") {
     config.bearer = reader.Text("access_token");
   } else if (provider == "service_account") {
-    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"));
+    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"),
+                                  gcp::kScope, proxy());
   } else {
-    config.tokens = gcp::Default();
+    config.tokens = gcp::Default(gcp::kScope, proxy());
   }
 }
 
@@ -360,6 +364,7 @@ struct Raw {
   bool compatibility = false;
   bool url_parameters = false;
   bool chain = false;
+  http::Proxy proxy;
   Config config;
 };
 
@@ -456,7 +461,7 @@ Config Finish(Raw raw, std::string_view path) {
   }
   if (raw.route.kind == Kind::S3 && raw.chain && credentials.Empty() &&
       config.bearer.empty()) {
-    auto provider = aws::SharedProvider({});
+    auto provider = aws::SharedProvider({.proxy = raw.proxy});
     if (provider->Current()) {
       config.provider = std::move(provider);
     }
@@ -843,7 +848,18 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       credentials = std::move(*found);
     }
   }
+  if (raw.chain) {
+    raw.proxy = RequestOptions(opener, info).proxy;
+  }
   return Finish(std::move(raw), path);
+}
+
+http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
+                             duckdb::FileOpenerInfo& info) {
+  const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
+  return HttpOptions(
+    opener, info,
+    std::span{kRequestSecretTypes, std::size(kRequestSecretTypes) - !merge});
 }
 
 Object ParseObject(std::string_view url, const Config& config) {

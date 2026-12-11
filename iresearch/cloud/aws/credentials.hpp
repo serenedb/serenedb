@@ -22,6 +22,7 @@
 
 #include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/cloud/refresh.hpp>
+#include <iresearch/http/client.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,6 +38,7 @@ struct ChainOptions {
   std::string web_identity_token_file;
   std::string session_name;
   std::string region;
+  http::Proxy proxy;
 
   bool operator==(const ChainOptions&) const = default;
 
@@ -45,7 +47,7 @@ struct ChainOptions {
     return H::combine(std::move(h), options.chain, options.profile,
                       options.assume_role_arn, options.external_id,
                       options.web_identity_token_file, options.session_name,
-                      options.region);
+                      options.region, options.proxy);
   }
 };
 

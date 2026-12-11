@@ -470,13 +470,13 @@ int Connection::OnMessageComplete(llhttp_t* parser) {
 }
 
 bool Connection::Open(const Url& url, const Options& options) {
-  const bool proxied = !options.proxy_host.empty();
+  const bool proxied = !options.proxy.host.empty();
   const auto connect =
     std::min(Limit(options.connect_timeout), Limit(options.timeout));
   stream.SetTimeouts(Clock::duration::max(), connect == Clock::duration::max()
                                                ? Clock::time_point::max()
                                                : Clock::now() + connect);
-  if (!(proxied ? stream.Connect(options.proxy_host, options.proxy_port)
+  if (!(proxied ? stream.Connect(options.proxy.host, options.proxy.port)
                 : stream.Connect(url.host, url.port))) {
     error = stream.Error();
     return false;
@@ -485,10 +485,10 @@ bool Connection::Open(const Url& url, const Options& options) {
     head.clear();
     absl::StrAppend(&head, "CONNECT ", url.host, ":", url.port,
                     " HTTP/1.1\r\nHost: ", url.host, ":", url.port, "\r\n");
-    if (!options.proxy_username.empty()) {
+    if (!options.proxy.username.empty()) {
       absl::StrAppend(&head, "Proxy-Authorization: Basic ",
                       absl::Base64Escape(absl::StrCat(
-                        options.proxy_username, ":", options.proxy_password)),
+                        options.proxy.username, ":", options.proxy.password)),
                       "\r\n");
     }
     head += "\r\n";
@@ -517,7 +517,7 @@ bool Connection::Open(const Url& url, const Options& options) {
 void Connection::WriteHead(const Url& url, Method method,
                            std::span<const Header> headers, uint64_t body_size,
                            const Options& options, bool foreign) {
-  const bool absolute = !options.proxy_host.empty() && !url.tls;
+  const bool absolute = !options.proxy.host.empty() && !url.tls;
   head.clear();
   absl::StrAppend(&head, MethodName(method), " ");
   if (absolute) {
@@ -571,10 +571,10 @@ void Connection::WriteHead(const Url& url, Method method,
       method == Method::Patch) {
     absl::StrAppend(&head, "Content-Length: ", body_size, "\r\n");
   }
-  if (absolute && !options.proxy_username.empty()) {
+  if (absolute && !options.proxy.username.empty()) {
     absl::StrAppend(&head, "Proxy-Authorization: Basic ",
-                    absl::Base64Escape(absl::StrCat(options.proxy_username, ":",
-                                                    options.proxy_password)),
+                    absl::Base64Escape(absl::StrCat(options.proxy.username, ":",
+                                                    options.proxy.password)),
                     "\r\n");
   }
   head += "\r\n";
@@ -826,8 +826,8 @@ class Pool {
 std::string ConnectionKey(const Url& url, const Options& options) {
   return absl::StrCat(url.tls ? "https://" : "http://", url.host, ":", url.port,
                       "|", options.verify ? "1" : "0", options.ca_file, "|",
-                      options.proxy_host, ":", options.proxy_port, ":",
-                      options.proxy_username, ":", options.proxy_password);
+                      options.proxy.host, ":", options.proxy.port, ":",
+                      options.proxy.username, ":", options.proxy.password);
 }
 
 }  // namespace

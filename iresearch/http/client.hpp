@@ -88,6 +88,21 @@ class RetryBudget {
   uint32_t _throttled = 0;
 };
 
+struct Proxy {
+  std::string host;
+  uint16_t port = 0;
+  std::string username;
+  std::string password;
+
+  bool operator==(const Proxy&) const = default;
+
+  template<typename H>
+  friend H AbslHashValue(H h, const Proxy& proxy) {
+    return H::combine(std::move(h), proxy.host, proxy.port, proxy.username,
+                      proxy.password);
+  }
+};
+
 struct Options {
   std::chrono::milliseconds connect_timeout{2000};
   std::chrono::milliseconds timeout{30000};
@@ -98,10 +113,7 @@ struct Options {
   bool follow_redirects = true;
   bool verify = true;
   std::string ca_file;
-  std::string proxy_host;
-  uint16_t proxy_port = 0;
-  std::string proxy_username;
-  std::string proxy_password;
+  Proxy proxy;
   std::string bearer_token;
   std::string user_agent;
   std::vector<std::pair<std::string, std::string>> extra_headers;

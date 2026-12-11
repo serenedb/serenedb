@@ -30,8 +30,10 @@
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/gcp/credentials.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/s3/config.hpp>
 #include <iresearch/logging/logger.hpp>
+#include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/main/settings.hpp>
@@ -210,6 +212,24 @@ std::string Parameter(const duckdb::CreateSecretInput& input,
   return it == input.options.end() ? std::string{} : it->second.ToString();
 }
 
+http::Proxy Proxy(duckdb::ClientContext& context,
+                  const duckdb::CreateSecretInput& input) {
+  duckdb::ClientContextFileOpener opener{context};
+  auto proxy = http::ReadOptions(&opener).proxy;
+  if (const auto host = Parameter(input, "http_proxy"); !host.empty()) {
+    http::ParseProxy(host, proxy);
+  }
+  if (auto it = input.options.find("http_proxy_username");
+      it != input.options.end()) {
+    proxy.username = it->second.ToString();
+  }
+  if (auto it = input.options.find("http_proxy_password");
+      it != input.options.end()) {
+    proxy.password = it->second.ToString();
+  }
+  return proxy;
+}
+
 std::string ChainError(const aws::ChainOptions& options) {
   const auto& chain = options.chain;
   const bool generates = chain == "sts" || chain == "sso" ||
@@ -248,6 +268,7 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateFromChain(
     .web_identity_token_file = Parameter(input, "web_identity_token_file"),
     .session_name = Parameter(input, "session_name"),
     .region = Parameter(input, "region"),
+    .proxy = Proxy(context, input),
   };
   const auto validation =
     duckdb::StringUtil::Lower(Parameter(input, "validation"));

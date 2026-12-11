@@ -501,6 +501,85 @@ TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
   EXPECT_EQ(refreshes.load(), 1);
 }
 
+TEST_F(AwsCredentialsTest, SendsStsAndSsoThroughTheProxyAndMetadataDirectly) {
+  std::mutex mutex;
+  std::vector<std::string> proxied;
+  Server proxy{[&](const std::string& head, const std::string&) {
+    const auto line = head.substr(0, head.find(" HTTP/1.1\r\n"));
+    {
+      std::lock_guard lock{mutex};
+      proxied.push_back(line.substr(0, line.find('?')));
+    }
+    if (line.starts_with("POST http://sts.invalid/")) {
+      return Reply{StsReply("AssumeRole", "key-assumed")};
+    }
+    if (line.starts_with("GET http://sts.invalid/")) {
+      return Reply{StsReply("AssumeRoleWithWebIdentity", "key-web")};
+    }
+    if (line.starts_with("POST http://oidc.invalid/token")) {
+      return Reply{Ok(R"({"accessToken": "fresh", "expiresIn": 3600})")};
+    }
+    return Reply{Ok(R"({"roleCredentials": {"accessKeyId": "sso-key",
+                        "secretAccessKey": "s", "sessionToken": "t",
+                        "expiration": 4070908800000}})")};
+  }};
+  std::atomic<int> local = 0;
+  Server metadata{[&](const std::string& head, const std::string&) {
+    ++local;
+    if (head.starts_with("PUT /latest/api/token ")) {
+      return Reply{Ok("imds-session")};
+    }
+    if (head.starts_with("GET /latest/meta-data/iam/security-credentials/ ")) {
+      return Reply{Ok("instance-role\n")};
+    }
+    EXPECT_TRUE(head.starts_with("GET /latest/") ||
+                head.starts_with("GET /v2/creds "))
+      << head;
+    return Reply{Ok(R"({"AccessKeyId": "local-key", "SecretAccessKey": "s",
+                        "Token": "t", "Expiration": "2099-01-01T00:00:00Z"})")};
+  }};
+  const http::Proxy through{.host = "127.0.0.1", .port = proxy.Port()};
+  env.Set("AWS_ENDPOINT_URL_STS", "http://sts.invalid");
+  env.Set("AWS_ENDPOINT_URL_SSO_OIDC", "http://oidc.invalid");
+  env.Set("AWS_ENDPOINT_URL_SSO", "http://portal.invalid");
+  env.Set("AWS_ACCESS_KEY_ID", "key-env");
+  env.Set("AWS_SECRET_ACCESS_KEY", "secret-env");
+  EXPECT_EQ(Fetch({.chain = "sts",
+                   .assume_role_arn = "arn:aws:iam::1:role/r",
+                   .proxy = through})
+              ->access_key_id,
+            "key-assumed");
+  env.Set("AWS_ROLE_ARN", "arn:aws:iam::1:role/web");
+  env.Set("AWS_WEB_IDENTITY_TOKEN_FILE", home.Write("web", "jwt"));
+  EXPECT_EQ(Fetch({.chain = "web_identity", .proxy = through})->access_key_id,
+            "key-web");
+  home.Write("config",
+             "[profile sso]\nsso_session = corp\nsso_account_id = 1\n"
+             "sso_role_name = Reader\n"
+             "[sso-session corp]\nsso_start_url = https://corp/start\n"
+             "sso_region = us-east-1\n");
+  home.Write(absl::StrCat(".aws/sso/cache/", Sha1Hex("corp"), ".json"),
+             R"({"accessToken": "stale", "expiresAt": "2000-01-01T00:00:00Z",
+                 "clientId": "c", "clientSecret": "s",
+                 "refreshToken": "r"})");
+  EXPECT_EQ(
+    Fetch({.chain = "sso", .profile = "sso", .proxy = through})->access_key_id,
+    "sso-key");
+  env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", metadata.Url("/v2/creds"));
+  EXPECT_EQ(Fetch({.chain = "container", .proxy = through})->access_key_id,
+            "local-key");
+  env.Unset("AWS_EC2_METADATA_DISABLED");
+  env.Set("AWS_EC2_METADATA_SERVICE_ENDPOINT", metadata.Url("/"));
+  EXPECT_EQ(Fetch({.chain = "instance", .proxy = through})->access_key_id,
+            "local-key");
+  EXPECT_EQ(local.load(), 4);
+  std::lock_guard lock{mutex};
+  EXPECT_EQ(proxied, (std::vector<std::string>{
+                       "POST http://sts.invalid/", "GET http://sts.invalid/",
+                       "POST http://oidc.invalid/token",
+                       "GET http://portal.invalid/federation/credentials"}));
+}
+
 struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;

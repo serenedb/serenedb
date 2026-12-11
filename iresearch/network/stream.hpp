@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/synchronization/mutex.h>
 #include <openssl/ssl.h>
 
 #include <atomic>
@@ -96,6 +98,8 @@ class Stream final {
                 const TlsOptions& options);
   bool CertificateRequested() const noexcept { return _certificate_requested; }
   bool Alive();
+  bool WaitReadable(Clock::time_point until);
+  void Wake();
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);
@@ -169,7 +173,11 @@ class Stream final {
   friend struct TlsGlue;
 
   template<typename Arm>
+  asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
+                                 size_t& bytes, bool& expired);
+  template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
+  void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
     const asio_ns::generic::stream_protocol::endpoint& endpoint);
   bool FailErrno(std::string_view what, int error);
@@ -192,6 +200,10 @@ class Stream final {
   bool _certificate_requested = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
+  absl::Mutex _wake_mutex;
+  size_t _wake_cancels ABSL_GUARDED_BY(_wake_mutex) = 0;
+  bool _waiting ABSL_GUARDED_BY(_wake_mutex) = false;
+  bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
   int _io_errno = 0;

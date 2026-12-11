@@ -320,7 +320,10 @@ public:
 		_pool = pool;
 	}
 
-	size_t ReadableSize() noexcept;
+	BufferOffset ReadableEnd() noexcept {
+		RefreshReadable();
+		return _consumed;
+	}
 	SequenceView ReadableView() noexcept;
 	SequenceView ReadableView(size_t length) noexcept;
 
@@ -349,7 +352,9 @@ private:
 	void FreeTill(const Chunk *end);
 	void Release(Chunk *chunk);
 
-	void RefreshReadable() noexcept;
+	void RefreshReadable() noexcept {
+		_consumed = _committed.load(std::memory_order_acquire);
+	}
 	BufferOffset FirstReadable() const noexcept;
 	void AddCommitted(size_t size) noexcept {
 		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_relaxed);
@@ -365,7 +370,6 @@ private:
 	mutable size_t _growth;
 	std::atomic<BufferOffset> _committed;
 	BufferOffset _consumed;
-	size_t _total_readable {0};
 
 	Chunk *_head {nullptr};
 	Chunk *_tail {nullptr};

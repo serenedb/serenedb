@@ -53,7 +53,7 @@ void Write(sdb::message::Buffer& buffer, std::string_view data) {
 }
 
 bool Aliases(sdb::message::Buffer& buffer, std::string_view view) {
-  for (const auto piece : buffer.ReadableView(buffer.ReadableSize())) {
+  for (const auto piece : buffer.ReadableView()) {
     const auto bytes = sdb::message::AsChars(piece);
     if (std::less_equal<>{}(bytes.data(), view.data()) &&
         std::less<>{}(view.data(), bytes.data() + bytes.size())) {
@@ -81,10 +81,9 @@ struct Connection {
   HeadResult ReadHead(std::string_view input, size_t step = 4096) {
     HeadResult result;
     for (;;) {
-      const size_t avail = recv.ReadableSize();
-      if (avail > codec.HeadSize()) {
-        auto unparsed = recv.ReadableView();
-        unparsed.RemovePrefix(codec.HeadSize());
+      auto unparsed = recv.ReadableView();
+      unparsed.RemovePrefix(codec.HeadSize());
+      if (!unparsed.Empty()) {
         const auto fed =
           codec.ParseHead(sdb::message::AsChars(*unparsed.begin()));
         if (fed.event == H1Event::Head) {
@@ -338,7 +337,7 @@ TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {
   Write(buffer, "0123456789abcdef");
   buffer.Consume(16);
   Write(buffer, "next");
-  EXPECT_EQ(buffer.ReadableSize(), 4u);
+  EXPECT_TRUE(buffer.ReadableView(5).Empty());
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView(4).begin()), "next");
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView().begin()), "next");
 }

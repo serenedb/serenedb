@@ -83,22 +83,6 @@ size_t ReadableEndOf(const Chunk *chunk, const BufferOffset &readable) {
 
 } // namespace
 
-void Buffer::RefreshReadable() noexcept {
-	const BufferOffset committed = _committed.load(std::memory_order_acquire);
-	if (committed == _consumed) {
-		return;
-	}
-	const Chunk *chunk = _consumed ? _consumed.chunk : _head;
-	size_t pos = _consumed ? _consumed.in_chunk : _head->GetBegin();
-	while (chunk != committed.chunk) {
-		_total_readable += chunk->GetEnd() - pos;
-		chunk = chunk->Next();
-		pos = chunk->GetBegin();
-	}
-	_total_readable += committed.in_chunk - pos;
-	_consumed = committed;
-}
-
 std::string_view Buffer::Front() noexcept {
 	RefreshReadable();
 
@@ -107,11 +91,6 @@ std::string_view Buffer::Front() noexcept {
 	}
 	const auto data = _head->Data(_head->GetBegin(), ReadableEndOf(_head, _consumed));
 	return {reinterpret_cast<const char *>(data.data()), data.size()};
-}
-
-size_t Buffer::ReadableSize() noexcept {
-	RefreshReadable();
-	return _total_readable - _total_consumed.load(std::memory_order_relaxed);
 }
 
 BufferOffset Buffer::FirstReadable() const noexcept {
@@ -130,7 +109,7 @@ SequenceView Buffer::ReadableView() noexcept {
 
 SequenceView Buffer::ReadableView(size_t length) noexcept {
 	RefreshReadable();
-	if (length == 0) {
+	if (length == 0 || !_consumed) {
 		return {};
 	}
 	const BufferOffset begin = FirstReadable();
@@ -141,8 +120,10 @@ SequenceView Buffer::ReadableView(size_t length) noexcept {
 		if (length <= available) {
 			return SequenceView {begin, BufferOffset {chunk, pos + length}};
 		}
+		if (chunk == _consumed.chunk) {
+			return {};
+		}
 		length -= available;
-		D_ASSERT(chunk != _consumed.chunk);
 		chunk = chunk->Next();
 		D_ASSERT(chunk);
 		pos = chunk->GetBegin();
@@ -183,8 +164,7 @@ void Buffer::Clear() noexcept {
 	_volatile_size = 0;
 	_committed.store(BufferOffset {}, std::memory_order_relaxed);
 	_consumed = BufferOffset {};
-	_total_readable = TotalCommitted();
-	_total_consumed.store(_total_readable, std::memory_order_relaxed);
+	_total_consumed.store(TotalCommitted(), std::memory_order_relaxed);
 }
 
 Chunk *Buffer::GrowFor(size_t n) {

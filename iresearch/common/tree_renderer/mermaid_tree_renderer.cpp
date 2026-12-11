@@ -10,6 +10,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -21,23 +22,26 @@ void MermaidTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 }
 
 static string SanitizeMermaidLabel(std::string_view text) {
+	const auto escaped = static_cast<size_t>(absl::c_count_if(text, [](char c) { return c == '`' || c == '"'; }));
 	string result;
-	result.reserve(text.size() * 2); // Reserve more space for potential escape sequences
-	for (size_t i = 0; i < text.size(); i++) {
-		char c = text[i];
-		// Escape backticks and quotes
-		if (c == '`') {
-			result += "\\`";
-		} else if (c == '"') {
-			result += "\\\"";
-		} else if (c == '\\' && i + 1 < text.size() && text[i + 1] == 'n') {
-			// Replace literal "\n" with actual newline for Mermaid markdown
-			result += "\n\t";
-			i++; // Skip the 'n'
-		} else {
-			result += c;
+	result.resize_and_overwrite(text.size() + escaped, [&](char *out, size_t size) {
+		for (size_t i = 0; i < text.size(); i++) {
+			char c = text[i];
+			// Escape backticks and quotes
+			if (c == '`' || c == '"') {
+				*out++ = '\\';
+				*out++ = c;
+			} else if (c == '\\' && i + 1 < text.size() && text[i + 1] == 'n') {
+				// Replace literal "\n" with actual newline for Mermaid markdown
+				*out++ = '\n';
+				*out++ = '\t';
+				i++; // Skip the 'n'
+			} else {
+				*out++ = c;
+			}
 		}
-	}
+		return size;
+	});
 	return result;
 }
 

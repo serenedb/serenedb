@@ -168,10 +168,8 @@ string ColumnDefinition::ToSQLString() const {
 			auto &cast_expr = expr.Cast<CastExpression>();
 			generated_expression = cast_expr.Child();
 		}
-		absl::StrAppend(&result, " GENERATED ALWAYS AS(", generated_expression.get().ToString(), ")");
-		if (category == TableColumnType::GENERATED_STORED) {
-			result += " STORED";
-		}
+		absl::StrAppend(&result, " GENERATED ALWAYS AS(", generated_expression.get().ToString(), ")",
+		                category == TableColumnType::GENERATED_STORED ? " STORED" : "");
 	} else if (HasDefaultValue()) {
 		absl::StrAppend(&result, " DEFAULT(", DefaultValue().ToString(), ")");
 	}

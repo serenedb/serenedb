@@ -191,38 +191,9 @@ public:
 			                absl::StrJoin(children, ", ", ToStringFormatter()));
 		}
 
-		// ORDER BY arguments
 		auto &arg_orders = entry.ArgOrders();
-		if (!arg_orders.empty()) {
-			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(arg_orders, ", ", ToStringFormatter()));
-		}
-
-		// IGNORE NULLS
-		if (entry.IgnoreNulls()) {
-			result += " IGNORE NULLS";
-		}
-		// FILTER
-		if (entry.Filter()) {
-			absl::StrAppend(&result, ") FILTER (WHERE ", entry.Filter()->ToString());
-		}
-
-		// Over clause
-		result += ") OVER (";
-		std::string_view sep;
-
-		// Partitions
 		auto &partitions = entry.Partitions();
-		if (!partitions.empty()) {
-			absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(partitions, ", ", ToStringFormatter()));
-			sep = " ";
-		}
-
-		// Orders
 		auto &orders = entry.OrderBy();
-		if (!orders.empty()) {
-			absl::StrAppend(&result, sep, "ORDER BY ", absl::StrJoin(orders, ", ", ToStringFormatter()));
-			sep = " ";
-		}
 
 		// Rows/Range
 		std::string_view units = "ROWS";
@@ -312,36 +283,39 @@ public:
 			}
 		}
 
-		if (!from.empty() || !to.empty()) {
-			absl::StrAppend(&result, sep, units);
-		}
-		if (!from.empty() && !to.empty()) {
-			absl::StrAppend(&result, " BETWEEN ", from, " AND ", to);
-		} else if (!from.empty()) {
-			absl::StrAppend(&result, " ", from);
-		} else if (!to.empty()) {
-			absl::StrAppend(&result, " ", to);
-		}
-
-		if (exclude_clause != WindowExcludeMode::NO_OTHER) {
-			result += " EXCLUDE ";
-		}
+		std::string_view exclude_mode;
 		switch (exclude_clause) {
 		case WindowExcludeMode::CURRENT_ROW:
-			result += "CURRENT ROW";
+			exclude_mode = "CURRENT ROW";
 			break;
 		case WindowExcludeMode::GROUP:
-			result += "GROUP";
+			exclude_mode = "GROUP";
 			break;
 		case WindowExcludeMode::TIES:
-			result += "TIES";
+			exclude_mode = "TIES";
 			break;
 		default:
 			break;
 		}
 
-		result += ")";
-
+		const bool has_frame = !from.empty() || !to.empty();
+		const bool has_range = !from.empty() && !to.empty();
+		absl::StrAppend(&result, arg_orders.empty() ? "" : " ORDER BY ",
+		                arg_orders.empty() ? string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
+		                entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",
+		                entry.Filter() ? entry.Filter()->ToString() : string(), ") OVER (",
+		                partitions.empty() ? "" : "PARTITION BY ",
+		                partitions.empty() ? string() : absl::StrJoin(partitions, ", ", ToStringFormatter()),
+		                orders.empty()       ? ""
+		                : partitions.empty() ? "ORDER BY "
+		                                     : " ORDER BY ",
+		                orders.empty() ? string() : absl::StrJoin(orders, ", ", ToStringFormatter()),
+		                has_frame && (!partitions.empty() || !orders.empty()) ? " " : "", has_frame ? units : "",
+		                has_range   ? " BETWEEN "
+		                : has_frame ? " "
+		                            : "",
+		                from, has_range ? " AND " : "", to,
+		                exclude_clause != WindowExcludeMode::NO_OTHER ? " EXCLUDE " : "", exclude_mode, ")");
 		return result;
 	}
 

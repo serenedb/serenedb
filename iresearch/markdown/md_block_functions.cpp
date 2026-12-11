@@ -359,10 +359,7 @@ static string ExtractPandocBlocksText(JSONTreeParser &parser, std::string_view c
 			if (text.empty()) {
 				continue;
 			}
-			if (!result.empty()) {
-				result += "\n\n";
-			}
-			result += text;
+			absl::StrAppend(&result, result.empty() ? "" : "\n\n", text);
 		}
 	}
 	return result;
@@ -1240,10 +1237,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 								// also Pandoc's own output width, so marker and pad agree.
 								result += IndentContinuation(text, ":   ");
 							} else {
-								if (!first_term) {
-									result += "\n";
-								}
-								absl::StrAppend(&result, text, "\n");
+								absl::StrAppend(&result, first_term ? "" : "\n", text, "\n");
 								first_term = false;
 							}
 							j = item_end;
@@ -1314,11 +1308,8 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 							}
 						}
 						const string marker = ordered ? FormatListMarker(number++, number_style, number_delim) : "- ";
-						if (loose && !first_item) {
-							result += "\n";
-						}
+						absl::StrAppend(&result, loose && !first_item ? "\n" : "", IndentContinuation(inner, marker));
 						first_item = false;
-						result += IndentContinuation(inner, marker);
 						j = item_end;
 					}
 					result += "\n";
@@ -1333,10 +1324,7 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 				if (scope_end > i + 1) {
 					string inner = RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1);
 					StringUtil::Trim(inner);
-					if (last_was_inline) {
-						result += "\n\n";
-					}
-					absl::StrAppend(&result, IndentContinuation(inner, "- "), "\n");
+					absl::StrAppend(&result, last_was_inline ? "\n\n" : "", IndentContinuation(inner, "- "), "\n");
 					last_was_inline = false;
 					i = scope_end;
 					continue;
@@ -1416,16 +1404,11 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 			                                 : MdBlockContent(list_children[i]);
 			StringUtil::Trim(inner);
 			if (!inner.empty()) {
-				if (last_was_inline) {
-					result += "\n\n";
-				}
 				// Emphasis cannot span a paragraph break, so only a single-block
 				// caption gets marked; a multi-block one is emitted as it stands.
-				if (inner.find("\n\n") == string::npos) {
-					absl::StrAppend(&result, "*", inner, "*\n\n");
-				} else {
-					absl::StrAppend(&result, inner, "\n\n");
-				}
+				const bool single_block = inner.find("\n\n") == string::npos;
+				absl::StrAppend(&result, last_was_inline ? "\n\n" : "", single_block ? "*" : "", inner,
+				                single_block ? "*\n\n" : "\n\n");
 			}
 			last_was_inline = false;
 			i = scope_end;
@@ -1487,12 +1470,9 @@ static string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_childr
 		bool is_inline = (kind == Vocab::KIND_INLINE);
 
 		// Handle inline-to-block transition: add paragraph break
-		if (last_was_inline && !is_inline) {
-			result += "\n\n";
-		}
-
-		result +=
-		    MdBlockFunctions::RenderMdBlockToMarkdown(parser, kind, element_type, content, level, encoding, attributes);
+		absl::StrAppend(
+		    &result, last_was_inline && !is_inline ? "\n\n" : "",
+		    MdBlockFunctions::RenderMdBlockToMarkdown(parser, kind, element_type, content, level, encoding, attributes));
 		last_was_inline = is_inline;
 		i = consumed_children ? scope_end : i + 1;
 	}

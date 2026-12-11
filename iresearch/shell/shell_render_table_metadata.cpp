@@ -425,13 +425,11 @@ idx_t ShellState::GetMaxRenderWidth() const {
 //! One line per table, for a reader that cannot use the box layout: "db.schema.name (table, ~N rows): col TYPE, ..."
 static void RenderTableMetadataCompact(ShellState &state, vector<ShellTableInfo> &tables) {
 	for (auto &table : tables) {
+		const bool has_size = table.estimated_size.IsValid();
 		auto line = absl::StrCat(table.database_name, ".", table.schema_name, ".", table.table_name,
-		                         table.is_view ? " (view" : " (table");
-		if (table.estimated_size.IsValid()) {
-			absl::StrAppend(&line, ", ~", table.estimated_size.GetIndex(), " rows):");
-		} else {
-			line += "):";
-		}
+		                         table.is_view ? " (view" : " (table", has_size ? ", ~" : "",
+		                         has_size ? absl::AlphaNum(table.estimated_size.GetIndex()).Piece() : std::string_view(),
+		                         has_size ? " rows):" : "):");
 		for (idx_t c = 0; c < table.columns.size(); c++) {
 			auto &column = table.columns[c];
 			absl::StrAppend(&line, c == 0 ? " " : ", ", column.column_name, " ", column.column_type,

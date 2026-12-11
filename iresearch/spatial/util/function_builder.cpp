@@ -6,19 +6,13 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
 string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) {
-	string tmp;
 	// Replace all tabs with 4 spaces in ptr
-	for (const char *text = ptr; *text; text++) {
-		if (*text == '\t') {
-			tmp.append("    ");
-		} else {
-			tmp += *text;
-		}
-	}
+	const auto tmp = absl::StrReplaceAll(ptr, {{"\t", "    "}});
 
 	auto text = tmp.c_str();
 

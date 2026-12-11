@@ -1001,16 +1001,15 @@ struct StringStatsUnifier : public BaseStringStatsUnifier {
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
 	string StatsToString(const string &stats) override {
 		// convert blobs to hexadecimal
-		auto data = const_data_ptr_cast(stats.c_str());
-		auto len = stats.size();
 		string result;
-		result.reserve(len * 2);
-		for (idx_t i = 0; i < len; i++) {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			result += Blob::HEX_TABLE[byte_a];
-			result += Blob::HEX_TABLE[byte_b];
-		}
+		result.resize_and_overwrite(stats.size() * 2, [&](char *out, size_t size) {
+			for (const auto byte : stats) {
+				const auto value = static_cast<uint8_t>(byte);
+				*out++ = Blob::HEX_TABLE[value >> 4];
+				*out++ = Blob::HEX_TABLE[value & 0x0F];
+			}
+			return size;
+		});
 		return result;
 	}
 };

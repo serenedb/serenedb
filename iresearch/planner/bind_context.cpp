@@ -302,13 +302,6 @@ string BindContext::AmbiguityException(const BindingAlias &alias, const vector<r
 	// found multiple matching aliases
 	string result = "(use: ";
 	for (idx_t i = 0; i < bindings.size(); i++) {
-		if (i > 0) {
-			if (i + 1 == bindings.size()) {
-				result += " or ";
-			} else {
-				result += ", ";
-			}
-		}
 		// find the minimum alias that uniquely describes this table reference
 		auto &current_alias = bindings[i].get().GetBindingAlias();
 		string minimum_alias;
@@ -330,7 +323,11 @@ string BindContext::AmbiguityException(const BindingAlias &alias, const vector<r
 			result = absl::StrCat("(duplicate alias \"", alias.ToString(),
 			                      "\", explicitly alias one of the tables using \"AS my_alias\"");
 		} else {
-			result += minimum_alias;
+			absl::StrAppend(&result,
+			                i == 0                       ? ""
+			                : i + 1 == bindings.size() ? " or "
+			                                             : ", ",
+			                minimum_alias);
 		}
 	}
 	result += ")";

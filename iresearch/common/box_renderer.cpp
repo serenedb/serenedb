@@ -457,25 +457,26 @@ void BoxRendererImplementation::RenderValue(BaseResultRenderer &ss, const string
 	ss << string(rpadding, ' ');
 }
 
-static string LowerTypeStringPreservingQuotes(const string &str) {
+static string LowerTypeStringPreservingQuotes(std::string_view str) {
 	string result;
-	result.reserve(str.size());
-	bool in_single_quote = false;
-	for (idx_t i = 0; i < str.size(); i++) {
-		char c = str[i];
-		if (c == '\'') {
-			result += c;
-			if (in_single_quote && i + 1 < str.size() && str[i + 1] == '\'') {
-				result += str[++i];
-				continue;
+	result.resize_and_overwrite(str.size(), [&](char *out, size_t size) {
+		bool in_single_quote = false;
+		for (idx_t i = 0; i < size; i++) {
+			char c = str[i];
+			if (c == '\'') {
+				out[i] = c;
+				if (in_single_quote && i + 1 < size && str[i + 1] == '\'') {
+					++i;
+					out[i] = str[i];
+					continue;
+				}
+				in_single_quote = !in_single_quote;
+			} else {
+				out[i] = in_single_quote ? c : StringUtil::CharacterToLower(c);
 			}
-			in_single_quote = !in_single_quote;
-		} else if (in_single_quote) {
-			result += c;
-		} else {
-			result += StringUtil::CharacterToLower(c);
 		}
-	}
+		return size;
+	});
 	return result;
 }
 

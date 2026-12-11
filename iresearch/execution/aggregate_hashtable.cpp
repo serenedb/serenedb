@@ -19,6 +19,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include <span>
 
@@ -695,8 +696,7 @@ optional_idx GroupedAggregateHashTable::TryAddDictionaryCombinationGroups(DataCh
 		}
 		strides[col_idx] = dict_size;
 		dict_size *= opt_dict_size.GetIndex();
-		combined_id += id;
-		combined_id += '\x1f';
+		absl::StrAppend(&combined_id, id, "\x1f");
 	}
 	strides[column_count] = dict_size;
 	auto &combined_entries = dict_state.combined_entries;

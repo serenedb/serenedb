@@ -956,16 +956,7 @@ public:
 	}
 
 	string ConvertValue(const char *value, idx_t str_len) override {
-		string result;
-		for (idx_t i = 0; i < str_len; i++) {
-			auto c = value[i];
-			if (c == '\n') {
-				result += "\\n";
-			} else {
-				result += c;
-			}
-		}
-		return result;
+		return absl::StrReplaceAll(std::string_view(value, str_len), {{"\n", "\\n"}});
 	}
 
 	void RenderHeader(PrintStream &out, ResultMetadata &result) override {
@@ -1708,31 +1699,18 @@ public:
 				break;
 			}
 		}
-		string res;
-		if (needs_concat) {
-			res = "concat('";
-		} else {
-			res = "'";
-		}
+		string res = needs_concat ? "concat('" : "'";
 		for (auto c : str) {
 			switch (c) {
 			case '\n':
 			case '\r':
 			case '\0':
 				// newline - finish the current string literal and write the newline with a chr function
-				res += "', chr(";
-				switch (c) {
-				case '\n':
-					res += "10";
-					break;
-				case '\r':
-					res += "13";
-					break;
-				case '\0':
-					res += "0";
-					break;
-				}
-				res += "), '";
+				absl::StrAppend(&res, "', chr(",
+				                c == '\n'   ? "10"
+				                : c == '\r' ? "13"
+				                            : "0",
+				                "), '");
 				break;
 			case '\'':
 				// escape the quote
@@ -1743,10 +1721,7 @@ public:
 				break;
 			}
 		}
-		res += "'";
-		if (needs_concat) {
-			res += ")";
-		}
+		res += needs_concat ? "')" : "'";
 		return res;
 	}
 

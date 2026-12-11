@@ -23,17 +23,13 @@ string ExplainStatement::OptionsToString() const {
 	if (explain_type == ExplainType::EXPLAIN_SQL) {
 		return "(SQL)";
 	}
-	string options;
-	if (explain_type == ExplainType::EXPLAIN_ANALYZE) {
-		options = "(ANALYZE";
+	const bool analyze = explain_type == ExplainType::EXPLAIN_ANALYZE;
+	const bool has_format = format != ProfilerPrintFormat::Default();
+	if (!analyze && !has_format) {
+		return "";
 	}
-	if (format != ProfilerPrintFormat::Default()) {
-		absl::StrAppend(&options, options.empty() ? "(" : ", ", "FORMAT ", StringUtil::Upper(format.ToString()));
-	}
-	if (!options.empty()) {
-		options += ")";
-	}
-	return options;
+	return absl::StrCat(analyze ? "(ANALYZE" : "(", analyze && has_format ? ", " : "", has_format ? "FORMAT " : "",
+	                    has_format ? StringUtil::Upper(format.ToString()) : string(), ")");
 }
 
 string ExplainStatement::ToString() const {

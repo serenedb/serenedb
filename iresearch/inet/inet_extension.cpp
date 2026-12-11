@@ -834,16 +834,10 @@ static void AppendCidrAbbrevV4(const uint8_t bytes[16], int bits, string &out) {
 	}
 	idx_t at = 0;
 	for (int b = bits / 8; b > 0; --b) {
-		absl::StrAppend(&out, bytes[at++]);
-		if (b > 1) {
-			out += '.';
-		}
+		absl::StrAppend(&out, bytes[at++], b > 1 ? "." : "");
 	}
 	if (const int b = bits % 8; b > 0) {
-		if (!out.empty()) {
-			out += '.';
-		}
-		absl::StrAppend(&out, bytes[at] & (((1U << b) - 1) << (8 - b)));
+		absl::StrAppend(&out, out.empty() ? "" : ".", bytes[at] & (((1U << b) - 1) << (8 - b)));
 	}
 	absl::StrAppend(&out, "/", bits);
 }
@@ -886,12 +880,7 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 	idx_t at = 0;
 	for (int word = 0; word < words; ++word) {
 		if (zero_length != 0 && word >= zero_start && word < zero_start + zero_length) {
-			if (word == zero_start) {
-				out += ':';
-			}
-			if (word == words - 1) {
-				out += ':';
-			}
+			absl::StrAppend(&out, word == zero_start ? ":" : "", word == words - 1 ? ":" : "");
 			at += 2;
 			continue;
 		}
@@ -901,10 +890,7 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, string &out) {
 				absl::StrAppend(&out, ".", s[at++]);
 			}
 		} else {
-			if (!out.empty()) {
-				out += ':';
-			}
-			absl::StrAppend(&out, absl::Hex(s[at] * 256 + s[at + 1]));
+			absl::StrAppend(&out, out.empty() ? "" : ":", absl::Hex(s[at] * 256 + s[at + 1]));
 			at += 2;
 		}
 	}

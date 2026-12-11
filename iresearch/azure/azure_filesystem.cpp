@@ -293,7 +293,7 @@ shared_ptr<AzureContextState> AzureStorageFileSystem::GetOrCreateStorageContext(
 
 		// Ok, now use account in key, or otherwise skip the cache
 		if (!key_path.empty()) {
-			auto context_key = GetContextPrefix() + key_path;
+			auto context_key = absl::StrCat(GetContextPrefix(), key_path);
 			result = registered_state->Get<AzureContextState>(context_key);
 			if (!result || !result->IsValid()) {
 				result = CreateStorageContext(opener, path, parsed_url);

@@ -17,6 +17,7 @@
 #include "iresearch/common/vector.hpp"
 
 #include <absl/hash/hash.h>
+#include <absl/strings/str_cat.h>
 #include <concepts>
 #include <string_view>
 
@@ -152,25 +153,25 @@ Identifier GenerateInternalName(const char *prefix);
 
 //! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
 inline string operator+(const Identifier &a, const string &b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
 inline string operator+(const string &a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(a, b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, const char *b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
 inline string operator+(const char *a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(a, b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, const Identifier &b) {
-	return a.GetIdentifierName() + b.GetIdentifierName();
+	return absl::StrCat(a.GetIdentifierName(), b.GetIdentifierName());
 }
 inline string operator+(const Identifier &a, char b) {
-	return a.GetIdentifierName() + b;
+	return absl::StrCat(a.GetIdentifierName(), std::string_view(&b, 1));
 }
 inline string operator+(char a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+	return absl::StrCat(std::string_view(&a, 1), b.GetIdentifierName());
 }
 
 //! Appending an identifier to a string appends the raw name

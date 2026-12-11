@@ -5,7 +5,7 @@
 namespace duckdb {
 
 Identifier GenerateInternalName(const char *prefix) {
-	return Identifier(prefix + UUID::ToString(UUID::GenerateRandomUUID()));
+	return Identifier(absl::StrCat(prefix, UUID::ToString(UUID::GenerateRandomUUID())));
 }
 
 } // namespace duckdb

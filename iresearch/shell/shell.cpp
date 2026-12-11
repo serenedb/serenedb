@@ -870,8 +870,8 @@ void ShellState::ClearInterrupt() {
 	}
 }
 
-string ShellState::GetSchemaLine(const string &str, const string &tail) {
-	return str + tail;
+string ShellState::GetSchemaLine(std::string_view str, std::string_view tail) {
+	return absl::StrCat(str, tail);
 }
 
 void ShellState::SetBinaryMode() {
@@ -2634,9 +2634,7 @@ WHERE type='index' AND tbl_name LIKE ?1)";
 		idx_t nPrintRow = (result.size() + nPrintCol - 1) / nPrintCol;
 		for (idx_t i = 0; i < nPrintRow; i++) {
 			for (idx_t j = i; j < result.size(); j += nPrintRow) {
-				string prefix = (j < nPrintRow) ? "" : "  ";
-				string padded = result[j] + string(maxlen - result[j].length(), ' ');
-				Print(prefix + padded);
+				Print(absl::StrCat(j < nPrintRow ? "" : "  ", result[j], string(maxlen - result[j].length(), ' ')));
 			}
 			Print("\n");
 		}
@@ -3950,18 +3948,16 @@ void ShellState::PrintQueryEstimate(const string &sql, const duckdb::SQLStatemen
 		}
 		absl::c_sort(scans, [](const ScanEstimate &a, const ScanEstimate &b) { return a.rows > b.rows; });
 		constexpr size_t shown_scans = 5;
-		auto line = absl::StrCat("estimate: ~", rows_read, " rows read (",
-		                         absl::StrJoin(std::span(scans).first(std::min(scans.size(), shown_scans)), ", ",
-		                                       [](string *out, const ScanEstimate &scan) {
-			                                       absl::StrAppend(out, scan.name, " ~", scan.rows);
-		                                       }));
-		if (scans.size() > shown_scans) {
-			absl::StrAppend(&line, ", ", scans.size() - shown_scans, " more");
-		}
-		line += ")";
-		if (statement.type == duckdb::StatementType::SELECT_STATEMENT) {
-			absl::StrAppend(&line, ", ~", plan->EstimateCardinality(context), " rows returned");
-		}
+		const bool more_scans = scans.size() > shown_scans;
+		const bool returns_rows = statement.type == duckdb::StatementType::SELECT_STATEMENT;
+		const auto line = absl::StrCat(
+		    "estimate: ~", rows_read, " rows read (",
+		    absl::StrJoin(std::span(scans).first(std::min(scans.size(), shown_scans)), ", ",
+		                  [](string *out, const ScanEstimate &scan) { absl::StrAppend(out, scan.name, " ~", scan.rows); }),
+		    more_scans ? ", " : "", more_scans ? absl::AlphaNum(scans.size() - shown_scans).Piece() : std::string_view(),
+		    more_scans ? " more" : "", ")", returns_rows ? ", ~" : "",
+		    returns_rows ? absl::AlphaNum(plan->EstimateCardinality(context)).Piece() : std::string_view(),
+		    returns_rows ? " rows returned" : "");
 		FPrintF(PrintOutput::STDERR, "%s\n", line);
 	} catch (std::exception &) {
 		// planning failed - the real execution reports the error

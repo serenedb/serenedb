@@ -10,6 +10,8 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace {
@@ -38,8 +40,9 @@ public:
 			footer[i] = static_cast<unsigned char>(crc >> (8 * i));
 			footer[sizeof(uint32_t) + i] = static_cast<unsigned char>(size >> (8 * i));
 		}
-		string tail = ended ? string() : string(const_char_ptr_cast(FINAL_BLOCK), sizeof(FINAL_BLOCK));
-		return tail + string(const_char_ptr_cast(footer), GZIP_FOOTER_SIZE);
+		return absl::StrCat(
+		    ended ? std::string_view() : std::string_view(const_char_ptr_cast(FINAL_BLOCK), sizeof(FINAL_BLOCK)),
+		    std::string_view(const_char_ptr_cast(footer), GZIP_FOOTER_SIZE));
 	}
 
 private:

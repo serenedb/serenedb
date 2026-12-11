@@ -984,12 +984,9 @@ void CoreVectorOperations::LineString2DToVarchar(Vector &source, Vector &result,
 
 		string result_str = "LINESTRING (";
 		for (idx_t i = offset; i < offset + length; i++) {
-			result_str += MathUtil::format_coord(x_data[i], y_data[i]);
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i]),
+			                i < offset + length - 1 ? ", " : ")");
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1014,12 +1011,9 @@ void CoreVectorOperations::LineString3DToVarchar(Vector &source, Vector &result,
 
 		string result_str = "LINESTRING Z (";
 		for (idx_t i = offset; i < offset + length; i++) {
-			result_str += MathUtil::format_coord(x_data[i], y_data[i], z_data[i]);
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i], z_data[i]),
+			                i < offset + length - 1 ? ", " : ")");
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1051,17 +1045,11 @@ void CoreVectorOperations::Polygon2DToVarchar(Vector &source, Vector &result, id
 			auto ring_length = ring_entry.length;
 			result_str += "(";
 			for (idx_t j = ring_offset; j < ring_offset + ring_length; j++) {
-				result_str += MathUtil::format_coord(x_data[j], y_data[j]);
-				if (j < ring_offset + ring_length - 1) {
-					result_str += ", ";
-				}
+				absl::StrAppend(&result_str, MathUtil::format_coord(x_data[j], y_data[j]),
+				                j < ring_offset + ring_length - 1 ? ", " : "");
 			}
-			result_str += ")";
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			result_str += i < offset + length - 1 ? "), " : "))";
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1094,17 +1082,11 @@ void CoreVectorOperations::Polygon3DToVarchar(Vector &source, Vector &result, id
 			auto ring_length = ring_entry.length;
 			result_str += "(";
 			for (idx_t j = ring_offset; j < ring_offset + ring_length; j++) {
-				result_str += MathUtil::format_coord(x_data[j], y_data[j], z_data[j]);
-				if (j < ring_offset + ring_length - 1) {
-					result_str += ", ";
-				}
+				absl::StrAppend(&result_str, MathUtil::format_coord(x_data[j], y_data[j], z_data[j]),
+				                j < ring_offset + ring_length - 1 ? ", " : "");
 			}
-			result_str += ")";
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			result_str += i < offset + length - 1 ? "), " : "))";
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }

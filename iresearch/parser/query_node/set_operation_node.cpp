@@ -13,23 +13,24 @@ string SetOperationNode::ToString() const {
 	auto result = absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ");
 
 	for (idx_t i = 1; i < children.size(); i++) {
+		std::string_view keyword;
 		switch (setop_type) {
 		case SetOperationType::UNION:
-			result += setop_all ? "UNION ALL" : "UNION";
+			keyword = setop_all ? "UNION ALL" : "UNION";
 			break;
 		case SetOperationType::UNION_BY_NAME:
-			result += setop_all ? "UNION ALL BY NAME" : "UNION BY NAME";
+			keyword = setop_all ? "UNION ALL BY NAME" : "UNION BY NAME";
 			break;
 		case SetOperationType::EXCEPT:
-			result += setop_all ? "EXCEPT ALL" : "EXCEPT";
+			keyword = setop_all ? "EXCEPT ALL" : "EXCEPT";
 			break;
 		case SetOperationType::INTERSECT:
-			result += setop_all ? "INTERSECT ALL" : "INTERSECT";
+			keyword = setop_all ? "INTERSECT ALL" : "INTERSECT";
 			break;
 		default:
 			throw InternalException("Unsupported set operation type");
 		}
-		absl::StrAppend(&result, " (", children[i]->ToString(), ")");
+		absl::StrAppend(&result, keyword, " (", children[i]->ToString(), ")");
 	}
 	result += ResultModifiersToString();
 	return result;

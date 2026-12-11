@@ -54,22 +54,21 @@ string JoinRef::ToString() const {
 		absl::StrAppend(&result, magic_enum::enum_name(type), " JOIN ");
 		break;
 	}
-	result += right->ToString();
 	if (ref_type == JoinRefType::NEAREST) {
-		absl::StrAppend(&result, nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
+		absl::StrAppend(&result, right->ToString(), nearest_approx ? " APPROX" : " EXACT", " NEAREST ", nearest_count,
 		                nearest_order_type == OrderType::DESCENDING ? " BY SIMILARITY " : " BY DISTANCE ",
 		                ranking_expression->ToString(), is_implicit ? "" : ")");
 		return result;
 	}
-	if (condition) {
-		D_ASSERT(using_columns.empty());
-		absl::StrAppend(&result, " ON (", condition->ToString(), ")");
-	} else if (!using_columns.empty()) {
-		absl::StrAppend(&result, " USING (", absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()), ")");
-	}
-	if (!is_implicit) {
-		result += ")";
-	}
+	D_ASSERT(!condition || using_columns.empty());
+	const bool has_using = !condition && !using_columns.empty();
+	absl::StrAppend(&result, right->ToString(),
+	                condition   ? " ON ("
+	                : has_using ? " USING ("
+	                            : "",
+	                condition ? condition->ToString() : string(),
+	                has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : string(),
+	                condition || has_using ? ")" : "", is_implicit ? "" : ")");
 	return result;
 }
 

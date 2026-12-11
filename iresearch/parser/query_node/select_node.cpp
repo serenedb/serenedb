@@ -20,21 +20,15 @@ string SelectNode::ToString() const {
 	// search for a distinct modifier
 	for (idx_t modifier_idx = 0; modifier_idx < modifiers.size(); modifier_idx++) {
 		if (modifiers[modifier_idx]->type == ResultModifierType::DISTINCT_MODIFIER) {
-			auto &distinct_modifier = modifiers[modifier_idx]->Cast<DistinctModifier>();
-			result += "DISTINCT ";
-			if (!distinct_modifier.distinct_on_targets.empty()) {
-				absl::StrAppend(&result, "ON (",
-				                absl::StrJoin(distinct_modifier.distinct_on_targets, ", ", ToStringFormatter()), ") ");
-			}
+			auto &targets = modifiers[modifier_idx]->Cast<DistinctModifier>().distinct_on_targets;
+			absl::StrAppend(&result, "DISTINCT ", targets.empty() ? "" : "ON (",
+			                absl::StrJoin(targets, ", ", ToStringFormatter()), targets.empty() ? "" : ") ");
 		}
 	}
-	result += SelectListToString(select_list);
-	if (from_table && from_table->type != TableReferenceType::EMPTY_FROM) {
-		absl::StrAppend(&result, " FROM ", from_table->ToString());
-	}
-	if (where_clause) {
-		absl::StrAppend(&result, " WHERE ", where_clause->ToString());
-	}
+	const bool has_from = from_table && from_table->type != TableReferenceType::EMPTY_FROM;
+	absl::StrAppend(&result, SelectListToString(select_list), has_from ? " FROM " : "",
+	                has_from ? from_table->ToString() : string(), where_clause ? " WHERE " : "",
+	                where_clause ? where_clause->ToString() : string());
 	if (!groups.grouping_sets.empty()) {
 		// if we are dealing with multiple grouping sets, we have to add a few additional brackets
 		const bool grouping_sets = groups.grouping_sets.size() > 1;
@@ -51,22 +45,17 @@ string SelectNode::ToString() const {
 		};
 		absl::StrAppend(&result, " GROUP BY ", grouping_sets ? "GROUPING SETS (" : "",
 		                absl::StrJoin(groups.grouping_sets, ",", grouping_set_formatter), grouping_sets ? ")" : "");
-	} else if (aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-		result += " GROUP BY ALL";
 	}
-	if (having) {
-		absl::StrAppend(&result, " HAVING ", having->ToString());
-	}
-	if (qualify) {
-		absl::StrAppend(&result, " QUALIFY ", qualify->ToString());
-	}
+	const bool group_by_all =
+	    groups.grouping_sets.empty() && aggregate_handling == AggregateHandling::FORCE_AGGREGATES;
+	absl::StrAppend(&result, group_by_all ? " GROUP BY ALL" : "", having ? " HAVING " : "",
+	                having ? having->ToString() : string(), qualify ? " QUALIFY " : "",
+	                qualify ? qualify->ToString() : string());
 	if (sample) {
+		const bool has_seed = sample->seed.IsValid();
 		absl::StrAppend(&result, " USING SAMPLE ", sample->sample_size.ToString(), sample->is_percentage ? "%" : "",
-		                " (", magic_enum::enum_name(sample->method));
-		if (sample->seed.IsValid()) {
-			absl::StrAppend(&result, ", ", sample->seed.GetIndex());
-		}
-		result += ")";
+		                " (", magic_enum::enum_name(sample->method), has_seed ? ", " : "",
+		                has_seed ? absl::AlphaNum(sample->seed.GetIndex()).Piece() : std::string_view(), ")");
 	}
 
 	result += ResultModifiersToString();

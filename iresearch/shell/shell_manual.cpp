@@ -369,25 +369,21 @@ string BuildSignature(const ManualItem &item, const ManualStyle &style) {
 
 	string result = absl::StrCat(item.function_name, "(");
 	for (idx_t i = 0; i < item.parameter_types.size(); i++) {
-		const std::string_view separator = i > 0 ? ", " : "";
-		if (i < item.parameters.size() && !item.parameters[i].empty()) {
-			absl::StrAppend(&result, separator, colorize(item.parameters[i], style.param_on, style.param_off));
-		} else {
-			absl::StrAppend(&result, separator, colorize(absl::StrCat("col", i), style.param_on, style.param_off));
-		}
+		const bool named = i < item.parameters.size() && !item.parameters[i].empty();
 		// macros have no declared parameter types, so only append a type when one is present
-		if (!item.parameter_types[i].empty()) {
-			absl::StrAppend(&result, " ", colorize(item.parameter_types[i], style.type_on, style.type_off));
-		}
+		const bool typed = !item.parameter_types[i].empty();
+		absl::StrAppend(&result, i > 0 ? ", " : "",
+		                named ? colorize(item.parameters[i], style.param_on, style.param_off)
+		                      : colorize(absl::StrCat("col", i), style.param_on, style.param_off),
+		                typed ? " " : "",
+		                typed ? colorize(item.parameter_types[i], style.type_on, style.type_off) : string());
 	}
-	if (!item.varargs.empty()) {
-		absl::StrAppend(&result, item.parameter_types.empty() ? "" : ", ",
-		                colorize(item.varargs, style.type_on, style.type_off), "...");
-	}
-	result += ")";
-	if (!item.return_type.empty()) {
-		absl::StrAppend(&result, " -> ", colorize(item.return_type, style.type_on, style.type_off));
-	}
+	const bool has_varargs = !item.varargs.empty();
+	const bool has_return = !item.return_type.empty();
+	absl::StrAppend(&result, has_varargs && !item.parameter_types.empty() ? ", " : "",
+	                has_varargs ? colorize(item.varargs, style.type_on, style.type_off) : string(),
+	                has_varargs ? "..." : "", ")", has_return ? " -> " : "",
+	                has_return ? colorize(item.return_type, style.type_on, style.type_off) : string());
 	return result;
 }
 

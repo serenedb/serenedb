@@ -605,14 +605,7 @@ MetadataResult ShowTables(ShellState &state, const vector<string> &args) {
 }
 
 static string JoinArguments(const vector<string> &args) {
-	string command;
-	for (idx_t i = 1; i < args.size(); i++) {
-		if (i > 1) {
-			command += " ";
-		}
-		command += args[i];
-	}
-	return command;
+	return args.empty() ? string() : absl::StrJoin(args.begin() + 1, args.end(), " ");
 }
 
 MetadataResult SetServeCommand(ShellState &state, const vector<string> &args) {

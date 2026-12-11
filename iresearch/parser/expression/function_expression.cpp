@@ -103,26 +103,14 @@ string FunctionExpression::ToString() const {
 		}
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
-	auto result = builtin ? BuiltinPrefix() : qualified_name.QualificationToString();
-	absl::StrAppend(&result, SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
-	                absl::StrJoin(arguments, ", ", ToStringFormatter()));
-	// ordered aggregate
-	if (order_bys && !order_bys->orders.empty()) {
-		absl::StrAppend(&result, arguments.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
-		                absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()));
-	}
-	result += ")";
-
-	// filtered aggregate
-	if (filter) {
-		absl::StrAppend(&result, " FILTER (WHERE ", filter->ToString(), ")");
-	}
-
-	if (export_state) {
-		result += " EXPORT_STATE";
-	}
-
-	return result;
+	const bool ordered = order_bys && !order_bys->orders.empty();
+	return absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
+	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
+	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
+	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : string(), ")",
+	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : string(), filter ? ")" : "",
+	                    export_state ? " EXPORT_STATE" : "");
 }
 
 void FunctionExpression::Verify() const {

@@ -91,13 +91,11 @@ string TriggerCatalogEntry::ToSQL() const {
 	absl::StrAppend(&result, " ON ",
 	                base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
 	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		result += " REFERENCING";
-		if (!referencing_new_table.empty()) {
-			absl::StrAppend(&result, " NEW TABLE AS ", SQLIdentifier::ToString(referencing_new_table));
-		}
-		if (!referencing_old_table.empty()) {
-			absl::StrAppend(&result, " OLD TABLE AS ", SQLIdentifier::ToString(referencing_old_table));
-		}
+		absl::StrAppend(
+		    &result, " REFERENCING", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
+		    referencing_new_table.empty() ? string() : SQLIdentifier::ToString(referencing_new_table),
+		    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
+		    referencing_old_table.empty() ? string() : SQLIdentifier::ToString(referencing_old_table));
 	}
 	absl::StrAppend(&result, " FOR EACH ", magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
 	return result;

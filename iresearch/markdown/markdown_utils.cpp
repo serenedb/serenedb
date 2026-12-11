@@ -3,6 +3,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include <span>
@@ -1351,18 +1352,23 @@ char *WriteTableCell(char *out, std::string_view value, const ByteSet &specials)
 }
 
 void AppendTableRow(std::string &out, const std::vector<std::string> &cells, const ByteSet &specials) {
-	out += '|';
+	idx_t row_size = 2;
 	for (const auto &cell : cells) {
-		out += ' ';
-		const auto at = out.size();
-		const auto size = at + TableCellSize(cell, specials);
-		out.resize_and_overwrite(size, [&](char *data, size_t) {
-			WriteTableCell(data + at, cell, specials);
-			return size;
-		});
-		out += " |";
+		row_size += TableCellSize(cell, specials) + 3;
 	}
-	out += '\n';
+	const auto at = out.size();
+	out.resize_and_overwrite(at + row_size, [&](char *data, size_t size) {
+		auto *cursor = data + at;
+		*cursor++ = '|';
+		for (const auto &cell : cells) {
+			*cursor++ = ' ';
+			cursor = WriteTableCell(cursor, cell, specials);
+			*cursor++ = ' ';
+			*cursor++ = '|';
+		}
+		*cursor = '\n';
+		return size;
+	});
 }
 
 void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std::string> &alignments) {
@@ -2127,19 +2133,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content, std::string_vi
 }
 
 std::string NormalizeMarkdown(std::string_view markdown_str) {
-	std::string normalized;
-	normalized.reserve(markdown_str.size());
-	size_t begin = 0;
-	for (auto end = markdown_str.find('\r'); end != std::string_view::npos; end = markdown_str.find('\r', begin)) {
-		normalized.append(markdown_str.substr(begin, end - begin));
-		normalized.push_back('\n');
-		begin = end + 1;
-		if (begin < markdown_str.size() && markdown_str[begin] == '\n') {
-			begin++;
-		}
-	}
-	normalized.append(markdown_str.substr(begin));
-	return normalized;
+	return absl::StrReplaceAll(markdown_str, {{"\r\n", "\n"}, {"\r", "\n"}});
 }
 
 std::vector<MarkdownWikilink> ExtractWikilinks(std::string_view markdown_str_in) {

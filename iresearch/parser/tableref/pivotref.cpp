@@ -220,20 +220,13 @@ string PivotRef::ToString() const {
 		absl::StrAppend(&result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
 		                absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
 	}
-	result += " FOR";
-	for (auto &pivot : pivots) {
-		absl::StrAppend(&result, " ", pivot.ToString());
-	}
-	if (!groups.empty()) {
-		absl::StrAppend(&result, " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()));
-	}
-	result += ")";
-	if (!alias.empty()) {
-		absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(alias));
-		if (!column_name_alias.empty()) {
-			absl::StrAppend(&result, "(", absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()), ")");
-		}
-	}
+	const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
+	absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ", absl::StrJoin(pivots, " ", ToStringFormatter()),
+	                groups.empty() ? "" : " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
+	                alias.empty() ? "" : " AS ", alias.empty() ? string() : SQLIdentifier::ToString(alias),
+	                has_column_aliases ? "(" : "",
+	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : string(),
+	                has_column_aliases ? ")" : "");
 	return result;
 }
 

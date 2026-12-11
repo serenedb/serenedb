@@ -70,24 +70,17 @@ string MergeIntoAction::ToString() const {
 		result += "DELETE";
 		break;
 	case MergeActionType::MERGE_INSERT:
-		absl::StrAppend(&result, "INSERT ", by_name);
-		if (!insert_columns.empty()) {
-			absl::StrAppend(&result, "(", absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter()), ") ");
-		}
-		if (expressions.empty()) {
-			result += default_values ? "DEFAULT VALUES" : "*";
-		} else {
-			absl::StrAppend(&result, "VALUES (", absl::StrJoin(expressions, ", ", ToStringFormatter()), ")");
-		}
+		absl::StrAppend(&result, "INSERT ", by_name, insert_columns.empty() ? "" : "(",
+		                absl::StrJoin(insert_columns, ", ", SQLIdentifierFormatter()), insert_columns.empty() ? "" : ") ",
+		                expressions.empty() ? (default_values ? "DEFAULT VALUES" : "*") : "VALUES (",
+		                absl::StrJoin(expressions, ", ", ToStringFormatter()), expressions.empty() ? "" : ")");
 		break;
 	case MergeActionType::MERGE_DO_NOTHING:
 		result += "DO NOTHING";
 		break;
 	case MergeActionType::MERGE_ERROR:
-		result += "ERROR";
-		if (!expressions.empty()) {
-			absl::StrAppend(&result, " ", expressions[0]->ToString());
-		}
+		absl::StrAppend(&result, "ERROR", expressions.empty() ? "" : " ",
+		                expressions.empty() ? string() : expressions[0]->ToString());
 		break;
 	default:
 		throw InternalException("Unsupported merge action in ToString");

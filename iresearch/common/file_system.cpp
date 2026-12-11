@@ -283,14 +283,7 @@ string FileSystem::GetWorkingDirectory() {
 
 string FileSystem::JoinPath(std::string_view a, std::string_view b) {
 	if (Path::IsSegment(b) && Path::IsNormalized(a)) {
-		string result;
-		result.reserve(a.size() + 1 + b.size());
-		result.append(a);
-		if (a.back() != '/') {
-			result.push_back('/');
-		}
-		result.append(b);
-		return result;
+		return absl::StrCat(a, a.back() != '/' ? "/" : "", b);
 	}
 	// A remote URL may carry a "?query" suffix (object version, requester-pays, an SSE-C key, ...).
 	// Appending a path segment after it would bury the query mid-path and corrupt both the query and
@@ -427,7 +420,7 @@ string FileSystem::ExpandPath(const string &path, optional_ptr<FileOpener> opene
 		return path;
 	}
 	if (path[0] == '~') {
-		return GetHomeDirectory(opener) + path.substr(1);
+		return absl::StrCat(GetHomeDirectory(opener), std::string_view(path).substr(1));
 	}
 	// handle file URIs
 	auto file_offset = GetFileUrlOffset(path);

@@ -9,26 +9,25 @@ ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType:
 }
 
 string ShowRef::ToString() const {
-	string result;
 	if (show_type == ShowType::SHOW) {
-		result = "SHOW ";
 		if (!GetTableName().empty()) {
 			// "SHOW name" / "SHOW schema.table" keeps a describe fallback query, but its canonical form is the name
-			result += qualified_name.ToString();
-		} else if (query) {
-			// "SHOW (SELECT ...)"
-			absl::StrAppend(&result, "(", query->ToString(), ")");
+			return absl::StrCat("SHOW ", qualified_name.ToString());
 		}
-		return result;
+		if (query) {
+			// "SHOW (SELECT ...)"
+			return absl::StrCat("SHOW (", query->ToString(), ")");
+		}
+		return "SHOW ";
 	}
+	string result;
 	if (show_type == ShowType::SUMMARY) {
 		result = "SUMMARIZE ";
 	} else if (show_type == ShowType::SHOW_FROM) {
-		result = "SHOW TABLES FROM ";
-		if (!GetCatalogName().empty()) {
-			absl::StrAppend(&result, SQLIdentifier::ToString(GetCatalogName()), GetSchemaName().empty() ? "" : ".");
-		}
-		result += SQLIdentifier::ToString(GetSchemaName());
+		const bool has_catalog = !GetCatalogName().empty();
+		result = absl::StrCat("SHOW TABLES FROM ", has_catalog ? SQLIdentifier::ToString(GetCatalogName()) : string(),
+		                      has_catalog && !GetSchemaName().empty() ? "." : "",
+		                      SQLIdentifier::ToString(GetSchemaName()));
 	} else {
 		result = "DESCRIBE ";
 	}

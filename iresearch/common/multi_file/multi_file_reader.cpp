@@ -259,17 +259,14 @@ static void VerifySchemaChildType(const MultiFileColumnDefinition &column, const
 		return;
 	}
 	string error;
-	if (!name_equivalent) {
+	if (type_equivalent) {
 		error = absl::StrCat("name \"", expected_name, "\" (got \"", child_name, "\")");
-	}
-	if (!type_equivalent) {
-		const bool name_mentioned = !error.empty();
-		if (name_mentioned) {
-			error += " and ";
-		} else {
-			absl::StrAppend(&error, "name \"", expected_name, "\" to have ");
-		}
-		absl::StrAppend(&error, "type \"", expected_type.ToString(), "\" (got \"", child.type.ToString(), "\")");
+	} else if (name_equivalent) {
+		error = absl::StrCat("name \"", expected_name, "\" to have type \"", expected_type.ToString(), "\" (got \"",
+		                     child.type.ToString(), "\")");
+	} else {
+		error = absl::StrCat("name \"", expected_name, "\" (got \"", child_name, "\") and type \"",
+		                     expected_type.ToString(), "\" (got \"", child.type.ToString(), "\")");
 	}
 	throw BinderException("'schema' column \"%s\" expects a child with %s", column.name.GetIdentifierName(), error);
 }

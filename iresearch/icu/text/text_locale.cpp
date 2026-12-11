@@ -335,39 +335,33 @@ Locale Locale::FromName(std::string_view id) {
 	if (!Parse(id, parsed)) {
 		return result;
 	}
-	std::string name = parsed.language;
-	result.language_length = static_cast<uint16_t>(name.size());
+	const std::string_view script_separator = parsed.script.empty() ? "" : "_";
+	const std::string_view region_separator = parsed.region.empty() ? "" : "_";
+	const std::string_view variant_separator = parsed.variant.empty()  ? ""
+	                                           : parsed.region.empty() ? "__"
+	                                                                   : "_";
+	const std::string_view charset = parsed.has_charset ? std::string_view(parsed.charset) : std::string_view();
+	result.name = absl::StrCat(parsed.language, script_separator, parsed.script, region_separator, parsed.region,
+	                           variant_separator, parsed.variant, parsed.has_charset ? "." : "", charset,
+	                           parsed.keywords);
+	result.language_length = static_cast<uint16_t>(parsed.language.size());
+	auto offset = parsed.language.size() + script_separator.size();
 	if (!parsed.script.empty()) {
-		name += '_';
-		result.script_offset = static_cast<uint16_t>(name.size());
+		result.script_offset = static_cast<uint16_t>(offset);
 		result.script_length = static_cast<uint16_t>(parsed.script.size());
-		name += parsed.script;
 	}
+	offset += parsed.script.size() + region_separator.size();
 	if (!parsed.region.empty()) {
-		name += '_';
-		result.region_offset = static_cast<uint16_t>(name.size());
+		result.region_offset = static_cast<uint16_t>(offset);
 		result.region_length = static_cast<uint16_t>(parsed.region.size());
-		name += parsed.region;
 	}
+	offset += parsed.region.size() + variant_separator.size();
 	if (!parsed.variant.empty()) {
-		if (parsed.region.empty()) {
-			name += '_';
-		}
-		name += '_';
-		result.variant_offset = static_cast<uint16_t>(name.size());
+		result.variant_offset = static_cast<uint16_t>(offset);
 		result.variant_length = static_cast<uint16_t>(parsed.variant.size());
-		name += parsed.variant;
 	}
-	if (parsed.has_charset) {
-		name += '.';
-		name += parsed.charset;
-	}
-	result.base_length = static_cast<uint16_t>(name.size());
-	name += parsed.keywords;
-	if (parsed.posix_modifier) {
-		result.base_length = static_cast<uint16_t>(name.size());
-	}
-	result.name = std::move(name);
+	result.base_length = static_cast<uint16_t>(parsed.posix_modifier ? result.name.size()
+	                                                                 : result.name.size() - parsed.keywords.size());
 	result.bogus = false;
 	return result;
 }

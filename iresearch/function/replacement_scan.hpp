@@ -85,15 +85,6 @@ struct ReplacementScan {
 		});
 	}
 
-	static string GetFullPath(const string &catalog, const string &schema, const string &table) {
-		string table_name = catalog;
-		if (!schema.empty()) {
-			table_name += (!table_name.empty() ? "." : "") + schema;
-		}
-		table_name += (!table_name.empty() ? "." : "") + table;
-		return table_name;
-	}
-
 	//! Joins every component of the name, which can be qualified deeper than [catalog, schema]
 	static string GetFullPath(const QualifiedName &name) {
 		string table_name;
@@ -101,7 +92,7 @@ struct ReplacementScan {
 			if (component.empty()) {
 				continue;
 			}
-			table_name += (!table_name.empty() ? "." : "") + component.GetIdentifierName();
+			absl::StrAppend(&table_name, table_name.empty() ? "" : ".", component.GetIdentifierName());
 		}
 		return table_name;
 	}

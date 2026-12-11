@@ -129,25 +129,20 @@ string MatchRecognizeRef::ToString() const {
 	default:
 		break;
 	}
-	absl::StrAppend(&result, "PATTERN (", config->pattern->ToString(), ")");
-	if (!config->subsets.empty()) {
-		absl::StrAppend(&result, " SUBSET ",
-		                absl::StrJoin(config->subsets, ", ", [](std::string *out, const MatchRecognizeSubset &subset) {
-			                absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
-			                                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
-		                }));
-	}
-	if (config->define_auto) {
-		result += " DEFINE AUTO";
-	} else if (!config->defines_expression_list.empty()) {
-		absl::StrAppend(&result, " DEFINE ",
-		                absl::StrJoin(config->defines_expression_list, ", ",
-		                              [](std::string *out, const unique_ptr<ParsedExpression> &define) {
-			                              absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ",
-			                                              define->ToString());
-		                              }));
-	}
-	result += ")";
+	const auto subset_formatter = [](std::string *out, const MatchRecognizeSubset &subset) {
+		absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
+		                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
+	};
+	const auto define_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &define) {
+		absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ", define->ToString());
+	};
+	const bool has_defines = !config->define_auto && !config->defines_expression_list.empty();
+	absl::StrAppend(&result, "PATTERN (", config->pattern->ToString(), ")", config->subsets.empty() ? "" : " SUBSET ",
+	                absl::StrJoin(config->subsets, ", ", subset_formatter),
+	                config->define_auto ? " DEFINE AUTO"
+	                : has_defines       ? " DEFINE "
+	                                    : "",
+	                has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : string(), ")");
 	return BaseToString(std::move(result), column_name_alias);
 }
 

@@ -1806,10 +1806,7 @@ string Value::NestedToSQLString(const Value &value, const std::function<string(c
 			}
 		}
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
-		if (is_unnamed && struct_values.size() == 1) {
-			ret += ",";
-		}
-		ret += is_unnamed ? ")" : "}";
+		absl::StrAppend(&ret, is_unnamed && struct_values.size() == 1 ? "," : "", is_unnamed ? ")" : "}");
 		return ret;
 	}
 	case LogicalTypeId::LIST:

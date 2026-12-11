@@ -246,9 +246,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 	while (cpos < len) {
 		bool is_newline = IsNewline(buf[cpos]);
 		NextPosition(buf, len, cpos, rows, cols, plen);
-		for (; prev_pos < cpos; prev_pos++) {
-			result += buf[prev_pos];
-		}
+		result.append(buf + prev_pos, cpos - prev_pos);
+		prev_pos = cpos;
 		if (is_newline) {
 			bool is_cursor_row = rows == cursor_row;
 			const char *prompt;
@@ -267,10 +266,8 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 			size_t continuationLen = strlen(prompt);
 			size_t continuationRender = ComputeRenderWidth(prompt, continuationLen);
 			// pad with spaces prior to prompt
-			for (int i = int(continuationRender); i < plen; i++) {
-				result += " ";
-			}
-			result += prompt;
+			const int padding = plen - int(continuationRender);
+			absl::StrAppend(&result, string(padding > 0 ? static_cast<size_t>(padding) : 0, ' '), prompt);
 			size_t continuationBytes = plen - continuationRender + continuationLen;
 			if (token_position < tokens.size()) {
 				for (; token_position < tokens.size(); token_position++) {
@@ -297,9 +294,7 @@ string Linenoise::AddContinuationMarkers(const char *buf, size_t len, int plen, 
 			extra_bytes += continuationBytes;
 		}
 	}
-	for (; prev_pos < cpos; prev_pos++) {
-		result += buf[prev_pos];
-	}
+	result.append(buf + prev_pos, cpos - prev_pos);
 	for (; token_position < tokens.size(); token_position++) {
 		tokens[token_position].start += extra_bytes;
 		new_tokens.push_back(tokens[token_position]);

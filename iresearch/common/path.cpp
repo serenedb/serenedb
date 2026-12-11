@@ -249,19 +249,16 @@ void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
 	}
 
 	if (HasAnchor()) {
-		string normal;
-		if (IsPathSeparator(anchor[0])) {
-			normal.append(1, separator);
-		}
+		const std::string_view separator_text(&separator, 1);
+		const auto leading = IsPathSeparator(anchor[0]) ? separator_text : std::string_view();
 		auto drive_char = absl::c_find_if_not(anchor, IsPathSeparator);
-		if (drive_char != anchor.end()) {
-			normal.append(1, StringUtil::CharacterToUpper(*drive_char));
-			normal.append(1, ':');
-			if (IsPathSeparator(anchor.back())) {
-				normal.append(1, separator);
-			}
+		if (drive_char == anchor.end()) {
+			anchor = leading;
+		} else {
+			const char drive = StringUtil::CharacterToUpper(*drive_char);
+			anchor = absl::StrCat(leading, std::string_view(&drive, 1), ":",
+			                      IsPathSeparator(anchor.back()) ? separator_text : std::string_view());
 		}
-		anchor = std::move(normal);
 	}
 
 	vector<string> raw_segs;
@@ -301,8 +298,7 @@ size_t Path::ParseFilePathTail(std::string_view input, size_t start, Path &parse
 
 #if defined(_WIN32)
 	if (input.size() >= pos + 2 && input[pos + 1] == ':' && StringUtil::CharacterIsAlpha(input[pos])) {
-		parsed.anchor.append(1, input[pos]);
-		parsed.anchor.append(1, ':');
+		absl::StrAppend(&parsed.anchor, input.substr(pos, 1), ":");
 		pos += 2;
 	}
 #endif

@@ -251,26 +251,22 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	if (!filter_string.empty()) {
 		absl::StrAppend(&filter, filter.empty() ? "WHERE " : " AND ", filter_string);
 	}
+	const bool binary = !bind_data->use_text_protocol && bind_data->params.Empty();
 	string query;
 	if (bind_data->table_name.empty()) {
 		D_ASSERT(!bind_data->sql.empty());
-		query = absl::StrCat("SELECT ", col_names, " FROM (", bind_data->sql, ") AS __unnamed_subquery ", filter);
+		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM (", bind_data->sql,
+		                     ") AS __unnamed_subquery ", filter);
 
 	} else {
-		query = absl::StrCat("SELECT ", col_names, " FROM ", PostgresUtils::WriteIdentifier(bind_data->schema_name), ".",
+		query = absl::StrCat(binary ? "COPY (" : "", "SELECT ", col_names, " FROM ",
+		                     PostgresUtils::WriteIdentifier(bind_data->schema_name), ".",
 		                     PostgresUtils::WriteIdentifier(bind_data->table_name), " ", filter);
 	}
-	if (!bind_data->order_by_and_limit_bind_data.order_by_clause.empty()) {
-		absl::StrAppend(&query, bind_data->order_by_and_limit_bind_data.order_by_clause, " NULLS LAST");
-	}
-	if (!bind_data->order_by_and_limit_bind_data.limit_clause.empty()) {
-		query += bind_data->order_by_and_limit_bind_data.limit_clause;
-	}
-	if (!bind_data->use_text_protocol && bind_data->params.Empty()) {
-		query = absl::StrCat("COPY (", query, R"() TO STDOUT (FORMAT "binary");)");
-	} else {
-		query += ";";
-	}
+	const auto &order_by = bind_data->order_by_and_limit_bind_data.order_by_clause;
+	absl::StrAppend(&query, order_by, order_by.empty() ? "" : " NULLS LAST",
+	                bind_data->order_by_and_limit_bind_data.limit_clause,
+	                binary ? R"() TO STDOUT (FORMAT "binary");)" : ";");
 	lstate.sql = std::move(query);
 }
 

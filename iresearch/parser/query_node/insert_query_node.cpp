@@ -21,16 +21,10 @@ string InsertQueryNode::ToString() const {
 	auto result = absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
 	                           qualified_name.ToString());
 	// Write the (optional) alias of the insert target
-	if (table_ref && !table_ref->alias.empty()) {
-		absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(table_ref->alias));
-	}
-	if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
-		result += " BY NAME";
-	}
-	if (!columns.empty()) {
-		absl::StrAppend(&result, " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), ")");
-	}
-	result += " ";
+	const bool has_alias = table_ref && !table_ref->alias.empty();
+	absl::StrAppend(&result, has_alias ? " AS " : "", has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
+	                column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "", columns.empty() ? "" : " (",
+	                absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), columns.empty() ? " " : ") ");
 	auto values_list = GetValuesList();
 	if (values_list) {
 		D_ASSERT(!default_values);
@@ -44,22 +38,15 @@ string InsertQueryNode::ToString() const {
 	}
 	if (!or_replace_shorthand_set && on_conflict_info) {
 		auto &conflict_info = *on_conflict_info;
-		result += " ON CONFLICT ";
-		// (optional) conflict target
-		if (!conflict_info.indexed_columns.empty()) {
-			absl::StrAppend(&result, "(",
-			                absl::StrJoin(conflict_info.indexed_columns, ", ",
-			                              [](std::string *out, const Identifier &column) {
-				                              out->append(StringUtil::Lower(column.GetIdentifierName()));
-			                              }),
-			                " )");
-		}
-
-		// (optional) where clause
-		if (conflict_info.condition) {
-			absl::StrAppend(&result, " WHERE ", conflict_info.condition->ToString());
-		}
-		absl::StrAppend(&result, " ", OnConflictInfo::ActionToString(conflict_info.action_type));
+		const bool has_target = !conflict_info.indexed_columns.empty();
+		absl::StrAppend(&result, " ON CONFLICT ", has_target ? "(" : "",
+		                absl::StrJoin(conflict_info.indexed_columns, ", ",
+		                              [](std::string *out, const Identifier &column) {
+			                              out->append(StringUtil::Lower(column.GetIdentifierName()));
+		                              }),
+		                has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
+		                conflict_info.condition ? conflict_info.condition->ToString() : string(), " ",
+		                OnConflictInfo::ActionToString(conflict_info.action_type));
 		if (conflict_info.set_info) {
 			D_ASSERT(conflict_info.action_type == OnConflictAction::UPDATE);
 			result += " SET ";

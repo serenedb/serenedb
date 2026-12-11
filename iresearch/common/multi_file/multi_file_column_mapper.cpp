@@ -20,6 +20,8 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 MultiFileColumnMapper::MultiFileColumnMapper(ClientContext &context, MultiFileReader &multi_file_reader,
@@ -198,10 +200,7 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(const string &global_column
 
 	string candidate_names;
 	for (auto &column : local_columns) {
-		if (!candidate_names.empty()) {
-			candidate_names += ", ";
-		}
-		candidate_names += column.name;
+		absl::StrAppend(&candidate_names, candidate_names.empty() ? "" : ", ", column.name.GetIdentifierName());
 	}
 	auto &file_name = reader.GetFileName();
 	throw InvalidInputException("Failed to read file \"%s\": schema mismatch in glob: column \"%s\" was read from "

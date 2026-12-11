@@ -29,6 +29,7 @@
 #include "iresearch/icu/datetime/timezone.hpp"
 #include "iresearch/main/builtin_extensions.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
@@ -248,8 +249,7 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 	}
 
 	if (!tz_str.empty() && (tz_str[0] == '+' || tz_str[0] == '-')) {
-		string mapped = tz_str[0] == '+' ? "GMT-" : "GMT+";
-		mapped.append(tz_str.substr(1));
+		auto mapped = absl::StrCat(tz_str[0] == '+' ? "GMT-" : "GMT+", tz_str.substr(1));
 		tz = GetKnownTimeZone(mapped);
 		if (tz) {
 			if (resolved) {
@@ -281,30 +281,18 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 			break;
 		}
 
-		// Collect remaining characters (digits and colons)
-		string remainder;
-		for (; pos < tz_str.size(); ++pos) {
-			const auto ch = tz_str[pos];
-			if (ch != ':' && !StringUtil::CharacterIsDigit(ch)) {
-				break;
-			}
-			remainder += ch;
-		}
-		if (pos < tz_str.size()) {
+		auto remainder = tz_str.substr(pos);
+		if (!absl::c_all_of(remainder, [](char ch) { return ch == ':' || StringUtil::CharacterIsDigit(ch); })) {
 			break;
 		}
 
 		// Step 1: Strip leading zeros
-		idx_t start = 0;
-		while (start < remainder.size() && remainder[start] == '0') {
-			++start;
-		}
-		remainder = remainder.substr(start);
+		remainder.remove_prefix(std::min(remainder.find_first_not_of('0'), remainder.size()));
 
 		// Step 2: Parse hours based on whether colon is present
-		string hours_str;
+		std::string_view hours_str;
 		auto colon_idx = remainder.find(':');
-		if (colon_idx != string::npos) {
+		if (colon_idx != std::string_view::npos) {
 			// Has colon: split by colon, part before colon is hours
 			hours_str = remainder.substr(0, colon_idx);
 		} else if (remainder.size() <= 2) {
@@ -316,14 +304,7 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 		}
 
 		// Build the mapped timezone string
-		string mapped = "Etc/GMT";
-		if (hours_str.empty()) {
-			// Zero offset
-			mapped += "+0";
-		} else {
-			mapped += sign;
-			mapped += hours_str;
-		}
+		auto mapped = absl::StrCat("Etc/GMT", hours_str.empty() ? "+0" : std::string_view(&sign, 1), hours_str);
 		// Final sanity check
 		tz = GetKnownTimeZone(mapped);
 		if (tz) {

@@ -132,33 +132,17 @@ QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier c
 }
 
 string QualifiedColumnName::ToString() const {
-	string result;
-	if (!catalog.empty()) {
-		absl::StrAppend(&result, SQLIdentifier::ToString(catalog), ".");
-	}
-	if (!schema.empty()) {
-		absl::StrAppend(&result, SQLIdentifier::ToString(schema), ".");
-	}
-	if (!table.empty()) {
-		absl::StrAppend(&result, SQLIdentifier::ToString(table), ".");
-	}
-	result += SQLIdentifier::ToString(column);
-	return result;
+	return absl::StrCat(catalog.empty() ? string() : SQLIdentifier::ToString(catalog), catalog.empty() ? "" : ".",
+	                    schema.empty() ? string() : SQLIdentifier::ToString(schema), schema.empty() ? "" : ".",
+	                    table.empty() ? string() : SQLIdentifier::ToString(table), table.empty() ? "" : ".",
+	                    SQLIdentifier::ToString(column));
 }
 
 string QualifiedColumnName::ToDisplayString() const {
-	string result;
-	if (!catalog.empty()) {
-		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(catalog), ".");
-	}
-	if (!schema.empty()) {
-		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(schema), ".");
-	}
-	if (!table.empty()) {
-		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(table), ".");
-	}
-	result += SQLQuotedIdentifier::ToString(column);
-	return result;
+	return absl::StrCat(catalog.empty() ? string() : SQLQuotedIdentifier::ToString(catalog),
+	                    catalog.empty() ? "" : ".", schema.empty() ? string() : SQLQuotedIdentifier::ToString(schema),
+	                    schema.empty() ? "" : ".", table.empty() ? string() : SQLQuotedIdentifier::ToString(table),
+	                    table.empty() ? "" : ".", SQLQuotedIdentifier::ToString(column));
 }
 
 bool QualifiedColumnName::IsQualified() const {

@@ -414,11 +414,8 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 				newline = false;
 				continue;
 			}
-			if (!first) {
-				text += ' ';
-			}
+			absl::StrAppend(&text, first ? "" : " ", argument);
 			first = false;
-			text += argument;
 		}
 		if (newline) {
 			text += '\n';

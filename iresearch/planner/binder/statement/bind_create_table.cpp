@@ -73,10 +73,8 @@ string Binder::SequenceText(const QualifiedName &name) {
 		if (component.empty()) {
 			continue;
 		}
-		if (!result.empty()) {
-			result += '.';
-		}
-		result += KeywordHelper::WriteOptionallyQuoted(component.GetIdentifierName(), '"', false);
+		absl::StrAppend(&result, result.empty() ? "" : ".",
+		                KeywordHelper::WriteOptionallyQuoted(component.GetIdentifierName(), '"', false));
 	}
 	return result;
 }

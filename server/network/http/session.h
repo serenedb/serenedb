@@ -491,6 +491,7 @@ yaclib::Task<> HttpSession<Kind>::Run() {
       co_await this->OffIo(
         [&] { pg::hba::ResolveHost(*ruleset, _peer.address, _host); });
     }
+    this->CaptureNetwork();
     cpu = SessionMain();
     _handed_off = true;
     _task->Start();

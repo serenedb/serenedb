@@ -98,11 +98,17 @@ bool VerifiesClientCertificates(SSL* ssl) {
   return (SSL_get_verify_mode(ssl) & SSL_VERIFY_PEER) != 0;
 }
 
-SslStatus ReadSslStatus(SSL* ssl) {
-  SslStatus status{.version = SSL_get_version(ssl),
-                   .cipher = SSL_get_cipher_name(ssl),
-                   .bits = SSL_get_cipher_bits(ssl, nullptr)};
-  X509* cert = SSL_get0_peer_certificate(ssl);
+SslFacts CaptureSslFacts(SSL* ssl) {
+  return {.version = SSL_get_version(ssl),
+          .cipher = SSL_get_current_cipher(ssl),
+          .certificate{SSL_get1_peer_certificate(ssl)}};
+}
+
+SslStatus ReadSslStatus(const SslFacts& facts) {
+  SslStatus status{.version = facts.version ? facts.version : "",
+                   .cipher = SSL_CIPHER_get_name(facts.cipher),
+                   .bits = SSL_CIPHER_get_bits(facts.cipher, nullptr)};
+  X509* cert = facts.certificate.get();
   if (!cert) {
     return status;
   }

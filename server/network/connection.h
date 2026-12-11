@@ -308,53 +308,69 @@ class Transport : public TransportBase {
   }
 
   std::optional<asio_ns::ip::address> ClientAddress() {
-    asio_ns::error_code ec;
-    asio_ns::ip::address address;
     if (_proxy_client) {
-      address = asio_ns::ip::make_address(*_proxy_client, ec);
-    } else if constexpr (Kind == SocketKind::Unix ||
-                         Kind == SocketKind::Client) {
+      asio_ns::error_code ec;
+      const auto address = asio_ns::ip::make_address(*_proxy_client, ec);
+      return ec ? std::nullopt
+                : std::optional<asio_ns::ip::address>{
+                    pg::hba::Canonical(address)};
+    }
+    if constexpr (Kind == SocketKind::Unix || Kind == SocketKind::Client) {
       return std::nullopt;
     } else {
-      address = _socket.Lowest().remote_endpoint(ec).address();
+      if (!_remote_read) {
+        SDB_ASSERT(!_handed_off);
+        _remote_read = true;
+        asio_ns::error_code ec;
+        const auto remote = _socket.Lowest().remote_endpoint(ec);
+        if (!ec) {
+          _remote = pg::hba::Canonical(remote.address());
+          _remote_port = remote.port();
+        }
+      }
+      return _remote;
     }
-    if (ec) {
-      return std::nullopt;
-    }
-    return pg::hba::Canonical(address);
   }
 
-  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
-    std::string_view hostname) {
-    auto network = std::make_shared<sdb::pg::ClientNetwork>();
-    if (const auto address = ClientAddress()) {
-      network->address = address->to_string();
-      network->hostname = hostname;
-      network->port = _proxy_port;
-    }
+  void CaptureNetwork() {
+    SDB_ASSERT(!_handed_off);
+    _client = ClientAddress();
+    _client_port = _proxy_client ? _proxy_port : _remote_port;
     if constexpr (Kind != SocketKind::Unix && Kind != SocketKind::Client) {
       asio_ns::error_code ec;
-      if (const auto remote = _socket.Lowest().remote_endpoint(ec);
-          !ec && !_proxy_client) {
-        network->port = remote.port();
-      }
       if (const auto local = _socket.Lowest().local_endpoint(ec); !ec) {
-        network->server_address =
-          pg::hba::Canonical(local.address()).to_string();
-        network->server_port = local.port();
+        _local = pg::hba::Canonical(local.address());
+        _local_port = local.port();
       }
     }
     if constexpr (Socket<Kind>::kSslBacked) {
       if (_socket.IsTls()) {
-        auto status = pg::ReadSslStatus(_socket.TlsStream().native_handle());
-        network->ssl = true;
-        network->ssl_version = status.version;
-        network->ssl_cipher = status.cipher;
-        network->ssl_bits = status.bits;
-        network->ssl_client_dn = std::move(status.client_dn);
-        network->ssl_client_serial = std::move(status.client_serial);
-        network->ssl_issuer_dn = std::move(status.issuer_dn);
+        _tls = pg::CaptureSslFacts(_socket.TlsStream().native_handle());
       }
+    }
+  }
+
+  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
+    std::string_view hostname) const {
+    auto network = std::make_shared<sdb::pg::ClientNetwork>();
+    if (_client) {
+      network->address = _client->to_string();
+      network->hostname = hostname;
+      network->port = _client_port;
+    }
+    if (_local) {
+      network->server_address = _local->to_string();
+      network->server_port = _local_port;
+    }
+    if (_tls.cipher) {
+      auto status = pg::ReadSslStatus(_tls);
+      network->ssl = true;
+      network->ssl_version = status.version;
+      network->ssl_cipher = status.cipher;
+      network->ssl_bits = status.bits;
+      network->ssl_client_dn = std::move(status.client_dn);
+      network->ssl_client_serial = std::move(status.client_serial);
+      network->ssl_issuer_dn = std::move(status.issuer_dn);
     }
     return network;
   }
@@ -460,6 +476,14 @@ class Transport : public TransportBase {
   bool _handed_off = false;
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;
+  bool _remote_read = false;
+  std::optional<asio_ns::ip::address> _remote;
+  uint16_t _remote_port = 0;
+  std::optional<asio_ns::ip::address> _client;
+  uint16_t _client_port = 0;
+  std::optional<asio_ns::ip::address> _local;
+  uint16_t _local_port = 0;
+  pg::SslFacts _tls;
 
  private:
   static duckdb::shared_ptr<CpuResumer> MakeResumer() {

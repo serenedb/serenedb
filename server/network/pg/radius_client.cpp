@@ -307,13 +307,13 @@ bool RadiusLogin(irs::network::IoExecutor& io,
     return list[list.size() == 1 ? 0 : i];
   };
   for (size_t i = 0; i < options.servers.size(); ++i) {
-    const auto outcome = Transact(
-      io, options.servers[i],
-      options.ports.empty() ? kDefaultPort : pick(options.ports, i),
-      pick(options.secrets, i),
-      options.identifiers.empty() ? kDefaultIdentifier
-                                  : pick(options.identifiers, i),
-      user, password);
+    const auto outcome =
+      Transact(io, options.servers[i],
+               options.ports.empty() ? kDefaultPort : pick(options.ports, i),
+               pick(options.secrets, i),
+               options.identifiers.empty() ? kDefaultIdentifier
+                                           : pick(options.identifiers, i),
+               user, password);
     if (outcome != Outcome::Error) {
       return outcome == Outcome::Accept;
     }

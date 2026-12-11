@@ -102,8 +102,7 @@ yaclib::Task<std::optional<H1Event>> HttpSession::ReadHead() {
   }
 }
 
-yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request,
-                                         size_t& pinned) {
+yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request, size_t& pinned) {
   if (_codec.IsChunked()) {
     _recv.Consume(_codec.HeadSize());
     _dechunk.Clear();

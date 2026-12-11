@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <optional>
@@ -111,6 +112,9 @@ class StreamTransport : public TransportBase {
                     _timer.cancel();
                   });
     _task->RequestRun();
+    if (auto* reader = _reader.load(std::memory_order_acquire)) {
+      reader->RequestRun();
+    }
     Self().OnStop();
   }
 
@@ -153,12 +157,7 @@ class StreamTransport : public TransportBase {
     void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
       _suspend.await_suspend(handle);
     }
-    void await_resume() {
-      _transport.Poll();
-      if constexpr (requires(Session& session) { session.OnResume(); }) {
-        _transport.Self().OnResume();
-      }
-    }
+    void await_resume() { _transport.Poll(); }
 
    private:
     StreamTransport& _transport;
@@ -186,11 +185,10 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  yaclib::Task<bool> ReadMore() {
-    const auto before = _recv.ReadableSize();
+  yaclib::Task<bool> AwaitMoreBytes(size_t seen) {
     for (;;) {
       Poll();
-      if (_recv.ReadableSize() > before) {
+      if (_recv.ReadableSize() > seen) {
         co_return true;
       }
       if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
@@ -200,22 +198,13 @@ class StreamTransport : public TransportBase {
         if (!TryReadNow()) {
           co_return false;
         }
-        if (_recv.ReadableSize() > before) {
+        if (_recv.ReadableSize() > seen) {
           co_return true;
         }
       }
       KickSend();
       co_await Park();
     }
-  }
-
-  yaclib::Task<bool> AwaitMoreBytes(size_t seen) {
-    while (_recv.ReadableSize() <= seen) {
-      if (!co_await ReadMore()) {
-        co_return false;
-      }
-    }
-    co_return true;
   }
 
   void WatchInput() {
@@ -226,7 +215,6 @@ class StreamTransport : public TransportBase {
   }
 
   bool PullInput() {
-    Poll();
     if (_stream.ReadArmed() || _read_failed.load(std::memory_order_acquire) ||
         SendBroken()) {
       return false;
@@ -242,6 +230,10 @@ class StreamTransport : public TransportBase {
   void SetReadSize(size_t block, size_t chunk) noexcept {
     _read_block = block;
     _read_chunk = chunk;
+  }
+
+  void SetReader(CpuResumer* reader) noexcept {
+    _reader.store(reader, std::memory_order_release);
   }
 
   bool Proxied() const noexcept { return _proxy_client.has_value(); }
@@ -281,7 +273,15 @@ class StreamTransport : public TransportBase {
     while (_stream.ReadArmed() || _stream.WriteArmed()) {
       co_await Park();
     }
-    _stream.Close();
+    asio_ns::post(_stream.Lowest().get_executor(),
+                  [this, self = Self().shared_from_this()] {
+                    _stream.Close();
+                    _closed.store(true, std::memory_order_release);
+                    _task->RequestRun();
+                  });
+    while (!_closed.load(std::memory_order_acquire)) {
+      co_await Park();
+    }
     co_return {};
   }
 
@@ -323,7 +323,7 @@ class StreamTransport : public TransportBase {
         ParseProxyHeader(std::span<const uint8_t>{head.data(), copied});
       switch (parsed.status) {
         case ProxyParse::NeedMore:
-          if (copied == head.size() || !co_await ReadMore()) {
+          if (copied == head.size() || !co_await AwaitMoreBytes(copied)) {
             co_return false;
           }
           continue;
@@ -500,20 +500,25 @@ class StreamTransport : public TransportBase {
   void ArmRead() {
     auto into = _recv.Reserve(_read_block, _read_chunk);
     const bool direct = _stream.ReadsInto();
-    _stream.ArmRead({reinterpret_cast<char*>(into.data()), into.size()},
-                    [this, direct](const asio_ns::error_code& ec, size_t read) {
-                      if (direct && !ec && read != 0) {
-                        _recv.CommitWrite(read);
-                      }
-                      const bool failed = direct
-                                            ? (ec || read == 0)
-                                            : (ec && ec != asio_ns::error::eof);
-                      if (failed || ec == asio_ns::error::eof) {
-                        _read_failed.store(true, std::memory_order_release);
-                        Stop();
-                      }
-                      _task->RequestRun();
-                    });
+    _stream.ArmRead(
+      {reinterpret_cast<char*>(into.data()), into.size()},
+      [this, self = Self().shared_from_this(), direct](
+        const asio_ns::error_code& ec, size_t read) {
+        if (direct && !ec && read != 0) {
+          _recv.CommitWrite(read);
+        }
+        const bool failed =
+          direct ? (ec || read == 0) : (ec && ec != asio_ns::error::eof);
+        if (failed || ec == asio_ns::error::eof) {
+          _read_failed.store(true, std::memory_order_release);
+          Stop();
+        }
+        if (auto* reader = _reader.load(std::memory_order_acquire)) {
+          reader->RequestRun();
+        } else {
+          _task->RequestRun();
+        }
+      });
   }
 
   void OnSendViewReady(message::SequenceView view) { WriteViews(view); }
@@ -527,6 +532,11 @@ class StreamTransport : public TransportBase {
     if (SendBroken()) {
       return false;
     }
+    SDB_IF_FAILURE("send_write_error") {
+      duckdb::FaultPoints::Disarm("send_write_error");
+      Stop();
+      return false;
+    }
     _rest.clear();
     _view_bytes = 0;
     for (auto bytes : view) {
@@ -538,10 +548,10 @@ class StreamTransport : public TransportBase {
         _send_written.fetch_add(_view_bytes, std::memory_order_release);
         return true;
       case Status::Again:
-        _stream.ArmWrite(_rest,
-                         [this](const asio_ns::error_code& ec, size_t) {
-                           OnViewWritten(ec);
-                         });
+        _stream.ArmWrite(_rest, [this, self = Self().shared_from_this()](
+                                  const asio_ns::error_code& ec, size_t) {
+          OnViewWritten(ec);
+        });
         return false;
       default:
         Stop();
@@ -575,7 +585,8 @@ class StreamTransport : public TransportBase {
       case Status::Done:
         return true;
       case Status::Again:
-        _stream.ArmWrite(none, [this](const asio_ns::error_code& ec, size_t) {
+        _stream.ArmWrite(none, [this, self = Self().shared_from_this()](
+                                 const asio_ns::error_code& ec, size_t) {
           if (ec) {
             Stop();
           }
@@ -618,6 +629,8 @@ class StreamTransport : public TransportBase {
   std::atomic<int64_t> _deadline{0};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
+  std::atomic<bool> _closed{false};
+  std::atomic<CpuResumer*> _reader{nullptr};
   size_t _read_block = kReadBlock;
   size_t _read_chunk = 0;
   std::atomic<bool> _resume{false};

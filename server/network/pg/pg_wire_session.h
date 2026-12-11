@@ -193,8 +193,6 @@ class PgWireSession final
 
   void OnDeadline() { Stop(); }
 
-  void OnResume() { ResumeFeeder(); }
-
  protected:
   class CopyDataOutput final : public connector::CopyOutput {
    public:
@@ -283,29 +281,8 @@ class PgWireSession final
   // writes the bytes, the session frames them.
   yaclib::Task<> RunCopyToStdoutViaFormat(
     duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
-  yaclib::Task<> RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
-                                 CopyFormat format);
-
-  class [[nodiscard]] FeederWait {
-   public:
-    explicit FeederWait(PgWireSession& session) noexcept : _session{session} {}
-    bool await_ready() const noexcept { return false; }
-    template<typename Promise>
-    void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
-      _session._feeder = &handle.promise();
-    }
-    void await_resume() const noexcept {}
-
-   private:
-    PgWireSession& _session;
-  };
-
-  void ResumeFeeder() {
-    if (auto* feeder = std::exchange(_feeder, nullptr)) {
-      feeder->Call();
-    }
-  }
-
+  yaclib::Future<> RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
+                                   CopyFormat format);
   void HandleParse(std::string_view payload);
   void HandleBind(std::string_view payload);
   void HandleDescribe(std::string_view payload);
@@ -423,8 +400,8 @@ class PgWireSession final
   sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
-  yaclib::Job* _feeder = nullptr;
-  bool _feeder_done = false;
+  duckdb::shared_ptr<CpuResumer> _feeder_task;
+  std::atomic<bool> _feeder_done{true};
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.
   ProtocolState _proto;

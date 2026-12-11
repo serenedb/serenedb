@@ -425,11 +425,12 @@ inline constexpr auto kReportParams = std::to_array<std::string_view>({
 
 yaclib::Task<Frame> PgWireSession::NextFrame(FrameKind kind, uint32_t max_len) {
   for (;;) {
+    const auto seen = this->_recv.ReadableSize();
     if (auto frame = _frames.TryAssemble(kind, max_len);
         frame.status != FrameStatus::NeedMore) {
       co_return frame;
     }
-    if (!co_await this->ReadMore()) {
+    if (!co_await this->AwaitMoreBytes(seen)) {
       co_return Frame{.status = FrameStatus::Malformed};
     }
   }
@@ -1541,17 +1542,23 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
                       sdb::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
+  if (!_feeder_task) {
+    _feeder_task = duckdb::make_shared_ptr<CpuResumer>(
+      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+  }
   sdb::pg::CopyInBatches batches{window};
-  batches.OnWake([task = this->_task] { task->RequestRun(); });
+  batches.OnWake([task = _feeder_task] { task->RequestRun(); });
   batches.UsePool(&this->_recv_chunks);
   _connection_ctx->SetSideChannel(&batches);
   std::optional<sdb::pg::CopyInStreamOffer> stream;
   stream.emplace(*_connection_ctx, copy_info.file_path, batches, window);
-  _feeder_done = false;
   this->SetReadSize(kCopyReadBlock, kCopyChunkBytes);
   WriteCopyInResponse(this->_send, IsBinaryWireFormat(format), copy_columns);
-  this->KickSend();
-  RunCopyInFeeder(batches, format).Detach();
+  co_await this->Flush();
+  _feeder_done.store(false, std::memory_order_relaxed);
+  this->SetReader(_feeder_task.get());
+  auto feeder = RunCopyInFeeder(batches, format);
+  _feeder_task->Start();
 
   // The feeder join below is an async park (co_await), so the cleanup that must
   // run on every exit cannot live in a destructor (no RAII guard /
@@ -1575,10 +1582,11 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   // Always join the feeder before the queue (a local) is destroyed; after
   // Abort it only drains the client's remaining CopyData.
   batches.Abort();
-  ResumeFeeder();
-  while (!_feeder_done) {
+  _feeder_task->RequestRun();
+  while (!_feeder_done.load(std::memory_order_acquire)) {
     co_await this->Park();
   }
+  this->SetReader(nullptr);
   this->SetReadSize(kReadBlock, 0);
   this->_recv_chunks.Resize(0);
   _connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
@@ -1673,12 +1681,17 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Task<> PgWireSession::RunCopyInFeeder(
+yaclib::Future<> PgWireSession::RunCopyInFeeder(
   sdb::pg::CopyInBatches& batches, CopyFormat format) {
+  co_await _feeder_task->Park();
+  absl::Cleanup done_guard = [this] {
+    _feeder_done.store(true, std::memory_order_release);
+    _task->RequestRun();
+    _feeder_task->Finish();
+  };
   // Only the PG text format has the "\." end-of-data marker to scan for; binary
   // and csv stream straight through.
   const bool is_text = format == CopyFormat::Text;
-  absl::Cleanup done_guard = [this] { _feeder_done = true; };
   bool closed = false;
   const auto fail = [&](int code, auto&&... msg) {
     closed = true;
@@ -1723,7 +1736,7 @@ yaclib::Task<> PgWireSession::RunCopyInFeeder(
       co_return {};
     }
     while (batches.NeedSpace()) {
-      co_await FeederWait{*this};
+      co_await _feeder_task->Park();
     }
     batches.Push(builder.Take(), std::exchange(retained, {}));
     co_return {};
@@ -1739,7 +1752,7 @@ yaclib::Task<> PgWireSession::RunCopyInFeeder(
         co_await publish();
       }
       if (!this->PullInput()) {
-        co_await FeederWait{*this};
+        co_await _feeder_task->Park();
       }
     }
     std::array<uint8_t, kHeader> head;
@@ -1774,7 +1787,7 @@ yaclib::Task<> PgWireSession::RunCopyInFeeder(
             co_await publish();
           }
           if (!this->PullInput()) {
-            co_await FeederWait{*this};
+            co_await _feeder_task->Park();
           }
         }
         const std::string_view chunk = this->_recv.Front();
@@ -1828,7 +1841,7 @@ yaclib::Task<> PgWireSession::RunCopyInFeeder(
             co_return {};
           }
           if (!this->PullInput()) {
-            co_await FeederWait{*this};
+            co_await _feeder_task->Park();
           }
         }
         const std::string_view chunk = this->_recv.Front();
@@ -1849,7 +1862,7 @@ yaclib::Task<> PgWireSession::RunCopyInFeeder(
             co_return {};
           }
           if (!this->PullInput()) {
-            co_await FeederWait{*this};
+            co_await _feeder_task->Park();
           }
         }
         const auto take = std::min<uint64_t>(body, this->_recv.Front().size());

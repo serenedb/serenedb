@@ -194,8 +194,10 @@ BENCHMARK_CAPTURE(BindLiterals, bind_huge_n64,
                   SelectLiteralsN("123456789012345678901234567890", 64));
 
 static int Main(int argc, char** argv) {
+  sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
   gDb.reset();
+  sdb::bench::StopEngine();
   return rc;
 }
 

@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Non-constant or NULL UNNEST options raise a binder error
+
+statement error
+SELECT UNNEST([[1,2]], max_depth := unnest([2]));
+----
+<REGEX>:.*UNNEST parameter "max_depth" must be a constant.*
+
+
+statement error
+SELECT UNNEST([1], recursive := unnest([true]));
+----
+<REGEX>:.*UNNEST parameter "recursive" must be a constant.*
+
+
+statement error
+SELECT UNNEST([1], keep_parent_names := unnest([true]));
+----
+<REGEX>:.*UNNEST parameter "keep_parent_names" must be a constant.*
+
+
+statement error
+SELECT UNNEST([1], max_depth := sum(1));
+----
+<REGEX>:.*UNNEST parameter "max_depth" must be a constant.*
+
+
+statement error
+SELECT UNNEST([1], max_depth := row_number() OVER ());
+----
+<REGEX>:.*UNNEST parameter "max_depth" must be a constant.*
+
+
+statement error
+SELECT UNNEST([1], recursive := NULL);
+----
+<REGEX>:.*UNNEST parameter "recursive" cannot be NULL.*
+
+
+statement error
+SELECT UNNEST([1], max_depth := NULL);
+----
+<REGEX>:.*UNNEST parameter "max_depth" cannot be NULL.*
+
+
+query
+SELECT UNNEST([[1,2]], max_depth := 1 + 1);
+----
+1
+2

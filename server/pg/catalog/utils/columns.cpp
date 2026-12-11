@@ -240,12 +240,7 @@ std::vector<int16_t> ExpressionAttnums(
 std::string ExpressionText(const duckdb::CatalogEntry& relation,
                            const duckdb::ParsedExpression& expression) {
   auto copy = expression.Copy();
-  duckdb::ParsedExpressionIterator::VisitExpressionMutable<
-    duckdb::ColumnRefExpression>(*copy, [&](duckdb::ColumnRefExpression& ref) {
-    const auto column = catalog::ColumnPart(relation, ref);
-    auto& names = ref.ColumnNamesMutable();
-    names.erase(names.begin(), names.begin() + column);
-  });
+  catalog::Unqualify(relation, copy);
   return copy->ToString();
 }
 

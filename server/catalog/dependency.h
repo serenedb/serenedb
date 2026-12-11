@@ -89,6 +89,15 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
 size_t ColumnPart(const duckdb::CatalogEntry& relation,
                   const duckdb::ColumnRefExpression& reference);
 
+struct ColumnRename {
+  const duckdb::Identifier& from;
+  const duckdb::Identifier& to;
+};
+
+bool Unqualify(const duckdb::CatalogEntry& relation,
+               duckdb::unique_ptr<duckdb::ParsedExpression>& expression,
+               const ColumnRename* rename = nullptr);
+
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema);
 

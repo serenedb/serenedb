@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "catalog/cluster.h"
+#include "catalog/dependency.h"
 #include "catalog/entry/foreign_data_wrapper.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/job.h"
@@ -776,6 +777,12 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SereneDBCatalog::MakeIndex(
   duckdb::optional_ptr<duckdb::TableCatalogEntry> table;
   if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
     table = &relation.Cast<duckdb::TableCatalogEntry>();
+  }
+  for (auto& expression : info.parsed_expressions) {
+    Unqualify(relation, expression);
+  }
+  if (info.where_clause) {
+    Unqualify(relation, info.where_clause);
   }
   Place(transaction, info, relation);
   auto entry =

@@ -192,7 +192,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE edu(l) @@ ts_regexp('data.eng
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string); Pattern: data.engineer}
+    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value((x).a, (x).b)))), chr(30)))(string); Pattern: data.engineer}
 
 query
 SELECT id FROM docs WHERE lower(array_to_string(flatten(list_transform(l, lambda x: [x.a, x.b])), chr(30))) @@ ts_regexp('chef.cook.sous.chef') ORDER BY id;
@@ -206,7 +206,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE lower(array_to_string(flatten
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value(x.a, x.b)))), chr(30)))(string); Pattern: chef.cook.sous.chef}
+    Automaton {Field: lower(array_to_string(flatten(list_transform(l, (lambda x: list_value((x).a, (x).b)))), chr(30)))(string); Pattern: chef.cook.sous.chef}
 
 query
 SELECT id FROM docs WHERE suffixes(l) @@ ts_regexp('Sous ous us s') ORDER BY id;
@@ -344,7 +344,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: Chef Sous|2}
+    Term {Field: public.counted(list_transform(l, (lambda x: (x).a)))(string); Value: Chef Sous|2}
 
 query
 SELECT id FROM docs WHERE counted(list_transform(l, lambda x: x.a)) @@ ts_regexp('\|0') ORDER BY id;
@@ -358,7 +358,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE counted(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.counted(list_transform(l, (lambda x: x.a)))(string); Value: |0}
+    Term {Field: public.counted(list_transform(l, (lambda x: (x).a)))(string); Value: |0}
 
 query
 SELECT id FROM docs WHERE reduced(list_sort(v)) @@ ts_regexp('\+data\+eng#2') ORDER BY id;
@@ -428,7 +428,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: a
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: list_transform(l, (lambda x: array_to_string(list_sort(x.t), ' '))); Value: x y}
+    Term {Field: list_transform(l, (lambda x: array_to_string(list_sort((x).t), ' '))); Value: x y}
 
 query
 SELECT id FROM docs WHERE dup0(lower(s)) @@ ts_regexp('chefchef') ORDER BY id;
@@ -483,7 +483,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE flatten(list_transform(l, lam
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: "flatten(list_transform(l, (lambda x: list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))))))"; Value: ous}
+    Term {Field: "flatten(list_transform(l, (lambda x: list_transform(\\"range\\"(1, (len((x).a) + 1)), (lambda i: substr((x).a, i))))))"; Value: ous}
 
 query
 SELECT id FROM docs
@@ -501,7 +501,7 @@ WHERE list_transform(l, lambda x: list_aggr(list_transform(range(1, len(x.a) + 1
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: "list_transform(l, (lambda x: list_aggr(list_transform(\\"range\\"(1, (len(x.a) + 1)), (lambda i: substr(x.a, i))), 'string_agg', ' ')))"; Value: Data ata ta a}
+    Term {Field: "list_transform(l, (lambda x: list_aggr(list_transform(\\"range\\"(1, (len((x).a) + 1)), (lambda i: substr((x).a, i))), 'string_agg', ' ')))"; Value: Data ata ta a}
 
 query
 SELECT id FROM docs WHERE list_transform(l, lambda x: array_to_string(['p', 'q'], ' ')) @@ ts_regexp('p q') ORDER BY id;
@@ -530,7 +530,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE list_transform(l, lambda x: a
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: list_transform(l, (lambda x: array_to_string(x.t, ' '))); Value: y x}
+    Term {Field: list_transform(l, (lambda x: array_to_string((x).t, ' '))); Value: y x}
 
 query
 SELECT id FROM docs WHERE once(list_transform(l, lambda y: y.a)) @@ ts_regexp('Chef Sous') ORDER BY id;
@@ -544,7 +544,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM docs WHERE once(list_transform(l, lambda
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: docs; Projections: id
   Index Filter:
-    Term {Field: public.once(list_transform(l, (lambda y: y.a)))(string); Value: Chef Sous}
+    Term {Field: public.once(list_transform(l, (lambda y: (y).a)))(string); Value: Chef Sous}
 
 query
 SELECT id FROM docs WHERE either(v) @@ ts_regexp('chef') ORDER BY id;

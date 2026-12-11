@@ -341,9 +341,7 @@ IndexShape ShapeOf(const Session& session,
     .method = catalog::kInvertedIndexTypeName,
     .options = Options(index.options),
   };
-  if (!shape.relation) {
-    return shape;
-  }
+  SDB_ASSERT(shape.relation);
   for (duckdb::idx_t i = 0; i < index.parsed_expressions.size(); ++i) {
     const std::string_view opclass =
       i < index.column_opclasses.size()

@@ -91,10 +91,10 @@ void ShellHighlight::SetHighlighting(bool enabled) {
 	ShellState::Get().highlighting_enabled = enabled;
 }
 
-void ShellHighlight::PrintText(const string &text, PrintOutput output, PrintColor color, PrintIntensity intensity) {
+void ShellHighlight::PrintText(std::string_view text, PrintOutput output, PrintColor color, PrintIntensity intensity) {
 	if ((color == PrintColor::STANDARD && intensity == PrintIntensity::STANDARD) || !IsEnabled()) {
 		// no highlighting - print directly
-		state.Print(output, text);
+		state.Print(output, text.data(), text.size());
 		return;
 	}
 #ifdef _WIN32
@@ -153,7 +153,7 @@ void ShellHighlight::PrintText(const string &text, PrintOutput output, PrintColo
 			SetConsoleTextAttribute(out, wAttributes);
 		}
 
-		state.Print(output, text);
+		state.Print(output, text.data(), text.size());
 
 		SetConsoleTextAttribute(out, defaultScreenInfo.wAttributes);
 		return;
@@ -162,14 +162,14 @@ void ShellHighlight::PrintText(const string &text, PrintOutput output, PrintColo
 	string terminal_code = TerminalCode(color, intensity);
 	if (terminal_code.empty()) {
 		// no highlighting - print directly
-		state.Print(output, text);
+		state.Print(output, text.data(), text.size());
 		return;
 	}
 	absl::StrAppend(&terminal_code, text, ResetTerminalCode());
 	state.Print(output, terminal_code);
 }
 
-void ShellHighlight::PrintText(const string &text, PrintOutput output, HighlightElementType type) {
+void ShellHighlight::PrintText(std::string_view text, PrintOutput output, HighlightElementType type) {
 	auto &highlight_info = GetHighlightElement(type);
 	PrintText(text, output, highlight_info.color, highlight_info.intensity);
 }

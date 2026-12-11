@@ -116,8 +116,8 @@ private:
 
 class WKTParser {
 public:
-	static unique_ptr<WKTValue> Parse(const string &wkt) {
-		WKTParser parser(wkt.c_str(), wkt.size());
+	static unique_ptr<WKTValue> Parse(std::string_view wkt) {
+		WKTParser parser(wkt.data(), wkt.size());
 
 		// Skip initial whitespace
 		parser.SkipWhitespace();
@@ -170,7 +170,7 @@ private:
 			// Didnt match any text
 			return false;
 		}
-		result = string(start, UnsafeNumericCast<size_t>(pos - start));
+		result.assign(start, UnsafeNumericCast<size_t>(pos - start));
 
 		SkipWhitespace();
 		return true;
@@ -207,7 +207,7 @@ private:
 		Match('"');
 		SkipWhitespace();
 
-		return make_uniq<WKTString>(result);
+		return make_uniq<WKTString>(std::move(result));
 	}
 
 	unique_ptr<WKTValue> ParseKeywordNode() {
@@ -330,15 +330,15 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 		if (second->IsString()) {
 			return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
 		}
-		return string();
+		return {};
 	}
 
-	return string();
+	return {};
 }
 
 } // namespace
 
-bool CoordinateReferenceSystem::TryParseWKT2(const string &text, CoordinateReferenceSystem &result) {
+bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateReferenceSystem &result) {
 	const auto node = WKTParser::Parse(text);
 
 	if (!node) {
@@ -460,9 +460,9 @@ bool CoordinateReferenceSystem::TryParseWKT2(const string &text, CoordinateRefer
 //----------------------------------------------------------------------------------------------------------------------
 // PROJJSON Parsing
 //----------------------------------------------------------------------------------------------------------------------
-bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateReferenceSystem &result) {
+bool CoordinateReferenceSystem::TryParsePROJJSON(std::string_view text, CoordinateReferenceSystem &result) {
 	JSONParseError error;
-	auto doc = JSONDocument::TryParse(text.c_str(), text.size(), error);
+	auto doc = JSONDocument::TryParse(text.data(), text.size(), error);
 	if (!doc) {
 		// Not a valid JSON
 		return false;
@@ -482,7 +482,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 
 	// Check that the type is one of the PROJJSON CRS types
 	// There are other (derived CRS) types, but they can not be used as root CRS definitions
-	const string type_str = type_val.GetString();
+	const auto type_str = type_val.GetString();
 	static const case_insensitive_set_view_t projjson_crs_types {
 	    "GeographicCRS", "GeodeticCRS",    "ProjectedCRS", "CompoundCRS",   "BoundCRS",
 	    "VerticalCRS",   "EngineeringCRS", "TemporalCRS",  "ParametricCRS",
@@ -541,8 +541,8 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(const string &text, CoordinateR
 //----------------------------------------------------------------------------------------------------------------------
 // AUTH:CODE Parsing
 //----------------------------------------------------------------------------------------------------------------------
-bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateReferenceSystem &result) {
-	auto beg = text.c_str();
+bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, CoordinateReferenceSystem &result) {
+	auto beg = text.data();
 	auto end = beg + text.size();
 
 	// Remove whitespace
@@ -580,7 +580,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateR
 			if (auth_valid && code_valid) {
 				// Valid AUTH:CODE
 				result.type = CoordinateReferenceSystemType::AUTH_CODE;
-				result.definition = string(beg, UnsafeNumericCast<size_t>(end - beg));
+				result.definition.assign(beg, UnsafeNumericCast<size_t>(end - beg));
 				return true;
 			}
 			break;
@@ -592,7 +592,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(const string &text, CoordinateR
 //----------------------------------------------------------------------------------------------------------------------
 // Coordinate Reference System Parsing
 //----------------------------------------------------------------------------------------------------------------------
-void CoordinateReferenceSystem::ParseDefinition(const string &definition, CoordinateReferenceSystem &result) {
+void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, CoordinateReferenceSystem &result) {
 	if (definition.empty()) {
 		result.type = CoordinateReferenceSystemType::INVALID;
 		return;
@@ -631,12 +631,12 @@ void CoordinateReferenceSystem::ParseDefinition(const string &definition, Coordi
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<string>(100, "definition", definition, string());
+	serializer.WritePropertyWithDefault<string>(100, "definition", definition);
 }
 
 CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(Deserializer &deserializer) {
 	string definition;
-	deserializer.ReadPropertyWithExplicitDefault<string>(100, "definition", definition, string());
+	deserializer.ReadPropertyWithDefault<string>(100, "definition", definition);
 
 	// If this fails for whatever reason, just return an invalid CRS
 	CoordinateReferenceSystem result;
@@ -699,14 +699,14 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 }
 
 unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
-                                                                            const string &source_crs,
+                                                                            std::string_view source_crs,
                                                                             CoordinateReferenceSystemType target_type) {
 	const CoordinateReferenceSystem source(source_crs);
 	return TryConvert(context, source, target_type);
 }
 
 unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
-                                                                             const string &source_crs) {
+                                                                             std::string_view source_crs) {
 	CoordinateReferenceSystem source(source_crs);
 
 	// We couldnt even parse the CRS

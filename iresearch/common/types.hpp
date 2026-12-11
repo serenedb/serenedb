@@ -569,7 +569,7 @@ public:
 	DUCKDB_API static LogicalType ARRAY(const LogicalType &child, optional_idx index); // NOLINT
 	DUCKDB_API static LogicalType ENUM(const Vector &ordered_data, idx_t size);        // NOLINT
 	DUCKDB_API static LogicalType GEOMETRY();                                          // NOLINT
-	DUCKDB_API static LogicalType GEOMETRY(const string &crs);
+	DUCKDB_API static LogicalType GEOMETRY(std::string_view crs);
 	DUCKDB_API static LogicalType GEOMETRY(const CoordinateReferenceSystem &crs);
 	// ANY but with special rules (default is LogicalType::ANY, 5)
 	DUCKDB_API static LogicalType ANY_PARAMS(LogicalType target, idx_t cast_score = 5); // NOLINT
@@ -605,7 +605,7 @@ struct DecimalType {
 };
 
 struct StringType {
-	DUCKDB_API static string GetCollation(const LogicalType &type);
+	DUCKDB_API static std::string_view GetCollation(const LogicalType &type);
 };
 
 struct ListType {

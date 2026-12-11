@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/substitute.h>
 
 namespace duckdb {
@@ -26,20 +27,23 @@ static string PragmaTableInfo(ClientContext &context, const FunctionParameters &
 string PragmaShowTables(ClientContext &context, std::string_view database, std::string_view schema,
                         optional_idx schema_oid) {
 	auto &config = DBConfig::GetConfig(context);
-	string where_clause;
+	vector<string> where_conditions;
 	if (schema_oid.IsValid()) {
 		// the schema was resolved to a (possibly nested) schema entry - filter on its oid
-		where_clause = absl::StrCat("WHERE schema_oid = ", schema_oid.GetIndex());
-	} else if (database.empty() && schema.empty()) {
-		where_clause = "WHERE in_search_path(database_name, schema_name)";
-	} else if (schema.empty()) {
-		where_clause = absl::StrCat("WHERE lower(database_name) = lower(", SQLString::ToString(database), ")");
-	} else if (database.empty()) {
-		where_clause = absl::StrCat("WHERE lower(schema_name) = lower(", SQLString::ToString(schema), ")");
+		where_conditions.push_back(absl::StrCat("schema_oid = ", schema_oid.GetIndex()));
 	} else {
-		where_clause = absl::StrCat("WHERE lower(database_name) = lower(", SQLString::ToString(database),
-		                            ") AND lower(schema_name) = lower(", SQLString::ToString(schema), ")");
+		if (!database.empty()) {
+			where_conditions.push_back(
+			    absl::StrCat("lower(database_name) = lower(", SQLString::ToString(database), ")"));
+		}
+		if (!schema.empty()) {
+			where_conditions.push_back(absl::StrCat("lower(schema_name) = lower(", SQLString::ToString(schema), ")"));
+		}
 	}
+	if (where_conditions.empty()) {
+		where_conditions.push_back("in_search_path(database_name, schema_name)");
+	}
+	const auto where_clause = absl::StrCat("WHERE ", absl::StrJoin(where_conditions, " AND "));
 
 	// clang-format off
 	return absl::Substitute(R"EOF(
@@ -160,19 +164,16 @@ static string PragmaPlatform(ClientContext &context, const FunctionParameters &p
 static string PragmaImportDatabase(ClientContext &context, const FunctionParameters &parameters) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	const auto directory = parameters.values[0].ToString();
 	string final_query;
 	// read the "schema.sql" and "load.sql" files
-	constexpr std::string_view files[] = {"schema.sql", "load.sql"};
-	for (auto file : files) {
-		auto file_path = fs.JoinPath(directory, file);
+	vector<string> files = {"schema.sql", "load.sql"};
+	for (auto &file : files) {
+		auto file_path = fs.JoinPath(parameters.values[0].ToString(), file);
 		auto handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ);
 		auto fsize = fs.GetFileSize(*handle);
-		string query;
-		query.resize_and_overwrite(UnsafeNumericCast<size_t>(fsize), [&](char *buffer, size_t size) {
-			fs.Read(*handle, buffer, fsize, 0);
-			return size;
-		});
+		auto buffer = make_unsafe_uniq_array<char>(UnsafeNumericCast<size_t>(fsize));
+		fs.Read(*handle, buffer.get(), fsize);
+		auto query = string(buffer.get(), UnsafeNumericCast<uint32_t>(fsize));
 		// Replace the placeholder with the path provided to IMPORT
 		if (file == "load.sql") {
 			auto parser = Parser::GetBuiltinParser();
@@ -184,7 +185,7 @@ static string PragmaImportDatabase(ClientContext &context, const FunctionParamet
 				auto &statement = statement_p->Cast<CopyStatement>();
 				auto &info = *statement.info;
 				auto file_name = fs.ExtractName(info.file_path);
-				info.file_path = fs.JoinPath(directory, file_name);
+				info.file_path = fs.JoinPath(parameters.values[0].ToString(), file_name);
 				absl::StrAppend(&query, statement.ToString(), ";");
 			}
 		}

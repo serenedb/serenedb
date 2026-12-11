@@ -1751,19 +1751,19 @@ public:
 	    : out(out), shell_highlight(state), output(PrintOutput::STDOUT), highlight(highlight) {
 	}
 
-	void RenderLayout(const string &text) override {
+	void RenderLayout(std::string_view text) override {
 		PrintText(text, HighlightElementType::LAYOUT);
 	}
 
-	void RenderColumnName(const string &text) override {
+	void RenderColumnName(std::string_view text) override {
 		PrintText(text, HighlightElementType::COLUMN_NAME);
 	}
 
-	void RenderType(const string &text) override {
+	void RenderType(std::string_view text) override {
 		PrintText(text, HighlightElementType::COLUMN_TYPE);
 	}
 
-	void RenderValue(const string &text, const duckdb::LogicalType &type) override {
+	void RenderValue(std::string_view text, const duckdb::LogicalType &type) override {
 		if (type.IsNumeric()) {
 			PrintText(text, HighlightElementType::NUMERIC_VALUE);
 		} else if (type.IsTemporal()) {
@@ -1773,19 +1773,19 @@ public:
 		}
 	}
 
-	void RenderStringLiteral(const string &text, const duckdb::LogicalType &type) override {
+	void RenderStringLiteral(std::string_view text, const duckdb::LogicalType &type) override {
 		PrintText(text, HighlightElementType::STRING_CONSTANT);
 	}
 
-	void RenderNull(const string &text, const duckdb::LogicalType &type) override {
+	void RenderNull(std::string_view text, const duckdb::LogicalType &type) override {
 		PrintText(text, HighlightElementType::NULL_VALUE);
 	}
 
-	void RenderFooter(const string &text) override {
+	void RenderFooter(std::string_view text) override {
 		PrintText(text, HighlightElementType::FOOTER);
 	}
 
-	void PrintText(const string &text, HighlightElementType element_type) {
+	void PrintText(std::string_view text, HighlightElementType element_type) {
 		if (highlight) {
 			shell_highlight.PrintText(text, output, element_type);
 		} else {

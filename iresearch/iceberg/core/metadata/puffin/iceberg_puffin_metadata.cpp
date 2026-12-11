@@ -21,7 +21,7 @@ string ParseProperties(optional<case_insensitive_map_t<string>> &target, JSONVal
 	}
 	case_insensitive_map_t<string> properties;
 	string error;
-	properties_val.IterateObject([&](const string &key, JSONValue val) {
+	properties_val.IterateObject([&](std::string_view key, JSONValue val) {
 		if (!val.IsString()) {
 			error = "property value is not a string";
 			return;

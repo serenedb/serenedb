@@ -8,11 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/table_index.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/container/btree_map.h>
 
@@ -61,8 +59,8 @@ private:
 private:
 	//! The optimizer
 	Optimizer &optimizer;
-	vector<unique_ptr<MaterializedCTEInfo>> ctes;
-	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
+	//! Mapping from CTE index to CTE info, order preserving so deepest CTEs are done first
+	InsertionOrderPreservingMap<unique_ptr<MaterializedCTEInfo>> cte_info_map;
 	idx_t position = 0;
 	bool refreshing = false;
 };

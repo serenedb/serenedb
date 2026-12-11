@@ -77,20 +77,18 @@ string ErrorData::SanitizeErrorMessage(string error) {
 
 string ErrorData::ConstructFinalMessage() const {
 	const bool typed = type != ExceptionType::UNKNOWN_TYPE;
-	auto error = absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : std::string_view(), typed ? " " : "",
-	                          "Error: ", raw_message);
-	if (type == ExceptionType::INTERNAL) {
-		error += "\nThis error signals an assertion failure within SereneDB. This usually occurs due to "
-		         "unexpected conditions or errors in the program's logic.\nPlease open an issue at "
-		         "https://github.com/serenedb/serenedb/issues";
-
-		// Ensure that we print the stack trace for internal and fatal exceptions.
-		auto entry = extra_info.find("stack_trace_pointers");
-		if (entry != extra_info.end()) {
-			absl::StrAppend(&error, "\n\nStack Trace:\n", StackTrace::ResolveStacktraceSymbols(entry->second));
-		}
-	}
-	return error;
+	const bool internal = type == ExceptionType::INTERNAL;
+	// Ensure that we print the stack trace for internal and fatal exceptions.
+	const auto entry = internal ? extra_info.find("stack_trace_pointers") : extra_info.end();
+	const bool has_stack_trace = entry != extra_info.end();
+	return absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : std::string_view(), typed ? " " : "",
+	                    "Error: ", raw_message,
+	                    internal ? "\nThis error signals an assertion failure within SereneDB. This usually occurs due "
+	                               "to unexpected conditions or errors in the program's logic.\nPlease open an issue "
+	                               "at https://github.com/serenedb/serenedb/issues"
+	                             : "",
+	                    has_stack_trace ? "\n\nStack Trace:\n" : "",
+	                    has_stack_trace ? StackTrace::ResolveStacktraceSymbols(entry->second) : string());
 }
 
 void ErrorData::Throw(std::string_view prepended_message) const {

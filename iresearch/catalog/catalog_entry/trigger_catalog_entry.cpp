@@ -83,22 +83,18 @@ unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
 }
 
 string TriggerCatalogEntry::ToSQL() const {
-	auto result = absl::StrCat("CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing),
-	                           " ", magic_enum::enum_name(event_type));
-	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		absl::StrAppend(&result, " OF ", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()));
-	}
-	absl::StrAppend(&result, " ON ",
-	                base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
-	if (!referencing_new_table.empty() || !referencing_old_table.empty()) {
-		absl::StrAppend(
-		    &result, " REFERENCING", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
-		    referencing_new_table.empty() ? string() : SQLIdentifier::ToString(referencing_new_table),
-		    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
-		    referencing_old_table.empty() ? string() : SQLIdentifier::ToString(referencing_old_table));
-	}
-	absl::StrAppend(&result, " FOR EACH ", magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
-	return result;
+	const bool has_columns = event_type == TriggerEventType::UPDATE_EVENT && !columns.empty();
+	const bool has_referencing = !referencing_new_table.empty() || !referencing_old_table.empty();
+	return absl::StrCat(
+	    "CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing), " ",
+	    magic_enum::enum_name(event_type), has_columns ? " OF " : "",
+	    has_columns ? absl::StrJoin(columns, ", ", SQLIdentifierFormatter()) : string(), " ON ",
+	    base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	    has_referencing ? " REFERENCING" : "", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
+	    referencing_new_table.empty() ? string() : SQLIdentifier::ToString(referencing_new_table),
+	    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
+	    referencing_old_table.empty() ? string() : SQLIdentifier::ToString(referencing_old_table), " FOR EACH ",
+	    magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
 }
 
 bool TriggerCatalogEntry::Fires(ReplicationRole role) const {

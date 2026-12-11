@@ -547,7 +547,7 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 		}
 		if (!entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(lookup, string());
+				throw CatalogException::MissingEntry(lookup, "");
 			}
 			return nullptr;
 		}
@@ -1440,7 +1440,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 		auto result = catalog->GetSchema(retriever.GetContext(), schema_lookup, on_not_found);
 		if (result && !retriever.Shows(*result)) {
 			if (on_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(schema_lookup, string());
+				throw CatalogException::MissingEntry(schema_lookup, "");
 			}
 			hidden = true;
 			continue;

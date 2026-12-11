@@ -159,7 +159,7 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 	}
 }
 
-[[noreturn]] static void ThrowWrongKindForSetSchema(const string &message, const string &hint = string()) {
+[[noreturn]] static void ThrowWrongKindForSetSchema(const string &message, std::string_view hint = {}) {
 	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
 	if (!hint.empty()) {
 		extra_info["hint"] = hint;
@@ -229,8 +229,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 		}
 		if (!found.schema && found.hidden) {
 			if (info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(CatalogType::SCHEMA_ENTRY, schema_info.SchemaPath().back(),
-				                                     string());
+				throw CatalogException::MissingEntry(CatalogType::SCHEMA_ENTRY, schema_info.SchemaPath().back(), "");
 			}
 			info.reset();
 		}

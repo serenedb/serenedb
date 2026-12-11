@@ -31,6 +31,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 namespace duckdb {
 
 struct MultiFileReaderInterface {
@@ -205,23 +207,21 @@ public:
 					file_string = absl::StrJoin(first_named, files.end(), ",",
 					                            [](string *out, const OpenFileInfo &file) { out->append(file.path); });
 				}
-				string extended_error = "Table schema: ";
-				for (idx_t col_idx = 0; col_idx < return_types.size(); col_idx++) {
-					absl::StrAppend(&extended_error, col_idx > 0 ? ", " : "", names[col_idx].GetIdentifierName(), " ",
-					                return_types[col_idx].ToString());
-				}
-				extended_error += "\nFile schema: ";
-				for (idx_t col_idx = 0; col_idx < result->types.size(); col_idx++) {
-					absl::StrAppend(&extended_error, col_idx > 0 ? ", " : "",
-					                result->names[col_idx].GetIdentifierName(), " ", result->types[col_idx].ToString());
-				}
-				absl::StrAppend(&extended_error,
-				                "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
-				                "INTO tbl SELECT ... FROM ",
-				                function_name.GetIdentifierName(), "(...)\"");
+				const auto schema_text = [](const auto &column_names, const vector<LogicalType> &types) {
+					return absl::StrJoin(std::views::iota(idx_t {0}, types.size()), ", ",
+					                     [&](string *out, idx_t col_idx) {
+						                     absl::StrAppend(out, column_names[col_idx].GetIdentifierName(), " ",
+						                                     types[col_idx].ToString());
+					                     });
+				};
 				throw ConversionException(
 				    "Failed to read file(s) \"%s\" - column count mismatch: expected %d columns but found %d\n%s",
-				    file_string, return_types.size(), result->types.size(), extended_error);
+				    file_string, return_types.size(), result->types.size(),
+				    absl::StrCat("Table schema: ", schema_text(names, return_types), "\nFile schema: ",
+				                 schema_text(result->names, result->types),
+				                 "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
+				                 "INTO tbl SELECT ... FROM ",
+				                 function_name.GetIdentifierName(), "(...)\""));
 			}
 			// expected types - overwrite the types we want to read instead
 			result->types = return_types;

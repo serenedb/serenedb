@@ -129,8 +129,9 @@ absl::btree_map<string, string> HivePartitioning::Parse(std::string_view filenam
 			// separator
 			if (candidate_partition && equality_sign > partition_start) {
 				// we found a partition with an equality sign
-				result.try_emplace(filename.substr(partition_start, equality_sign - partition_start),
-				                   filename.substr(equality_sign + 1, c - equality_sign - 1));
+				string key(filename.substr(partition_start, equality_sign - partition_start));
+				string value(filename.substr(equality_sign + 1, c - equality_sign - 1));
+				result.insert(make_pair(std::move(key), std::move(value)));
 			}
 			partition_start = c + 1;
 			candidate_partition = true;

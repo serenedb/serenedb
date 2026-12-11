@@ -22,16 +22,16 @@ BaseResultRenderer::~BaseResultRenderer() {
 }
 
 BaseResultRenderer &BaseResultRenderer::operator<<(char c) {
-	RenderLayout(string(1, c));
+	RenderLayout(std::string_view(&c, 1));
 	return *this;
 }
 
-BaseResultRenderer &BaseResultRenderer::operator<<(const string &val) {
+BaseResultRenderer &BaseResultRenderer::operator<<(std::string_view val) {
 	RenderLayout(val);
 	return *this;
 }
 
-void BaseResultRenderer::Render(ResultRenderType render_mode, const string &val) {
+void BaseResultRenderer::Render(ResultRenderType render_mode, std::string_view val) {
 	switch (render_mode) {
 	case ResultRenderType::LAYOUT:
 		RenderLayout(val);
@@ -457,16 +457,26 @@ void BoxRendererImplementation::RenderValue(BaseResultRenderer &ss, const string
 	ss << string(rpadding, ' ');
 }
 
-static string LowerTypeStringPreservingQuotes(string str) {
+static string LowerTypeStringPreservingQuotes(const string &str) {
+	string result;
+	result.reserve(str.size());
 	bool in_single_quote = false;
-	for (auto &c : str) {
+	for (idx_t i = 0; i < str.size(); i++) {
+		char c = str[i];
 		if (c == '\'') {
+			result += c;
+			if (in_single_quote && i + 1 < str.size() && str[i + 1] == '\'') {
+				result += str[++i];
+				continue;
+			}
 			in_single_quote = !in_single_quote;
-		} else if (!in_single_quote) {
-			c = StringUtil::CharacterToLower(c);
+		} else if (in_single_quote) {
+			result += c;
+		} else {
+			result += StringUtil::CharacterToLower(c);
 		}
 	}
-	return str;
+	return result;
 }
 
 string BoxRendererImplementation::RenderType(const LogicalType &type) {
@@ -526,7 +536,7 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 	// we only return a readable rendering if the number is > 1 million
 	if (numeric.size() <= 5) {
 		// number too small for sure
-		return string();
+		return {};
 	}
 	// get the number to summarize
 	idx_t number = 0;
@@ -544,11 +554,11 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 		if (c < '0' || c > '9') {
 			// not a number or something funky (e.g. 1.23e7)
 			// we could theoretically summarize numbers with exponents
-			return string();
+			return {};
 		}
 		if (number >= 1000000000000000000ULL) {
 			// number too big
-			return string();
+			return {};
 		}
 		number = number * 10 + static_cast<idx_t>(c - '0');
 	}
@@ -557,13 +567,13 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 		const char *name;
 	};
 	static constexpr idx_t BASE_COUNT = 5;
-	static constexpr UnitBase bases[] = {{1000000ULL, "million"},
-	                                     {1000000000ULL, "billion"},
-	                                     {1000000000000ULL, "trillion"},
-	                                     {1000000000000000ULL, "quadrillion"},
-	                                     {1000000000000000000ULL, "quintillion"}};
+	UnitBase bases[] = {{1000000ULL, "million"},
+	                    {1000000000ULL, "billion"},
+	                    {1000000000000ULL, "trillion"},
+	                    {1000000000000000ULL, "quadrillion"},
+	                    {1000000000000000000ULL, "quintillion"}};
 	idx_t base = 0;
-	const char *unit = nullptr;
+	string unit;
 	for (idx_t i = 0; i < BASE_COUNT; i++) {
 		// round the number according to this base
 		idx_t rounded_number = number + ((bases[i].base / 100ULL) / 2);
@@ -572,14 +582,16 @@ string BoxRenderer::TryFormatLargeNumber(std::string_view numeric, char decimal_
 			unit = bases[i].name;
 		}
 	}
-	if (!unit) {
-		return string();
+	if (unit.empty()) {
+		return {};
 	}
 	number += (base / 100ULL) / 2;
 	idx_t decimal_unit = number / (base / 100ULL);
+	const auto decimal_str = absl::StrCat(decimal_unit);
 	const char separator = decimal_sep == '\0' ? '.' : decimal_sep;
-	return absl::StrCat(negative ? "-" : "", decimal_unit / 100, std::string_view(&separator, 1),
-	                    absl::Dec(decimal_unit % 100, absl::kZeroPad2), " ", unit);
+	return absl::StrCat(negative ? "-" : "", std::string_view(decimal_str).substr(0, decimal_str.size() - 2),
+	                    std::string_view(&separator, 1), std::string_view(decimal_str).substr(decimal_str.size() - 2, 2),
+	                    " ", unit);
 }
 
 string BoxRendererImplementation::TryFormatLargeNumber(std::string_view numeric) {
@@ -940,7 +952,6 @@ string BoxRendererImplementation::FormatNumber(std::string_view input) {
 	idx_t separator_position = character_count % 3 == 0 ? 3 : character_count % 3;
 	// now add the thousand separators
 	string result;
-	result.reserve(input.size() + character_count / 3);
 	for (idx_t c = 0; c < character_count; c++) {
 		if (c == separator_position && config.thousand_separator != '\0') {
 			result += config.thousand_separator;
@@ -2203,8 +2214,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 		    absl::StrCat(" (", shown_str, readable_rows_str.empty() ? "" : ", ", readable_rows_str, ")");
 		D_ASSERT(extra_render_str.size() == shown_size);
 		padding -= shown_size;
-		readable_rows_str = string();
-		shown_str = string();
+		readable_rows_str.clear();
+		shown_str.clear();
 	}
 
 	ss << "  ";
@@ -2250,8 +2261,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 			ss << string(total_render_length - combined_shown_length, ' ');
 			ss.Render(ResultRenderType::FOOTER, readable_rows_str);
 			ss << '\n';
-			readable_rows_str = string();
-			shown_str = string();
+			readable_rows_str.clear();
+			shown_str.clear();
 		}
 		ValueRenderAlignment alignment =
 		    render_rows_and_columns ? ValueRenderAlignment::LEFT : ValueRenderAlignment::MIDDLE;

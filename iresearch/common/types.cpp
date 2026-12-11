@@ -34,6 +34,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <ranges>
+
 namespace duckdb {
 
 constexpr idx_t ArrayType::MAX_ARRAY_SIZE;
@@ -453,7 +455,7 @@ bool TypeIsInteger(PhysicalType type) {
 
 static string TypeModifierListToString(const vector<LogicalTypeModifier> &mod_list) {
 	if (mod_list.empty()) {
-		return string();
+		return {};
 	}
 	return absl::StrCat("(", absl::StrJoin(mod_list, ", ", ToStringFormatter()), ")");
 }
@@ -470,7 +472,7 @@ string LogicalType::ToString() const {
 		stack.push_back(StackEntry {nullptr, std::move(text)});
 	};
 	auto push_type = [&](const LogicalType &type) {
-		stack.push_back(StackEntry {&type, string()});
+		stack.push_back(StackEntry {&type, {}});
 	};
 	push_type(*this);
 
@@ -485,11 +487,9 @@ string LogicalType::ToString() const {
 		if (type.id() != LogicalTypeId::UNBOUND) {
 			auto alias = type.GetAlias();
 			if (!alias.empty()) {
-				if (type.HasExtensionInfo()) {
-					auto &ext_info = *type.GetExtensionInfo();
-					alias += TypeModifierListToString(ext_info.modifiers);
-				}
-				result += alias;
+				absl::StrAppend(&result, alias,
+				                type.HasExtensionInfo() ? TypeModifierListToString(type.GetExtensionInfo()->modifiers)
+				                                        : string());
 				continue;
 			}
 		}
@@ -580,11 +580,12 @@ string LogicalType::ToString() const {
 			break;
 		}
 		case LogicalTypeId::ENUM: {
-			result += "ENUM(";
-			for (idx_t i = 0; i < EnumType::GetSize(type); i++) {
-				absl::StrAppend(&result, i > 0 ? ", " : "", SQLString::ToString(EnumType::GetString(type, i).AsView()));
-			}
-			result += ")";
+			absl::StrAppend(&result, "ENUM(",
+			                absl::StrJoin(std::views::iota(idx_t {0}, EnumType::GetSize(type)), ", ",
+			                              [&](string *out, idx_t i) {
+				                              out->append(SQLString::ToString(EnumType::GetString(type, i).AsView()));
+			                              }),
+			                ")");
 			break;
 		}
 		case LogicalTypeId::UNBOUND: {
@@ -593,11 +594,8 @@ string LogicalType::ToString() const {
 				break;
 			}
 			auto &expr = UnboundType::GetTypeExpression(type);
-			if (expr->GetExpressionType() != ExpressionType::TYPE) {
-				absl::StrAppend(&result, "(", expr->ToString(), ")");
-			} else {
-				result += expr->ToString();
-			}
+			const bool parenthesize = expr->GetExpressionType() != ExpressionType::TYPE;
+			absl::StrAppend(&result, parenthesize ? "(" : "", expr->ToString(), parenthesize ? ")" : "");
 			break;
 		}
 		case LogicalTypeId::SQLNULL: {
@@ -1487,13 +1485,13 @@ LogicalType LogicalType::DECIMAL(uint8_t width, uint8_t scale) {
 //===--------------------------------------------------------------------===//
 // String Type
 //===--------------------------------------------------------------------===//
-string StringType::GetCollation(const LogicalType &type) {
+std::string_view StringType::GetCollation(const LogicalType &type) {
 	if (type.id() != LogicalTypeId::VARCHAR) {
-		return string();
+		return {};
 	}
 	auto &info = type.GetTypeInfo();
 	if (info.type != LogicalTypeInfoType::STRING_TYPE_INFO) {
-		return string();
+		return {};
 	}
 	return info.Cast<StringTypeInfo>().collation;
 }
@@ -1658,7 +1656,7 @@ LogicalType LogicalType::TUPLE(vector<LogicalType> children) {
 	child_list_t<LogicalType> child_list;
 	child_list.reserve(children.size());
 	for (auto &child : children) {
-		child_list.emplace_back(string(), std::move(child));
+		child_list.emplace_back(Identifier(), std::move(child));
 	}
 	return LogicalType::TUPLE(std::move(child_list));
 }
@@ -1985,7 +1983,7 @@ LogicalType LogicalType::GEOMETRY() {
 	return LogicalType(LogicalTypeId::GEOMETRY);
 }
 
-LogicalType LogicalType::GEOMETRY(const string &crs) {
+LogicalType LogicalType::GEOMETRY(std::string_view crs) {
 	if (crs.empty()) {
 		return LogicalType::GEOMETRY();
 	}
@@ -2114,7 +2112,7 @@ bool LogicalType::EqualsIncludingCollation(const LogicalType &rhs) const {
 	if (*this != rhs) {
 		return false;
 	}
-	vector<string> collations;
+	vector<std::string_view> collations;
 	TypeVisitor::Contains(*this, [&](const LogicalType &child) {
 		if (child.id() == LogicalTypeId::VARCHAR) {
 			collations.push_back(StringType::GetCollation(child));

@@ -17,7 +17,7 @@ CatalogException::CatalogException(const unordered_map<string, string> &extra_in
     : Exception(extra_info, ExceptionType::CATALOG, msg) {
 }
 
-CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_info, const string &suggestion) {
+CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_info, std::string_view suggestion) {
 	auto type = lookup_info.GetCatalogType();
 	auto context = lookup_info.GetErrorContext();
 	auto &name = lookup_info.GetEntryName();
@@ -42,26 +42,28 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 	                                                 suggestion, has_suggestion ? "\"?" : ""));
 }
 
-CatalogException CatalogException::MissingEntry(CatalogType type, const Identifier &name, const string &suggestion,
+CatalogException CatalogException::MissingEntry(CatalogType type, const Identifier &name, std::string_view suggestion,
                                                 QueryErrorContext context) {
 	EntryLookupInfo lookup_info(type, QualifiedName(name), context);
 	return MissingEntry(lookup_info, suggestion);
 }
 
-CatalogException CatalogException::MissingEntry(const string &type, const Identifier &name,
+CatalogException CatalogException::MissingEntry(std::string_view type, const Identifier &name,
                                                 const vector<Identifier> &suggestions, QueryErrorContext context) {
 	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", context.query_location);
 	extra_info["error_subtype"] = "MISSING_ENTRY";
 	extra_info["name"] = name.GetIdentifierName();
 	extra_info["type"] = type;
-	auto message = absl::StrCat("unrecognized ", type, " ", SQLQuotedIdentifier::ToString(name));
-	if (!suggestions.empty()) {
+	const bool has_suggestions = !suggestions.empty();
+	if (has_suggestions) {
 		extra_info["candidates"] = absl::StrJoin(suggestions, ", ", IdentifierNameFormatter());
-		absl::StrAppend(&message, "\n",
-		                StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions), name.GetIdentifierName(),
-		                                                   "Did you mean"));
 	}
-	return CatalogException(extra_info, message);
+	return CatalogException(
+	    extra_info,
+	    absl::StrCat("unrecognized ", type, " ", SQLQuotedIdentifier::ToString(name), has_suggestions ? "\n" : "",
+	                 has_suggestions ? StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions),
+	                                                                      name.GetIdentifierName(), "Did you mean")
+	                                 : string()));
 }
 
 CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name,

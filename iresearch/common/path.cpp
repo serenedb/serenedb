@@ -10,6 +10,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <algorithm>
+#include <ranges>
 
 namespace duckdb {
 
@@ -231,11 +232,7 @@ Path Path::Parent(int n) const {
 	if (n <= 0) {
 		return *this;
 	}
-	string dots = "..";
-	for (int i = 1; i < n; i++) {
-		dots += "/..";
-	}
-	return Join(dots);
+	return Join(absl::StrJoin(std::views::repeat(std::string_view(".."), n), "/"));
 }
 
 // ---------------------------------------------------------------------------

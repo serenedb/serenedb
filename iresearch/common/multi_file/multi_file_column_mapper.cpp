@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -198,17 +199,15 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(const string &global_column
 	auto &reader = *reader_data.reader;
 	auto &local_columns = reader.GetColumns();
 
-	string candidate_names;
-	for (auto &column : local_columns) {
-		absl::StrAppend(&candidate_names, candidate_names.empty() ? "" : ", ", column.name.GetIdentifierName());
-	}
 	auto &file_name = reader.GetFileName();
 	throw InvalidInputException("Failed to read file \"%s\": schema mismatch in glob: column \"%s\" was read from "
 	                            "the original file \"%s\", but could not be found in file \"%s\".\nCandidate names: "
 	                            "%s\nIf you are trying to "
 	                            "read files with different schemas, try setting union_by_name=True",
 	                            file_name, global_column_name, multi_file_list.GetFirstFile().path, file_name,
-	                            candidate_names);
+	                            absl::StrJoin(local_columns, ", ", [](string *out, const auto &column) {
+		                            out->append(column.name.GetIdentifierName());
+	                            }));
 }
 
 //! Check if a column is trivially mappable (i.e. the column is effectively identical to the global column)

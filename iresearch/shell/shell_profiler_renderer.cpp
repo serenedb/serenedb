@@ -58,12 +58,12 @@ static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
 //! highlighted text is printed to the terminal or accumulated into a string.
 class CLIHighlightRenderer : public duckdb::BaseTreeRenderer {
 public:
-	void Render(const string &text, duckdb::TreeRenderType type) override {
+	void Render(std::string_view text, duckdb::TreeRenderType type) override {
 		Emit(text, ToHighlightElement(type));
 	}
 
 protected:
-	virtual void Emit(const string &text, HighlightElementType type) = 0;
+	virtual void Emit(std::string_view text, HighlightElementType type) = 0;
 };
 
 //! Prints the highlighted tree directly to an output stream (used by PRAGMA enable_profiling).
@@ -74,7 +74,7 @@ public:
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &state = highlight.state;
 		bool is_console = output == PrintOutput::STDOUT ? state.stdout_is_console : state.stderr_is_console;
 		if (is_console) {
@@ -82,7 +82,7 @@ protected:
 			highlight.PrintText(text, output, type);
 		} else {
 			// not a console - emit plain text so redirected output has no escape codes
-			state.Print(output, text);
+			state.Print(output, text.data(), text.size());
 		}
 	}
 
@@ -99,7 +99,7 @@ public:
 	}
 
 protected:
-	void Emit(const string &text, HighlightElementType type) override {
+	void Emit(std::string_view text, HighlightElementType type) override {
 		auto &element = ShellHighlight::GetHighlightElement(type);
 		if (!ShellHighlight::IsEnabled() ||
 		    (element.color == PrintColor::STANDARD && element.intensity == PrintIntensity::STANDARD)) {
@@ -109,13 +109,12 @@ protected:
 		idx_t start = 0;
 		while (start < text.size()) {
 			auto end = text.find('\n', start);
-			auto line_end = end == string::npos ? text.size() : end;
+			auto line_end = end == std::string_view::npos ? text.size() : end;
 			if (line_end > start) {
 				absl::StrAppend(&result, ShellHighlight::TerminalCode(element.color, element.intensity),
-				                std::string_view(text).substr(start, line_end - start),
-				                ShellHighlight::ResetTerminalCode());
+				                text.substr(start, line_end - start), ShellHighlight::ResetTerminalCode());
 			}
-			if (end == string::npos) {
+			if (end == std::string_view::npos) {
 				break;
 			}
 			result += '\n';

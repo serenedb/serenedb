@@ -30,20 +30,20 @@ public:
 	BaseResultRenderer();
 	virtual ~BaseResultRenderer();
 
-	virtual void RenderLayout(const string &text) = 0;
-	virtual void RenderColumnName(const string &text) = 0;
-	virtual void RenderType(const string &text) = 0;
-	virtual void RenderValue(const string &text, const LogicalType &type) = 0;
-	virtual void RenderNull(const string &text, const LogicalType &type) = 0;
-	virtual void RenderStringLiteral(const string &text, const LogicalType &type) {
+	virtual void RenderLayout(std::string_view text) = 0;
+	virtual void RenderColumnName(std::string_view text) = 0;
+	virtual void RenderType(std::string_view text) = 0;
+	virtual void RenderValue(std::string_view text, const LogicalType &type) = 0;
+	virtual void RenderNull(std::string_view text, const LogicalType &type) = 0;
+	virtual void RenderStringLiteral(std::string_view text, const LogicalType &type) {
 		RenderValue(text, type);
 	}
-	virtual void RenderFooter(const string &text) = 0;
+	virtual void RenderFooter(std::string_view text) = 0;
 
 	BaseResultRenderer &operator<<(char c);
-	BaseResultRenderer &operator<<(const string &val);
+	BaseResultRenderer &operator<<(std::string_view val);
 
-	void Render(ResultRenderType render_mode, const string &val);
+	void Render(ResultRenderType render_mode, std::string_view val);
 	void SetResultTypes(vector<LogicalType> new_column_types);
 	void SetValueColumn(optional_idx index);
 	const LogicalType &GetValueType();

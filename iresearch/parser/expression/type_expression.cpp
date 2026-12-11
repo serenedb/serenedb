@@ -310,7 +310,7 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	case LogicalTypeId::VARCHAR: {
 		auto collation = StringType::GetCollation(type);
 		if (!collation.empty()) {
-			children.push_back(LiteralChild(ConstantExpression::String(collation), "collation"));
+			children.push_back(LiteralChild(ConstantExpression::String(string(collation)), "collation"));
 		}
 		break;
 	}

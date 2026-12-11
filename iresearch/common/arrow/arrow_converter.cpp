@@ -16,6 +16,9 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
 
 namespace duckdb {
 
@@ -340,8 +343,6 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		break;
 	}
 	case LogicalTypeId::UNION: {
-		std::string format = "+us:";
-
 		auto &child_types = UnionType::CopyMemberTypes(type);
 		child.n_children = NumericCast<int64_t>(child_types.size());
 		root_holder.nested_children.emplace_back();
@@ -359,13 +360,10 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 
 			child.children[type_idx]->name = root_holder.owned_type_names.back().get();
 			SetArrowFormat(root_holder, *child.children[type_idx], child_types[type_idx].second, options, context);
-
-			absl::StrAppend(&format, type_idx, ",");
 		}
 
-		format.pop_back();
-
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(
+		    AddName(absl::StrCat("+us:", absl::StrJoin(std::views::iota(size_t {0}, child_types.size()), ","))));
 		child.format = root_holder.owned_type_names.back().get();
 
 		break;

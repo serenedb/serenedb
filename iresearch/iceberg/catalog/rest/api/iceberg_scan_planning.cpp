@@ -99,7 +99,7 @@ static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const HTTPRes
 	                    endpoint.GetURLEncoded(), int(response.status), response.reason, response.body);
 }
 
-static string GetRequiredString(JSONValue obj, const char *key) {
+static std::string_view GetRequiredString(JSONValue obj, const char *key) {
 	auto value = obj.GetMember(key);
 	if (!value.IsString()) {
 		throw InvalidInputException("Invalid Iceberg server-side scan-planning response: '%s' must be a string", key);

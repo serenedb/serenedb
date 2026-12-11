@@ -59,17 +59,10 @@ bool TypeInfo::operator==(const TypeInfo &other) const {
 }
 
 string ArrowExtensionMetadata::ToString() const {
-	auto info = absl::StrCat("Extension Name: ", extension_name, "\n");
-	if (!vendor_name.empty()) {
-		absl::StrAppend(&info, "Vendor: ", vendor_name, "\n");
-	}
-	if (!type_name.empty()) {
-		absl::StrAppend(&info, "Type: ", type_name, "\n");
-	}
-	if (!arrow_format.empty()) {
-		absl::StrAppend(&info, "Format: ", arrow_format, "\n");
-	}
-	return info;
+	return absl::StrCat("Extension Name: ", extension_name, "\n", vendor_name.empty() ? "" : "Vendor: ", vendor_name,
+	                    vendor_name.empty() ? "" : "\n", type_name.empty() ? "" : "Type: ", type_name,
+	                    type_name.empty() ? "" : "\n", arrow_format.empty() ? "" : "Format: ", arrow_format,
+	                    arrow_format.empty() ? "" : "\n");
 }
 
 string ArrowExtensionMetadata::GetExtensionName() const {

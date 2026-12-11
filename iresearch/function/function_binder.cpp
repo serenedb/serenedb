@@ -23,6 +23,7 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -314,7 +315,7 @@ static string UnknownNamedArgumentHint(const FunctionSet<T> &functions,
 			return absl::StrCat("\nDid you mean \"", closest[0], "\"?");
 		}
 	}
-	return string();
+	return {};
 }
 
 template <class T>
@@ -392,14 +393,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
-	auto message = absl::StrCat("Could not choose a best candidate function for the function call \"",
-	                            Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
-	                            "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n");
-	for (auto &conf : candidate_functions) {
-		const auto &f = functions.GetFunctionByOffset(conf);
-		absl::StrAppend(&message, "\t", f->ToString(), "\n");
-	}
-	error = ErrorData(ExceptionType::BINDER, std::move(message));
+	error = ErrorData(
+	    ExceptionType::BINDER,
+	    absl::StrCat("Could not choose a best candidate function for the function call \"",
+	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
+	                 absl::StrJoin(candidate_functions, "", [&](string *out, idx_t conf) {
+		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
+	                 })));
 	return optional_idx();
 }
 
@@ -672,18 +673,21 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 				}
 			}
 		}
-		string candidate_list;
 		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
-			absl::StrAppend(&candidate_list, "    ", candidate.first, " ", candidate.second, "\n");
 			candidate_names.push_back(candidate.first);
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
 		const auto suggestion = closest.empty() ? string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
-		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
-		                      name.GetIdentifierName(), suggestion,
-		                      candidate_list.empty() ? "Function does not accept any named parameters."
-		                                             : absl::StrCat("Candidates:\n", candidate_list));
+		throw BinderException(
+		    "Invalid named parameter %s for function %s\n%s%s", named_argument.first, name.GetIdentifierName(),
+		    suggestion,
+		    candidates.empty() ? "Function does not accept any named parameters."
+		                       : absl::StrCat("Candidates:\n",
+		                                      absl::StrJoin(candidates, "", [](string *out, const auto &candidate) {
+			                                      absl::StrAppend(out, "    ", candidate.first, " ", candidate.second,
+			                                                      "\n");
+		                                      })));
 	}
 }
 
@@ -1046,7 +1050,7 @@ unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunctionCa
 	vector<pair<Identifier, unique_ptr<Expression>>> arguments;
 	arguments.reserve(children.size());
 	for (auto &child : children) {
-		arguments.emplace_back(string(), std::move(child));
+		arguments.emplace_back(Identifier(), std::move(child));
 	}
 	return BindScalarFunction(func, std::move(arguments), error, is_operator, binder);
 }
@@ -1142,7 +1146,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 	case LogicalTypeId::VARCHAR: {
 		auto collation = StringType::GetCollation(source_type);
 		if (collations.collation.empty()) {
-			collations.collation = std::move(collation);
+			collations.collation = collation;
 		} else if (!collation.empty() && collations.collation != collation) {
 			throw BinderException("Cannot combine types with different collation");
 		}
@@ -1227,8 +1231,8 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 	}
 }
 
-static string ExtractCollation(const vector<unique_ptr<Expression>> &children) {
-	string collation;
+static std::string_view ExtractCollation(const vector<unique_ptr<Expression>> &children) {
+	std::string_view collation;
 	for (auto &arg : children) {
 		if (!RequiresCollationPropagation(arg->GetReturnType())) {
 			// not a varchar column
@@ -1256,8 +1260,7 @@ static void PropagateCollations(ClientContext &, BoundSimpleFunction &bound_func
 		return;
 	}
 	// propagate the collation to the return type
-	auto collation_type = LogicalType::VARCHAR_COLLATION(std::move(collation));
-	bound_function.SetReturnType(std::move(collation_type));
+	bound_function.SetReturnType(LogicalType::VARCHAR_COLLATION(string(collation)));
 }
 
 static void PushCollations(ClientContext &context, BoundSimpleFunction &bound_function,

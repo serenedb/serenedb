@@ -450,13 +450,11 @@ unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 string SequenceCatalogEntry::ToSQL() const {
 	auto seq_data = GetData();
 
-	auto result = absl::StrCat("CREATE SEQUENCE ", name.GetIdentifierName(), " INCREMENT BY ", seq_data.increment,
-	                           " MINVALUE ", seq_data.min_value, " MAXVALUE ", seq_data.max_value, " START ",
-	                           seq_data.counter);
-	if (seq_data.cache != 1) {
-		absl::StrAppend(&result, " CACHE ", seq_data.cache);
-	}
-	absl::StrAppend(&result, seq_data.cycle ? " CYCLE;" : " NO CYCLE;");
-	return result;
+	const bool has_cache = seq_data.cache != 1;
+	return absl::StrCat("CREATE SEQUENCE ", name.GetIdentifierName(), " INCREMENT BY ", seq_data.increment,
+	                    " MINVALUE ", seq_data.min_value, " MAXVALUE ", seq_data.max_value, " START ",
+	                    seq_data.counter, has_cache ? " CACHE " : "",
+	                    has_cache ? absl::AlphaNum(seq_data.cache).Piece() : std::string_view(),
+	                    seq_data.cycle ? " CYCLE;" : " NO CYCLE;");
 }
 } // namespace duckdb

@@ -31,6 +31,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -203,12 +204,12 @@ string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
 		return "";
 	}
 
-	string result = "(";
-	for (auto &column : columns.Logical()) {
-		absl::StrAppend(&result, column.Oid() > 0 ? ", " : "", SQLIdentifier::ToString(column.Name()), " ");
-	}
-	result += ")";
-	return result;
+	return absl::StrCat("(",
+	                    absl::StrJoin(columns.Logical(), ", ",
+	                                  [](string *out, const ColumnDefinition &column) {
+		                                  absl::StrAppend(out, SQLIdentifier::ToString(column.Name()), " ");
+	                                  }),
+	                    ")");
 }
 
 string TableCatalogEntry::ToSQL() const {

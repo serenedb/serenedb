@@ -690,7 +690,7 @@ public:
 	bool IsObject() const;
 	bool IsInteger() const;
 
-	string GetString() const;
+	std::string_view GetString() const;
 	bool GetBoolean() const;
 	uint64_t GetUnsignedInteger() const;
 	int64_t GetSignedInteger() const;
@@ -698,7 +698,7 @@ public:
 
 	JSONValue GetMember(std::string_view key) const;
 	void IterateArray(const std::function<void(JSONValue)> &callback) const;
-	void IterateObject(const std::function<void(const string &, JSONValue)> &callback) const;
+	void IterateObject(const std::function<void(std::string_view, JSONValue)> &callback) const;
 
 	string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 

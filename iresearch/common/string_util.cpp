@@ -4,6 +4,7 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/pair.hpp"
+#include "iresearch/common/stack.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
@@ -25,6 +26,7 @@
 #include <cctype>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <stdarg.h>
 #include <string.h>
 
@@ -108,7 +110,10 @@ void StringUtil::RTrim(string &str) {
 }
 
 void StringUtil::RTrim(string &str, std::string_view chars_to_trim) {
-	str.erase(str.find_last_not_of(chars_to_trim) + 1);
+	str.erase(
+	    find_if(str.rbegin(), str.rend(), [&chars_to_trim](char ch) { return chars_to_trim.find(ch) == string::npos; })
+	        .base(),
+	    str.end());
 }
 
 void StringUtil::Trim(string &str) {
@@ -146,14 +151,7 @@ bool StringUtil::FindNextPrefix(string &prefix) {
 }
 
 string StringUtil::Repeat(std::string_view str, idx_t n) {
-	string result;
-	result.resize_and_overwrite(str.size() * n, [&](char *buffer, size_t size) {
-		for (size_t offset = 0; offset < size; offset += str.size()) {
-			std::memcpy(buffer + offset, str.data(), str.size());
-		}
-		return size;
-	});
-	return result;
+	return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
 namespace string_util_internal {
@@ -222,28 +220,36 @@ bool StringUtil::TryParseQuotedString(std::string_view str, idx_t &pos, string &
 
 vector<string> StringUtil::SplitWithParentheses(std::string_view str, char delimiter, char par_open, char par_close) {
 	vector<string> result;
-	idx_t depth = 0;
-	idx_t start = 0;
-	for (idx_t i = 0; i < str.size(); ++i) {
-		const char ch = str[i];
+	string current;
+	stack<char> parentheses;
+
+	for (size_t i = 0; i < str.size(); ++i) {
+		char ch = str[i];
+
+		// stack to keep track if we are within parentheses
 		if (ch == par_open) {
-			depth++;
+			parentheses.push(ch);
 		}
 		if (ch == par_close) {
-			if (depth == 0) {
+			if (!parentheses.empty()) {
+				parentheses.pop();
+			} else {
 				throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
 			}
-			depth--;
 		}
-		if (depth == 0 && ch == delimiter) {
-			result.emplace_back(str.substr(start, i - start));
-			start = i + 1;
+		// split if not within parentheses
+		if (parentheses.empty() && ch == delimiter) {
+			result.push_back(current);
+			current.clear();
+		} else {
+			current += ch;
 		}
 	}
-	if (start < str.size()) {
-		result.emplace_back(str.substr(start));
+	// Add the last segment
+	if (!current.empty()) {
+		result.push_back(current);
 	}
-	if (depth != 0) {
+	if (!parentheses.empty()) {
 		throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
 	}
 	return result;
@@ -310,8 +316,7 @@ string StringUtil::StripOuterParens(string text) {
 		if (!wraps || depth != 0 || in_quote) {
 			break;
 		}
-		text.pop_back();
-		text.erase(0, 1);
+		text = text.substr(1, text.size() - 2);
 	}
 	return text;
 }
@@ -388,7 +393,7 @@ string StringUtil::TryParseFormattedBytes(const string &arg, idx_t &result) {
 	}
 
 	result = LossyNumericCast<idx_t>(bytes);
-	return string();
+	return {};
 }
 
 idx_t StringUtil::ParseFormattedBytes(const string &arg) {
@@ -409,22 +414,23 @@ string StringUtil::Lower(std::string_view str) {
 }
 
 string StringUtil::Title(std::string_view str) {
-	string result;
-	result.resize_and_overwrite(str.size(), [&](char *buffer, size_t size) {
-		bool first_character = true;
-		for (size_t i = 0; i < size; i++) {
-			const auto c = str[i];
-			if (StringUtil::CharacterIsAlpha(c)) {
-				buffer[i] = first_character ? StringUtil::CharacterToUpper(c) : StringUtil::CharacterToLower(c);
+	string copy;
+	bool first_character = true;
+	for (auto c : str) {
+		bool is_alpha = StringUtil::CharacterIsAlpha(c);
+		if (is_alpha) {
+			if (first_character) {
+				copy += StringUtil::CharacterToUpper(c);
 				first_character = false;
 			} else {
-				buffer[i] = c;
-				first_character = true;
+				copy += StringUtil::CharacterToLower(c);
 			}
+		} else {
+			first_character = true;
+			copy += c;
 		}
-		return size;
-	});
-	return result;
+	}
+	return copy;
 }
 
 bool StringUtil::IsLower(std::string_view str) {
@@ -641,7 +647,7 @@ vector<string> StringUtil::TopNJaroWinkler(const vector<string> &strings, std::s
 
 string StringUtil::CandidatesMessage(const vector<string> &candidates, std::string_view candidate) {
 	if (candidates.empty()) {
-		return string();
+		return {};
 	}
 	return absl::StrCat("\n", candidate, ": ", absl::StrJoin(candidates, ", ", [](string *out, const string &entry) {
 		                    absl::StrAppend(out, "\"", entry, "\"");
@@ -659,7 +665,7 @@ string StringUtil::CandidatesErrorMessage(const vector<string> &strings, std::st
 static string JSONValueToString(std::string_view json, JSONValue value) {
 	switch (value.GetType()) {
 	case JSONValueType::STRING:
-		return value.GetString();
+		return string(value.GetString());
 	case JSONValueType::BOOLEAN:
 		return value.GetBoolean() ? "true" : "false";
 	case JSONValueType::UNSIGNED_INTEGER:
@@ -699,7 +705,7 @@ unordered_map<string, string> StringUtil::ParseJSONMap(std::string_view json, bo
 		}
 		throw SerializationException("Failed to parse JSON string: %s", json);
 	}
-	root.IterateObject([&](const string &key, JSONValue value) { result[key] = JSONValueToString(json, value); });
+	root.IterateObject([&](std::string_view key, JSONValue value) { result[key] = JSONValueToString(json, value); });
 	return result;
 }
 
@@ -721,7 +727,7 @@ string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 		return absl::StrCat("Malformed JSON at byte ", error.position, " of input: ", error.message, ". Input: \"",
 		                    std::string_view(data, len), "\"");
 	}
-	return string();
+	return {};
 }
 
 string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view message,
@@ -844,13 +850,10 @@ void StringUtil::URLEncodeBuffer(const char *input, idx_t input_size, char *outp
 }
 
 string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
-	const auto result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
-	string result;
-	result.resize_and_overwrite(result_size, [&](char *buffer, size_t size) {
-		URLEncodeBuffer(input.data(), input.size(), buffer, encode_slash);
-		return size;
-	});
-	return result;
+	idx_t result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
+	auto result_data = make_uniq_array<char>(result_size);
+	URLEncodeBuffer(input.data(), input.size(), result_data.get(), encode_slash);
+	return string(result_data.get(), result_size);
 }
 
 template <class OP>
@@ -875,22 +878,13 @@ idx_t StringUtil::URLDecodeSize(const char *input, idx_t input_size, bool plus_t
 	return result_length;
 }
 
-namespace {
-
-void VerifyURLDecoded(std::string_view input, std::string_view decoded) {
-	if (!Utf8Proc::IsValid(decoded.data(), decoded.size())) {
-		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
-		                            input);
-	}
-}
-
-} // namespace
-
 void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *output, bool plus_to_space) {
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-	VerifyURLDecoded(std::string_view(input, input_size),
-	                 std::string_view(output_start, NumericCast<idx_t>(output - output_start)));
+	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
+		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
+		                            std::string_view(input, input_size));
+	}
 }
 
 void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t &buffer_pos) {
@@ -900,14 +894,10 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	const auto result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
-	string result;
-	result.resize_and_overwrite(result_size, [&](char *buffer, size_t size) {
-		URLDecodeInternal<URLEncodeWrite>(input.data(), input.size(), buffer, plus_to_space);
-		return size;
-	});
-	VerifyURLDecoded(input, result);
-	return result;
+	idx_t result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
+	auto result_data = make_uniq_array<char>(result_size);
+	URLDecodeBuffer(input.data(), input.size(), result_data.get(), plus_to_space);
+	return string(result_data.get(), result_size);
 }
 
 } // namespace duckdb

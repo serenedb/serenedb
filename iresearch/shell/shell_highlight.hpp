@@ -105,8 +105,8 @@ struct HighlightElement {
 struct ShellHighlight {
 	explicit ShellHighlight(ShellState &state);
 
-	void PrintText(const string &text, PrintOutput output, PrintColor color, PrintIntensity intensity);
-	void PrintText(const string &text, PrintOutput output, HighlightElementType type);
+	void PrintText(std::string_view text, PrintOutput output, PrintColor color, PrintIntensity intensity);
+	void PrintText(std::string_view text, PrintOutput output, HighlightElementType type);
 
 	void PrintError(string error_msg);
 

@@ -70,12 +70,10 @@ void Blob::ToString(string_t blob, char *output) {
 }
 
 string Blob::ToString(string_t blob) {
-	string result;
-	result.resize_and_overwrite(GetStringSize(blob), [&](char *buffer, size_t size) {
-		Blob::ToString(blob, buffer);
-		return size;
-	});
-	return result;
+	auto str_len = GetStringSize(blob);
+	auto buffer = make_unsafe_uniq_array_uninitialized<char>(str_len);
+	Blob::ToString(blob, buffer.get());
+	return string(buffer.get(), str_len);
 }
 
 static string BlobTextError(string_t str, const TextParsed &parsed) {

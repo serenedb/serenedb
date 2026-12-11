@@ -112,7 +112,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return false;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), string());
+		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), "");
 	}
 	case CatalogType::VIEW_ENTRY:
 	case CatalogType::SEQUENCE_ENTRY:

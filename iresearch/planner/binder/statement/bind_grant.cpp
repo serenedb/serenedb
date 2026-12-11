@@ -192,7 +192,7 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(object.type, name), string());
+		throw CatalogException::MissingEntry(EntryLookupInfo(object.type, name), "");
 	}
 	if (object.type == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
 		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),

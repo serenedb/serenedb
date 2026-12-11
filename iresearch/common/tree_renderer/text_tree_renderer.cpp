@@ -49,9 +49,6 @@ public:
 	bool IsSpaces() const {
 		return text.empty() && spaces > 0;
 	}
-	string Text() const {
-		return IsSpaces() ? string(spaces, ' ') : text;
-	}
 	const string &RawText() const {
 		return text;
 	}
@@ -544,24 +541,20 @@ static void ZeroOperatorTimings(ExplainTreeNode &node) {
 // Formatting helpers
 //===--------------------------------------------------------------------===//
 static string FormatCount(idx_t count, char thousand_separator) {
-	const absl::AlphaNum number(count);
-	const auto digits = number.Piece();
+	string result = absl::StrCat(count);
 	if (!thousand_separator) {
-		return string(digits);
+		return result;
 	}
 	string formatted;
-	formatted.resize_and_overwrite(digits.size() + (digits.size() - 1) / 3, [&](char *buffer, size_t size) {
-		idx_t digits_until_separator = digits.size() % 3 == 0 ? 3 : digits.size() % 3;
-		for (const auto digit : digits) {
-			if (digits_until_separator == 0) {
-				*buffer++ = thousand_separator;
-				digits_until_separator = 3;
-			}
-			*buffer++ = digit;
-			digits_until_separator--;
+	idx_t digits_until_separator = result.size() % 3 == 0 ? 3 : result.size() % 3;
+	for (idx_t i = 0; i < result.size(); i++) {
+		if (digits_until_separator == 0) {
+			formatted += thousand_separator;
+			digits_until_separator = 3;
 		}
-		return size;
-	});
+		formatted += result[i];
+		digits_until_separator--;
+	}
 	return formatted;
 }
 
@@ -1628,7 +1621,7 @@ void TextTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	for (auto &line : lines) {
 		max_width = MaxValue<idx_t>(max_width, LineWidth(line));
 		for (auto &span : line) {
-			ss.Render(span.Text(), span.type);
+			ss.Render(span.TextRef(), span.type);
 		}
 		ss << "\n";
 	}

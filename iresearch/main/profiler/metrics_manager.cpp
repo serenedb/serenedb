@@ -4,7 +4,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -57,7 +57,7 @@ vector<MetricInfo> MetricsManager::GetAllMetrics() const {
 	for (auto opt = static_cast<uint32_t>(OptimizerType::EXPRESSION_REWRITER);
 	     opt <= static_cast<uint32_t>(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN); opt++) {
 		auto opt_type = static_cast<OptimizerType>(opt);
-		string opt_name = StringUtil::Lower(EnumUtil::ToString(opt_type));
+		string opt_name = StringUtil::Lower(magic_enum::enum_name(opt_type));
 		MetricInfo info;
 		info.name = "optimizer." + opt_name;
 		info.metric_type = "double";

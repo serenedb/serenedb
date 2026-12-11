@@ -222,11 +222,11 @@ yaclib::Future<> Compact(std::shared_ptr<Target> target) {
         co_await yaclib::Await(runs.begin(), runs.end());
         for (auto& run : runs) {
           const auto r = std::move(run).Touch();
-          produced |= r.State() == yaclib::ResultState::Value && r.Value();
+          produced |= r && r.Value();
         }
       }
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "background compaction stopped");
   } catch (const std::exception& e) {
     SDB_WARN(SEARCH, "background compaction failed: ",
@@ -357,7 +357,7 @@ yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs) {
       co_await s.Delay(std::clamp<Clock::duration>(
         next - Clock::now(), std::chrono::milliseconds{1}, kPoll));
     }
-  } catch (const yaclib::ResultError<yaclib::StopError>&) {
+  } catch (const yaclib::StopException&) {
     SDB_TRACE(SEARCH, "maintenance loop stopped");
   } catch (const std::exception& ex) {
     SDB_ERROR(SEARCH, "maintenance loop terminated by exception: ",

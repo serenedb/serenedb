@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_config.hpp"

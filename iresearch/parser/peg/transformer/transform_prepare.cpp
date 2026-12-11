@@ -24,7 +24,7 @@ PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, co
 	auto result = make_uniq<PrepareStatement>();
 	result->name = identifier;
 	if (!IsPrepareableStatement(statement->type)) {
-		throw ParserException("%s is not a preparable statement", EnumUtil::ToString(statement->type));
+		throw ParserException("%s is not a preparable statement", magic_enum::enum_name(statement->type));
 	}
 	if (type_list) {
 		const bool named = transformer.last_param_type == PreparedParamType::NAMED;

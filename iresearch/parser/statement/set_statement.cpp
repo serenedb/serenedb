@@ -1,7 +1,7 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
@@ -38,7 +38,7 @@ static string ScopeToString(SetScope scope) {
 	case SetScope::VARIABLE:
 		return "VARIABLE";
 	default:
-		throw InternalException("ToString not implemented for SetScope of type: %s", EnumUtil::ToString(scope));
+		throw InternalException("ToString not implemented for SetScope of type: %s", magic_enum::enum_name(scope));
 	}
 }
 

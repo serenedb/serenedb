@@ -1,5 +1,5 @@
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 
@@ -40,13 +40,8 @@ JoinType InverseJoinType(JoinType type) {
 	case JoinType::RIGHT_ANTI:
 		return JoinType::ANTI;
 	default:
-		throw NotImplementedException("InverseJoinType for JoinType::%s", EnumUtil::ToString(type));
+		throw NotImplementedException("InverseJoinType for JoinType::%s", magic_enum::enum_name(type));
 	}
-}
-
-// **DEPRECATED**: Use EnumUtil directly instead.
-string JoinTypeToString(JoinType type) {
-	return EnumUtil::ToString(type);
 }
 
 } // namespace duckdb

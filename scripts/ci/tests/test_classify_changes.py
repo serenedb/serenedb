@@ -33,7 +33,7 @@ def suites(result):
 
 @pytest.mark.parametrize("path", ["iresearch/common/types/value.cpp", "iresearch/duckdb.hpp",
                                   "iresearch/icu/properties/unicode_properties.cpp",
-                                  "third_party/fsst/libfsst.cpp", "scripts/codegen/generate_enums.py"])
+                                  "third_party/fsst/libfsst.cpp", "scripts/codegen/generate_settings.py"])
 def test_duckdb_code_and_its_bundled_libraries_run_re2_and_sqlsmith(tmp_path, path):
     assert suites(classify(tmp_path, path)) == {"iresearch", "re2", "sqlsmith"}
 

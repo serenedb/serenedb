@@ -3,7 +3,7 @@
 #include "iresearch/execution/adaptive_filter.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/table_filter.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/unordered_map.hpp"
@@ -99,7 +99,7 @@ void AdaptiveFilter::SetLogger(shared_ptr<Logger> logger_p, string file_path, Ad
 vector<pair<string, string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source,
                                                            const vector<idx_t> &filter_identities) const {
 	vector<pair<string, string>> info;
-	info.emplace_back("source", EnumUtil::ToChars(source));
+	info.emplace_back("source", magic_enum::enum_name(source));
 	if (!filter_identities.empty() && filter_identities.size() == permutation.size()) {
 		auto columns_str = "[" +
 		                   StringUtil::Join(permutation, permutation.size(), ", ",

@@ -2,7 +2,7 @@
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -10,7 +10,7 @@ static void VectorTypeFunction(DataChunk &input, ExpressionState &state, Vector 
 	result.SetVectorType(VectorType::CONSTANT_VECTOR);
 	auto data = ConstantVector::GetData<string_t>(result);
 	auto &heap = StringVector::GetStringHeap(result);
-	data[0] = heap.AddString(EnumUtil::ToString(input.data[0].GetVectorType()));
+	data[0] = heap.AddString(magic_enum::enum_name(input.data[0].GetVectorType()));
 }
 
 ScalarFunction VectorTypeFun::GetFunction() {

@@ -123,7 +123,7 @@ void AsyncResult::ScheduleTasks(InterruptState &interrupt_state, Executor &execu
 
 	const auto target_pool =
 	    pool_type == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncPool(executor.context) : pool_type;
-	DUCKDB_LOG(executor.context, AsyncTaskScheduleLogType, EnumUtil::ToString(target_pool), async_tasks.size());
+	DUCKDB_LOG(executor.context, AsyncTaskScheduleLogType, magic_enum::enum_name(target_pool), async_tasks.size());
 
 	shared_ptr<AsyncBatchCompletion> completion = make_shared_ptr<AsyncBatchCompletion>(async_tasks.size());
 
@@ -175,7 +175,7 @@ SourceResultType AsyncResult::GetSourceResultType(AsyncResultType type, idx_t ch
 	case AsyncResultType::FINISHED:
 		return SourceResultType::FINISHED;
 	default:
-		throw InternalException("Unexpected AsyncResultType %s in GetSourceResultType", EnumUtil::ToChars(type));
+		throw InternalException("Unexpected AsyncResultType %s in GetSourceResultType", magic_enum::enum_name(type));
 	}
 }
 

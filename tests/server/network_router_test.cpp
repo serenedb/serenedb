@@ -54,15 +54,15 @@ class NamedHandler final : public HttpHandler {
 };
 
 const NamedHandler* MatchRoute(HttpRouter& router, HttpMethod method,
-                               std::string target, HttpRequest& request) {
+                               std::string_view target, HttpRequest& request) {
   request = HttpRequest{};
   request.method = method;
-  request.target = std::move(target);
+  request.target = target;
   return static_cast<const NamedHandler*>(router.Match(request).handler);
 }
 
 const http::Api* Api(std::string_view name) {
-  return Registry<http::Api>::Find(name);
+  return irs::Registry<http::Api>::Find(name);
 }
 
 std::unique_ptr<HttpHandler> MakeRegisteredHandler() {
@@ -179,7 +179,7 @@ TEST(NetworkRouter, UrlPatternSyntax) {
 }
 
 TEST(NetworkRouter, RouteTableIsFilteredByApi) {
-  for (const auto name : Registry<http::Api>::Names()) {
+  for (const auto name : irs::Registry<http::Api>::Names()) {
     for (const auto& route : Api(name)->routes) {
       HttpRouter router;
       router.Add(route.method, route.pattern, route.make());
@@ -232,7 +232,7 @@ TEST(NetworkRouter, RegisteredApiServesItsRoutes) {
   ASSERT_TRUE(api);
   EXPECT_FALSE(Api("router-test-missing"));
   EXPECT_TRUE(
-    absl::c_linear_search(Registry<http::Api>::Names(), "router-test"));
+    absl::c_linear_search(irs::Registry<http::Api>::Names(), "router-test"));
   EXPECT_EQ(http::MaxBodyBytes(std::array{api}), 7u);
   EXPECT_EQ(http::MaxBodyBytes(std::array{api, Api("mcp")}), uint64_t{4} << 20);
 

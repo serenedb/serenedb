@@ -263,7 +263,7 @@ unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(JoinType type, Joi
 			//	We can't (yet) support arbitrary predicates with some ASOF joins
 			if (!non_comparison_conditions.empty()) {
 				throw NotImplementedException("Unsupported ASOF JOIN type (%s) with arbitrary predicate",
-				                              EnumUtil::ToChars(type));
+				                              magic_enum::enum_name(type));
 			}
 			break;
 		case JoinType::SEMI:

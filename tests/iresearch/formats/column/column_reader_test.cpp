@@ -1772,7 +1772,7 @@ TEST_F(ColumnReaderTest, GathersMatchScanAcrossBlocks) {
       ASSERT_EQ(col->RowCount(), c.rows);
       if (codec != "auto") {
         const auto forced =
-          duckdb::EnumUtil::FromString<duckdb::CompressionType>(codec);
+          duckdb::EnumFromString<duckdb::CompressionType>(codec);
         ASSERT_TRUE(irs::codecs::IsCodec(forced));
         EXPECT_TRUE(absl::c_any_of(col->DataBlocks(), [&](const auto& b) {
           return b.codec->type == forced;

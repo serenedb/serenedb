@@ -3,7 +3,8 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <absl/strings/str_cat.h>
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/to_string.hpp"
 
 namespace duckdb {
@@ -28,13 +29,13 @@ string TableRef::AliasToString(const vector<Identifier> &column_name_alias) cons
 }
 
 string TableRef::SampleToString() const {
-	string result;
-	if (sample) {
-		result += " TABLESAMPLE " + EnumUtil::ToString(sample->method);
-		result += "(" + sample->sample_size.ToString() + " " + string(sample->is_percentage ? "PERCENT" : "ROWS") + ")";
-		if (sample->seed.IsValid()) {
-			result += "REPEATABLE (" + to_string(sample->seed.GetIndex()) + ")";
-		}
+	if (!sample) {
+		return {};
+	}
+	auto result = absl::StrCat(" TABLESAMPLE ", magic_enum::enum_name(sample->method), "(",
+	                           sample->sample_size.ToString(), " ", sample->is_percentage ? "PERCENT" : "ROWS", ")");
+	if (sample->seed.IsValid()) {
+		absl::StrAppend(&result, "REPEATABLE (", sample->seed.GetIndex(), ")");
 	}
 	return result;
 }

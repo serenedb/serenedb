@@ -268,6 +268,12 @@ repos:
         entry: python3 scripts/check_generated.py
         pass_filenames: false
         always_run: true
+      - id: check-docs
+        name: Check the docs for copied text, unlinked pages and wording
+        language: python
+        entry: python3 scripts/check_docs.py
+        pass_filenames: false
+        always_run: true
       - id: check-llm-symbols
         name: Check LLM Unicode symbols
         language: python
@@ -332,5 +338,5 @@ repos:
         language: python
         additional_dependencies: [pytest==9.1.1]
         entry: python3 -m pytest -q -p no:cacheprovider scripts/ci/tests
-        files: ^(scripts/(ci/|coverage/|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
+        files: ^(scripts/(ci/|coverage/|check_docs\.py$|check_submodule_pointers\.py$|convert_duckdb_tests\.py$|licenses\.py$)|tests/drivers/(harness|sqlsmith)/|tests/sqllogic/(generated|sqllogic_gen)\.py$|tests/pg_regress/|\.github/workflows/simple\.yml$)
         pass_filenames: false

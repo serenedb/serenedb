@@ -1,0 +1,100 @@
+# Views, macros and column defaults that releases before integer literals were
+# stored in decimal wrote with the spelling of their integer literals bind to
+# the same types and values as the decimal text, and a spelled position in
+# GROUP BY or ORDER BY names the same column.
+
+control substitution on
+
+statement ok
+SET sdb_faults = 'integer_literal_keeps_spelling';
+
+
+statement ok
+CREATE VIEW spelled_v AS SELECT 1_000 AS a, -1_000 AS b, 016 AS c, 0x10 AS d, 1_000_000_000_000 AS e,
+  1_000_000_000_000_000_000_000 AS f, 1_000_000_000_000_000_000_000_000_000_000_000_000_001 AS g;
+
+
+statement ok
+CREATE VIEW spelled_positions_v AS SELECT i % 2 AS k, count(*) AS n FROM (VALUES (1), (2), (3), (4)) t(i) GROUP BY 0_1 ORDER BY 0_1;
+
+
+statement ok
+CREATE MACRO spelled_m(x := 1_000) AS x;
+
+
+statement ok
+CREATE TABLE spelled_t (i INTEGER DEFAULT 1_000, j BIGINT DEFAULT 1_000_000_000_000);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT strpos(sql, '1_000 AS a') > 0 AND strpos(sql, '016 AS c, 0x10 AS d') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_v';
+----
+spelled
+t
+
+
+connection after_crash
+query
+SELECT a, b, c, d, e, f, g::text AS g FROM spelled_v;
+----
+a	b	c	d	e	f	g
+1000	-1000	16	16	1000000000000	1000000000000000000000	1000000000000000000000000000000000000001
+
+
+connection after_crash
+query
+SELECT typeof(a) AS a, typeof(b) AS b, typeof(c) AS c, typeof(d) AS d, typeof(e) AS e, typeof(f) AS f, typeof(g) AS g FROM spelled_v;
+----
+a	b	c	d	e	f	g
+INTEGER	INTEGER	INTEGER	INTEGER	BIGINT	HUGEINT	BIGNUM
+
+
+connection after_crash
+query
+SELECT strpos(sql, 'GROUP BY 0_1') > 0 AND strpos(sql, 'ORDER BY 0_1') > 0 AS spelled FROM sdb_views() WHERE view_name = 'spelled_positions_v';
+----
+spelled
+t
+
+
+connection after_crash
+query
+SELECT k, n FROM spelled_positions_v ORDER BY k;
+----
+k	n
+0	2
+1	2
+
+
+connection after_crash
+query
+SELECT spelled_m() AS x, typeof(spelled_m()) AS type;
+----
+x	type
+1000	INTEGER
+
+
+connection after_crash
+statement ok
+INSERT INTO spelled_t DEFAULT VALUES;
+
+
+connection after_crash
+query
+SELECT i, j FROM spelled_t;
+----
+i	j
+1000	1000000000000

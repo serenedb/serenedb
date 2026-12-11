@@ -880,6 +880,13 @@ bool Exchange::Attempt() {
     }
     auto& connection = *_connection;
     _head = connection.MakeHead();
+    _head_headers.clear();
+    if (Logged()) {
+      for (size_t i = 0; i != _head->headers.size(); ++i) {
+        const auto header = _head->headers[i];
+        _head_headers.emplace_back(header.name, header.value);
+      }
+    }
     const auto status = _head->status;
     if (_options.follow_redirects && IsRedirect(status) &&
         redirects < kMaxRedirects) {
@@ -997,17 +1004,22 @@ Result Exchange::Finish() {
   return std::move(_result);
 }
 
+bool Exchange::Logged() const {
+  auto* logger = _options.logger;
+  return logger != nullptr && logger->LogEnabled() &&
+         logger->ShouldLog(duckdb::HTTPLogType::NAME,
+                           duckdb::HTTPLogType::LEVEL);
+}
+
 void Exchange::Log() {
   if (auto* stats = _options.stats) {
     stats->requests[static_cast<size_t>(_method)].fetch_add(
       1, std::memory_order_relaxed);
   }
-  auto* logger = _options.logger;
-  if (logger == nullptr || !logger->LogEnabled() ||
-      !logger->ShouldLog(duckdb::HTTPLogType::NAME,
-                         duckdb::HTTPLogType::LEVEL)) {
+  if (!Logged()) {
     return;
   }
+  auto* logger = _options.logger;
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;
     each([&](std::string_view name, std::string_view value) {
@@ -1061,9 +1073,8 @@ void Exchange::Log() {
       {"status", duckdb::Value(std::move(status))},
       {"reason", duckdb::Value(duckdb::HTTPStatusMessage(code))},
       {"headers", map([&](auto&& add) {
-         for (size_t i = 0; i != _head->headers.size(); ++i) {
-           const auto header = _head->headers[i];
-           add(header.name, header.value);
+         for (const auto& [name, value] : _head_headers) {
+           add(name, value);
          }
        })}};
     response = duckdb::Value::STRUCT(std::move(fields));

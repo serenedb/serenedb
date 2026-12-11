@@ -194,6 +194,7 @@ class Exchange {
   bool Attempt();
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
+  bool Logged() const;
   void Log();
 
   const Request& _request;
@@ -207,6 +208,7 @@ class Exchange {
   uint64_t _body_size = 0;
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
+  std::vector<std::pair<std::string, std::string>> _head_headers;
   Body _body = Body::None;
   Result _result;
   bool _finished = false;

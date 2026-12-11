@@ -4,7 +4,6 @@
 
 #include "iresearch/postgres/postgres_scanner.hpp"
 #include "iresearch/postgres/postgres_storage.hpp"
-#include "iresearch/postgres/postgres_binary_copy.hpp"
 #include "iresearch/postgres/postgres_secrets.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
@@ -143,12 +142,6 @@ void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
 
 	PostgresExecuteFunction execute_func;
 	loader.RegisterFunction(execute_func);
-
-	PostgresBinaryCopyFunction binary_copy;
-	loader.RegisterFunction(binary_copy);
-
-	PostgresReadBinaryFunction read_binary_func;
-	loader.RegisterFunction(read_binary_func);
 
 	PostgresConfigurePoolFunction configure_pool_function;
 	loader.RegisterFunction(configure_pool_function);

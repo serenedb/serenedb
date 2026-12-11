@@ -137,7 +137,6 @@ read_ndjson
 read_ndjson_auto
 read_ndjson_objects
 read_parquet
-read_postgres_binary
 read_single_arrow_file
 read_single_avro_file
 read_single_binary_file

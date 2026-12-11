@@ -5,8 +5,6 @@ build_extension_library(
   ${ALL_OBJECT_FILES}
   postgres_attach.cpp
   postgres_aws.cpp
-  postgres_binary_copy.cpp
-  postgres_binary_file_reader.cpp
   postgres_binary_parser.cpp
   postgres_binary_reader.cpp
   postgres_connection.cpp

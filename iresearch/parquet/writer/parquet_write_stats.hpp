@@ -136,8 +136,8 @@ public:
 					// skip stats for this column
 					failed_truncate = true;
 					has_stats = false;
-					min = string();
-					max = string();
+					min.clear();
+					max.clear();
 					return;
 				}
 				max_truncated = true;

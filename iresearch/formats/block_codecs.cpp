@@ -384,7 +384,7 @@ constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {{"gzip", BlockCodec::GZIP},     
 } // namespace
 
 optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer_list<BlockCodec> allowed,
-                                           const string &format) {
+                                           std::string_view format) {
 	const FileCompressionType compression(value);
 	if (compression.IsUncompressed()) {
 		return nullopt;

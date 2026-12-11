@@ -34,10 +34,10 @@ public:
 
 	void AlterTable(ClientContext &context, PostgresTransaction &transaction, AlterTableInfo &info);
 
-	static string GetInitializeQuery(const string &schema = string(), const string &table = string());
-	static string GetInitializeQuery(const vector<string> &schemas, const string &table = string());
-	static string GetInitializeQueryInformationSchema(const string &schema = string(), const string &table = string());
-	static string GetInitializeQueryInformationSchema(const vector<string> &schemas, const string &table = string());
+	static string GetInitializeQuery(const string &schema = {}, std::string_view table = {});
+	static string GetInitializeQuery(const vector<string> &schemas, std::string_view table = {});
+	static string GetInitializeQueryInformationSchema(const string &schema = {}, std::string_view table = {});
+	static string GetInitializeQueryInformationSchema(const vector<string> &schemas, std::string_view table = {});
 
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;

@@ -180,13 +180,13 @@ struct CopyCompression {
 
 CopyCompression ParseCompressionOptions(optional_ptr<const Value> compression, optional_ptr<const Value> level,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, const string &format = string());
+                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
 CopyCompression ParseCompressionOptions(const identifier_map_t<vector<Value>> &options,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, const string &format = string());
+                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
 void CheckCopyCompression(const FileCompressionType &compression, optional<int64_t> level);
 void TakeBlockCompressionOptions(identifier_map_t<vector<Value>> &options,
-                                 std::initializer_list<BlockCodec> block_codecs, const string &format);
+                                 std::initializer_list<BlockCodec> block_codecs, std::string_view format);
 vector<pair<string, string>> CopyOptionKeyValues(const Value &kv_struct, const string &what, bool text);
 int64_t CopyOptionInteger(const Value &value, const Identifier &key);
 

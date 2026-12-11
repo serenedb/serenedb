@@ -127,11 +127,11 @@ string RenderCtidFilter(const Expression &expr) {
 		} else if (ConstRowId(left, rowid)) {
 			type = FlipCtidComparison(type);
 		} else {
-			return string();
+			return {};
 		}
 		const char *op = CtidComparisonOp(type);
 		if (!op) {
-			return string();
+			return {};
 		}
 		return absl::StrCat("ctid", op, CtidLiteral(rowid));
 	}
@@ -142,13 +142,13 @@ string RenderCtidFilter(const Expression &expr) {
 		                   : conj.GetExpressionType() == ExpressionType::CONJUNCTION_OR ? " OR "
 		                                                                                : nullptr;
 		if (!join) {
-			return string();
+			return {};
 		}
 		string out;
 		for (auto &child : conj.GetChildren()) {
 			auto rendered = RenderCtidFilter(*child);
 			if (rendered.empty()) {
-				return string();
+				return {};
 			}
 			absl::StrAppend(&out, out.empty() ? "" : join, rendered);
 		}
@@ -157,13 +157,13 @@ string RenderCtidFilter(const Expression &expr) {
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op = expr.Cast<BoundOperatorExpression>();
 		if (op.GetExpressionType() != ExpressionType::COMPARE_IN) {
-			return string();
+			return {};
 		}
 		string in_list;
 		for (idx_t i = 1; i < op.GetChildren().size(); i++) {
 			int64_t rowid = 0;
 			if (!ConstRowId(*op.GetChildren()[i], rowid)) {
-				return string();
+				return {};
 			}
 			absl::StrAppend(&in_list, in_list.empty() ? "" : ", ", CtidLiteral(rowid));
 		}
@@ -179,12 +179,12 @@ string RenderCtidFilter(const Expression &expr) {
 			child = func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>().child_filter_expr.get();
 		}
 		if (!child) {
-			return string();
+			return {};
 		}
 		return RenderCtidFilter(*child);
 	}
 	default:
-		return string();
+		return {};
 	}
 }
 
@@ -195,7 +195,7 @@ string PostgresFilterPushdown::TransformFilters(const vector<column_t> &column_i
 	using namespace dbconnector;
 	if (!filters || !filters->HasFilters()) {
 		// no filters
-		return string();
+		return {};
 	}
 	const auto config = CreatePostgresConfig();
 	string result;

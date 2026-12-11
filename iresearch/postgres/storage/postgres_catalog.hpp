@@ -38,7 +38,7 @@ public:
 	                         AccessMode access_mode, vector<string> schemas_to_load,
 	                         PostgresIsolationLevel isolation_level, const string &secret_name,
 	                         SecretStorageTable secret_storage_table_p, PostgresTextProtocolMode text_protocol_mode,
-	                         PostgresRemoteMode remote_mode, string connect_display = string());
+	                         PostgresRemoteMode remote_mode, string connect_display = {});
 	~PostgresCatalog();
 
 	string attach_path;

@@ -6,10 +6,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstring>
+#include <ranges>
 
 namespace duckdb {
 
@@ -217,11 +219,9 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 			ThrowIpc("a union mode is invalid");
 		}
 		auto ids = type.Vector(1, sizeof(int32_t));
-		string format = mode == 0 ? "+us:" : "+ud:";
-		for (idx_t i = 0; i < ids.Size(); i++) {
-			absl::StrAppend(&format, i ? "," : "", ids.Scalar<int32_t>(i));
-		}
-		return format;
+		return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
+		                    absl::StrJoin(std::views::iota(idx_t {0}, ids.Size()), ",",
+		                                  [&](string *out, idx_t i) { absl::StrAppend(out, ids.Scalar<int32_t>(i)); }));
 	}
 	case TYPE_FIXED_BINARY:
 		return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));
@@ -281,14 +281,14 @@ void DecodeField(FlatBufferTable field, ArrowSchema &out, vector<int64_t> &dicti
 	ArrowSchema *value = &out;
 	if (dictionary.Exists()) {
 		auto index_type = dictionary.Table(1);
-		const auto index_format = index_type.Exists() ? IntTableFormat(index_type) : string("i");
+		const auto index_format = index_type.Exists() ? IntTableFormat(index_type) : "i";
 		if (dictionary.Scalar<uint8_t>(2, 0)) {
 			flags |= ARROW_FLAG_DICTIONARY_ORDERED;
 		}
 		ArrowSchemaInitOwned(out, index_format, std::move(name), 0, flags, std::move(metadata));
 		dictionary_ids.push_back(dictionary.Scalar<int64_t>(0, 0));
 		value = &ArrowSchemaAddDictionary(out);
-		ArrowSchemaInitOwned(*value, type_format, string(), children.Size(), ARROW_FLAG_NULLABLE | type_flags);
+		ArrowSchemaInitOwned(*value, type_format, {}, children.Size(), ARROW_FLAG_NULLABLE | type_flags);
 	} else {
 		ArrowSchemaInitOwned(out, type_format, std::move(name), children.Size(), flags | type_flags,
 		                     std::move(metadata));
@@ -553,7 +553,7 @@ ArrowIpcSchema ArrowIpcDecodeSchema(FlatBufferTable schema) {
 	}
 	auto fields = schema.Vector(SCHEMA_FIELDS, sizeof(uint32_t));
 	auto &root = result.schema.arrow_schema;
-	ArrowSchemaInitOwned(root, "+s", string(), fields.Size(), 0, DecodeMetadata(schema, SCHEMA_METADATA));
+	ArrowSchemaInitOwned(root, "+s", {}, fields.Size(), 0, DecodeMetadata(schema, SCHEMA_METADATA));
 	for (idx_t i = 0; i < fields.Size(); i++) {
 		DecodeField(fields.Table(i), *root.children[i], result.dictionary_ids, 1);
 	}

@@ -1021,7 +1021,7 @@ bool CsvScan::DecodeValue(const CsvScanColumn &column, const CsvField &field, Ve
 	if (column.nulls.Match(value, size, field.flags & CSV_FIELD_QUOTED)) {
 		if (column.force_not_null) {
 			if (parse_id != LogicalTypeId::VARCHAR) {
-				error = {CSVErrorType::CAST_ERROR, column.file_column, base + field.start, string()};
+				error = {CSVErrorType::CAST_ERROR, column.file_column, base + field.start, {}};
 				return false;
 			}
 			FlatVector::GetDataMutable<string_t>(vector)[row] = string_t();
@@ -1064,7 +1064,7 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn &column, idx_t row, Vector &ve
 	const auto raw = RawField(column.file_column, row);
 	const idx_t position = static_cast<idx_t>(raw.data() - bytes->data) + bytes->offset;
 	if (position + raw.size() > valid_to && !Utf8TextValid(raw.data(), raw.size())) {
-		error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, string()};
+		error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
 		return false;
 	}
 	const bool strings = column.parse_type.id() == LogicalTypeId::VARCHAR;
@@ -1149,7 +1149,7 @@ bool CsvScan::ParseField(const CsvScanColumn &column, const char *value, idx_t s
 			return true;
 		case Utf8Checked::INVALID:
 			out = string_t();
-			error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, string()};
+			error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, {}};
 			if (owned) {
 				error.value.assign(value, size);
 			}
@@ -1171,7 +1171,7 @@ string CsvScan::LineText(const CsvRow &row, bool &first_nl) const {
 		first_nl = true;
 	}
 	if (!global.print_line || row.begin == row.end) {
-		return string();
+		return {};
 	}
 	string line;
 	if (lost) {
@@ -1339,7 +1339,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow &row, vector<CsvRowError> &e
 				    CSVError::InvalidState(options, error.column, lines, line, row_position, error_position, path);
 			} else {
 				csv_error = CSVError(error.message, CSVErrorType::INVALID_STATE, error.column, line, lines,
-				                     row_position, error_position, options, string(), path);
+				                     row_position, error_position, options, {}, path);
 			}
 			break;
 		default:
@@ -1909,7 +1909,7 @@ CSVErrorType CsvScan::EventType(const RowEvent &event) const {
 CsvRowError CsvScan::EventError(const RowEvent &event) const {
 	const idx_t position = cursor.anchor + event.position;
 	if (!event.line_end) {
-		CsvRowError error {EventType(event), event.column, position, string()};
+		CsvRowError error {EventType(event), event.column, position, {}};
 		error.from_lexer = true;
 		return error;
 	}
@@ -1962,7 +1962,7 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly *anomaly, vector<RowEven
 			const uint32_t end_bits = fields.extras[anomaly->extras + extra];
 			const idx_t end = end_bits & ROW_FIELD_MASK;
 			if (extra > 0 || !LeanNullExtra(begin, end, end_bits)) {
-				errors.push_back({CSVErrorType::TOO_MANY_COLUMNS, columns + extra, cursor.anchor + begin, string()});
+				errors.push_back({CSVErrorType::TOO_MANY_COLUMNS, columns + extra, cursor.anchor + begin, {}});
 			}
 			begin = end + grammar.delimiter_size;
 		}
@@ -1972,12 +1972,12 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly *anomaly, vector<RowEven
 		return;
 	}
 	if (long_row) {
-		errors.push_back({CSVErrorType::MAXIMUM_LINE_SIZE, 1, LeanRow(row).last_position, string()});
+		errors.push_back({CSVErrorType::MAXIMUM_LINE_SIZE, 1, LeanRow(row).last_position, {}});
 	}
 	if (anomaly && anomaly->fields < columns && !options.null_padding) {
 		const idx_t last_position = LeanRow(row).last_position;
 		for (idx_t column = anomaly->fields; column < columns; column++) {
-			errors.push_back({CSVErrorType::TOO_FEW_COLUMNS, column - 1, last_position, string()});
+			errors.push_back({CSVErrorType::TOO_FEW_COLUMNS, column - 1, last_position, {}});
 		}
 	}
 }

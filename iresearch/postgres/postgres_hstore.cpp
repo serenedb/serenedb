@@ -1,7 +1,7 @@
 #include "iresearch/postgres/postgres_hstore.hpp"
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_format.h>
+#include <absl/strings/str_cat.h>
 
 #include <string_view>
 
@@ -151,7 +151,7 @@ void JsonEscapeString(std::string &out, std::string_view s) {
 			break;
 		default:
 			if (static_cast<unsigned char>(c) < 0x20) {
-				absl::StrAppendFormat(&out, "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
+				absl::StrAppend(&out, "\\u", absl::Hex(static_cast<unsigned char>(c), absl::kZeroPad4));
 			} else {
 				out += c;
 			}

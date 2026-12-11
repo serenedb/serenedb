@@ -55,7 +55,7 @@ PostgresTypeSet::PostgresTypeSet(PostgresSchemaEntry &schema, unique_ptr<Postgre
 }
 
 string PostgresTypeSet::GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas,
-                                                const string &type_name) {
+                                                std::string_view type_name) {
 	if (version.major_v < 8 || (version.major_v == 8 && version.minor_v < 3)) {
 		// pg_enum support has been present since v8.3 - https://www.postgresql.org/docs/8.3/catalog-pg-enum.html
 		// for older postgres versions we don't support enums instead
@@ -72,13 +72,12 @@ JOIN pg_namespace AS n ON (typnamespace=n.oid)
 ${CONDITION}
 ORDER BY n.oid, enumtypid, enumsortorder;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		absl::StrAppend(&condition, "WHERE n.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
-		if (!type_name.empty()) {
-			absl::StrAppend(&condition, " AND typname=", PostgresUtils::WriteLiteral(type_name));
-		}
-	}
+	const bool has_schemas = !schemas.empty();
+	const bool has_type = has_schemas && !type_name.empty();
+	const auto condition =
+	    absl::StrCat(has_schemas ? "WHERE n.nspname IN (" : "",
+	                 has_schemas ? PostgresUtils::WriteLiteralsCommaSeparated(schemas) : "", has_schemas ? ")" : "",
+	                 has_type ? " AND typname=" : "", has_type ? PostgresUtils::WriteLiteral(type_name) : "");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
@@ -99,7 +98,7 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateEnum(PostgresTransaction &tran
 	return CreateEntry(transaction, std::move(type_entry));
 }
 
-string PostgresTypeSet::GetInitializeCompositesQuery(const vector<string> &schemas, const string &type_name) {
+string PostgresTypeSet::GetInitializeCompositesQuery(const vector<string> &schemas, std::string_view type_name) {
 	constexpr std::string_view base_query = R"(
 SELECT n.oid, t.typrelid AS id, t.typname as type, pg_attribute.attname, sub_type.typname,
        sub_type_ns.nspname AS sub_type_schema, sub_type.typtype AS sub_type_kind,
@@ -118,13 +117,12 @@ AND NOT pg_attribute.attisdropped
 ${CONDITION}
 ORDER BY n.oid, t.oid, attrelid, attnum;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		absl::StrAppend(&condition, "AND n.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
-		if (!type_name.empty()) {
-			absl::StrAppend(&condition, " AND t.typname=", PostgresUtils::WriteLiteral(type_name));
-		}
-	}
+	const bool has_schemas = !schemas.empty();
+	const bool has_type = has_schemas && !type_name.empty();
+	const auto condition =
+	    absl::StrCat(has_schemas ? "AND n.nspname IN (" : "",
+	                 has_schemas ? PostgresUtils::WriteLiteralsCommaSeparated(schemas) : "", has_schemas ? ")" : "",
+	                 has_type ? " AND t.typname=" : "", has_type ? PostgresUtils::WriteLiteral(type_name) : "");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 

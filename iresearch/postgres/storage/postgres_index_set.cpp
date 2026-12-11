@@ -23,7 +23,7 @@ PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<Postg
     : PostgresInSchemaSet(schema, !index_result_p), index_result(std::move(index_result_p)) {
 }
 
-string PostgresIndexSet::GetInitializeQuery(const vector<string> &schemas, const string &index_name) {
+string PostgresIndexSet::GetInitializeQuery(const vector<string> &schemas, std::string_view index_name) {
 	constexpr std::string_view base_query = R"(
 SELECT pg_namespace.oid, tablename, indexname
 FROM pg_indexes
@@ -31,14 +31,12 @@ JOIN pg_namespace ON (schemaname=nspname)
 ${CONDITION}
 ORDER BY pg_namespace.oid;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		absl::StrAppend(&condition, "WHERE pg_namespace.nspname IN (",
-		                PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
-		if (!index_name.empty()) {
-			absl::StrAppend(&condition, " AND indexname=", PostgresUtils::WriteLiteral(index_name));
-		}
-	}
+	const bool has_schemas = !schemas.empty();
+	const bool has_index = has_schemas && !index_name.empty();
+	const auto condition =
+	    absl::StrCat(has_schemas ? "WHERE pg_namespace.nspname IN (" : "",
+	                 has_schemas ? PostgresUtils::WriteLiteralsCommaSeparated(schemas) : "", has_schemas ? ")" : "",
+	                 has_index ? " AND indexname=" : "", has_index ? PostgresUtils::WriteLiteral(index_name) : "");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 

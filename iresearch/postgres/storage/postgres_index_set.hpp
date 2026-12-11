@@ -22,7 +22,7 @@ public:
 	PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> index_result = nullptr);
 
 public:
-	static string GetInitializeQuery(const vector<string> &schemas, const string &index_name = string());
+	static string GetInitializeQuery(const vector<string> &schemas, std::string_view index_name = {});
 
 	optional_ptr<CatalogEntry> CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,
 	                                       TableCatalogEntry &table);

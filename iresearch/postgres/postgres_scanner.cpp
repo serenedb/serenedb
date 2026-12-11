@@ -90,7 +90,7 @@ private:
 static void PostgresGetSnapshot(ClientContext &context, const PostgresBindData &bind_data,
                                 PostgresGlobalState &gstate) {
 	// by default disable snapshotting
-	gstate.snapshot = string();
+	gstate.snapshot.clear();
 	if (gstate.max_threads <= 1) {
 		return;
 	}
@@ -282,7 +282,7 @@ static idx_t PostgresMaxThreads(ClientContext &context, const FunctionData *bind
 static unique_ptr<LocalTableFunctionState> GetLocalState(ClientContext &context, TableFunctionInitInput &input,
                                                          PostgresGlobalState &gstate);
 
-static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn, const string &snapshot,
+static void PostgresScanConnect(ClientContext &context, PostgresConnection &conn, std::string_view snapshot,
                                 AccessMode access_mode, PostgresIsolationLevel isolation_level) {
 	conn.Execute(context, PostgresTransaction::GetBeginTransactionQuery(isolation_level, access_mode));
 	if (!snapshot.empty()) {
@@ -359,7 +359,7 @@ static unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientContex
 	} else {
 		auto con = PostgresConnection::Open(bind_data.dsn, bind_data.attach_path);
 		if (bind_data.use_transaction) {
-			PostgresScanConnect(context, con, string(), AccessMode::READ_ONLY, PostgresIsolationLevel::REPEATABLE_READ);
+			PostgresScanConnect(context, con, {}, AccessMode::READ_ONLY, PostgresIsolationLevel::REPEATABLE_READ);
 		}
 		result->SetConnection(std::move(con));
 	}

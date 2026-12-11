@@ -63,19 +63,19 @@ bool ColumnWriterStatistics::HasStats() {
 }
 
 string ColumnWriterStatistics::GetMin() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMax() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMinValue() {
-	return string();
+	return {};
 }
 
 string ColumnWriterStatistics::GetMaxValue() {
-	return string();
+	return {};
 }
 
 bool ColumnWriterStatistics::CanHaveNaN() {

@@ -498,8 +498,8 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 		compressors = make_uniq<BlockCompressorPool>(block_codec, NumericCast<int>(options.compression_level));
 	}
 	// initialize the file writer
-	file = make_uniq<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, string(),
-	                                 nullopt, true);
+	file = make_uniq<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", nullopt,
+	                                 true);
 	if (options.encryption_config) {
 		// Get the encryption util
 		encryption_util = context.db->GetEncryptionUtil(false);
@@ -902,7 +902,7 @@ template <class T>
 struct NumericStatsUnifier : public BaseNumericStatsUnifier<T> {
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::CreateValue<T>(Load<T>(const_data_ptr_cast(stats.data()))).ToString();
 	}
@@ -911,7 +911,7 @@ struct NumericStatsUnifier : public BaseNumericStatsUnifier<T> {
 struct TimeTZStatsUnifier : public BaseNumericStatsUnifier<int64_t> {
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		return Value::TIMETZ(ParquetIntToTimeTZ(Load<int64_t>(const_data_ptr_cast(stats.data())))).ToString();
 	}
@@ -927,7 +927,7 @@ struct DecimalStatsUnifier : public NumericStatsUnifier<T> {
 
 	string StatsToString(const string &stats) override {
 		if (stats.empty()) {
-			return string();
+			return {};
 		}
 		auto stats_data = const_data_ptr_cast(stats.data());
 		if (sizeof(T) == sizeof(hugeint_t)) {
@@ -1032,7 +1032,7 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 
 	string StatsToString(const string &stats) override {
 		if (!geo_stats) {
-			return string();
+			return {};
 		}
 
 		const auto &bbox = geo_stats->extent;
@@ -1081,7 +1081,7 @@ struct NullStatsUnifier : public ColumnStatsUnifier {
 	}
 
 	string StatsToString(const string &stats) override {
-		return string();
+		return {};
 	}
 };
 
@@ -1171,7 +1171,7 @@ static bool IsVariantMetadataField(const ColumnWriter &writer) {
 }
 
 static void GetStatsUnifier(const ColumnWriter &column_writer, ParquetStatsAccumulator &accumulator,
-                            string base_name = string()) {
+                            string base_name = {}) {
 	auto &schema = column_writer.Schema();
 	if (schema.repetition_type != duckdb_parquet::FieldRepetitionType::REPEATED) {
 		absl::StrAppend(&base_name, base_name.empty() ? "" : ".", SQLQuotedIdentifier::ToString(schema.name));

@@ -170,7 +170,7 @@ string PostgresUtils::GetCustomStalenessQuery(ClientContext &context) {
 	if (context.TryGetCurrentSetting("pg_staleness_query", value) && !value.IsNull()) {
 		return StringValue::Get(value);
 	}
-	return string();
+	return {};
 }
 
 string PostgresUtils::DataTypeToTypeName(const string &data_type) {
@@ -778,7 +778,7 @@ string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, s
 	Value input_val = kv_secret.TryGetValue(Identifier(name));
 	if (input_val.IsNull()) {
 		// not provided
-		return string();
+		return {};
 	}
 	return absl::StrCat(name, "=", EscapeConnectionString(input_val.ToString()), " ");
 }

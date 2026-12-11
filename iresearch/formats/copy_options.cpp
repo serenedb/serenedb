@@ -782,7 +782,7 @@ CopyDialect CopyDialect::ForDuckDB(bool from) {
 
 string ParseDateFormatOption(LogicalTypeId type, const string &text) {
 	if (StringUtil::CIEquals(text, "auto")) {
-		return string();
+		return {};
 	}
 	if (StringUtil::CIEquals(text, "iso")) {
 		return type == LogicalTypeId::DATE ? ISO_DATE_FORMAT : ISO_TIMESTAMP_FORMAT;
@@ -823,7 +823,7 @@ bool CopyOptionBool(const vector<Value> &values, const Identifier &key) {
 
 string CopyOptionString(const Value &value, const Identifier &key) {
 	if (value.IsNull()) {
-		return string();
+		return {};
 	}
 	if (value.type().id() == LogicalTypeId::LIST) {
 		auto &children = ListValue::GetChildren(value);
@@ -879,7 +879,7 @@ void CheckCopyCompression(const FileCompressionType &compression, optional<int64
 
 CopyCompression ParseCompressionOptions(optional_ptr<const Value> compression, optional_ptr<const Value> level,
                                         std::initializer_list<BlockCodec> block_codecs,
-                                        optional<BlockCodec> default_block, const string &format) {
+                                        optional<BlockCodec> default_block, std::string_view format) {
 	CopyCompression result;
 	if (level) {
 		result.level = CopyOptionInteger(*level, "compression_level");
@@ -912,7 +912,7 @@ static optional_ptr<const Value> SingleCompressionOption(const identifier_map_t<
 
 CopyCompression ParseCompressionOptions(const identifier_map_t<vector<Value>> &options,
                                         std::initializer_list<BlockCodec> block_codecs,
-                                        optional<BlockCodec> default_block, const string &format) {
+                                        optional<BlockCodec> default_block, std::string_view format) {
 	const auto compression = SingleCompressionOption(options, "compression");
 	const auto codec = block_codecs.size() == 0 ? nullptr : SingleCompressionOption(options, "codec");
 	const auto level = SingleCompressionOption(options, "compression_level");
@@ -927,7 +927,7 @@ CopyCompression ParseCompressionOptions(const identifier_map_t<vector<Value>> &o
 }
 
 void TakeBlockCompressionOptions(identifier_map_t<vector<Value>> &options,
-                                 std::initializer_list<BlockCodec> block_codecs, const string &format) {
+                                 std::initializer_list<BlockCodec> block_codecs, std::string_view format) {
 	ParseCompressionOptions(options, block_codecs, nullopt, format);
 	options.erase("compression");
 	options.erase("codec");

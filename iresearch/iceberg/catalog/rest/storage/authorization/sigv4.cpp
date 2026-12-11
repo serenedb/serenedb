@@ -59,9 +59,9 @@ unique_ptr<IcebergAuthorization> SIGV4Authorization::FromAttachOptions(AttachedD
 AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEndpointBuilder &endpoint_builder) {
 	AWSInput aws_input;
 
-	auto host = endpoint_builder.GetHost();
+	const auto &host = endpoint_builder.GetHost();
 	aws_input.use_https = DetectHttps(host);
-	auto stripped_host = StripScheme(host);
+	const auto stripped_host = StripScheme(host);
 
 	// AWS service and region: use explicit overrides if provided, otherwise parse from host
 	if (!sigv4_service.empty()) {

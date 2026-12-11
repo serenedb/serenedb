@@ -1,7 +1,7 @@
 #include "iresearch/formats/copy_fields.hpp"
 
 #include "iresearch/common/likely.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
@@ -294,12 +294,13 @@ string CopyInvalidUtf8(std::string_view bytes) {
 	return message;
 }
 
-string CopyContext(const string &source, idx_t line, const string &column, bool has_value, const string &value) {
+string CopyContext(std::string_view source, idx_t line, std::string_view column, bool has_value,
+                   std::string_view value) {
 	return CopyContext(source, absl::StrCat("line ", line), column, has_value, value);
 }
 
-string CopyContext(const string &source, std::string_view position, const string &column, bool has_value,
-                   const string &value) {
+string CopyContext(std::string_view source, std::string_view position, std::string_view column, bool has_value,
+                   std::string_view value) {
 	const std::string_view column_prefix = column.empty() ? "" : ", column ";
 	if (has_value) {
 		return absl::StrCat(source, ", ", position, column_prefix, column, ": \"", value, "\"");

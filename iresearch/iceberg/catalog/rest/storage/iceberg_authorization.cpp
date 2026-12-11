@@ -15,10 +15,8 @@ IcebergAuthorizationType IcebergAuthorization::TypeFromString(const string &type
 	                                                                       {"sigv4", IcebergAuthorizationType::SIGV4},
 	                                                                       {"none", IcebergAuthorizationType::NONE}};
 
-	for (const auto &it : mapping) {
-		if (StringUtil::CIEquals(it.first, type)) {
-			return it.second;
-		}
+	if (const auto it = mapping.find(type); it != mapping.end()) {
+		return it->second;
 	}
 
 	set<std::string_view> accepted_options;

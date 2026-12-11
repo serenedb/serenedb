@@ -1,7 +1,6 @@
 #include "iresearch/formats/arrow_ipc.hpp"
 
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 
 #include <absl/algorithm/container.h>
@@ -383,7 +382,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		return fixed(8, 4);
 	} else if (text == "tin") {
 		return fixed(16, SWAP_MONTH_DAY_NANO);
-	} else if (text.rfind("d:", 0) == 0) {
+	} else if (text.starts_with("d:")) {
 		const char *cursor = format + 2;
 		ParseNumber(cursor);
 		if (*cursor++ != ',') {
@@ -399,7 +398,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 			ThrowIpc("a decimal format is malformed");
 		}
 		return fixed(bits / 8, bits / 8);
-	} else if (text.rfind("w:", 0) == 0) {
+	} else if (text.starts_with("w:")) {
 		const char *cursor = format + 2;
 		const auto width = ParseNumber(cursor);
 		if (*cursor) {
@@ -422,7 +421,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		field.layout = ArrowIpcLayout::LARGE_LIST_VIEW;
 		field.ipc_buffers = 3;
 		return;
-	} else if (text.rfind("+w:", 0) == 0) {
+	} else if (text.starts_with("+w:")) {
 		const char *cursor = format + 3;
 		field.width = ParseNumber(cursor);
 		if (*cursor) {
@@ -438,7 +437,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 	} else if (text == "+r") {
 		field.layout = ArrowIpcLayout::RUN_END;
 		return;
-	} else if (text.rfind("+us:", 0) == 0 || text.rfind("+ud:", 0) == 0) {
+	} else if (text.starts_with("+us:") || text.starts_with("+ud:")) {
 		const bool dense = text[2] == 'd';
 		field.layout = dense ? ArrowIpcLayout::DENSE_UNION : ArrowIpcLayout::SPARSE_UNION;
 		field.ipc_buffers = dense ? 2 : 1;
@@ -1549,7 +1548,7 @@ Ref UnitTable(FlatBufferBuilder &builder, int16_t unit) {
 }
 
 Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &type_id) {
-	const string format(schema.format);
+	const std::string_view format = schema.format;
 	const auto int_table = [&](int32_t bits, bool is_signed) {
 		type_id = TYPE_INT;
 		builder.StartTable();
@@ -1613,14 +1612,14 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 	} else if (format == "tdD" || format == "tdm") {
 		type_id = TYPE_DATE;
 		return UnitTable(builder, format[2] == 'D' ? 0 : 1);
-	} else if (format.size() == 3 && format.rfind("tt", 0) == 0) {
+	} else if (format.size() == 3 && format.starts_with("tt")) {
 		type_id = TYPE_TIME;
 		const auto unit = UnitOf(format[2]);
 		builder.StartTable();
 		builder.AddScalar<int16_t>(0, unit);
 		builder.AddScalar<int32_t>(1, unit <= 1 ? 32 : 64);
 		return builder.EndTable();
-	} else if (format.size() >= 4 && format.rfind("ts", 0) == 0 && format[3] == ':') {
+	} else if (format.size() >= 4 && format.starts_with("ts") && format[3] == ':') {
 		type_id = TYPE_TIMESTAMP;
 		const auto timezone = format.substr(4);
 		Ref zone = timezone.empty() ? 0 : builder.CreateString(timezone);
@@ -1630,13 +1629,13 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 			builder.AddOffset(1, zone);
 		}
 		return builder.EndTable();
-	} else if (format.size() == 3 && format.rfind("tD", 0) == 0) {
+	} else if (format.size() == 3 && format.starts_with("tD")) {
 		type_id = TYPE_DURATION;
 		return UnitTable(builder, UnitOf(format[2]));
 	} else if (format == "tiM" || format == "tiD" || format == "tin") {
 		type_id = TYPE_INTERVAL;
 		return UnitTable(builder, format[2] == 'M' ? 0 : format[2] == 'D' ? 1 : 2);
-	} else if (format.rfind("d:", 0) == 0) {
+	} else if (format.starts_with("d:")) {
 		type_id = TYPE_DECIMAL;
 		const char *cursor = schema.format + 2;
 		const auto precision = ParseNumber(cursor);
@@ -1652,7 +1651,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		builder.AddScalar<int32_t>(1, NumericCast<int32_t>(scale));
 		builder.AddScalar<int32_t>(2, NumericCast<int32_t>(bits));
 		return builder.EndTable();
-	} else if (format.rfind("w:", 0) == 0) {
+	} else if (format.starts_with("w:")) {
 		type_id = TYPE_FIXED_BINARY;
 		const char *cursor = schema.format + 2;
 		const auto width = ParseNumber(cursor);
@@ -1667,7 +1666,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		return empty(TYPE_LIST_VIEW);
 	} else if (format == "+vL") {
 		return empty(TYPE_LARGE_LIST_VIEW);
-	} else if (format.rfind("+w:", 0) == 0) {
+	} else if (format.starts_with("+w:")) {
 		type_id = TYPE_FIXED_LIST;
 		const char *cursor = schema.format + 3;
 		const auto size = ParseNumber(cursor);
@@ -1683,7 +1682,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		return builder.EndTable();
 	} else if (format == "+r") {
 		return empty(TYPE_RUN_END);
-	} else if (format.rfind("+us:", 0) == 0 || format.rfind("+ud:", 0) == 0) {
+	} else if (format.starts_with("+us:") || format.starts_with("+ud:")) {
 		type_id = TYPE_UNION;
 		ArrowIpcField field;
 		LayoutOf(schema.format, field);

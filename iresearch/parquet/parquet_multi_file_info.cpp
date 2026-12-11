@@ -4,7 +4,6 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <stdint.h>
-#include <algorithm>
 #include <atomic>
 #include <unordered_map>
 

@@ -10,14 +10,14 @@ namespace duckdb {
 IRCEndpointBuilder::IRCEndpointBuilder() {
 }
 
-string AddHttpHostIfMissing(const string &url) {
+string AddHttpHostIfMissing(string url) {
 	if (absl::StartsWithIgnoreCase(url, "http://") || absl::StartsWithIgnoreCase(url, "https://")) {
 		return url;
 	}
 	return absl::StrCat("http://", url);
 }
 
-string StripScheme(const string &url) {
+std::string_view StripScheme(std::string_view url) {
 	if (absl::StartsWithIgnoreCase(url, "https://")) {
 		return url.substr(8);
 	}
@@ -40,7 +40,7 @@ void IRCEndpointBuilder::AddPrefixComponents(const vector<string> &components) {
 	}
 }
 
-string IRCEndpointBuilder::GetHost() const {
+const string &IRCEndpointBuilder::GetHost() const {
 	return host;
 }
 

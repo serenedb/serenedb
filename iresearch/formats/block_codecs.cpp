@@ -2,7 +2,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
@@ -11,7 +10,6 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "brotli/decode.h"
 #include "brotli/encode.h"
@@ -383,10 +381,6 @@ constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {{"gzip", BlockCodec::GZIP},     
                                                 {"lz4_frame", BlockCodec::LZ4_FRAME}, {"lz4", BlockCodec::LZ4},
                                                 {"lz4", BlockCodec::LZ4_FRAME},       {"brotli", BlockCodec::BROTLI}};
 
-bool Allowed(BlockCodec codec, std::initializer_list<BlockCodec> allowed) {
-	return absl::c_linear_search(allowed, codec);
-}
-
 } // namespace
 
 optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer_list<BlockCodec> allowed,
@@ -397,7 +391,7 @@ optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer
 	}
 	const auto &name = compression.ToString();
 	for (const auto &entry : BLOCK_CODEC_NAMES) {
-		if (name == entry.name && Allowed(entry.codec, allowed)) {
+		if (name == entry.name && absl::c_linear_search(allowed, entry.codec)) {
 			return entry.codec;
 		}
 	}

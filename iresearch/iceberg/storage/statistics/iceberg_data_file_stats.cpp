@@ -2,7 +2,6 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/geometry.hpp"
 
 #include "iresearch/iceberg/core/expression/iceberg_metrics.hpp"

@@ -614,7 +614,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 	                                           ? std::string_view {data_path->second}
 	                                           : std::string_view {table_metadata.GetLocation()};
 	if (!storage_scope.empty()) {
-		info.scope = {absl::StrCat(storage_scope, storage_scope.ends_with('/') ? "" : "/")};
+		info.scope.push_back(absl::StrCat(storage_scope, storage_scope.ends_with('/') ? "" : "/"));
 	} else {
 		string lc_storage_location = StringUtil::Lower(metadata_path);
 		size_t metadata_pos = lc_storage_location.find("metadata");
@@ -640,8 +640,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 
 		//! Override all the options if 's3tables' is the host of the catalog
-		const auto warehouse = catalog.GetWarehouse();
-		const vector<std::string_view> substrings = absl::StrSplit(warehouse, ':', absl::SkipEmpty());
+		const vector<std::string_view> substrings = absl::StrSplit(catalog.GetWarehouse(), ':', absl::SkipEmpty());
 		D_ASSERT(substrings.size() == 6);
 		auto region = substrings[3];
 		auto endpoint = absl::StrCat("s3.", region, ".amazonaws.com");

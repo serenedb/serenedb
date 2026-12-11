@@ -2,7 +2,6 @@
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/common/json_document.hpp"
 

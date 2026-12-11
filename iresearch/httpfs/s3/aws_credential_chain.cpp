@@ -146,8 +146,10 @@ std::optional<string> JSONString(std::string_view json, std::string_view key) {
 			if (at + 4 >= json.size()) {
 				return std::nullopt;
 			}
-			auto code = std::stoul(string(json.substr(at + 1, 4)), nullptr, 16);
-			if (code > 0x7F) {
+			const auto *digits = json.data() + at + 1;
+			uint32_t code = 0;
+			const auto [ptr, ec] = fast_float::from_chars(digits, digits + 4, code, 16);
+			if (ec != std::errc {} || ptr != digits + 4 || code > 0x7F) {
 				return std::nullopt;
 			}
 			value += static_cast<char>(code);
@@ -190,7 +192,7 @@ int64_t NowSeconds() {
 	return Timestamp::GetEpochSeconds(Timestamp::GetCurrentTimestamp());
 }
 
-bool ScanInt(std::string_view text, size_t &position, size_t width, int &out) {
+bool ScanInt(std::string_view text, size_t &position, size_t width, int32_t &out) {
 	while (position < text.size() && absl::ascii_isspace(text[position])) {
 		position++;
 	}
@@ -228,7 +230,7 @@ AWSCredentialChain &AWSCredentialChain::Get() {
 }
 
 optional_idx AWSCredentialChain::ParseExpiration(std::string_view time) {
-	int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+	int32_t year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
 	size_t position = 0;
 	if (!ScanInt(time, position, 4, year) || !ScanChar(time, position, '-') || !ScanInt(time, position, 2, month) ||
 	    !ScanChar(time, position, '-') || !ScanInt(time, position, 2, day) || !ScanChar(time, position, 'T') ||
@@ -239,7 +241,7 @@ optional_idx AWSCredentialChain::ParseExpiration(std::string_view time) {
 	int64_t seconds = DaysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
 	auto zone = time.find_first_of("Z+-", 19);
 	if (zone != std::string_view::npos && time[zone] != 'Z') {
-		int offset_hours = 0, offset_minutes = 0;
+		int32_t offset_hours = 0, offset_minutes = 0;
 		position = zone + 1;
 		if (!ScanInt(time, position, 2, offset_hours) || !ScanChar(time, position, ':') ||
 		    !ScanInt(time, position, 2, offset_minutes)) {

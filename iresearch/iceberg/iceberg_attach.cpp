@@ -22,10 +22,8 @@ static IcebergEndpointType EndpointTypeFromString(const string &input) {
 	static const case_insensitive_map_t<IcebergEndpointType> mapping {{"glue", IcebergEndpointType::AWS_GLUE},
 	                                                                  {"s3_tables", IcebergEndpointType::AWS_S3TABLES}};
 
-	for (auto &entry : mapping) {
-		if (entry.first == input) {
-			return entry.second;
-		}
+	if (const auto it = mapping.find(input); it != mapping.end()) {
+		return it->second;
 	}
 	set<std::string_view> options;
 	for (auto &entry : mapping) {

@@ -612,7 +612,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			const idx_t shift = reader.cursor.anchor - window.offset;
 			const idx_t row_begin = fields.rows[0] + shift;
 			const std::string_view line(window.data + row_begin, reader.RowEnd(0) - window.offset - row_begin);
-			const auto context = CopyContext(absl::StrCat("COPY ", copy->table), 1, string(), true, CopyPrintout(line));
+			const auto context = CopyContext(absl::StrCat("COPY ", copy->table), 1, {}, true, CopyPrintout(line));
 			if (reader.cursor.unfinished) {
 				ThrowCopyError("22P04", "unterminated CSV quoted field", context);
 			}
@@ -626,7 +626,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			return;
 		}
 	}
-	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, string(), true, CopyPrintout(std::string_view())), 1,
+	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, {}, true, {}), 1,
 	      [](idx_t) { return std::string_view(); });
 }
 

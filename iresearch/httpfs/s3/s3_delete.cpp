@@ -5,7 +5,7 @@
 #include "iresearch/httpfs/s3/s3_xml_response.hpp"
 
 #include "iresearch/common/crypto/md5.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/unordered_map.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"

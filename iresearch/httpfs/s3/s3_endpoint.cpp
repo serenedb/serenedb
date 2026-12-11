@@ -4,6 +4,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 
 namespace duckdb {
 
@@ -131,17 +132,9 @@ static optional_idx ParseEndpointPort(std::string_view port) {
 	if (port.empty()) {
 		throw InvalidInputException("S3 endpoint port cannot be empty");
 	}
-	idx_t result = 0;
-	for (const auto character : port) {
-		if (!StringUtil::CharacterIsDigit(character)) {
-			throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
-		}
-		result = result * 10 + NumericCast<idx_t>(character - '0');
-		if (result > 65535) {
-			throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
-		}
-	}
-	if (result == 0) {
+	uint32_t result = 0;
+	const auto [ptr, ec] = fast_float::from_chars(port.data(), port.data() + port.size(), result);
+	if (ec != std::errc {} || ptr != port.data() + port.size() || result == 0 || result > 65535) {
 		throw InvalidInputException("Invalid S3 endpoint port '%s'", port);
 	}
 	return optional_idx(result);
@@ -211,7 +204,7 @@ NormalizedS3Endpoint NormalizedS3Endpoint::Parse(const string &endpoint, bool fa
 			throw InvalidInputException("S3 endpoint host cannot be empty");
 		}
 		ValidateEndpointHost(result.host);
-		result.host = StringUtil::Lower(result.host);
+		absl::AsciiStrToLower(&result.host);
 	}
 
 	if (path_start != string::npos) {

@@ -17,10 +17,10 @@
 
 namespace duckdb {
 
-string AddHttpHostIfMissing(const string &url);
+string AddHttpHostIfMissing(string url);
 
 //! Strip the scheme (http:// or https://) from a URL string, returning the bare host+path
-string StripScheme(const string &url);
+std::string_view StripScheme(std::string_view url);
 
 struct IRCPathComponent {
 private:
@@ -50,7 +50,7 @@ public:
 	void AddPrefixComponents(const vector<string> &components);
 
 	void SetHost(const string &host);
-	string GetHost() const;
+	const string &GetHost() const;
 
 	void SetParam(const string &key, IRCPathComponent &&param);
 	const unordered_map<string, IRCPathComponent> &GetParams() const;

@@ -7,7 +7,7 @@
 #include "iresearch/httpfs/s3/s3_xml_response.hpp"
 
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/logger.hpp"

@@ -1,7 +1,6 @@
 #include "iresearch/formats/copy_encoding.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "simdutf.h"

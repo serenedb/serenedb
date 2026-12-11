@@ -21,7 +21,7 @@ static bool GetQueryParam(std::string_view key, string &param, unordered_map<str
 	if (found_param == query_params.end()) {
 		return false;
 	}
-	param = found_param->second;
+	param = std::move(found_param->second);
 	query_params.erase(found_param);
 	return true;
 }

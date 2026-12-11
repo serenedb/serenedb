@@ -373,7 +373,8 @@ bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &re
 			last_start--;
 		}
 		int cp_size;
-		int32_t codepoint = Utf8Proc::UTF8ToCodepoint(input.data() + last_start, cp_size, input.size()) + 1;
+		int32_t codepoint =
+		    Utf8Proc::UTF8ToCodepoint(input.data() + last_start, cp_size, input.size() - last_start) + 1;
 		if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
 			// skip the surrogate range to the next valid scalar value
 			codepoint = 0xE000;

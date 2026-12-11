@@ -12,6 +12,7 @@
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -383,7 +384,7 @@ void S3GlobResult::SelectGlobType(S3ListObjectsV2Result &response, string &conti
 }
 
 bool S3GlobResult::ContainsDenseDirectories(const vector<OpenFileInfo> &s3_keys) const {
-	unordered_set<std::string_view> directories;
+	irs::containers::FlatHashSet<std::string_view> directories;
 	for (const auto &s3_key : s3_keys) {
 		auto slash = s3_key.path.find_last_of('/');
 		directories.insert(slash == string::npos ? std::string_view {}

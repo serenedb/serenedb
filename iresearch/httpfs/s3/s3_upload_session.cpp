@@ -8,7 +8,6 @@
 #include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 

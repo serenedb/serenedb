@@ -5,7 +5,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"

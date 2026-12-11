@@ -2,7 +2,6 @@
 
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

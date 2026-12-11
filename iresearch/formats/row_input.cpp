@@ -2,8 +2,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
 #include "iresearch/formats/row_stream.hpp"

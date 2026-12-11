@@ -31,7 +31,6 @@
 #include "iresearch/common/pair.hpp"
 #include "iresearch/common/shared_ptr_ipp.hpp"
 #include "iresearch/common/string.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"

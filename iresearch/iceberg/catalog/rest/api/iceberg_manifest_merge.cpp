@@ -15,7 +15,6 @@
 #include <absl/algorithm/container.h>
 #include <fast_float/fast_float.h>
 
-#include <algorithm>
 #include <string>
 
 namespace duckdb {

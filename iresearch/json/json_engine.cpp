@@ -26,7 +26,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <bit>
 #include <cmath>
 

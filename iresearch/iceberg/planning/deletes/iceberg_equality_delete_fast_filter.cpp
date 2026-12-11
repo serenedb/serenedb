@@ -1,14 +1,11 @@
 #include "iresearch/iceberg/planning/deletes/iceberg_equality_delete_fast_filter.hpp"
 
 #include "iresearch/common/map.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-
-#include <algorithm>
 
 namespace duckdb {
 

@@ -29,6 +29,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include <map>
@@ -753,12 +754,12 @@ static bool TryParseNonNegativeSeconds(std::string_view input, int64_t &result) 
 	return TryCast::Operation<string_t, int64_t>(string_t(input), result) && result >= 0;
 }
 
+// Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
+// fragments are either unparseable (ignored) or match a directive name (conservative).
 static HTTPHeaders::header_values_t GetCacheControlValues(const HTTPHeaders &headers) {
 	if (!headers.HasHeader("Cache-Control")) {
 		return {};
 	}
-	// Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
-	// fragments are either unparseable (ignored) or match a directive name (conservative).
 	return headers.GetHeaderValues("Cache-Control");
 }
 
@@ -778,7 +779,10 @@ static bool VaryProhibitsReuse(const HTTPHeaders &headers, const unordered_map<s
 		return false;
 	}
 	for (const auto &header_value : headers.GetHeaderValues("Vary")) {
-		for (const auto piece : absl::StrSplit(header_value, ',')) {
+		if (header_value.empty()) {
+			continue;
+		}
+		for (const auto piece : absl::StrSplit(absl::StripSuffix(header_value, ","), ',')) {
 			const auto field = absl::StripAsciiWhitespace(piece);
 			if (field == "*") {
 				return true;

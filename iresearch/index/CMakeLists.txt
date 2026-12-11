@@ -7,10 +7,22 @@ target_sources(
         document_mask.cpp
         field_meta.cpp
         file_names.cpp
+        flush_order.cpp
         hit_batcher.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp
+        merge/key_merge.cpp
+        merge/merge_admission.cpp
+        merge/merge_executor.cpp
+        merge/merge_order.cpp
+        merge/merge_plan.cpp
+        merge/merge_work.cpp
+        merge/merged_postings.cpp
+        merge/norms_unit.cpp
+        merge/postings_unit.cpp
+        merge/term_keys.cpp
+        merge/term_split.cpp
         merge_writer.cpp
         norm.cpp
         segment.cpp

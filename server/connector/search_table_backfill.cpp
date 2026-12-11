@@ -529,15 +529,20 @@ void AppendReplacements(const Slice& slice,
     for (uint64_t rank = begin; rank < live;) {
       SDB_ENSURE(i < rewritten.size(),
                  "index build: fed more rows than its segments hold");
-      const uint64_t docs = rewritten[i].segment->Docs();
+      const auto& flushed = rewritten[i];
+      const uint64_t docs = flushed.segment->Docs();
       const auto take = std::min(live - rank, docs - used);
-      out[first + i].absorbed.push_back({
-        .source = segment.Id(),
-        .mask = piece.entry->deleted,
-        .rank_begin = static_cast<irs::doc_id_t>(rank),
-        .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
-      });
+      const std::span<const irs::doc_id_t> fed_docs = flushed.fed_docs;
+      irs::AppendDocMaps(
+        {
+          .source = segment.Id(),
+          .mask = piece.entry->deleted,
+          .rank_begin = static_cast<irs::doc_id_t>(rank),
+          .rank_end = static_cast<irs::doc_id_t>(rank + take),
+          .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
+        },
+        fed_docs.empty() ? fed_docs : fed_docs.subspan(used, take),
+        out[first + i].absorbed);
       rank += take;
       used += take;
       if (used == docs) {

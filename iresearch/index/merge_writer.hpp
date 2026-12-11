@@ -24,10 +24,13 @@
 #pragma once
 
 #include <functional>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "iresearch/index/merge/doc_map.hpp"
+#include "iresearch/index/merge/merge_executor.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/index/segment_writer.hpp"
@@ -35,42 +38,25 @@
 
 namespace irs {
 
-struct DocRemap {
-  doc_id_t base_id = doc_limits::invalid();
-  std::vector<doc_id_t> id_map;
-
-  bool IsMasked(doc_id_t src) const noexcept {
-    SDB_ASSERT(id_map.empty() || src < id_map.size());
-    return !id_map.empty() && doc_limits::eof(id_map[src]);
-  }
-
-  doc_id_t Remap(doc_id_t src) const noexcept {
-    if (!id_map.empty()) {
-      SDB_ASSERT(src < id_map.size());
-      return id_map[src];
-    }
-    return base_id + (src - doc_limits::min());
-  }
-};
-
 class MergeWriter : public util::Noncopyable {
  public:
   using FlushProgress = std::function<bool()>;
 
-  struct ReaderCtx {
-    explicit ReaderCtx(const SegmentView& reader) noexcept : reader{&reader} {}
-
-    const SegmentView* reader;
-    DocRemap remap;
-  };
+  using ReaderCtx = MergeInput;
 
   MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
               const SegmentWriterOptions& options);
 
   void Reset(std::span<const SegmentView> sources);
 
-  WrittenSegment Flush(uint64_t id, const FlushProgress& progress = {},
-                       const Workers* workers = nullptr);
+  [[nodiscard]] std::unique_ptr<RunningMerge> Start(
+    duckdb::ClientContext& context, uint64_t id,
+    const FlushProgress& progress = {}, const Workers* workers = nullptr,
+    bool presorted = true);
+
+  WrittenSegment Flush(duckdb::ClientContext& context, uint64_t id,
+                       const FlushProgress& progress = {},
+                       const Workers* workers = nullptr, bool presorted = true);
 
   WrittenSegment FlushPiece(uint64_t id);
 
@@ -86,9 +72,8 @@ class MergeWriter : public util::Noncopyable {
 
  private:
   std::shared_ptr<const SegmentDirectory> _directory;
-  std::vector<ReaderCtx> _readers;
-  ScorerPtr _scorer;
-  const IndexFieldOptions* _field_options;
+  MergeDocMap _readers{{IResourceManager::gNoop}};
+  SegmentWriterOptions _options;
 };
 
 }  // namespace irs

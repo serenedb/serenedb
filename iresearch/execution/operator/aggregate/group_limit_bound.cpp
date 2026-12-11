@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/aggregate/group_limit_bound.hpp"
 
 #include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "pdqsort.h"
 
@@ -11,18 +12,6 @@
 namespace duckdb {
 
 namespace {
-
-idx_t KeyWidth(const vector<LogicalType> &types) {
-	idx_t width = 0;
-	for (auto &type : types) {
-		const auto physical = type.InternalType();
-		if (!TypeIsConstantSize(physical)) {
-			return DConstants::INVALID_INDEX;
-		}
-		width += 1 + GetTypeIdSize(physical);
-	}
-	return width;
-}
 
 template <class KEY>
 bool KeepSmallest(vector<KEY> &keys, idx_t limit, bool may_repeat) {
@@ -206,7 +195,7 @@ GroupLimitBound::GroupLimitBound(const vector<LogicalType> &group_types, const G
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}
-	key_width = KeyWidth(types);
+	key_width = TupleDataLayout::GetSortKeyWidth(types);
 }
 
 unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(Allocator &allocator) const {

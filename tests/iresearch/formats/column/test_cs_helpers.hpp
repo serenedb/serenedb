@@ -46,6 +46,12 @@
 
 namespace irs::tests {
 
+inline NormColumnIdProvider MakeNormColumnIdProvider() {
+  return [next = std::make_shared<std::atomic<field_id>>(0)](field_id) {
+    return next->fetch_add(1, std::memory_order_relaxed);
+  };
+}
+
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
 // to the process-wide DuckDBEngine instance.
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,

@@ -28,11 +28,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/attached_database.hpp>
@@ -63,12 +65,14 @@
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
 #include "search/compaction_claims.h"
+#include "search/engine.h"
 #include "search/maintenance.h"
 #include "search/store_commit.h"
 #include "search/store_layout.h"
 #include "search/store_replay.h"
 #include "search/store_stats.h"
 #include "search/version_chain.h"
+#include "server/utils/metrics.h"
 
 namespace duckdb {
 
@@ -121,7 +125,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   Store(std::shared_ptr<catalog::DatabaseDirectory> directory, std::string path,
         bool in_memory, bool read_only, duckdb::idx_t db_id, duckdb::idx_t id,
         const catalog::SearchTableOptions& options,
-        const duckdb::ColumnList& columns);
+        const duckdb::ColumnList& columns, std::vector<irs::SortKey> sort);
   ~Store();
 
   Store(const Store&) = delete;
@@ -218,6 +222,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const StoreVersion> Replace(Tick tick,
                                               Replacement&& replacement);
   std::shared_ptr<StoreEntry> SegmentEntry(irs::WrittenSegment&& segment) const;
+  std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
+                                         uint64_t first) const;
 
   void Reopen(Tick tick, std::span<const uint64_t> segments)
     ABSL_LOCKS_EXCLUDED(_state_mutex);
@@ -262,12 +268,12 @@ class Store final : public std::enable_shared_from_this<Store>,
       std::memory_order_relaxed);
   }
   void SyncSegments() const;
-  bool RewriteDirtiest();
+  void RewriteDirtiest();
 
   irs::SegmentSession Session() const;
   irs::SegmentLimits Limits() const noexcept;
-  irs::SegmentWriterOptions MergeOptions(
-    const irs::IndexFieldOptions* options) const;
+  irs::SegmentWriterOptions MergeOptions(const irs::IndexFieldOptions* options,
+                                         bool to_disk) const;
 
   void StartTasks();
   void ApplyOptions(const catalog::InvertedIndexSettings& options);
@@ -275,13 +281,18 @@ class Store final : public std::enable_shared_from_this<Store>,
     SetTasksSettings(options);
   }
 
-  // `field_options` (nullable) is the per-merge per-column encoding config,
-  // pinned by the caller for the whole merge.
-  ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
-                               const irs::MergeWriter::FlushProgress& progress,
-                               bool& empty_compaction,
-                               const irs::IndexFieldOptions* field_options,
-                               const irs::Workers& workers);
+  class Merge;
+
+  [[nodiscard]] std::shared_ptr<Merge> Claim(
+    const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+    std::shared_ptr<const irs::IndexFieldOptions> field_options,
+    const irs::Workers& workers);
+
+  ResultWithTime CompactUnsafe(
+    const irs::CompactionPolicy& policy, const irs::MergeProgress& progress,
+    bool& empty_compaction,
+    std::shared_ptr<const irs::IndexFieldOptions> field_options,
+    const irs::Workers& workers, const MergeWorkers& merge);
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
@@ -300,6 +311,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   TasksSettings& GetTasksSettings() noexcept { return _tasks_settings; }
   void NudgeCompaction() noexcept {
     _compaction_gen.fetch_add(1, std::memory_order_release);
+    WakeMaintenance();
   }
   uint64_t CompactionGeneration() const noexcept {
     return _compaction_gen.load(std::memory_order_acquire);
@@ -362,8 +374,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   };
 
   GroupCompaction CompactGroup(std::span<const uint64_t> ids,
-                               const irs::MergeWriter::FlushProgress& progress,
-                               const irs::Workers& workers);
+                               const irs::MergeProgress& progress,
+                               const irs::Workers& workers,
+                               const MergeWorkers& merge);
 
   void OpenWriter();
   void EnsureOpen();
@@ -388,10 +401,6 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  absl::Status CompactUnsafeImpl(
-    const irs::CompactionPolicy& policy,
-    const irs::MergeWriter::FlushProgress& progress, bool& empty_compaction,
-    const irs::IndexFieldOptions* field_options, const irs::Workers& workers);
 
   absl::Mutex _settings_mutex;
   TasksSettings _tasks_settings;
@@ -415,6 +424,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   CompactionClaims _claims;
   absl::Mutex _write_out_mutex;
   std::atomic<Tick> _storage_tick{0};
+  std::vector<irs::SortKey> _sort;
   mutable absl::Mutex _state_mutex;
   std::shared_ptr<const catalog::InvertedIndexConfig> _config
     ABSL_GUARDED_BY(_state_mutex);
@@ -437,6 +447,79 @@ class Store final : public std::enable_shared_from_this<Store>,
   // spawn competing maintenance loops.
   std::atomic<bool> _tasks_started{false};
 #endif
+};
+
+class Store::Merge final {
+ public:
+  Merge(std::shared_ptr<Store> store, const irs::CompactionPolicy& policy,
+        irs::MergeProgress progress,
+        std::shared_ptr<const irs::IndexFieldOptions> field_options,
+        const irs::Workers& workers);
+
+  Merge(const Merge&) = delete;
+  Merge& operator=(const Merge&) = delete;
+
+  bool Empty() const noexcept { return _claim.Empty(); }
+
+  static void Submit(std::shared_ptr<Merge> merge, const MergeWorkers& workers,
+                     MergeDone done);
+
+ private:
+  class Entered {
+   public:
+    Entered() : _entered{GetSearchEngine().EnterMerge()} {}
+    ~Entered() {
+      if (_entered) {
+        GetSearchEngine().LeaveMerge();
+      }
+    }
+    Entered(const Entered&) = delete;
+    Entered& operator=(const Entered&) = delete;
+
+    explicit operator bool() const noexcept { return _entered; }
+
+   private:
+    bool _entered;
+  };
+
+  class Counted {
+   public:
+    explicit Counted(Store& store) noexcept : _store{store} {
+      _store._merges.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~Counted() {
+      _store._merges.fetch_sub(1, std::memory_order_acq_rel);
+      duckdb::ClientContext::Notify();
+    }
+    Counted(const Counted&) = delete;
+    Counted& operator=(const Counted&) = delete;
+
+   private:
+    Store& _store;
+  };
+
+  static void End(std::shared_ptr<Merge> merge);
+  bool Progress();
+  MergeOutcome Commit();
+
+  Entered _entered;
+  std::shared_ptr<Store> _store;
+  Counted _counted;
+  std::optional<metrics::Scoped> _active;
+  std::shared_ptr<const irs::IndexFieldOptions> _field_options;
+  irs::MergeProgress _progress;
+  irs::Workers _workers;
+  std::chrono::steady_clock::time_point _begin;
+  std::shared_ptr<const StoreVersion> _cold;
+  CompactionClaims::Claim _claim;
+  std::vector<std::shared_ptr<const StoreEntry>> _entries;
+  std::vector<irs::SegmentView> _views;
+  irs::MergeWriter _merger;
+  uint64_t _id = 0;
+  absl::Status _error;
+  MergeDone _done;
+  std::optional<MergeContexts::Lease> _lease;
+  std::unique_ptr<irs::RunningMerge> _running;
 };
 
 struct TableSnapshot {

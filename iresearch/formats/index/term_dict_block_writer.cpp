@@ -229,11 +229,6 @@ uint64_t FixedBytes(uint64_t count, uint64_t records, uint64_t width,
          records + kSlack;
 }
 
-bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
-  const uint32_t begin = i == 0 ? 0 : block.ends[i - 1];
-  return {block.keys.data() + begin, block.ends[i] - begin};
-}
-
 uint32_t FixedWidth(const BlockBuilder& block) noexcept {
   SDB_ASSERT(block.kind == BlockKind::FixedStride);
   return static_cast<uint32_t>(KeyAt(block, 0).size());
@@ -433,8 +428,15 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
               [&](uint64_t i) { return value(i) & mask; });
 }
 
+void WriteHead(duckdb::WriteStream& out, const BlockBuilder& block, size_t size,
+               bytes_view ordinal) {
+  SDB_ASSERT(ordinal.size() <= size);
+  out.WriteData(ordinal.data(), ordinal.size());
+  out.WriteData(block.keys.data() + ordinal.size(), size - ordinal.size());
+}
+
 void Serialize(const BlockBuilder& block, const BlockRecords& records,
-               duckdb::WriteStream& out) {
+               duckdb::WriteStream& out, bytes_view ordinal) {
   const auto count = static_cast<uint32_t>(block.ends.size());
   out.Write<byte_type>(static_cast<byte_type>(block.kind));
   out.WriteVarint<uint32_t>(count);
@@ -459,7 +461,7 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
     } else {
       out.Write<byte_type>(kColumnHeaders);
     }
-    out.WriteData(block.keys.data(), skip);
+    WriteHead(out, block, skip, ordinal);
     for (size_t i = 0; i != restarts.size(); ++i) {
       SDB_ASSERT(restarts[i] - i * skip <=
                  std::numeric_limits<uint16_t>::max());
@@ -498,10 +500,10 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
       out.Write<byte_type>(static_cast<byte_type>(shape.low_bits));
       out.WriteVarint<uint64_t>(shape.highs);
       out.WriteData(block.keys.data() + block.prefix, stride);
-      out.WriteData(block.keys.data(), block.prefix);
+      WriteHead(out, block, block.prefix, ordinal);
       WriteEfKeys(out, block, shape);
     } else {
-      out.WriteData(block.keys.data(), block.prefix);
+      WriteHead(out, block, block.prefix, ordinal);
       WriteHeads(out, block, kFixedHeadInterval, block.prefix);
       for (size_t i = 0; i != count; ++i) {
         out.WriteData(KeyAt(block, i).data() + block.prefix, stride);
@@ -516,6 +518,11 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
 
 }  // namespace
 
+void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
+                    duckdb::WriteStream& out, bytes_view ordinal) {
+  Serialize(block, records, out, ordinal);
+}
+
 void FsstEncoderDelete::operator()(
   duckdb_fsst_encoder_t* encoder) const noexcept {
   duckdb_fsst_destroy(encoder);
@@ -524,27 +531,34 @@ void FsstEncoderDelete::operator()(
 duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
   if (!_fsst.trained) {
     _fsst.trained = true;
-    TrainFsst();
+    if (_fsst.model) {
+      if (_fsst.model->encoder) {
+        _fsst.encoder.reset(duckdb_fsst_duplicate(_fsst.model->encoder.get()));
+        _fsst.table = _fsst.model->table;
+      }
+    } else {
+      auto trained = TrainDictFsst(*_fsst.reader);
+      _fsst.encoder = std::move(trained.encoder);
+      _fsst.table = std::move(trained.table);
+    }
   }
   return _fsst.encoder.get();
 }
 
-void BlockEncoder::TrainFsst() {
+DictFsst TrainDictFsst(const BasicTermReader& reader) {
   bstring arena;
   std::vector<size_t> lengths;
-  _fsst.reader->SampleTerms(
-    kFsstSampleBytes, [&](std::span<const bytes_view> run) {
-      for (size_t i = 1; i < run.size(); ++i) {
-        const auto suffix =
-          run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
-        if (!suffix.empty()) {
-          arena.append(suffix);
-          lengths.push_back(suffix.size());
-        }
+  reader.SampleTerms(kFsstSampleBytes, [&](std::span<const bytes_view> run) {
+    for (size_t i = 1; i < run.size(); ++i) {
+      const auto suffix = run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
+      if (!suffix.empty()) {
+        arena.append(suffix);
+        lengths.push_back(suffix.size());
       }
-    });
+    }
+  });
   if (lengths.empty()) {
-    return;
+    return {};
   }
   auto starts = SampleStarts(arena, lengths);
   FsstEncoder encoder{
@@ -552,10 +566,12 @@ void BlockEncoder::TrainFsst() {
   unsigned char table[FSST_MAXHEADER];
   const auto table_size = duckdb_fsst_export(encoder.get(), table);
   if (!Compresses(encoder.get(), arena, lengths, table_size)) {
-    return;
+    return {};
   }
-  _fsst.encoder = std::move(encoder);
-  _fsst.table.assign(reinterpret_cast<const char*>(table), table_size);
+  return {
+    .encoder = std::move(encoder),
+    .table = std::string{reinterpret_cast<const char*>(table), table_size},
+  };
 }
 
 void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
@@ -635,6 +651,14 @@ bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
 void BlockEncoder::StartField(const BasicTermReader& reader,
                               uint32_t width) noexcept {
   _fsst.reader = &reader;
+  _fsst.model = nullptr;
+  _fsst.trained = width != 0;
+  _width = width;
+}
+
+void BlockEncoder::StartField(const DictFsst& fsst, uint32_t width) noexcept {
+  _fsst.reader = nullptr;
+  _fsst.model = &fsst;
   _fsst.trained = width != 0;
   _width = width;
 }
@@ -794,11 +818,6 @@ uint64_t BlockEncoder::Seal(uint64_t records) {
                records, ShapeOf(block.columns));
   }
   return block.size;
-}
-
-void BlockEncoder::Serialize(duckdb::WriteStream& out,
-                             const BlockRecords& records) const {
-  term_dict::Serialize(_block, records, out);
 }
 
 void BlockEncoder::Reset() noexcept { Clear(_block); }

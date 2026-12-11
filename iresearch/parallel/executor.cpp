@@ -395,6 +395,7 @@ void Executor::CancelTasks() {
 	for (auto &pipeline : finished) {
 		pipeline->ClearStates();
 	}
+	NotifyFinished();
 }
 
 bool Executor::WorkOnTasks() {
@@ -538,6 +539,26 @@ void Executor::NotifyDriver() {
 	lock_guard<mutex> l(executor_lock);
 	if (on_reschedule) {
 		std::exchange(on_reschedule, {})();
+	}
+}
+
+std::function<void()> Executor::SetOnFinished(std::function<void()> on_finished_arg) {
+	lock_guard<mutex> l(executor_lock);
+	if (ExecutionIsFinished()) {
+		return on_finished_arg;
+	}
+	on_finished = std::move(on_finished_arg);
+	return {};
+}
+
+void Executor::NotifyFinished() {
+	std::function<void()> fire;
+	{
+		lock_guard<mutex> l(executor_lock);
+		fire = std::exchange(on_finished, {});
+	}
+	if (fire) {
+		fire();
 	}
 }
 
@@ -719,6 +740,7 @@ void Executor::PushError(ErrorData exception) {
 	// (the query will not complete, so the completion/result-ready wakes would never fire).
 	NotifyDriver();
 	WakeWaiters();
+	NotifyFinished();
 }
 
 bool Executor::HasError() {

@@ -1,0 +1,186 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE sbr (id BIGINT, k INTEGER, tag TEXT, v TEXT) SORTED BY (k)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO sbr SELECT i, 2 * i + 1, 't' || i, 'v' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbr;
+
+
+statement ok
+INSERT INTO sbr SELECT i, 2 * (i - 1000), 't' || i, 'v' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbr;
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM sbr;
+----
+units
+2
+
+
+statement ok
+SET sdb_faults = 'search_backfill_rewrites_all';
+
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_swap';
+
+
+connection builder
+statement async ok
+CREATE INDEX sbr_idx ON sbr USING inverted (tag);
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT tuples_done FROM pg_stat_progress_create_index
+WHERE relid = 'sbr'::regclass;
+----
+tuples_done
+2000
+
+
+connection default
+statement ok
+DELETE FROM sbr WHERE id % 7 = 0;
+
+
+connection default
+statement ok
+UPDATE sbr SET v = 'u' || id WHERE id % 11 = 0;
+
+
+connection default
+statement ok
+UPDATE sbr SET k = k + 10000 WHERE id % 13 = 0;
+
+
+connection default
+statement ok
+VACUUM (FLUSH_TABLE) sbr;
+
+
+connection default
+statement ok
+SET sdb_faults = '-pause_search_backfill_before_swap';
+
+
+wait
+
+
+connection default
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE k <> CASE WHEN id < 1000 THEN 2 * id + 1 ELSE 2 * (id - 1000) END + CASE WHEN id % 13 = 0 THEN 10000 ELSE 0 END OR tag <> 't' || id OR v <> CASE WHEN id % 11 = 0 THEN 'u' || id ELSE 'v' || id END OR id % 7 = 0) AS wrong
+FROM sbr;
+----
+n	wrong
+1714	0
+
+
+connection default
+query
+SELECT count(DISTINCT rowid >> 32) FILTER (WHERE id % 13 <> 0) AS rebuilt_units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, id, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM sbr);
+----
+rebuilt_units	misordered
+1	0
+
+
+connection default
+query
+SELECT count(*) AS indexed FROM sbr_idx;
+----
+indexed
+1714
+
+
+connection default
+query
+SELECT count(*) AS deleted FROM sbr_idx WHERE tag @@ 't7';
+----
+deleted
+0
+
+
+connection default
+query
+SELECT id, v FROM sbr_idx WHERE tag @@ 't22';
+----
+id	v
+22	u22
+
+
+connection default
+query
+SELECT id, k FROM sbr_idx WHERE tag @@ 't13';
+----
+id	k
+13	10027
+
+
+connection default
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection default
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, count(*) FILTER (WHERE k <> CASE WHEN id < 1000 THEN 2 * id + 1 ELSE 2 * (id - 1000) END + CASE WHEN id % 13 = 0 THEN 10000 ELSE 0 END OR tag <> 't' || id OR v <> CASE WHEN id % 11 = 0 THEN 'u' || id ELSE 'v' || id END OR id % 7 = 0) AS wrong
+FROM sbr;
+----
+n	wrong
+1714	0
+
+
+connection after_crash
+query
+SELECT count(*) AS indexed FROM sbr_idx;
+----
+indexed
+1714
+
+
+connection after_crash
+query
+SELECT id, v FROM sbr_idx WHERE tag @@ 't22';
+----
+id	v
+22	u22
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) sbr;
+
+
+connection after_crash
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM sbr);
+----
+units	misordered	n
+1	0	1714
+
+
+connection after_crash
+statement ok
+DROP TABLE sbr;

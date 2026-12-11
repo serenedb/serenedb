@@ -36,7 +36,9 @@
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/document_mask.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/segment.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
@@ -51,6 +53,8 @@ struct SegmentWriterOptions {
   ScorerPtr scorer;
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
+  const std::vector<SortKey>* sort = nullptr;
+  bool record_decoded_sizes = false;
 };
 
 struct SegmentLimits {
@@ -65,6 +69,7 @@ struct WrittenSegment {
 
   std::shared_ptr<const Segment> segment;
   std::shared_ptr<const DocumentMask> deleted;
+  std::vector<doc_id_t> fed_docs;
 };
 
 void SyncSegments(std::span<const WrittenSegment> segments);
@@ -280,7 +285,7 @@ class SegmentWriter {
 
   void CopyColumns();
   void ResetState() noexcept;
-  std::shared_ptr<const DocumentMask> TakeRemoved();
+  std::shared_ptr<const DocumentMask> TakeRemoved(const DocOrder& order);
 
   std::shared_ptr<const SegmentDirectory> _directory;
   SegmentWriterOptions _options;

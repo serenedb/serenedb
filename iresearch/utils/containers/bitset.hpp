@@ -207,6 +207,14 @@ class DynamicBitset {
     }
   }
 
+  void UnionWords(const DynamicBitset& other, size_t first_word,
+                  size_t end_word) noexcept {
+    SDB_ASSERT(end_word <= _words && end_word <= other._words);
+    for (size_t i = first_word; i < end_word; ++i) {
+      _data.get()[i] |= other._data.get()[i];
+    }
+  }
+
   // counts bits set
   size_t count() const noexcept { return CountBits(data(), _words); }
 

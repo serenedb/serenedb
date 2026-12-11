@@ -34,10 +34,12 @@
 #include <iresearch/formats/index/term_dict_block_filter.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_index_walk.hpp>
+#include <iresearch/formats/posting/block_index.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -351,8 +353,15 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     DirectoryTestCaseBase::TearDown();
   }
 
+  struct Split {
+    irs::field_id id;
+    std::vector<size_t> cuts;
+    uint32_t ordinal = 0;
+  };
+
   void Write(std::span<const Field> fields, bool compaction = false,
-             uint64_t keyed_bound = 0) {
+             uint64_t keyed_bound = 0, uint64_t budget = 0,
+             std::span<const Split> splits = {}) {
     irs::doc_id_t docs = 0;
     for (const auto& field : fields) {
       for (const auto& entry : field.entries) {
@@ -381,9 +390,21 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
       return std::tie(lhs->id, lhs->dict.member) <
              std::tie(rhs->id, rhs->dict.member);
     });
+    _steps = 0;
+    const auto drain = [&] {
+      do {
+        ++_steps;
+      } while (writer.Step(budget));
+    };
     for (const auto* field : ordered) {
       if (!irs::IsTermMember(field->dict.member)) {
         ASSERT_EQ(1, field->entries.size());
+        if (budget != 0) {
+          tests::FormatTestCase::TestPostings slot{field->entries.front().docs};
+          writer.StartSlot(field->id, field->dict, slot);
+          drain();
+          continue;
+        }
         std::vector<irs::doc_id_t> docs;
         for (const auto& [doc, freq] : field->entries.front().docs) {
           docs.push_back(doc);
@@ -392,9 +413,70 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         continue;
       }
       EntriesReader reader{*field};
+      const auto split = absl::c_find_if(
+        splits, [&](const Split& s) { return s.id == field->id; });
+      if (split != splits.end()) {
+        const auto step = budget != 0 ? budget : irs::kNoBudget;
+        const auto fsst = irs::term_dict::TrainDictFsst(reader);
+        std::vector<size_t> bounds{0};
+        bounds.insert(bounds.end(), split->cuts.begin(), split->cuts.end());
+        bounds.push_back(field->entries.size());
+        std::vector<Field> slices;
+        slices.reserve(bounds.size() - 1);
+        for (size_t k = 0; k + 1 != bounds.size(); ++k) {
+          slices.push_back({
+            .id = field->id,
+            .entries = {field->entries.begin() + bounds[k],
+                        field->entries.begin() + bounds[k + 1]},
+            .sample = field->sample,
+            .dict = field->dict,
+          });
+        }
+        irs::term_dict::SplitDocs split_docs{docs};
+        std::vector<std::unique_ptr<EntriesReader>> readers;
+        std::vector<std::unique_ptr<irs::term_dict::DictPart>> parts;
+        for (size_t k = 0; k != slices.size(); ++k) {
+          readers.push_back(std::make_unique<EntriesReader>(slices[k]));
+          const irs::FlushState part_state{
+            .tracker = dir().Tracker(absl::StrCat(kSegment, "_part_", k)),
+            .doc_count = docs,
+            .index_features = irs::IndexFeatures::None,
+          };
+          parts.push_back(std::make_unique<irs::term_dict::DictPart>(
+            part_state, *readers.back(),
+            reader.key_width <= irs::term_dict::kMaxStride ? reader.key_width
+                                                           : 0,
+            fsst, split_docs, writer.OrdinalWidth(), k == 0, split->ordinal));
+          while (parts.back()->Step(step)) {
+          }
+        }
+        writer.StartSplit(field->dict, reader, fsst, split_docs);
+        while (writer.Step(step)) {
+        }
+        for (auto& part : parts) {
+          writer.StartAppend(*part);
+          while (writer.Step(step)) {
+          }
+        }
+        writer.StartEndSplit();
+        while (writer.Step(step)) {
+        }
+        continue;
+      }
+      if (budget != 0) {
+        writer.Start(field->dict, reader);
+        ASSERT_TRUE(writer.Step(0));
+        drain();
+        continue;
+      }
       writer.write(field->dict, reader);
     }
-    writer.end();
+    if (budget != 0) {
+      writer.StartEnd();
+      drain();
+    } else {
+      writer.end();
+    }
     dir().Seal(kSegment, idx.Commit({}, {}).meta);
     Open(dir());
   }
@@ -481,6 +563,25 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
+  static void AssertBlockIndex(const irs::TermReader& reader,
+                               const Entry& entry,
+                               const irs::PostingMeta& meta) {
+    if (entry.docs.size() <= irs::doc_limits::kBlockSize) {
+      return;
+    }
+    irs::BlockCursor<duckdb::InputFileReader> cursor;
+    cursor.Arm(meta, irs::BlockIndexShapeOf(reader.meta().index_features,
+                                            reader.HasScoreBounds()));
+    const duckdb::InputFileReader in{*reader.Handles().doc};
+    const auto& index = cursor.Loaded(in);
+    ASSERT_EQ(irs::BlockIndex::Blocks(meta.docs_count), index.Size());
+    for (uint32_t k = 0; k != index.Size(); ++k) {
+      const auto last = std::min<size_t>(
+        (k + 1) * size_t{irs::doc_limits::kBlockSize}, entry.docs.size());
+      ASSERT_EQ(entry.docs[last - 1].first, index.Last(k)) << "block " << k;
+    }
+  }
+
   static void AssertField(const irs::TermReader& reader,
                           const std::vector<Entry>& entries) {
     ASSERT_EQ(entries.size(), reader.size());
@@ -494,6 +595,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         ASSERT_LT(i, entries.size());
         ASSERT_EQ(irs::bytes_view{entries[i].key}, it->value());
         ASSERT_EQ(entries[i].docs.size(), it->cookie().docs_count);
+        AssertBlockIndex(reader, entries[i], it->cookie());
       }
       ASSERT_EQ(entries.size(), i);
       ASSERT_FALSE(it->next());
@@ -930,6 +1032,7 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
 
   std::unique_ptr<irs::SegmentReader> _reader;
   irs::doc_id_t _docs = 0;
+  uint64_t _steps = 0;
 };
 
 TEST_P(TermDictTest, edge_keys) {
@@ -2611,7 +2714,7 @@ TEST_P(TermDictTest, json_layout_holds_six_dictionaries) {
     ASSERT_NE(nullptr, reader);
     ASSERT_EQ(field.id, reader->meta().id);
     ASSERT_EQ(field.dict.member == irs::DictMember::Strings,
-              irs::get<irs::FreqAttr>(*reader) != nullptr);
+              reader->total_term_freq() != 0);
     if (field.entries.size() > 1) {
       const auto& impl = Blocks(*reader);
       ASSERT_EQ(irs::bytes_view(&ordinal, 1), impl.KeyPrefix());
@@ -3895,6 +3998,163 @@ TEST_P(TermDictTest, range_levels_oracle) { RangeLevelsOracle(false); }
 
 TEST_P(TermDictTest, range_levels_oracle_compaction) {
   RangeLevelsOracle(true);
+}
+
+TEST_P(TermDictTest, any_step_budget_writes_the_same_bytes) {
+  std::vector<std::pair<int64_t, irs::doc_id_t>> numbers;
+  for (irs::doc_id_t doc = 1; doc <= 20000; ++doc) {
+    numbers.emplace_back(int64_t{doc % 5000} * 3, doc);
+  }
+  Docs all;
+  for (irs::doc_id_t doc = 1; doc <= 1000; ++doc) {
+    all.emplace_back(doc, 1);
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(3000, 5))},
+    {.id = 2,
+     .entries = NumericEntries(numbers),
+     .dict = irs::NumericLayout::kNumbers},
+    {.id = 3,
+     .entries = {{.key = irs::bstring{irs::kSlotTerm}, .docs = all}},
+     .dict = irs::StringLayout::kNulls},
+    {.id = 4, .entries = MakeEntries({Bytes("solo")})},
+  };
+  uint64_t blocks = 0;
+  for (const auto& field : fields) {
+    for (const auto& entry : field.entries) {
+      blocks += (entry.docs.size() + irs::doc_limits::kBlockSize - 1) /
+                irs::doc_limits::kBlockSize;
+    }
+  }
+  const auto bytes = [&] {
+    std::vector<irs::bstring> out;
+    for (const auto kind :
+         {irs::kIdxFile, irs::kDocFile, irs::kPosFile, irs::kPayFile}) {
+      const auto name = irs::FileName(kSegment, kind);
+      out.push_back(dir().Has(name) ? dir().ReadWhole(name) : irs::bstring{});
+    }
+    return out;
+  };
+  for (const bool compaction : {true, false}) {
+    SCOPED_TRACE(compaction ? "compaction" : "flush");
+    Write(fields, compaction, 0, irs::kNoBudget);
+    const auto expected = bytes();
+    const auto full_steps = _steps;
+    ASSERT_FALSE(expected.front().empty());
+    for (const uint64_t budget : {uint64_t{1}, uint64_t{2}, uint64_t{129}}) {
+      SCOPED_TRACE(budget);
+      Write(fields, compaction, 0, budget);
+      EXPECT_EQ(expected, bytes());
+      if (budget == 1) {
+        EXPECT_LT(full_steps, _steps);
+        if (compaction) {
+          EXPECT_LE(blocks, _steps);
+        }
+      }
+    }
+  }
+  for (const auto& field : fields) {
+    if (irs::IsTermMember(field.dict.member) && field.entries.size() > 1) {
+      SCOPED_TRACE(testing::Message("field ") << field.id);
+      AssertField(*Get(field), field.entries);
+    }
+  }
+}
+
+TEST_P(TermDictTest, split_dictionaries_read_back_like_whole_ones) {
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(200, 3))},
+    {.id = 2, .entries = MakeEntries(Words(30000, 11))},
+    {.id = 3, .entries = MakeEntries(Words(30000, 13)), .sample = false},
+    {.id = 4, .entries = MakeEntries({Bytes("alone")})},
+    {.id = 5, .entries = {{.key = Bytes("ghost"), .docs = {}}}},
+    {.id = 6, .entries = MakeEntries(Words(500, 17))},
+  };
+  Write(fields, true);
+  const auto whole = TakeTerms();
+  const size_t second = fields[1].entries.size();
+  const size_t third = fields[2].entries.size();
+  ASSERT_LT(1000, second);
+  ASSERT_LT(1000, third);
+  const Split splits[]{
+    {.id = 2, .cuts = {1, second / 3, second / 3 + 1, second * 2 / 3}},
+    {.id = 3, .cuts = {0, third / 2, third / 2}},
+    {.id = 4, .cuts = {1}},
+    {.id = 5, .cuts = {}},
+  };
+  Write(fields, true, 0, 0, splits);
+  const auto split = TakeTerms();
+  ASSERT_EQ(whole.fields.size(), split.fields.size());
+  for (size_t i = 0; i != whole.fields.size(); ++i) {
+    const auto& lhs = whole.fields[i];
+    const auto& rhs = split.fields[i];
+    SCOPED_TRACE(testing::Message("field ") << lhs.id);
+    EXPECT_EQ(lhs.id, rhs.id);
+    EXPECT_EQ(lhs.member, rhs.member);
+    EXPECT_EQ(lhs.term_count, rhs.term_count);
+    EXPECT_EQ(lhs.doc_count, rhs.doc_count);
+    EXPECT_EQ(lhs.single_valued, rhs.single_valued);
+    EXPECT_EQ(lhs.text.total_freq, rhs.text.total_freq);
+    EXPECT_EQ(lhs.min, rhs.min);
+    EXPECT_EQ(lhs.max, rhs.max);
+    EXPECT_EQ(irs::ViewCast<char>(
+                irs::bytes_view{lhs.record.bytes.data(), lhs.record.size}),
+              irs::ViewCast<char>(
+                irs::bytes_view{rhs.record.bytes.data(), rhs.record.size}));
+    EXPECT_EQ(lhs.fsst_table, rhs.fsst_table);
+  }
+  EXPECT_EQ(nullptr, Get(fields[4]));
+  for (const auto& field : fields) {
+    if (field.id == 5) {
+      continue;
+    }
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    AssertField(*reader, field.entries);
+    if (field.entries.size() > 1) {
+      AssertWalk(*reader, field.entries,
+                 irs::RegexpAcceptor{irs::ViewCast<irs::byte_type>(
+                   std::string_view{".*ation.*"})});
+    }
+  }
+}
+
+TEST_P(TermDictTest, placeholder_ordinals_patch_to_the_real_ones) {
+  auto keys = Words(3000, 23);
+  for (size_t i = 0; i != 4; ++i) {
+    keys.emplace_back(4100 + i * 3000, static_cast<irs::byte_type>('k' + i));
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries(Words(300, 5))},
+    {.id = 2, .entries = MakeEntries(std::move(keys))},
+    {.id = 3, .entries = MakeEntries(Words(300, 7))},
+  };
+  const auto bytes = [&] {
+    std::vector<irs::bstring> out;
+    for (const auto kind :
+         {irs::kIdxFile, irs::kDocFile, irs::kPosFile, irs::kPayFile}) {
+      const auto name = irs::FileName(kSegment, kind);
+      out.push_back(dir().Has(name) ? dir().ReadWhole(name) : irs::bstring{});
+    }
+    return out;
+  };
+  const size_t size = fields[1].entries.size();
+  ASSERT_LT(100, size);
+  const std::vector<size_t> cuts{size / 4, size / 2, size - 10};
+  const Split placeholder[]{{.id = 2, .cuts = cuts, .ordinal = 0}};
+  const Split real[]{{.id = 2, .cuts = cuts, .ordinal = 1}};
+  Write(fields, true, 0, 0, real);
+  const auto expected = bytes();
+  ASSERT_FALSE(TakeTerms().spans.empty());
+  Write(fields, true, 0, 0, placeholder);
+  EXPECT_EQ(expected, bytes());
+  Write(fields, true, 0, 1, placeholder);
+  EXPECT_EQ(expected, bytes());
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    AssertField(*Get(field), field.entries);
+  }
 }
 
 TEST_P(TermDictTest, range_top_level_is_capped_by_segment_docs) {

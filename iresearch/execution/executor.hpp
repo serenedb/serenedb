@@ -68,6 +68,7 @@ public:
 	void WaitForTask();
 	void WaitForTask(absl::FunctionRef<bool()> is_done);
 	void SignalTaskRescheduled(lock_guard<mutex> &);
+	std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
 	void Reset();
 
@@ -107,6 +108,7 @@ public:
 			// The query just finished: wake an async driver parked on NO_TASKS so it
 			// can observe completion instead of polling.
 			NotifyDriver();
+			NotifyFinished();
 		}
 	}
 	ProducerToken &GetToken() {
@@ -164,6 +166,7 @@ private:
 	bool ResultStoreCanPark();
 	//! Fire on_reschedule (if set) to wake an async driver parked on NO_TASKS_AVAILABLE. Takes executor_lock.
 	void NotifyDriver();
+	void NotifyFinished();
 	void InitializeInternal(PhysicalOperator &physical_plan);
 
 	struct DriverScope {
@@ -252,6 +255,7 @@ private:
 
 	//! External callback for task rescheduling notification
 	std::function<void()> on_reschedule;
+	std::function<void()> on_finished;
 
 	//! Total time blocked while waiting on tasks, in microseconds
 	atomic<idx_t> blocked_thread_time;

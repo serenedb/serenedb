@@ -51,6 +51,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/index_features.hpp"
+#include "iresearch/index/merge/merge_executor.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -81,13 +82,6 @@ struct MergedField {
 };
 
 using FieldMetaMapT = containers::NodeHashMap<field_id, MergedField>;
-
-struct DictKey {
-  field_id id;
-  DictMember member;
-
-  auto operator<=>(const DictKey&) const = default;
-};
 
 class ProgressTracker {
  public:
@@ -570,8 +564,8 @@ uint64_t KeyedDicts(const FieldMetaMapT& field_meta_map) noexcept {
   return count;
 }
 
-doc_id_t ComputeDocIds(DocIdMapT& doc_id_map, const SegmentView& reader,
-                       doc_id_t next_id) {
+doc_id_t ComputeDocIds(ManagedVector<doc_id_t>& doc_id_map,
+                       const SegmentView& reader, doc_id_t next_id) {
   doc_id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
   auto mask = MakeGenericDocsMask(reader);
   uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
@@ -757,10 +751,11 @@ bool WriteFields(FieldSink& field_writer, const irs::FlushState& flush_state,
   return !field_itr.Aborted();
 }
 
-bool ComputeDocMappingsAndFieldMeta(
-  std::vector<MergeWriter::ReaderCtx>& readers, doc_id_t& docs,
-  FieldMetaMapT& field_meta_map, CompoundFieldIterator& fields_itr,
-  IndexFeatures& index_features, const IndexFieldOptions* field_options) {
+bool ComputeDocMappingsAndFieldMeta(MergeDocMap& readers, doc_id_t& docs,
+                                    FieldMetaMapT& field_meta_map,
+                                    CompoundFieldIterator& fields_itr,
+                                    IndexFeatures& index_features,
+                                    const IndexFieldOptions* field_options) {
   doc_id_t base_id = doc_limits::min();
   for (auto& reader_ctx : readers) {
     SDB_ASSERT(reader_ctx.reader);
@@ -798,6 +793,7 @@ std::vector<MergeSource> Sources(
       .reader = ctx.reader,
       .col_reader = &ctx.reader->Base().Reader(),
       .alive_count = static_cast<uint64_t>(ctx.reader->LiveDocs()),
+      .remap = &ctx.remap,
     });
   }
   return sources;
@@ -807,110 +803,46 @@ std::vector<MergeSource> Sources(
 
 MergeWriter::MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
                          const SegmentWriterOptions& options)
-  : _directory{std::move(directory)},
-    _scorer{options.scorer},
-    _field_options{options.field_options} {}
+  : _directory{std::move(directory)}, _options{options} {}
 
 void MergeWriter::Reset(std::span<const SegmentView> sources) {
   _readers.reserve(_readers.size() + sources.size());
   for (const auto& source : sources) {
-    _readers.emplace_back(source);
+    _readers.emplace_back(source, IResourceManager::gNoop);
   }
 }
 
-WrittenSegment MergeWriter::Flush(uint64_t id, const FlushProgress& progress,
-                                  const Workers* workers) {
-  bool result = false;
-  FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
-                      _directory->Released()};
-  Finally remove = [&]() noexcept {
-    if (!result) [[unlikely]] {
-      tracker.Remove();
-    }
-  };
+std::unique_ptr<RunningMerge> MergeWriter::Start(duckdb::ClientContext& context,
+                                                 uint64_t id,
+                                                 const FlushProgress& progress,
+                                                 const Workers* workers,
+                                                 bool presorted) {
+  auto options = _options;
+  if (workers) {
+    options.workers = workers;
+  }
+  return std::make_unique<RunningMerge>(context, _directory, id, _readers,
+                                        options, progress, presorted);
+}
 
-  const auto& progress_callback = progress ? progress : kProgressNoop;
-
-  FieldMetaMapT field_meta_map;
-  CompoundFieldIterator fields_itr{_readers.size(), progress_callback,
-                                   _field_options};
-  IndexFeatures index_features{IndexFeatures::None};
-  doc_id_t docs = 0;
-  if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
-                                      fields_itr, index_features,
-                                      _field_options) ||
-      !progress_callback()) {
-    return {};
-  }
-
-  const auto sources = Sources(_readers);
-  ColWriter col_writer{_directory->Db(), tracker, WriteTier::Merge};
-  col_writer.SetFieldOptions(_field_options);
-  SegmentNormsWriter norms_writer{tracker};
-  const auto merged_norm_ids =
-    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
-  if (!progress_callback() ||
-      (!sources.empty() &&
-       !MergeInto(sources, col_writer, _field_options, progress_callback)) ||
-      !col_writer.Commit(docs, progress_callback)) {
-    return {};
-  }
-  auto columns = col_writer.TakeReader();
-
-  const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
-  const auto& build = workers ? *workers : serial;
-  IndexWriter idx{tracker};
-  if (!idx.BuildVectors(*columns, _field_options, sources, _directory->Hnsw(),
-                        build, progress_callback)) {
-    return {};
-  }
-  auto norms = norms_writer.Commit(docs);
-  if (!progress_callback()) {
-    return {};
-  }
-
-  PostingsInputs postings;
-  if (docs != 0) {
-    const FlushState state{
-      .tracker = tracker,
-      .norms = &norms.norms,
-      .scorer = _scorer,
-      .doc_count = docs,
-      .index_features = index_features,
-      .index = &idx,
-      .clusters = idx.Clusters(),
-    };
-    auto field_writer =
-      std::make_unique<term_dict::FieldWriter>(/*compaction=*/true);
-    if (!WriteFields(*field_writer, state, fields_itr, merged_norm_ids,
-                     KeyedDicts(field_meta_map))) {
-      return {};
-    }
-    postings = field_writer->TakePostings();
-  }
-  auto inputs = idx.Commit(std::move(postings), std::move(norms));
-  if (!progress_callback() || docs == 0) {
-    return {};
-  }
-  WrittenSegment written{
-    .segment = OpenWritten(_directory, tracker, id, docs, std::move(columns),
-                           std::move(inputs), {}),
-  };
-  result = true;
-  return written;
+WrittenSegment MergeWriter::Flush(duckdb::ClientContext& context, uint64_t id,
+                                  const FlushProgress& progress,
+                                  const Workers* workers, bool presorted) {
+  return Start(context, id, progress, workers, presorted)->Finish();
 }
 
 WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   FileTracker tracker{_directory->Fs(), _directory->Root(), FileName(id)};
   const absl::Cleanup remove = [&] { tracker.Remove(); };
+  const auto* field_options = _options.field_options;
   FieldMetaMapT field_meta_map;
   CompoundFieldIterator fields_itr{_readers.size(), kProgressNoop,
-                                   _field_options};
+                                   field_options};
   IndexFeatures index_features{IndexFeatures::None};
   doc_id_t docs = 0;
   if (!ComputeDocMappingsAndFieldMeta(_readers, docs, field_meta_map,
                                       fields_itr, index_features,
-                                      _field_options) ||
+                                      field_options) ||
       docs == 0) {
     return {};
   }
@@ -918,11 +850,10 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto sources = Sources(_readers);
   SegmentNormsWriter norms_writer{tracker};
   const auto merged_norm_ids =
-    MergeNorms(norms_writer, sources, field_meta_map, _field_options);
+    MergeNorms(norms_writer, sources, field_meta_map, field_options);
   auto norms = norms_writer.Commit(docs);
   auto reader = std::make_shared<SegmentReader>(
-    _directory->Db(),
-    ConcatInMemory(_directory->Db(), sources, _field_options));
+    _directory->Db(), ConcatInMemory(_directory->Db(), sources, field_options));
   PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,

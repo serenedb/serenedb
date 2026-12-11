@@ -22,6 +22,7 @@
 
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -68,6 +69,7 @@ struct StoreEntry {
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
   bool piece = false;
+  irs::SortFootprint sort;
 };
 
 struct MovedSegment {

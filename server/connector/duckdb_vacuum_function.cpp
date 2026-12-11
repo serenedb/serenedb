@@ -29,6 +29,7 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/function/pragma_function.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
@@ -226,19 +227,19 @@ duckdb::Catalog& LookupDatabase(duckdb::ClientContext& context,
   return *found;
 }
 
-void CompactInvertedStorage(search::Store& inverted,
-                            const irs::IndexFieldOptions& field_options,
-                            duckdb::ClientContext& context,
-                            pg::ProgressMetrics& progress) {
+void CompactInvertedStorage(
+  search::Store& inverted,
+  const std::shared_ptr<const irs::IndexFieldOptions>& field_options,
+  duckdb::ClientContext& context, pg::ProgressMetrics& progress) {
   static const auto kPolicy = irs::index_utils::MakePolicy(
     irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  // Fired by the merge every ~16k docs: feeds the sub-index progress counter
-  // and aborts the merge on user cancellation.
-  const irs::MergeWriter::FlushProgress tick = [&context, &progress] {
+  const irs::MergeProgress tick = [&context, &progress] {
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot{search::GetSearchEngine()};
+  const auto merge = search::MergeWorkersOf(context);
+  const auto workers =
+    search::GetSearchEngine().BackgroundWorkers(merge.threads);
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
@@ -256,7 +257,7 @@ void CompactInvertedStorage(search::Store& inverted,
     // the step holds for the whole call.
     const auto res = inverted
                        .CompactUnsafe(policy, tick, empty_compaction,
-                                      &field_options, slot.BuildWorkers())
+                                      field_options, workers, merge)
                        .res;
     context.InterruptCheck();
     if (!res.ok()) {
@@ -272,7 +273,6 @@ void CompactInvertedStorage(search::Store& inverted,
       break;
     }
   }
-  inverted.AwaitStorage();
 }
 
 struct InvertedStep {
@@ -461,13 +461,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     if (action == Action::Flush) {
       if (step.search_data) {
         step.search_data->Settle();
-        step.search_data->AwaitStorage();
       }
     } else if (action == Action::Pack) {
       step.search_data->Pack();
-      step.search_data->AwaitStorage();
     } else if (step.storage) {
-      CompactInvertedStorage(*step.storage, *step.field_options, context,
+      CompactInvertedStorage(*step.storage, step.field_options, context,
                              progress);
     } else if (const auto& search = step.search_data) {
       const auto status = search->VacuumCompact(
@@ -480,6 +478,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       }
     }
     pg::ProgressMetrics::Add(progress.items_processed, 1);
+    for (const auto* store : {step.storage.get(), step.search_data.get()}) {
+      if (store) {
+        store->AwaitStorage();
+      }
+    }
     SDB_WAIT_ON_FAILURE("pause_vacuum_mid_walk");
   }
 }

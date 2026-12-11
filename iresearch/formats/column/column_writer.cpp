@@ -28,6 +28,8 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/function/variant/variant_shredding.hpp>
@@ -43,6 +45,7 @@
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -51,79 +54,27 @@ namespace {
 
 using enum duckdb::CompressionType;
 
-uint64_t AlignedPosition(duckdb::WriteStream& out) {
-  constexpr duckdb::data_t kZeros[8]{};
-  if (const auto misalign = out.Position() % sizeof(kZeros); misalign != 0) {
-    out.WriteData(kZeros, sizeof(kZeros) - misalign);
-  }
-  return out.Position();
-}
-
-uint64_t AppendAligned(duckdb::WriteStream& out, std::string_view bytes) {
-  const auto offset = AlignedPosition(out);
-  out.WriteData(duckdb::const_data_ptr_cast(bytes.data()), bytes.size());
-  return offset;
-}
-
-void WriteBytes(ReadContext& source, uint64_t offset, uint64_t size,
-                duckdb::WriteStream& out) {
+uint64_t AppendBytes(ReadContext& source, uint64_t offset, uint64_t size,
+                     ColFileWriter& out) {
   if (const auto* bytes = source.TryReadStable(offset, size)) {
-    out.WriteData(bytes, size);
-    return;
+    const std::string_view part{reinterpret_cast<const char*>(bytes), size};
+    return out.AppendAligned({&part, 1});
   }
   const auto* file = source.File();
   SDB_ASSERT(file != nullptr);
   const auto& blocks = file->Blocks();
+  std::vector<duckdb::FilePin> pins;
+  std::vector<std::string_view> parts;
   for (const auto end = offset + size; offset != end;) {
     const auto piece =
       std::min<uint64_t>(end, blocks.BlockStart(blocks.BlockOf(offset) + 1)) -
       offset;
-    const auto pin = file->Pin(offset, piece);
-    out.WriteData(pin.Ptr(), piece);
+    const auto& pin = pins.emplace_back(file->Pin(offset, piece));
+    parts.emplace_back(reinterpret_cast<const char*>(pin.Ptr()), piece);
     offset += piece;
   }
+  return out.AppendAligned(parts);
 }
-
-class BlockReadAhead {
- public:
-  BlockReadAhead(const ReadContext& source,
-                 std::span<const ColumnBlockMeta> blocks) noexcept
-    : _file{source.File()}, _blocks{blocks} {}
-
-  void At(size_t block) {
-    if (_file == nullptr || block < _next || _end == _blocks.size()) {
-      return;
-    }
-    std::vector<duckdb::FileRange> ranges;
-    uint64_t bytes = 0;
-    auto shared = std::numeric_limits<uint64_t>::max();
-    const auto from = std::max(block, _end);
-    auto end = from;
-    for (; end != _blocks.size() && bytes < kWindow; ++end) {
-      const auto& m = _blocks[end];
-      if (m.shared_size != 0 && m.shared_offset != shared) {
-        shared = m.shared_offset;
-        ranges.push_back({.offset = m.shared_offset, .size = m.shared_size});
-        bytes += m.shared_size;
-      }
-      if (m.byte_size != 0) {
-        ranges.push_back({.offset = m.file_offset, .size = m.byte_size});
-        bytes += m.byte_size;
-      }
-    }
-    _next = from + (end - from) / 2;
-    _end = end;
-    _file->Prefetch(ranges);
-  }
-
- private:
-  static constexpr uint64_t kWindow = duckdb::ExternalFileCache::MAX_READ_AHEAD;
-
-  const duckdb::InputFile* _file;
-  std::span<const ColumnBlockMeta> _blocks;
-  size_t _next = 0;
-  size_t _end = 0;
-};
 
 void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
                     duckdb::idx_t count) {
@@ -156,7 +107,7 @@ struct SharedBlock {
 
 void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
                   uint64_t tuple_count, std::string_view bytes,
-                  SharedBlock shared, WriteContext& ctx,
+                  SharedBlock shared, ColFileWriter& blocks,
                   std::vector<ColumnBlockMeta>& sink) {
   if (tuple_count == 0) {
     return;
@@ -168,7 +119,7 @@ void CaptureBlock(const codecs::Codec& codec, duckdb::BaseStatistics stats,
   };
   if (!bytes.empty()) {
     SDB_ASSERT(bytes.size() <= std::numeric_limits<uint32_t>::max());
-    m.file_offset = AppendAligned(ctx.Out(), bytes);
+    m.file_offset = blocks.AppendAligned({&bytes, 1});
     m.byte_size = bytes.size();
     m.shared_offset = shared.offset;
     m.shared_size = shared.size;
@@ -321,11 +272,13 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
       needs_validity || codec.decompression.validity ==
                           codecs::CompressionValidity::RequiresValidity;
     if (!shared_bytes.empty() && shared != shared_bytes) {
-      staged = {AppendAligned(ctx.Out(), shared_bytes), shared_bytes.size()};
+      staged = {ctx.Blocks().AppendAligned({&shared_bytes, 1}),
+                shared_bytes.size()};
       shared = shared_bytes;
     }
     CaptureBlock(codec, std::move(stats), block_rows, bytes,
-                 shared_bytes.empty() ? SharedBlock{} : staged, ctx, sink);
+                 shared_bytes.empty() ? SharedBlock{} : staged, ctx.Blocks(),
+                 sink);
   };
   codecs::ColumnDataCheckpointData data{
     .type = type,
@@ -581,11 +534,13 @@ void ColumnWriter::SealColumn(
 
 ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
                            duckdb::LogicalType type,
-                           const ColumnWriterOptions& options, bool deferred)
+                           const ColumnWriterOptions& options, bool deferred,
+                           uint64_t first_row)
   : _owner{&owner},
     _id{id},
     _type{std::move(type)},
     _options{options},
+    _row_start{first_row},
     _deferred{deferred} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
@@ -621,6 +576,42 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
   }
 }
 
+void ColumnWriter::Reorder(std::span<const uint32_t> new2old) {
+  SDB_ASSERT(_deferred && _row_start == 0 && _ingest.empty());
+  SDB_ASSERT(new2old.empty() || _staged_rows == new2old.size());
+  if (new2old.empty()) {
+    return;
+  }
+  const auto rows = static_cast<duckdb::idx_t>(_staged_rows);
+  auto staged = std::exchange(_staged, {});
+  auto caches = std::exchange(_staged_caches, {});
+  const auto chunks = std::exchange(_staged_chunks, 0);
+  _staged_rows = 0;
+  duckdb::Vector all{_type, rows};
+  duckdb::idx_t at = 0;
+  for (duckdb::idx_t c = 0; c != chunks; ++c) {
+    CertifyPayloads(staged[c].data);
+    duckdb::ImmutableStrings::Copy(staged[c].data, all, staged[c].count, 0, at);
+    at += staged[c].count;
+  }
+  duckdb::FlatVector::SetSize(all, rows);
+  staged.clear();
+  caches.clear();
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+  for (duckdb::idx_t first = 0; first < rows; first += STANDARD_VECTOR_SIZE) {
+    const auto n = std::min<duckdb::idx_t>(STANDARD_VECTOR_SIZE, rows - first);
+    for (duckdb::idx_t i = 0; i != n; ++i) {
+      sel.set_index(i, new2old[first + i]);
+    }
+    const duckdb::Vector slice{all, sel, n};
+    Stage(n, [&](WriteChunk& back, duckdb::idx_t off, duckdb::idx_t take) {
+      duckdb::ImmutableStrings::Copy(slice, back.data, off + take,
+                                     /*source_offset=*/off,
+                                     /*target_offset=*/back.count);
+    });
+  }
+}
+
 void ColumnWriter::OpenRowGroup() noexcept {
   _rg_rows = _owner->RowGroupRows(_row_start, _options.row_group_size);
 }
@@ -630,6 +621,11 @@ WriteChunk& ColumnWriter::OpenChunk() {
       _staged[_staged_chunks - 1].count < duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
     return _staged[_staged_chunks - 1];
   }
+  if (_budget && _staged_chunks != 0 && !_deferred &&
+      !_budget->Grow(StagedBytes(), _staged_chunks)) {
+    SealRowGroup();
+  }
+  SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
     auto& alloc = duckdb::Allocator::Get(_owner->Database());
     auto& cache = _staged_caches.emplace_back(
@@ -778,11 +774,21 @@ void ColumnWriter::PadNullsTo(uint64_t target_row) {
   }
 }
 
-bool ColumnWriter::LayoutMatches(const ColumnReader& column) const noexcept {
-  return CopyableType(_type) && !_deferred && !column.InMemory() &&
-         !column.Patched() && column.Type() == _type &&
-         !(_options.skip_validity && column.HasValidity()) &&
-         column.CompressionLevel() == _options.codec_params.compression_level;
+bool ColumnWriter::CopiesBlocks(const ColumnReader& column,
+                                const duckdb::LogicalType& type,
+                                const ColumnWriterOptions& options) {
+  if (options.distinct != DistinctStats::None || column.Type() != type ||
+      column.CompressionLevel() != options.codec_params.compression_level) {
+    return false;
+  }
+  if (type.id() == duckdb::LogicalTypeId::ARRAY) {
+    const auto& elements = *column.Child();
+    return CopyableType(elements.Type()) && CopyableWithoutNulls(column) &&
+           CopyableWithoutNulls(elements);
+  }
+  return CopyableType(type) && !column.InMemory() && !column.Patched() &&
+         !(options.skip_validity && column.HasValidity()) &&
+         absl::c_any_of(column.DataBlocks(), SelfContained);
 }
 
 duckdb::CompressionType ColumnWriter::ForcedCodec() const {
@@ -828,12 +834,11 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     .tuple_count = block.tuple_count,
     .codec = block.codec,
   };
-  auto& ctx = WriteCtx();
+  auto& out = WriteCtx().Blocks();
   if (block.shared_size != 0) {
     if (_shared_source != &source || _shared_from != block.shared_offset) {
-      auto& out = ctx.Out();
-      _shared_to = AlignedPosition(out);
-      WriteBytes(source, block.shared_offset, block.shared_size, out);
+      _shared_to =
+        AppendBytes(source, block.shared_offset, block.shared_size, out);
       _shared_source = &source;
       _shared_from = block.shared_offset;
     }
@@ -841,12 +846,37 @@ void ColumnWriter::CopyBlock(const ColumnBlockMeta& block, ReadContext& source,
     m.shared_size = block.shared_size;
   }
   if (block.byte_size != 0) {
-    auto& out = ctx.Out();
-    m.file_offset = AlignedPosition(out);
+    m.file_offset =
+      AppendBytes(source, block.file_offset, block.byte_size, out);
     m.byte_size = block.byte_size;
-    WriteBytes(source, block.file_offset, block.byte_size, out);
   }
   sink.push_back(std::move(m));
+}
+
+void BlockReadAhead::At(size_t block) {
+  if (_file == nullptr || block < _next || _end == _blocks.size()) {
+    return;
+  }
+  std::vector<duckdb::FileRange> ranges;
+  uint64_t bytes = 0;
+  auto shared = std::numeric_limits<uint64_t>::max();
+  const auto from = std::max(block, _end);
+  auto end = from;
+  for (; end != _blocks.size() && bytes < kWindow; ++end) {
+    const auto& m = _blocks[end];
+    if (m.shared_size != 0 && m.shared_offset != shared) {
+      shared = m.shared_offset;
+      ranges.push_back({.offset = m.shared_offset, .size = m.shared_size});
+      bytes += m.shared_size;
+    }
+    if (m.byte_size != 0) {
+      ranges.push_back({.offset = m.file_offset, .size = m.byte_size});
+      bytes += m.byte_size;
+    }
+  }
+  _next = from + (end - from) / 2;
+  _end = end;
+  _file->Prefetch(ranges);
 }
 
 bool ColumnWriter::ValidityCopyable(const ColumnReader& column, uint64_t first,
@@ -933,19 +963,14 @@ bool ColumnWriter::CopyRows(uint64_t start_row, ColumnSource& from,
     return true;
   }
 
+  if (_deferred || !CopiesBlocks(column, _type, _options)) {
+    return DecodeRows(from, first, count, progress);
+  }
   const auto* elements =
     _type.id() == duckdb::LogicalTypeId::ARRAY ? column.Child() : nullptr;
-  const bool layout_matches =
-    elements ? !_deferred && column.Type() == _type &&
-                 CopyableType(elements->Type()) &&
-                 column.CompressionLevel() ==
-                   _options.codec_params.compression_level &&
-                 CopyableWithoutNulls(column) && CopyableWithoutNulls(*elements)
-             : LayoutMatches(column);
   const auto& data = elements ? *elements : column;
   const auto blocks = data.DataBlocks();
-  if (!layout_matches || _options.distinct != DistinctStats::None ||
-      blocks.empty()) {
+  if (blocks.empty()) {
     return DecodeRows(from, first, count, progress);
   }
 
@@ -1047,6 +1072,9 @@ void ColumnWriter::SealStaged(const WriteRows& rows) {
 void ColumnWriter::SealRowGroup() {
   if (_staged_rows == 0) {
     return;
+  }
+  if (_budget) {
+    _budget->Sealed(StagedBytes(), _staged_rows);
   }
   std::span<WriteChunk> chunks{_staged.data(), _staged_chunks};
   DropAllValidMask(chunks.back());

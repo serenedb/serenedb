@@ -198,6 +198,18 @@ QueryResultState QueryResult::ExecuteTask(std::function<void()> on_reschedule_ar
 	return context->ExecuteTaskInternal(*lock, *this, std::move(on_reschedule_arg));
 }
 
+void QueryResult::OnFinished(std::function<void()> on_finished) {
+	if (context) {
+		auto lock = LockContext();
+		if (IsOpenInternal(*lock)) {
+			on_finished = context->GetExecutor().SetOnFinished(std::move(on_finished));
+		}
+	}
+	if (on_finished) {
+		on_finished();
+	}
+}
+
 void QueryResult::Close() {
 	if (buffer) {
 		buffer->Close();

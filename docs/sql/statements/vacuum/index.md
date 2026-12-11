@@ -40,6 +40,8 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](../create_index/index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with standard options such as `ANALYZE`. The options fall into three families.
 
+Once one of these statements returns, every statement that starts afterwards, in any session, sees the storage it left: the segments a flush wrote, the merged segments of a compaction and the `rowid` values that come with them.
+
 ### Flushing — `FLUSH_*`
 
 A committed `INSERT`, `UPDATE` or `DELETE` is visible to every snapshot taken after its commit, full-text search included, whether or not it was flushed. A table holds its most recent writes in memory and writes them to its on-disk segments later. `FLUSH_*` writes them now; `FLUSH_INDEX` flushes the table the index belongs to, and does nothing for an index on a view. It does not change query results:
@@ -52,7 +54,7 @@ A committed `INSERT`, `UPDATE` or `DELETE` is visible to every snapshot taken af
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_008" />
 
-Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../indexes/inverted/maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time.
+Tables and inverted indexes on views also compact in the background by default (see [Background compaction](../../indexes/inverted/maintenance.md#background-compaction)); `COMPACT_*` merges on demand, including when background compaction is disabled. A table is merged into a single segment; a table with a [sort key](../create_table/index.md#sort-keys) and more than 1024 segments is merged in rounds. Set `sdb_compact_target_segments` to `N` to stop at `N` segments instead: the segments are split into `N` disjoint groups and each group is merged into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, so a larger `N` finishes sooner and holds more merges in memory at a time. Each merge uses at most `threads` CPU cores and shares them with the session's other work; cancelling the statement or reaching `statement_timeout` stops the merges in progress, and the groups merged before that keep their merged segments.
 
 <SqlLogicTest id="sql/statements/vacuum/index/example_011" />
 

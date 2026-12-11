@@ -1,0 +1,53 @@
+# VACUUM (COMPACT_TABLE) merges a sorted table into one segment also when it has
+# more segments than one merge in key order takes: the merges' results are
+# merged again. The fault point lets a merge here take at most 4 segments.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE scm (k INTEGER, v VARCHAR) SORTED BY (k) WITH (compaction_interval = 0);
+
+loop s 0 40
+
+statement ok
+INSERT INTO scm SELECT ((${s} * 100 + n) * 1237) % 4000, 'v' || ${s} FROM range(100) t(n);
+
+statement ok
+VACUUM (FLUSH_TABLE) scm;
+
+endloop
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments FROM scm;
+----
+segments
+40
+
+statement ok
+SET sdb_faults = 'sorted_merge_4_inputs_max';
+
+statement ok
+SET threads = 4;
+
+statement ok
+VACUUM (COMPACT_TABLE) scm;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, sum(k) AS keys FROM scm;
+----
+segments	rows	keys
+1	4000	7998000
+
+query
+SELECT count(*) AS misplaced FROM (
+  SELECT k, row_number() OVER (ORDER BY rowid) - 1 AS position FROM scm
+) WHERE k <> position;
+----
+misplaced
+0

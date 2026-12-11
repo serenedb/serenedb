@@ -23,7 +23,6 @@
 #include <memory>
 #include <span>
 #include <vector>
-#include <yaclib/algo/wait_group.hpp>
 #include <yaclib/async/future.hpp>
 
 #include "search/store.h"
@@ -31,7 +30,7 @@
 namespace sdb::search {
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store);
-yaclib::Future<> MaintenanceLoop(yaclib::WaitGroup<>& jobs);
+yaclib::Future<> MaintenanceLoop();
 
 void DoCleanup(Store& idx);
 void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);

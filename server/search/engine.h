@@ -21,14 +21,18 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
+#include <absl/synchronization/mutex.h>
 
-#include <algorithm>
-#include <atomic>
-#include <cstdint>
+#include <cstddef>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
+#include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
 namespace sdb {
@@ -43,25 +47,48 @@ class SearchEngine;
 
 const irs::Workers& BuildWorkers();
 
+struct MergeWorkers {
+  duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  size_t threads = 1;
+};
+
+[[nodiscard]] MergeWorkers MergeWorkersOf(duckdb::ClientContext& context);
+
+class MergeContexts final {
+  struct Idle {
+    duckdb::unique_ptr<duckdb::Connection> connection;
+    duckdb::shared_ptr<duckdb::SchedulerAccount> account;
+  };
+
+ public:
+  class [[nodiscard]] Lease {
+   public:
+    Lease(MergeContexts& pool, const MergeWorkers& workers);
+    ~Lease();
+
+    Lease(const Lease&) = delete;
+    Lease& operator=(const Lease&) = delete;
+
+    duckdb::ClientContext& operator*() const noexcept {
+      return *_idle.connection->context;
+    }
+
+   private:
+    MergeContexts& _pool;
+    Idle _idle;
+  };
+
+  void Close();
+
+ private:
+  absl::Mutex _mutex;
+  std::vector<Idle> _idle ABSL_GUARDED_BY(_mutex);
+  bool _closed ABSL_GUARDED_BY(_mutex) = false;
+};
+
 class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
-  inline static std::atomic<uint32_t> gCompactionThreads{0};
-
-  static uint32_t MaxAnnBuildWorkers() noexcept;
-  static uint32_t MaxAnnWorkersPerBuild() noexcept {
-    return std::clamp<uint32_t>(
-      static_cast<uint32_t>(DefaultConcurrentCompactions()), 1, 16);
-  }
-
-  static int DefaultConcurrentCompactions() noexcept;
-  static int MaxConcurrentCompactions() noexcept {
-    const auto set = gCompactionThreads.load(std::memory_order_relaxed);
-    return set != 0 ? static_cast<int>(set) : DefaultConcurrentCompactions();
-  }
-  static void SetConcurrentCompactions(uint32_t count) noexcept {
-    gCompactionThreads.store(count, std::memory_order_relaxed);
-  }
 
   explicit SearchEngine(Runtime& runtime);
   ~SearchEngine() {
@@ -86,74 +113,26 @@ class SearchEngine final {
     };
   }
   const irs::Workers& BuildWorkers() const noexcept { return _build_workers; }
-  const irs::Workers& ManualWorkers() const noexcept { return _manual_workers; }
   void ParallelSnapshot(size_t count, absl::FunctionRef<void(size_t)> body);
 
-  // Reserve / release one of the MaxConcurrentCompactions() slots. A fan-out
-  // sub-task holds a slot only while CompactUnsafe runs.
-  bool TryAcquireCompaction() noexcept {
-    const int cap = MaxConcurrentCompactions();
-    auto cur = _running_compactions.load(std::memory_order_relaxed);
-    while (cur < cap) {
-      if (_running_compactions.compare_exchange_weak(
-            cur, cur + 1, std::memory_order_acq_rel,
-            std::memory_order_relaxed)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  void ReleaseCompaction() noexcept {
-    _running_compactions.fetch_sub(1, std::memory_order_release);
-  }
+  MergeWorkers BackgroundMerges() const;
+  MergeContexts& Merges() noexcept { return _merges; }
 
-  uint32_t AcquireCompactionWorkers(uint32_t want, uint32_t held) noexcept {
-    uint32_t grant = held == 0 ? 1U : 0U;
-    while (grant < want && TryAcquireCompaction()) {
-      ++grant;
-    }
-    return grant;
-  }
-  void ReleaseCompactionWorkers(uint32_t held) noexcept {
-    for (uint32_t worker = 1; worker < held; ++worker) {
-      ReleaseCompaction();
-    }
-  }
-
-  // Free global slots right now. The coordinator throttles merge size when this
-  // is low (occupancy backpressure) so the pool always drains.
-  int FreeCompactionSlots() const noexcept {
-    const int cur = _running_compactions.load(std::memory_order_acquire);
-    return std::max(0, MaxConcurrentCompactions() - cur);
-  }
+  [[nodiscard]] bool EnterMerge();
+  void LeaveMerge() noexcept;
 
  private:
   Runtime& _runtime;
   irs::Workers _build_workers;
-  irs::Workers _manual_workers;
-  std::atomic<int> _running_compactions{0};
-  // Live loop futures plus one baseline token held for the engine's lifetime:
-  // loops come and go with CREATE/DROP, and a transient zero would complete the
-  // group for good. Stop() Done()s the token, then Waits.
+  duckdb::shared_ptr<duckdb::SchedulerAccount> _merge_account;
+  MergeContexts _merges;
+  absl::Mutex _merging_mutex;
+  size_t _merging ABSL_GUARDED_BY(_merging_mutex) = 0;
+  bool _merging_closed ABSL_GUARDED_BY(_merging_mutex) = false;
   yaclib::WaitGroup<> _loops{1};
 };
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
-
-class [[nodiscard]] ManualCompactionSlot {
- public:
-  explicit ManualCompactionSlot(SearchEngine& engine) noexcept;
-  ~ManualCompactionSlot();
-
-  ManualCompactionSlot(const ManualCompactionSlot&) = delete;
-  ManualCompactionSlot& operator=(const ManualCompactionSlot&) = delete;
-
-  const irs::Workers& BuildWorkers() const noexcept;
-
- private:
-  SearchEngine& _engine;
-  bool _held;
-};
 
 }  // namespace search
 }  // namespace sdb

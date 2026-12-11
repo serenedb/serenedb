@@ -479,13 +479,15 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   const auto first_map = w.own_maps.size();
   for (const auto& segment : trx->Flush(/*sync=*/true)) {
     const auto docs = segment.segment->Docs();
-    w.own_maps.push_back({
-      .source = rows_id,
-      .target = segment.segment->Id(),
-      .mask = mask,
-      .rank_begin = rank,
-      .rank_end = static_cast<irs::doc_id_t>(rank + docs),
-    });
+    irs::AppendDocMaps(
+      {
+        .source = rows_id,
+        .target = segment.segment->Id(),
+        .mask = mask,
+        .rank_begin = rank,
+        .rank_end = static_cast<irs::doc_id_t>(rank + docs),
+      },
+      segment.fed_docs, w.own_maps);
     rank += docs;
     w.own_segments.push_back(segment);
   }
@@ -916,11 +918,10 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
         mapped[group.segment].Merge(group.docs);
         continue;
       }
-      for (const auto& map : w.own_maps) {
-        if (map.source == group.segment) {
-          irs::MapDocs(map, group.docs, mapped[map.target]);
-        }
-      }
+      irs::MapDocs(irs::MapsOf(w.own_maps, group.segment), group.docs,
+                   [&](const irs::DocMap& map) -> irs::DocumentMaskBuilder& {
+                     return mapped[map.target];
+                   });
     }
     auto translated = std::make_shared<irs::DocRemoval>();
     for (auto& [id, docs] : mapped) {
@@ -2238,11 +2239,13 @@ void Writes::Apply(duckdb::ClientContext& context, Tick tick,
     if (w.prepared) {
       try {
         auto& table = *w.store;
-        if (!w.commit.segments.empty()) {
-          w.store->NudgeCompaction();
-        }
+        const bool added = !w.commit.segments.empty();
+        SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_apply");
         if (table.Apply(context, tick, std::move(w.commit))) {
           QueueReleaseCleanup(w.store, tick);
+        }
+        if (added) {
+          table.NudgeCompaction();
         }
       } catch (const std::exception& e) {
         SDB_FATAL(

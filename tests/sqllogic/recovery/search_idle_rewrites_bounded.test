@@ -1,0 +1,133 @@
+control substitution on
+
+statement ok
+CREATE TABLE sirb_pair (id INT, body TEXT)
+WITH (compaction_interval = 200, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO sirb_pair SELECT i, 'row ' || i FROM range(30000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) sirb_pair;
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO sirb_pair SELECT i, 'row ' || i FROM range(30000, 37500) t(i);
+
+statement ok
+RESET threads;
+
+statement ok
+VACUUM (FLUSH_TABLE) sirb_pair;
+
+sleep 3s
+
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE metric = 'num_segments' AND relation_id = 'sirb_pair'::regclass;
+----
+segments
+2
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT value AS segments FROM sdb_metrics
+WHERE metric = 'num_segments' AND relation_id = 'sirb_pair'::regclass;
+----
+segments
+1
+
+statement ok
+CREATE TABLE sirb_few (id INT, body TEXT)
+WITH (compaction_interval = 200, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO sirb_few SELECT i, 'row ' || i FROM range(30000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) sirb_few;
+
+statement ok
+DELETE FROM sirb_few WHERE id = 0;
+
+query ok retry 8 backoff 500ms
+SELECT (SELECT value FROM sdb_metrics WHERE metric = 'num_docs' AND relation_id = 'sirb_few'::regclass) AS docs,
+       (SELECT value FROM sdb_metrics WHERE metric = 'num_live_docs' AND relation_id = 'sirb_few'::regclass) AS live;
+----
+docs	live
+29999	29999
+
+statement ok
+CREATE TABLE sirb_some (id INT, body TEXT)
+WITH (compaction_interval = 200, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO sirb_some SELECT i, 'row ' || i FROM range(30000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) sirb_some;
+
+statement ok
+DELETE FROM sirb_some WHERE id % 20 = 0;
+
+query ok retry 8 backoff 500ms
+SELECT (SELECT value FROM sdb_metrics WHERE metric = 'num_docs' AND relation_id = 'sirb_some'::regclass) AS docs,
+       (SELECT value FROM sdb_metrics WHERE metric = 'num_live_docs' AND relation_id = 'sirb_some'::regclass) AS live;
+----
+docs	live
+28500	28500
+
+query
+SELECT count(*) AS n FROM sirb_pair;
+----
+n
+37500
+
+query
+SELECT count(*) AS n, min(id) AS lo FROM sirb_few;
+----
+n	lo
+29999	1
+
+query
+SELECT count(*) AS n, min(id) AS lo FROM sirb_some;
+----
+n	lo
+28500	1
+
+statement ok
+CREATE TABLE sirb_patched (id INT PRIMARY KEY, body TEXT)
+WITH (compaction_interval = 200, compaction_floor_segment_bytes = 1);
+
+statement ok
+INSERT INTO sirb_patched SELECT i, 'row ' || i FROM range(30000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) sirb_patched;
+
+statement ok
+CREATE TEMP TABLE sirb_patched_files AS SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col');
+
+statement ok
+UPDATE sirb_patched SET body = body || '!' WHERE id % 20 = 0;
+
+sleep 3s
+
+query
+SELECT count(*) AS new_files FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col') EXCEPT SELECT file FROM sirb_patched_files);
+----
+new_files
+0
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) > 0 AS folded FROM (SELECT file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*.col') EXCEPT SELECT file FROM sirb_patched_files);
+----
+folded
+t
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE body LIKE '%!') AS updated FROM sirb_patched;
+----
+n	updated
+30000	1500

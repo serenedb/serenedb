@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
-#include <limits>
 #include <utility>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
@@ -186,10 +185,8 @@ void PieceTermReader::Add(bytes_view term, const PostingMeta& meta) {
 }
 
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
-  SDB_ENSURE(total_freq <= std::numeric_limits<uint32_t>::max(),
-             "piece: total frequency ", total_freq, " exceeds uint32_t::max");
   _docs = docs;
-  _freq.value = static_cast<uint32_t>(total_freq);
+  _total_term_freq = total_freq;
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
@@ -296,13 +293,6 @@ void PieceTermReader::SampleTerms(
 
 PostingsHandles PieceTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
-}
-
-Attribute* PieceTermReader::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
 }
 
 TermPostings::ptr PieceTermReader::PostingsOf(IndexFeatures features,

@@ -69,7 +69,7 @@ SegmentNormsWriter::SegmentNormsWriter(FileTracker& tracker) {
 NormColumnWriter& SegmentNormsWriter::Add(field_id id,
                                           uint32_t row_group_size) {
   auto& writer = *_writers.emplace_back(std::make_unique<NormColumnWriter>(
-    id, row_group_size,
+    id, _deferred ? 0 : row_group_size,
     [this]() -> duckdb::WriteStream& { return _out.Get(); }));
   _by_id.emplace(id, &writer);
   return writer;
@@ -81,15 +81,43 @@ NormColumnWriter& SegmentNormsWriter::Open(field_id id,
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
     return *it->second;
   }
+  if (_deferred) {
+    SDB_ASSERT(_row_group_size == 0 || _row_group_size == row_group_size);
+    _row_group_size = row_group_size;
+  }
   return Add(id, row_group_size);
 }
 
 NormColumnWriter& SegmentNormsWriter::Stream(field_id id) {
-  SDB_ASSERT(!_by_id.contains(id));
+  SDB_ASSERT(!_deferred && !_by_id.contains(id));
   return Add(id, 0);
 }
 
+void SegmentNormsWriter::Reorder(uint64_t rows,
+                                 std::span<const uint32_t> new2old) {
+  SDB_ASSERT(_deferred && !_reordered);
+  _reordered = true;
+  for (auto& writer : _writers) {
+    writer->PadTo(rows);
+    writer->Reorder(new2old, _row_group_size);
+  }
+}
+
+uint64_t SegmentNormsWriter::StagedBytes() const noexcept {
+  if (!_deferred || _reordered) {
+    return 0;
+  }
+  uint64_t bytes = 0;
+  for (const auto& writer : _writers) {
+    bytes += writer->StagedBytes();
+  }
+  return bytes;
+}
+
 WrittenNorms SegmentNormsWriter::Commit(uint64_t rows) {
+  if (_deferred && !_reordered) {
+    Reorder(rows, {});
+  }
   WrittenNorms written;
   written.specs.reserve(_writers.size());
   for (auto& writer : _writers) {

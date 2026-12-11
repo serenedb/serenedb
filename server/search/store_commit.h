@@ -202,7 +202,4 @@ class LiveSegments {
   std::vector<Segment> _segments;
 };
 
-std::shared_ptr<StoreEntry> PieceEntry(irs::WrittenSegment piece,
-                                       uint64_t first);
-
 }  // namespace sdb::search

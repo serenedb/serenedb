@@ -89,9 +89,10 @@ inline std::shared_ptr<const search::StoreVersion> VersionOf(
   std::span<const irs::WrittenSegment> segments,
   const search::StoreVersion* prev = nullptr) {
   auto version = std::make_shared<search::StoreVersion>();
-  for (const auto& [segment, deleted] : segments) {
-    version->entries.push_back(std::make_shared<const search::StoreEntry>(
-      search::StoreEntry{.segment = segment, .deleted = deleted}));
+  for (const auto& written : segments) {
+    version->entries.push_back(
+      std::make_shared<const search::StoreEntry>(search::StoreEntry{
+        .segment = written.segment, .deleted = written.deleted}));
   }
   version->Seal(prev);
   return version;

@@ -40,7 +40,10 @@ public:
 	void Initialize(const vector<BoundOrderByNode> &orders, const LogicalType &type, bool has_payload);
 	static SortKeyType GetSortKeyType(const vector<BoundOrderByNode> &orders, const LogicalType &type,
 	                                  bool has_payload);
+	static SortKeyType GetSortKeyType(idx_t sort_width, const LogicalType &type, bool has_payload);
 	static idx_t GetSortKeyWidth(const vector<BoundOrderByNode> &orders);
+	static idx_t GetSortKeyWidth(const vector<LogicalType> &types);
+	static idx_t GetSortKeyWidth(const LogicalType &type);
 
 	//! Returns the number of data columns
 	inline idx_t ColumnCount() const {

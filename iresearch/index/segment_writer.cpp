@@ -25,16 +25,19 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <optional>
 #include <utility>
 
 #include "iresearch/formats/column/hot_column_reader.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
@@ -73,7 +76,9 @@ SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
     _fields{
       InverterMemory{duckdb::BufferManager::GetBufferManager(_directory->Db())
                        .GetBufferAllocator(),
-                     IResourceManager::gNoop}} {}
+                     IResourceManager::gNoop}} {
+  SDB_ASSERT(!_options.sort || !_options.sort->empty());
+}
 
 SegmentWriter::~SegmentWriter() { ResetState(); }
 
@@ -101,7 +106,21 @@ void SegmentWriter::Rollback() noexcept {
 }
 
 size_t SegmentWriter::MemoryActive() const noexcept {
-  return _removed.ByteSize() + _fields.MemoryActive();
+  const auto held = _removed.ByteSize() + _fields.MemoryActive();
+  if (!_options.sort || !_col_writer) {
+    return held;
+  }
+  const auto staged = _col_writer->Staged();
+  const auto norms = _norms_writer ? _norms_writer->StagedBytes() : 0;
+  const uint64_t rows = _docs;
+  const auto sort = FlushOrderBytes(*_options.sort, *_col_writer, rows);
+  if (sort == 0) {
+    return held + staged.total + norms;
+  }
+  const auto order = rows * 2 * sizeof(doc_id_t);
+  const auto largest = std::max<uint64_t>(staged.largest, norms);
+  const auto columns = staged.total + norms + std::max(sort, largest + order);
+  return held + std::max(columns, order + _fields.ReorderBytes());
 }
 
 bool SegmentWriter::Remove(doc_id_t doc) noexcept {
@@ -122,9 +141,11 @@ void SegmentWriter::Start(uint64_t id) {
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
-  _col_writer->SetDeferredSeal(_deferred);
+  _col_writer->SetDeferredSeal(_deferred || _options.sort);
   _col_writer->SetFieldOptions(active);
-  _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
+  auto& norms = _norms_writer.emplace(tracker);
+  norms.SetDeferred(_options.sort != nullptr);
+  _fields.SetNormsWriter(&norms);
   _fields.SetFieldOptions(active);
 }
 
@@ -136,22 +157,38 @@ void SegmentWriter::Keep(const Segment& base, SegmentPart part) {
   }
 }
 
-std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved() {
+std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved(
+  const DocOrder& order) {
   if (_removed.Empty()) {
     return nullptr;
   }
-  return std::make_shared<const DocumentMask>(std::move(_removed).Finish());
+  if (order.Empty()) {
+    return std::make_shared<const DocumentMask>(std::move(_removed).Finish());
+  }
+  DocumentMaskBuilder sorted;
+  std::move(_removed).Finish().ForEachRun([&](doc_id_t first, doc_id_t end) {
+    order.MaskRows(sorted, first - doc_limits::min(), end - doc_limits::min());
+    return true;
+  });
+  return std::make_shared<const DocumentMask>(std::move(sorted).Finish());
 }
 
 WrittenSegment SegmentWriter::Flush() {
   SDB_ASSERT(_tracker && (_col_writer || KeepsColumns()));
   _fields.FinalizeNorms();
   CopyColumns();
+  DocOrder order;
   std::shared_ptr<SegmentReader> columns;
   if (_col_writer) {
-    _col_writer->Commit(_docs);
+    if (_options.sort && !_kept.from) {
+      order = MakeDocOrder(FlushOrder(*_options.sort, *_col_writer, _docs));
+    }
+    _col_writer->Commit(_docs, order.new2old);
     columns = _col_writer->TakeReader();
     _col_writer.reset();
+  }
+  if (!order.Empty()) {
+    _norms_writer->Reorder(_docs, order.new2old);
   }
 
   IndexInputs index;
@@ -174,7 +211,7 @@ WrittenSegment SegmentWriter::Flush() {
         .clusters = idx.Clusters(),
       };
       try {
-        _fields.Flush(*_field_writer, state);
+        _fields.Flush(*_field_writer, state, order);
       } catch (...) {
         _field_writer.reset();
         throw;
@@ -186,7 +223,8 @@ WrittenSegment SegmentWriter::Flush() {
   WrittenSegment written{
     .segment = OpenWritten(_directory, *_tracker, _id, _docs,
                            std::move(columns), std::move(index), _kept),
-    .deleted = TakeRemoved(),
+    .deleted = TakeRemoved(order),
+    .fed_docs = std::move(order.old2doc),
   };
   ResetState();
   return written;
@@ -200,6 +238,9 @@ WrittenSegment SegmentWriter::Seal() {
   std::vector<std::unique_ptr<ColumnReader>> columns;
   HotChunkStats stats;
   for (auto& column : _col_writer->Snapshot(_docs)) {
+    for (auto& chunk : column.chunks) {
+      CertifyPayloads(chunk.data);
+    }
     columns.push_back(
       HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
   }
@@ -207,10 +248,10 @@ WrittenSegment SegmentWriter::Seal() {
     std::make_shared<SegmentReader>(_directory->Db(), std::move(columns));
   PieceFieldWriter field_writer{*reader, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = _docs};
-  _fields.Flush(field_writer, state);
+  _fields.Flush(field_writer, state, {});
   auto written =
     MakePiece(*_tracker, _id, _docs, std::move(reader), std::move(norms.norms),
-              field_writer.TakePostings(), TakeRemoved());
+              field_writer.TakePostings(), TakeRemoved({}));
   ResetState();
   return written;
 }

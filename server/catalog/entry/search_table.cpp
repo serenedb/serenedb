@@ -85,6 +85,7 @@
 #include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/schema.h"
+#include "catalog/sort_keys.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
 #include "connector/constraint_keys.h"
@@ -433,13 +434,14 @@ SearchTableEntry::SearchTableEntry(
   }
   BindOptions(*transaction.context, base.options, base.oid == 0);
   _options = ResolveOptions(base.options);
+  _sort_keys = ResolveSortKeys(*transaction.context, _columns, base.sort_keys);
   const bool fresh = !_storage;
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();
     _storage = std::make_shared<search::Store>(
       serene.Directory(), serene.StoragePath(transaction, *this, _tablespace),
       catalog.InMemory(), catalog.GetAttached().IsReadOnly(), catalog.GetOid(),
-      oid, _options, GetColumns());
+      oid, _options, GetColumns(), SortSpecOf(_sort_keys, GetColumns()));
     _storage->MergeIndexConfig(oid, PrimaryKeyConfig(*this));
   }
   auto [specs, referencing] = search::ResolveTableKeys(*this, transaction);
@@ -656,9 +658,11 @@ bool SearchTableEntry::PatchesColumns(
     const auto field = connector::TableColumnId(column);
     return irs::ColumnPatch::Patchable(column.Type()) &&
            !(config && config->ReadsColumn(field)) &&
-           absl::c_none_of(_keys, [&](const search::KeySpec& spec) {
-             return absl::c_contains(spec.key.columns, field);
-           });
+           absl::c_none_of(_keys,
+                           [&](const search::KeySpec& spec) {
+                             return absl::c_contains(spec.key.columns, field);
+                           }) &&
+           !SortsBy(column.Logical());
   });
 }
 
@@ -689,10 +693,11 @@ duckdb::unique_ptr<duckdb::CreateInfo> SearchTableEntry::GetInfo() const {
     RefreshTypeNames(view.Transaction(catalog.GetDatabase()), catalog,
                      info->dependencies);
   }
-  auto& options = info->Cast<duckdb::CreateTableInfo>().options;
+  auto& create = info->Cast<duckdb::CreateTableInfo>();
   for (auto& [name, value] : ExplicitOptions()) {
-    options.insert_or_assign(name, OptionConstant(value));
+    create.options.insert_or_assign(name, OptionConstant(value));
   }
+  create.sort_keys = SortOrdersOf(_sort_keys, GetColumns());
   info->tablespace_oid = _tablespace;
   return info;
 }
@@ -1389,6 +1394,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterRenameColumn(
   }
   auto definition = Definition();
   RenameColumn(definition->columns, definition->constraints, info);
+  definition->sort_keys = SortOrdersOf(_sort_keys, definition->columns);
   auto altered = Altered(context, info, std::move(definition));
   AlterTriggers(context, info, duckdb::Identifier{});
   return altered;
@@ -1646,6 +1652,9 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
                     ERR_MSG("Cannot drop column: column is a dependency of 1 "
                             "or more generated column(s)"));
   }
+  for (const auto column : dropped) {
+    RequireOutsideSortKey(column, "drop");
+  }
   std::vector<duckdb::QualifiedName> indexes;
   if (!IsReplay(info)) {
     DropColumnReaders(catalog.GetCatalogTransaction(context), *this, dropped,
@@ -1696,6 +1705,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnType(
     duckdb::Binder::CreateTableBinder(context, ParentSchema(context));
   const auto changed = GetColumnIndex(info.column_path[0]);
   RequireRetypable(context, *this, changed);
+  RequireOutsideSortKey(changed, "alter");
   auto conversion = BindConversion(*binder, context, info);
   if (!info.catalog_oid) {
     info.catalog_oid = catalog.GetDatabase().GetDatabaseManager().NextOid();
@@ -1774,6 +1784,23 @@ duckdb::unique_ptr<duckdb::Expression> SearchTableEntry::BindConversion(
         _columns.LogicalToPhysical(referenced[reference.Index()]).index;
     });
   return conversion;
+}
+
+bool SearchTableEntry::SortsBy(duckdb::LogicalIndex column) const {
+  return absl::c_any_of(
+    _sort_keys, [&](const SortKey& key) { return key.column == column; });
+}
+
+void SearchTableEntry::RequireOutsideSortKey(duckdb::LogicalIndex column,
+                                             std::string_view change) const {
+  if (SortsBy(column)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+      ERR_MSG("cannot ", change, " column \"",
+              _columns.GetColumn(column).Name().GetIdentifierName(),
+              "\" because it is part of the sort key of relation \"",
+              name.GetIdentifierName(), "\""));
+  }
 }
 
 void SearchTableEntry::BeginSchemaChange(duckdb::ClientContext& context) {

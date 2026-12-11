@@ -20,8 +20,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
+#include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
 
 namespace irs {
@@ -31,9 +34,34 @@ bool HasTerms(const FieldInverter* field) noexcept {
   return field && field->Log().Size() != 0;
 }
 
+std::span<const doc_id_t> SlotDocs(const ManagedVector<doc_id_t>& docs,
+                                   const DocOrder& order,
+                                   ManagedVector<doc_id_t>& remapped) {
+  if (order.Empty()) {
+    return docs;
+  }
+  remapped.resize(docs.size());
+  absl::c_transform(docs, remapped.begin(), [&](doc_id_t doc) {
+    return order.NewDoc(doc - doc_limits::min());
+  });
+  absl::c_sort(remapped);
+  return remapped;
+}
+
 }  // namespace
 
-void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
+uint64_t FieldsInverter::ReorderBytes() const noexcept {
+  uint64_t bytes = 0;
+  for (const auto& member : _terms) {
+    if (member.field) {
+      bytes = std::max(bytes, ReorderScratchBytes(*member.field));
+    }
+  }
+  return bytes;
+}
+
+void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
+                           const DocOrder& order) {
   IndexFeatures index_features{IndexFeatures::None};
   uint64_t keyed_dicts = 0;
 
@@ -70,6 +98,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
   ScatterScratch scratch{_mem.rm};
   ScatteredField scattered{_mem, scratch};
   ColumnarTermReader terms;
+  ManagedVector<doc_id_t> slot_docs{ManagedTypedAllocator<doc_id_t>{_mem.rm}};
 
   fw.prepare(state, keyed_dicts);
   for (const auto* item : sorted) {
@@ -80,13 +109,13 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state) {
       if (!IsTermMember(member)) {
         if (const auto& docs = _docs[entry.docs + DocIndex(member)];
             !docs.empty()) {
-          fw.WriteSlot(id, dict, {docs.data(), docs.size()});
+          fw.WriteSlot(id, dict, SlotDocs(docs, order, slot_docs));
         }
         continue;
       }
       if (const auto* field = _terms[entry.terms + TermIndex(member)].field;
           HasTerms(field)) {
-        scattered.Reset(*field);
+        scattered.Reset(*field, order);
         SDB_ASSERT(scattered.TermCount() != 0);
         terms.Reset(scattered);
         fw.write(dict, terms);

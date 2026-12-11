@@ -168,16 +168,17 @@ void TupleDataLayout::Initialize(const vector<BoundOrderByNode> &orders, const L
 	sort_width = GetSortKeyWidth(orders);
 	idx_t skippable_width = 0;
 	for (const auto &order : orders) {
-		const auto physical_type = order.expression->GetReturnType().InternalType();
-		if (!order.stats || order.stats->CanHaveNull() || !TypeIsConstantSize(physical_type) || skippable_width >= 7) {
+		const auto key_width = GetSortKeyWidth(order.expression->GetReturnType());
+		if (!order.stats || order.stats->CanHaveNull() || key_width == DConstants::INVALID_INDEX ||
+		    skippable_width >= 7) {
 			break;
 		}
 		// We don't have to sort by this byte, all values are valid
 		sort_skippable_bytes.emplace_back(skippable_width);
-		skippable_width += 1 + GetTypeIdSize(physical_type);
+		skippable_width += key_width;
 	}
 
-	sort_key_type = GetSortKeyType(orders, type, has_payload);
+	sort_key_type = GetSortKeyType(sort_width, type, has_payload);
 	switch (sort_key_type) {
 	case SortKeyType::NO_PAYLOAD_FIXED_8:
 		row_width = 8;
@@ -205,10 +206,9 @@ idx_t TupleDataLayout::GetSortKeyWidth(const vector<BoundOrderByNode> &orders) {
 	idx_t width = 0;
 	for (const auto &order : orders) {
 		const auto &logical_type = order.expression->GetReturnType();
-		const auto physical_type = logical_type.InternalType();
-		if (TypeIsConstantSize(physical_type)) {
-			// NULL byte + fixed-width type
-			width += 1 + GetTypeIdSize(physical_type);
+		const auto key_width = GetSortKeyWidth(logical_type);
+		if (key_width != DConstants::INVALID_INDEX) {
+			width += key_width;
 		} else if (logical_type == LogicalType::VARCHAR && order.stats &&
 		           StringStats::HasMaxStringLength(*order.stats)) {
 			// NULL byte + maximum string length + string delimiter
@@ -221,9 +221,33 @@ idx_t TupleDataLayout::GetSortKeyWidth(const vector<BoundOrderByNode> &orders) {
 	return width;
 }
 
+idx_t TupleDataLayout::GetSortKeyWidth(const vector<LogicalType> &types) {
+	idx_t width = 0;
+	for (const auto &type : types) {
+		const auto key_width = GetSortKeyWidth(type);
+		if (key_width == DConstants::INVALID_INDEX) {
+			return DConstants::INVALID_INDEX;
+		}
+		width += key_width;
+	}
+	return width;
+}
+
+idx_t TupleDataLayout::GetSortKeyWidth(const LogicalType &type) {
+	const auto physical_type = type.InternalType();
+	if (!TypeIsConstantSize(physical_type)) {
+		return DConstants::INVALID_INDEX;
+	}
+	// NULL byte + fixed-width type
+	return 1 + GetTypeIdSize(physical_type);
+}
+
 SortKeyType TupleDataLayout::GetSortKeyType(const vector<BoundOrderByNode> &orders, const LogicalType &type,
                                             bool has_payload) {
-	const auto sort_width = GetSortKeyWidth(orders);
+	return GetSortKeyType(GetSortKeyWidth(orders), type, has_payload);
+}
+
+SortKeyType TupleDataLayout::GetSortKeyType(idx_t sort_width, const LogicalType &type, bool has_payload) {
 	idx_t row_width = type.id() == LogicalTypeId::BIGINT ? 8 : sort_width;
 	if (sort_width != DConstants::INVALID_INDEX && has_payload) {
 		row_width += 8;

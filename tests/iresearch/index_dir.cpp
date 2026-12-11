@@ -34,6 +34,8 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 
+#include "index/merge/support/parallel_merge.hpp"
+
 namespace tests {
 namespace {
 
@@ -172,7 +174,8 @@ size_t Reader::Merge(
   }
   irs::MergeWriter merger{directory, options};
   merger.Reset(sources);
-  auto merged = merger.Flush(id, progress);
+  const tests::merge::MergeSession session{1};
+  auto merged = merger.Flush(session.Context(), id, progress);
   if (!merged.segment) {
     return 0;
   }
@@ -190,12 +193,13 @@ Reader Reader::Reopen(
   const std::shared_ptr<const irs::SegmentDirectory>& directory) const {
   Reader reopened;
   reopened._segments.reserve(_segments.size());
-  for (const auto& [segment, deleted] : _segments) {
+  for (const auto& written : _segments) {
+    const auto& segment = written.segment;
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment =
         std::make_shared<const irs::Segment>(directory, segment->Entry()),
-      .deleted = deleted,
+      .deleted = written.deleted,
     });
   }
   reopened.Rebuild();
@@ -386,11 +390,10 @@ size_t IndexDir::RemoveReleased() const {
 }
 
 irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
-  irs::SegmentSession session{
-    Directory(),
-    {.scorer = options.scorer, .workers = options.workers},
-    SegmentIds(),
-    options.limits};
+  auto writer = options.Writer();
+  writer.field_options = nullptr;
+  irs::SegmentSession session{Directory(), writer, SegmentIds(),
+                              options.limits};
   session.SetFieldOptions(options.fields);
   return session;
 }
@@ -464,8 +467,11 @@ IndexDir IndexDir::Reopen() const {
 }
 
 WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
-  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
-  _out.Prepare(_dir.Tracker("scratch"));
-}
+  : _dir{db, root},
+    _file{[this] {
+      return irs::format_utils::PrepareOutput(_dir.Tracker("scratch"),
+                                              irs::kColFile);
+    }},
+    _ctx{db.GetBufferManager(), _file} {}
 
 }  // namespace tests

@@ -70,7 +70,8 @@ class CompactionClaimsTest : public ::testing::Test {
   size_t Compact(const irs::CompactionPolicy& policy,
                  const irs::MergeWriter::FlushProgress& progress = {}) {
     const auto reader = _dir.Read();
-    const auto claim = _claims.Select(policy, reader);
+    const auto claim =
+      _claims.Select(policy, reader, std::numeric_limits<size_t>::max());
     return _dir.Merge(claim.Segments(), {}, progress);
   }
 
@@ -91,6 +92,19 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithoutDeletesIsNotCompacted) {
   EXPECT_EQ(0, Compact(FullMerge()));
   EXPECT_EQ(1, _dir.Read().size());
   EXPECT_EQ(0, _dir.RemoveReleased());
+}
+
+TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
+  for (int64_t value = 0; value != 5; ++value) {
+    Commit(value);
+  }
+  const auto reader = _dir.Read();
+  ASSERT_EQ(5, reader.size());
+  const auto claim = _claims.Select(FullMerge(), reader, 3);
+  ASSERT_EQ(3, claim.Segments().size());
+  EXPECT_EQ(3, _dir.Merge(claim.Segments()));
+  EXPECT_EQ(3, _dir.Read().size());
+  EXPECT_EQ(5, _dir.Read().LiveDocs());
 }
 
 TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
@@ -179,7 +193,8 @@ TEST_F(CompactionClaimsTest,
   search::CompactionClaims::FloorGuard guard;
   {
     const auto reader = _dir.Read();
-    const auto running = _claims.Select(FullMerge(), reader);
+    const auto running =
+      _claims.Select(FullMerge(), reader, std::numeric_limits<size_t>::max());
     ASSERT_FALSE(running.Empty());
 
     guard = _claims.ClaimFloor();
@@ -189,7 +204,8 @@ TEST_F(CompactionClaimsTest,
     Commit(3);
     Commit(4);
     const auto snapshot = _dir.Read();
-    const auto later = _claims.Select(FullMerge(), snapshot);
+    const auto later =
+      _claims.Select(FullMerge(), snapshot, std::numeric_limits<size_t>::max());
     EXPECT_TRUE(later.Empty()) << "a merge started while the floor was claimed";
     EXPECT_FALSE(guard.Arm(_dir.SegmentIds()));
   }

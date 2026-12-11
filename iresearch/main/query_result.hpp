@@ -146,6 +146,7 @@ public:
 	//! waiting for the retention decision, and every further call returns READY, running nothing, until a
 	//! stream is opened or a retained-side call (Materialize, Complete, Collection, ...) is made.
 	DUCKDB_API QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
+	DUCKDB_API void OnFinished(std::function<void()> on_finished);
 	DUCKDB_API const ResultFormat &Format() const;
 	//! Blocking. Tells the engine to fully materialize the result. Participates in execution of the query.
 	DUCKDB_API void Complete();

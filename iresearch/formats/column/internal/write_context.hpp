@@ -23,25 +23,24 @@
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 
-#include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/column/col_file_writer.hpp"
 
 namespace irs {
 
 class WriteContext final {
  public:
-  WriteContext(duckdb::BufferManager& buffers,
-               format_utils::LazyOutput& out) noexcept
-    : _buffers{&buffers}, _out{&out} {}
+  WriteContext(duckdb::BufferManager& buffers, ColFileWriter& blocks) noexcept
+    : _buffers{&buffers}, _blocks{&blocks} {}
 
   WriteContext(const WriteContext&) = delete;
   WriteContext& operator=(const WriteContext&) = delete;
 
   duckdb::BufferManager& BufferManager() noexcept { return *_buffers; }
-  duckdb::WriteStream& Out() { return _out->Get(); }
+  ColFileWriter& Blocks() noexcept { return *_blocks; }
 
  private:
   duckdb::BufferManager* _buffers;
-  format_utils::LazyOutput* _out;
+  ColFileWriter* _blocks;
 };
 
 }  // namespace irs

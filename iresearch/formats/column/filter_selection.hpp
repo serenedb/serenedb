@@ -25,6 +25,8 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 
+#include "iresearch/utils/shared.hpp"
+
 namespace irs {
 
 duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
@@ -32,5 +34,41 @@ duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
                               duckdb::TableFilterState& filter_state,
                               duckdb::idx_t scan_count,
                               duckdb::idx_t& approved_tuple_count);
+
+void ListEveryRow(duckdb::SelectionVector& sel, duckdb::idx_t span);
+
+bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
+                     duckdb::idx_t span);
+
+template<typename Keep>
+IRS_FORCE_INLINE duckdb::idx_t KeepRows(duckdb::SelectionVector& sel,
+                                        duckdb::idx_t count, duckdb::idx_t span,
+                                        Keep&& keep) {
+  duckdb::idx_t kept = 0;
+  if (count != span) {
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto row = sel.get_index(i);
+      if (keep(row)) {
+        sel.set_index(kept++, row);
+      }
+    }
+    return kept;
+  }
+  duckdb::idx_t row = 0;
+  while (row != span && keep(row)) {
+    ++row;
+  }
+  if (row == span) {
+    return span;
+  }
+  ListEveryRow(sel, row);
+  kept = row;
+  while (++row != span) {
+    if (keep(row)) {
+      sel.set_index(kept++, row);
+    }
+  }
+  return kept;
+}
 
 }  // namespace irs

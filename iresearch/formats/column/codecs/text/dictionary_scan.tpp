@@ -26,7 +26,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <functional>
 #include <iresearch/common/bit_utils.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
@@ -279,11 +278,10 @@ class FilterVerdicts {
   idx_t KeepAccepted(const duckdb::SelectionVector& codes,
                      duckdb::SelectionVector& rows, idx_t count,
                      idx_t span) const {
-    const bool every_row = count == span;
     if (_ranged) {
       SDB_ASSERT(_matches != 0);
       return KeepIf(
-        codes, rows, count, every_row,
+        codes, rows, count, span,
         InRange{.lo = _range.lo, .span = _range.hi - _range.lo - 1});
     }
     if (!_lazy && _verdicts.size() <= kBitEntries) {
@@ -292,11 +290,11 @@ class FilterVerdicts {
         [&]<bool kNarrow>() IRS_FORCE_INLINE {
           using Word = std::conditional_t<kNarrow, uint32_t, uint64_t>;
           return KeepIf(
-            codes, rows, count, every_row,
+            codes, rows, count, span,
             InBits<Word>{.bits = static_cast<Word>(_accepted_bits)});
         });
     }
-    return KeepIf(codes, rows, count, every_row,
+    return KeepIf(codes, rows, count, span,
                   InVerdicts{.verdicts = _verdicts.data()});
   }
 
@@ -352,13 +350,12 @@ class FilterVerdicts {
   template<typename Accepted>
   IRS_FORCE_INLINE static idx_t KeepIf(const duckdb::SelectionVector& codes,
                                        duckdb::SelectionVector& rows,
-                                       idx_t count, bool every_row,
+                                       idx_t count, idx_t span,
                                        Accepted accepted) {
-    const std::span<duckdb::sel_t> listed{rows.data(), count};
-    SDB_ASSERT(every_row || absl::c_adjacent_find(
-                              listed, std::greater_equal{}) == listed.end());
+    const bool every_row = count == span;
+    SDB_ASSERT(every_row || ListsWindowRows(rows, count, span));
     const auto* code_of = codes.data();
-    auto* kept_rows = listed.data();
+    auto* kept_rows = rows.data();
     idx_t kept = 0;
     if (!every_row && (count == 0 || kept_rows[count - 1] != count - 1)) {
       for (idx_t i = 0; i < count; ++i) {

@@ -28,7 +28,6 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
-#include <numeric>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
@@ -58,11 +57,6 @@ bool AllWordsSet(const uint64_t* words, duckdb::idx_t count) noexcept {
 void SetNullColumn(duckdb::Vector& vector) {
   vector.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
   duckdb::ConstantVector::SetNull(vector, true);
-}
-
-IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
-                                duckdb::idx_t span) {
-  std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
 }  // namespace
@@ -368,6 +362,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     timing = _adaptive->BeginFilter();
   }
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+    SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     if (survivors == 0) {
       break;
@@ -451,6 +446,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.filter, *f.state, null_check, target);
   }
+  SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
     _adaptive->EndFilter(timing);
   }

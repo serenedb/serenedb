@@ -21,23 +21,15 @@
 #include "network/pg/ldap_client.h"
 
 #include <absl/base/internal/endian.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
-#include <openssl/ssl.h>
-#include <openssl/x509v3.h>
 
 #include <array>
-#include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/stream.hpp>
 #include <iresearch/utils/log.hpp>
-#include <memory>
 #include <tuple>
 #include <vector>
-#include <yaclib/coro/await.hpp>
-#include <yaclib/coro/coro.hpp>
-
-#include "network/tls_context.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -285,12 +277,6 @@ class FilterEncoder {
   BerWriter& _out;
 };
 
-asio_ns::ssl::context& ClientTls() {
-  static asio_ns::ssl::context gContext =
-    BuildClientTlsContext({.verify_peer = true});
-  return gContext;
-}
-
 struct Result {
   int64_t code = -1;
   std::string message;
@@ -298,89 +284,44 @@ struct Result {
 
 class Connection {
  public:
-  explicit Connection(asio_ns::io_context& io)
-    : _io{io}, _stream{io, ClientTls()} {}
-
-  void Close() {
-    asio_ns::error_code ec;
-    _stream.next_layer().close(ec);
+  Connection(irs::network::IoExecutor& io, std::chrono::milliseconds timeout)
+    : _stream{io} {
+    if (timeout.count() > 0) {
+      _stream.SetTimeouts(timeout, irs::network::Clock::now() + timeout);
+    }
   }
 
-  yaclib::Task<bool> Connect(std::string_view host, uint16_t port) {
-    asio_ns::ip::tcp::resolver resolver{_io};
-    auto [ec, endpoints] =
-      co_await irs::network::Async<asio_ns::ip::tcp::resolver::results_type>(
-        [&](auto&& handler) {
-          resolver.async_resolve(host, absl::StrCat(port),
-                                 std::forward<decltype(handler)>(handler));
-        })
-        .NoThrow();
-    if (ec) {
-      SDB_INFO(GENERAL, "could not resolve LDAP server \"", host,
-               "\": ", ec.message());
-      co_return false;
-    }
-    auto [connect_ec, endpoint] =
-      co_await irs::network::Async<asio_ns::ip::tcp::endpoint>(
-        [&](auto&& handler) {
-          asio_ns::async_connect(_stream.next_layer(), endpoints,
-                                 std::forward<decltype(handler)>(handler));
-        })
-        .NoThrow();
-    if (connect_ec) {
+  bool Connect(std::string_view host, uint16_t port) {
+    if (!_stream.Connect(host, port)) {
       SDB_INFO(GENERAL, "could not connect to LDAP server \"", host,
-               "\": ", connect_ec.message());
-      co_return false;
+               "\": ", _stream.Error());
+      return false;
     }
-    co_return true;
+    return true;
   }
 
-  yaclib::Task<bool> Handshake(std::string_view host) {
+  bool Handshake(std::string_view host, uint16_t port) {
     if (!_buffer.empty()) {
       SDB_INFO(GENERAL,
                "could not start LDAP TLS session: the server sent data after "
                "its StartTLS response");
-      co_return false;
+      return false;
     }
-    const std::string name{host};
-    auto* ssl = _stream.native_handle();
     asio_ns::error_code not_ip;
-    std::ignore = asio_ns::ip::make_address(name, not_ip);
-    if (not_ip) {
-      SSL_set_tlsext_host_name(ssl, name.c_str());
-      SSL_set1_host(ssl, name.c_str());
-    } else {
-      X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), name.c_str());
+    std::ignore = asio_ns::ip::make_address(host, not_ip);
+    if (!_stream.StartTls(host, port, {.sni = static_cast<bool>(not_ip)})) {
+      SDB_INFO(GENERAL, "could not start LDAP TLS session: ", _stream.Error());
+      return false;
     }
-    const auto ec =
-      co_await irs::network::Async<void>([&](auto&& handler) {
-        _stream.async_handshake(asio_ns::ssl::stream_base::client,
-                                std::forward<decltype(handler)>(handler));
-      }).NoThrow();
-    if (ec) {
-      SDB_INFO(GENERAL, "could not start LDAP TLS session: ", ec.message());
-      co_return false;
-    }
-    _tls = true;
-    co_return true;
+    return true;
   }
 
-  yaclib::Task<bool> Send(std::string message) {
-    const auto buffer = asio_ns::buffer(message);
-    const auto [ec, written] =
-      co_await irs::network::Async<size_t>([&](auto&& handler) {
-        if (_tls) {
-          asio_ns::async_write(_stream, buffer,
-                               std::forward<decltype(handler)>(handler));
-        } else {
-          asio_ns::async_write(_stream.next_layer(), buffer,
-                               std::forward<decltype(handler)>(handler));
-        }
-      }).NoThrow();
-    co_return !ec;
+  bool Send(std::string_view message) {
+    const asio_ns::const_buffer piece{message.data(), message.size()};
+    return _stream.Write({&piece, 1});
   }
 
-  yaclib::Task<bool> Receive(uint8_t& op, std::string& body) {
+  bool Receive(uint8_t& op, std::string& body) {
     for (;;) {
       std::string_view data = _buffer;
       uint8_t tag = 0;
@@ -395,34 +336,24 @@ class Connection {
                         ReadTlv(message, op, op_body);
         body.assign(op_body);
         _buffer.erase(0, consumed);
-        co_return ok;
+        return ok;
       }
       std::array<char, 4096> chunk;
-      const auto into = asio_ns::buffer(chunk);
-      const auto [ec, read] =
-        co_await irs::network::Async<size_t>([&](auto&& handler) {
-          if (_tls) {
-            _stream.async_read_some(into,
-                                    std::forward<decltype(handler)>(handler));
-          } else {
-            _stream.next_layer().async_read_some(
-              into, std::forward<decltype(handler)>(handler));
-          }
-        }).NoThrow();
-      if (ec || read == 0) {
-        co_return false;
+      const auto read = _stream.ReadSome(chunk);
+      if (read <= 0) {
+        return false;
       }
-      _buffer.append(chunk.data(), read);
+      _buffer.append(chunk.data(), static_cast<size_t>(read));
     }
   }
 
-  yaclib::Task<Result> Await(uint8_t expected) {
+  Result Await(uint8_t expected) {
     uint8_t op = 0;
     std::string body;
-    if (!co_await Receive(op, body) || op != expected) {
-      co_return Result{};
+    if (!Receive(op, body) || op != expected) {
+      return {};
     }
-    co_return ParseResult(body);
+    return ParseResult(body);
   }
 
   BerWriter Message() {
@@ -432,9 +363,9 @@ class Connection {
     return writer;
   }
 
-  static yaclib::Task<bool> Done(Connection& connection, BerWriter writer) {
+  bool Done(BerWriter writer) {
     writer.Close();
-    co_return co_await connection.Send(writer.Take());
+    return Send(writer.Take());
   }
 
   static Result ParseResult(std::string_view body) {
@@ -450,36 +381,34 @@ class Connection {
   }
 
  private:
-  asio_ns::io_context& _io;
-  asio_ns::ssl::stream<asio_ns::ip::tcp::socket> _stream;
-  bool _tls = false;
+  irs::network::Stream _stream;
   uint32_t _id = 0;
   std::string _buffer;
 };
 
-yaclib::Task<Result> Bind(Connection& connection, std::string_view dn,
-                          std::string_view password) {
+Result Bind(Connection& connection, std::string_view dn,
+            std::string_view password) {
   auto writer = connection.Message();
   writer.Open(kBindRequest);
   writer.AddInt(kInteger, 3);
   writer.Add(kOctetString, dn);
   writer.Add(kSimpleAuth, password);
   writer.Close();
-  if (!co_await Connection::Done(connection, std::move(writer))) {
-    co_return Result{};
+  if (!connection.Done(std::move(writer))) {
+    return {};
   }
-  co_return co_await connection.Await(kBindResponse);
+  return connection.Await(kBindResponse);
 }
 
-yaclib::Task<Result> StartTls(Connection& connection) {
+Result StartTls(Connection& connection) {
   auto writer = connection.Message();
   writer.Open(kExtendedRequest);
   writer.Add(0x80, kStartTlsOid);
   writer.Close();
-  if (!co_await Connection::Done(connection, std::move(writer))) {
-    co_return Result{};
+  if (!connection.Done(std::move(writer))) {
+    return {};
   }
-  co_return co_await connection.Await(kExtendedResponse);
+  return connection.Await(kExtendedResponse);
 }
 
 struct Search {
@@ -487,9 +416,8 @@ struct Search {
   std::vector<std::string> dns;
 };
 
-yaclib::Task<Search> SearchUser(Connection& connection,
-                                const hba::LdapOptions& options,
-                                std::string_view filter) {
+Search SearchUser(Connection& connection, const hba::LdapOptions& options,
+                  std::string_view filter) {
   auto writer = connection.Message();
   writer.Open(kSearchRequest);
   writer.Add(kOctetString, options.basedn);
@@ -501,24 +429,24 @@ yaclib::Task<Search> SearchUser(Connection& connection,
   Search search;
   if (!FilterEncoder{filter, writer}.Encode()) {
     search.result.message = "invalid search filter";
-    co_return search;
+    return search;
   }
   writer.Open(kSequence);
   writer.Add(kOctetString, "1.1");
   writer.Close();
   writer.Close();
-  if (!co_await Connection::Done(connection, std::move(writer))) {
-    co_return search;
+  if (!connection.Done(std::move(writer))) {
+    return search;
   }
   for (;;) {
     uint8_t op = 0;
     std::string body;
-    if (!co_await connection.Receive(op, body)) {
-      co_return search;
+    if (!connection.Receive(op, body)) {
+      return search;
     }
     if (op == kSearchDone) {
       search.result = Connection::ParseResult(body);
-      co_return search;
+      return search;
     }
     if (op == kSearchEntry) {
       std::string_view entry = body;
@@ -533,49 +461,35 @@ yaclib::Task<Search> SearchUser(Connection& connection,
 
 }  // namespace
 
-yaclib::Task<std::string> LdapLogin(asio_ns::io_context& io,
-                                    const hba::LdapOptions& options,
-                                    std::string_view user,
-                                    std::string_view password,
-                                    std::chrono::milliseconds timeout) {
+std::string LdapLogin(irs::network::IoExecutor& io,
+                      const hba::LdapOptions& options, std::string_view user,
+                      std::string_view password,
+                      std::chrono::milliseconds timeout) {
   const bool ldaps = options.scheme == "ldaps";
   const uint16_t port = options.port != 0 ? options.port : ldaps ? 636 : 389;
-  auto connection = std::make_shared<Connection>(io);
-  asio_ns::steady_timer timer{io};
-  if (timeout.count() > 0) {
-    timer.expires_after(timeout);
-    timer.async_wait([connection](const asio_ns::error_code& ec) {
-      if (!ec) {
-        connection->Close();
-      }
-    });
-  }
-  absl::Cleanup stop = [&] {
-    timer.cancel();
-    connection->Close();
-  };
+  Connection connection{io, timeout};
 
   std::string_view server;
   for (const std::string_view candidate :
        absl::StrSplit(options.server, ' ', absl::SkipEmpty())) {
-    if (co_await connection->Connect(candidate, port)) {
+    if (connection.Connect(candidate, port)) {
       server = candidate;
       break;
     }
   }
   if (server.empty()) {
-    co_return std::string{};
+    return {};
   }
   if (!ldaps && options.tls) {
-    const auto started = co_await StartTls(*connection);
+    const auto started = StartTls(connection);
     if (started.code != 0) {
       SDB_INFO(GENERAL, "could not start LDAP TLS session: result ",
                started.code, " ", started.message);
-      co_return std::string{};
+      return {};
     }
   }
-  if ((ldaps || options.tls) && !co_await connection->Handshake(server)) {
-    co_return std::string{};
+  if ((ldaps || options.tls) && !connection.Handshake(server, port)) {
+    return {};
   }
 
   std::string dn;
@@ -583,15 +497,14 @@ yaclib::Task<std::string> LdapLogin(asio_ns::io_context& io,
     if (user.find_first_of("*()\\/") != std::string_view::npos) {
       SDB_INFO(GENERAL,
                "invalid character in user name for LDAP authentication");
-      co_return std::string{};
+      return {};
     }
-    const auto bound =
-      co_await Bind(*connection, options.binddn, options.bindpasswd);
+    const auto bound = Bind(connection, options.binddn, options.bindpasswd);
     if (bound.code != 0) {
       SDB_INFO(GENERAL, "could not perform initial LDAP bind for ldapbinddn \"",
                options.binddn, "\" on server \"", server, "\": result ",
                bound.code, " ", bound.message);
-      co_return std::string{};
+      return {};
     }
     const std::string filter =
       options.search_filter.empty()
@@ -601,35 +514,35 @@ yaclib::Task<std::string> LdapLogin(asio_ns::io_context& io,
                          : std::string_view{options.search_attribute},
                        "=", user, ")")
         : absl::StrReplaceAll(options.search_filter, {{"$username", user}});
-    auto search = co_await SearchUser(*connection, options, filter);
+    auto search = SearchUser(connection, options, filter);
     if (search.result.code != 0) {
       SDB_INFO(GENERAL, "could not search LDAP for filter \"", filter,
                "\" on server \"", server, "\": result ", search.result.code,
                " ", search.result.message);
-      co_return std::string{};
+      return {};
     }
     if (search.dns.size() != 1) {
       SDB_INFO(GENERAL, "LDAP user \"", user, "\" ",
                search.dns.empty() ? "does not exist" : "is not unique",
                ": LDAP search for filter \"", filter, "\" on server \"", server,
                "\" returned ", search.dns.size(), " entries");
-      co_return std::string{};
+      return {};
     }
     dn = std::move(search.dns[0]);
   } else {
     dn = absl::StrCat(options.prefix, user, options.suffix);
   }
 
-  const auto login = co_await Bind(*connection, dn, password);
+  const auto login = Bind(connection, dn, password);
   if (login.code != 0) {
     SDB_INFO(GENERAL, "LDAP login failed for user \"", dn, "\" on server \"",
              server, "\": result ", login.code, " ", login.message);
-    co_return std::string{};
+    return {};
   }
-  auto unbind = connection->Message();
+  auto unbind = connection.Message();
   unbind.Add(kUnbindRequest, {});
-  co_await Connection::Done(*connection, std::move(unbind));
-  co_return dn;
+  connection.Done(std::move(unbind));
+  return dn;
 }
 
 }  // namespace sdb::network::pg

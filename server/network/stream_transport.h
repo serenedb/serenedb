@@ -38,15 +38,55 @@
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
-#include "network/connection.h"
 #include "network/cpu_resumer.h"
 #include "network/pg/login.h"
 #include "network/pg/tls_peer.h"
 #include "network/proxy_protocol.h"
 #include "network/send_gate.h"
+#include "pg/progress_registry.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network {
+
+// Socket read size: bytes each recv asks the kernel for (the Reserve
+// granularity). Distinct from the buffer chunk knobs below -- it bounds the
+// syscall count for bulk recv, not buffering memory.
+inline constexpr size_t kReadBlock = 16 * 1024;
+
+// Send-side write-behind: committed bytes auto-start a socket write once this
+// many accumulate since the last write, so encoding the next rows overlaps the
+// write of the earlier ones. 64K measured best across narrow / wide / nested
+// results (drift-cancelled interleaved sweep): near-peak everywhere, while
+// 256K only gains wide results ~2% and costs narrow scans ~9% plus the most
+// memory.
+inline constexpr size_t kSendFlushSize = 64 * 1024;
+
+// Wire-buffer chunk growth. Max (== the flush size, shared by recv and send) is
+// the doubling ceiling: the send buffer seals at the flush, so a chunk never
+// needs to carry more. Min seeds the first chunk -- send-side encode buffers
+// start small (a tiny result needn't allocate a full chunk); recv buffers seed
+// at kReadBlock instead, since their first read is already that size.
+inline const size_t kWireChunkMin = 1024;
+inline const size_t kWireChunkMax = kSendFlushSize;
+
+// Largest single pg-wire message accepted -- a distinct concept from the
+// buffer's chunk-growth ceiling above (they previously shared one constant).
+// Bounds per-connection peak memory; bulk data goes through COPY, which streams
+// per CopyData frame and is not subject to this. Default for PgServerContext;
+// overridable via --network_pg_max_message_bytes.
+inline constexpr uint32_t kDefaultMaxMessageBytes = 64u * 1024 * 1024;
+
+// HTTP inactivity timeouts: bound how long a client may stall a request so a
+// slow/idle client cannot pin a session (slow-loris). The keep-alive value
+// applies while waiting for the first byte of the next request.
+// Mutable so --http_*_timeout / --idle_session_timeout can override them once
+// at startup (Server::start), before any acceptor runs.
+inline std::chrono::steady_clock::duration gHttpHeaderTimeout =
+  std::chrono::seconds{10};
+inline std::chrono::steady_clock::duration gHttpKeepAliveTimeout =
+  std::chrono::seconds{75};
+inline std::chrono::steady_clock::duration gHttpBodyTimeout =
+  std::chrono::seconds{30};
 
 template<typename Session>
 class StreamTransport : public TransportBase {
@@ -113,7 +153,12 @@ class StreamTransport : public TransportBase {
     void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
       _suspend.await_suspend(handle);
     }
-    void await_resume() { _transport.Poll(); }
+    void await_resume() {
+      _transport.Poll();
+      if constexpr (requires(Session& session) { session.OnResume(); }) {
+        _transport.Self().OnResume();
+      }
+    }
 
    private:
     StreamTransport& _transport;
@@ -179,6 +224,27 @@ class StreamTransport : public TransportBase {
       ArmRead();
     }
   }
+
+  bool PullInput() {
+    Poll();
+    if (_stream.ReadArmed() || _read_failed.load(std::memory_order_acquire) ||
+        SendBroken()) {
+      return false;
+    }
+    const auto before = _recv.ReadableSize();
+    if (!TryReadNow()) {
+      Stop();
+      return false;
+    }
+    return _recv.ReadableSize() > before;
+  }
+
+  void SetReadSize(size_t block, size_t chunk) noexcept {
+    _read_block = block;
+    _read_chunk = chunk;
+  }
+
+  bool Proxied() const noexcept { return _proxy_client.has_value(); }
 
   yaclib::Task<bool> Handshake(SSL_CTX* context) {
     if (!_stream.AcceptTls(context)) {
@@ -299,6 +365,29 @@ class StreamTransport : public TransportBase {
     return _remote;
   }
 
+  bool TcpEndpoints(asio_ns::ip::tcp::endpoint& local,
+                    asio_ns::ip::tcp::endpoint& remote) {
+    asio_ns::error_code ec;
+    const auto near = _stream.Lowest().local_endpoint(ec);
+    if (ec) {
+      return false;
+    }
+    const auto far = _stream.Lowest().remote_endpoint(ec);
+    if (ec) {
+      return false;
+    }
+    uint16_t near_port = 0;
+    uint16_t far_port = 0;
+    const auto near_address = Address(near, near_port);
+    const auto far_address = Address(far, far_port);
+    if (!near_address || !far_address) {
+      return false;
+    }
+    local = {*near_address, near_port};
+    remote = {*far_address, far_port};
+    return true;
+  }
+
   void CaptureNetwork() {
     _client = ClientAddress();
     _client_port = _proxy_client ? _proxy_port : _remote_port;
@@ -391,7 +480,7 @@ class StreamTransport : public TransportBase {
   }
 
   bool TryReadNow() {
-    auto into = _recv.Reserve(kReadBlock);
+    auto into = _recv.Reserve(_read_block, _read_chunk);
     size_t read = 0;
     const auto status = _stream.TryRead(
       {reinterpret_cast<char*>(into.data()), into.size()}, read);
@@ -409,7 +498,7 @@ class StreamTransport : public TransportBase {
   }
 
   void ArmRead() {
-    auto into = _recv.Reserve(kReadBlock);
+    auto into = _recv.Reserve(_read_block, _read_chunk);
     const bool direct = _stream.ReadsInto();
     _stream.ArmRead({reinterpret_cast<char*>(into.data()), into.size()},
                     [this, direct](const asio_ns::error_code& ec, size_t read) {
@@ -529,6 +618,8 @@ class StreamTransport : public TransportBase {
   std::atomic<int64_t> _deadline{0};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
+  size_t _read_block = kReadBlock;
+  size_t _read_chunk = 0;
   std::atomic<bool> _resume{false};
   message::SequenceView _resume_view;
   irs::network::Stream::Buffers _rest;

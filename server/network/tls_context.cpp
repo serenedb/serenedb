@@ -20,10 +20,21 @@
 
 #include "network/tls_context.h"
 
+#include <absl/strings/str_cat.h>
+#include <openssl/err.h>
 #include <openssl/ssl.h>
+
+#include <stdexcept>
 
 namespace sdb::network {
 namespace {
+
+std::string LastSslError() {
+  char reason[256];
+  ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
+  ERR_clear_error();
+  return reason;
+}
 
 // ALPN selection callback. The server's supported protocols in preference
 // order, in ALPN wire format (1-byte length prefix per protocol). When an H2
@@ -45,12 +56,14 @@ int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
 
 }  // namespace
 
-asio_ns::ssl::context BuildServerTlsContext(const TlsOptions& options) {
-  asio_ns::ssl::context ctx{asio_ns::ssl::context::tls_server};
-  ctx.set_options(asio_ns::ssl::context::default_workarounds |
-                  asio_ns::ssl::context::single_dh_use);
-
-  auto* native = ctx.native_handle();
+SslContext BuildServerTlsContext(const TlsOptions& options) {
+  SslContext context{SSL_CTX_new(TLS_server_method())};
+  if (!context) {
+    throw std::runtime_error{
+      absl::StrCat("could not create a TLS context: ", LastSslError())};
+  }
+  auto* native = context.get();
+  SSL_CTX_set_options(native, SSL_OP_ALL | SSL_OP_SINGLE_DH_USE);
   const int min_version = options.min_version == TlsMinVersion::Tls13
                             ? TLS1_3_VERSION
                             : TLS1_2_VERSION;
@@ -66,21 +79,36 @@ asio_ns::ssl::context BuildServerTlsContext(const TlsOptions& options) {
   SSL_CTX_set_cipher_list(native, options.ciphers.c_str());
   SSL_CTX_set1_groups_list(native, options.groups.c_str());
 
-  ctx.use_certificate_chain_file(options.cert_file);
-  ctx.use_private_key_file(options.key_file, asio_ns::ssl::context::pem);
+  if (SSL_CTX_use_certificate_chain_file(native, options.cert_file.c_str()) !=
+      1) {
+    throw std::runtime_error{
+      absl::StrCat("could not load certificate file \"", options.cert_file,
+                   "\": ", LastSslError())};
+  }
+  if (SSL_CTX_use_PrivateKey_file(native, options.key_file.c_str(),
+                                  SSL_FILETYPE_PEM) != 1) {
+    throw std::runtime_error{
+      absl::StrCat("could not load private key file \"", options.key_file,
+                   "\": ", LastSslError())};
+  }
   if (!options.ca_file.empty()) {
-    ctx.load_verify_file(options.ca_file);
-    auto mode = asio_ns::ssl::verify_peer;
-    if (options.require_client_cert) {
-      mode |= asio_ns::ssl::verify_fail_if_no_peer_cert;
+    if (SSL_CTX_load_verify_locations(native, options.ca_file.c_str(),
+                                      nullptr) != 1) {
+      throw std::runtime_error{
+        absl::StrCat("could not load root certificate file \"",
+                     options.ca_file, "\": ", LastSslError())};
     }
-    ctx.set_verify_mode(mode);
+    SSL_CTX_set_verify(native,
+                       SSL_VERIFY_PEER | (options.require_client_cert
+                                            ? SSL_VERIFY_FAIL_IF_NO_PEER_CERT
+                                            : 0),
+                       nullptr);
   } else {
-    ctx.set_verify_mode(asio_ns::ssl::verify_none);
+    SSL_CTX_set_verify(native, SSL_VERIFY_NONE, nullptr);
   }
 
   SSL_CTX_set_alpn_select_cb(native, AlpnSelect, nullptr);
-  return ctx;
+  return context;
 }
 
 asio_ns::ssl::context BuildClientTlsContext(const TlsClientOptions& options) {

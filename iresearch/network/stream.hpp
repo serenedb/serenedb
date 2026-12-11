@@ -91,6 +91,8 @@ class Stream final {
   }
 
   bool Connect(std::string_view host, uint16_t port);
+  bool Connect(const asio_ns::ip::tcp::endpoint& remote,
+               const asio_ns::ip::address& local);
   bool ConnectUnix(std::string_view path);
   bool StartTls(std::string_view host, uint16_t port,
                 const TlsOptions& options);
@@ -171,7 +173,8 @@ class Stream final {
   template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
   asio_ns::error_code Open(
-    const asio_ns::generic::stream_protocol::endpoint& endpoint);
+    const asio_ns::generic::stream_protocol::endpoint& endpoint,
+    const asio_ns::generic::stream_protocol::endpoint* local = nullptr);
   bool FailErrno(std::string_view what, int error);
   bool Settle();
   Status RunTls(int result);

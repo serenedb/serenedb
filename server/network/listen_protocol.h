@@ -65,9 +65,8 @@ struct ListenTls {
 
 AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec);
 
-std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
-                                               const ListenSpec& spec,
-                                               ListenTls tls);
+SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
+                   ListenTls tls);
 
 void LogListening(const ListenSpec& spec, bool tls);
 

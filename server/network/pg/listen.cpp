@@ -30,7 +30,6 @@
 #include <memory>
 #include <string>
 
-#include "network/connection.h"
 #include "network/listen_protocol.h"
 #include "network/pg/pg_wire_session.h"
 
@@ -132,8 +131,7 @@ class PgListener final : public AcceptorBase {
       path = spec.unix_path;
     }
     _deps.allow_cleartext_without_tls = true;
-    _acceptor = std::make_shared<
-      Acceptor<pg::PgWireSession<irs::network::SocketKind::Unix>>>(
+    _acceptor = std::make_shared<Acceptor<pg::PgWireSession, true>>(
       context.pool, asio_ns::local::stream_protocol::endpoint{path}, _deps,
       MakeAcceptorOptions(spec));
     SDB_INFO(STARTUP, "listening on ", spec.url,
@@ -151,19 +149,12 @@ class PgListener final : public AcceptorBase {
     }
     _deps.ssl = _ssl.get();
     _deps.require_tls = RequireTls(sslmode) && _ssl;
-    if (_ssl) {
-      _acceptor = std::make_shared<
-        Acceptor<pg::PgWireSession<irs::network::SocketKind::MaybeTls>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    } else {
-      _acceptor = std::make_shared<
-        Acceptor<pg::PgWireSession<irs::network::SocketKind::Tcp>>>(
-        context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
-    }
+    _acceptor = std::make_shared<Acceptor<pg::PgWireSession>>(
+      context.pool, spec.endpoint, _deps, MakeAcceptorOptions(spec));
     LogListening(spec, static_cast<bool>(_ssl));
   }
 
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  SslContext _ssl;
   pg::PgServerContext _deps;
   std::shared_ptr<AcceptorBase> _acceptor;
 };

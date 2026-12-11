@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <iresearch/network/await.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -442,42 +443,16 @@ bool Stream::FailErrno(std::string_view what, int error) {
 
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
-  SDB_ASSERT(!IoThreadPool::OnIoThread());
-  struct Completion {
-    absl::Notification done;
-    asio_ns::error_code ec;
-    size_t bytes = 0;
-  } completion;
-  arm([&completion](const asio_ns::error_code& ec, size_t n) {
-    completion.ec = ec;
-    completion.bytes = n;
-    completion.done.Notify();
-  });
   auto deadline = _deadline;
   if (_stall != Clock::duration::max()) {
     deadline = std::min(deadline, Clock::now() + _stall);
   }
-  {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    if (deadline == Clock::time_point::max()) {
-      completion.done.WaitForNotification();
-    } else if (!completion.done.WaitForNotificationWithTimeout(
-                 absl::FromChrono(deadline - Clock::now()))) {
-      absl::Notification cancelled;
-      asio_ns::post(_socket.get_executor(), [&] {
-        Cancel();
-        cancelled.Notify();
-      });
-      cancelled.WaitForNotification();
-      completion.done.WaitForNotification();
-      if (completion.ec == asio_ns::error::operation_aborted) {
-        _timed_out = true;
-        completion.ec = asio_ns::error::timed_out;
-      }
-    }
-  }
-  bytes = completion.bytes;
-  return completion.ec;
+  const auto waited = AwaitIo(
+    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    deadline);
+  _timed_out = _timed_out || waited.timed_out;
+  bytes = waited.bytes;
+  return waited.ec;
 }
 
 bool Stream::Connect(std::string_view host, uint16_t port) {
@@ -503,9 +478,13 @@ bool Stream::Connect(std::string_view host, uint16_t port) {
 }
 
 asio_ns::error_code Stream::Open(
-  const asio_ns::generic::stream_protocol::endpoint& endpoint) {
+  const asio_ns::generic::stream_protocol::endpoint& endpoint,
+  const asio_ns::generic::stream_protocol::endpoint* local) {
   asio_ns::error_code ec;
   _socket.open(endpoint.protocol(), ec);
+  if (!ec && local != nullptr) {
+    _socket.bind(*local, ec);
+  }
   if (!ec) {
     size_t unused = 0;
     ec = Await(
@@ -522,6 +501,19 @@ asio_ns::error_code Stream::Open(
     _socket.close(ignored);
   }
   return ec;
+}
+
+bool Stream::Connect(const asio_ns::ip::tcp::endpoint& remote,
+                     const asio_ns::ip::address& local) {
+  Close();
+  const asio_ns::generic::stream_protocol::endpoint from{
+    asio_ns::ip::tcp::endpoint{local, 0}};
+  const auto ec =
+    Open(asio_ns::generic::stream_protocol::endpoint{remote}, &from);
+  return !ec || Fail(absl::StrCat("Failed to connect to ",
+                                  remote.address().to_string(), " from ",
+                                  local.to_string()),
+                     ec);
 }
 
 bool Stream::ConnectUnix(std::string_view path) {

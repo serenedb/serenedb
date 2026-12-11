@@ -32,8 +32,8 @@
 #include <optional>
 #include <vector>
 
-#include "network/connection.h"
 #include "network/pg/wire_frames.h"
+#include "network/stream_transport.h"
 #include "pg/connection_context.h"
 
 namespace sdb::network::pg {

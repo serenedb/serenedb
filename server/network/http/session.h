@@ -59,7 +59,6 @@
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
-#include "network/connection.h"
 #include "network/cpu_resumer.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
@@ -77,7 +76,7 @@ namespace sdb::network {
 
 struct HttpServerContext {
   HttpRouter& router;
-  asio_ns::ssl::context* ssl = nullptr;
+  SSL_CTX* ssl = nullptr;
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
@@ -115,7 +114,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
     : StreamTransport<HttpSession>{exec},
-      _tls_context{ctx.ssl != nullptr ? ctx.ssl->native_handle() : nullptr},
+      _tls_context{ctx.ssl},
       _router{ctx.router},
       _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
       _login{ctx.login},

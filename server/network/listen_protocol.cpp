@@ -46,9 +46,8 @@ AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec) {
   };
 }
 
-std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
-                                               const ListenSpec& spec,
-                                               ListenTls tls) {
+SslContext MakeTls(const ListenContext& context, const ListenSpec& spec,
+                   ListenTls tls) {
   TlsOptions options = context.tls;
   if (!spec.cert.empty()) {
     options.cert_file = spec.cert;
@@ -73,8 +72,7 @@ std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
               "(set --tls_ca or ?ca=)");
   }
   options.require_client_cert = tls.client_cert;
-  return std::make_unique<asio_ns::ssl::context>(
-    BuildServerTlsContext(options));
+  return BuildServerTlsContext(options);
 }
 
 void LogListening(const ListenSpec& spec, bool tls) {

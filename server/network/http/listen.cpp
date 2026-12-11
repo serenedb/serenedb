@@ -35,7 +35,6 @@
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
-#include "network/connection.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
@@ -214,7 +213,7 @@ class HttpListener final : public AcceptorBase {
 
  private:
   HttpRouter _router;
-  std::unique_ptr<asio_ns::ssl::context> _ssl;
+  SslContext _ssl;
   std::unique_ptr<http::ApiKeyValidator> _api_keys;
   std::unique_ptr<http::BearerValidator> _bearer;
   std::string _cors_origins;

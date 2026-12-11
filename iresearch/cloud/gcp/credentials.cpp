@@ -30,6 +30,8 @@
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <tuple>
 
 namespace irs::gcp {
 namespace {
@@ -111,12 +113,16 @@ class ServiceAccount final : public cloud::TokenSource {
 class AuthorizedUser final : public cloud::TokenSource {
  public:
   AuthorizedUser(std::string client_id, std::string client_secret,
-                 std::string refresh_token, std::string token_uri)
+                 std::string refresh_token, std::string token_uri,
+                 const http::Proxy& proxy)
     : _client_id{std::move(client_id)},
       _client_secret{std::move(client_secret)},
       _refresh_token{std::move(refresh_token)},
       _token_uri{token_uri.empty() ? std::string{kTokenUri}
-                                   : std::move(token_uri)} {}
+                                   : std::move(token_uri)},
+      _options{Defaults()} {
+    _options.proxy = proxy;
+  }
 
  protected:
   std::optional<cloud::Token> Fetch() final {
@@ -125,7 +131,7 @@ class AuthorizedUser final : public cloud::TokenSource {
       "&client_secret=", cloud::FormEncode(_client_secret),
       "&refresh_token=", cloud::FormEncode(_refresh_token));
     return cloud::ParseToken(
-      cloud::Post(Defaults(), _token_uri, "application/x-www-form-urlencoded",
+      cloud::Post(_options, _token_uri, "application/x-www-form-urlencoded",
                   body, {}),
       "the Google token endpoint for the application default credentials",
       "access_token");
@@ -136,6 +142,7 @@ class AuthorizedUser final : public cloud::TokenSource {
   std::string _client_secret;
   std::string _refresh_token;
   std::string _token_uri;
+  http::Options _options;
 };
 
 class Metadata final : public cloud::TokenSource {
@@ -186,7 +193,8 @@ std::shared_ptr<cloud::TokenSource> FromKey(ServiceAccountKey key,
 }
 
 std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
-                                             std::string_view scope) {
+                                             std::string_view scope,
+                                             const http::Proxy& proxy) {
   auto parsed = cloud::Json::Parse(json);
   if (!parsed) {
     throw duckdb::InvalidConfigurationException(
@@ -194,12 +202,14 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
   }
   const auto type = parsed->Text("type");
   if (type == "service_account") {
+    http::Options base;
+    base.proxy = proxy;
     return FromKey(
       {.email = std::string{parsed->Text("client_email")},
        .private_key = std::string{parsed->Text("private_key")},
        .private_key_id = std::string{parsed->Text("private_key_id")},
        .token_uri = std::string{parsed->Text("token_uri")}},
-      scope);
+      scope, base);
   }
   if (type == "authorized_user") {
     const auto id = parsed->Text("client_id");
@@ -212,7 +222,7 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
     }
     return std::make_shared<AuthorizedUser>(
       std::string{id}, std::string{secret}, std::string{refresh},
-      std::string{parsed->Text("token_uri")});
+      std::string{parsed->Text("token_uri")}, proxy);
   }
   throw duckdb::NotImplementedException(
     "Google credentials of type '%s' are not supported; use a service account "
@@ -221,12 +231,14 @@ std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
 }
 
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
-                                             std::string_view scope) {
+                                             std::string_view scope,
+                                             const http::Proxy& proxy) {
+  using Key = std::tuple<std::string, std::string, http::Proxy>;
   static absl::NoDestructor<absl::Mutex> mutex;
   static absl::NoDestructor<
-    containers::FlatHashMap<std::string, std::weak_ptr<cloud::TokenSource>>>
+    containers::NodeHashMap<Key, std::weak_ptr<cloud::TokenSource>>>
     sources;
-  const auto key = absl::StrCat(scope, "\n", path);
+  const Key key{scope, path, proxy};
   {
     absl::MutexLock lock{mutex.get()};
     if (auto source = (*sources)[key].lock()) {
@@ -238,7 +250,7 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
     throw duckdb::IOException("Could not read Google credentials file '%s'",
                               path);
   }
-  auto source = FromJson(*content, scope);
+  auto source = FromJson(*content, scope, proxy);
   absl::MutexLock lock{mutex.get()};
   auto& slot = (*sources)[key];
   if (auto existing = slot.lock()) {
@@ -248,7 +260,8 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
   return source;
 }
 
-std::shared_ptr<cloud::TokenSource> Default(std::string_view scope) {
+std::shared_ptr<cloud::TokenSource> Default(std::string_view scope,
+                                            const http::Proxy& proxy) {
   auto file = cloud::Env("GOOGLE_APPLICATION_CREDENTIALS");
   if (file.empty()) {
     file = DefaultCredentialsFile();
@@ -258,7 +271,7 @@ std::shared_ptr<cloud::TokenSource> Default(std::string_view scope) {
     }
   }
   if (!file.empty()) {
-    return FromFile(file, scope);
+    return FromFile(file, scope, proxy);
   }
   static absl::NoDestructor<absl::Mutex> mutex;
   static absl::NoDestructor<

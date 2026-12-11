@@ -26,7 +26,7 @@
 
 namespace irs::http {
 
-void ParseProxy(std::string_view value, Options& options);
+void ParseProxy(std::string_view value, Proxy& proxy);
 
 Options ReadOptions(
   duckdb::optional_ptr<duckdb::FileOpener> opener,

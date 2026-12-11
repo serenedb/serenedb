@@ -133,6 +133,14 @@ A server has no `getenv()`. From psql 15 or newer, read the variables on the cli
 CREATE SECRET (TYPE s3, KEY_ID :'key_id', SECRET :'secret', REGION 'us-east-1');
 ```
 
+## Credentials in URLs
+
+An S3, GCS or R2 URL carries no credentials or other settings: in `s3://bucket/data.parquet?s3_access_key_id=...`, the `?` and the text after it are part of the object key, because the query text a URL is part of can end up in logs. When the store refuses a request for such a key, the error says how to turn URL parameters on.
+
+A superuser turns URL parameters on for every session of the server with `SET s3_enable_deprecated_url_parameters = true`. A URL then sets `s3_region`, `s3_access_key_id`, `s3_secret_access_key`, `s3_session_token`, `s3_endpoint`, `s3_url_style`, `s3_use_ssl`, `s3_requester_pays`, `s3_sse_c_key` and `s3_version_id`, and for GCS also `gcs_user_project` and `gcs_generation`; any other parameter is an error. With `s3_url_compatibility_mode` on, the parameters stay part of the key.
+
+`RESET s3_enable_deprecated_url_parameters` turns URL parameters off again. `SET s3_enable_deprecated_url_parameters = false` turns them off for good: the setting cannot be changed again while the server runs.
+
 ## Putting a credential to work
 
 To attach an S3 Tables or Glue Iceberg catalog with the secret, see [Iceberg catalog authentication](./iceberg_authentication.md#aws-sigv4-s3-tables-and-glue). To read and write plain files, see [S3 Import](../cookbook/network_cloud_storage/s3_import.md), [S3 Export](../cookbook/network_cloud_storage/s3_export.md), and [S3 Iceberg Import](../cookbook/network_cloud_storage/s3_iceberg_import.md).

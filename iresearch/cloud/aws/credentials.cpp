@@ -151,14 +151,15 @@ class Files {
   Sections _credentials;
 };
 
-http::Response Send(http::Method method, std::string_view url,
-                    std::span<const http::Header> headers,
+http::Response Send(const http::Proxy& proxy, http::Method method,
+                    std::string_view url, std::span<const http::Header> headers,
                     std::string_view body, std::chrono::milliseconds timeout) {
   http::Options options;
   options.timeout = timeout;
   options.connect_timeout =
     std::min<std::chrono::milliseconds>(timeout, std::chrono::seconds{2});
   options.retries = 0;
+  options.proxy = proxy;
   const std::span<const char> piece{body};
   std::span<const std::span<const char>> pieces;
   if (!body.empty()) {
@@ -167,6 +168,12 @@ http::Response Send(http::Method method, std::string_view url,
   return http::Fetch(
     {.method = method, .url = url, .headers = headers, .body = pieces},
     options);
+}
+
+http::Response SendLocal(http::Method method, std::string_view url,
+                         std::span<const http::Header> headers,
+                         std::chrono::milliseconds timeout) {
+  return Send({}, method, url, headers, {}, timeout);
 }
 
 std::string Describe(const http::Response& response) {
@@ -233,7 +240,7 @@ Credentials Container() {
   if (!authorization.empty()) {
     headers.push_back({"Authorization", authorization});
   }
-  auto response = Send(http::Method::Get, url, headers, {}, kTimeout);
+  auto response = SendLocal(http::Method::Get, url, headers, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("Could not get AWS container credentials: ",
                       Refused(http::Method::Get, url, response)));
@@ -254,8 +261,9 @@ std::optional<Credentials> Instance() {
   }
   const http::Header ttl[] = {
     {"X-aws-ec2-metadata-token-ttl-seconds", "21600"}};
-  auto token = Send(http::Method::Put, absl::StrCat(host, "/latest/api/token"),
-                    ttl, {}, kProbeTimeout);
+  auto token =
+    SendLocal(http::Method::Put, absl::StrCat(host, "/latest/api/token"), ttl,
+              kProbeTimeout);
   std::vector<http::Header> headers;
   if (token.status == 200) {
     headers.push_back({"X-aws-ec2-metadata-token", token.body});
@@ -271,7 +279,7 @@ std::optional<Credentials> Instance() {
   }
   const auto roles_url =
     absl::StrCat(host, "/latest/meta-data/iam/security-credentials/");
-  auto roles = Send(http::Method::Get, roles_url, headers, {}, kTimeout);
+  auto roles = SendLocal(http::Method::Get, roles_url, headers, kTimeout);
   if (roles.status != 200) {
     Fail(absl::StrCat("Could not list the EC2 instance's IAM roles: ",
                       Refused(http::Method::Get, roles_url, roles)));
@@ -282,7 +290,7 @@ std::optional<Credentials> Instance() {
     Fail("The EC2 instance has no IAM role");
   }
   auto credentials =
-    Send(http::Method::Get, roles_url + role, headers, {}, kTimeout);
+    SendLocal(http::Method::Get, roles_url + role, headers, kTimeout);
   if (credentials.status != 200) {
     Fail(
       absl::StrCat("Could not get the EC2 instance's AWS credentials: ",
@@ -293,7 +301,7 @@ std::optional<Credentials> Instance() {
 
 Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                         std::string_view session_name, std::string_view region,
-                        std::string_view profile) {
+                        std::string_view profile, const http::Proxy& proxy) {
   auto token = cloud::ReadFile(std::string{token_file});
   if (!token) {
     Fail(absl::StrCat("Could not read the AWS web identity token file \"",
@@ -304,7 +312,7 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
     endpoint, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=",
     Encode(role_arn), "&RoleSessionName=", Encode(SessionName(session_name)),
     "&WebIdentityToken=", Encode(Trim(*token)));
-  auto response = Send(http::Method::Get, url, {}, {}, kTimeout);
+  auto response = Send(proxy, http::Method::Get, url, {}, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRoleWithWebIdentity for ", role_arn,
                       " failed: ", Describe(response)));
@@ -315,7 +323,8 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
 Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                        std::string_view external_id,
                        std::string_view session_name, std::string_view duration,
-                       std::string_view region, std::string_view profile) {
+                       std::string_view region, std::string_view profile,
+                       const http::Proxy& proxy) {
   const auto endpoint = StsEndpoint(region, profile);
   auto body = absl::StrCat(
     "Action=AssumeRole&Version=2011-06-15&RoleArn=", Encode(role_arn),
@@ -360,7 +369,7 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
   if (path_begin == std::string_view::npos) {
     url += '/';
   }
-  auto response = Send(http::Method::Post, url, headers, body, kTimeout);
+  auto response = Send(proxy, http::Method::Post, url, headers, body, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("AssumeRole for ", role_arn,
                       " failed: ", Describe(response)));
@@ -393,7 +402,7 @@ std::string Sha1(std::string_view text) {
 }
 
 std::string SsoToken(const Files& files, std::string_view profile,
-                     std::string& region) {
+                     std::string& region, const http::Proxy& proxy) {
   const auto session = files.Get(profile, "sso_session");
   std::string start_url;
   std::string key;
@@ -449,8 +458,9 @@ std::string SsoToken(const Files& files, std::string_view profile,
     writer.SetRoot(request);
     const auto body = writer.ToString();
     const http::Header headers[] = {{"Content-Type", "application/json"}};
-    auto response = Send(http::Method::Post, absl::StrCat(endpoint, "/token"),
-                         headers, body, kTimeout);
+    auto response =
+      Send(proxy, http::Method::Post, absl::StrCat(endpoint, "/token"), headers,
+           body, kTimeout);
     if (response.status == 200) {
       auto refreshed = cloud::Json::Parse(response.body);
       if (refreshed && !refreshed->Text("accessToken").empty()) {
@@ -494,9 +504,10 @@ std::string SsoToken(const Files& files, std::string_view profile,
                     "\" has expired; run aws sso login"));
 }
 
-Credentials Sso(const Files& files, std::string_view profile) {
+Credentials Sso(const Files& files, std::string_view profile,
+                const http::Proxy& proxy) {
   std::string region;
-  const auto token = SsoToken(files, profile, region);
+  const auto token = SsoToken(files, profile, region, proxy);
   auto endpoint = EndpointUrl("sso", profile);
   if (endpoint.empty()) {
     endpoint = absl::StrCat("https://portal.sso.", region, ".amazonaws.com");
@@ -506,7 +517,7 @@ Credentials Sso(const Files& files, std::string_view profile) {
                  Encode(files.Get(profile, "sso_account_id")),
                  "&role_name=", Encode(files.Get(profile, "sso_role_name")));
   const http::Header headers[] = {{"x-amz-sso_bearer_token", token}};
-  auto response = Send(http::Method::Get, url, headers, {}, kTimeout);
+  auto response = Send(proxy, http::Method::Get, url, headers, {}, kTimeout);
   if (response.status != 200) {
     Fail(absl::StrCat("SSO GetRoleCredentials for the AWS profile \"", profile,
                       "\" failed: ", Describe(response)));
@@ -545,10 +556,11 @@ std::optional<Credentials> FromProfile(const Files& files,
                                        std::string_view profile,
                                        std::string_view role_override,
                                        std::string_view external_override,
-                                       std::string_view region, uint32_t depth);
+                                       std::string_view region, uint32_t depth,
+                                       const http::Proxy& proxy);
 
 Credentials RoleSource(const Files& files, std::string_view profile,
-                       uint32_t depth) {
+                       uint32_t depth, const http::Proxy& proxy) {
   const auto source = files.Get(profile, "source_profile");
   if (!source.empty()) {
     if (source == profile) {
@@ -560,7 +572,7 @@ Credentials RoleSource(const Files& files, std::string_view profile,
       Fail(absl::StrCat("The AWS profile \"", profile,
                         "\" names a missing source_profile \"", source, "\""));
     }
-    auto credentials = FromProfile(files, source, {}, {}, {}, depth + 1);
+    auto credentials = FromProfile(files, source, {}, {}, {}, depth + 1, proxy);
     if (!credentials) {
       Fail(absl::StrCat("The source_profile \"", source,
                         "\" of the AWS profile \"", profile,
@@ -586,9 +598,12 @@ Credentials RoleSource(const Files& files, std::string_view profile,
                     "credential_source"));
 }
 
-std::optional<Credentials> FromProfile(
-  const Files& files, std::string_view profile, std::string_view role_override,
-  std::string_view external_override, std::string_view region, uint32_t depth) {
+std::optional<Credentials> FromProfile(const Files& files,
+                                       std::string_view profile,
+                                       std::string_view role_override,
+                                       std::string_view external_override,
+                                       std::string_view region, uint32_t depth,
+                                       const http::Proxy& proxy) {
   if (depth > kMaxRoleDepth) {
     Fail(
       absl::StrCat("The AWS profile \"", profile, "\" chains too many roles"));
@@ -623,15 +638,16 @@ std::optional<Credentials> FromProfile(
     const auto token_file = files.Get(profile, "web_identity_token_file");
     if (!token_file.empty() && files.Get(profile, "source_profile").empty() &&
         files.Get(profile, "credential_source").empty()) {
-      return WebIdentity(role, token_file, session, region, profile);
+      return WebIdentity(role, token_file, session, region, profile, proxy);
     }
-    const auto source = RoleSource(files, profile, depth);
+    const auto source = RoleSource(files, profile, depth, proxy);
     return AssumeRole(source, role, external, session,
-                      files.Get(profile, "duration_seconds"), region, profile);
+                      files.Get(profile, "duration_seconds"), region, profile,
+                      proxy);
   }
   if (!files.Get(profile, "sso_session").empty() ||
       !files.Get(profile, "sso_start_url").empty()) {
-    return Sso(files, profile);
+    return Sso(files, profile, proxy);
   }
   if (const auto command = files.Get(profile, "credential_process");
       !command.empty()) {
@@ -661,7 +677,7 @@ std::optional<Credentials> EnvironmentWebIdentity(const ChainOptions& options,
   if (region.empty()) {
     region = ResolveRegion(profile);
   }
-  return WebIdentity(role, file, session, region, profile);
+  return WebIdentity(role, file, session, region, profile, options.proxy);
 }
 
 bool ContainerConfigured() {
@@ -818,8 +834,8 @@ std::optional<Credentials> Provider::Fetch() {
       return credentials;
     }
     if (files.Has(profile)) {
-      if (auto credentials =
-            FromProfile(files, profile, {}, {}, _options.region, 0)) {
+      if (auto credentials = FromProfile(files, profile, {}, {},
+                                         _options.region, 0, _options.proxy)) {
         return credentials;
       }
     }
@@ -857,11 +873,12 @@ std::optional<Credentials> Provider::Fetch() {
       } else if (item == "config") {
         if (files.Has(profile)) {
           credentials = FromProfile(files, profile, _options.assume_role_arn,
-                                    _options.external_id, _options.region, 0);
+                                    _options.external_id, _options.region, 0,
+                                    _options.proxy);
         }
       } else if (item == "sso") {
         if (files.Has(profile)) {
-          credentials = Sso(files, profile);
+          credentials = Sso(files, profile, _options.proxy);
         }
       } else if (item == "process") {
         if (const auto command = files.Get(profile, "credential_process");
@@ -888,7 +905,7 @@ std::optional<Credentials> Provider::Fetch() {
             "Chain value 'STS' is only supported with an ASSUME_ROLE_ARN "
             "value. If the selected profile uses STS, add \"CHAIN 'config'\"");
         }
-        auto source = DefaultProvider().Current();
+        auto source = SharedProvider({.proxy = _options.proxy})->Current();
         if (!source) {
           Fail(
             "The default AWS credential chain found no credentials to "
@@ -898,9 +915,9 @@ std::optional<Credentials> Provider::Fetch() {
         if (region.empty()) {
           region = ResolveRegion(profile);
         }
-        credentials =
-          AssumeRole(*source, _options.assume_role_arn, _options.external_id,
-                     _options.session_name, {}, region, profile);
+        credentials = AssumeRole(*source, _options.assume_role_arn,
+                                 _options.external_id, _options.session_name,
+                                 {}, region, profile, _options.proxy);
       }
       if (credentials) {
         return credentials;

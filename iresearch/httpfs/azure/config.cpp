@@ -83,12 +83,10 @@ bool Matches(std::string_view connection, std::string_view account) {
 
 void Proxy(http::Options& options, std::string_view proxy, std::string username,
            std::string password) {
-  options.proxy_host.clear();
-  options.proxy_port = 0;
-  options.proxy_username = std::move(username);
-  options.proxy_password = std::move(password);
+  options.proxy = {.username = std::move(username),
+                   .password = std::move(password)};
   if (!proxy.empty()) {
-    http::ParseProxy(proxy, options);
+    http::ParseProxy(proxy, options.proxy);
   }
 }
 
@@ -291,7 +289,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       config.base = account_url();
     } else if (provider == "credential_chain") {
       auto chain = Text(secret, "chain");
-      config.tokens = irs::azure::Chain(chain.empty() ? "default" : chain);
+      config.tokens = irs::azure::Chain(chain.empty() ? "default" : chain,
+                                        config.options.proxy);
       config.auth = AuthKind::Bearer;
       config.base = account_url();
     } else if (provider == "managed_identity") {
@@ -314,10 +313,11 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       const auto client_secret = Text(secret, "client_secret");
       const auto certificate = Text(secret, "client_certificate_path");
       if (!client_secret.empty()) {
-        config.tokens = irs::azure::ClientSecret(tenant, client, client_secret);
+        config.tokens = irs::azure::ClientSecret(tenant, client, client_secret,
+                                                 config.options.proxy);
       } else if (!certificate.empty()) {
-        config.tokens =
-          irs::azure::ClientCertificate(tenant, client, certificate);
+        config.tokens = irs::azure::ClientCertificate(
+          tenant, client, certificate, config.options.proxy);
       } else {
         throw duckdb::InvalidInputException(
           "Failed to fetch key 'client_secret' or 'client_certificate_path' "
@@ -367,7 +367,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   config.base = AccountUrl(config.account, custom.empty() ? endpoint : custom);
   if (const auto chain = Setting(opener, "azure_credential_chain");
       !chain.empty()) {
-    config.tokens = irs::azure::Chain(chain);
+    config.tokens = irs::azure::Chain(chain, config.options.proxy);
     config.auth = AuthKind::Bearer;
   }
   return config;

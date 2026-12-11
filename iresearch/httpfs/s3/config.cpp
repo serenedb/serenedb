@@ -55,6 +55,8 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
 }};
 
 constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
+constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
+                                               "http"};
 
 bool ValidScheme(std::string_view scheme) {
   if (scheme.empty() ||
@@ -265,8 +267,9 @@ void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
   if (!config.credentials.Empty() || !config.bearer.empty()) {
     return;
   }
+  auto proxy = [&] { return RequestOptions(&opener, info).proxy; };
   if (gcs_provider == "credential_chain") {
-    config.tokens = gcp::Default();
+    config.tokens = gcp::Default(gcp::kScope, proxy());
     return;
   }
   GoogleReader reader{opener, info};
@@ -277,9 +280,10 @@ void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
   if (provider == "access_token") {
     config.bearer = reader.Text("access_token");
   } else if (provider == "service_account") {
-    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"));
+    config.tokens = gcp::FromFile(reader.Text("service_account_key_path"),
+                                  gcp::kScope, proxy());
   } else {
-    config.tokens = gcp::Default();
+    config.tokens = gcp::Default(gcp::kScope, proxy());
   }
 }
 
@@ -358,7 +362,9 @@ struct Raw {
   std::string url_style;
   bool use_ssl = true;
   bool compatibility = false;
+  bool url_parameters = false;
   bool chain = false;
+  http::Proxy proxy;
   Config config;
 };
 
@@ -368,7 +374,7 @@ void SetEndpoint(Raw& raw, std::string endpoint) {
 }
 
 void ApplyUrl(std::string_view path, Raw& raw) {
-  if (raw.compatibility) {
+  if (!raw.config.url_parameters) {
     return;
   }
   const auto question = path.find('?');
@@ -434,8 +440,10 @@ void ApplyUrl(std::string_view path, Raw& raw) {
 }
 
 Config Finish(Raw raw, std::string_view path) {
-  ApplyUrl(path, raw);
   auto& config = raw.config;
+  config.compatibility = raw.compatibility;
+  config.url_parameters = raw.url_parameters && !raw.compatibility;
+  ApplyUrl(path, raw);
   auto& credentials = config.credentials;
   config.route = raw.route;
   if (raw.route.kind == Kind::Gcs) {
@@ -453,29 +461,31 @@ Config Finish(Raw raw, std::string_view path) {
   }
   if (raw.route.kind == Kind::S3 && raw.chain && credentials.Empty() &&
       config.bearer.empty()) {
-    auto provider = aws::SharedProvider({});
+    auto provider = aws::SharedProvider({.proxy = raw.proxy});
     if (provider->Current()) {
       config.provider = std::move(provider);
     }
   }
   config.style = ParseStyle(raw.url_style);
-  config.compatibility = raw.compatibility;
   if (raw.route.kind == Kind::Gcs && config.requester_pays &&
       config.user_project.empty()) {
     throw duckdb::InvalidInputException(
       "GCS Requester Pays requires a billing project; set USER_PROJECT in the "
-      "GCS secret, set gcs_user_project, or pass gcs_user_project in the URL.");
+      "GCS secret, or set gcs_user_project.%s",
+      LegacyUrlHint(config, path));
   }
   const bool unresolved = absl::StripAsciiWhitespace(raw.endpoint).empty();
   if ((raw.route.alias || raw.route.kind == Kind::R2) && unresolved) {
     if (raw.route.kind == Kind::R2) {
       throw duckdb::IOException(
-        "R2 requires an endpoint; provide account_id in the secret or "
-        "s3_endpoint in the URL");
+        "R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 "
+        "secret%s",
+        LegacyUrlHint(config, path));
     }
     throw duckdb::IOException(
       "An aliased URL scheme requires an endpoint; provide ENDPOINT in the "
-      "secret, set s3_endpoint, or pass s3_endpoint in the URL");
+      "secret, set s3_endpoint%s",
+      LegacyUrlHint(config, path));
   }
   config.endpoint = Endpoint::Parse(raw.endpoint, raw.use_ssl);
   config.automatic = !raw.explicit_endpoint;
@@ -813,6 +823,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     reader->Get("url_compatibility_mode", "s3_url_compatibility_mode",
                 raw.compatibility);
   }
+  raw.url_parameters = Setting(opener, kUrlParameters, false);
   reader->Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader->Get("endpoint", "s3_endpoint", endpoint);
@@ -837,7 +848,18 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       credentials = std::move(*found);
     }
   }
+  if (raw.chain) {
+    raw.proxy = RequestOptions(opener, info).proxy;
+  }
   return Finish(std::move(raw), path);
+}
+
+http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
+                             duckdb::FileOpenerInfo& info) {
+  const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
+  return HttpOptions(
+    opener, info,
+    std::span{kRequestSecretTypes, std::size(kRequestSecretTypes) - !merge});
 }
 
 Object ParseObject(std::string_view url, const Config& config) {
@@ -852,7 +874,7 @@ Object ParseObject(std::string_view url, const Config& config) {
     throw duckdb::IOException("URL needs to contain a bucket name");
   }
   auto key = url.substr(slash);
-  if (!config.compatibility) {
+  if (config.url_parameters) {
     const auto question = url.find('?');
     if (question != std::string_view::npos) {
       result.query = url.substr(question + 1);
@@ -892,10 +914,25 @@ Version ParseVersion(VersionKind kind, std::string_view value) {
 }
 
 std::string Display(std::string_view url, const Config& config) {
-  if (config.compatibility) {
+  if (!config.url_parameters) {
     return std::string{url};
   }
   return std::string{url.substr(0, url.find('?'))};
+}
+
+std::string LegacyUrlHint(const Config& config, std::string_view url) {
+  if (config.url_parameters || config.compatibility ||
+      url.find('?') == std::string_view::npos) {
+    return {};
+  }
+  return absl::StrCat(
+    "\nS3 URL parameters are disabled by default: '?' and the following text "
+    "are part of the object key. If this workflow requires legacy behavior, "
+    "opt in with SET ",
+    kUrlParameters,
+    " = true. URL compatibility mode must also be disabled to interpret URL "
+    "parameters. The setting cannot be re-enabled in this database instance "
+    "after it has been explicitly set to false.");
 }
 
 }  // namespace irs::httpfs::s3

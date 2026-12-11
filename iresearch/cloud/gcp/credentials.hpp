@@ -44,12 +44,15 @@ std::shared_ptr<cloud::TokenSource> FromKey(ServiceAccountKey key,
                                             const http::Options& base = {});
 
 std::shared_ptr<cloud::TokenSource> FromJson(std::string_view json,
-                                             std::string_view scope = kScope);
+                                             std::string_view scope = kScope,
+                                             const http::Proxy& proxy = {});
 
 std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
-                                             std::string_view scope = kScope);
+                                             std::string_view scope = kScope,
+                                             const http::Proxy& proxy = {});
 
-std::shared_ptr<cloud::TokenSource> Default(std::string_view scope = kScope);
+std::shared_ptr<cloud::TokenSource> Default(std::string_view scope = kScope,
+                                            const http::Proxy& proxy = {});
 
 std::string DefaultCredentialsFile();
 

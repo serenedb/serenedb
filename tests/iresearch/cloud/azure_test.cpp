@@ -245,6 +245,38 @@ TEST_F(AzureCredentialsTest, AsksManagedIdentityEndpoints) {
   EXPECT_EQ(calls.load(), 2);
 }
 
+TEST_F(AzureCredentialsTest, SendsEntraRequestsThroughTheProxyAndMsiDirectly) {
+  std::mutex mutex;
+  std::vector<std::string> proxied;
+  Server proxy{[&](const std::string& head, const std::string&) {
+    std::lock_guard lock{mutex};
+    proxied.push_back(head.substr(0, head.find(" HTTP/1.1\r\n")));
+    return Reply{Token("token-proxied")};
+  }};
+  Server managed{[&](const std::string& head, const std::string&) {
+    EXPECT_TRUE(head.starts_with("GET /msi?")) << head;
+    return Reply{Token("token-local")};
+  }};
+  const http::Proxy through{.host = "127.0.0.1", .port = proxy.Port()};
+  env.Set("AZURE_AUTHORITY_HOST", "http://login.invalid");
+  EXPECT_EQ(Value(ClientSecret("tenant-p", "client-p", "secret", through)),
+            "token-proxied");
+  env.Set("AZURE_TENANT_ID", "tenant-p");
+  env.Set("AZURE_CLIENT_ID", "client-w");
+  env.Set("AZURE_FEDERATED_TOKEN_FILE", directory.Write("federated", "jwt\n"));
+  EXPECT_EQ(Value(Chain("workload_identity", through)), "token-proxied");
+  env.Set("AZURE_CLIENT_SECRET", "secret");
+  EXPECT_EQ(Value(Chain("env", through)), "token-proxied");
+  env.Set("IDENTITY_ENDPOINT", managed.Url("/msi"));
+  env.Set("IDENTITY_HEADER", "h");
+  EXPECT_EQ(Value(Chain("managed_identity", through)), "token-local");
+  EXPECT_EQ(managed.Requests(), 1);
+  std::lock_guard lock{mutex};
+  EXPECT_EQ(proxied,
+            std::vector<std::string>(
+              3, "POST http://login.invalid/tenant-p/oauth2/v2.0/token"));
+}
+
 TEST_F(AzureCredentialsTest, ChainsCliAfterUnavailableSources) {
   const auto bin = directory.Path("bin");
   const auto az = directory.Write(

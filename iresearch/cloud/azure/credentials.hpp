@@ -38,14 +38,16 @@ struct Identity {
 
 std::shared_ptr<cloud::TokenSource> ClientSecret(std::string_view tenant,
                                                  std::string_view client,
-                                                 std::string_view secret);
+                                                 std::string_view secret,
+                                                 const http::Proxy& proxy = {});
 
-std::shared_ptr<cloud::TokenSource> ClientCertificate(std::string_view tenant,
-                                                      std::string_view client,
-                                                      std::string_view path);
+std::shared_ptr<cloud::TokenSource> ClientCertificate(
+  std::string_view tenant, std::string_view client, std::string_view path,
+  const http::Proxy& proxy = {});
 
 std::shared_ptr<cloud::TokenSource> Managed(const Identity& identity);
 
-std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain);
+std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
+                                          const http::Proxy& proxy = {});
 
 }  // namespace irs::azure

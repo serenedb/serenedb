@@ -335,6 +335,8 @@ What the server records about itself.
 
 Local paths, remote object stores and the external file cache.
 
+Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azure, or the `http_proxy` of the secret the path uses. So do the requests that fetch credentials from a public endpoint: AWS STS and SSO, Microsoft Entra ID and Google's OAuth token endpoint. The metadata endpoints of the machine or container a server runs on are reached directly: the EC2 instance metadata service, ECS and EKS container credentials, Azure managed identity and the GCE metadata server.
+
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `azure_account_name` | Azure storage account name. When set, credentials are detected automatically. | `VARCHAR` | `SESSION` | NULL |
@@ -379,6 +381,7 @@ Local paths, remote object stores and the external file cache.
 | `httpfs_enable_credential_refresh` | When S3 refuses a request for its credentials, reload them, refreshing the secret where it supports refresh, and retry the request once. | `BOOLEAN` | `SESSION` | `true` |
 | `s3_access_key_id` | S3 Access Key ID | `VARCHAR` | `SESSION` | NULL |
 | `s3_allow_recursive_globbing` | Whether globs on S3-like storage are optimized with recursive strategy (alterative is listing) | `BOOLEAN` | `SESSION` | `true` |
+| `s3_enable_deprecated_url_parameters` | Read settings from the parameters of S3, GCS and R2 URLs ([AWS credentials](./aws_credentials.md#credentials-in-urls)). NULL leaves them off; `false` turns them off for good: the setting cannot be changed again while the server runs. | `BOOLEAN` | `GLOBAL` | NULL |
 | `s3_endpoint` | S3 Endpoint | `VARCHAR` | `SESSION` | NULL |
 | `s3_kms_key_id` | S3 KMS Key ID | `VARCHAR` | `SESSION` | NULL |
 | `s3_list_concurrency` | Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by `async_threads + 1` and shrinks automatically when the server throttles. | `UBIGINT` | `SESSION` | `256` |

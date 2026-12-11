@@ -236,6 +236,7 @@ rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estima
 rtree_index_scan_ratio	0.075	the maximum estimated fraction of a table's rows that a bounding-box filter may match for an R-tree index scan to be used instead of a full table scan
 s3_access_key_id	NULL	S3 Access Key ID
 s3_allow_recursive_globbing	on	Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)
+s3_enable_deprecated_url_parameters	NULL	Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.
 s3_endpoint	NULL	S3 Endpoint
 s3_kms_key_id	NULL	S3 KMS Key ID
 s3_list_concurrency	256	Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by async_threads + 1 and shrinks automatically when the server throttles.
@@ -568,6 +569,7 @@ rtree_index_scan_min_rows	8192	always allow an R-tree index scan when the estima
 rtree_index_scan_ratio	0.075	the maximum estimated fraction of a table's rows that a bounding-box filter may match for an R-tree index scan to be used instead of a full table scan
 s3_access_key_id	NULL	S3 Access Key ID
 s3_allow_recursive_globbing	on	Whether globs on S3-like storage are optimized with recursive strategy (alternative is listing)
+s3_enable_deprecated_url_parameters	NULL	Enable deprecated S3 URL parameters. NULL disables them by default; false permanently disables them for this database instance.
 s3_endpoint	NULL	S3 Endpoint
 s3_kms_key_id	NULL	S3 KMS Key ID
 s3_list_concurrency	256	Maximum number of concurrent LIST requests issued while expanding an S3 glob. The window is also bounded by async_threads + 1 and shrinks automatically when the server throttles.

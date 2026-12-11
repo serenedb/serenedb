@@ -33,8 +33,6 @@
 namespace irs::httpfs::s3 {
 namespace {
 
-constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws", "http"};
-
 std::string_view VersionName(VersionKind kind) {
   return kind == VersionKind::GcsGeneration ? "gcs_generation"
                                             : "s3_version_id";
@@ -72,13 +70,13 @@ std::string Fingerprint(const Config& config, const http::Options& options) {
                   static_cast<int>(config.style), ":",
                   static_cast<int>(config.profile), ":", config.requester_pays,
                   ":", config.refresh, ":", options.verify, ":",
-                  options.proxy_port, ":");
+                  options.proxy.port, ":");
   add(config.kms_key_id);
   add(config.sse ? config.sse->key : std::string_view{});
   add(config.user_project);
-  add(options.proxy_host);
-  add(options.proxy_username);
-  add(options.proxy_password);
+  add(options.proxy.host);
+  add(options.proxy.username);
+  add(options.proxy.password);
   add(options.bearer_token);
   add(options.ca_file);
   for (const auto& [name, value] : options.extra_headers) {
@@ -100,9 +98,7 @@ S3FileSystem::Target S3FileSystem::Open(
   Config config) {
   auto object = ParseObject(path, config);
   duckdb::FileOpenerInfo info{path};
-  const auto merge = Setting(opener, "merge_http_secret_into_s3_request", true);
-  auto options = HttpOptions(
-    opener, info, std::span{kSecretTypes, std::size(kSecretTypes) - !merge});
+  auto options = RequestOptions(opener, info);
   auto bucket = object.bucket;
   auto store = std::make_shared<S3Store>(std::move(config), std::move(bucket),
                                          std::move(options), opener, path);

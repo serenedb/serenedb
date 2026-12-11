@@ -567,6 +567,7 @@ std::string S3Store::Explain(const Call& call, const Failure& failure) const {
         "'your-key', secret 'your-secret', region 'your-region').";
     }
   }
+  result += LegacyUrlHint(*config, call.key);
   return result + Store::Explain(call, failure);
 }
 

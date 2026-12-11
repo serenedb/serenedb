@@ -247,6 +247,42 @@ TEST(GcpCredentialsTest, AsksTheMetadataServer) {
   EXPECT_EQ(token->value, "ya29.metadata");
 }
 
+TEST(GcpCredentialsTest, SendsTokenRequestsThroughTheProxyAndMetadataDirectly) {
+  Environment env;
+  Directory directory;
+  Key key;
+  std::atomic<int> proxied = 0;
+  Server proxy{[&](const std::string& head, const std::string&) {
+    ++proxied;
+    EXPECT_TRUE(head.starts_with("POST http://oauth2.invalid/token ")) << head;
+    return Reply{Token("ya29.proxied")};
+  }};
+  Server metadata{[&](const std::string& head, const std::string&) {
+    EXPECT_TRUE(head.starts_with("GET /computeMetadata/v1/")) << head;
+    return Reply{Token("ya29.local")};
+  }};
+  const http::Proxy through{.host = "127.0.0.1", .port = proxy.Port()};
+  const auto user = directory.Write(
+    "user.json", R"({"type": "authorized_user", "client_id": "c",
+        "client_secret": "s", "refresh_token": "r",
+        "token_uri": "http://oauth2.invalid/token"})");
+  EXPECT_EQ(FromFile(user, kScope, through)->Current()->value, "ya29.proxied");
+  const auto robot = absl::StrCat(
+    R"({"type": "service_account", "private_key": ")", JsonEscape(key.pem),
+    R"(", "client_email": "robot@project.iam.gserviceaccount.com",
+        "token_uri": "http://oauth2.invalid/token"})");
+  EXPECT_EQ(FromJson(robot, kScope, through)->Current()->value, "ya29.proxied");
+  env.Unset("GOOGLE_APPLICATION_CREDENTIALS");
+  env.Set("CLOUDSDK_CONFIG", directory.Path("none"));
+  env.Set("GCE_METADATA_HOST", metadata.Url("").substr(7));
+  EXPECT_EQ(Default("https://www.googleapis.com/auth/proxy.test", through)
+              ->Current()
+              ->value,
+            "ya29.local");
+  EXPECT_EQ(proxied.load(), 2);
+  EXPECT_EQ(metadata.Requests(), 1);
+}
+
 TEST(GcpCredentialsTest, AuthorizesIcebergCatalogs) {
   constexpr std::string_view kScopes =
     "https://www.googleapis.com/auth/bigquery,"

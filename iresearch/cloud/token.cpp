@@ -64,10 +64,7 @@ http::Options TokenOptions(const http::Options& base) {
   options.retry_backoff = base.retry_backoff;
   options.verify = base.verify;
   options.ca_file = base.ca_file;
-  options.proxy_host = base.proxy_host;
-  options.proxy_port = base.proxy_port;
-  options.proxy_username = base.proxy_username;
-  options.proxy_password = base.proxy_password;
+  options.proxy = base.proxy;
   options.user_agent = base.user_agent;
   return options;
 }

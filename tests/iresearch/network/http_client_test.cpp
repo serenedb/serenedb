@@ -384,10 +384,10 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
   EXPECT_FALSE(options.keep_alive);
   EXPECT_FALSE(options.verify);
   EXPECT_EQ(options.ca_file, "/nowhere.pem");
-  EXPECT_EQ(options.proxy_host, "proxy.local");
-  EXPECT_EQ(options.proxy_port, 3128);
-  EXPECT_EQ(options.proxy_username, "user");
-  EXPECT_EQ(options.proxy_password, "secret");
+  EXPECT_EQ(options.proxy.host, "proxy.local");
+  EXPECT_EQ(options.proxy.port, 3128);
+  EXPECT_EQ(options.proxy.username, "user");
+  EXPECT_EQ(options.proxy.password, "secret");
   ASSERT_EQ(options.extra_headers.size(), 1);
   EXPECT_EQ(options.extra_headers[0].first, "X-One");
   EXPECT_FALSE(options.user_agent.empty());

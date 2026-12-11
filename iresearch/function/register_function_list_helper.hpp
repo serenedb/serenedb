@@ -72,7 +72,7 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 	vector<std::string_view> examples = absl::StrSplit(function.example, '\1');
 	vector<std::string_view> categories = absl::StrSplit(function.categories, '\1');
 	for (auto *fields : {&descriptions, &examples, &categories}) {
-		if (fields->back().empty()) {
+		if (!fields->empty() && fields->back().empty()) {
 			fields->pop_back();
 		}
 	}
@@ -104,7 +104,7 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 			throw InternalException("Incorrect number of function examples for function '%s'", function.name);
 		}
 		vector<std::string_view> variant_examples = absl::StrSplit(variant_example_list, '\2');
-		if (variant_examples.back().empty()) {
+		if (!variant_examples.empty() && variant_examples.back().empty()) {
 			variant_examples.pop_back();
 		}
 		function_description.examples = GetExamplesForFunctionAlias(function.name, info.alias_of, variant_examples);

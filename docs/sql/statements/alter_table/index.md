@@ -139,7 +139,7 @@ Or:
 
 <SqlLogicTest id="sql/statements/alter_table/index/example_021" />
 
-The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too.
+The `DROP [COLUMN]` clause can be used to remove a column from a table. As in PostgreSQL, every index created with `CREATE INDEX` that uses the column (as a key, in an indexed expression or in its `WHERE` predicate) is dropped along with it, and so are the `CHECK` and `FOREIGN KEY` constraints of the table that use it (see [Schema changes on an indexed table](../../indexes/inverted/maintenance.md#schema-changes-on-an-indexed-table)). A column of a `PRIMARY KEY` or `UNIQUE` constraint cannot be removed: the statement fails with `Cannot drop column ⟨name⟩ because there is a PRIMARY KEY constraint that depends on it`, or `UNIQUE` for a unique constraint; drop the constraint first with [`DROP CONSTRAINT`](#drop-constraint). A column that a view, a table function or a trigger reads, a trigger's `UPDATE OF` list included, can't be dropped: the statement fails with `cannot drop column ⟨name⟩ of table ⟨table⟩ because other objects depend on it` and lists them, and `DROP COLUMN ... CASCADE` drops those dependents too. The sequences the column [owns](../create_sequence/index.md#parameters), such as the one of a `SERIAL` column, are dropped along with it. When the default of another column calls `nextval` on one of them, the statement fails with the same error, and `CASCADE` drops that default too.
 
 ## `[SET [DATA]] TYPE`
 
@@ -148,9 +148,7 @@ Change the type of the column `i` to the type `VARCHAR` using a standard cast:
 <SqlLogicTest id="sql/statements/alter_table/index/example_022" />
 
 <DocCallout type="pin">
-Instead of `ALTER ⟨column_name⟩ TYPE ⟨type⟩`, you can also use the equivalent
-`ALTER ⟨column_name⟩ SET TYPE ⟨type⟩` and the
-`ALTER ⟨column_name⟩ SET DATA TYPE ⟨type⟩` clauses.
+Instead of `ALTER ⟨column_name⟩ TYPE ⟨type⟩`, you can also use the equivalent `ALTER ⟨column_name⟩ SET TYPE ⟨type⟩` and the `ALTER ⟨column_name⟩ SET DATA TYPE ⟨type⟩` clauses.
 </DocCallout>
 
 Change the type of the column `i` to the type `VARCHAR`, using the specified expression to convert the data for each row:
@@ -165,16 +163,13 @@ There are two options to change the sub-schema of a [`STRUCT`](../../data_types/
 
 #### `ALTER TABLE` with `struct_insert`
 
-You can add fields to a `STRUCT` column with `ALTER TABLE`: give the new struct type in the `TYPE` clause and use `struct_insert` in the `USING` clause to transform the existing values.
-For example:
+You can add fields to a `STRUCT` column with `ALTER TABLE`: give the new struct type in the `TYPE` clause and use `struct_insert` in the `USING` clause to transform the existing values. For example:
 
 <SqlLogicTest id="sql/statements/alter_table/struct_insert/example_024" />
 
 #### `ALTER TABLE` with `ADD COLUMN` / `DROP COLUMN` / `RENAME COLUMN`
 
-SereneDB `ALTER TABLE` supports the
-[`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../../data_types/struct.md#updating-the-schema)
-to update the sub-schema of a `STRUCT`.
+SereneDB `ALTER TABLE` supports the [`ADD COLUMN`, `DROP COLUMN` and `RENAME COLUMN` clauses](../../data_types/struct.md#updating-the-schema) to update the sub-schema of a `STRUCT`.
 
 ## `SET` / `DROP DEFAULT`
 

@@ -1,112 +1,201 @@
 ---
-title: "Unnesting: expand lists and structs with unnest"
+title: "SQL unnest function: turn an array into rows"
 sidebar_label: Unnesting
-description: "Turn list elements into rows and struct fields into columns with unnest. Unnest nested data recursively and limit the depth with max_depth."
+description: "unnest turns an array into rows, in the select list or in FROM with LATERAL. Number the rows, unnest several arrays at once and turn structs into columns."
 sidebar_position: 10
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-## Examples
+`unnest` turns an array into rows, one row for each element:
 
-Unnest a list, generating 3 rows (1, 2, 3):
+<SqlLogicTest id="sql/query_syntax/unnest/array_to_rows" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_001" />
+For an array column, put `unnest` in `FROM` after the table. Many examples on this page use this table:
 
-Unnesting a struct, generating two columns (a, b):
+<SqlLogicTest id="sql/query_syntax/unnest/orders" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_002" />
+This query joins each order with the elements of its own array:
 
-Recursive unnest of a list of structs:
+<SqlLogicTest id="sql/query_syntax/unnest/from_table" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_003" />
+Cleo's order has no products, so it isn't in the result. A [`LEFT JOIN`](#keep-rows-with-an-empty-array) keeps it.
 
-Limit depth of recursive unnest using `max_depth`:
+The argument can be an array, a [list](../data_types/list.md) or a [fixed-size array](../data_types/array.md) with elements of any type. A multirange gives one row for each of its ranges.
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_004" />
+<a id="examples"></a>
 
-The `unnest` special function is used to unnest lists or structs by one level. The function can be used as a regular scalar function, but only in the `SELECT` clause. Invoking `unnest` with the `recursive` parameter will unnest lists and structs of multiple levels. The depth of unnesting can be limited using the `max_depth` parameter (which assumes `recursive` unnesting by default). Each named parameter of `unnest` takes a constant value, which can't be `NULL`.
+<a id="unnesting-lists"></a>
 
-### Unnesting Lists
+## unnest in the select list
 
-Unnest a list, generating 3 rows (1, 2, 3):
+`unnest` also works in the select list. The other columns are repeated for each element, and an expression can use the element:
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_005" />
+<SqlLogicTest id="sql/query_syntax/unnest/select_list" />
 
-Unnest a list, generating 3 rows ((1, 10), (2, 10), (3, 10)):
+In `WHERE`, in `VALUES` and inside an aggregate function, `unnest` is an error:
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_006" />
+<SqlLogicTest id="sql/query_syntax/unnest/not_supported_error" />
 
-Unnest two lists of different sizes, generating 3 rows ((1, 10), (2, 11), (3, NULL)):
+Move it to `FROM`. The element is then a column that every part of the query can use:
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_007" />
+<SqlLogicTest id="sql/query_syntax/unnest/filter_and_group" />
 
-Unnest a list column from a subquery:
+To find the orders with a certain product, test the array with [`ANY`](../../reference/sql/expressions/operators.md#any-some-and-all): `WHERE 'pen' = ANY(products)`.
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_008" />
+## LATERAL unnest: join a table with its arrays
 
-Empty result:
+In `FROM`, `unnest` can read the columns of the tables before it. This is a [lateral join](from_and_join/index.md#lateral-joins):
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_009" />
+<SqlLogicTest id="sql/query_syntax/unnest/lateral" />
 
-Empty result:
+`AS p(product, quantity)` names the result `p` and its columns `product` and `quantity`. For a single array, `AS product` is enough to name the column.
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_010" />
+The keyword `LATERAL` is optional, and a comma can replace `CROSS JOIN`. These forms return the same rows:
 
-Using `unnest` on a list emits one row per list entry. Regular scalar expressions in the same `SELECT` clause are repeated for every emitted row. When multiple lists are unnested in the same `SELECT` clause, the lists are unnested side-by-side. If one list is longer than the other, the shorter list is padded with `NULL` values.
+- `FROM orders CROSS JOIN LATERAL unnest(products) AS product`
+- `FROM orders CROSS JOIN unnest(products) AS product`
+- `FROM orders, unnest(products) AS product`
 
-Empty and `NULL` lists both unnest to zero rows.
+### Keep rows with an empty array
 
-### Unnesting Structs
+An empty array and a `NULL` array give no rows. A `NULL` element gives a row:
 
-Unnesting a struct, generating two columns (a, b):
+<SqlLogicTest id="sql/query_syntax/unnest/empty_arrays" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_011" />
+In a join with `unnest`, a table row with an empty array disappears. `LEFT JOIN LATERAL` with the condition `true` keeps it:
 
-Unnesting a struct, generating two columns (a, b):
+<SqlLogicTest id="sql/query_syntax/unnest/left_join" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_012" />
+## Number the elements with WITH ORDINALITY {#keeping-track-of-list-entry-positions}
 
-`unnest` on a struct will emit one column per entry in the struct.
+Rows have no fixed order without `ORDER BY`. `WITH ORDINALITY` adds a `BIGINT` column with the position of each element in its array, starting at 1:
 
-### Recursive Unnest
+<SqlLogicTest id="sql/query_syntax/unnest/with_ordinality" />
 
-Unnesting a list of lists recursively, generating 5 rows (1, 2, 3, 4, 5):
+Without a name of its own, this column is called `ordinality`.
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_013" />
+In the select list, [`generate_subscripts`](../functions/list.md#generate_subscriptsarr-dim) returns the positions:
 
-Unnesting a list of structs recursively, generating two rows of two columns (a, b):
+<SqlLogicTest id="sql/query_syntax/unnest/generate_subscripts" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_014" />
+`row_number()` in the same select list numbers the rows of the table, so all elements of one array get the same number.
 
-Unnesting a struct, generating two columns (a, b):
+## Unnest several arrays at once
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_015" />
+With several arrays, `unnest` returns a column for each of them. The first elements make the first row, the second elements make the second row:
 
-Calling `unnest` with the `recursive` setting will fully unnest lists, followed by fully unnesting structs. This can be useful to fully flatten columns that contain lists within lists, or lists of structs. Note that lists _within_ structs are not unnested.
+<SqlLogicTest id="sql/query_syntax/unnest/several_arrays" />
 
-### Setting the Maximum Depth of Unnesting
+A shorter array is filled up with `NULL`:
 
-The `max_depth` parameter allows limiting the maximum depth of recursive unnesting (which is assumed by default and does not have to be specified separately).
-For example, unnesting to `max_depth` of 2 yields the following:
+<SqlLogicTest id="sql/query_syntax/unnest/different_lengths" />
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_016" />
+Several calls in one select list, such as `SELECT unnest(products), unnest(quantities)`, go side by side in the same way.
 
-Meanwhile, unnesting to `max_depth` of 3 results in:
+Several calls in `FROM` return every combination of the elements:
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_017" />
+<SqlLogicTest id="sql/query_syntax/unnest/combinations" />
 
-### Keeping Track of List Entry Positions
+## Insert many rows from arrays
 
-To keep track of each entry's position within the original list, `unnest` may be combined with [`generate_subscripts`](../functions/list.md#generate_subscriptsarr-dim):
+With one array parameter for each column, an application inserts any number of rows with a single [prepared statement](prepared_statements.md):
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_018" />
+<SqlLogicTest id="sql/query_syntax/unnest/insert_rows" />
 
-### Keep Column Names When Recursively Unnesting
+## Turn text, JSON or a map into rows
 
-The `keep_parent_names` parameter can be used to retain the parent column names when recursively unnesting a named struct. For example, unnesting the following query with `keep_parent_names` enabled:
+`string_to_array` splits text into an array:
 
-<SqlLogicTest id="sql/query_syntax/unnest/example_019" />
+<SqlLogicTest id="sql/query_syntax/unnest/split_text" />
 
-In this case, the field names are preserved, showing the path to the innermost value. This is particularly useful when working with complex nested data structures, as it maintains the structure and naming convention of the original data. The parameter can also be used in conjunction with the `max_depth` parameter, allowing more control and enabling more precise management of nested structures.
+Text in the form of an array needs a cast, such as `'{pen,lamp}'::TEXT[]`. Without it, `unnest` fails:
+
+<SqlLogicTest id="sql/query_syntax/unnest/text_error" />
+
+Other values need a function that fits their type:
+
+- [`regexp_split_to_table`](../functions/regular_expressions.md#regexp_split_to_tablestring-regex-options) splits text at a regular expression.
+- [`json_array_elements`](../../data_import_and_export/json/json_functions.md#json-set-returning-functions) returns the elements of a JSON array.
+- `unnest(map_entries(m), recursive := true)` returns the keys and values of the [map](../data_types/map.md) `m`.
+
+## Unnest structs into columns {#unnesting-structs}
+
+`unnest` turns a [struct](../data_types/struct.md) into columns, one for each field. A struct inside it stays a single column:
+
+<SqlLogicTest id="sql/query_syntax/unnest/struct" />
+
+This works in the select list, with `unnest` on its own. An expression such as `unnest(size) + 1` is an error for a struct.
+
+For a list of structs, unnest the list in `FROM` and read the fields with a dot:
+
+<SqlLogicTest id="sql/query_syntax/unnest/list_of_structs" />
+
+In the select list, `recursive := true` makes both the rows and a column for each field:
+
+<SqlLogicTest id="sql/query_syntax/unnest/all_fields" />
+
+These columns can't be used by name in `WHERE` or `ORDER BY` of the same query. The example sorts them by position. The form with `FROM` has no such limit, and `AS l(line)` with `line.*` returns all fields there.
+
+## Unnest nested lists {#recursive-unnest}
+
+`unnest` opens one level of a nested list:
+
+<SqlLogicTest id="sql/query_syntax/unnest/nested_lists" />
+
+`recursive := true` opens all levels:
+
+<SqlLogicTest id="sql/query_syntax/unnest/recursive" />
+
+It opens the lists first and then the structs, with the structs inside them. A list inside a struct stays a list:
+
+<SqlLogicTest id="sql/query_syntax/unnest/recursive_struct" />
+
+### Options of unnest
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `recursive` | `false` | Opens all levels of nested lists and structs |
+| `max_depth` | `1`, or all levels with `recursive := true` | Opens this number of levels. The smallest value is 1. |
+| `keep_parent_names` | `false` | Names each column after the path to its field, such as `size.width` |
+
+The value of an option is a constant, and `NULL` is an error.
+
+The options work in the select list. In `FROM`, call `unnest` in a subquery to use them:
+
+<SqlLogicTest id="sql/query_syntax/unnest/recursive_in_from" />
+
+### Limit the depth with max_depth {#setting-the-maximum-depth-of-unnesting}
+
+This list has three levels, and `max_depth := 2` opens two of them. It works without `recursive := true`:
+
+<SqlLogicTest id="sql/query_syntax/unnest/max_depth" />
+
+With `max_depth := 3`, the result is the five numbers.
+
+### Keep the names of parent fields {#keep-column-names-when-recursively-unnesting}
+
+With `recursive := true`, a column has the name of its own field, such as `width`. Fields with the same name in two structs give two columns with the same name. `keep_parent_names := true` tells them apart:
+
+<SqlLogicTest id="sql/query_syntax/unnest/keep_parent_names" />
+
+Combine it with `max_depth` to open only some of the levels.
+
+## Turn rows back into an array
+
+[`array_agg`](../functions/aggregates/index.md#listarg) collects the elements in an array again:
+
+<SqlLogicTest id="sql/query_syntax/unnest/back_to_array" />
+
+To change or sort the elements of an array, a [list function](../functions/list.md) such as `list_transform` or `list_sort` is enough.
+
+## Differences from PostgreSQL
+
+- For a nested array such as `ARRAY[[1, 2], [3, 4]]`, PostgreSQL returns the four numbers. SereneDB returns the two inner arrays. `recursive := true` returns the numbers.
+- For an array of a composite type, `unnest` in `FROM` returns one column with the whole value. PostgreSQL returns a column for each field.
+- The columns of `unnest` with several arrays are named `unnest1`, `unnest2` and so on. In PostgreSQL, each of them is named `unnest`.
+- `unnest` with several arrays also works in the select list. PostgreSQL allows it only in `FROM`.
+- PostgreSQL accepts `INSERT INTO ... VALUES (unnest(...))`. In SereneDB it is an error. Use `INSERT INTO ... SELECT unnest(...)`.
+- PostgreSQL's `ROWS FROM (...)` is a syntax error. Pass several arrays to one `unnest`.
+- PostgreSQL has no `STRUCT` type and none of the options `recursive`, `max_depth` and `keep_parent_names`.

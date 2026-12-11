@@ -1,428 +1,386 @@
 control substitution on
 
-# DOCS_TEST: example_001
+# DOCS_TEST: create_authors
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE weather (
-    city    VARCHAR,
-    temp_lo INTEGER, -- minimum temperature on a day
-    temp_hi INTEGER, -- maximum temperature on a day
-    prcp    FLOAT,
-    date    DATE
-);
-
-# DOCS_TEST: example_002
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE TABLE cities (
+CREATE TABLE authors (
+    id INTEGER PRIMARY KEY,
     name VARCHAR,
-    lat  DOUBLE,
-    lon  DOUBLE
+    country VARCHAR
 );
 
-# DOCS_TEST: example_003
-
-statement ok
-CREATE TABLE tablename (id INTEGER);
+# DOCS_TEST: create_books
 
 # DOCS_TEST_BODY
 
 statement ok
-DROP TABLE tablename;
+CREATE TABLE books (
+    id INTEGER PRIMARY KEY,
+    title VARCHAR,
+    author_id INTEGER, -- the id of a row in authors
+    price DECIMAL(6, 2),
+    published DATE
+);
 
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
-
-statement ok
-INSERT INTO weather
-VALUES ('San Francisco', 46, 50, 0.25, '1994-11-27');
-
-# DOCS_TEST: example_005
+# DOCS_TEST: insert_authors
 
 # DOCS_TEST_BODY
 
 statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
+INSERT INTO authors VALUES
+    (1, 'Mira Holt', 'Norway'),
+    (2, 'Jonas Reyes', 'Spain'),
+    (3, 'Aiko Sato', 'Japan');
 
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-statement ok
-INSERT INTO weather (city, temp_lo, temp_hi, prcp, date)
-VALUES ('San Francisco', 43, 57, 0.0, '1994-11-29');
-
-# DOCS_TEST: example_007
+# DOCS_TEST: insert_columns
 
 # DOCS_TEST_BODY
 
 statement ok
-INSERT INTO weather (date, city, temp_hi, temp_lo)
-VALUES ('1994-11-29', 'Hayward', 54, 37);
+INSERT INTO books (id, title, author_id, price, published) VALUES
+    (1, 'The Lighthouse Keeper', 1, 12.50, '2019-04-02'),
+    (2, 'Salt and Storm', 1, 9.90, '2022-09-15'),
+    (3, 'A Map of Small Rivers', 2, 18.00, '2021-06-30');
 
-# DOCS_TEST: example_008
+# DOCS_TEST: insert_some_columns
+
+# DOCS_TEST_BODY
 
 statement ok
-COPY (SELECT * FROM (VALUES
-    ('Oakland', 45, 58, 0.1, DATE '1994-11-30')
-) AS t("city", "temp_lo", "temp_hi", "prcp", "date")) TO '${__TEST_DIR__}/sql_introduction_example_008_1_weather_csv.csv' (FORMAT CSV, HEADER false, DELIMITER ',');
+INSERT INTO books (published, title, id)
+VALUES ('2023-03-10', 'Letters from the Harbor', 4);
+
+# DOCS_TEST: copy
+
+statement ok
+COPY (
+    SELECT 5 AS id, 'The Night Ferry' AS title, 2 AS author_id, 14.00 AS price, DATE '2024-01-20' AS published
+) TO '${__TEST_DIR__}/sql_introduction_new_books.csv' (HEADER);
 
 # DOCS_TEST_RAW
-#| COPY weather
-#| FROM 'weather.csv';
+#| COPY books
+#| FROM 'new_books.csv' (HEADER);
 
 # DOCS_TEST_BODY
 
 statement ok
-COPY weather
-FROM '${__TEST_DIR__}/sql_introduction_example_008_1_weather_csv.csv';
+COPY books
+FROM '${__TEST_DIR__}/sql_introduction_new_books.csv' (HEADER);
 
-# DOCS_TEST: example_009
+# DOCS_TEST: select_all
 
 # DOCS_TEST_BODY
 
-query
+query rowsort
 SELECT *
-FROM weather;
+FROM books;
 ----
-city	temp_lo	temp_hi	prcp	date
-San Francisco	46	50	0.25	1994-11-27
-San Francisco	43	57	0	1994-11-29
-Hayward	37	54	NULL	1994-11-29
-Oakland	45	58	0.1	1994-11-30
+id	title	author_id	price	published
+1	The Lighthouse Keeper	1	12.50	2019-04-02
+2	Salt and Storm	1	9.90	2022-09-15
+3	A Map of Small Rivers	2	18.00	2021-06-30
+4	Letters from the Harbor	NULL	NULL	2023-03-10
+5	The Night Ferry	2	14.00	2024-01-20
 
-# DOCS_TEST: example_010
+# DOCS_TEST: select_expressions
+
+# DOCS_TEST_BODY
+
+query rowsort
+SELECT title, round(price * 0.9, 2) AS sale_price
+FROM books;
+----
+title	sale_price
+A Map of Small Rivers	16.20
+Letters from the Harbor	NULL
+Salt and Storm	8.91
+The Lighthouse Keeper	11.25
+The Night Ferry	12.60
+
+# DOCS_TEST: where
 
 # DOCS_TEST_BODY
 
 query
-SELECT city, temp_lo, temp_hi, prcp, date
-FROM weather;
+SELECT title, price
+FROM books
+WHERE author_id = 1
+  AND price < 10;
 ----
-city	temp_lo	temp_hi	prcp	date
-San Francisco	46	50	0.25	1994-11-27
-San Francisco	43	57	0	1994-11-29
-Hayward	37	54	NULL	1994-11-29
-Oakland	45	58	0.1	1994-11-30
+title	price
+Salt and Storm	9.90
 
-# DOCS_TEST: example_011
+# DOCS_TEST: order_by
 
 # DOCS_TEST_BODY
 
 query
-SELECT city, (temp_hi + temp_lo) / 2 AS temp_avg, date
-FROM weather;
+SELECT author_id, title, published
+FROM books
+ORDER BY author_id, published DESC;
 ----
-city	temp_avg	date
-San Francisco	48	1994-11-27
-San Francisco	50	1994-11-29
-Hayward	45	1994-11-29
-Oakland	51	1994-11-30
+author_id	title	published
+1	Salt and Storm	2022-09-15
+1	The Lighthouse Keeper	2019-04-02
+2	The Night Ferry	2024-01-20
+2	A Map of Small Rivers	2021-06-30
+NULL	Letters from the Harbor	2023-03-10
 
-# DOCS_TEST: example_012
+# DOCS_TEST: limit
 
 # DOCS_TEST_BODY
 
 query
-SELECT *
-FROM weather
-WHERE city = 'San Francisco'
-  AND prcp > 0.0;
+SELECT title, published
+FROM books
+ORDER BY published DESC
+LIMIT 2;
 ----
-city	temp_lo	temp_hi	prcp	date
-San Francisco	46	50	0.25	1994-11-27
+title	published
+The Night Ferry	2024-01-20
+Letters from the Harbor	2023-03-10
 
-# DOCS_TEST: example_013
+# DOCS_TEST: distinct
 
 # DOCS_TEST_BODY
 
 query
-SELECT *
-FROM weather
-ORDER BY city;
+SELECT DISTINCT author_id
+FROM books
+ORDER BY author_id;
 ----
-city	temp_lo	temp_hi	prcp	date
-Hayward	37	54	NULL	1994-11-29
-Oakland	45	58	0.1	1994-11-30
-San Francisco	46	50	0.25	1994-11-27
-San Francisco	43	57	0	1994-11-29
+author_id
+1
+2
+NULL
 
-# DOCS_TEST: example_014
+# DOCS_TEST: join
 
 # DOCS_TEST_BODY
 
 query
-SELECT *
-FROM weather
-ORDER BY city, temp_lo;
+SELECT books.id, title, name, country
+FROM books
+JOIN authors ON books.author_id = authors.id
+ORDER BY books.id;
 ----
-city	temp_lo	temp_hi	prcp	date
-Hayward	37	54	NULL	1994-11-29
-Oakland	45	58	0.1	1994-11-30
-San Francisco	43	57	0	1994-11-29
-San Francisco	46	50	0.25	1994-11-27
+id	title	name	country
+1	The Lighthouse Keeper	Mira Holt	Norway
+2	Salt and Storm	Mira Holt	Norway
+3	A Map of Small Rivers	Jonas Reyes	Spain
+5	The Night Ferry	Jonas Reyes	Spain
 
-# DOCS_TEST: example_015
+# DOCS_TEST: join_ambiguous
 
 # DOCS_TEST_BODY
 
-query ? rowsort
-SELECT DISTINCT city
-FROM weather;
+statement error
+SELECT id, title, name
+FROM books
+JOIN authors ON books.author_id = authors.id;
 ----
-city
-Hayward
-Oakland
-San Francisco
+db error: ERROR: Ambiguous reference to column name "id" (use: 'books.id' or 'authors.id')
 
-# DOCS_TEST: example_016
 
-# DOCS_TEST_BODY
-
-query
-SELECT DISTINCT city
-FROM weather
-ORDER BY city;
-----
-city
-Hayward
-Oakland
-San Francisco
-
-# DOCS_TEST: example_017
-
-statement ok
-DELETE FROM cities;
-
-statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
-
-# DOCS_TEST_BODY
-
-query ???????? rowsort
-SELECT *
-FROM weather, cities
-WHERE city = name;
-----
-city	temp_lo	temp_hi	prcp	date	name	lat	lon
-San Francisco	43	57	0	1994-11-29	San Francisco	37.8	53
-San Francisco	46	50	0.25	1994-11-27	San Francisco	37.8	53
-
-# DOCS_TEST: example_018
-
-statement ok
-DELETE FROM cities;
-
-statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
-
-# DOCS_TEST_BODY
-
-query ??????? rowsort
-SELECT city, temp_lo, temp_hi, prcp, date, lon, lat
-FROM weather, cities
-WHERE city = name;
-----
-city	temp_lo	temp_hi	prcp	date	lon	lat
-San Francisco	43	57	0	1994-11-29	53	37.8
-San Francisco	46	50	0.25	1994-11-27	53	37.8
-
-# DOCS_TEST: example_019
-
-statement ok
-DELETE FROM cities;
-
-statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
-
-# DOCS_TEST_BODY
-
-query ??????? rowsort
-SELECT weather.city, weather.temp_lo, weather.temp_hi,
-       weather.prcp, weather.date, cities.lon, cities.lat
-FROM weather, cities
-WHERE cities.name = weather.city;
-----
-city	temp_lo	temp_hi	prcp	date	lon	lat
-San Francisco	43	57	0	1994-11-29	53	37.8
-San Francisco	46	50	0.25	1994-11-27	53	37.8
-
-# DOCS_TEST: example_020
-
-statement ok
-DELETE FROM cities;
-
-statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
-
-# DOCS_TEST_BODY
-
-query ???????? rowsort
-SELECT *
-FROM weather
-INNER JOIN cities ON weather.city = cities.name;
-----
-city	temp_lo	temp_hi	prcp	date	name	lat	lon
-San Francisco	43	57	0	1994-11-29	San Francisco	37.8	53
-San Francisco	46	50	0.25	1994-11-27	San Francisco	37.8	53
-
-# DOCS_TEST: example_021
-
-statement ok
-DELETE FROM cities;
-
-statement ok
-INSERT INTO cities
-VALUES ('San Francisco', 37.8, 53.0);
-
-# DOCS_TEST_BODY
-
-query ???????? rowsort
-SELECT *
-FROM weather
-LEFT OUTER JOIN cities ON weather.city = cities.name;
-----
-city	temp_lo	temp_hi	prcp	date	name	lat	lon
-Hayward	37	54	NULL	1994-11-29	NULL	NULL	NULL
-Oakland	45	58	0.1	1994-11-30	NULL	NULL	NULL
-San Francisco	43	57	0	1994-11-29	San Francisco	37.8	53
-San Francisco	46	50	0.25	1994-11-27	San Francisco	37.8	53
-
-# DOCS_TEST: example_022
+# DOCS_TEST: join_comma
 
 # DOCS_TEST_BODY
 
 query
-SELECT max(temp_lo)
-FROM weather;
+SELECT books.id, title, name, country
+FROM books, authors
+WHERE books.author_id = authors.id
+ORDER BY books.id;
 ----
-max
-46
+id	title	name	country
+1	The Lighthouse Keeper	Mira Holt	Norway
+2	Salt and Storm	Mira Holt	Norway
+3	A Map of Small Rivers	Jonas Reyes	Spain
+5	The Night Ferry	Jonas Reyes	Spain
 
-# DOCS_TEST: example_023
+# DOCS_TEST: left_join
 
 # DOCS_TEST_BODY
 
-query error
-SELECT city
-FROM weather
-WHERE temp_lo = max(temp_lo);
+query
+SELECT title, name
+FROM books
+LEFT JOIN authors ON books.author_id = authors.id
+ORDER BY books.id;
+----
+title	name
+The Lighthouse Keeper	Mira Holt
+Salt and Storm	Mira Holt
+A Map of Small Rivers	Jonas Reyes
+Letters from the Harbor	NULL
+The Night Ferry	Jonas Reyes
+
+# DOCS_TEST: self_join
+
+# DOCS_TEST_BODY
+
+query
+SELECT first.title, second.title AS same_author
+FROM books AS first
+JOIN books AS second ON first.author_id = second.author_id
+WHERE first.id < second.id
+ORDER BY first.id;
+----
+title	same_author
+The Lighthouse Keeper	Salt and Storm
+A Map of Small Rivers	The Night Ferry
+
+# DOCS_TEST: aggregates
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    count(*) AS books,
+    count(price) AS priced,
+    min(price) AS lowest,
+    max(price) AS highest,
+    avg(price) AS average
+FROM books;
+----
+books	priced	lowest	highest	average
+5	4	9.90	18.00	13.6
+
+# DOCS_TEST: aggregate_in_where
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT title
+FROM books
+WHERE price = max(price);
 ----
 db error: ERROR: WHERE clause cannot contain aggregates!
 
 
-# DOCS_TEST: example_024
+# DOCS_TEST: subquery
 
 # DOCS_TEST_BODY
 
 query
-SELECT city
-FROM weather
-WHERE temp_lo = (SELECT max(temp_lo) FROM weather);
+SELECT title, price
+FROM books
+WHERE price = (
+    SELECT max(price)
+    FROM books
+);
 ----
-city
-San Francisco
+title	price
+A Map of Small Rivers	18.00
 
-# DOCS_TEST: example_025
+# DOCS_TEST: group_by
 
 # DOCS_TEST_BODY
 
-query ?? rowsort
-SELECT city, max(temp_lo)
-FROM weather
-GROUP BY city;
+query
+SELECT author_id, count(*) AS books, max(price) AS highest
+FROM books
+GROUP BY author_id
+ORDER BY author_id;
 ----
-city	max
-Hayward	37
-Oakland	45
-San Francisco	46
+author_id	books	highest
+1	2	12.50
+2	2	18.00
+NULL	1	NULL
 
-# DOCS_TEST: example_026
+# DOCS_TEST: having
 
 # DOCS_TEST_BODY
 
-query ?? rowsort
-SELECT city, max(temp_lo)
-FROM weather
-GROUP BY city
-HAVING max(temp_lo) < 40;
+query
+SELECT author_id, count(*) AS books, max(price) AS highest
+FROM books
+GROUP BY author_id
+HAVING max(price) > 15;
 ----
-city	max
-Hayward	37
+author_id	books	highest
+2	2	18.00
 
-# DOCS_TEST: example_027
+# DOCS_TEST: where_and_having
 
 # DOCS_TEST_BODY
 
-query ?? rowsort
-SELECT city, max(temp_lo)
-FROM weather
-WHERE city LIKE 'S%'            -- (1)
-GROUP BY city
-HAVING max(temp_lo) < 40;
+query
+SELECT author_id, count(*) AS books
+FROM books
+WHERE title LIKE 'The %'
+GROUP BY author_id
+HAVING max(price) < 13;
 ----
-city	max
+author_id	books
+1	1
 
-# DOCS_TEST: example_028
+# DOCS_TEST: update
 
 # DOCS_TEST_BODY
 
 statement ok
-UPDATE weather
-SET temp_hi = temp_hi - 2,  temp_lo = temp_lo - 2
-WHERE date > '1994-11-28';
+UPDATE books
+SET price = price - 2, title = title || ' (used)'
+WHERE published < '2020-01-01';
 
-# DOCS_TEST: example_029
-
-# DOCS_TEST_BODY
-
-query ????? rowsort
-SELECT *
-FROM weather;
+query
+SELECT title, price
+FROM books
+WHERE id = 1;
 ----
-city	temp_lo	temp_hi	prcp	date
-Hayward	35	52	NULL	1994-11-29
-Oakland	43	56	0.1	1994-11-30
-San Francisco	41	55	0	1994-11-29
-San Francisco	46	50	0.25	1994-11-27
+title	price
+The Lighthouse Keeper (used)	10.50
 
-# DOCS_TEST: example_030
+# DOCS_TEST: delete
 
 # DOCS_TEST_BODY
 
 statement ok
-DELETE FROM weather
-WHERE city = 'Hayward';
+DELETE FROM books
+WHERE author_id IS NULL;
 
-# DOCS_TEST: example_031
-
-# DOCS_TEST_BODY
-
-query ????? rowsort
-SELECT *
-FROM weather;
+query
+SELECT id, title
+FROM books
+ORDER BY id;
 ----
-city	temp_lo	temp_hi	prcp	date
-Oakland	43	56	0.1	1994-11-30
-San Francisco	41	55	0	1994-11-29
-San Francisco	46	50	0.25	1994-11-27
+id	title
+1	The Lighthouse Keeper (used)
+2	Salt and Storm
+3	A Map of Small Rivers
+5	The Night Ferry
 
-# DOCS_TEST: example_032
-
-statement ok
-CREATE TABLE table_name (id INTEGER);
+# DOCS_TEST: search
 
 # DOCS_TEST_BODY
 
 statement ok
-DELETE FROM table_name;
+CREATE TEXT SEARCH DICTIONARY title_words AS
+    split_text(case := 'lower')
+    WITH (frequency, position, offset);
+
+statement ok
+CREATE INDEX books_search ON books USING inverted (title title_words);
+
+query
+SELECT id, title
+FROM books_search
+WHERE title @@ 'ferry storm'
+ORDER BY id;
+----
+id	title
+2	Salt and Storm
+5	The Night Ferry
+
+# DOCS_TEST: drop
+
+# DOCS_TEST_BODY
+
+statement ok
+DROP TABLE books;
+
+statement ok
+DROP TABLE authors;

@@ -1,0 +1,407 @@
+control substitution on
+
+# DOCS_TEST: secret
+
+# DOCS_TEST_RAW
+#| CREATE SECRET local_ai (
+#|     TYPE openai,
+#|     base_url 'http://localhost:11434'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET local_ai_${__DATABASE__} (
+    TYPE openai,
+    base_url 'http://${OLLAMA_HOST}:${OLLAMA_PORT}'
+);
+
+# DOCS_TEST: chunks
+
+statement ok
+CREATE TABLE documents (
+    id INTEGER PRIMARY KEY,
+    title TEXT,
+    body TEXT
+);
+
+statement ok
+INSERT INTO documents VALUES
+    (1, 'Espresso machine', E'Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.\n\nClean the steam wand after every drink. Dried milk blocks the nozzle. Soak a blocked nozzle in hot water for ten minutes.\n\nDescale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.'),
+    (2, 'Coffee grinder', E'Store the beans in the closed hopper for a week at most. Old beans lose their taste.\n\nTurn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.\n\nBrush the burrs once a week. Oil from the beans makes old grounds stick to them.');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE chunks (
+    document_id INTEGER,
+    position INTEGER,
+    body TEXT,
+    emb FLOAT[384],
+    PRIMARY KEY (document_id, position)
+);
+
+statement ok
+INSERT INTO chunks (document_id, position, body)
+SELECT d.id, c.position, c.body
+FROM documents AS d
+CROSS JOIN unnest(split_text(d.body, break := 'paragraph')) WITH ORDINALITY AS c(body, position);
+
+# DOCS_TEST: embed
+
+# DOCS_TEST_RAW
+#| SET sdb_ai_throw_on_error = false;
+#|
+#| UPDATE chunks
+#| SET emb = ai_embed(d.title || ': ' || chunks.body, 'all-minilm', 'local_ai')::FLOAT[384]
+#| FROM documents AS d
+#| WHERE d.id = chunks.document_id AND chunks.emb IS NULL;
+#|
+#| RESET sdb_ai_throw_on_error;
+#|
+#| SELECT count(*) AS chunks, count(emb) AS embedded FROM chunks;
+#| ----
+#| chunks	embedded
+#| 6	6
+
+# DOCS_TEST_BODY
+
+statement ok
+SET sdb_ai_throw_on_error = false;
+
+statement count 6
+UPDATE chunks
+SET emb = ai_embed(d.title || ': ' || chunks.body, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384]
+FROM documents AS d
+WHERE d.id = chunks.document_id AND chunks.emb IS NULL;
+
+statement ok
+RESET sdb_ai_throw_on_error;
+
+query
+SELECT count(*) AS chunks, count(emb) AS embedded FROM chunks;
+----
+chunks	embedded
+6	6
+
+statement count 0
+UPDATE chunks
+SET emb = ai_embed(d.title || ': ' || chunks.body, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384]
+FROM documents AS d
+WHERE d.id = chunks.document_id AND chunks.emb IS NULL;
+
+# DOCS_TEST: index
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+    split_text(case := 'lower') | stem_words('en')
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE INDEX chunks_idx ON chunks
+    USING inverted (body english, emb hnsw (metric = 'cosine'));
+
+# DOCS_TEST: search
+
+# DOCS_TEST_RAW
+#| SELECT d.title, c.body
+#| FROM (
+#|     SELECT document_id, body,
+#|            emb <=> ai_embed('my coffee tastes too weak', 'all-minilm', 'local_ai')::FLOAT[384] AS distance
+#|     FROM chunks
+#|     ORDER BY distance
+#|     LIMIT 2
+#| ) AS c
+#| JOIN documents AS d ON d.id = c.document_id
+#| ORDER BY c.distance;
+#| ----
+#| title	body
+#| Coffee grinder	Turn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.
+#| Coffee grinder	Store the beans in the closed hopper for a week at most. Old beans lose their taste.
+
+# DOCS_TEST_BODY
+
+query
+SELECT d.title, c.body
+FROM (
+    SELECT document_id, body,
+           emb <=> ai_embed('my coffee tastes too weak', '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384] AS distance
+    FROM chunks
+    ORDER BY distance
+    LIMIT 2
+) AS c
+JOIN documents AS d ON d.id = c.document_id
+ORDER BY c.distance;
+----
+title	body
+Coffee grinder	Turn the ring to the left for a finer grind. Water runs through fine grounds more slowly, so the coffee gets stronger.
+Coffee grinder	Store the beans in the closed hopper for a week at most. Old beans lose their taste.
+
+# The keyword search puts the old beans first
+query
+SELECT body
+FROM chunks
+WHERE body @@ 'my coffee tastes too weak'
+ORDER BY BM25(chunks.tableoid) DESC
+LIMIT 1;
+----
+body
+Store the beans in the closed hopper for a week at most. Old beans lose their taste.
+
+# The paragraph search misses this one, the sentence search below finds it
+query
+SELECT body
+FROM chunks
+ORDER BY emb <=> ai_embed('why is the orange light on', '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384]
+LIMIT 1;
+----
+body
+Fill the tank with fresh water before you switch the machine on. The pump needs 30 seconds to build up pressure. The light turns green when the water is hot.
+
+# DOCS_TEST: sentences
+
+# DOCS_TEST_RAW
+#| CREATE TABLE sentences (
+#|     document_id INTEGER,
+#|     position INTEGER,
+#|     emb FLOAT[384]
+#| );
+#|
+#| INSERT INTO sentences
+#| SELECT c.document_id, c.position, ai_embed(s.body, 'all-minilm', 'local_ai')::FLOAT[384]
+#| FROM chunks AS c
+#| CROSS JOIN unnest(split_text(c.body, break := 'sentence')) AS s(body);
+#|
+#| CREATE INDEX sentences_idx ON sentences USING inverted (emb hnsw (metric = 'cosine'));
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE sentences (
+    document_id INTEGER,
+    position INTEGER,
+    emb FLOAT[384]
+);
+
+statement count 15
+INSERT INTO sentences
+SELECT c.document_id, c.position, ai_embed(s.body, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384]
+FROM chunks AS c
+CROSS JOIN unnest(split_text(c.body, break := 'sentence')) AS s(body);
+
+statement ok
+CREATE INDEX sentences_idx ON sentences USING inverted (emb hnsw (metric = 'cosine'));
+
+# DOCS_TEST: sentence_search
+
+# DOCS_TEST_RAW
+#| SELECT c.body
+#| FROM (
+#|     SELECT document_id, position,
+#|            emb <=> ai_embed('why is the orange light on', 'all-minilm', 'local_ai')::FLOAT[384] AS distance
+#|     FROM sentences
+#|     ORDER BY distance
+#|     LIMIT 100
+#| ) AS s
+#| JOIN chunks AS c USING (document_id, position)
+#| GROUP BY c.document_id, c.position, c.body
+#| ORDER BY min(s.distance)
+#| LIMIT 1;
+#| ----
+#| body
+#| Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+
+# DOCS_TEST_BODY
+
+query
+SELECT c.body
+FROM (
+    SELECT document_id, position,
+           emb <=> ai_embed('why is the orange light on', '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384] AS distance
+    FROM sentences
+    ORDER BY distance
+    LIMIT 100
+) AS s
+JOIN chunks AS c USING (document_id, position)
+GROUP BY c.document_id, c.position, c.body
+ORDER BY min(s.distance)
+LIMIT 1;
+----
+body
+Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+
+# DOCS_TEST: questions
+
+# DOCS_TEST_RAW
+#| CREATE TABLE questions (
+#|     id INTEGER PRIMARY KEY,
+#|     text TEXT,
+#|     document_id INTEGER,
+#|     answer TEXT,
+#|     emb FLOAT[384]
+#| );
+#|
+#| INSERT INTO questions (id, text, document_id, answer) VALUES
+#|     (1, 'my coffee tastes too weak', 2, 'finer grind'),
+#|     (2, 'why is the orange light on', 1, 'Descale the machine'),
+#|     (3, 'how do I unblock the nozzle', 1, 'hot water for ten minutes'),
+#|     (4, 'where should I keep the beans', 2, 'closed hopper');
+#|
+#| UPDATE questions
+#| SET emb = ai_embed(text, 'all-minilm', 'local_ai')::FLOAT[384];
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE questions (
+    id INTEGER PRIMARY KEY,
+    text TEXT,
+    document_id INTEGER,
+    answer TEXT,
+    emb FLOAT[384]
+);
+
+statement ok
+INSERT INTO questions (id, text, document_id, answer) VALUES
+    (1, 'my coffee tastes too weak', 2, 'finer grind'),
+    (2, 'why is the orange light on', 1, 'Descale the machine'),
+    (3, 'how do I unblock the nozzle', 1, 'hot water for ten minutes'),
+    (4, 'where should I keep the beans', 2, 'closed hopper');
+
+statement count 4
+UPDATE questions
+SET emb = ai_embed(text, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384];
+
+# DOCS_TEST: score
+
+# DOCS_TEST_BODY
+
+query
+WITH ranked AS (
+    SELECT q.id,
+           c.document_id = q.document_id AND contains(c.body, q.answer) AS hit,
+           row_number() OVER (PARTITION BY q.id ORDER BY c.emb <=> q.emb) AS rank
+    FROM questions AS q
+    CROSS JOIN chunks AS c
+)
+SELECT count(DISTINCT id) AS questions,
+       round(100.0 * count(DISTINCT id) FILTER (WHERE hit AND rank <= 1) / count(DISTINCT id), 1) AS top_1,
+       round(100.0 * count(DISTINCT id) FILTER (WHERE hit AND rank <= 3) / count(DISTINCT id), 1) AS top_3
+FROM ranked;
+----
+questions	top_1	top_3
+4	75	100
+
+# The sentence search puts all four first
+query
+WITH nearest AS (
+    SELECT q.id, q.answer, q.document_id = s.document_id AS right_document,
+           s.document_id, s.position, min(s.emb <=> q.emb) AS distance
+    FROM questions AS q
+    CROSS JOIN sentences AS s
+    GROUP BY ALL
+),
+ranked AS (
+    SELECT n.id, n.right_document AND contains(c.body, n.answer) AS hit,
+           row_number() OVER (PARTITION BY n.id ORDER BY n.distance) AS rank
+    FROM nearest AS n
+    JOIN chunks AS c USING (document_id, position)
+)
+SELECT count(*) AS first FROM ranked WHERE hit AND rank = 1;
+----
+first
+4
+
+# DOCS_TEST: replace
+
+# DOCS_TEST_RAW
+#| BEGIN;
+#|
+#| UPDATE documents
+#| SET body = replace(body, 'every three months', 'every six months')
+#| WHERE id = 1;
+#|
+#| DELETE FROM chunks WHERE document_id = 1;
+#|
+#| INSERT INTO chunks
+#| SELECT d.id, c.position, c.body,
+#|        ai_embed(d.title || ': ' || c.body, 'all-minilm', 'local_ai')::FLOAT[384]
+#| FROM documents AS d
+#| CROSS JOIN unnest(split_text(d.body, break := 'paragraph')) WITH ORDINALITY AS c(body, position)
+#| WHERE d.id = 1;
+#|
+#| COMMIT;
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE documents
+SET body = replace(body, 'every three months', 'every six months')
+WHERE id = 1;
+
+statement count 3
+DELETE FROM chunks WHERE document_id = 1;
+
+statement count 3
+INSERT INTO chunks
+SELECT d.id, c.position, c.body,
+       ai_embed(d.title || ': ' || c.body, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384]
+FROM documents AS d
+CROSS JOIN unnest(split_text(d.body, break := 'paragraph')) WITH ORDINALITY AS c(body, position)
+WHERE d.id = 1;
+
+connection reader
+query
+SELECT body FROM chunks WHERE body @@ 'descale';
+----
+body
+Descale the machine every three months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+
+statement ok
+COMMIT;
+
+connection reader
+query
+SELECT body FROM chunks WHERE body @@ 'descale';
+----
+body
+Descale the machine every six months. The orange light reminds you after 200 cups. Hard water leaves scale sooner.
+
+query
+SELECT count(*) AS chunks, count(emb) AS embedded FROM chunks;
+----
+chunks	embedded
+6	6
+
+# A failed request rolls the replacement back
+statement ok
+SET sdb_ai_max_retries = 0;
+
+statement ok
+BEGIN;
+
+statement count 3
+DELETE FROM chunks WHERE document_id = 1;
+
+statement error
+INSERT INTO chunks
+SELECT d.id, 1, d.body, ai_embed(d.body, 'no-such-model', 'local_ai_${__DATABASE__}')::FLOAT[384]
+FROM documents AS d
+WHERE d.id = 1;
+----
+db error: ERROR: ai_embed: '<slt:ignore>/v1/embeddings' returned HTTP 404: <slt:ignore>
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS chunks FROM chunks WHERE document_id = 1;
+----
+chunks
+3

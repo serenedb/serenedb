@@ -1,86 +1,153 @@
-control substitution on
+# DOCS_TEST: orders
 
-# DOCS_TEST: example_001
-
-statement ok
-USE $__DATABASE__;
+# DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE tbl (
-    id INTEGER,
-    name VARCHAR,
-    col1 DOUBLE,
-    col2 DOUBLE,
-    "Some Column Name" VARCHAR,
-    i INTEGER,
-    a INTEGER,
-    b INTEGER,
-    c INTEGER,
-    number INTEGER,
-    number1 INTEGER,
-    number2 INTEGER
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer TEXT,
+    status TEXT,
+    total NUMERIC(10, 2)
 );
 
 statement ok
-INSERT INTO tbl VALUES
-    (1, 'mark', 1, 2, 'alpha', 1, 10, 20, 30, 10, 100, 1000),
-    (3, 'bookmark', 4, 5, 'beta', 2, 11, 21, 31, 20, 200, 2000),
-    (7, 'other', 9, 16, 'gamma', 3, 12, 22, 32, NULL, 300, 3000);
+INSERT INTO orders VALUES
+    (1, 'Ana', 'open', 20.00),
+    (2, 'Ben', 'shipped', 35.50),
+    (3, 'Ana', 'open', 12.00),
+    (4, 'Caro', 'open', 8.25);
+
+# DOCS_TEST: create
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE VIEW view1 AS SELECT * FROM tbl;
-
-# DOCS_TEST: example_002
-
-statement ok
-USE $__DATABASE__;
-
-statement ok
-DROP VIEW IF EXISTS view1;
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE OR REPLACE VIEW view1 AS SELECT 42;
-
-# DOCS_TEST: example_003
-
-statement ok
-USE $__DATABASE__;
-
-statement ok
-DROP VIEW IF EXISTS view1;
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE VIEW view1(a) AS SELECT 42;
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
+CREATE VIEW open_orders AS
+SELECT id, customer, total
+FROM orders
+WHERE status = 'open';
 
 query
-SELECT definition
-FROM pg_views
-WHERE viewname = 'view1'
-  AND schemaname = 'public';
+SELECT *
+FROM open_orders
+ORDER BY id;
 ----
-definition
-SELECT 42 AS a;
+id	customer	total
+1	Ana	20.00
+3	Ana	12.00
+4	Caro	8.25
 
-# DOCS_TEST: example_005
+# DOCS_TEST: columns
 
-statement ok
-USE $__DATABASE__;
-
-statement ok
-CREATE TABLE orders (id INTEGER, region VARCHAR, amount VARCHAR);
+# DOCS_TEST_BODY
 
 statement ok
-INSERT INTO orders VALUES
+CREATE VIEW customer_totals (customer, order_count, spent) AS
+SELECT customer, count(*), sum(total)
+FROM orders
+GROUP BY customer;
+
+query
+SELECT *
+FROM customer_totals
+ORDER BY customer;
+----
+customer	order_count	spent
+Ana	2	32.00
+Ben	1	35.50
+Caro	1	8.25
+
+# DOCS_TEST: replace
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE VIEW open_orders AS
+SELECT id, customer, total, total >= 10 AS free_shipping
+FROM orders
+WHERE status = 'open';
+
+# DOCS_TEST: replace_error
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE OR REPLACE VIEW open_orders AS
+SELECT id, total
+FROM orders
+WHERE status = 'open';
+----
+db error: ERROR: cannot drop columns from view
+
+
+# DOCS_TEST: grant
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE ROLE doc_cv_support;
+
+statement ok
+GRANT SELECT ON open_orders TO doc_cv_support;
+
+query
+SELECT
+    has_table_privilege('doc_cv_support', 'open_orders', 'SELECT') AS reads_view,
+    has_table_privilege('doc_cv_support', 'orders', 'SELECT') AS reads_table;
+----
+reads_view	reads_table
+t	f
+
+# DOCS_TEST: grant_works
+
+statement ok
+SET ROLE doc_cv_support;
+
+query
+SELECT id, free_shipping FROM open_orders ORDER BY id;
+----
+id	free_shipping
+1	t
+3	t
+4	f
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST: security_invoker
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW shipped_orders WITH (security_invoker = true) AS
+SELECT id, customer
+FROM orders
+WHERE status = 'shipped';
+
+# DOCS_TEST: security_invoker_denied
+
+statement ok
+GRANT SELECT ON shipped_orders TO doc_cv_support;
+
+statement ok
+SET ROLE doc_cv_support;
+
+statement error
+SELECT * FROM shipped_orders;
+----
+db error: ERROR: permission denied for table orders
+
+
+statement ok
+RESET ROLE;
+
+# DOCS_TEST: secure
+
+statement ok
+CREATE TABLE payments (id INTEGER, region VARCHAR, amount VARCHAR);
+
+statement ok
+INSERT INTO payments VALUES
     (1, 'eu', '120'),
     (2, 'us', 'secret'),
     (3, 'eu', '80');
@@ -88,15 +155,174 @@ INSERT INTO orders VALUES
 # DOCS_TEST_BODY
 
 statement ok
-CREATE SECURE VIEW eu_orders AS
+CREATE SECURE VIEW eu_payments AS
 SELECT id, amount
-FROM orders
+FROM payments
 WHERE region = 'eu';
 
 query
 SELECT id
-FROM eu_orders
+FROM eu_payments
 WHERE amount::INTEGER > 100;
 ----
 id
 1
+
+# DOCS_TEST: temporary
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEMP VIEW large_orders AS
+SELECT id, customer, total
+FROM orders
+WHERE total > 15;
+
+# DOCS_TEST: temporary_names
+
+statement error
+CREATE TEMP VIEW public.small_orders AS
+SELECT id
+FROM orders
+WHERE total < 15;
+----
+db error: ERROR: Schema with name public does not exist!
+
+
+# DOCS_TEST: recursive
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY,
+    name TEXT,
+    manager_id INTEGER
+);
+
+statement ok
+INSERT INTO employees VALUES
+    (1, 'Ana', NULL),
+    (2, 'Ben', 1),
+    (3, 'Caro', 2);
+
+statement ok
+CREATE RECURSIVE VIEW org_chart (id, name, level) AS
+SELECT id, name, 1
+FROM employees
+WHERE manager_id IS NULL
+UNION ALL
+SELECT employees.id, employees.name, org_chart.level + 1
+FROM employees
+JOIN org_chart ON employees.manager_id = org_chart.id;
+
+query
+SELECT name, level
+FROM org_chart
+ORDER BY level;
+----
+name	level
+Ana	1
+Ben	2
+Caro	3
+
+# DOCS_TEST: definition
+
+# DOCS_TEST_BODY
+
+query
+SELECT definition
+FROM pg_views
+WHERE schemaname = 'public'
+  AND viewname = 'customer_totals';
+----
+definition
+SELECT customer, count_star() AS order_count, sum(total) AS spent FROM public.orders GROUP BY customer;
+
+# DOCS_TEST: rename_column
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE orders RENAME COLUMN customer TO client;
+
+query
+SELECT *
+FROM customer_totals
+ORDER BY customer;
+----
+customer	order_count	spent
+Ana	2	32.00
+Ben	1	35.50
+Caro	1	8.25
+
+# DOCS_TEST: drop_column
+
+# DOCS_TEST_BODY
+
+statement error
+ALTER TABLE orders DROP COLUMN total;
+----
+db error: ERROR: cannot drop column total of table orders because other objects depend on it
+DETAIL: view open_orders depends on column total of table orders
+view customer_totals depends on column total of table orders
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# DOCS_TEST: star
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW all_orders AS
+SELECT *
+FROM orders;
+
+statement ok
+ALTER TABLE orders ADD COLUMN note TEXT;
+
+query
+SELECT *
+FROM all_orders
+WHERE id = 1;
+----
+id	client	status	total	note
+1	Ana	open	20.00	NULL
+
+# DOCS_TEST: change_and_drop
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER VIEW all_orders RENAME TO order_archive;
+
+statement ok
+DROP VIEW order_archive;
+
+# DOCS_TEST: read_only
+
+statement error
+DELETE FROM open_orders;
+----
+db error: ERROR: Can only delete from base table
+
+
+statement error
+CREATE MATERIALIZED VIEW stored_orders AS SELECT * FROM orders;
+----
+db error: ERROR: syntax error at or near "MATERIALIZED"
+
+
+statement error
+CREATE VIEW checked_orders AS SELECT * FROM orders WHERE status = 'open' WITH CHECK OPTION;
+----
+db error: ERROR: syntax error at or near "WITH"
+
+
+# DOCS_TEST: cleanup
+
+statement ok
+DROP OWNED BY doc_cv_support CASCADE;
+
+statement ok
+DROP ROLE doc_cv_support;

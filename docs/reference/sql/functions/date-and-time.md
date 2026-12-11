@@ -1009,7 +1009,7 @@ Time zones have names such as `Europe/Berlin` and `America/New_York`. The `pg_ti
 
 ### Calendar
 
-The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian, and every value is shown and formatted in the Gregorian calendar:
+The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility) picks the calendar for the parts of a `TIMESTAMPTZ`. Its default is `gregorian`, and `icu_calendar_names()` lists the calendars. `EXTRACT`, `date_part` and the part functions take a `TIMESTAMPTZ` apart in that calendar: with `japanese`, `era` gives the Japanese era and `year` the year within it. The parts of a `DATE` and a `TIMESTAMP` stay Gregorian. A `TIMESTAMPTZ` is shown, and formatted by `strftime`, in the calendar's own years and months: with `islamic`, `TIMESTAMPTZ '2024-07-15 12:00:00+00'` is shown as `1446-01-10 12:00:00+00`. `to_char` formats in the Gregorian calendar. The `japanese` calendar has the Gregorian months and days, so its values are shown as in `gregorian`:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/calendar" />
 

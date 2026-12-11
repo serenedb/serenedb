@@ -297,18 +297,18 @@ x
 # DOCS_TEST_BODY
 
 statement ok
-CREATE OR REPLACE FUNCTION fibo(n) AS (SELECT 1);
+CREATE OR REPLACE FUNCTION countdown(n) AS (SELECT 1);
 
 statement ok
-CREATE OR REPLACE FUNCTION fibo(n) AS (
+CREATE OR REPLACE FUNCTION countdown(n) AS (
     CASE
         WHEN n <= 1 THEN 1
-        ELSE fibo(n - 1)
+        ELSE countdown(n - 1)
     END
 );
 
 query error
-SELECT fibo(3);
+SELECT countdown(3);
 ----
 db error: ERROR: stack depth limit exceeded
 

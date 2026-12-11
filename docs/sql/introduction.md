@@ -1,228 +1,224 @@
 ---
-title: "SQL Introduction: create, query and join tables"
+title: "SQL tutorial: create, query, join and search tables in SereneDB"
 sidebar_label: SQL Introduction
-description: "A step-by-step SQL tutorial for SereneDB: create a table, insert rows, and query them with joins and aggregate functions."
+description: "Learn SQL with SereneDB step by step: create two tables, load rows, filter, sort, join and group them, change the data and search text with an index."
 sidebar_position: 1
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
-import useBaseUrl from "@docusaurus/useBaseUrl";
 
-This page provides an overview of how to perform simple operations in SQL.
-This tutorial is only intended to give you an introduction and is in no way a complete tutorial on SQL.
-This tutorial is adapted from the [PostgreSQL tutorial](https://www.postgresql.org/docs/current/tutorial-sql-intro.html).
+SereneDB keeps data in tables and answers questions about it in SQL. Its SQL is PostgreSQL's, with additions for search and analytics. This tutorial starts from an empty database and covers the statements you will use most. The examples are about a small bookshop and build on each other, so run them in order.
 
-<DocCallout type="pin">
-SereneDB's SQL dialect closely follows the conventions of the PostgreSQL dialect.
-The few exceptions to this are listed on the [PostgreSQL compatibility page](../compatibility/core-sql-compatibility.md).
-</DocCallout>
+If you know SQL from PostgreSQL, read [what SereneDB adds](#what-serenedb-adds) at the end and the [compatibility page](../compatibility/core-sql-compatibility.md), which lists the differences.
 
-In the examples that follow, we assume that you have installed the SereneDB. See the [installation page](../installation/index.md) for information on our database.
+<a id="concepts"></a>
 
-## Concepts
+## Before you start
 
-SereneDB is an open-source database for real-time search analytics. Rather than being a traditional relational database management system, it combines search-engine capabilities, analytical query processing and a PostgreSQL-compatible SQL interface.
+[Install SereneDB](../installation/index.md), start the server and connect with `psql`:
 
-In SereneDB, data is organized into tables with named columns and rows, similar to relational databases. This makes it possible to query data using familiar SQL concepts while also supporting search-oriented workloads such as full-text search, vector search, hybrid search, filtering, aggregations and analytics over the same data.
+```sh
+psql -h localhost -p 7890 -U postgres
+```
 
-## Creating a New Table
+A statement ends with a semicolon and can span several lines. Extra spaces and line breaks don't matter. Text from `--` to the end of a line is a comment. Letter case doesn't matter in keywords and in names without quotes: `SELECT`, `select`, `Books` and `books` all work, and SereneDB stores the name in [lower case](../reference/sql/identifiers-and-keywords.md#rules-for-case-sensitivity).
 
-You can create a new table by specifying the table name, along with all column names and their types:
+<a id="creating-a-new-table"></a>
 
-<SqlLogicTest id="sql/introduction/example_001" />
+## Create tables
 
-You can enter this into the shell with the line breaks. The command is not terminated until the semicolon.
+`CREATE TABLE` takes the name of the table and a list of columns, each with a type. The first table holds authors:
 
-<DocCallout type="tip">
+<SqlLogicTest id="sql/introduction/create_authors" />
 
-White space (i.e., spaces, tabs and newlines) can be used freely in SQL commands. That means you can type the command aligned differently than above, or even all on one line. Two dash characters (`--`) introduce comments. Whatever follows them is ignored up to the end of the line. SQL is case-insensitive about keywords and unquoted identifiers, and an unquoted identifier [folds to lowercase](../reference/sql/identifiers-and-keywords.md#rules-for-case-sensitivity).
+The second one holds their books:
 
-</DocCallout>
+<SqlLogicTest id="sql/introduction/create_books" />
 
-In the SQL command, we first specify the type of command that we want to perform: `CREATE TABLE`. After that follows the parameters for the command. First, the table name, `weather`, is given. Then the column names and column types follow.
+`PRIMARY KEY` makes sure that no two rows have the same `id`. These are the types you need most often:
 
-`city VARCHAR` specifies that the table has a column called `city` that is of type `VARCHAR`. `VARCHAR` specifies a data type that can store text of arbitrary length. The temperature fields are stored in an `INTEGER` type, a type that stores integer numbers (i.e., whole numbers without a decimal point). `FLOAT` columns store single precision floating-point numbers (i.e., numbers with a decimal point). `DATE` stores a date (i.e., year, month, day combination). `DATE` only stores the specific day, not a time associated with that day.
+| Type | Values |
+| --- | --- |
+| `INTEGER`, `SMALLINT`, `BIGINT` | Whole numbers of different sizes |
+| `DECIMAL(6, 2)` | Exact numbers, here with 6 digits of which 2 follow the decimal point |
+| `FLOAT`, `DOUBLE` | Approximate numbers with a fraction, in single or double precision |
+| `VARCHAR`, `TEXT` | Text of any length. `VARCHAR(n)` and `CHAR(n)` work too, but the length has no effect. |
+| `DATE` | A day, without a time |
+| `TIME`, `TIMESTAMP` | A time of day, and a day with a time |
 
-SereneDB supports the standard SQL types `INTEGER`, `SMALLINT`, `FLOAT`, `DOUBLE`, `DECIMAL`, `CHAR(n)`, `VARCHAR(n)`, `DATE`, `TIME` and `TIMESTAMP`.
+[Data types](./data_types/index.md) lists all of them.
 
-The second example will store cities and their associated geographical location:
+<a id="populating-a-table-with-rows"></a>
 
-<SqlLogicTest id="sql/introduction/example_002" />
+## Add rows
 
-Finally, it should be mentioned that if you don't need a table any longer or want to recreate it differently you can remove it using the following command:
+`INSERT` adds rows. The values follow the order of the columns in the table:
 
-<SqlLogicTest id="sql/introduction/example_003" />
+<SqlLogicTest id="sql/introduction/insert_authors" />
 
-## Populating a Table with Rows
+Text and dates go in single quotes, and dates have the form `'YYYY-MM-DD'`. Numbers need no quotes.
 
-The insert statement is used to populate a table with rows:
+It is safer to name the columns, because the statement then keeps working when the table gets another column:
 
-<SqlLogicTest id="sql/introduction/example_004" />
+<SqlLogicTest id="sql/introduction/insert_columns" />
 
-<DocCallout type="tip">
+Named columns can come in any order, and you can leave some out. This book has no known author and no price yet, so both columns are empty, which SQL calls `NULL`:
 
-Constants that are not numeric values (e.g., text and dates) must be surrounded by single quotes (`''`), as in the example. Input dates for the date type must be formatted as `'YYYY-MM-DD'`.
+<SqlLogicTest id="sql/introduction/insert_some_columns" />
 
-</DocCallout>
+### Load a file
 
-We can insert into the `cities` table in the same manner.
+`COPY` loads a whole file and is much faster than `INSERT` for many rows. Save these two lines as `new_books.csv`:
 
-<SqlLogicTest id="sql/introduction/example_005" />
+```csv
+id,title,author_id,price,published
+5,The Night Ferry,2,14.00,2024-01-20
+```
 
-The syntax used so far requires you to remember the order of the columns. An alternative syntax allows you to list the columns explicitly:
+Then load it:
 
-<SqlLogicTest id="sql/introduction/example_006" />
+<SqlLogicTest id="sql/introduction/copy" hideResult />
 
-You can list the columns in a different order if you wish or even omit some columns, e.g., if the `prcp` is unknown:
+The file has to be on the machine that runs the server. To load a file from your own machine, use `\copy` in `psql`. [Data import](../data_import_and_export/overview.md) describes the other ways to load data.
 
-<SqlLogicTest id="sql/introduction/example_007" />
+<a id="querying-a-table"></a>
 
-<DocCallout type="tip">
-Many developers consider explicitly listing the columns better style than relying on the order implicitly.
-</DocCallout>
+## Query a table
 
-Please enter all the commands shown above so you have some data to work with in the following sections.
+`SELECT` reads rows. Put the columns you want after `SELECT` and the table after `FROM`. `*` stands for all columns:
 
-Alternatively, you can use the `COPY` statement. This is faster for large amounts of data because the `COPY` command is optimized for bulk loading while allowing less flexibility than `INSERT`. An example with <a href={useBaseUrl("/files/docs/weather.csv")} download>weather.csv</a> would be:
+<SqlLogicTest id="sql/introduction/select_all" />
 
-<SqlLogicTest id="sql/introduction/example_008" hideResult />
+Instead of a column, you can write an expression. `AS` gives the result a name:
 
-Where the file name for the source file must be available on the machine running the process. There are many other ways of loading data into SereneDB, see the [corresponding documentation section](../data_import_and_export/overview.md) for more information.
+<SqlLogicTest id="sql/introduction/select_expressions" />
 
-## Querying a Table
+### Filter rows
 
-To retrieve data from a table, the table is queried. A SQL `SELECT` statement is used to do this. The statement is divided into a select list (the part that lists the columns to be returned), a table list (the part that lists the tables from which to retrieve the data) and an optional qualification (the part that specifies any restrictions). For example, to retrieve all the rows of table weather, type:
+`WHERE` keeps the rows for which a condition is true. Combine conditions with `AND`, `OR` and `NOT`:
 
-<SqlLogicTest id="sql/introduction/example_009" />
+<SqlLogicTest id="sql/introduction/where" />
 
-Here `*` is a shorthand for “all columns”. So the same result would be had with:
+### Sort rows
 
-<SqlLogicTest id="sql/introduction/example_010" />
+Without `ORDER BY`, the rows can come back in any order. Sort by one column or by several. `DESC` sorts from the highest to the lowest value:
 
-You can write expressions, not just simple column references, in the select list. For example, you can do:
+<SqlLogicTest id="sql/introduction/order_by" />
 
-<SqlLogicTest id="sql/introduction/example_011" />
+Rows with equal values in all the sort columns can still change places. Add a unique column, such as `id`, when the order must always be the same.
 
-Notice how the `AS` clause is used to relabel the output column. (The `AS` clause is optional.)
+`LIMIT` returns only the first rows:
 
-A query can be “qualified” by adding a `WHERE` clause that specifies which rows are wanted. The `WHERE` clause contains a Boolean (truth value) expression and only rows for which the Boolean expression is true are returned. The usual Boolean operators (`AND`, `OR` and `NOT`) are allowed in the qualification. For example, the following retrieves the weather of San Francisco on rainy days:
+<SqlLogicTest id="sql/introduction/limit" />
 
-<SqlLogicTest id="sql/introduction/example_012" />
+### Remove duplicates
 
-You can request that the results of a query be returned in sorted order:
+`DISTINCT` returns each result row once:
 
-<SqlLogicTest id="sql/introduction/example_013" />
+<SqlLogicTest id="sql/introduction/distinct" />
 
-In this example, the sort order isn't fully specified and so you might get the San Francisco rows in either order. But you'd always get the results shown above if you do:
+<a id="joins-between-tables"></a>
 
-<SqlLogicTest id="sql/introduction/example_014" />
+## Join tables
 
-You can request that duplicate rows be removed from the result of a query:
+A join combines rows of two tables. This query finds the author of each book by comparing `author_id` with the `id` of the author:
 
-<SqlLogicTest id="sql/introduction/example_015" />
+<SqlLogicTest id="sql/introduction/join" />
 
-Here again, the result row ordering might vary. You can ensure consistent results by using `DISTINCT` and `ORDER BY` together:
+`id` exists in both tables, so the query has to say which one it means, as in `books.id`. Otherwise SereneDB reports an error:
 
-<SqlLogicTest id="sql/introduction/example_016" />
+<SqlLogicTest id="sql/introduction/join_ambiguous" />
 
-## Joins between Tables
+Writing the table in front of every column is good practice in joins. The query then keeps working when one of the tables gets a column with a name the other already has.
 
-Thus far, our queries have only accessed one table at a time. Queries can access multiple tables at once, or access the same table in such a way that multiple rows of the table are being processed at the same time. A query that accesses multiple rows of the same or different tables at one time is called a join query. As an example, say you wish to list all the weather records together with the location of the associated city. To do that, we need to compare the city column of each row of the `weather` table with the name column of all rows in the `cities` table and select the pairs of rows where these values match.
+You may also see joins with a comma between the tables and the condition in `WHERE`. The result is the same:
 
-This would be accomplished by the following query:
+<SqlLogicTest id="sql/introduction/join_comma" />
 
-<SqlLogicTest id="sql/introduction/example_017" />
+### Keep rows without a match
 
-Observe two things about the result set:
+The joins above leave out "Letters from the Harbor", because it has no author. These are inner joins, which return only the pairs that match. `LEFT JOIN` is an outer join: it keeps every row of the table on the left and fills the columns of the other table with `NULL` where nothing matches.
 
--   There is no result row for the city of Hayward. This is because there is no matching entry in the `cities` table for Hayward, so the join ignores the unmatched rows in the `weather` table. We will see shortly how this can be fixed.
--   There are two columns containing the city name. This is correct because the lists of columns from the `weather` and `cities` tables are concatenated. In practice this is undesirable, though, so you will probably want to list the output columns explicitly rather than using `*`:
+<SqlLogicTest id="sql/introduction/left_join" />
 
-<SqlLogicTest id="sql/introduction/example_018" />
+### Join a table with itself
 
-Since the columns all had different names, the parser automatically found which table they belong to. If there were duplicate column names in the two tables you'd need to qualify the column names to show which one you meant, as in:
+A query can read the same table twice under two names. This one finds books by the same author:
 
-<SqlLogicTest id="sql/introduction/example_019" />
+<SqlLogicTest id="sql/introduction/self_join" />
 
-It is widely considered good style to qualify all column names in a join query, so that the query won't fail if a duplicate column name is later added to one of the tables.
+[`FROM` and `JOIN`](./query_syntax/from_and_join/index.md) describes the other kinds of joins.
 
-Join queries of the kind seen thus far can also be written in this alternative form:
+<a id="aggregate-functions"></a>
 
-<SqlLogicTest id="sql/introduction/example_020" />
+## Summarize rows
 
-This syntax is not as commonly used as the one above, but we show it here to help you understand the following topics.
+Aggregate functions compute one value from many rows, such as `count`, `sum`, `avg`, `min` and `max`. `count(*)` counts rows and `count(price)` the rows with a price:
 
-Now we will figure out how we can get the Hayward records back in. What we want the query to do is to scan the `weather` table and for each row to find the matching cities row(s). If no matching row is found we want some “empty values” to be substituted for the `cities` table's columns. This kind of query is called an outer join. (The joins we have seen so far are inner joins.) The command looks like this:
+<SqlLogicTest id="sql/introduction/aggregates" />
 
-<SqlLogicTest id="sql/introduction/example_021" />
+To find the most expensive book, you might compare its price with `max(price)`. This is an error, because `WHERE` picks the rows before the aggregate function sees them:
 
-This query is called a left outer join because the table mentioned on the left of the join operator will have each of its rows in the output at least once, whereas the table on the right will only have those rows output that match some row of the left table. When outputting a left-table row for which there is no right-table match, empty (null) values are substituted for the right-table columns.
+<SqlLogicTest id="sql/introduction/aggregate_in_where" />
 
-## Aggregate Functions
+Compute the highest price in a subquery instead. It runs on its own, and the outer query uses its result:
 
-Like most other relational database products, SereneDB supports aggregate functions. An aggregate function computes a single result from multiple input rows. For example, there are aggregates to compute the `count`, `sum`, `avg` (average), `max` (maximum) and `min` (minimum) over a set of rows.
+<SqlLogicTest id="sql/introduction/subquery" />
 
-As an example, we can find the highest low-temperature reading anywhere with:
+### Group rows
 
-<SqlLogicTest id="sql/introduction/example_022" />
+`GROUP BY` computes the aggregate functions for each group of rows with the same value:
 
-If we wanted to know what city (or cities) that reading occurred in, we might try:
+<SqlLogicTest id="sql/introduction/group_by" />
 
-<SqlLogicTest id="sql/introduction/example_023" />
+`HAVING` filters the groups:
 
-But this will not work since the aggregate max cannot be used in the `WHERE` clause.
+<SqlLogicTest id="sql/introduction/having" />
 
-This restriction exists because the `WHERE` clause determines which rows will be included in the aggregate calculation; so obviously it has to be evaluated before aggregate functions are computed.
-However, as is often the case the query can be restated to accomplish the desired result, here by using a subquery:
+`WHERE` and `HAVING` can work together. `WHERE` chooses the rows that go into the groups, then `HAVING` chooses among the finished groups. This query counts the books whose title starts with "The " and keeps the authors whose highest price among them is below 13:
 
-<SqlLogicTest id="sql/introduction/example_024" />
+<SqlLogicTest id="sql/introduction/where_and_having" />
 
-This is OK because the subquery is an independent computation that computes its own aggregate separately from what is happening in the outer query.
+Put a condition that needs no aggregate function in `WHERE`. The query is faster, because the rows it removes are never grouped. [Pattern matching](./functions/pattern_matching/index.md) explains `LIKE` and its relatives.
 
-Aggregates are also very useful in combination with `GROUP BY` clauses. For example, we can get the maximum low temperature observed in each city with:
+<a id="updates"></a>
 
-<SqlLogicTest id="sql/introduction/example_025" />
+## Change rows
 
-Which gives us one output row per city. Each aggregate result is computed over the table rows matching that city. We can filter these grouped rows using `HAVING`:
+`UPDATE` changes the rows that match its `WHERE` clause:
 
-<SqlLogicTest id="sql/introduction/example_026" />
+<SqlLogicTest id="sql/introduction/update" />
 
-which gives us the same results for only the cities that have all `temp_lo` values below 40. Finally, if we only care about cities whose names begin with `S`, we can use the `LIKE` operator:
+<a id="deletions"></a>
 
-<SqlLogicTest id="sql/introduction/example_027" hideResult/>
+`DELETE` removes rows:
 
-More information about the `LIKE` operator can be found in the [pattern matching page](./functions/pattern_matching/).
-
-It is important to understand the interaction between aggregates and SQL's `WHERE` and `HAVING` clauses. The fundamental difference between `WHERE` and `HAVING` is this: `WHERE` selects input rows before groups and aggregates are computed (thus, it controls which rows go into the aggregate computation), whereas `HAVING` selects group rows after groups and aggregates are computed. Thus, the `WHERE` clause must not contain aggregate functions; it makes no sense to try to use an aggregate to determine which rows will be inputs to the aggregates. On the other hand, the `HAVING` clause always contains aggregate functions.
-
-In the previous example, we can apply the city name restriction in `WHERE`, since it needs no aggregate. This is more efficient than adding the restriction to `HAVING`, because we avoid doing the grouping and aggregate calculations for all rows that fail the `WHERE` check.
-
-## Updates
-
-You can update existing rows using the `UPDATE` command. Suppose you discover the temperature readings are all off by 2 degrees after November 28. You can correct the data as follows:
-
-<SqlLogicTest id="sql/introduction/example_028" />
-
-Look at the new state of the data:
-
-<SqlLogicTest id="sql/introduction/example_029" />
-
-## Deletions
-
-Rows can be removed from a table using the `DELETE` command. Suppose you are no longer interested in the weather of Hayward. Then you can do the following to delete those rows from the table:
-
-<SqlLogicTest id="sql/introduction/example_030" />
-
-All weather records belonging to Hayward are removed.
-
-<SqlLogicTest id="sql/introduction/example_031" />
-
-One should be cautious when issuing statements of the following form:
-
-<SqlLogicTest id="sql/introduction/example_032" />
+<SqlLogicTest id="sql/introduction/delete" />
 
 <DocCallout type="attention">
-Without a qualification, `DELETE` will remove all rows from the given table, leaving it empty. The system will not request confirmation before doing this.
+Without `WHERE`, `DELETE FROM books` removes every row of the table and `UPDATE` changes every row. SereneDB doesn't ask for confirmation.
 </DocCallout>
+
+To try a change first, run it between `BEGIN` and `ROLLBACK`. See [Transactions](./statements/transactions.md).
+
+## What SereneDB adds
+
+SereneDB is a search and analytics database, so its SQL goes beyond PostgreSQL's in a few areas.
+
+**Text search.** `LIKE` compares characters. An inverted index splits the text into words and finds the rows that contain them, in any letter case:
+
+<SqlLogicTest id="sql/introduction/search" />
+
+The same index can rank results by relevance and find similar vectors. The [quick start](../get-started/quick-start.md) shows all of it on a larger dataset, and [Inverted Index](./indexes/inverted/index.md) explains how it works.
+
+**Files as tables.** `FROM` accepts the name of a Parquet, CSV or JSON file, also in object storage: `SELECT * FROM 'new_books.csv'`. See [data sources](../data_import_and_export/overview.md).
+
+**Shorter queries.** `GROUP BY ALL`, `SELECT * EXCLUDE (price)` and a query that starts with `FROM` save typing. [SQL extensions](../compatibility/sql_extensions.md) lists these forms.
+
+## Clean up
+
+`DROP TABLE` removes a table with its rows and indexes:
+
+<SqlLogicTest id="sql/introduction/drop" />

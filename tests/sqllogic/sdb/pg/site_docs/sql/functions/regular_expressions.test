@@ -1,263 +1,867 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: overview
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_matches('abc', 'abc');
+SELECT
+    'Order ORD-1042 shipped' ~ 'ORD-\d+' AS has_order,
+    regexp_extract('Order ORD-1042 shipped', 'ORD-\d+') AS order_id,
+    regexp_replace('Order ORD-1042 shipped', '\d', '#', 'g') AS masked;
 ----
-regexp_matches
-t
+has_order	order_id	masked
+t	ORD-1042	Order ORD-#### shipped
 
-query
-SELECT regexp_matches('abc', '^abc$');
-----
-regexp_matches
-t
+# DOCS_TEST: messages
 
-query
-SELECT regexp_matches('abc', 'a');
-----
-regexp_matches
-t
+# DOCS_TEST_BODY
 
-query
-SELECT regexp_matches('abc', '^a$');
-----
-regexp_matches
-f
+statement ok
+CREATE TABLE messages (
+    id INTEGER,
+    body TEXT
+);
 
-query
-SELECT regexp_matches('abc', '.*(b|d).*');
-----
-regexp_matches
-t
+statement ok
+INSERT INTO messages VALUES
+    (1, 'Order ORD-1042 shipped on 2024-03-15'),
+    (2, 'Where are ORD-0977 and ORD-0981?'),
+    (3, 'Please call me back'),
+    (4, NULL);
 
-query
-SELECT regexp_matches('abc', '(b|c).*');
-----
-regexp_matches
-t
-
-query
-SELECT regexp_matches('abc', '^(b|c).*');
-----
-regexp_matches
-f
-
-query
-SELECT regexp_matches('abc', '(?i)A');
-----
-regexp_matches
-t
-
-query
-SELECT regexp_matches('abc', 'A', 'i');
-----
-regexp_matches
-t
-
-# DOCS_TEST: example_002
+# DOCS_TEST: match_operator
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_matches('abcd', 'ABC', 'c');
+SELECT
+    id,
+    body
+FROM messages
+WHERE body ~ 'ORD-\d+'
+ORDER BY id;
 ----
-regexp_matches
-f
+id	body
+1	Order ORD-1042 shipped on 2024-03-15
+2	Where are ORD-0977 and ORD-0981?
 
-query
-SELECT regexp_matches('abcd', 'ABC', 'i');
-----
-regexp_matches
-t
-
-query
-SELECT regexp_matches('ab^/$cd', '^/$', 'l');
-----
-regexp_matches
-t
-
-query
-SELECT regexp_matches(E'hello\nworld', 'hello.world', 'p');
-----
-regexp_matches
-f
-
-query
-SELECT regexp_matches(E'hello\nworld', 'hello.world', 's');
-----
-regexp_matches
-t
-
-# DOCS_TEST: example_003
+# DOCS_TEST: no_match_operator
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_replace('abc', '(b|c)', 'X');
+SELECT
+    id,
+    body
+FROM messages
+WHERE body !~ 'ORD-\d+'
+ORDER BY id;
 ----
-regexp_replace
-aXc
+id	body
+3	Please call me back
 
-query
-SELECT regexp_replace('abc', '(b|c)', 'X', 'g');
-----
-regexp_replace
-aXX
-
-query
-SELECT regexp_replace('abc', '(b|c)', '\1\1\1\1');
-----
-regexp_replace
-abbbbc
-
-query
-SELECT regexp_replace('abc', '(.*)c', '\1e');
-----
-regexp_replace
-abe
-
-query
-SELECT regexp_replace('abc', '(a)(b)', '\2\1');
-----
-regexp_replace
-bac
-
-# DOCS_TEST: example_004
+# DOCS_TEST: whole_value
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_extract('abc', '.b.');
+SELECT
+    code,
+    code ~ 'ORD-\d{4}' AS contains,
+    code ~ '^ORD-\d{4}$' AS whole_value,
+    code ~* '^ORD-\d{4}$' AS any_case
+FROM (VALUES ('ORD-1042'), ('ORD-10425'), ('ord-1042')) AS orders(code)
+ORDER BY code;
 ----
-regexp_extract
-abc
+code	contains	whole_value	any_case
+ORD-1042	t	t	t
+ORD-10425	t	f	f
+ord-1042	f	f	t
 
-query
-SELECT regexp_extract('abc', '.b.', 0);
-----
-regexp_extract
-abc
-
-query
-SELECT regexp_extract('abc', '.b.', 1);
-----
-regexp_extract
-(empty)
-
-query
-SELECT regexp_extract('abc', '([a-z])(b)', 1);
-----
-regexp_extract
-a
-
-query
-SELECT regexp_extract('abc', '([a-z])(b)', 2);
-----
-regexp_extract
-b
-
-# DOCS_TEST: example_005
+# DOCS_TEST: several_patterns
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_extract('2023-04-15', '(\d+)-(\d+)-(\d+)', ['y', 'm', 'd']);
+SELECT
+    id,
+    body
+FROM messages
+WHERE body ~* ANY (ARRAY['shipped', '^please'])
+ORDER BY id;
 ----
-regexp_extract
-(2023,04,15)
+id	body
+1	Order ORD-1042 shipped on 2024-03-15
+3	Please call me back
 
-# DOCS_TEST: example_006
+# DOCS_TEST_END
+
+query
+SELECT
+    'ORD-1042' !~* 'ord' AS ord,
+    'ORD-1042' !~* 'inv' AS inv,
+    NULL ~ 'ORD' AS null_text,
+    'ORD-1042' ~ NULL AS null_pattern,
+    'ORD-1042' ~ '' AS empty_pattern,
+    '' ~ 'ORD' AS empty_text;
+----
+ord	inv	null_text	null_pattern	empty_pattern	empty_text
+f	t	NULL	NULL	t	f
+
+# DOCS_TEST: regexp_like
 
 # DOCS_TEST_BODY
 
 query
-SELECT regexp_extract('2023-04-15 07:59:56', '^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)', ['y', 'm', 'd']);
+SELECT
+    regexp_like('ORD-1042', 'ord') AS same_case,
+    regexp_like('ORD-1042', 'ord', 'i') AS any_case;
 ----
-regexp_extract
-(2023,04,15)
-
-# DOCS_TEST: example_007
-
-# DOCS_TEST_BODY
-
-query error
-SELECT regexp_extract('serened_0_7_1', '^(\w+)_(\d+)_(\d+)', ['tool', 'major', 'minor', 'fix']);
-----
-db error: ERROR: Not enough capturing groups (3) for provided names (4)
-
-
-# DOCS_TEST: regexp_extract
-# DOCS_TEST_BODY
-query
-SELECT regexp_extract('abc', '([a-z])(b)', 1) AS result;
-----
-result
-a
-
-# DOCS_TEST: regexp_extract_names
-# DOCS_TEST_BODY
-query
-SELECT regexp_extract('2023-04-15', '(\d+)-(\d+)-(\d+)', ['y', 'm', 'd']) AS result;
-----
-result
-(2023,04,15)
-
-# DOCS_TEST: regexp_extract_all
-# DOCS_TEST_BODY
-query
-SELECT regexp_extract_all('Peter: 33, Paul:14', '(\w+):\s*(\d+)', 2) AS result;
-----
-result
-{33,14}
-
-# DOCS_TEST: regexp_extract_all_names
-# DOCS_TEST_BODY
-query
-SELECT regexp_extract_all('Peter: 33, Paul: 14', '(\w+):\s*(\d+)', ['name', 'age']) AS result;
-----
-result
-{"(Peter,33)","(Paul,14)"}
-
-# DOCS_TEST: regexp_full_match
-# DOCS_TEST_BODY
-query
-SELECT regexp_full_match('anabanana', '(an)*') AS result;
-----
-result
-f
+same_case	any_case
+f	t
 
 # DOCS_TEST: regexp_matches
+
 # DOCS_TEST_BODY
+
 query
-SELECT regexp_matches('anabanana', '(an)*') AS result;
+SELECT
+    regexp_matches('ORD-1042', '\d+') AS contains,
+    regexp_matches('ORD-1042', '^\d+$') AS whole_text;
 ----
-result
-t
+contains	whole_text
+t	f
+
+# DOCS_TEST: regexp_full_match
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_full_match('ORD-1042', '\d+') AS digits,
+    regexp_full_match('ORD-1042', '[A-Z]+-\d+') AS code,
+    regexp_full_match('ORD-1042', '[a-z]+-\d+', 'i') AS any_case;
+----
+digits	code	any_case
+f	t	t
+
+# DOCS_TEST: regexp_extract
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_extract(body, 'ORD-(\d+)') AS order_id,
+    regexp_extract(body, 'ORD-(\d+)', 1) AS number
+FROM messages
+ORDER BY id;
+----
+id	order_id	number
+1	ORD-1042	1042
+2	ORD-0977	0977
+3	(empty)	(empty)
+4	NULL	NULL
+
+# DOCS_TEST: regexp_extract_keep
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    link,
+    regexp_extract(link, '^https?://([^/]+)', 1) AS host,
+    regexp_extract(link, '^https?://([^/]+)', 1, 'k') AS host_or_link
+FROM (VALUES ('https://example.com/cart'), ('example.org')) AS visits(link)
+ORDER BY link;
+----
+link	host	host_or_link
+example.org	(empty)	example.org
+https://example.com/cart	example.com	example.com
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_extract('ORD-1042', 'ord-\d+', 'i') AS options_third,
+    regexp_extract('ORD-1042', 'ord-(\d+)', 1, 'i') AS options_fourth,
+    regexp_extract('ORD-1042', 'ORD-\d+', 1) AS no_such_group,
+    regexp_extract('ORD-1042', '(INV)?ORD-\d+', 1) AS unused_group;
+----
+options_third	options_fourth	no_such_group	unused_group
+ORD-1042	1042	(empty)	(empty)
+
+statement error
+SELECT regexp_extract('ORD-1042', '(\d+)', 10);
+----
+db error: ERROR: Group index must be between 0 and 9!
+
+
+statement error
+SELECT regexp_extract(body, '(\d+)', id)
+FROM messages;
+----
+db error: ERROR: The "group" argument in function "regexp_extract" must be a constant expression
+
+
+# DOCS_TEST: regexp_extract_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_extract(
+        '10.0.0.7 GET /orders 200',
+        '^(\S+) (\w+) (\S+) (\d+)$',
+        ['ip', 'method', 'path', 'status']
+    ) AS request;
+----
+request
+(10.0.0.7,GET,/orders,200)
+
+# DOCS_TEST: regexp_extract_columns
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    unnest(regexp_extract(
+        '10.0.0.7 GET /orders 200',
+        '^(\S+) (\w+) (\S+) (\d+)$',
+        ['ip', 'method', 'path', 'status']
+    ));
+----
+ip	method	path	status
+10.0.0.7	GET	/orders	200
+
+# DOCS_TEST: regexp_extract_names_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT regexp_extract('2024-03-15', '(\d+)-(\d+)', ['year', 'month', 'day']);
+----
+db error: ERROR: Not enough capturing groups (2) for provided names (3)
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_extract('2024-03-15', '(\d+)-(\d+)-(\d+)', ['year', 'month']) AS fewer_names,
+    regexp_extract('tomorrow', '(\d+)-(\d+)-(\d+)', ['year', 'month', 'day']) AS no_match,
+    regexp_extract(NULL, '(\d+)-(\d+)-(\d+)', ['year', 'month', 'day']) AS null_text,
+    regexp_extract('ORD-1', '(ord)-(\d+)', ['kind', 'number'], 'i') AS with_options;
+----
+fewer_names	no_match	null_text	with_options
+(2024,03)	("","","")	NULL	(ORD,1)
+
+statement error
+SELECT regexp_extract('2024-03-15', body, ['year'])
+FROM messages;
+----
+db error: ERROR: "regexp_extract" with LIST of group names requires a constant pattern
+
+
+# DOCS_TEST: regexp_extract_all
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_extract_all(body, 'ORD-(\d+)') AS order_ids,
+    regexp_extract_all(body, 'ORD-(\d+)', 1) AS numbers
+FROM messages
+ORDER BY id;
+----
+id	order_ids	numbers
+1	{ORD-1042}	{1042}
+2	{ORD-0977,ORD-0981}	{0977,0981}
+3	{}	{}
+4	NULL	NULL
+
+# DOCS_TEST: regexp_extract_all_rows
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    unnest(regexp_extract_all(body, 'ORD-\d+')) AS order_id
+FROM messages
+ORDER BY id, order_id;
+----
+id	order_id
+1	ORD-1042
+2	ORD-0977
+2	ORD-0981
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_extract_all('ORD-1 ord-2', 'ord-(\d)', 0, 'i') AS with_options,
+    regexp_extract_all('ORD-1 INV-2', '(ORD)?(INV)?-\d', 1) AS unused_group,
+    regexp_extract_all('call me', '(ORD)', 2) AS no_match;
+----
+with_options	unused_group	no_match
+{ORD-1,ord-2}	{ORD,NULL}	{}
+
+statement error
+SELECT regexp_extract_all('ORD-1', '(ORD)', 2);
+----
+db error: ERROR: Pattern has 1 groups. Cannot access group 2
+
+
+# DOCS_TEST: regexp_extract_all_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_extract_all(
+        'width=40, height=25',
+        '(\w+)=(\d+)',
+        ['name', 'value']
+    ) AS settings;
+----
+settings
+{"(width,40)","(height,25)"}
+
+# DOCS_TEST: regexp_match
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_match(body, 'ORD-\d+') AS whole_match,
+    regexp_match(body, '(ORD)-(\d+)') AS groups,
+    (regexp_match(body, '(ORD)-(\d+)'))[2] AS number
+FROM messages
+ORDER BY id;
+----
+id	whole_match	groups	number
+1	{ORD-1042}	{ORD,1042}	1042
+2	{ORD-0977}	{ORD,0977}	0977
+3	NULL	NULL	NULL
+4	NULL	NULL	NULL
+
+# DOCS_TEST: regexp_substr
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_substr(body, 'ORD-(\d+)') AS order_id,
+    regexp_substr(body, 'ORD-(\d+)', 12) AS later_order,
+    substring(body FROM 'ORD-(\d+)') AS number
+FROM messages
+ORDER BY id;
+----
+id	order_id	later_order	number
+1	ORD-1042	NULL	1042
+2	ORD-0977	ORD-0981	0977
+3	NULL	NULL	NULL
+4	NULL	NULL	NULL
 
 # DOCS_TEST: regexp_replace
+
 # DOCS_TEST_BODY
+
 query
-SELECT regexp_replace('hello', '[lo]', '-') AS result;
+SELECT
+    regexp_replace('ORD-0977 and ORD-0981', '\d+', '####') AS first_match,
+    regexp_replace('ORD-0977 and ORD-0981', '\d+', '####', 'g') AS every_match;
 ----
-result
-he-lo
+first_match	every_match
+ORD-#### and ORD-0981	ORD-#### and ORD-####
+
+# DOCS_TEST: regexp_replace_clean
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_replace('+1 (555) 010-7788', '\D', '', 'g') AS digits,
+    regexp_replace('two   spaces  here', '\s+', ' ', 'g') AS single_spaces;
+----
+digits	single_spaces
+15550107788	two spaces here
+
+# DOCS_TEST: regexp_replace_groups
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_replace('Ruiz, Ana', '(\w+), (\w+)', '\2 \1') AS full_name,
+    regexp_replace('2024-03-15', '(\d+)-(\d+)-(\d+)', '\3.\2.\1') AS day,
+    regexp_replace('ship 40 boxes', '\d+', '<\&>') AS marked;
+----
+full_name	day	marked
+Ana Ruiz	15.03.2024	ship <40> boxes
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_replace('abc', 'b', '\\') AS backslash,
+    regexp_replace('abc', 'b', '[\0]') AS zero,
+    regexp_replace('abc', 'b', '[\1]') AS no_such_group,
+    regexp_replace('abc', '(b)(x)?', '[\2]') AS unused_group,
+    regexp_replace('abc', 'x', 'y') AS no_match,
+    regexp_replace('abc', 'b', NULL) AS null_replacement;
+----
+backslash	zero	no_such_group	unused_group	no_match	null_replacement
+a\\c	a[\\0]c	a[]c	a[]c	abc	NULL
+
+query
+SELECT regexp_replace('abcdefghijkl', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', '\10') AS one_digit;
+----
+one_digit
+a0l
+
+statement error
+SELECT regexp_replace('abcabc', 'b', 'x', 1, 2);
+----
+db error: ERROR: No function matches the given name and argument types 'regexp_replace(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL, INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR) -> VARCHAR
+	regexp_replace(string VARCHAR, regex VARCHAR, replacement VARCHAR, "options" VARCHAR) -> VARCHAR
+
 
 # DOCS_TEST: regexp_split_to_array
+
 # DOCS_TEST_BODY
+
 query
-SELECT regexp_split_to_array('hello world; 42', ';? ') AS result;
+SELECT regexp_split_to_array('red, green;blue', '[,;]\s*') AS colors;
 ----
-result
-{hello,world,42}
+colors
+{red,green,blue}
 
 # DOCS_TEST: regexp_split_to_table
+
 # DOCS_TEST_BODY
+
 query
-SELECT * FROM regexp_split_to_table('hello world; 42', ';? ');
+SELECT
+    m.id,
+    w.position,
+    w.word
+FROM messages AS m,
+    regexp_split_to_table(m.body, '\s+') WITH ORDINALITY AS w(word, position)
+WHERE m.id = 3
+ORDER BY w.position;
 ----
-regexp_split_to_table
-hello
-world
-42
+id	position	word
+3	1	Please
+3	2	call
+3	3	me
+3	4	back
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_split_to_array('axb', 'x*') AS zero_length,
+    regexp_split_to_array('abc', '') AS characters,
+    regexp_split_to_array(',a,', ',') AS empty_parts,
+    regexp_split_to_array('abc', ',') AS no_match,
+    regexp_split_to_array('', ',') AS empty_text,
+    regexp_split_to_array('1a2A3', 'a', 'i') AS any_case;
+----
+zero_length	characters	empty_parts	no_match	empty_text	any_case
+{a,b}	{a,b,c}	{"",a,""}	{abc}	{""}	{1,2,3}
+
+query
+SELECT
+    string_split_regex('red, green', ',\s*') AS first_alias,
+    str_split_regex('red, green', ',\s*') AS second_alias;
+----
+first_alias	second_alias
+{red,green}	{red,green}
+
+query rowsort
+SELECT part
+FROM regexp_split_to_table('axb', 'x*') AS t(part);
+----
+part
+a
+b
+
+query
+SELECT count(*) AS parts
+FROM messages AS m, regexp_split_to_table(m.body, '\s+') AS w(word)
+WHERE m.body IS NULL;
+----
+parts
+0
+
+statement error
+SELECT *
+FROM regexp_split_to_table('1a2A3', 'a', 'i');
+----
+db error: ERROR: Macro regexp_split_to_table() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	regexp_split_to_table(text, pattern)
+
+
+# DOCS_TEST: count_and_position
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    regexp_count(body, 'ORD-\d+') AS orders,
+    regexp_instr(body, 'ORD-\d+') AS first_position,
+    regexp_instr(body, 'ORD-\d+', 1, 2) AS second_position
+FROM messages
+ORDER BY id;
+----
+id	orders	first_position	second_position
+1	1	7	0
+2	2	11	24
+3	0	0	0
+4	NULL	NULL	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_count('ORD-1 ORD-2', 'ORD', 2) AS count_from_2,
+    regexp_instr('ORD-1 ORD-2', 'ORD', 2, 1) AS position_from_2,
+    regexp_count('banana', 'ana') AS overlapping;
+----
+count_from_2	position_from_2	overlapping
+1	7	1
+
+# DOCS_TEST: options
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_like('Total: 3.50$', 'TOTAL', 'i') AS any_case,
+    regexp_like('Total: 3.50$', '3.50$') AS regex,
+    regexp_like('Total: 3.50$', '3.50$', 'l') AS plain_text,
+    regexp_replace('Total: 3.50$', 'T', '_', 'gi') AS combined;
+----
+any_case	regex	plain_text	combined
+t	f	t	_o_al: 3.50$
+
+# DOCS_TEST: line_breaks
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_like(E'Dear Ana,\nthank you', 'Ana.*thank') AS one_line,
+    regexp_like(E'Dear Ana,\nthank you', 'Ana.*thank', 's') AS across_lines,
+    E'Dear Ana,\nthank you' ~ '^thank' AS text_start,
+    E'Dear Ana,\nthank you' ~ '(?m)^thank' AS line_start;
+----
+one_line	across_lines	text_start	line_start
+f	t	f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    regexp_like('ORD', 'ord', 'ic') AS last_is_c,
+    regexp_like('ORD', 'ord', 'ci') AS last_is_i,
+    regexp_like('ORD', 'ord', ' i ') AS spaces,
+    regexp_like(E'a\nb', 'a.b', 'm') AS m,
+    regexp_like(E'a\nb', 'a.b', 'n') AS n,
+    regexp_like(E'a\nb', 'a.b', 'p') AS p,
+    regexp_like(E'a\nb', '^b', 'm') AS line_start_m;
+----
+last_is_c	last_is_i	spaces	m	n	p	line_start_m
+f	t	t	f	f	f	f
+
+query
+SELECT
+    'ORD-a' ~ '(?i)ord-A' AS whole_pattern,
+    'ORD-a' ~ 'ORD-(?i)A' AS rest_of_pattern,
+    'ORD-a' ~ '(?i:ord)-A' AS one_group,
+    regexp_extract('<b>sale</b>', '(?U)<.+>') AS ungreedy;
+----
+whole_pattern	rest_of_pattern	one_group	ungreedy
+t	t	f	<b>
+
+statement error
+SELECT regexp_like('ORD', 'ord', 'x');
+----
+db error: ERROR: Unrecognized Regex option x
+
+
+statement error
+SELECT regexp_like('ORD', 'ord', 'g');
+----
+db error: ERROR: Option 'g' (global replace) is only valid for regexp_replace
+
+
+statement error
+SELECT regexp_like('ORD', 'ord', NULL);
+----
+db error: ERROR: Regex options field must not be NULL
+
+
+statement error
+SELECT regexp_like('ORD', 'ord', body)
+FROM messages;
+----
+db error: ERROR: The "options" argument in function "regexp_like" must be a constant expression
+
+
+# DOCS_TEST: syntax
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'INV-7' ~ '^(ORD|INV)-' AS alternatives,
+    'gray' ~ '^gr[ae]y$' AS character_set,
+    'ORD-1042' ~ '-\d{2,4}$' AS repeated,
+    'reorder' ~ '\border\b' AS whole_word,
+    'Größe' ~ '^\pL+$' AS letters;
+----
+alternatives	character_set	repeated	whole_word	letters
+t	t	t	f	t
+
+# DOCS_TEST: greedy
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    regexp_extract('<b>sale</b>', '<.+>') AS longest,
+    regexp_extract('<b>sale</b>', '<.+?>') AS shortest;
+----
+longest	shortest
+<b>sale</b>	<b>
+
+# DOCS_TEST: escape
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     'Total: 3x50' ~ '3.50' AS any_character,
+#|     'Total: 3x50' ~ '3\.50' AS point,
+#|     regexp_escape('3.50$') AS escaped,
+#|     'Total: 3.50$' ~ regexp_escape('3.50$') AS plain_text;
+#| ----
+#| any_character	point	escaped	plain_text
+#| t	f	3\.50\$	t
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'Total: 3x50' ~ '3.50' AS any_character,
+    'Total: 3x50' ~ '3\.50' AS point,
+    regexp_escape('3.50$') AS escaped,
+    'Total: 3.50$' ~ regexp_escape('3.50$') AS plain_text;
+----
+any_character	point	escaped	plain_text
+t	f	3\\.50\\$	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    '_' ~ '^\w$' AS underscore,
+    'é' ~ '^\w$' AS accented_letter,
+    'é' ~ '^[[:alpha:]]$' AS posix_class,
+    'É' ~ '^\p{Lu}$' AS upper_case,
+    'Ω' ~ '^\p{Greek}$' AS alphabet,
+    '٣' ~ '^\d$' AS other_digit,
+    'É' ~* 'é' AS any_case,
+    E'a\tb' ~ 'a\sb' AS tab,
+    'ab' ~ '^\w{3,}$' AS three_or_more,
+    'a.b' ~ '^\Qa.b\E$' AS quoted,
+    'abc' ~ '\Aabc\z' AS text_ends,
+    'ab' ~ '(?:ab){1}' AS plain_group;
+----
+underscore	accented_letter	posix_class	upper_case	alphabet	other_digit	any_case	tab	three_or_more	quoted	text_ends	plain_group
+t	f	f	t	t	f	t	t	f	t	t	t
+
+query
+SELECT
+    regexp_extract('a1', '\d') AS plain_constant,
+    regexp_extract('a1', E'\\d') AS escape_constant;
+----
+plain_constant	escape_constant
+1	1
+
+# DOCS_TEST: invalid_pattern
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'ORD-1042' ~ 'ORD-(\d+';
+----
+db error: ERROR: invalid regular expression: missing ): ORD-(\d+
+
+
+# DOCS_TEST: invalid_pattern_try
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    rule_id,
+    TRY('ORD-1042' ~ pattern) AS matches
+FROM (VALUES (1, 'ORD-\d+'), (2, 'ORD-(\d+')) AS rules(rule_id, pattern)
+ORDER BY rule_id;
+----
+rule_id	matches
+1	t
+2	NULL
+
+# DOCS_TEST_END
+
+statement error
+SELECT
+    rule_id,
+    'ORD-1042' ~ pattern AS matches
+FROM (VALUES (1, 'ORD-\d+'), (2, 'ORD-(\d+')) AS rules(rule_id, pattern);
+----
+db error: ERROR: invalid regular expression: missing ): ORD-(\d+
+
+
+statement error
+SELECT 'a' ~ ('(' || repeat('\pL{500}|', 400) || 'a)');
+----
+db error: ERROR: invalid regular expression: pattern too large - compile failed
+
+
+statement error
+SELECT 1042 ~ '\d+';
+----
+db error: ERROR: No function matches the given name and argument types 'regexp_matches(INTEGER_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
+	Candidate functions:
+	regexp_matches(string VARCHAR, regex VARCHAR) -> BOOLEAN
+	regexp_matches(string VARCHAR, regex VARCHAR, "options" VARCHAR) -> BOOLEAN
+
+
+query
+SELECT 1042::TEXT ~ '\d+' AS number_as_text;
+----
+number_as_text
+t
+
+# DOCS_TEST: back_reference
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'hello' ~ '(\w)\1';
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \1
+
+
+# DOCS_TEST: lookahead
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT regexp_extract('40 EUR', '\d+(?= EUR)');
+----
+db error: ERROR: invalid regular expression: invalid perl operator: (?=
+
+
+query
+SELECT regexp_extract('40 EUR', '(\d+) EUR', 1) AS amount;
+----
+amount
+40
+
+# DOCS_TEST_END
+
+statement error
+SELECT '40 EUR' ~ '\d+ (?!EUR)';
+----
+db error: ERROR: invalid regular expression: invalid perl operator: (?!
+
+
+statement error
+SELECT '40 EUR' ~ '(?<=40 )EUR';
+----
+db error: ERROR: invalid regular expression: invalid perl operator: (?<=
+
+
+statement error
+SELECT '40 EUR' ~ '(?<!40 )EUR';
+----
+db error: ERROR: invalid regular expression: invalid perl operator: (?<!
+
+
+statement error
+SELECT 'one two' ~ '\mtwo\M';
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \m
+
+
+statement error
+SELECT 'one two' ~ '\ytwo\y';
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \y
+
+
+statement error
+SELECT 'one two' ~ 'two\Z';
+----
+db error: ERROR: invalid regular expression: invalid escape sequence: \Z
+
+
+statement error
+SELECT 'a' ~ 'a{1001}';
+----
+db error: ERROR: invalid regular expression: invalid repetition size: {1001}
+
+
+query
+SELECT
+    regexp_substr('weeknights', '(week|wee)(night|knights)') AS first_alternative,
+    regexp_substr('weeknights', '(wee|week)(knights|night)') AS other_order,
+    E'a\nb' ~ 'a.b' AS line_break,
+    E'a\nb' ~ '(?s)a.b' AS line_break_s,
+    repeat('a', 1000) ~ '^a{1000}$' AS thousand;
+----
+first_alternative	other_order	line_break	line_break_s	thousand
+weeknight	weeknights	f	t	t
+
+query
+SELECT
+    regexp_match('abcdefghijk', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)') AS eleven_groups,
+    regexp_extract_all('abcdefghijk', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', 11) AS group_eleven,
+    regexp_extract('abcdefghij', '(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)', ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) AS ten_names,
+    regexp_extract('2024-03-15', '(?P<year>\d{4})-(?P<month>\d\d)', 2) AS named_group;
+----
+eleven_groups	group_eleven	ten_names	named_group
+{a,b,c,d,e,f,g,h,i,j,k}	{k}	(a,b,c,d,e,f,g,h,i,j)	03
+
+query
+SELECT
+    id,
+    body ~ 'shipped' AS contains,
+    body LIKE '%shipped%' AS like_contains,
+    body ~ '^Order' AS prefix,
+    body LIKE 'Order%' AS like_prefix,
+    body ~ '15$' AS suffix,
+    body LIKE '%15' AS like_suffix,
+    body ~ '(?s)ORD.1042' AS one_character,
+    body LIKE '%ORD_1042%' AS like_one_character,
+    body ~ '(?s)^Order.*shipped' AS any_text,
+    body LIKE 'Order%shipped%' AS like_any_text
+FROM messages
+ORDER BY id;
+----
+id	contains	like_contains	prefix	like_prefix	suffix	like_suffix	one_character	like_one_character	any_text	like_any_text
+1	t	t	t	t	t	t	t	t	t	t
+2	f	f	f	f	f	f	f	f	f	f
+3	f	f	f	f	f	f	f	f	f	f
+4	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL

@@ -8,6 +8,8 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
+To build JSON from SQL values, see [Create JSON in SQL](creating_json.md).
+
 ## JSON Extraction Functions
 
 SereneDB follows PostgreSQL semantics for extracting values from `JSON`. The `->` and `->>` operators — and their function equivalents `json_extract` and `json_extract_string` — access a member by its **name** or an array element by its **integer index** (they do not interpret `$.` JSONPath or `/` JSON Pointer syntax). To address a value by a JSON Pointer or JSONPath location instead, use `json_value`. The operators require the value to be of the `JSON` logical type.

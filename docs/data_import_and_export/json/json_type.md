@@ -1,64 +1,145 @@
 ---
-title: "JSON Type: validation rules and casts to SQL types"
+title: "JSON and JSONB data types: validation, casts, comparison"
 sidebar_label: JSON Type
-description: "Store JSON in a JSON column in SereneDB: which values it accepts, why whitespace and key order matter, and how to cast JSON to STRUCT and other types."
+description: "JSON and JSONB are one data type in SereneDB: values must be valid JSON and keep their text as written. See the casts and how PostgreSQL's jsonb differs."
 sidebar_position: 5
-split: page
+split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB supports `json` via the `JSON` logical type. For example:
+A value of the type `JSON` is a valid JSON document, such as an object, an array or a number. `JSONB` is another name for the same type, and SereneDB keeps the text of each value exactly as it was written:
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_001" />
+<SqlLogicTest id="data_import_and_export/json/json_type/create_table" />
 
-Logically, the `JSON` type is similar to a `VARCHAR`, but with the restriction that it must be valid JSON.
-Physically, the data is stored as a `VARCHAR`.
+`->>` reads a field as text, and `->` reads it as JSON. [JSON Functions](json_functions.md) lists the other operators and functions, and [JSON files](../../data/formats/json.md) shows how to read and write JSON files.
 
-For example, you can't parse invalid JSON:
+## JSON vs JSONB {#json-vs-jsonb}
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_002" />
+A column declared as `JSONB` is a `json` column, and drivers see the type `json`. White space, key order and duplicate keys stay in the value:
 
-Instead, what you probably want here is `SELECT '"quoted"'::JSON`.
+<SqlLogicTest id="data_import_and_export/json/json_type/same_type" />
 
-The error names the byte of the input where parsing stopped, counted from 0, and the reason:
+PostgreSQL has a separate `jsonb` type that stores the document in parsed form. These points differ for an application that uses it:
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_010" />
+| | `JSON` and `JSONB` in SereneDB | `jsonb` in PostgreSQL |
+|---|---|---|
+| White space and key order | kept | not kept |
+| Duplicate keys | all kept; `->` and `->>` read the first | only the last is kept |
+| Numbers | kept as written, such as `1e2` | printed as `numeric`, such as `100` |
+| `=`, `GROUP BY` and `DISTINCT` | [compare the text](#compare-json-values) | compare the documents |
+| `NaN`, `Infinity` and trailing commas | [accepted](#valid-json) | rejected |
+| Comparison of a `->` result | needs parentheses, as in `(doc -> 'a') = '1'` | works as `doc -> 'a' = '1'` |
+| Index on the fields | [inverted index](../../sql/indexes/inverted/json.md) | `gin` index |
 
-Besides standard JSON, the `JSON` type accepts `NaN`, `Infinity` and `-Infinity` as numbers and a trailing comma after the last element of an array or the last member of an object, as the [JSON readers](../../data/formats/json.md#parsing-rules) do by default:
+## Replace jsonb operators and functions {#jsonb-functions}
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_011" />
+SereneDB has none of the `jsonb_*` functions, but many of them have a `json_*` form that takes the same arguments, such as `json_build_object`, `json_agg` and `json_array_elements`. `to_jsonb` exists and returns `json`.
 
-A value of any nesting depth is accepted. A byte order mark at the start of a value is an error: `byte order mark (BOM) is not supported`.
+The operators that PostgreSQL has only for `jsonb` become function calls:
 
-Since the data is stored physically as a `VARCHAR`, whitespace is significant:
+| PostgreSQL | SereneDB |
+|---|---|
+| `doc @> '{"a": 1}'` | `json_contains(doc, '{"a": 1}')`. It also finds the value deeper in the document, and `1` doesn't match `1.0`. |
+| `doc ? 'a'` | `json_exists(doc, 'a')`. It looks only for keys. |
+| `doc \|\| '{"a": 1}'` | `json_merge_patch(doc, '{"a": 1}')`. It merges nested objects too, and a `null` removes the key. |
+| `doc - 'a'` | `json_remove(doc, '$.a')` |
+| `doc #- '{a,b}'` | `json_remove(doc, '$.a.b')` |
+| `jsonb_set(doc, '{a}', '2')` | `json_set(doc, '$.a', '2')` |
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_003" />
+<SqlLogicTest id="data_import_and_export/json/json_type/jsonb_functions" />
 
-Please note that whitespaces are kept in roundtrips:
+The operator `||` joins the texts of two JSON values, and the result is a `TEXT` value that isn't valid JSON.
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_004" />
+To change a field in a table, store the result of one of these functions. An `UPDATE` can't assign to a subscript such as `payload['status']`:
 
-The order of keys in objects is significant:
+<SqlLogicTest id="data_import_and_export/json/json_type/update_field" />
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_005" />
+Functions that change a document remove its white space and can rewrite its numbers: here, `19.90` became `19.9`.
 
-Duplicate keys are allowed in JSON objects:
+## Valid and invalid JSON {#valid-json}
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_006" />
+SereneDB checks each value when you store it in a `JSON` column or cast text to `JSON`. The error for invalid JSON names the reason and the byte where parsing stopped, counted from 0:
 
-`->`, `->>`, `#>`, `#>>`, `json_extract_path` and `json_extract_path_text` take the first of duplicate keys.
+<SqlLogicTest id="data_import_and_export/json/json_type/invalid" />
 
-We allow any of SereneDB's types to be cast to JSON, and JSON to be cast back to any of SereneDB's types, for example, to cast `JSON` to SereneDB's `STRUCT` type, run:
+`json_valid` checks a text without raising an error, and `TRY_CAST` turns invalid text into `NULL`:
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_007" />
+<SqlLogicTest id="data_import_and_export/json/json_type/check_text" />
 
-And back:
+A JSON string needs its own double quotes, so the JSON form of the text `Ana` is `"Ana"`. `to_json` adds the quotes, and `#>> '{}'` removes them:
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_008" />
+<SqlLogicTest id="data_import_and_export/json/json_type/text_values" />
 
-This works for our nested types as shown in the example, but also for non-nested types:
+Besides standard JSON, the type accepts the numbers `NaN`, `Infinity` and `-Infinity`, and a comma after the last element of an array or object. The [JSON readers](../../data/formats/json.md#parsing-rules) accept the same by default:
 
-<SqlLogicTest id="data_import_and_export/json/json_type/example_009" />
+<SqlLogicTest id="data_import_and_export/json/json_type/extra_forms" />
 
-The only exception to this behavior is the cast from `VARCHAR` to `JSON`, which does not alter the data, but instead parses and validates the contents of the `VARCHAR` as JSON.
+Values can nest to any depth. An empty string is not valid JSON. A byte order mark at the start of a value fails with `byte order mark (BOM) is not supported`.
+
+## Compare JSON values {#compare-json-values}
+
+`=` compares the text of two `JSON` values, so white space, key order and the form of numbers all count. `json_normalize` returns a document with sorted keys and no white space, which makes two documents with the same content equal:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/compare" />
+
+An integer and a decimal, such as `1` and `1.0`, differ after `json_normalize` too. `GROUP BY`, `DISTINCT` and `ORDER BY` also use the text, so group by `json_normalize(doc)` to bring equal documents together.
+
+## Duplicate keys in a JSON object {#duplicate-keys}
+
+An object can hold the same key more than once. The operators that read a field, such as `->` and `#>>`, return its first value, and so do `json_extract_path` and `json_extract_path_text`. PostgreSQL returns the last one:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/duplicate_keys" />
+
+A cast of such an object to a `STRUCT` fails with an error that names the key.
+
+## JSON null and SQL NULL {#json-null}
+
+The `null` in a document is a JSON value. `->` returns it as JSON, which is different from SQL `NULL`, and `->>` returns it as SQL `NULL`. A missing key gives SQL `NULL` with both:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/json_null" />
+
+`json_exists(doc, 'email')` tells the last two rows apart: it is true when the key exists, whatever its value.
+
+## Cast SQL values to JSON {#cast-to-json}
+
+A cast to `JSON` gives a value its JSON form:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/cast_to_json" />
+
+| SQL value | JSON value |
+|---|---|
+| Numbers, `BOOLEAN` | a number, `true` or `false` |
+| Dates, times, `UUID`, `INET` | a string |
+| Lists and arrays | an array |
+| `STRUCT`, `MAP` and composite types | an object |
+| `ROW(...)` | an array, since its fields have no names |
+| `TEXT` | the document that the text holds, or an error when the text isn't valid JSON |
+| `NULL` | SQL `NULL` |
+
+Other types cast too; the notes in [Data type compatibility](../../compatibility/data-type-compatibility.md) cover the ones whose JSON form differs from PostgreSQL's. [Creating JSON](creating_json.md) shows the functions that build objects and arrays.
+
+## Cast JSON to SQL types {#cast-from-json}
+
+A `JSON` value casts to a type that fits it. A JSON `null` becomes SQL `NULL`:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/cast_from_json" />
+
+A string converts by the rules for text, so `"42"` casts to the integer 42. A cast to `TEXT` returns the document itself, with the double quotes of a string.
+
+An object casts to a `STRUCT` when both have the same keys. An extra key or a missing one fails the cast:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/cast_to_struct" />
+
+`from_json` takes the fields you want with their types. It ignores the other keys, and a missing key becomes `NULL`:
+
+<SqlLogicTest id="data_import_and_export/json/json_type/from_json" />
+
+[Transforming JSON to nested types](json_functions.md#transforming-json-to-nested-types) describes `from_json` and its strict form.
+
+## See also
+
+- [JSON Functions](json_functions.md): read fields, loop over arrays and aggregate rows.
+- [Indexing JSON](../../sql/indexes/inverted/json.md): search the fields of a JSON column.
+- [`VARIANT` type](../../sql/data_types/variant.md): documents whose values keep their SQL types.
+- [JSON files](../../data/formats/json.md): read, load and write JSON files.

@@ -7,7 +7,15 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`, `SELECT ... FOR UPDATE`, `FETCH FIRST ... WITH TIES`, identity columns, `CREATE DOMAIN`, unlogged tables, materialized views, `CREATE EXTENSION`, `CREATE INDEX CONCURRENTLY` and PL/pgSQL function bodies; SQL-language functions work. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are:
+
+- `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
+- `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
+- `CREATE DOMAIN`, `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
+- `CREATE UNLOGGED TABLE`, `CREATE INDEX CONCURRENTLY` and identity columns
+- `DO`
+
+SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 
@@ -54,8 +62,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | CREATE ROLE           | Yes           | See [Database Roles](../security/roles.md) |
 | OWNER TO              | Yes           | Tables, views, sequences, schemas, types, functions and procedures, databases, text search dictionaries, subscriptions, jobs, foreign servers; see [Ownership](../security/privileges.md#ownership) |
 | ALTER ROLE            | Yes           | Attributes, passwords, `VALID UNTIL`, `RENAME TO` |
-| GRANT                 | Yes           | Privileges and role membership, incl. column grants; see [Privileges](../security/privileges.md) |
-| REVOKE                | Yes           | Incl. `GRANT OPTION FOR` |
+| GRANT                 | Partial       | Privileges and role membership, incl. column grants; no grants on settings, languages or large objects; see [Privileges](../security/privileges.md) |
+| REVOKE                | Partial       | Incl. `GRANT OPTION FOR`; for the objects `GRANT` takes |
 | SET ROLE              | Yes           | Enforced; membership required for non-superusers |
 | INHERIT               | Yes           | `INHERIT`/`NOINHERIT` attributes enforced |
 | ALTER DEFAULT PRIVILEGES | Yes        | Applied to the objects the role creates afterwards, in the whole database or in one schema |
@@ -79,13 +87,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 ### Misc
 | Feature                    | Support State | Details                                         |
 |----------------------------|---------------|-------------------------------------------------|
-| CREATE SCHEMA              | Yes           |    |
+| CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create_schema/index.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` and nested schemas |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
 | Table Inheritance          | No            |                                                                |
 | Table Partitioning         | No            |                                                                |
 | Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create_server/index.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
-| Views                      | Yes           |      |
+| Views                      | Partial       | [Views](../sql/statements/create_view/index.md) are read-only, so `WITH CHECK OPTION` is not supported; a view with `SELECT *` also returns the columns the table gets later |
 | Databases                  | Yes           |  |
 | Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create_job/index.md) |
 | Functions & Procedures     | Yes           |  |
@@ -100,6 +108,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | INSERT       | Yes           |    |
 | UPDATE       | Yes           |    |
 | DELETE       | Yes           |    |
+| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge_into/index.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()`; a `WITH` query cannot contain `MERGE` |
 | TRUNCATE     | Yes          |  |
 | RETURNING    | Yes           |  |
 | COPY FROM    | Yes           |      |
@@ -352,15 +361,15 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 |---------------------------|---------------|-----------------------------------------------------|
 | LIKE                      | Yes           |                                                     |
 | SIMILAR TO                | Yes           |                                                     |
-| regexp_count              | Yes           |                                                     |
-| regexp_instr              | Yes           |                                                     |
+| regexp_count              | Partial       | The `flags` argument is not supported               |
+| regexp_instr              | Partial       | Takes `(string, pattern)` or `(string, pattern, start, N)`. The `endoption`, `flags` and `subexpr` arguments are not supported |
 | regexp_like               | Yes           |                                                     |
-| regexp_match              | Yes           |                                                     |
-| regexp_matches            | Partial       |                                                     |
+| regexp_match              | Partial       | The `flags` argument is not supported               |
+| regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
-| regexp_split_to_table     | Yes           |                                                     |
-| regexp_substr             | Yes           |                                                     |
+| regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
+| regexp_substr             | Partial       | The `N`, `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
 | Feature       | Support State | Details                |
@@ -412,9 +421,9 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 #### Enum
 | Feature      | Support State | Details |
 |--------------|---------------|---------|
-| enum_first   | Yes           |         |
-| enum_last    | Yes           |         |
-| enum_range   | Yes           |         |
+| enum_first   | Partial       | Returns `text` |
+| enum_last    | Partial       | Returns `text` |
+| enum_range   | Partial       | Returns `text[]`. The form with two arguments is `enum_range_boundary(first, last)` |
 
 #### Geometric
 
@@ -500,13 +509,16 @@ An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`
 | text               | No            |         |
 
 #### Text Search
+
+[Move PostgreSQL full-text search to SereneDB](../get-started/migration/postgresql-full-text-search.md) shows how to replace `tsvector` columns and the functions on them.
+
 | Feature                  | Support State | Details |
 |--------------------------|---------------|---------|
 | @@                       | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | \|\|                     | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | &&                       | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | !!                       | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
-| \<->                     | No            |         |
+| \<->                     | No            | Use [`##`](../sql/functions/search/full-text.md#a--b-phrase) |
 | @>                       | No            |         |
 | \<@                      | No            |         |
 | array_to_tsvector        | No            |         |
@@ -517,25 +529,25 @@ An operator with a string literal on one side, as in `point '(1,2)' <-> '(3,4)'`
 | phraseto_tsquery         | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | websearch_to_tsquery     | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | querytree                | No            |         |
-| setweight                | No            |         |
+| setweight                | No            | Use a [boost](../sql/functions/search/full-text.md#a--factor-boost) in the query |
 | strip                    | No            |         |
 | to_tsquery               | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
-| to_tsvector              | No            |         |
+| to_tsvector              | No            | Use a [text search dictionary](../sql/statements/create_text_search_dictionary/index.md) in an inverted index |
 | json(b)_to_tsvector      | No            |         |
 | ts_delete                | No            |         |
 | ts_filter                | No            |         |
-| ts_headline              | No            |         |
-| ts_rank                  | No            |         |
-| ts_rank_cd               | No            |         |
+| ts_headline              | No            | Use [`ts_highlight`](../sql/functions/search/highlighting.md#ts_highlight) |
+| ts_rank                  | No            | Use [`BM25`](../sql/functions/search/scoring.md#bm25) |
+| ts_rank_cd               | No            | Use [`BM25`](../sql/functions/search/scoring.md#bm25) |
 | ts_rewrite               | No            |         |
 | tsquery_phrase           | Yes           | [SereneDB full-text search](../cookbook/search/index.md) (inverted index), not PG tsvector/tsquery |
 | tsvector_to_array        | No            |         |
 | unnest                   | No            |         |
-| ts_debug                 | No            |         |
+| ts_debug                 | No            | Use [`ts_lexize`](../sql/functions/search/full-text.md#ts_lexize) |
 | ts_lexize                | Yes           | SereneDB extension: works with [CREATE TEXT SEARCH DICTIONARY](../sql/statements/create_text_search_dictionary/index.md) |
 | ts_parse                 | No            |         |
 | ts_token_type            | No            |         |
-| ts_stat                  | No            |         |
+| ts_stat                  | No            | Use [`ts_dict_agg`](../sql/functions/search/term-dictionary.md#ts_dict_agg) |
 
 #### UUID
 | Feature                  | Support State | Details |
@@ -580,9 +592,9 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | `?` | No | Use `json_exists()` |
 | `?\|` | No | Use `json_exists()` |
 | `?&` | No | Use `json_exists()` |
-| `\|\|` | Yes |  |
-| `-` | No |  |
-| `#-` | No |  |
+| `\|\|` | No | Joins the two texts and returns `text`, which isn't JSON. Use `json_merge_patch()` to merge two objects |
+| `-` | No | Use `json_remove()` |
+| `#-` | No | Use `json_remove()` with a JSON path, such as `'$.a.b'` |
 | `@?` | No | Use `json_exists()` |
 | `@@` | No | No JSON-path predicate |
 | to_json | Yes |  |
@@ -617,7 +629,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | jsonb_to_record | No |  |
 | json_to_recordset | No | Use `json_populate_recordset` |
 | jsonb_to_recordset | No |  |
-| jsonb_set | No |  |
+| jsonb_set | No | Use `json_merge_patch()` to set a key of an object |
 | jsonb_set_lax | No |  |
 | jsonb_insert | No |  |
 | json_strip_nulls | Yes |  |
@@ -667,7 +679,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | array_upper        | Yes           |                                |
 | array_cardinality  | Yes           | via cardinality()              |
 | trim_array         | Yes           |                                |
-| unnest             | Yes           |                                |
+| unnest             | Partial       | A nested array opens one level, and `recursive := true` opens all. An array of a composite type gives one column in `FROM` |
 
 #### Range
 | Feature                  | Support State | Details |
@@ -798,7 +810,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | The body is printed in SereneDB's form; a macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written. A `RETURN` or `BEGIN ATOMIC` body is printed as a string in SereneDB's form. A macro is printed as `CREATE MACRO` |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
@@ -859,7 +871,7 @@ Even where a feature is supported, SereneDB intentionally diverges from PostgreS
 
 ### Floating-Point Arithmetic
 
-A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../reference/settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range, such as `exp(1000)`, or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../reference/settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
 
@@ -867,9 +879,11 @@ On an attached PostgreSQL:
 
 <SqlLogicTest id="compatibility/postgresql_comparisons_pgscan/example_006" />
 
-Mathematical functions raise PostgreSQL's errors for an argument outside their domain, such as `ln(0)` or `sqrt(-1)`. A result too large for `double precision`, such as `exp(1000)`, is `Infinity`, where PostgreSQL reports an overflow. With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` too:
+Mathematical functions raise PostgreSQL's errors for an argument outside their domain, such as `ln(0)` or `sqrt(-1)`:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_017" />
+
+With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` instead, and `exp(1000)` gives `Infinity`.
 
 ### Integer Division Operator (`//`)
 

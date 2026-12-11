@@ -1,111 +1,429 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: create_table
 
 # DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE events (
+    id INTEGER,
+    payload JSONB
+);
+
+statement ok
+INSERT INTO events VALUES
+    (1, '{"type": "signup", "user": "ana"}'),
+    (2, '{"type": "order", "user": "ben", "amount": 19.90}'),
+    (3, '{"type": "order", "user": "ana", "amount": 45}');
 
 query
-SELECT '[1, null, {"key": "value"}]'::JSON;
+SELECT
+    id,
+    payload ->> 'user' AS customer,
+    (payload ->> 'amount')::NUMERIC(8, 2) AS amount
+FROM events
+ORDER BY id;
 ----
-json
-[1, null, {"key": "value"}]
+id	customer	amount
+1	ana	NULL
+2	ben	19.90
+3	ana	45.00
 
-# DOCS_TEST: example_002
-
-# DOCS_TEST_BODY
-
-query error
-SELECT 'unquoted'::JSON;
-----
-db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "unquoted"
-
-
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
-
-query
-SELECT '{ "a": 5 }'::JSON = '{"a":5}'::JSON;
-----
-?column?
-f
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
-
-query
-SELECT '{  "a":5 }'::JSON::VARCHAR
-----
-text
-{  "a":5 }
-
-# DOCS_TEST: example_005
-
-# DOCS_TEST_BODY
-
-query
-SELECT '{"a":1,"b":2}'::JSON = '{"b":2,"a":1}'::JSON;
-----
-?column?
-f
-
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-query
-SELECT '{"a":1,"a":2}'::JSON;
-----
-json
-{"a":1,"a":2}
-
-# DOCS_TEST: example_007
-
-# DOCS_TEST_BODY
-
-query
-SELECT '{"mercury": 42}'::JSON::STRUCT(mercury INTEGER);
-----
-struct(mercury integer)
-(42)
-
-# DOCS_TEST: example_008
-
-# DOCS_TEST_BODY
-
-query
-SELECT {mercury: 42}::JSON;
-----
-struct_pack
-{"mercury":42}
-
-# DOCS_TEST: example_009
-
-# DOCS_TEST_BODY
-
-query
-SELECT '2023-05-12'::DATE::JSON;
-----
-json
-"2023-05-12"
-
-# DOCS_TEST: example_010
-
-# DOCS_TEST_BODY
-
-query error
-SELECT '{"a": tru}'::JSON;
-----
-db error: ERROR: Malformed JSON at byte 6 of input: invalid literal, expected 'true'.  Input: "{"a": tru}"
-
-
-# DOCS_TEST: example_011
+# DOCS_TEST: same_type
 
 # DOCS_TEST_BODY
 
 query
 SELECT
-    '[1, 2,]'::JSON AS trailing_comma,
-    '[NaN, -Infinity]'::JSON AS special_numbers;
+    '{"b": 1,  "a": 2, "a": 3}'::JSONB AS document,
+    pg_typeof('{"b": 1,  "a": 2, "a": 3}'::JSONB) AS type;
 ----
-trailing_comma	special_numbers
-[1, 2,]	[NaN, -Infinity]
+document	type
+{"b": 1,  "a": 2, "a": 3}	json
+
+# DOCS_TEST_END
+
+query
+SELECT column_name, data_type
+FROM information_schema.columns
+WHERE table_name = 'events' AND column_name = 'payload';
+----
+column_name	data_type
+payload	json
+
+query
+SELECT
+    (payload -> 'user') = '"ana"' AS with_parentheses,
+    payload['user'] AS subscript
+FROM events
+WHERE id = 1;
+----
+with_parentheses	subscript
+t	"ana"
+
+# DOCS_TEST: jsonb_functions
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    json_exists(payload, 'amount') AS has_amount,
+    json_contains(payload, '{"user": "ana"}') AS by_ana,
+    json_remove(payload, '$.user') AS without_user
+FROM events
+ORDER BY id;
+----
+id	has_amount	by_ana	without_user
+1	f	t	{"type":"signup"}
+2	t	f	{"type":"order","amount":19.9}
+3	t	t	{"type":"order","amount":45}
+
+# DOCS_TEST_END
+
+query
+SELECT
+    json_contains('{"a": {"b": 2}}'::JSON, '{"b": 2}'::JSON) AS nested,
+    json_contains('{"a": 1.0}'::JSON, '{"a": 1}'::JSON) AS number_form,
+    json_exists('["a", "b"]', 'a') AS array_element;
+----
+nested	number_form	array_element
+t	f	f
+
+query
+SELECT pg_typeof(payload || '{"seen": true}') AS type
+FROM events
+WHERE id = 1;
+----
+type
+text
+
+query
+SELECT
+    json_merge_patch('{"a": {"b": 1}, "c": 2}', '{"a": {"d": 3}, "c": null}') AS merged,
+    json_remove('{"a": {"b": 1, "c": 2}}', '$.a.b') AS nested_key_removed,
+    pg_typeof(to_jsonb(5)) AS to_jsonb_type;
+----
+merged	nested_key_removed	to_jsonb_type
+{"a":{"b":1,"d":3}}	{"a":{"c":2}}	json
+
+statement error
+CREATE INDEX events_gin ON events USING gin (payload);
+----
+db error: ERROR: access method "gin" does not exist
+
+
+# DOCS_TEST: update_field
+
+# DOCS_TEST_BODY
+
+statement ok
+UPDATE events
+SET payload = json_set(payload, '$.status', '"paid"')
+WHERE id = 2;
+
+statement ok
+UPDATE events
+SET payload = json_merge_patch(payload, '{"amount": 40, "status": "open"}')
+WHERE id = 3;
+
+query
+SELECT
+    id,
+    payload
+FROM events
+ORDER BY id;
+----
+id	payload
+1	{"type": "signup", "user": "ana"}
+2	{"type":"order","user":"ben","amount":19.9,"status":"paid"}
+3	{"type":"order","user":"ana","amount":40,"status":"open"}
+
+# DOCS_TEST: invalid
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO events VALUES (4, '{"type": refund}');
+----
+db error: ERROR: Malformed JSON at byte 9 of input: unexpected character.  Input: "{"type": refund}"
+
+
+statement error
+INSERT INTO events VALUES (4, '{"type": "refund", "final": tru}');
+----
+db error: ERROR: Malformed JSON at byte 28 of input: invalid literal, expected 'true'.  Input: "{"type": "refund", "final": tru}"
+
+
+# DOCS_TEST_END
+
+statement error
+INSERT INTO events VALUES (4, '');
+----
+db error: ERROR: Malformed JSON at byte 0 of input: input length is 0.  Input: ""
+
+
+statement error
+INSERT INTO events VALUES (4, 'Ana');
+----
+db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "Ana"
+
+
+query error
+SELECT (chr(65279) || '{"a": 1}')::JSON;
+----
+db error: ERROR: Malformed JSON at byte 0 of input: byte order mark (BOM) is not supported.  Input: "<slt:ignore>{"a": 1}"
+
+
+query
+SELECT json_valid(repeat('[', 100000) || repeat(']', 100000)) AS deep;
+----
+deep
+t
+
+# DOCS_TEST: check_text
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    input,
+    json_valid(input) AS valid,
+    TRY_CAST(input AS JSON) AS value
+FROM (VALUES
+    (1, '{"id": 7}'),
+    (2, '{id: 7}')
+) AS inputs(line, input)
+ORDER BY line;
+----
+input	valid	value
+{"id": 7}	t	{"id": 7}
+{id: 7}	f	NULL
+
+# DOCS_TEST: text_values
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '"Ana"'::JSON AS json_text,
+    to_json('Ana'::TEXT) AS from_text,
+    '"Ana"'::JSON #>> '{}' AS to_text;
+----
+json_text	from_text	to_text
+"Ana"	"Ana"	Ana
+
+# DOCS_TEST_END
+
+query
+SELECT '"Ana"'::JSON::TEXT AS cast_to_text;
+----
+cast_to_text
+"Ana"
+
+# DOCS_TEST: extra_forms
+
+# DOCS_TEST_BODY
+
+query
+SELECT '{"scores": [7, 9,], "max": Infinity, "mean": NaN}'::JSON AS stats;
+----
+stats
+{"scores": [7, 9,], "max": Infinity, "mean": NaN}
+
+# DOCS_TEST: compare
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    a = b AS same_text,
+    json_normalize(a) = json_normalize(b) AS same_document
+FROM (VALUES
+    ('{"user": "ana", "amount": 45}'::JSON, '{"amount":45,"user":"ana"}'::JSON)
+) AS documents(a, b);
+----
+same_text	same_document
+f	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    json_normalize('{"b": [1, 2], "a": {"d": 1, "c": 2}}') AS sorted,
+    json_normalize('1') = json_normalize('1.0') AS integer_and_decimal;
+----
+sorted	integer_and_decimal
+{"a":{"c":2,"d":1},"b":[1,2]}	f
+
+query
+SELECT count(DISTINCT document) AS documents
+FROM (VALUES
+    ('{"a":1}'::JSON),
+    ('{"a": 1}'),
+    ('{"a":1}')
+) AS d(document);
+----
+documents
+2
+
+# DOCS_TEST: duplicate_keys
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    document,
+    document ->> 'status' AS status
+FROM (VALUES
+    ('{"status": "open", "status": "paid"}'::JSON)
+) AS orders(document);
+----
+document	status
+{"status": "open", "status": "paid"}	open
+
+# DOCS_TEST_END
+
+query
+SELECT
+    d -> 'a' AS arrow,
+    d ->> 'a' AS arrow_text,
+    d #> '{a}' AS path,
+    d #>> '{a}' AS path_text,
+    json_extract_path(d, 'a') AS function,
+    json_extract_path_text(d, 'a') AS function_text
+FROM (VALUES ('{"a": 1, "a": 2}'::JSON)) AS t(d);
+----
+arrow	arrow_text	path	path_text	function	function_text
+1	1	1	1	1	1
+
+query error
+SELECT '{"a": 1, "a": 2}'::JSON::STRUCT(a INTEGER);
+----
+db error: ERROR: Object {"a":1,"a":2} has duplicate key "a"
+
+
+# DOCS_TEST: json_null
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    document,
+    (document -> 'email') IS NULL AS as_json,
+    (document ->> 'email') IS NULL AS as_text
+FROM (VALUES
+    (1, '{"email": "ana@example.com"}'::JSON),
+    (2, '{"email": null}'),
+    (3, '{}')
+) AS users(id, document)
+ORDER BY id;
+----
+document	as_json	as_text
+{"email": "ana@example.com"}	f	f
+{"email": null}	f	t
+{}	t	t
+
+# DOCS_TEST: cast_to_json
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    19.90::NUMERIC(8, 2)::JSON AS amount,
+    DATE '2026-01-09'::JSON AS ordered_on,
+    ['new', 'vip']::JSON AS tags,
+    {id: 7, customer: 'Ana'}::JSON AS customer;
+----
+amount	ordered_on	tags	customer
+19.9	"2026-01-09"	["new","vip"]	{"id":7,"customer":"Ana"}
+
+# DOCS_TEST_END
+
+query
+SELECT
+    MAP {1: 'a'}::JSON AS map,
+    ROW(1, 'Ana')::JSON AS unnamed,
+    TIMESTAMP '2026-01-09 10:00:00'::JSON AS ts,
+    '550e8400-e29b-41d4-a716-446655440000'::UUID::JSON AS id,
+    NULL::INTEGER::JSON IS NULL AS sql_null;
+----
+map	unnamed	ts	id	sql_null
+{"1":"a"}	[1,"Ana"]	"2026-01-09 10:00:00"	"550e8400-e29b-41d4-a716-446655440000"	t
+
+# DOCS_TEST: cast_from_json
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '19.90'::JSON::NUMERIC(8, 2) AS amount,
+    '"2026-01-09"'::JSON::DATE AS ordered_on,
+    '["new", "vip"]'::JSON::TEXT[] AS tags,
+    'null'::JSON::INTEGER AS quantity;
+----
+amount	ordered_on	tags	quantity
+19.90	2026-01-09	{new,vip}	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    '"42"'::JSON::INTEGER AS number_in_text,
+    '1.5'::JSON::INTEGER AS rounded,
+    ('{"a": 1}'::JSON::MAP(TEXT, INTEGER))['a'] AS map_value;
+----
+number_in_text	rounded	map_value
+42	2	1
+
+query error
+SELECT '"abc"'::JSON::INTEGER;
+----
+db error: ERROR: Could not convert string '"abc"' to INTEGER
+
+
+query error
+SELECT '{"a": 1}'::JSON::INTEGER[];
+----
+db error: ERROR: Expected ARRAY, but got OBJECT: {"a":1}
+
+
+# DOCS_TEST: cast_to_struct
+
+# DOCS_TEST_BODY
+
+query
+SELECT (customer::JSON::STRUCT(id INTEGER, name TEXT)).name
+FROM (VALUES ('{"id": 7, "name": "Ana"}')) AS customers(customer);
+----
+name
+Ana
+
+query error
+SELECT '{"id": 7, "name": "Ana", "vip": true}'::JSON::STRUCT(id INTEGER, name TEXT);
+----
+db error: ERROR: Object {"id":7,"name":"Ana","vip":true} has unknown key "vip"
+
+
+query error
+SELECT '{"id": 7}'::JSON::STRUCT(id INTEGER, name TEXT);
+----
+db error: ERROR: Object {"id":7} does not have key "name"
+
+
+# DOCS_TEST: from_json
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    customer.id,
+    customer.name,
+    customer.email
+FROM (
+    SELECT from_json(
+        '{"id": 7, "name": "Ana", "vip": true}',
+        '{"id": "INTEGER", "name": "TEXT", "email": "TEXT"}'
+    ) AS customer
+) AS customers;
+----
+id	name	email
+7	Ana	NULL

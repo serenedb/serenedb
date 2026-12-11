@@ -314,6 +314,17 @@ SELECT histogram_exact(s, ['a', 'b', 'c']) AS histogram_exact FROM agg_demo;
 histogram_exact
 {"(a,1)","(b,1)","(c,1)","(\\"\\",1)"}
 
+# DOCS_TEST: histogram_values
+# DOCS_TEST_BODY
+query
+SELECT bin, count
+FROM histogram_values('agg_demo', a, bin_count := 2)
+ORDER BY bin;
+----
+bin	count
+20	2
+40	2
+
 # DOCS_TEST: last
 # DOCS_TEST_BODY
 query

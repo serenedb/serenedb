@@ -29,9 +29,9 @@ Compressed responses carry `Content-Encoding: <token>` and `Vary: Accept-Encodin
 
 ### Compression level
 
-A client can pick the level by writing it in parentheses after the coding: `Accept-Encoding: zstd(1)` asks for the fastest zstd, `gzip(9);q=0.5, br(4)` for brotli at quality 4. This is a SereneDB extension, so standard clients never send it; without a level, or with level 0, each coding uses its default. A level outside the range below answers `400 Bad Request` with `{"error": "unsupported_compression_level"}`, even when the header also lists another coding. `snappy` has no levels, so any level but 0 is rejected too. A malformed level (`zstd(x)`, `zstd(1`, a level without a coding) also answers `400 Bad Request`. The response names the bare coding (`Content-Encoding: zstd`), since decoding does not depend on the level.
+A client can pick the level by writing it in parentheses after the coding: `Accept-Encoding: zstd(1)` asks for zstd at level 1, `gzip(9);q=0.5, br(4)` for brotli at quality 4. This is a SereneDB extension, so standard clients never send it; without a level, or with level 0, each coding uses its default. A level outside the range below answers `400 Bad Request` with `{"error": "unsupported_compression_level"}`, even when the header also lists another coding. `snappy` has no levels, so any level but 0 is rejected too. A malformed level (`zstd(x)`, `zstd(1`, a level without a coding) also answers `400 Bad Request`. The response names the bare coding (`Content-Encoding: zstd`), since decoding does not depend on the level.
 
-The ranges stop below each library's maximum. Higher levels compress a few percent better but cost far more memory or CPU per response: zstd 22 needs over 800 MiB for a streamed response, and brotli 11 compresses at about 1 MB/s.
+Apart from `gzip` and `deflate`, the ranges stop below what the format offers. Higher levels compress a few percent better but cost far more memory or CPU per response: zstd 22 needs over 800 MiB for a streamed response, and brotli 11 compresses at about 1 MB/s.
 
 | Coding | Levels | Default |
 |---|---|---|

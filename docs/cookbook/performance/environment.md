@@ -3,84 +3,75 @@ redirect_from:
 - /docs/guides/performance/environment
 - /docs/preview/guides/performance/environment
 - /docs/stable/guides/performance/environment
-title: "Environment: hardware and operating system setup"
+title: "Hardware and Linux setup for a SereneDB server"
 sidebar_label: Environment
-description: "Plan a SereneDB server's hardware: how much memory each thread needs and which disks to use. Raise Linux limits such as vm.max_map_count."
+description: "Choose the CPU, memory per thread and disks of a SereneDB server, and raise the Linux limits on open files and memory maps (vm.max_map_count)."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-The environment where SereneDB is run has an obvious impact on performance. This page focuses on the effects of the hardware configuration and the operating system used.
+This page helps you choose a machine for SereneDB and prepare its operating system. [Installation](../../installation/index.md#system-requirements) lists the minimum requirements.
 
-## Hardware Configuration
+<a id="hardware-configuration"></a>
 
-### CPU
+## CPU
 
-SereneDB's officially supported architectures are AMD64 (x86_64) and ARM64 (AArch64) CPU architectures. SereneDB works efficiently on both of these architectures.
+SereneDB runs on x86-64 (AMD64) and ARM64 (AArch64) processors and is fast on both. The [CPU requirements](../../installation/index.md#cpu) name the oldest models that work. A query runs on several cores at once, so more cores shorten large scans, aggregations and index builds.
 
-### Memory
+## Memory {#memory}
 
-<DocCallout type="bestPractice">
+Plan the memory by the number of threads. SereneDB runs queries on one thread per CPU core by default.
 
-Aim for 1-4 GB memory per thread.
+<a id="minimum-required-memory"></a>
+<a id="memory-for-ideal-performance"></a>
+
+| Workload | Memory per thread |
+| --- | --- |
+| Minimum | 125 MB |
+| Filters and aggregations | 1 to 2 GB |
+| Joins of large tables | 3 to 4 GB |
+
+A server with 16 cores needs at least 2 GB by this rule, and 16 to 64 GB to run at full speed. The queries matter more than the size of the tables: a join in which many rows match many others builds a result far larger than its input.
+
+With less memory, use [fewer threads](../../reference/settings.md#threads):
+
+<SqlLogicTest id="cookbook/performance/environment/threads" />
+
+This lasts until the server stops. The `--cpu_threads` flag of `serened` sets the number at startup.
+
+<a id="larger-than-memory-workloads"></a>
+
+### Queries larger than memory
+
+When grouping, joins, sorts and window functions run out of memory, they write part of their data to the [temporary directory](../../reference/settings.md#temp-directory-for-spilling-data-to-disk) and continue. `serenedb shell` does the same, although its database is in memory. These queries take longer, and they depend on a fast disk. With much less than 125 MB per thread, large joins and aggregations can fail with an out-of-memory error.
+
+[Tuning Workloads](./how_to_tune_workloads.md#larger-than-memory-workloads-out-of-core-processing) explains this in detail, and [Out-of-Memory Issues](./oom.md) helps when a query fails.
+
+<a id="local-disk"></a>
+
+## Local disks
+
+Use SSD or NVMe disks. Hard disks work, but they are slow, especially for writes. Format them with ext4 or XFS.
+
+<DocCallout type="attention">
+
+SereneDB adds checksums to the write-ahead log and to the metadata of its data files. The rows and index entries themselves have none, so damage by a faulty disk [can go unnoticed](../../releases/storage-compatibility.md). A file system that verifies what it reads, such as ZFS or Btrfs, detects it. Keep [backups](../../operations/backup.md) in any case.
 
 </DocCallout>
 
-#### Minimum Required Memory
+<a id="network-attached-disks"></a>
 
-As a rule of thumb, SereneDB requires a _minimum_ of 125 MB of memory per thread. For example, if you use 8 threads, you need at least 1 GB of memory. If you are working in a memory-constrained environment, consider [limiting the number of threads](../../reference/settings.md#threads), e.g., by issuing:
+## Network disks
 
-<SqlLogicTest id="cookbook/performance/environment/example_001" />
+The disk with the server directory has to be reliable, and fast if you load data often or run queries larger than memory.
 
-#### Memory for Ideal Performance
+**Cloud block storage**, such as [AWS EBS](https://aws.amazon.com/ebs/), works for reads and writes. An NVMe disk in the machine itself is faster for loading data and for temporary files.
 
-The amount of memory required for ideal performance depends on several factors, including the dataset size and the queries to execute.
-Maybe surprisingly, the _queries_ have a larger effect on the memory requirement.
-Workloads containing large joins over many-to-many tables yield large intermediate datasets and thus require more memory for their evaluation to fully fit into the memory.
-As an approximation, aggregation-heavy workloads require 1-2 GB memory per thread and join-heavy workloads require 3-4 GB memory per thread.
+**Network file systems**, such as [NFS](https://en.wikipedia.org/wiki/Network_File_System) and [SMB](https://en.wikipedia.org/wiki/Server_Message_Block) ([Samba](https://en.wikipedia.org/wiki/Samba_(software))), suit files you only read, such as Parquet files. Don't keep the server directory of a running server on one: writes can be slow, take an unpredictable time and fail with errors from the file system.
 
-#### Larger-than-Memory Workloads
-
-SereneDB can process larger-than-memory workloads by spilling to disk. This is possible thanks to _out-of-core_ support for grouping, joining, sorting and windowing operators. The server and `serenedb shell`, whose database is in memory, both spill to disk.
-
-### Local Disk
-
-**Disk type.** SereneDB is designed to work best with SSD and NVMe disks. While HDDs are supported, they will result in low performance, especially for write operations.
-
-**File systems.**
-On Linux, [SereneDB performs best with the XFS file system](https://www.phoronix.com/review/linux-70-filesystems/4) but it also performs well with other file systems such as ext4.
-On Windows, we recommend using NTFS and avoiding FAT32.
-
-<DocCallout type="tip">
-
-SereneDB databases have built-in checksums, so integrity checks from the file system are not required to prevent data corruption.
-
-</DocCallout>
-
-### Network-Attached Disks
-
-Special care needs to be taken when using network-attached disks:
-
-* If you are writing to disk, it is important that the disks are reliable. As a general rule of thumb, this is true for locally attached disks, and block storage in the cloud.
-* If your workload is larger than memory and/or fast data loading is important, you need fast disks, preferably SSD or NVMe with a fast connection.
-
-With these in mind, here are two common architectures and the related considerations when you are using SereneDB's native database format:
-
-**Block storage in the cloud.** SereneDB runs well on network-backed cloud disks such as [AWS EBS](https://aws.amazon.com/ebs/) for both read-only and read-write workloads.
-
-**Network-attached storage.**
-Network-attached storage can serve SereneDB for read-only workloads.
-However, _it is recommended to avoid using SereneDB's native database format in read-write mode on network-attached storage (NAS)._
-These setups include [NFS](https://en.wikipedia.org/wiki/Network_File_System),
-network drives such as [SMB](https://en.wikipedia.org/wiki/Server_Message_Block) and
-[Samba](https://en.wikipedia.org/wiki/Samba_(software)).
-Based on user reports, running read-write workloads on network-attached storage can result in slow and unpredictable performance,
-as well as spurious errors caused by the underlying file system.
-Instead of using SereneDB's native database format, consider using the [DuckLake lakehouse format](https://ducklake.select/).
-
-### Object Storage
+## Object storage
 
 The files of tables and inverted indexes can live in an S3 bucket, an S3-compatible store or an Azure Blob Storage container ([Index Storage](../../configuration/index_storage.md)); the write-ahead log (WAL) stays on the local disk. A query reads index data from memory when the cache holds it and from the store otherwise:
 
@@ -88,44 +79,46 @@ The files of tables and inverted indexes can live in an S3 bucket, an S3-compati
 * Give the cache memory (`memory_limit`) for the parts of the indexes that queries touch: it uses the memory queries leave free. A query over cached data runs about as fast as over local files.
 * Put the temporary directory (`temp_directory`) on a local SSD or NVMe disk: it keeps blocks evicted from memory, also across restarts of the server, so reading them again costs a disk read instead of a request.
 
-## Operating System
+<a id="operating-system"></a>
+<a id="glibc-vs-musl-libc"></a>
 
-We recommend using the latest stable version of operating systems: macOS, Windows, and Linux are all well-tested and SereneDB can run on them with high performance.
+## Linux
 
-### Linux
+Release builds of SereneDB run on any modern 64-bit Linux distribution. They are statically linked, so the version of the C library doesn't matter. If you have no preference, choose an Ubuntu LTS release, which SereneDB is tested on. On macOS and Windows, run SereneDB in [Docker](../../installation/docker.md).
 
-SereneDB runs on all mainstream Linux distributions released in the last ≈5 years.
-If you don't have a particular preference, we recommend using Ubuntu Linux LTS due to its stability and the fact that most of SereneDB’s Linux test suite jobs run on Ubuntu workers.
+<a id="file-descriptors-and-memory-maps"></a>
 
-#### glibc vs. musl libc
+### Open files
 
-We distribute SereneDB builds with both [glibc](https://www.gnu.org/software/libc/) and [musl libc](https://www.musl-libc.org/).
-However, note that SereneDB binaries built with musl libc have significantly lower performance.
-In practice, this can lead to a slowdown of more than 5× on compute-intensive workloads.
-Therefore, it's recommended to use a Linux distribution with glibc for performance-oriented workloads when running SereneDB.
+SereneDB keeps many files open at once: the write-ahead log, the files of tables and [inverted indexes](../../sql/indexes/inverted/index.md), and the Parquet, CSV and JSON files that queries read. A limit that is too low shows up as `Too many open files` errors under load.
 
-#### File Descriptors and Memory Maps
-
-SereneDB keeps many files open at once — the write-ahead log, external Parquet, CSV and JSON sources and, above all, the per-segment files of tables and of [inverted indexes](../../sql/indexes/inverted/index.md) on views — and it memory-maps those segment files. Two Linux limits therefore matter for search-heavy and large workloads.
-
-**Open files (`RLIMIT_NOFILE`).**
-On startup SereneDB raises its own _soft_ open-file limit to 65535, or to the _hard_ limit if that is lower. Raising the hard limit requires elevated privileges, so set it before starting the server if it sits below that. The `.deb` package's service does this for you (`LimitNOFILE=131072`); for a [shell-script](../../installation/shell-script.md) or [tarball](../../installation/tarball.md) install, raise it yourself first:
+Linux has a soft limit, which a process can raise itself, and a hard limit, which only an administrator can raise. At startup, `serened` raises its soft limit to 65535, or to the hard limit if that is lower. The service of the `.deb` package sets a higher limit (`LimitNOFILE=131072`). For a [shell-script](../../installation/shell-script.md) or [tarball](../../installation/tarball.md) install, raise it in the shell that starts the server:
 
 ```sh
 ulimit -n 131072
 ```
 
-A limit that is too low surfaces as `Too many open files` errors under load. See the [installation notes](../../installation/index.md) for more.
+### Memory maps
 
-**Memory maps (`vm.max_map_count`).**
-Inverted indexes are backed by [IResearch](https://github.com/serenedb/serenedb/tree/main/iresearch), which memory-maps every index segment on a local disk; index files on an object store are not memory-mapped. A workload that produces many segments can exhaust the kernel's default cap on memory-map areas (65530 on most distributions), and further `mmap` calls then fail. SereneDB checks this value at startup and warns when it is below the recommended minimum of **262144**. Raise it with:
+SereneDB maps the files of tables and indexes on local disks into memory. Linux limits the number of maps of a process, to 65530 on most distributions, and a server with many large tables and indexes can reach this limit. Queries that need another map then fail.
+
+The server checks the setting `vm.max_map_count` when it starts and logs a warning if it is below 262144. Raise it with:
 
 ```sh
 sudo sysctl -w vm.max_map_count=262144
 ```
 
-To persist the setting across reboots, add `vm.max_map_count=262144` to `/etc/sysctl.conf` or a file under `/etc/sysctl.d/`.
+To keep the value after a reboot, add the line `vm.max_map_count=262144` to a file in `/etc/sysctl.d/`, or to `/etc/sysctl.conf`. If SereneDB runs in a container, change the setting on the host.
 
-## Memory Allocator
+## Memory allocator
 
-If you have a many-core CPU running on a system where SereneDB ships with `jemalloc` as the default memory allocator, consider enabling the allocator's background threads.
+On a machine with many CPU cores, let the memory allocator return unused memory to the system in background threads:
+
+<SqlLogicTest id="cookbook/performance/environment/allocator" />
+
+The setting is `off` again after the server restarts.
+
+## See also
+
+- [My Workload Is Slow](./my_workload_is_slow.md)
+- [Memory limit](../../reference/settings.md#memory-limit)

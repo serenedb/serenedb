@@ -1,46 +1,249 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: list_values
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy', 'anxious');
+CREATE TYPE order_status AS ENUM ('new', 'paid', 'shipped', 'delivered');
 
-# DOCS_TEST: enum_code
-# DOCS_TEST_BODY
 query
-SELECT enum_code('happy'::mood) AS enum_code;
+SELECT enum_range(NULL::order_status) AS statuses;
 ----
-enum_code
-2
+statuses
+{new,paid,shipped,delivered}
 
-# DOCS_TEST: enum_first
-# DOCS_TEST_BODY
-query
-SELECT enum_first(NULL::mood) AS enum_first;
-----
-enum_first
-sad
+# DOCS_TEST: text_argument_error
 
-# DOCS_TEST: enum_last
 # DOCS_TEST_BODY
-query
-SELECT enum_last(NULL::mood) AS enum_last;
-----
-enum_last
-anxious
 
-# DOCS_TEST: enum_range
-# DOCS_TEST_BODY
-query
-SELECT enum_range(NULL::mood) AS enum_range;
+statement error
+SELECT enum_range('paid');
 ----
-enum_range
-{sad,ok,happy,anxious}
+db error: ERROR: This function needs an ENUM as an argument
 
-# DOCS_TEST: enum_range_boundary
-# DOCS_TEST_BODY
-query
-SELECT enum_range_boundary(NULL, 'happy'::mood) AS enum_range_boundary;
+
+# DOCS_TEST_END
+
+statement error
+SELECT enum_range(NULL);
 ----
-enum_range_boundary
-{sad,ok,happy}
+db error: ERROR: This function needs an ENUM as an argument
+
+
+statement error
+SELECT enum_code('lost'::order_status);
+----
+db error: ERROR: Could not convert string 'lost' to order_status
+
+
+# DOCS_TEST: values_as_rows
+
+# DOCS_TEST_BODY
+
+query
+SELECT unnest(enum_range(NULL::order_status))::order_status AS status
+ORDER BY status;
+----
+status
+new
+paid
+shipped
+delivered
+
+# DOCS_TEST_END
+
+query
+SELECT unnest(enum_range(NULL::order_status)) AS status
+ORDER BY status;
+----
+status
+delivered
+new
+paid
+shipped
+
+query
+SELECT
+    typeof(enum_range(NULL::order_status)) AS all_values,
+    typeof(enum_first(NULL::order_status)) AS first_value,
+    typeof(enum_last(NULL::order_status)) AS last_value,
+    typeof(enum_range_boundary('paid'::order_status, NULL)) AS some_values;
+----
+all_values	first_value	last_value	some_values
+VARCHAR[]	VARCHAR	VARCHAR	VARCHAR[]
+
+query
+SELECT
+    'lost' = ANY(enum_range(NULL::order_status)) AS lost,
+    'paid' = ANY(enum_range(NULL::order_status)) AS paid;
+----
+lost	paid
+f	t
+
+# DOCS_TEST: count_per_value
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE orders (id INTEGER, status order_status);
+
+statement ok
+INSERT INTO orders VALUES
+    (1, 'shipped'),
+    (2, 'new'),
+    (3, 'new'),
+    (4, 'delivered');
+
+query
+SELECT s.status, count(o.id) AS order_count
+FROM unnest(enum_range(NULL::order_status)::order_status[]) AS s(status)
+LEFT JOIN orders o ON o.status = s.status
+GROUP BY s.status
+ORDER BY s.status;
+----
+status	order_count
+new	2
+paid	0
+shipped	1
+delivered	1
+
+# DOCS_TEST: first_and_last
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    enum_first(NULL::order_status) AS first_status,
+    enum_last(NULL::order_status) AS last_status;
+----
+first_status	last_status
+new	delivered
+
+# DOCS_TEST_END
+
+query
+SELECT id, status = enum_last(status) AS finished
+FROM orders
+ORDER BY id;
+----
+id	finished
+1	f
+2	f
+3	f
+4	t
+
+# DOCS_TEST: value_range
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    enum_range_boundary('paid'::order_status, 'shipped'::order_status) AS two_ends,
+    enum_range_boundary(NULL, 'shipped'::order_status) AS up_to_shipped,
+    enum_range_boundary('paid'::order_status, NULL) AS from_paid;
+----
+two_ends	up_to_shipped	from_paid
+{paid,shipped}	{new,paid,shipped}	{paid,shipped,delivered}
+
+# DOCS_TEST_END
+
+query
+SELECT enum_range_boundary('shipped'::order_status, 'paid'::order_status) AS reversed;
+----
+reversed
+{}
+
+statement error
+SELECT enum_range_boundary('paid'::order_status, 'shipped');
+----
+db error: ERROR: This function needs an ENUM as an argument
+
+
+statement error
+SELECT enum_range_boundary(NULL, NULL);
+----
+db error: ERROR: This function needs an ENUM as an argument
+
+
+query
+SELECT id
+FROM orders
+WHERE status >= 'paid'::order_status
+ORDER BY id;
+----
+id
+1
+4
+
+# DOCS_TEST: value_codes
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    status,
+    enum_code(status) AS code,
+    enum_range(status)[enum_code(status)::INTEGER + 2] AS next_status
+FROM orders
+ORDER BY id;
+----
+id	status	code	next_status
+1	shipped	2	delivered
+2	new	0	paid
+3	new	0	paid
+4	delivered	3	NULL
+
+# DOCS_TEST_END
+
+query
+SELECT
+    enum_code(NULL::order_status) AS code_of_null,
+    enum_range(NULL::order_status)[0 + 1] AS value_of_code_0;
+----
+code_of_null	value_of_code_0
+NULL	new
+
+query
+SELECT id, enum_range(status)[enum_code(status)::INTEGER + 1:] AS remaining
+FROM orders
+ORDER BY id;
+----
+id	remaining
+1	{shipped,delivered}
+2	{new,paid,shipped,delivered}
+3	{new,paid,shipped,delivered}
+4	{delivered}
+
+# DOCS_TEST: code_below_zero
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT enum_code('new'::order_status) - 1;
+----
+db error: ERROR: Overflow in subtraction of UINT8 (0 - 1)!
+
+
+# DOCS_TEST_END
+
+query
+SELECT enum_code('new'::order_status)::INTEGER - enum_code('paid'::order_status)::INTEGER AS steps;
+----
+steps
+-1
+
+# DOCS_TEST: values_in_catalog
+
+# DOCS_TEST_BODY
+
+query
+SELECT enumsortorder, enumlabel
+FROM pg_enum
+WHERE enumtypid = 'order_status'::regtype
+ORDER BY enumsortorder;
+----
+enumsortorder	enumlabel
+1	new
+2	paid
+3	shipped
+4	delivered

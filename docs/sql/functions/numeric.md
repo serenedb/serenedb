@@ -36,13 +36,13 @@ The table below shows the available mathematical operators for [numeric types](.
 
 ### Division and Modulo Operators
 
-There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../reference/settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. To return `NULL` instead, wrap the expression in `TRY(...)`, or run `SET error_on_division_by_zero = false` to return `NULL` for all divisions by zero:
+There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../reference/settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. With the deprecated setting `error_on_division_by_zero` off, it returns `NULL`. To return `NULL` for one expression, wrap it in `TRY(...)`:
 
 <SqlLogicTest id="sql/functions/numeric/division_by_zero" />
 
 ### Integer Overflow
 
-Integer `+`, `-`, `*` and unary minus fail with an overflow error when the result does not fit the type. After `SET integer_overflow = 'wrap'` they keep the low bits of the result instead, the two's complement wraparound of machine arithmetic and of ClickHouse; `RESET integer_overflow` restores the error. Casts and division are always checked:
+Integer `+`, `-`, `*` and unary minus fail with an overflow error when the result does not fit the type. After `SET integer_overflow = 'wrap'` they keep the low bits of the result instead, the two's complement wraparound of machine arithmetic; `RESET integer_overflow` restores the error. Casts and division are always checked. An overflow with each setting:
 
 <SqlLogicTest id="sql/functions/numeric/integer_overflow" />
 
@@ -50,8 +50,7 @@ Integer `+`, `-`, `*` and unary minus fail with an overflow error when the resul
 
 ### Supported Types
 
-The modulo, bitwise, negation, and factorial operators work only on integral data types,
-whereas the others are available for all numeric data types.
+The bitwise operators and the factorial work only on integral data types. The other operators are available for all numeric data types.
 
 ## Numeric Functions
 
@@ -59,25 +58,36 @@ The table below shows the available mathematical functions.
 
 | Name                                                                   | Description                                                                                                                                                                                    |
 | :--------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@(x)`](#x)                                                           | Absolute value. Parentheses are optional if `x` is a column name.                                                                                                                              |
+| [`@(x)`](#x)                                                           | Absolute value, as a prefix operator. Alias of `abs`.                                                                                                                                          |
 | [`abs(x)`](#absx)                                                      | Absolute value.                                                                                                                                                                                |
 | [`acos(x)`](#acosx)                                                    | Computes the inverse cosine of `x`.                                                                                                                                                            |
+| [`acosd(x)`](#acosdx)                                                  | Computes the inverse cosine of `x` in degrees.                                                                                                                                                 |
 | [`acosh(x)`](#acoshx)                                                  | Computes the inverse hyperbolic cosine of `x`.                                                                                                                                                 |
 | [`add(x, y)`](#addx-y)                                                 | Alias for `x + y`.                                                                                                                                                                             |
 | [`asin(x)`](#asinx)                                                    | Computes the inverse sine of `x`.                                                                                                                                                              |
+| [`asind(x)`](#asindx)                                                  | Computes the inverse sine of `x` in degrees.                                                                                                                                                   |
 | [`asinh(x)`](#asinhx)                                                  | Computes the inverse hyperbolic sine of `x`.                                                                                                                                                   |
 | [`atan(x)`](#atanx)                                                    | Computes the inverse tangent of `x`.                                                                                                                                                           |
+| [`atand(x)`](#atandx)                                                  | Computes the inverse tangent of `x` in degrees.                                                                                                                                                |
 | [`atanh(x)`](#atanhx)                                                  | Computes the inverse hyperbolic tangent of `x`.                                                                                                                                                |
 | [`atan2(y, x)`](#atan2y-x)                                             | Computes the inverse tangent of `(y, x)`.                                                                                                                                                      |
+| [`atan2d(y, x)`](#atan2dy-x)                                           | Computes the inverse tangent of `(y, x)` in degrees.                                                                                                                                           |
+| [`binom(n, k)`](#binomn-k)                                             | Computes the number of ways to choose `k` of `n` items.                                                                                                                                        |
 | [`bit_count(x)`](#bit_countx)                                          | Returns the number of bits that are set.                                                                                                                                                       |
 | [`cbrt(x)`](#cbrtx)                                                    | Returns the cube root of the number.                                                                                                                                                           |
 | [`ceil(x)`](#ceilx)                                                    | Rounds the number up.                                                                                                                                                                          |
 | [`ceiling(x)`](#ceilingx)                                              | Rounds the number up. Alias of `ceil`.                                                                                                                                                         |
 | [`clamp(x, min, max)`](#clampx-min-max)                                | Limits `x` to the range from `min` to `max`.                                                                                                                                                   |
 | [`cos(x)`](#cosx)                                                      | Computes the cosine of `x`.                                                                                                                                                                    |
+| [`cosd(x)`](#cosdx)                                                    | Computes the cosine of `x` degrees.                                                                                                                                                            |
+| [`cosh(x)`](#coshx)                                                    | Computes the hyperbolic cosine of `x`.                                                                                                                                                         |
 | [`cot(x)`](#cotx)                                                      | Computes the cotangent of `x`.                                                                                                                                                                 |
+| [`cotd(x)`](#cotdx)                                                    | Computes the cotangent of `x` degrees.                                                                                                                                                         |
 | [`degrees(x)`](#degreesx)                                              | Converts radians to degrees.                                                                                                                                                                   |
+| [`div(x, y)`](#divx-y)                                                 | Divides `x` by `y` and drops the fraction. Returns a `BIGINT` value.                                                                                                                           |
 | [`divide(x, y)`](#dividex-y)                                           | Alias for `x // y`.                                                                                                                                                                            |
+| [`erf(x)`](#erfx)                                                      | Computes the error function of `x`.                                                                                                                                                            |
+| [`erfc(x)`](#erfcx)                                                    | Computes the complementary error function of `x`, which is `1 - erf(x)`.                                                                                                                       |
 | [`even(x)`](#evenx)                                                    | Round to next even number by rounding away from zero.                                                                                                                                          |
 | [`exp(x)`](#expx)                                                      | Computes `e ** x`.                                                                                                                                                                             |
 | [`factorial(x)`](#factorialx)                                          | See the `!` operator. Computes the product of the current integer and all integers below it.                                                                                                   |
@@ -97,8 +107,10 @@ The table below shows the available mathematical functions.
 | [`lgamma(x)`](#lgammax)                                                | Computes the log of the `gamma` function.                                                                                                                                                      |
 | [`ln(x)`](#lnx)                                                        | Computes the natural logarithm of `x`.                                                                                                                                                         |
 | [`log(x)`](#logx)                                                      | Computes the base-10 logarithm of `x`.                                                                                                                                                         |
+| [`log(b, x)`](#logb-x)                                                 | Computes the logarithm of `x` to the base `b`.                                                                                                                                                 |
 | [`log10(x)`](#log10x)                                                  | Alias of `log`. Computes the base-10 logarithm of `x`.                                                                                                                                         |
 | [`log2(x)`](#log2x)                                                    | Computes the base-2 log of `x`.                                                                                                                                                                |
+| [`mod(x, y)`](#modx-y)                                                 | Alias for `x % y`.                                                                                                                                                                             |
 | [`multiply(x, y)`](#multiplyx-y)                                       | Alias for `x * y`.                                                                                                                                                                             |
 | [`nextafter(x, y)`](#nextafterx-y)                                     | Return the next floating point value after `x` in the direction of `y`.                                                                                                                        |
 | [`pi()`](#pi)                                                          | Returns the value of pi.                                                                                                                                                                       |
@@ -106,27 +118,36 @@ The table below shows the available mathematical functions.
 | [`power(x, y)`](#powerx-y)                                             | Alias of `pow`. Computes `x` to the power of `y`.                                                                                                                                              |
 | [`radians(x)`](#radiansx)                                              | Converts degrees to radians.                                                                                                                                                                   |
 | [`random()`](#random)                                                  | Returns a random number `x` in the range `0.0 <= x < 1.0`.                                                                                                                                     |
+| [`random_normal([mean[, stddev]])`](#random_normalmean-stddev)         | Returns a random number from the normal distribution with the mean `mean` and the standard deviation `stddev`.                                                                                 |
 | [`round_even(v NUMERIC, s INTEGER)`](#round_evenv-numeric-s-integer)   | Alias of `roundbankers(v, s)`. Round to `s` decimal places using the [_rounding half to even_ rule](https://en.wikipedia.org/wiki/Rounding#Rounding_half_to_even). Values `s < 0` are allowed. |
 | [`roundbankers(v NUMERIC, s INTEGER)`](#round_evenv-numeric-s-integer) | Alias of `round_even(v, s)`. Round to `s` decimal places using the [_rounding half to even_ rule](https://en.wikipedia.org/wiki/Rounding#Rounding_half_to_even). Values `s < 0` are allowed.   |
 | [`round(v NUMERIC, s INTEGER)`](#roundv-numeric-s-integer)             | Round to `s` decimal places. Values `s < 0` are allowed.                                                                                                                                       |
-| [`setseed(x)`](#setseedx)                                              | Sets the seed to be used for the random function.                                                                                                                                              |
+| [`setseed(x)`](#setseedx)                                              | Sets the seed to be used for `random()` and `random_normal()`.                                                                                                                                 |
 | [`sign(x)`](#signx)                                                    | Returns the sign of `x` as -1, 0 or 1.                                                                                                                                                         |
 | [`signbit(x)`](#signbitx)                                              | Returns whether the signbit is set or not.                                                                                                                                                     |
 | [`sin(x)`](#sinx)                                                      | Computes the sin of `x`.                                                                                                                                                                       |
+| [`sind(x)`](#sindx)                                                    | Computes the sine of `x` degrees.                                                                                                                                                              |
+| [`sinh(x)`](#sinhx)                                                    | Computes the hyperbolic sine of `x`.                                                                                                                                                           |
 | [`sqrt(x)`](#sqrtx)                                                    | Returns the square root of the number.                                                                                                                                                         |
 | [`subtract(x, y)`](#subtractx-y)                                       | Alias for `x - y`.                                                                                                                                                                             |
 | [`tan(x)`](#tanx)                                                      | Computes the tangent of `x`.                                                                                                                                                                   |
+| [`tand(x)`](#tandx)                                                    | Computes the tangent of `x` degrees.                                                                                                                                                           |
+| [`tanh(x)`](#tanhx)                                                    | Computes the hyperbolic tangent of `x`.                                                                                                                                                        |
+| [`to_bin(x)`](#to_binx)                                                | Converts the integer `x` to binary, as PostgreSQL does.                                                                                                                                        |
 | [`to_char(x, format)`](#to_charx-format)                               | Formats the number `x` as text according to the [numeric template](#numeric-template-patterns) `format`, as PostgreSQL does.                                                                  |
 | [`to_hex(x)`](#to_hexx)                                                | Converts the integer `x` to lowercase hexadecimal, as PostgreSQL does.                                                                                                                         |
 | [`to_number(text, format)`](#to_numbertext-format)                     | Reads a number from `text` according to the [numeric template](#numeric-template-patterns) `format`, as PostgreSQL does.                                                                      |
+| [`to_oct(x)`](#to_octx)                                                | Converts the integer `x` to octal, as PostgreSQL does.                                                                                                                                         |
 | [`trunc(x)`](#truncx)                                                  | Truncates the number.                                                                                                                                                                          |
+| [`trunc(x, n)`](#truncx-n)                                             | Truncates the number to `n` decimal places. Values `n < 0` are allowed.                                                                                                                        |
+| [`width_bucket(x, low, high, count)`](#width_bucketx-low-high-count)   | Returns the number of the bucket that `x` falls into, out of `count` equal buckets from `low` to `high`.                                                                                       |
 | [`xor(x, y)`](#xorx-y)                                                 | Bitwise XOR.                                                                                                                                                                                   |
 
 #### `@(x)`
 
 <div className="docs-table-properties">
 
-| **Description** | Absolute value. Parentheses are optional if `x` is a column name. |
+| **Description** | Absolute value, as a prefix operator. It applies to the whole arithmetic expression after it: `@ 2 - 5` is `3`. Before a minus sign, write a space or parentheses: `@ -17.4` or `@(-17.4)`. |
 | :--- | :--- |
 | **Example** | `@(-17.4)` |
 | **Result** | `17.4` |
@@ -146,6 +167,10 @@ Computes the inverse cosine of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/acos" />
 
+#### `acosd(x)`
+
+Computes the inverse cosine of `x` in degrees: `acosd(0)` is `90`.
+
 #### `acosh(x)`
 
 Computes the inverse hyperbolic cosine of `x`.
@@ -164,6 +189,10 @@ Computes the inverse sine of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/asin" />
 
+#### `asind(x)`
+
+Computes the inverse sine of `x` in degrees: `asind(1)` is `90`.
+
 #### `asinh(x)`
 
 Computes the inverse hyperbolic sine of `x`.
@@ -176,6 +205,10 @@ Computes the inverse tangent of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/atan" />
 
+#### `atand(x)`
+
+Computes the inverse tangent of `x` in degrees: `atand(1)` is `45`.
+
 #### `atanh(x)`
 
 Computes the inverse hyperbolic tangent of `x`.
@@ -187,6 +220,14 @@ Computes the inverse hyperbolic tangent of `x`.
 Computes the inverse tangent of `(y, x)`.
 
 <SqlLogicTest id="sql/functions/numeric/atan2" />
+
+#### `atan2d(y, x)`
+
+Computes the inverse tangent of `(y, x)` in degrees: `atan2d(1, 1)` is `45`.
+
+#### `binom(n, k)`
+
+Computes the number of ways to choose `k` of `n` items (the binomial coefficient) as a `HUGEINT`: `binom(5, 2)` is `10`.
 
 #### `bit_count(x)`
 
@@ -224,11 +265,23 @@ Computes the cosine of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/cos" />
 
+#### `cosd(x)`
+
+Computes the cosine of `x` degrees: `cosd(180)` is `-1`.
+
+#### `cosh(x)`
+
+Computes the hyperbolic cosine of `x`: `cosh(0)` is `1`.
+
 #### `cot(x)`
 
 Computes the cotangent of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/cot" />
+
+#### `cotd(x)`
+
+Computes the cotangent of `x` degrees: `cotd(0)` is `Infinity`.
 
 #### `degrees(x)`
 
@@ -236,11 +289,23 @@ Converts radians to degrees.
 
 <SqlLogicTest id="sql/functions/numeric/degrees" />
 
+#### `div(x, y)`
+
+Divides `x` by `y` and drops the fraction. Returns a `BIGINT` value: `div(7, 2)` is `3`, and `div(-7, 2)` is `-3`.
+
 #### `divide(x, y)`
 
 Alias for `x // y`.
 
 <SqlLogicTest id="sql/functions/numeric/divide" />
+
+#### `erf(x)`
+
+Computes the error function of `x`: `erf(0)` is `0`.
+
+#### `erfc(x)`
+
+Computes the complementary error function of `x`, which is `1 - erf(x)`: `erfc(0)` is `1`.
 
 #### `even(x)`
 
@@ -356,6 +421,10 @@ Computes the base-10 logarithm of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/log" />
 
+#### `log(b, x)`
+
+Computes the logarithm of `x` to the base `b`: `log(2, 8)` is `3`.
+
 #### `log10(x)`
 
 Alias of `log`. Computes the base-10 logarithm of `x`.
@@ -367,6 +436,10 @@ Alias of `log`. Computes the base-10 logarithm of `x`.
 Computes the base-2 log of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/log2" />
+
+#### `mod(x, y)`
+
+Alias for `x % y`: `mod(7, 4)` is `3`, and `mod(-7, 4)` is `-3`.
 
 #### `multiply(x, y)`
 
@@ -415,6 +488,10 @@ Converts degrees to radians.
 
 </div>
 
+#### `random_normal([mean[, stddev]])`
+
+Returns a random number from the normal distribution with the mean `mean`, `0` by default, and the standard deviation `stddev`, `1` by default.
+
 #### `round_even(v NUMERIC, s INTEGER)`
 
 Alias of `roundbankers(v, s)`. Round to `s` decimal places using the [_rounding half to even_ rule](https://en.wikipedia.org/wiki/Rounding#Rounding_half_to_even). Values `s < 0` are allowed.
@@ -437,7 +514,7 @@ Round to `s` decimal places. Values `s < 0` are allowed.
 
 <div className="docs-table-properties">
 
-| **Description** | Sets the seed to be used for the random function. |
+| **Description** | Sets the seed to be used for `random()` and `random_normal()`. |
 | :--- | :--- |
 | **Example** | `setseed(0.42)` |
 
@@ -461,6 +538,14 @@ Computes the sin of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/sin" />
 
+#### `sind(x)`
+
+Computes the sine of `x` degrees: `sind(90)` is `1`.
+
+#### `sinh(x)`
+
+Computes the hyperbolic sine of `x`: `sinh(0)` is `0`.
+
 #### `sqrt(x)`
 
 Returns the square root of the number.
@@ -478,6 +563,18 @@ Alias for `x - y`.
 Computes the tangent of `x`.
 
 <SqlLogicTest id="sql/functions/numeric/tan" />
+
+#### `tand(x)`
+
+Computes the tangent of `x` degrees: `tand(0)` is `0`.
+
+#### `tanh(x)`
+
+Computes the hyperbolic tangent of `x`: `tanh(0)` is `0`.
+
+#### `to_bin(x)`
+
+Converts the `integer` or `bigint` `x` to binary, as PostgreSQL does: `to_bin(10)` is `1010`. Negative values print as they do in [`to_hex`](#to_hexx).
 
 #### `to_char(x, format)`
 
@@ -497,11 +594,23 @@ Reads a `numeric` value from `text` according to the [numeric template](#numeric
 
 <SqlLogicTest id="sql/functions/numeric/to_number" />
 
+#### `to_oct(x)`
+
+Converts the `integer` or `bigint` `x` to octal, as PostgreSQL does: `to_oct(64)` is `100`. Negative values print as they do in [`to_hex`](#to_hexx).
+
 #### `trunc(x)`
 
 Truncates the number.
 
 <SqlLogicTest id="sql/functions/numeric/trunc" />
+
+#### `trunc(x, n)`
+
+Truncates the number to `n` decimal places. Values `n < 0` are allowed: `trunc(1.2345, 2)` is `1.23`, and `trunc(1234.5, -2)` is `1200`.
+
+#### `width_bucket(x, low, high, count)`
+
+Splits the range from `low` to `high` into `count` buckets of equal width and returns the number of the bucket that `x` falls into, starting from `1`: `width_bucket(5, 0, 10, 4)` is `3`. The result is `0` if `x` is below `low`, and `count + 1` if `x` is at `high` or above it. For buckets of different widths, pass a sorted array of their lower bounds: `width_bucket(5, ARRAY[1, 4, 10])` is `2`.
 
 #### `xor(x, y)`
 

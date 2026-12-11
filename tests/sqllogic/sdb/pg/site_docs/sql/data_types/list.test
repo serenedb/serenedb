@@ -1,131 +1,423 @@
-# DOCS_TEST: example_001
-
-# DOCS_TEST_BODY
-
-query
-SELECT [1, 2, 3];
-----
-list_value
-{1,2,3}
-
-# DOCS_TEST: example_002
-
-# DOCS_TEST_BODY
-
-query
-SELECT ['alpha', 'beta', NULL, 'gamma'];
-----
-list_value
-{alpha,beta,NULL,gamma}
-
-# DOCS_TEST: example_003
-
-# DOCS_TEST_BODY
-
-skipif pg-wire-extended
-query
-SELECT [['alpha', 'beta', 'gamma'], NULL, ['delta', 'epsilon'], []];
-----
-list_value
-{{alpha,beta,gamma},NULL,{delta,epsilon},{}}
-
-# DOCS_TEST: example_004
-
-# DOCS_TEST_BODY
-
-query
-SELECT list_value(1, 2, 3);
-----
-list_value
-{1,2,3}
-
-# DOCS_TEST: example_005
+# DOCS_TEST: overview
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE list_table (int_list INTEGER[], varchar_list VARCHAR[]);
+CREATE TABLE products (name TEXT, tags TEXT[]);
 
-# DOCS_TEST: example_006
+statement ok
+INSERT INTO products VALUES
+    ('desk', ['office', 'wood', 'sale']),
+    ('lamp', ['office', 'light']),
+    ('rug', ['home']),
+    ('chair', []);
+
+query
+SELECT *
+FROM products
+ORDER BY name;
+----
+name	tags
+chair	{}
+desk	{office,wood,sale}
+lamp	{office,light}
+rug	{home}
+
+# DOCS_TEST: create_lists
 
 # DOCS_TEST_BODY
 
 query
-SELECT [1, 2] < [1, 3] AS result;
+SELECT
+    [1, 2, 3] AS numbers,
+    list_value('office', NULL, 'sale') AS with_null,
+    [] AS empty,
+    [[1, 2], [3, 4]] AS list_of_lists;
 ----
-result
-t
+numbers	with_null	empty	list_of_lists
+{1,2,3}	{office,NULL,sale}	{}	{{1,2},{3,4}}
 
-# DOCS_TEST: example_007
+# DOCS_TEST_END
+
+query
+SELECT
+    ARRAY[1, 2, 3] AS array_form,
+    [price, price * 2] AS from_columns,
+    typeof([1, 2.5]) AS common_type,
+    typeof([1, 2]) AS integers
+FROM (VALUES (1.5)) AS offers(price);
+----
+array_form	from_columns	common_type	integers
+{1,2,3}	{1.5,3.0}	DECIMAL(11,1)[]	INTEGER[]
+
+query
+SELECT [['office', 'wood'], NULL, ['home'], []]::TEXT AS uneven, [1, 2, 3,] AS last_comma;
+----
+uneven	last_comma
+[[office, wood], NULL, [home], []]	{1,2,3}
+
+# DOCS_TEST: element_type_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT [1, 'two'];
+----
+db error: ERROR: Could not convert string 'two' to INT32
+
+
+# DOCS_TEST: collect_rows
 
 # DOCS_TEST_BODY
 
 query
-SELECT [[1], [2, 4, 5]] < [[2]] AS result;
+SELECT list(name ORDER BY name) AS names
+FROM products;
 ----
-result
-t
+names
+{chair,desk,lamp,rug}
 
-# DOCS_TEST: example_008
+# DOCS_TEST_END
+
+query
+SELECT array_agg(name ORDER BY name) AS names, ARRAY(SELECT name FROM products ORDER BY name) AS subquery
+FROM products;
+----
+names	subquery
+{chair,desk,lamp,rug}	{chair,desk,lamp,rug}
+
+query
+SELECT list(name) AS names, coalesce(list(name), []) AS empty_list
+FROM products
+WHERE name = 'sofa';
+----
+names	empty_list
+NULL	{}
+
+# DOCS_TEST: from_text
 
 # DOCS_TEST_BODY
 
 query
-SELECT [ ] < [1] AS result;
+SELECT
+    string_to_array('office,wood,sale', ',') AS split,
+    '{office,wood,sale}'::TEXT[] AS cast_braces,
+    '[office, wood, sale]'::TEXT[] AS cast_brackets;
 ----
-result
-t
+split	cast_braces	cast_brackets
+{office,wood,sale}	{office,wood,sale}	{office,wood,sale}
 
-# DOCS_TEST: example_009
+# DOCS_TEST_END
+
+query
+SELECT array_to_string(tags, ', ') AS joined, tags::TEXT AS text_form
+FROM products
+WHERE name = 'desk';
+----
+joined	text_form
+office, wood, sale	[office, wood, sale]
+
+# DOCS_TEST: list_columns
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE carts (
+    customer TEXT,
+    coupons TEXT[],
+    items STRUCT(product TEXT, quantity INTEGER)[]
+);
+
+statement ok
+INSERT INTO carts VALUES (
+    'Ada',
+    ['SUMMER', 'WELCOME'],
+    [{'product': 'desk', 'quantity': 1}, {'product': 'lamp', 'quantity': 2}]
+);
+
+query
+SELECT
+    customer,
+    coupons[1] AS first_coupon,
+    items[2].product AS second_product,
+    items[2].quantity AS quantity
+FROM carts;
+----
+customer	first_coupon	second_product	quantity
+Ada	SUMMER	lamp	2
+
+# DOCS_TEST_END
+
+statement ok
+CREATE TABLE untagged AS
+SELECT name, [] AS tags FROM products;
+
+statement error
+INSERT INTO untagged VALUES ('sofa', ['home']);
+----
+db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")
+
+
+statement ok
+CREATE OR REPLACE TABLE untagged AS
+SELECT name, []::TEXT[] AS tags FROM products;
+
+statement ok
+INSERT INTO untagged VALUES ('sofa', ['home']);
+
+# DOCS_TEST: read_elements
 
 # DOCS_TEST_BODY
 
 query
-SELECT [ ] < [ ] AS result;
+SELECT
+    name,
+    tags[1] AS first,
+    tags[-1] AS last,
+    tags[9] AS ninth,
+    tags[2:3] AS slice,
+    len(tags) AS length
+FROM products
+ORDER BY name;
 ----
-result
-f
+name	first	last	ninth	slice	length
+chair	NULL	NULL	NULL	{}	0
+desk	office	sale	NULL	{wood,sale}	3
+lamp	office	light	NULL	{light}	2
+rug	home	home	NULL	{}	1
 
-# DOCS_TEST: example_010
+# DOCS_TEST_END
+
+query
+SELECT
+    tags[3] AS a, tags[-1] AS b, tags[1 + 1] AS c, list_extract(tags, 3) AS d,
+    tags[2:3] AS e, tags[:2] AS f, tags[-2:] AS g, tags[1:3:2] AS h, list_slice(tags, 2, 3) AS i
+FROM products
+WHERE name = 'desk';
+----
+a	b	c	d	e	f	g	h	i
+sale	sale	wood	sale	{wood,sale}	{office,wood}	{wood,sale}	{office,sale}	{wood,sale}
+
+query
+SELECT
+    array_extract(tags, 3) AS a, list_element(tags, 3) AS b, array_slice(tags, 2, 3) AS c,
+    tags[0] AS d, array_length(tags, 1) AS e, cardinality(tags) AS f, array_length([]::TEXT[], 1) AS g
+FROM products
+WHERE name = 'desk';
+----
+a	b	c	d	e	f	g
+sale	sale	{wood,sale}	NULL	3	3	NULL
+
+# DOCS_TEST: find_by_element
 
 # DOCS_TEST_BODY
 
 query
-SELECT [1, 2] < [1] AS result;
+SELECT name
+FROM products
+WHERE 'office' = ANY(tags)
+ORDER BY name;
 ----
-result
-f
+name
+desk
+lamp
 
-# DOCS_TEST: example_011
+query
+SELECT
+    name,
+    tags @> ['office', 'sale'] AS has_both,
+    tags && ['home', 'light'] AS has_either
+FROM products
+ORDER BY name;
+----
+name	has_both	has_either
+chair	f	f
+desk	t	f
+lamp	f	t
+rug	f	t
+
+# DOCS_TEST_END
+
+query
+SELECT name FROM products WHERE 'office' IN tags ORDER BY name;
+----
+name
+desk
+lamp
+
+query
+SELECT name FROM products WHERE NOT list_contains(tags, 'office') ORDER BY name;
+----
+name
+chair
+rug
+
+query
+SELECT
+    NOT list_contains(['home', NULL], 'office') AS not_contained,
+    'office' <> ALL(['home', NULL]) AS all_differ,
+    'office' = ANY(['home', NULL]) AS any_equal,
+    'office' IN ['home', NULL] AS in_list;
+----
+not_contained	all_differ	any_equal	in_list
+t	NULL	NULL	f
+
+query
+SELECT name FROM products WHERE list_contains(tags, 'office') ORDER BY name;
+----
+name
+desk
+lamp
+
+query
+SELECT name FROM products WHERE tags = [];
+----
+name
+chair
+
+# DOCS_TEST: unnest
 
 # DOCS_TEST_BODY
 
 query
-SELECT [1, 2] < [1, NULL, 4] AS result;
+SELECT tag, count(*) AS products
+FROM products, unnest(tags) AS tagged(tag)
+GROUP BY tag
+ORDER BY products DESC, tag;
 ----
-result
-t
+tag	products
+office	2
+home	1
+light	1
+sale	1
+wood	1
 
-# DOCS_TEST: example_012
+# DOCS_TEST: change_lists
+
+# DOCS_TEST_BODY
+
+statement ok
+UPDATE products
+SET tags = tags || ['sale', 'new']
+WHERE name = 'lamp';
+
+statement ok
+UPDATE products
+SET tags = array_remove(tags, 'sale')
+WHERE name = 'desk';
+
+statement ok
+UPDATE products
+SET tags = array_replace(tags, 'home', 'living room')
+WHERE name = 'rug';
+
+query
+SELECT *
+FROM products
+ORDER BY name;
+----
+name	tags
+chair	{}
+desk	{office,wood}
+lamp	{office,light,sale,new}
+rug	{"living room"}
+
+# DOCS_TEST_END
+
+query
+SELECT
+    list_append([1, 2], 3) AS appended,
+    ['x'] || ['a', 'b', 'c'][2:] AS first_replaced,
+    NULL::TEXT[] || ['new'] AS joined_to_null,
+    list_append(NULL::TEXT[], 'new') AS appended_to_null;
+----
+appended	first_replaced	joined_to_null	appended_to_null
+{1,2,3}	{x,b,c}	{new}	{new}
+
+statement error
+UPDATE products SET tags = tags || 'new' WHERE name = 'rug';
+----
+db error: ERROR: Cannot concatenate types VARCHAR[] and VARCHAR - an explicit cast is required
+
+
+statement error
+UPDATE products SET tags[1] = 'sale' WHERE name = 'rug';
+----
+db error: ERROR: syntax error at or near "["
+
+
+# DOCS_TEST: compare_lists
 
 # DOCS_TEST_BODY
 
 query
-SELECT $$['a', 'b', 'c'][3]$$                AS "Example", (['a', 'b', 'c'][3])::VARCHAR                AS "Result"
-UNION ALL SELECT $$['a', 'b', 'c'][-1]$$,                  (['a', 'b', 'c'][-1])::VARCHAR
-UNION ALL SELECT $$['a', 'b', 'c'][2 + 1]$$,               (['a', 'b', 'c'][2 + 1])::VARCHAR
-UNION ALL SELECT $$list_extract(['a', 'b', 'c'], 3)$$,     (list_extract(['a', 'b', 'c'], 3))::VARCHAR
-UNION ALL SELECT $$['a', 'b', 'c'][1:2]$$,                 (['a', 'b', 'c'][1:2])::VARCHAR
-UNION ALL SELECT $$['a', 'b', 'c'][:2]$$,                  (['a', 'b', 'c'][:2])::VARCHAR
-UNION ALL SELECT $$['a', 'b', 'c'][-2:]$$,                 (['a', 'b', 'c'][-2:])::VARCHAR
-UNION ALL SELECT $$list_slice(['a', 'b', 'c'], 2, 3)$$,    (list_slice(['a', 'b', 'c'], 2, 3))::VARCHAR;
+SELECT
+    [1, 2] < [1, 3] AS first_difference,
+    [1, 2] < [1, 2, 0] AS shorter_is_less,
+    [1, NULL] > [1, 99] AS null_is_greatest,
+    [1, NULL] = [1, NULL] AS nulls_are_equal,
+    [[1], [2, 4]] < [[2]] AS inner_lists;
 ----
-Example	Result
-['a', 'b', 'c'][3]	c
-['a', 'b', 'c'][-1]	c
-['a', 'b', 'c'][2 + 1]	c
-list_extract(['a', 'b', 'c'], 3)	c
-['a', 'b', 'c'][1:2]	[a, b]
-['a', 'b', 'c'][:2]	[a, b]
-['a', 'b', 'c'][-2:]	[b, c]
-list_slice(['a', 'b', 'c'], 2, 3)	[b, c]
+first_difference	shorter_is_less	null_is_greatest	nulls_are_equal	inner_lists
+t	t	t	t	t
+
+# DOCS_TEST_END
+
+query
+SELECT
+    [] < [1] AS empty_first,
+    [] < [] AS empty_less,
+    [1, 2] < [1] AS longer_less,
+    [1, 2] < [1, NULL, 4] AS second_decides,
+    NULL::INTEGER[] = [1] AS null_list;
+----
+empty_first	empty_less	longer_less	second_decides	null_list
+t	f	f	t	NULL
+
+query
+SELECT name
+FROM products
+ORDER BY tags;
+----
+name
+chair
+rug
+lamp
+desk
+
+query
+SELECT count(DISTINCT tags) AS lists
+FROM products;
+----
+lists
+4
+
+query
+SELECT typeof([1, 2]::INTEGER[2]) AS fixed_length, typeof([1, 2]) AS any_length;
+----
+fixed_length	any_length
+INTEGER[2]	INTEGER[]
+
+statement error
+SELECT '{{1,2},{3,4}}'::INTEGER[];
+----
+db error: ERROR: Could not convert string '{1,2}' to INT32
+
+
+statement error
+SELECT '[0:2]={1,2,3}'::INTEGER[];
+----
+db error: ERROR: Type VARCHAR with value '[0:2]={1,2,3}' can't be cast to the destination type INTEGER[]
+
+
+# DOCS_TEST: uneven_lists
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    [[1, 2], [3]]::TEXT AS text_form,
+    [[1, 2], [3]]::JSON AS json_form;
+----
+text_form	json_form
+[[1, 2], [3]]	[[1,2],[3]]

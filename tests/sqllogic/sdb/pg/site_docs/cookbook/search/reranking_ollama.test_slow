@@ -1,0 +1,410 @@
+control substitution on
+
+# DOCS_TEST: secrets
+
+# DOCS_TEST_RAW
+#| CREATE SECRET local_ai (
+#|     TYPE openai,
+#|     base_url 'http://localhost:11434'
+#| );
+#|
+#| CREATE SECRET local_chat (
+#|     TYPE openai,
+#|     base_url 'http://localhost:11434',
+#|     model 'qwen2.5:7b'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET local_ai_${__DATABASE__} (
+    TYPE openai,
+    base_url 'http://${OLLAMA_HOST}:${OLLAMA_PORT}'
+);
+
+statement ok
+CREATE OR REPLACE SECRET local_chat_${__DATABASE__} (
+    TYPE openai,
+    base_url 'http://${OLLAMA_HOST}:${OLLAMA_PORT}',
+    model '${OLLAMA_CHAT_MODEL}'
+);
+
+# DOCS_TEST: setup
+
+# DOCS_TEST_RAW
+#| CREATE TEXT SEARCH DICTIONARY english AS
+#|     split_text(case := 'lower') | stem_words('en')
+#|     WITH (frequency, position, norm);
+#|
+#| CREATE TABLE articles (
+#|     id INTEGER PRIMARY KEY,
+#|     title TEXT,
+#|     body TEXT,
+#|     emb FLOAT[384]
+#| );
+#|
+#| CREATE INDEX articles_idx ON articles
+#|     USING inverted (id, body english, emb hnsw (metric = 'cosine'));
+#|
+#| INSERT INTO articles (id, title, body) VALUES
+#|     (1, 'Backup schedule', 'A backup runs every night. A second backup runs on Sunday. The backup log lists each backup.'),
+#|     (2, 'Recover after a disk failure', 'Stop the server, copy the last backup into an empty directory and start the server on that directory.'),
+#|     (3, 'Storage prices', 'A backup of 100 GB costs two dollars a month.'),
+#|     (4, 'Restore a deleted account', 'An admin can restore a deleted account within 30 days.'),
+#|     (5, 'Test your backups', 'Once a month, restore the latest backup on another machine and compare the row counts.'),
+#|     (6, 'Change a password', 'Open Settings and choose Change password.'),
+#|     (7, 'Export a report', 'Every report has an Export button that saves it as a CSV file.'),
+#|     (8, 'Move to another region', 'Copy the data to a server in the other region, then change the DNS record.');
+#|
+#| UPDATE articles
+#| SET emb = ai_embed(title || ': ' || body, 'all-minilm', 'local_ai')::FLOAT[384];
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+    split_text(case := 'lower') | stem_words('en')
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE articles (
+    id INTEGER PRIMARY KEY,
+    title TEXT,
+    body TEXT,
+    emb FLOAT[384]
+);
+
+statement ok
+CREATE INDEX articles_idx ON articles
+    USING inverted (id, body english, emb hnsw (metric = 'cosine'));
+
+statement ok
+INSERT INTO articles (id, title, body) VALUES
+    (1, 'Backup schedule', 'A backup runs every night. A second backup runs on Sunday. The backup log lists each backup.'),
+    (2, 'Recover after a disk failure', 'Stop the server, copy the last backup into an empty directory and start the server on that directory.'),
+    (3, 'Storage prices', 'A backup of 100 GB costs two dollars a month.'),
+    (4, 'Restore a deleted account', 'An admin can restore a deleted account within 30 days.'),
+    (5, 'Test your backups', 'Once a month, restore the latest backup on another machine and compare the row counts.'),
+    (6, 'Change a password', 'Open Settings and choose Change password.'),
+    (7, 'Export a report', 'Every report has an Export button that saves it as a CSV file.'),
+    (8, 'Move to another region', 'Copy the data to a server in the other region, then change the DNS record.');
+
+statement ok
+UPDATE articles
+SET emb = ai_embed(title || ': ' || body, '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384];
+
+# DOCS_TEST: keyword
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, title
+FROM articles
+WHERE body @@ 'how do I restore a backup'
+ORDER BY BM25(articles.tableoid) DESC
+LIMIT 5;
+----
+id	title
+5	Test your backups
+4	Restore a deleted account
+1	Backup schedule
+3	Storage prices
+2	Recover after a disk failure
+
+# DOCS_TEST: rerank
+
+# DOCS_TEST_RAW
+#| SELECT id, title,
+#|        ai_rerank('how do I restore a backup', body, secret_name := 'local_chat') AS score
+#| FROM (
+#|     SELECT id, title, body
+#|     FROM articles
+#|     WHERE body @@ 'how do I restore a backup'
+#|     ORDER BY BM25(articles.tableoid) DESC
+#|     LIMIT 20
+#| ) AS candidates
+#| ORDER BY score DESC
+#| LIMIT 3;
+#| ----
+#| id	title	score
+#| 2	Recover after a disk failure	0.7
+#| 5	Test your backups	0.6
+#| 1	Backup schedule	0.2
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) FILTER (WHERE score BETWEEN 0 AND 1) AS scored
+FROM (
+    SELECT id, title,
+           ai_rerank('how do I restore a backup', body, secret_name := 'local_chat_${__DATABASE__}') AS score
+    FROM (
+        SELECT id, title, body
+        FROM articles
+        WHERE body @@ 'how do I restore a backup'
+        ORDER BY BM25(articles.tableoid) DESC
+        LIMIT 20
+    ) AS candidates
+    ORDER BY score DESC
+    LIMIT 3
+) AS top;
+----
+scored
+3
+
+# DOCS_TEST: hybrid
+
+# DOCS_TEST_RAW
+#| WITH keyword AS (
+#|     SELECT id, RANK() OVER (ORDER BY score DESC) AS rank
+#|     FROM (
+#|         SELECT id, BM25(articles.tableoid) AS score
+#|         FROM articles
+#|         WHERE body @@ 'how do I restore a backup'
+#|         ORDER BY score DESC
+#|         LIMIT 50
+#|     ) AS t
+#| ),
+#| semantic AS (
+#|     SELECT id, RANK() OVER (ORDER BY distance) AS rank
+#|     FROM (
+#|         SELECT id, emb <=> ai_embed('how do I restore a backup', 'all-minilm', 'local_ai')::FLOAT[384] AS distance
+#|         FROM articles
+#|         ORDER BY distance
+#|         LIMIT 50
+#|     ) AS t
+#| )
+#| SELECT id, title
+#| FROM (SELECT * FROM keyword UNION ALL SELECT * FROM semantic) AS fused
+#| JOIN articles USING (id)
+#| GROUP BY id, title
+#| ORDER BY SUM(1.0 / (60 + rank)) DESC
+#| LIMIT 3;
+#| ----
+#| id	title
+#| 4	Restore a deleted account
+#| 5	Test your backups
+#| 2	Recover after a disk failure
+
+# DOCS_TEST_BODY
+
+query
+WITH keyword AS (
+    SELECT id, RANK() OVER (ORDER BY score DESC) AS rank
+    FROM (
+        SELECT id, BM25(articles.tableoid) AS score
+        FROM articles
+        WHERE body @@ 'how do I restore a backup'
+        ORDER BY score DESC
+        LIMIT 50
+    ) AS t
+),
+semantic AS (
+    SELECT id, RANK() OVER (ORDER BY distance) AS rank
+    FROM (
+        SELECT id, emb <=> ai_embed('how do I restore a backup', '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384] AS distance
+        FROM articles
+        ORDER BY distance
+        LIMIT 50
+    ) AS t
+)
+SELECT id, title
+FROM (SELECT * FROM keyword UNION ALL SELECT * FROM semantic) AS fused
+JOIN articles USING (id)
+GROUP BY id, title
+ORDER BY SUM(1.0 / (60 + rank)) DESC
+LIMIT 3;
+----
+id	title
+4	Restore a deleted account
+5	Test your backups
+2	Recover after a disk failure
+
+# DOCS_TEST: rerank_hybrid
+
+# DOCS_TEST_RAW
+#| WITH keyword AS (
+#|     SELECT id, RANK() OVER (ORDER BY score DESC) AS rank
+#|     FROM (
+#|         SELECT id, BM25(articles.tableoid) AS score
+#|         FROM articles
+#|         WHERE body @@ 'how do I restore a backup'
+#|         ORDER BY score DESC
+#|         LIMIT 50
+#|     ) AS t
+#| ),
+#| semantic AS (
+#|     SELECT id, RANK() OVER (ORDER BY distance) AS rank
+#|     FROM (
+#|         SELECT id, emb <=> ai_embed('how do I restore a backup', 'all-minilm', 'local_ai')::FLOAT[384] AS distance
+#|         FROM articles
+#|         ORDER BY distance
+#|         LIMIT 50
+#|     ) AS t
+#| ),
+#| candidates AS (
+#|     SELECT id, title, body, SUM(1.0 / (60 + rank)) AS rrf
+#|     FROM (SELECT * FROM keyword UNION ALL SELECT * FROM semantic) AS fused
+#|     JOIN articles USING (id)
+#|     GROUP BY id, title, body
+#|     ORDER BY rrf DESC
+#|     LIMIT 20
+#| )
+#| SELECT id, title,
+#|        ai_rerank('how do I restore a backup', body, secret_name := 'local_chat') AS score
+#| FROM candidates
+#| ORDER BY score DESC, rrf DESC
+#| LIMIT 3;
+#| ----
+#| id	title	score
+#| 2	Recover after a disk failure	0.7
+#| 5	Test your backups	0.6
+#| 1	Backup schedule	0.2
+
+# DOCS_TEST_BODY
+
+query
+WITH keyword AS (
+    SELECT id, RANK() OVER (ORDER BY score DESC) AS rank
+    FROM (
+        SELECT id, BM25(articles.tableoid) AS score
+        FROM articles
+        WHERE body @@ 'how do I restore a backup'
+        ORDER BY score DESC
+        LIMIT 50
+    ) AS t
+),
+semantic AS (
+    SELECT id, RANK() OVER (ORDER BY distance) AS rank
+    FROM (
+        SELECT id, emb <=> ai_embed('how do I restore a backup', '${OLLAMA_MODEL}', 'local_ai_${__DATABASE__}')::FLOAT[384] AS distance
+        FROM articles
+        ORDER BY distance
+        LIMIT 50
+    ) AS t
+),
+candidates AS (
+    SELECT id, title, body, SUM(1.0 / (60 + rank)) AS rrf
+    FROM (SELECT * FROM keyword UNION ALL SELECT * FROM semantic) AS fused
+    JOIN articles USING (id)
+    GROUP BY id, title, body
+    ORDER BY rrf DESC
+    LIMIT 20
+)
+SELECT count(*) FILTER (WHERE score BETWEEN 0 AND 1) AS scored
+FROM (
+    SELECT id, title,
+           ai_rerank('how do I restore a backup', body, secret_name := 'local_chat_${__DATABASE__}') AS score
+    FROM candidates
+    ORDER BY score DESC, rrf DESC
+    LIMIT 3
+) AS top;
+----
+scored
+3
+
+# DOCS_TEST: setting
+
+# DOCS_TEST_RAW
+#| BEGIN;
+#|
+#| SELECT set_config('app.search', 'how do I restore a backup', true);
+#|
+#| SELECT id, title
+#| FROM (
+#|     SELECT id, title, body
+#|     FROM articles
+#|     WHERE body @@ 'how do I restore a backup'
+#|     ORDER BY BM25(articles.tableoid) DESC
+#|     LIMIT 20
+#| ) AS candidates
+#| ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat') DESC
+#| LIMIT 3;
+#|
+#| COMMIT;
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT set_config('app.search', 'how do I restore a backup', true);
+
+query
+SELECT count(*) AS results
+FROM (
+    SELECT id, title
+    FROM (
+        SELECT id, title, body
+        FROM articles
+        WHERE body @@ 'how do I restore a backup'
+        ORDER BY BM25(articles.tableoid) DESC
+        LIMIT 20
+    ) AS candidates
+    ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat_${__DATABASE__}') DESC
+    LIMIT 3
+) AS top;
+----
+results
+3
+
+statement ok
+COMMIT;
+
+statement error
+PREPARE bound(TEXT) AS SELECT ai_rerank($1, 'a document', secret_name := 'local_chat_${__DATABASE__}');
+----
+db error: ERROR: ai_rerank: "query" parameter must be a constant value
+
+
+# DOCS_TEST: fallback
+
+# DOCS_TEST_RAW
+#| SET sdb_ai_throw_on_error = false;
+#| SET sdb_ai_max_retries = 0;
+#|
+#| SELECT id, title
+#| FROM (
+#|     SELECT id, title, body, BM25(articles.tableoid) AS bm25
+#|     FROM articles
+#|     WHERE body @@ 'how do I restore a backup'
+#|     ORDER BY bm25 DESC
+#|     LIMIT 20
+#| ) AS candidates
+#| ORDER BY ai_rerank('how do I restore a backup', body, secret_name := 'local_chat') DESC NULLS LAST,
+#|          bm25 DESC
+#| LIMIT 3;
+
+# DOCS_TEST_BODY
+
+statement ok
+SET sdb_ai_throw_on_error = false;
+
+statement ok
+SET sdb_ai_max_retries = 0;
+
+statement ok
+CREATE OR REPLACE SECRET rerank_dead_${__DATABASE__} (
+    TYPE openai,
+    base_url 'http://127.0.0.1:9',
+    model 'm'
+);
+
+query
+SELECT id, title
+FROM (
+    SELECT id, title, body, BM25(articles.tableoid) AS bm25
+    FROM articles
+    WHERE body @@ 'how do I restore a backup'
+    ORDER BY bm25 DESC
+    LIMIT 20
+) AS candidates
+ORDER BY ai_rerank('how do I restore a backup', body, secret_name := 'rerank_dead_${__DATABASE__}') DESC NULLS LAST,
+         bm25 DESC
+LIMIT 3;
+----
+id	title
+5	Test your backups
+4	Restore a deleted account
+1	Backup schedule

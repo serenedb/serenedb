@@ -14,6 +14,16 @@ SELECT union_extract(union_value(k := 'hello'), 'k') AS k;
 k
 hello
 
+# DOCS_TEST: union_value
+# DOCS_TEST_BODY
+query
+SELECT
+    union_value(k := 'hello') AS value,
+    typeof(union_value(k := 'hello')) AS type;
+----
+value	type
+hello	UNION(k VARCHAR)
+
 # DOCS_TEST: union_tag
 # DOCS_TEST_BODY
 query

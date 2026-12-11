@@ -175,7 +175,7 @@ See the [Range Queries](../../../cookbook/search/range-queries.md) recipe for le
 
 ## PostgreSQL-compatible query parsers
 
-For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`.
+For compatibility with PostgreSQL full-text search, SereneDB accepts the familiar parser functions. They produce a `TSQUERY` from a single string. Note these are SereneDB inverted-index queries, not PG `tsvector`/`tsquery`. [Move PostgreSQL full-text search to SereneDB](../../../get-started/migration/postgresql-full-text-search.md) shows how to replace a `tsvector` column and its queries.
 
 - [`plainto_tsquery`](../../functions/search/full-text.md#postgresql-compatible-parsers) — tokenize and `AND` the terms:
 

@@ -65,7 +65,7 @@ Only the columns the index needs are read from the files at build time — proje
 
 ## External databases
 
-The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../../statements/attach/index.md) for the current session, or with a persistent [`CREATE SERVER`](../../statements/create_server/index.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
+The source does not have to be a file. An inverted index can be built over a table in an **attached PostgreSQL or ClickHouse database** — reached with [`ATTACH`](../../statements/attach/index.md) until `DETACH` or a restart of the server, or with a persistent [`CREATE SERVER`](../../statements/create_server/index.md). Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
@@ -142,6 +142,6 @@ The same split applies to an [external database](#external-databases), with one 
 ## See also
 
 - [Indexing Views](./views.md) — row identity, fast paths, materialization
-- [`CREATE SERVER`](../../statements/create_server/index.md) — persistent foreign servers over PostgreSQL and ClickHouse
+- [`CREATE SERVER`](../../statements/create_server/index.md) — persistent foreign servers over PostgreSQL, ClickHouse, Iceberg REST catalogs and other SereneDB databases
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md) · [Vector Search](./vector-search.md) · [Geospatial Search](./geospatial-search.md)
 - [Indexing External Data recipe](../../../cookbook/search/indexing-external-data.md)

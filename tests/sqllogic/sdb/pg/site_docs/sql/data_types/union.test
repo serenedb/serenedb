@@ -1,61 +1,491 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: discounts
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE tbl1 (u UNION(num INTEGER, str VARCHAR));
+CREATE TABLE discounts (
+    code VARCHAR,
+    value UNION(percent_off INTEGER, amount_off DECIMAL(10, 2))
+);
 
 statement ok
-INSERT INTO tbl1 VALUES (1), ('two'), (union_value(str := 'three'));
+INSERT INTO discounts VALUES
+    ('SPRING', 15),
+    ('WELCOME', 5.00),
+    ('VIP', union_value(amount_off := 20));
 
-# DOCS_TEST: example_002
+query
+SELECT
+    code,
+    value,
+    union_tag(value) AS tag
+FROM discounts
+ORDER BY code;
+----
+code	value	tag
+SPRING	15	percent_off
+VIP	20.00	amount_off
+WELCOME	5.00	amount_off
+
+# DOCS_TEST: named_type
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TYPE contact_point AS UNION(email VARCHAR, phone VARCHAR);
+
+statement ok
+CREATE TABLE customers (
+    name VARCHAR,
+    contact contact_point
+);
+
+# DOCS_TEST_END
+
+statement error
+CREATE TYPE duplicate_names AS UNION(email VARCHAR, Email INTEGER);
+----
+db error: ERROR: Duplicate type parameter email for type "union"
+
+
+statement error
+CREATE TYPE no_members AS UNION();
+----
+db error: ERROR: syntax error at or near ")"
+
+
+query
+SELECT typeof(NULL::UNION(tags VARCHAR[], size STRUCT(width INTEGER, height INTEGER), price UNION(net DOUBLE, gross DOUBLE))) AS nested;
+----
+nested
+UNION(tags VARCHAR[], size STRUCT(width INTEGER, height INTEGER), price UNION(net DOUBLE, gross DOUBLE))
+
+# DOCS_TEST: read_members
 
 # DOCS_TEST_BODY
 
 query
-SELECT u FROM tbl1;
+SELECT
+    code,
+    value.percent_off,
+    union_extract(value, 'amount_off') AS amount_off
+FROM discounts
+ORDER BY code;
 ----
-u
-1
-two
-three
+code	percent_off	amount_off
+SPRING	15	NULL
+VIP	NULL	20.00
+WELCOME	NULL	5.00
+
+# DOCS_TEST: unknown_member
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT value.percent
+FROM discounts;
+----
+db error: ERROR: Could not find key "percent" in union
+
+Candidate Entries: "percent_off"
 
 
-# DOCS_TEST: example_003
+# DOCS_TEST: price_by_tag
 
 # DOCS_TEST_BODY
 
 query
-SELECT union_extract(u, 'str') AS str
-FROM tbl1;
+SELECT
+    code,
+    CASE union_tag(value)
+        WHEN 'percent_off' THEN 80 * (100 - value.percent_off) / 100.0
+        WHEN 'amount_off' THEN 80 - value.amount_off
+    END AS price
+FROM discounts
+ORDER BY code;
 ----
-str
-NULL
-two
-three
+code	price
+SPRING	68
+VIP	60
+WELCOME	75
 
-# DOCS_TEST: example_004
+# DOCS_TEST: count_by_tag
 
 # DOCS_TEST_BODY
 
 query
-SELECT u.str
-FROM tbl1;
+SELECT
+    union_tag(value) AS tag,
+    count(*) AS discounts
+FROM discounts
+GROUP BY tag
+ORDER BY tag;
 ----
-str
-NULL
-two
-three
+tag	discounts
+percent_off	1
+amount_off	2
 
-# DOCS_TEST: example_005
+# DOCS_TEST_END
+
+query
+SELECT DISTINCT typeof(union_tag(value)) AS tag_type
+FROM discounts;
+----
+tag_type
+ENUM('percent_off', 'amount_off')
+
+# DOCS_TEST: pick_member
 
 # DOCS_TEST_BODY
 
 query
-SELECT union_tag(u) AS t
-FROM tbl1;
+SELECT
+    union_tag(7::UNION(ratio DOUBLE, quantity BIGINT, note VARCHAR)) AS integer,
+    union_tag(7.5::UNION(ratio DOUBLE, quantity BIGINT, note VARCHAR)) AS fraction,
+    union_tag('7'::UNION(ratio DOUBLE, quantity BIGINT, note VARCHAR)) AS text;
 ----
-t
-num
-str
-str
+integer	fraction	text
+quantity	ratio	note
+
+# DOCS_TEST: no_member
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO discounts VALUES ('SUMMER', '10');
+----
+db error: ERROR: Type VARCHAR can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). VARCHAR can't be implicitly cast to any of the union member types: INTEGER, DECIMAL(10,2)
+
+
+# DOCS_TEST: name_the_member
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO discounts VALUES ('SUMMER', union_value(percent_off := '10'));
+
+# DOCS_TEST_END
+
+statement error
+SELECT 3.7::FLOAT::UNION(i INTEGER, v VARCHAR);
+----
+db error: ERROR: Type FLOAT can't be cast as UNION(i INTEGER, v VARCHAR). FLOAT can't be implicitly cast to any of the union member types: INTEGER, VARCHAR
+
+
+statement error
+INSERT INTO discounts VALUES ('FALL', union_value(percent_off := 'ten'));
+----
+db error: ERROR: Could not convert string 'ten' to INT32
+
+
+# DOCS_TEST: same_type
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO customers VALUES ('Ada', 'ada@example.com');
+----
+db error: ERROR: Type VARCHAR can't be cast as UNION(email VARCHAR, phone VARCHAR). The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
+
+
+# DOCS_TEST: same_type_named
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO customers VALUES
+    ('Ada', union_value(email := 'ada@example.com')),
+    ('Grace', union_value(phone := '+1 202 555 0143'));
+
+query
+SELECT
+    name,
+    contact,
+    union_tag(contact) AS tag
+FROM customers
+ORDER BY name;
+----
+name	contact	tag
+Ada	ada@example.com	email
+Grace	+1 202 555 0143	phone
+
+# DOCS_TEST: union_to_union
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    code,
+    value::UNION(gift VARCHAR, amount_off DOUBLE, percent_off DOUBLE) AS value
+FROM discounts
+ORDER BY code;
+----
+code	value
+SPRING	15
+SUMMER	10
+VIP	20
+WELCOME	5
+
+# DOCS_TEST: union_to_union_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT value::UNION(percent_off INTEGER)
+FROM discounts;
+----
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union
+
+
+# DOCS_TEST_END
+
+query
+SELECT
+    union_value(a := 1)::UNION(a INTEGER, b VARCHAR, c DATE) AS more_members,
+    union_value(a := 1)::UNION(b VARCHAR, a INTEGER) AS other_order,
+    union_value(a := 1)::UNION(a BIGINT) AS wider,
+    union_value(a := 1)::UNION(a SMALLINT) AS narrower;
+----
+more_members	other_order	wider	narrower
+1	1	1	1
+
+statement error
+SELECT union_value(a := 100000)::UNION(a SMALLINT);
+----
+db error: ERROR: Type INT32 with value 100000 can't be cast because the value is out of range for the destination type INT16
+
+
+statement error
+SELECT union_value(a := 1)::UNION(a DATE);
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
+
+
+# DOCS_TEST: to_text_and_json
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    code,
+    value::TEXT AS text,
+    to_json(value) AS json
+FROM discounts
+ORDER BY code;
+----
+code	text	json
+SPRING	15	{"percent_off":15}
+SUMMER	10	{"percent_off":10}
+VIP	20.00	{"amount_off":20.0}
+WELCOME	5.00	{"amount_off":5.0}
+
+# DOCS_TEST: from_json
+
+# DOCS_TEST_BODY
+
+query
+SELECT union_tag('{"email": "ada@example.com"}'::JSON::contact_point) AS tag;
+----
+tag
+email
+
+# DOCS_TEST: to_member_type
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT value::INTEGER
+FROM discounts;
+----
+db error: ERROR: Unimplemented type for cast (UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) -> INTEGER) when casting from source column value
+
+
+# DOCS_TEST: order
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    code,
+    value
+FROM discounts
+ORDER BY value;
+----
+code	value
+SUMMER	10
+SPRING	15
+WELCOME	5.00
+VIP	20.00
+
+# DOCS_TEST: compare_value
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    code,
+    value
+FROM discounts
+WHERE value > 12
+ORDER BY value;
+----
+code	value
+SPRING	15
+WELCOME	5.00
+VIP	20.00
+
+# DOCS_TEST: compare_member
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    code,
+    value
+FROM discounts
+WHERE value.percent_off > 12;
+----
+code	value
+SPRING	15
+
+# DOCS_TEST_END
+
+query
+SELECT
+    count(*) FILTER (WHERE value = 20) AS percent,
+    count(*) FILTER (WHERE value = 20.00) AS amount,
+    count(*) FILTER (WHERE value.amount_off = 20) AS member
+FROM discounts;
+----
+percent	amount	member
+0	1	1
+
+query
+SELECT
+    union_tag(value) AS tag,
+    max(value) AS highest
+FROM discounts
+GROUP BY tag
+HAVING max(value) > 12
+ORDER BY tag;
+----
+tag	highest
+percent_off	15
+amount_off	20.00
+
+# DOCS_TEST: null
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO discounts VALUES
+    ('DRAFT', NULL),
+    ('OPEN', union_value(amount_off := NULL));
+
+query
+SELECT
+    code,
+    value IS NULL AS is_null,
+    union_tag(value) AS tag
+FROM discounts
+WHERE code IN ('DRAFT', 'OPEN')
+ORDER BY code;
+----
+code	is_null	tag
+DRAFT	t	NULL
+OPEN	f	amount_off
+
+# DOCS_TEST_END
+
+query
+SELECT code
+FROM discounts
+ORDER BY value;
+----
+code
+SUMMER
+SPRING
+WELCOME
+VIP
+OPEN
+DRAFT
+
+query
+SELECT
+    code,
+    value = 20.00 AS same_member,
+    value = 20 AS other_member,
+    value::TEXT IS NULL AS text_is_null,
+    value::TEXT = 'NULL' AS text_is_the_word
+FROM discounts
+WHERE code IN ('DRAFT', 'OPEN')
+ORDER BY code;
+----
+code	same_member	other_member	text_is_null	text_is_the_word
+DRAFT	NULL	NULL	t	NULL
+OPEN	NULL	f	f	t
+
+# DOCS_TEST: add_member
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER TABLE discounts
+ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2), gift VARCHAR);
+
+statement ok
+INSERT INTO discounts VALUES ('HOLIDAY', 'tote bag');
+
+# DOCS_TEST_END
+
+query
+SELECT
+    code,
+    union_tag(value) AS tag
+FROM discounts
+ORDER BY code;
+----
+code	tag
+DRAFT	NULL
+HOLIDAY	gift
+OPEN	amount_off
+SPRING	percent_off
+SUMMER	percent_off
+VIP	amount_off
+WELCOME	amount_off
+
+statement ok
+DELETE FROM discounts WHERE union_tag(value) = 'gift';
+
+statement error
+ALTER TABLE discounts
+ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2));
+----
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2), gift VARCHAR) can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). The member "gift" is not present in target union
+
+
+statement ok
+ALTER TABLE discounts
+ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2))
+USING (
+    CASE union_tag(value)
+        WHEN 'percent_off' THEN union_value(percent_off := union_extract(value, 'percent_off'))::UNION(percent_off INTEGER, amount_off DECIMAL(10, 2))
+        WHEN 'amount_off' THEN union_value(amount_off := union_extract(value, 'amount_off'))::UNION(percent_off INTEGER, amount_off DECIMAL(10, 2))
+    END
+);
+
+query
+SELECT
+    code,
+    value,
+    union_tag(value) AS tag
+FROM discounts
+WHERE value IS NOT NULL
+ORDER BY code;
+----
+code	value	tag
+OPEN	NULL	amount_off
+SPRING	15	percent_off
+SUMMER	10	percent_off
+VIP	20.00	amount_off
+WELCOME	5.00	amount_off

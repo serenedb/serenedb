@@ -261,6 +261,8 @@ cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 
 <SqlLogicTest id="data/formats/json/copy_to" />
 
+To build the objects of a file in SQL, such as nested documents, see [Create JSON in SQL](../../data_import_and_export/json/creating_json.md).
+
 A table name in place of the query writes the whole table:
 
 <SqlLogicTest id="data/formats/json/copy_table_to" />
@@ -426,6 +428,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 
 - [JSON Functions](../../data_import_and_export/json/json_functions.md)
 - [JSON Type](../../data_import_and_export/json/json_type.md)
+- [Create JSON in SQL](../../data_import_and_export/json/creating_json.md)
 - [`COPY`](../../sql/statements/copy/index.md)
 - [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
 - [Parquet](parquet.md)

@@ -53,10 +53,12 @@ The following metadata functions are available:
 
 | Function | Description |
 | :------- | :---------- |
+| [`sdb_available_metrics()`](#sdb_available_metrics) | Metrics the query profiler can collect |
 | [`sdb_columns()`](#sdb_columns) | Columns of all tables and views |
 | [`sdb_constraints()`](#sdb_constraints) | Constraints defined on tables |
 | [`sdb_coordinate_systems()`](#sdb_coordinate_systems) | Available coordinate reference systems (CRS) |
 | [`sdb_databases()`](#sdb_databases) | Databases accessible from the current process |
+| [`sdb_external_file_cache()`](#sdb_external_file_cache) | Cached blocks of external files |
 | [`sdb_functions()`](#sdb_functions) | Functions and macros |
 | [`sdb_indexes()`](#sdb_indexes) | Secondary indexes |
 | [`sdb_job_runs()`](#sdb_job_runs) | Most recent runs of scheduled jobs |
@@ -69,6 +71,7 @@ The following metadata functions are available:
 | [`sdb_prepared_statements()`](#sdb_prepared_statements) | Prepared statements in the current connection |
 | [`sdb_profiling_settings()`](#sdb_profiling_settings) | Current profiling-related settings |
 | [`sdb_schemas()`](#sdb_schemas) | Schemas |
+| [`sdb_secret_type_parameters()`](#sdb_secret_type_parameters) | Parameters of each secret type |
 | [`sdb_secret_types()`](#sdb_secret_types) | Supported secret types |
 | [`sdb_secrets()`](#sdb_secrets) | Defined secrets (sensitive fields redacted) |
 | [`sdb_sequences()`](#sdb_sequences) | Sequences |
@@ -76,10 +79,24 @@ The following metadata functions are available:
 | [`sdb_stack_trace()`](#sdb_stack_trace) | Call stack of every server thread |
 | [`sdb_tables()`](#sdb_tables) | Base tables |
 | [`sdb_temporary_files()`](#sdb_temporary_files) | Temporary files written to disk |
+| [`sdb_triggers()`](#sdb_triggers) | Triggers defined on tables |
 | [`sdb_types()`](#sdb_types) | Data types |
 | [`sdb_variables()`](#sdb_variables) | Variables |
 | [`sdb_views()`](#sdb_views) | Views |
 
+
+## `sdb_available_metrics`
+
+The `sdb_available_metrics()` function lists the metrics the [query profiler](../../cookbook/performance/profiling.md) can collect. The [`tracked_metrics`](../../reference/settings.md#logging-metrics-and-profiling) setting selects the ones it collects.
+
+<SqlLogicTest id="sql/functions/metadata/example_033" />
+
+| Column        | Description                                                                          | Type      |
+| :------------ | :----------------------------------------------------------------------------------- | :-------- |
+| `metric_name` | The name of the metric.                                                              | `VARCHAR` |
+| `metric_type` | The type of the metric's value: `uint64`, `double`, `string` or `map`.               | `VARCHAR` |
+| `description` | A description of the metric.                                                         | `VARCHAR` |
+| `unit`        | The unit of the value, e.g., `seconds`. An empty string for a metric without a unit. | `VARCHAR` |
 
 ## `sdb_columns`
 
@@ -107,8 +124,11 @@ The `sdb_columns()` function provides metadata about the columns available in th
 | `numeric_precision`        | The number of units (in the base indicated by `numeric_precision_radix`) used for storing column values. For integral and approximate numeric types, this is the number of bits. For decimal types, this is the number of digit positions.                                                       | `INTEGER` |
 | `numeric_precision_radix`  | The number-base of the units in the `numeric_precision` column. For integral and approximate numeric types, this is `2`, indicating the precision is expressed as a number of bits. For the `decimal` type this is `10`, indicating the precision is expressed as a number of decimal positions. | `INTEGER` |
 | `numeric_scale`            | Applicable to `decimal` type. Indicates the maximum number of fractional digits (i.e., the number of digits that may appear after the decimal separator).                                                                                                                                        | `INTEGER` |
+| `tags`                     | A map of string key–value pairs.                                                                                                                                                                                                                                                                 | `MAP(VARCHAR, VARCHAR)` |
+| `is_generated`             | `true` for a [generated column](../../sql/statements/create_table/index.md#generated-columns).                                                                                                                                                                                                   | `BOOLEAN` |
+| `generation_expression`    | The expression that computes a generated column, `NULL` for other columns.                                                                                                                                                                                                                       | `VARCHAR` |
 
-The [`information_schema.columns`](../../reference/system-catalogs/information-schema.md#columns-columns) system view provides a more standardized way to obtain metadata about database columns, but the `sdb_columns` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.columns` is implemented as a query on top of `sdb_columns()`)
+The [`information_schema.columns`](../../reference/system-catalogs/information-schema.md#columns-columns) system view provides a more standardized way to obtain metadata about database columns, but the `sdb_columns` function also returns metadata about SereneDB internal objects.
 
 ## `sdb_constraints`
 
@@ -135,7 +155,7 @@ The `sdb_constraints()` function provides metadata about the constraints availab
 | `referenced_column_names`   | The column names referenced by the constraint.                                                                                 | `VARCHAR[]` |
 | `constraint_check_mode`     | When a `PRIMARY KEY` or `UNIQUE` constraint is checked: `DEFERRED` or `IMMEDIATE` if it was declared with that keyword (see [Deferred Checking](../../sql/constraints/index.md#deferred-checking)), otherwise `DEFAULT`, which is checked like `IMMEDIATE`. Always `DEFAULT` for the other constraint types. | `VARCHAR`   |
 
-The [`information_schema.referential_constraints`](../../reference/system-catalogs/information-schema.md#referential_constraints-referential-constraints) and [`information_schema.table_constraints`](../../reference/system-catalogs/information-schema.md#table_constraints-table-constraints) system views provide a more standardized way to obtain metadata about constraints, but the `sdb_constraints` function also returns metadata about SereneDB internal objects. (In fact, `information_schema.referential_constraints` and `information_schema.table_constraints` are implemented as a query on top of `sdb_constraints()`)
+The [`information_schema.referential_constraints`](../../reference/system-catalogs/information-schema.md#referential_constraints-referential-constraints) and [`information_schema.table_constraints`](../../reference/system-catalogs/information-schema.md#table_constraints-table-constraints) system views provide a more standardized way to obtain metadata about constraints, but the `sdb_constraints` function also returns metadata about SereneDB internal objects.
 
 ## `sdb_coordinate_systems`
 
@@ -158,15 +178,14 @@ The `sdb_coordinate_systems()` function lists the available [coordinate referenc
 
 ## `sdb_databases`
 
-The `sdb_databases()` function lists the databases that are accessible from within the current SereneDB process.
-Apart from the database associated at startup, the list also includes databases that were [attached](../../sql/statements/attach/index.md) later on to the SereneDB process.
+The `sdb_databases()` function lists the databases that are accessible from within the current SereneDB process. Apart from the database associated at startup, the list also includes databases that were [attached](../../sql/statements/attach/index.md) later on to the SereneDB process.
 
 <SqlLogicTest id="sql/functions/metadata/example_008" />
 
 | Column          | Description                                                                                                                | Type                    |
 | :-------------- | :------------------------------------------------------------------------------------------------------------------------- | :---------------------- |
 | `database_name` | The name of the database, or the alias if the database was attached using an ALIAS-clause.                                 | `VARCHAR`               |
-| `database_oid`  | The internal identifier of the database.                                                                                   | `VARCHAR`               |
+| `database_oid`  | The internal identifier of the database.                                                                                   | `BIGINT`                |
 | `path`          | The file path associated with the database.                                                                                | `VARCHAR`               |
 | `comment`       | A comment created by the `COMMENT ON` statement.                                                                           | `VARCHAR`               |
 | `tags`          | A map of string key–value pairs.                                                                                           | `MAP(VARCHAR, VARCHAR)` |
@@ -174,6 +193,20 @@ Apart from the database associated at startup, the list also includes databases 
 | `type`          | The type indicates the type of RDBMS implemented by the attached database. For SereneDB databases, that value is `serenedb`. | `VARCHAR`               |
 | `readonly`      | Denotes whether the database is read-only.                                                                                 | `BOOLEAN`               |
 | `options`       | The options used in the `ATTACH` statement, as a map of option names to their string values.                               | `MAP(VARCHAR, VARCHAR)` |
+
+## `sdb_external_file_cache`
+
+The `sdb_external_file_cache()` function lists the blocks of external files, such as Parquet files on an object store, that SereneDB has [cached](../../configuration/index_storage.md#caching). Only a superuser can call it.
+
+<SqlLogicTest id="sql/functions/metadata/example_034" />
+
+| Column     | Description                                                             | Type      |
+| :--------- | :---------------------------------------------------------------------- | :-------- |
+| `path`     | The path of the file.                                                   | `VARCHAR` |
+| `nr_bytes` | The size of the block in bytes.                                         | `BIGINT`  |
+| `location` | Where the block starts in the file, in bytes.                           | `BIGINT`  |
+| `loaded`   | `true` if the block is in memory.                                       | `BOOLEAN` |
+| `spilled`  | `true` if the temporary directory holds a copy of the block.            | `BOOLEAN` |
 
 ## `sdb_functions`
 
@@ -184,23 +217,26 @@ The `sdb_functions()` function provides metadata about the functions (including 
 | Column             | Description                                                                                                                                                                           | Type                    |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------- |
 | `database_name`    | The name of the database that contains this function.                                                                                                                                 | `VARCHAR`               |
-| `database_oid`     | Internal identifier of the database containing the index.                                                                                                                             | `BIGINT`                |
+| `database_oid`     | Internal identifier of the database containing the function.                                                                                                                          | `VARCHAR`               |
 | `schema_name`      | The SQL name of the schema where the function resides.                                                                                                                                | `VARCHAR`               |
 | `function_name`    | The SQL name of the function.                                                                                                                                                         | `VARCHAR`               |
-| `function_type`    | The function kind. Value is one of: `table`, `scalar`, `aggregate`, `pragma`, `macro`, `table_macro`                                                                                  | `VARCHAR`               |
-| `description`      | Description of this function (always `NULL`)                                                                                                                                          | `VARCHAR`               |
+| `alias_of`         | The function this one is another name for, such as `list_aggregate` for `list_aggr`, or `NULL`.                                                                                       | `VARCHAR`               |
+| `function_type`    | The function kind. Value is one of: `table`, `scalar`, `aggregate`, `window`, `pragma`, `macro`, `table_macro`                                                                        | `VARCHAR`               |
+| `description`      | Description of this function, or `NULL` if it has none.                                                                                                                               | `VARCHAR`               |
 | `comment`          | A comment created by the `COMMENT ON` statement.                                                                                                                                      | `VARCHAR`               |
 | `tags`             | A map of string key–value pairs.                                                                                                                                                      | `MAP(VARCHAR, VARCHAR)` |
-| `return_type`      | The logical data type name of the returned value. Applicable for scalar and aggregate functions.                                                                                      | `VARCHAR`               |
+| `return_type`      | The logical data type name of the returned value. Applicable for scalar, aggregate and window functions.                                                                              | `VARCHAR`               |
 | `parameters`       | If the function has parameters, the list of parameter names.                                                                                                                          | `VARCHAR[]`             |
 | `parameter_types`  | If the function has parameters, a list of logical data type names corresponding to the parameter list.                                                                                | `VARCHAR[]`             |
 | `varargs`          | The name of the data type in case the function has a variable number of arguments, or `NULL` if the function does not have a variable number of arguments.                            | `VARCHAR`               |
 | `macro_definition` | If this is a [macro](../../sql/statements/create_macro/index.md), the SQL expression that defines it.                                                                                 | `VARCHAR`               |
 | `has_side_effects` | `false` if this is a pure function. `true` if this function changes the database state (like sequence functions `nextval()` and `curval()`).                                          | `BOOLEAN`               |
 | `internal`         | `true` if the function is built-in (defined by SereneDB), `false` if it was defined using the [`CREATE MACRO` statement](../../sql/statements/create_macro/index.md).                 | `BOOLEAN`               |
+| `extension_name`   | The built-in module the function belongs to, such as `json` or `spatial`, or `NULL`.                                                                                                  | `VARCHAR`               |
 | `function_oid`     | The internal identifier for this function.                                                                                                                                            | `BIGINT`                |
-| `examples`         | Examples of using the function. Used to generate the documentation.                                                                                                                   | `VARCHAR[]`             |
+| `examples`         | Examples of using the function.                                                                                                                                                       | `VARCHAR[]`             |
 | `stability`        | The stability of the function (`CONSISTENT`, `VOLATILE`, `CONSISTENT_WITHIN_QUERY` or `NULL`)                                                                                         | `VARCHAR`               |
+| `categories`       | The categories of the function, such as `string` or `date`. The list is empty for a function without a category.                                                                      | `VARCHAR[]`             |
 
 ## `sdb_indexes`
 
@@ -222,7 +258,7 @@ The `sdb_indexes()` function provides metadata about secondary indexes available
 | `tags`          | A map of string key–value pairs.                                                             | `MAP(VARCHAR, VARCHAR)` |
 | `is_unique`     | `true` if the index was created with the `UNIQUE` modifier, `false` if it was not.           | `BOOLEAN`               |
 | `is_primary`    | Always `false`.                                                                              | `BOOLEAN`               |
-| `expressions`   | Always `NULL`.                                                                               | `VARCHAR`               |
+| `expressions`   | The indexed columns and expressions, such as `[id, body]`.                                   | `VARCHAR`               |
 | `sql`           | The definition of the index, expressed as a `CREATE INDEX` SQL statement.                    | `VARCHAR`               |
 
 Note that `sdb_indexes` only provides metadata about secondary indexes, i.e., those indexes created by explicit [`CREATE INDEX`](../../sql/indexes/index.md#create-index) statements. Primary keys, foreign keys, and `UNIQUE` constraints are maintained using indexes, but their details are included in the `sdb_constraints()` function.
@@ -272,7 +308,7 @@ The `sdb_jobs()` function provides metadata about the [jobs](../statements/creat
 | `run_count`          | The number of runs, scheduled and manual, since the job was created or replaced or the server started.                               | `BIGINT`      |
 | `failure_count`      | The number of those runs that failed.                                                                                                | `BIGINT`      |
 | `comment`            | Always `NULL`.                                                                                                                       | `VARCHAR`     |
-| `body`               | The statement the job runs, as normalized SQL text.                                                                                  | `VARCHAR`     |
+| `body`               | What the job runs: one statement as normalized SQL text, several statements as written.                                              | `VARCHAR`     |
 | `sql`                | The definition of the job, expressed as a `CREATE JOB` SQL statement.                                                                | `VARCHAR`     |
 
 ## `sdb_keywords`
@@ -310,7 +346,7 @@ The `sdb_logs()` function returns a table of SereneDB log entries.
 | Column       | Description                                                                                                             | Type        |
 | :----------- | :---------------------------------------------------------------------------------------------------------------------- | :---------- |
 | `context_id` | The identifier of the context of the log entry. Foreign key to the [`sdb_log_contexts`](#sdb_log_contexts) table. | `UBIGINT`   |
-| `timestamp`  | The timestamp of the log entry.                                                                                         | `TIMESTAMP` |
+| `timestamp`  | The timestamp of the log entry.                                                                                         | `TIMESTAMPTZ` |
 | `type`       | The type of the log entry.                                                                                              | `VARCHAR`   |
 | `log_level`  | The level of the log entry (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL`).                                      | `VARCHAR`   |
 | `message`    | The message of the log entry.                                                                                           | `VARCHAR`   |
@@ -323,7 +359,7 @@ The `sdb_memory()` function provides metadata about SereneDB's buffer manager.
 
 | Column                    | Description                                                                                                                                                                                                                          | Type      |
 | :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------- |
-| `tag`                     | The memory tag. It has one of the following values: `BASE_TABLE`, `HASH_TABLE`, `PARQUET_READER`, `CSV_READER`, `ORDER_BY`, `ART_INDEX`, `COLUMN_DATA`, `METADATA`, `OVERFLOW_STRINGS`, `IN_MEMORY_TABLE`, `ALLOCATOR`, `EXTENSION`. | `VARCHAR` |
+| `tag`                     | The memory tag. It has one of the following values: `BASE_TABLE`, `HASH_TABLE`, `PARQUET_READER`, `CSV_READER`, `ORDER_BY`, `ART_INDEX`, `COLUMN_DATA`, `METADATA`, `OVERFLOW_STRINGS`, `IN_MEMORY_TABLE`, `ALLOCATOR`, `EXTENSION`, `TRANSACTION`, `EXTERNAL_FILE_CACHE`, `WINDOW`, `OBJECT_CACHE`. | `VARCHAR` |
 | `memory_usage_bytes`      | The memory used (in bytes).                                                                                                                                                                                                          | `BIGINT`  |
 | `temporary_storage_bytes` | The disk storage used (in bytes).                                                                                                                                                                                                    | `BIGINT`  |
 
@@ -347,7 +383,7 @@ The `sdb_prepared_statements()` function provides metadata about the [prepared s
 | :---------------- | :----------------------------------------------------------------------------------------------------------- | :---------- |
 | `name`            | The name of the prepared statement.                                                                          | `VARCHAR`   |
 | `statement`       | The SQL statement.                                                                                           | `VARCHAR`   |
-| `parameter_types` | The expected parameter types for the statement's parameters. Currently returns `UNKNOWN` for all parameters. | `VARCHAR[]` |
+| `parameter_types` | One entry for each parameter of the statement, always `UNKNOWN`.                                             | `VARCHAR[]` |
 | `result_types`    | The types of the columns in the table returned by the prepared statement.                                    | `VARCHAR[]` |
 
 ## `sdb_profiling_settings`
@@ -378,8 +414,24 @@ The `sdb_schemas()` function provides metadata about the schemas available in th
 | `tags`          | A map of string key–value pairs.                                                             | `MAP(VARCHAR, VARCHAR)` |
 | `internal`      | `true` if this is an internal (built-in) schema, `false` if this is a user-defined schema.   | `BOOLEAN`               |
 | `sql`           | Always `NULL`                                                                                | `VARCHAR`               |
+| `parent_schema` | For a nested schema, the name of the schema that contains it, otherwise `NULL`.              | `VARCHAR`               |
+| `parent_schema_oid` | For a nested schema, the internal identifier of the schema that contains it, otherwise `NULL`. | `BIGINT`          |
 
 The [`information_schema.schemata`](../../reference/system-catalogs/information-schema.md#schemata-database-catalog-and-schema) system view provides a more standardized way to obtain metadata about database schemas.
+
+## `sdb_secret_type_parameters`
+
+The `sdb_secret_type_parameters()` function lists the parameters that [`CREATE SECRET`](../../sql/statements/create_secret/index.md) accepts for each secret type and provider.
+
+<SqlLogicTest id="sql/functions/metadata/example_035" />
+
+| Column           | Description                                      | Type      |
+| :--------------- | :----------------------------------------------- | :-------- |
+| `type`           | The name of the secret type, e.g., `s3`.         | `VARCHAR` |
+| `provider`       | The name of the secret provider, e.g., `config`. | `VARCHAR` |
+| `name`           | The name of the parameter.                       | `VARCHAR` |
+| `parameter_type` | The data type of the parameter.                  | `VARCHAR` |
+| `description`    | Always `NULL`.                                   | `VARCHAR` |
 
 ## `sdb_secret_types`
 
@@ -391,7 +443,7 @@ The `sdb_secret_types()` lists secret types that are supported in the current Se
 | :----------------- | :---------------------------------------------------------- | :-------- |
 | `type`             | The name of the secret type, e.g., `s3`.                    | `VARCHAR` |
 | `default_provider` | The default secret provider, e.g., `config`.                | `VARCHAR` |
-| `extension`        | The capability module that registered the secret type, e.g., `aws`. | `VARCHAR` |
+| `extension`        | The built-in module the secret type belongs to, e.g., `httpfs`, or `NULL`. | `VARCHAR` |
 
 ## `sdb_secrets`
 
@@ -402,12 +454,12 @@ The `sdb_secrets()` function provides metadata about the secrets available in th
 | Column          | Description                                                                                                         | Type        |
 | :-------------- | :------------------------------------------------------------------------------------------------------------------ | :---------- |
 | `name`          | The name of the secret.                                                                                             | `VARCHAR`   |
-| `type`          | The type of the secret, e.g., `S3`, `GCS`, `R2`, `AZURE`.                                                           | `VARCHAR`   |
+| `type`          | The type of the secret, e.g., `s3`, `gcs`, `r2`, `azure`.                                                           | `VARCHAR`   |
 | `provider`      | The provider of the secret.                                                                                         | `VARCHAR`   |
 | `persistent`    | Denotes whether the secret is persistent.                                                                           | `BOOLEAN`   |
 | `storage`       | The backend for storing the secret.                                                                                 | `VARCHAR`   |
 | `scope`         | The scope of the secret.                                                                                            | `VARCHAR[]` |
-| `secret_string` | Returns the content of the secret as a string. Sensitive pieces of information, e.g., the access key, are redacted. | `VARCHAR`   |
+| `secret_string` | Returns the content of the secret as a string. Passwords, secret keys and tokens are redacted; the [hidden options](../../configuration/secrets_manager.md#listing-secrets) are listed per type. | `VARCHAR`   |
 
 ## `sdb_sequences`
 
@@ -431,16 +483,14 @@ The `sdb_sequences()` function provides metadata about the sequences available i
 | `max_value`     | The maximum value of the sequence.                                                                                                  | `BIGINT`                |
 | `increment_by`  | The value that is added to the current value of the sequence to draw the next value from the sequence.                              | `BIGINT`                |
 | `cycle`         | Whether the sequence should start over when drawing the next value would result in a value outside the range.                       | `BOOLEAN`               |
-| `last_value`    | `NULL` if no value was ever drawn from the sequence using `nextval(...)`. `1` if a value was drawn.                                 | `BIGINT`                |
+| `last_value`    | The last value drawn with `nextval()` or set with `setval()`. `NULL` if no value was drawn since the sequence was created or restarted. | `BIGINT`                |
 | `sql`           | The definition of this object, expressed as SQL DDL-statement.                                                                      | `VARCHAR`               |
 
 Attributes like `temporary`, `start_value` etc. correspond to the various options available in the [`CREATE SEQUENCE`](../../sql/statements/create_sequence/index.md) statement and are documented there in full. Note that the attributes will always be filled out in the `sdb_sequences` resultset, even if they were not explicitly specified in the `CREATE SEQUENCE` statement.
 
 <DocCallout type="tip">
 
-1. The column name `last_value` suggests that it contains the last value that was drawn from the sequence, but that is not the case. It's either `NULL` if a value was never drawn from the sequence, or `1` (when there was a value drawn, ever, from the sequence).
-
-2. If the sequence cycles, then the sequence will start over from the boundary of its range, not necessarily from the value specified as start value.
+If the sequence cycles, then the sequence will start over from the boundary of its range, not necessarily from the value specified as start value.
 
 </DocCallout>
 
@@ -457,6 +507,8 @@ The `sdb_settings()` function provides metadata about the settings available in 
 | `description` | A description of the setting.                   | `VARCHAR` |
 | `input_type`  | The logical data type of the setting's value.   | `VARCHAR` |
 | `scope`       | The scope of the setting (`LOCAL` or `GLOBAL`). | `VARCHAR` |
+| `aliases`     | Other names of the setting.                     | `VARCHAR[]` |
+| `typed_value` | Current value in the setting's own type.        | `VARIANT` |
 
 The various settings are described in the [configuration page](../../reference/settings.md).
 
@@ -513,6 +565,32 @@ The `sdb_temporary_files()` function provides metadata about the temporary files
 | `path` | The name of the temporary file.          | `VARCHAR` |
 | `size` | The size in bytes of the temporary file. | `BIGINT`  |
 
+## `sdb_triggers`
+
+The `sdb_triggers()` function provides metadata about the triggers defined on tables.
+
+<SqlLogicTest id="sql/functions/metadata/example_036" />
+
+| Column               | Description                                                                         | Type                    |
+| :------------------- | :---------------------------------------------------------------------------------- | :---------------------- |
+| `database_name`      | The name of the database that contains the trigger.                                 | `VARCHAR`               |
+| `database_oid`       | Internal identifier of the database that contains the trigger.                      | `BIGINT`                |
+| `schema_name`        | The SQL name of the schema that contains the table of the trigger.                  | `VARCHAR`               |
+| `schema_oid`         | Internal identifier of the schema that contains the table of the trigger.           | `BIGINT`                |
+| `trigger_name`       | The SQL name of the trigger.                                                        | `VARCHAR`               |
+| `trigger_oid`        | Internal identifier of the trigger.                                                 | `BIGINT`                |
+| `table_name`         | The SQL name of the table the trigger is defined on.                                | `VARCHAR`               |
+| `action_timing`      | `BEFORE` or `AFTER`.                                                                | `VARCHAR`               |
+| `event_manipulation` | The statement that fires the trigger: `INSERT`, `UPDATE` or `DELETE`.               | `VARCHAR`               |
+| `columns`            | The columns listed after `UPDATE OF`. The list is empty for other triggers.         | `VARCHAR[]`             |
+| `for_each`           | `ROW` or `STATEMENT`.                                                               | `VARCHAR`               |
+| `comment`            | Always `NULL`.                                                                      | `VARCHAR`               |
+| `tags`               | A map of string key–value pairs.                                                    | `MAP(VARCHAR, VARCHAR)` |
+| `temporary`          | `true` if the trigger is defined on a temporary table.                              | `BOOLEAN`               |
+| `sql`                | The definition of the trigger, expressed as a `CREATE TRIGGER` SQL statement.       | `VARCHAR`               |
+
+The [`information_schema.triggers`](../../reference/system-catalogs/information-schema.md#triggers) system view provides a more standardized way to obtain metadata about triggers.
+
 ## `sdb_types`
 
 The `sdb_types()` function provides metadata about the data types available in the SereneDB instance.
@@ -523,7 +601,7 @@ The `sdb_types()` function provides metadata about the data types available in t
 | :-------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------- |
 | `database_name` | The name of the database that contains this schema.                                                                                                                                                                                                               | `VARCHAR`               |
 | `database_oid`  | Internal identifier of the database that contains the data type.                                                                                                                                                                                                  | `BIGINT`                |
-| `schema_name`   | The SQL name of the schema containing the type definition. Always `main`.                                                                                                                                                                                         | `VARCHAR`               |
+| `schema_name`   | The SQL name of the schema containing the type definition.                                                                                                                                                                                                        | `VARCHAR`               |
 | `schema_oid`    | Internal identifier of the schema object.                                                                                                                                                                                                                         | `BIGINT`                |
 | `type_name`     | The name or alias of this data type.                                                                                                                                                                                                                              | `VARCHAR`               |
 | `type_oid`      | The internal identifier of the data type object. If `NULL`, then this is an alias of the type (as identified by the value in the `logical_type` column).                                                                                                          | `BIGINT`                |
@@ -533,7 +611,11 @@ The `sdb_types()` function provides metadata about the data types available in t
 | `comment`       | A comment created by the `COMMENT ON` statement.                                                                                                                                                                                                                  | `VARCHAR`               |
 | `tags`          | A map of string key–value pairs.                                                                                                                                                                                                                                  | `MAP(VARCHAR, VARCHAR)` |
 | `internal`      | Whether this is an internal (built-in) or a user object.                                                                                                                                                                                                          | `BOOLEAN`               |
-| `labels`        | Labels for categorizing types. Used for generating the documentation.                                                                                                                                                                                             | `VARCHAR[]`             |
+| `extension_name` | The built-in module the type belongs to, such as `json` or `spatial`, or `NULL`.                                                                                                                                                                                  | `VARCHAR`               |
+| `labels`        | The values of an `ENUM` type, `NULL` for other types.                                                                                                                                                                                                             | `VARCHAR[]`             |
+| `parameters`    | The names of the parameters the type takes, such as `width` and `scale` for `decimal`.                                                                                                                                                                            | `VARCHAR[]`             |
+| `parameter_types` | The data types of those parameters.                                                                                                                                                                                                                               | `VARCHAR[]`             |
+| `varargs`       | For a type that takes any number of parameters, such as `struct`, the data type of those parameters, otherwise `NULL`.                                                                                                                                            | `VARCHAR`               |
 
 ## `sdb_variables`
 
@@ -567,5 +649,6 @@ The `sdb_views()` function provides metadata about the views available in the Se
 | `temporary`     | `true` if this is a temporary view. Temporary views are not persistent and are only visible within the current connection. | `BOOLEAN`               |
 | `column_count`  | The number of columns defined by this view object.                                                                         | `BIGINT`                |
 | `sql`           | The definition of this object, expressed as SQL DDL-statement.                                                             | `VARCHAR`               |
+| `is_bound`      | `true` if the columns of the view are known. If `false`, `column_count` is `NULL`.                                         | `BOOLEAN`               |
 
 The [`information_schema.tables`](../../reference/system-catalogs/information-schema.md#tables-tables-and-views) system view provides a more standardized way to obtain metadata about database views that also includes base tables. But the resultset returned by `sdb_views` contains also definitions of internal view objects as well as a few columns that are not included in `information_schema.tables`.

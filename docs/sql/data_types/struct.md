@@ -87,7 +87,7 @@ The same can be achieved with the star notation (`*`), which additionally allows
 <SqlLogicTest id="sql/data_types/struct/example_014" />
 
 <DocCallout type="attention">
-The star notation is currently limited to top-level struct columns and non-aggregate expressions.
+The star notation works only on top-level struct columns and in non-aggregate expressions.
 </DocCallout>
 
 ## Dot Notation Order of Operations

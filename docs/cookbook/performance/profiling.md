@@ -40,7 +40,7 @@ Prepending a query with `EXPLAIN ANALYZE` both pretty-prints the query plan and 
 
 Note that the **cumulative** wall-clock time that is spent on every operator is shown. When multiple threads are processing the query in parallel, the total processing time of the query may be lower than the sum of all the times spent on the individual operators.
 
-For brevity, the samples on this page omit the optimizer and planner timing breakdown that `EXPLAIN ANALYZE` prints between the total time and the operator tree.
+The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
 For multi-file reads (e.g., reading multiple Parquet files), the output includes the file names being read.
 

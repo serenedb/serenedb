@@ -10,7 +10,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 `minhash` reduces a list of tokens to a compact [MinHash](https://en.wikipedia.org/wiki/MinHash) signature that approximates the *set* of those tokens. Two texts with similar token sets produce overlapping signatures, so comparing signatures estimates their Jaccard similarity cheaply — the basis for approximate deduplication and near-duplicate detection across large collections.
 
-There is no `minhash` dictionary template, and `NUMHASHES` is not an option of any template. What replaced it is a scalar function, `minhash(tokens, num_hashes)`, which returns the signature as a `LIST(BLOB)`. Signatures are built by calling that function — inside an indexed expression, or as a [`sql`](../../../statements/create_text_search_dictionary/sql.md) stage of a dictionary, `AS (lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16))` — and matched as ordinary keyword terms. Signature components are opaque hash values, not readable words: you never search them by hand; you compare whole signatures.
+There is no `minhash` dictionary template, and `NUMHASHES` is not an option of any template. Use the scalar function `minhash(tokens, num_hashes)`, which returns the signature as a `LIST(BLOB)`. Signatures are built by calling that function — inside an indexed expression, or as a [`sql`](../../../statements/create_text_search_dictionary/sql.md) stage of a dictionary, `AS (lambda x: minhash(regexp_split_to_array(lower(x), '\W+'), 16))` — and matched as ordinary keyword terms. Signature components are opaque hash values, not readable words: you never search them by hand; you compare whole signatures.
 
 Three of four tokens shared means three of four signature components shared; an unrelated set shares none:
 
@@ -56,7 +56,7 @@ WHERE minhash(regexp_split_to_array(lower(body), '\W+'), 16)
 
 The second argument of [`ts_any`](../full-text.md#ts_any) is how many signature components must match, so it is the similarity threshold; [`ts_all`](../full-text.md#ts_all) requires all of them. A `min_match` above the number of components the query produced is clamped to that number, so it means "all of them". The query expression must be the indexed one: the same text hashed with a different `num_hashes` is a different expression, and the query fails with `@@ requires an inverted-indexed column on one side`.
 
-An indexed expression is evaluated without a client context, so it must be context-free — `ts_lexize` inside one is rejected with `Cannot use ts_lexize in this context`.
+A dictionary can split the text too: index `(minhash(ts_lexize('mh_words', body), 16))`, where [`ts_lexize`](../full-text.md#ts_lexize) runs the dictionary `mh_words`, and repeat the expression in the query. The index then depends on the dictionary: `DROP TEXT SEARCH DICTIONARY mh_words` fails while the index exists, and with `CASCADE` it drops the index too. A function that is not immutable, such as `now()`, is rejected in an indexed expression.
 
 ### Hashing inside a sql dictionary
 

@@ -24,7 +24,7 @@ Write a table to a Hive partitioned dataset of GZIP-compressed CSV files, settin
 
 ## Partitioned Writes
 
-When the `PARTITION_BY` clause is specified for the [`COPY` statement](../../sql/statements/copy/index.md), the files are written in a [Hive partitioned](./hive_partitioning.md) folder hierarchy. The target is the name of the root directory (in the example above: `orders`). The files are written in-order in the file hierarchy. Currently, one file is written per thread to each directory.
+When the `PARTITION_BY` clause is specified for the [`COPY` statement](../../sql/statements/copy/index.md), the files are written in a [Hive partitioned](./hive_partitioning.md) folder hierarchy. The target is the name of the root directory (in the example above: `orders`). The files are written in-order in the file hierarchy. Each thread writes one file to each directory.
 
 ```text
 orders

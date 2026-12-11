@@ -434,7 +434,7 @@ SearchTableEntry::SearchTableEntry(
   }
   BindOptions(*transaction.context, base.options, base.oid == 0);
   _options = ResolveOptions(base.options);
-  _sort_keys = ResolveSortKeys(_columns, base.sort_keys);
+  _sort_keys = ResolveSortKeys(*transaction.context, _columns, base.sort_keys);
   const bool fresh = !_storage;
   if (fresh) {
     auto& serene = catalog.Cast<SereneDBCatalog>();

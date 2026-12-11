@@ -22,6 +22,7 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/column_list.hpp>
 #include <iresearch/parser/result_modifier.hpp>
 #include <span>
@@ -36,7 +37,7 @@ struct SortKey {
 };
 
 std::vector<SortKey> ResolveSortKeys(
-  const duckdb::ColumnList& columns,
+  duckdb::ClientContext& context, const duckdb::ColumnList& columns,
   std::span<const duckdb::OrderByNode> orders);
 
 duckdb::vector<duckdb::OrderByNode> SortOrdersOf(

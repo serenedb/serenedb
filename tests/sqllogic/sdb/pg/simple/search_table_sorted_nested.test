@@ -82,7 +82,7 @@ wrong
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY k DESC NULLS FIRST) AS logical
+         row_number() OVER (ORDER BY k DESC NULLS LAST) AS logical
   FROM srtn_struct) WHERE physical <> logical;
 ----
 misplaced
@@ -164,7 +164,7 @@ wrong
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY k DESC NULLS FIRST) AS logical
+         row_number() OVER (ORDER BY k DESC NULLS LAST) AS logical
   FROM srtn_array) WHERE physical <> logical;
 ----
 misplaced
@@ -334,7 +334,7 @@ wrong
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY g ASC NULLS LAST, k DESC NULLS FIRST) AS logical
+         row_number() OVER (ORDER BY g ASC NULLS LAST, k DESC NULLS LAST) AS logical
   FROM srtn_mixed) WHERE physical <> logical;
 ----
 misplaced

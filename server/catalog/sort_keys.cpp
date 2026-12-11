@@ -24,6 +24,7 @@
 
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -64,8 +65,9 @@ bool OrdersThroughConversion(const duckdb::LogicalType& type) {
 }  // namespace
 
 std::vector<SortKey> ResolveSortKeys(
-  const duckdb::ColumnList& columns,
+  duckdb::ClientContext& context, const duckdb::ColumnList& columns,
   std::span<const duckdb::OrderByNode> orders) {
+  const auto& config = duckdb::DBConfig::GetConfig(context);
   std::vector<SortKey> keys;
   keys.reserve(orders.size());
   for (const auto& order : orders) {
@@ -104,14 +106,10 @@ std::vector<SortKey> ResolveSortKeys(
         ERR_MSG("SORTED BY cannot use column \"", name.GetIdentifierName(),
                 "\" of type ", column.Type().ToString()));
     }
-    const bool desc = order.type == duckdb::OrderType::DESCENDING;
-    keys.emplace_back(
-      column.Logical(),
-      desc ? duckdb::OrderType::DESCENDING : duckdb::OrderType::ASCENDING,
-      order.null_order != duckdb::OrderByNullType::ORDER_DEFAULT
-        ? order.null_order
-      : desc ? duckdb::OrderByNullType::NULLS_FIRST
-             : duckdb::OrderByNullType::NULLS_LAST);
+    const auto direction = config.ResolveOrder(context, order.type);
+    keys.emplace_back(column.Logical(), direction,
+                      config.ResolveNullOrder(context, direction,
+                                              order.null_order));
   }
   return keys;
 }

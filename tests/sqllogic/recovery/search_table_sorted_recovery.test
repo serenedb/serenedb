@@ -1,7 +1,13 @@
 control substitution on
 
 statement ok
+SET SESSION default_null_order = 'NULLS_FIRST';
+
+statement ok
 CREATE TABLE srr (k INTEGER, v VARCHAR) SORTED BY (k DESC) WITH (compaction_interval = 0);
+
+statement ok
+RESET SESSION default_null_order;
 
 statement ok
 INSERT INTO srr SELECT (i * 7) % 13, 'v' || i FROM range(200) t(i);
@@ -44,7 +50,7 @@ srr_log	CREATE TABLE public.srr_log(a INTEGER, b TIMESTAMP) SORTED BY (a ASC NUL
 
 connection after_crash
 statement ok
-INSERT INTO srr SELECT (i * 5) % 11, 'w' || i FROM range(100) t(i);
+INSERT INTO srr SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE (i * 5) % 11 END, 'w' || i FROM range(100) t(i);
 
 
 connection after_crash

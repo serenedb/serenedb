@@ -7,7 +7,7 @@ query
 SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE table_name = 'srt_small';
 ----
 definition
-CREATE TABLE public.srt_small(a INTEGER, b VARCHAR) SORTED BY (a ASC NULLS FIRST, b DESC NULLS FIRST)
+CREATE TABLE public.srt_small(a INTEGER, b VARCHAR) SORTED BY (a ASC NULLS FIRST, b DESC NULLS LAST)
 
 statement ok
 INSERT INTO srt_small VALUES (2, 'x'), (NULL, 'y'), (1, 'b'), (2, NULL), (1, 'c'), (NULL, NULL), (2, 'y');
@@ -19,13 +19,13 @@ query
 SELECT a, b FROM srt_small ORDER BY rowid;
 ----
 a	b
-NULL	NULL
 NULL	y
+NULL	NULL
 1	c
 1	b
-2	NULL
 2	y
 2	x
+2	NULL
 
 statement ok
 ALTER TABLE srt_small RENAME COLUMN a TO a2;
@@ -34,7 +34,7 @@ query
 SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE table_name = 'srt_small';
 ----
 definition
-CREATE TABLE public.srt_small(a2 INTEGER, b VARCHAR) SORTED BY (a2 ASC NULLS FIRST, b DESC NULLS FIRST)
+CREATE TABLE public.srt_small(a2 INTEGER, b VARCHAR) SORTED BY (a2 ASC NULLS FIRST, b DESC NULLS LAST)
 
 statement ok
 INSERT INTO srt_small VALUES (0, 'z'), (NULL, 'a');
@@ -61,7 +61,7 @@ query
 SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE table_name = 'srt';
 ----
 definition
-CREATE TABLE public.srt(k INTEGER, ts TIMESTAMP, body VARCHAR, n INTEGER) SORTED BY (k DESC NULLS FIRST, ts ASC NULLS LAST)
+CREATE TABLE public.srt(k INTEGER, ts TIMESTAMP, body VARCHAR, n INTEGER) SORTED BY (k DESC NULLS LAST, ts ASC NULLS LAST)
 
 statement ok
 INSERT INTO srt SELECT CASE WHEN i % 10 = 0 THEN NULL ELSE (i * 7919) % 101 END, TIMESTAMP '2026-01-01' + to_seconds(i), 'row ' || i, i FROM range(5000) t(i);
@@ -81,7 +81,7 @@ n	distinct_n	null_keys
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS physical,
-         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k DESC NULLS FIRST, ts ASC NULLS LAST) AS logical
+         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k DESC NULLS LAST, ts ASC NULLS LAST) AS logical
   FROM srt) WHERE physical <> logical;
 ----
 misplaced
@@ -124,7 +124,7 @@ n
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS physical,
-         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k DESC NULLS FIRST, ts ASC NULLS LAST) AS logical
+         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k DESC NULLS LAST, ts ASC NULLS LAST) AS logical
   FROM srt) WHERE physical <> logical;
 ----
 misplaced
@@ -142,7 +142,7 @@ segments	n
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY k DESC NULLS FIRST, ts ASC NULLS LAST) AS logical
+         row_number() OVER (ORDER BY k DESC NULLS LAST, ts ASC NULLS LAST) AS logical
   FROM srt) WHERE physical <> logical;
 ----
 misplaced
@@ -166,7 +166,7 @@ segments	n
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY k DESC NULLS FIRST, ts ASC NULLS LAST) AS logical
+         row_number() OVER (ORDER BY k DESC NULLS LAST, ts ASC NULLS LAST) AS logical
   FROM srt) WHERE physical <> logical;
 ----
 misplaced
@@ -203,7 +203,7 @@ query
 SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'srt_rep';
 ----
 definition
-CREATE TABLE public.srt_rep(k INTEGER, n INTEGER) SORTED BY (k ASC NULLS LAST, k DESC NULLS FIRST)
+CREATE TABLE public.srt_rep(k INTEGER, n INTEGER) SORTED BY (k ASC NULLS LAST, k DESC NULLS LAST)
 
 statement ok
 INSERT INTO srt_rep SELECT CASE WHEN i % 10 = 0 THEN NULL ELSE (i * 7919) % 101 END, i FROM range(3000) t(i);
@@ -226,7 +226,7 @@ segments	n
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS physical,
-         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k ASC NULLS LAST, k DESC NULLS FIRST, rowid) AS logical
+         row_number() OVER (PARTITION BY rowid >> 32 ORDER BY k ASC NULLS LAST, k DESC NULLS LAST, rowid) AS logical
   FROM srt_rep) WHERE physical <> logical;
 ----
 misplaced
@@ -244,7 +244,7 @@ segments	n
 query
 SELECT count(*) AS misplaced FROM (
   SELECT row_number() OVER (ORDER BY rowid) AS physical,
-         row_number() OVER (ORDER BY k ASC NULLS LAST, k DESC NULLS FIRST, rowid) AS logical
+         row_number() OVER (ORDER BY k ASC NULLS LAST, k DESC NULLS LAST, rowid) AS logical
   FROM srt_rep) WHERE physical <> logical;
 ----
 misplaced
@@ -252,6 +252,89 @@ misplaced
 
 statement ok
 DROP TABLE srt_rep;
+
+statement ok
+CREATE TABLE srt_default (k INTEGER, n INTEGER)
+  SORTED BY (k DESC)
+  WITH (compaction_interval = 0);
+
+query
+SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'srt_default';
+----
+definition
+CREATE TABLE public.srt_default(k INTEGER, n INTEGER) SORTED BY (k DESC NULLS LAST)
+
+statement ok
+INSERT INTO srt_default VALUES (1, 1), (NULL, 2), (3, 3), (NULL, 4), (2, 5);
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_default;
+
+query
+SELECT k FROM srt_default ORDER BY rowid;
+----
+k
+3
+2
+1
+NULL
+NULL
+
+query
+SELECT k FROM srt_default ORDER BY k DESC;
+----
+k
+3
+2
+1
+NULL
+NULL
+
+statement ok
+DROP TABLE srt_default;
+
+statement ok
+SET SESSION default_order = 'DESC';
+
+statement ok
+SET SESSION default_null_order = 'NULLS_FIRST_ON_ASC_LAST_ON_DESC';
+
+statement ok
+CREATE TABLE srt_session (a INTEGER, b INTEGER, c INTEGER)
+  SORTED BY (a, b ASC, c NULLS FIRST)
+  WITH (compaction_interval = 0);
+
+statement ok
+RESET SESSION default_order;
+
+statement ok
+RESET SESSION default_null_order;
+
+query
+SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'srt_session';
+----
+definition
+CREATE TABLE public.srt_session(a INTEGER, b INTEGER, c INTEGER) SORTED BY (a DESC NULLS LAST, b ASC NULLS FIRST, c DESC NULLS FIRST)
+
+statement ok
+INSERT INTO srt_session VALUES (1, 1, 1), (NULL, 2, 1), (2, NULL, 1), (2, 1, NULL), (2, 1, 2), (NULL, NULL, 1);
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_session;
+
+query
+SELECT a, b, c FROM srt_session ORDER BY rowid;
+----
+a	b	c
+2	NULL	1
+2	1	NULL
+2	1	2
+1	1	1
+NULL	NULL	1
+NULL	2	1
+
+statement ok
+DROP TABLE srt_session;
 
 statement error
 CREATE TABLE srt_bad (a INTEGER) SORTED BY (b);

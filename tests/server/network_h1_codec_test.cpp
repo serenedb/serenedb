@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,32 +43,31 @@ std::string Flatten(sdb::message::SequenceView view) {
 }
 
 struct HeadResult {
+  std::deque<std::string> pieces;
   bool ok = false;
   bool cont = false;
   int error = 0;
   uint64_t content_length = 0;
   bool chunked = false;
   bool keep_alive = false;
+  size_t head_size = 0;
   HttpRequest request;
 };
 
-HeadResult DriveHead(H1Codec& codec, std::string_view input,
-                     size_t chunk_size) {
-  std::string buffer;
-  size_t offset = 0;
+HeadResult DriveHead(H1Codec& codec, std::string_view input, size_t chunk_size,
+                     bool scattered = false) {
   HeadResult result;
-  for (;;) {
-    if (buffer.empty()) {
-      if (offset >= input.size()) {
-        break;
-      }
-      const size_t take = std::min(chunk_size, input.size() - offset);
-      buffer.append(input.data() + offset, take);
-      offset += take;
+  size_t offset = 0;
+  while (offset < input.size()) {
+    std::string_view piece =
+      input.substr(offset, std::min(chunk_size, input.size() - offset));
+    if (scattered) {
+      piece = result.pieces.emplace_back(piece);
     }
-    const auto fed = codec.ParseHead(buffer);
-    buffer.erase(0, fed.consumed);
+    const auto fed = codec.ParseHead(piece);
+    offset += fed.consumed;
     if (fed.event == H1Event::Head || fed.event == H1Event::Continue) {
+      result.head_size = codec.HeadSize();
       result.ok = true;
       result.cont = fed.event == H1Event::Continue;
       result.content_length = codec.ContentLength();
@@ -88,21 +88,74 @@ HeadResult DriveHead(H1Codec& codec, std::string_view input,
 
 TEST(NetworkH1Codec, HeadFragmentationInvariant) {
   const std::string_view request =
-    "GET /path?q=1 HTTP/1.1\r\n"
+    "GET /path/longer-than-any-inline-string?q=1 HTTP/1.1\r\n"
     "Host: example\r\n"
     "X-Trace: abc\r\n"
+    "X-Request-Identifier: 0123456789abcdef0123456789abcdef\r\n"
     "\r\n";
-  for (const size_t chunk : {size_t{1}, size_t{3}, size_t{7}, size_t{4096}}) {
-    H1Codec codec;
-    const HeadResult result = DriveHead(codec, request, chunk);
-    ASSERT_TRUE(result.ok) << "chunk=" << chunk;
-    EXPECT_EQ(result.request.method, HttpMethod::Get);
-    EXPECT_EQ(result.request.target, "/path?q=1");
-    EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
-    EXPECT_EQ(result.request.Header("x-trace"), "abc");
-    EXPECT_EQ(result.content_length, 0u);
-    EXPECT_FALSE(result.chunked);
-    EXPECT_TRUE(result.keep_alive);
+  for (const bool scattered : {false, true}) {
+    for (const size_t chunk : {size_t{1}, size_t{3}, size_t{7}, size_t{4096}}) {
+      H1Codec codec;
+      const HeadResult result = DriveHead(codec, request, chunk, scattered);
+      ASSERT_TRUE(result.ok) << "chunk=" << chunk;
+      EXPECT_EQ(result.request.method, HttpMethod::Get);
+      EXPECT_EQ(result.request.target,
+                "/path/longer-than-any-inline-string?q=1");
+      EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
+      EXPECT_EQ(result.request.Header("x-trace"), "abc");
+      EXPECT_EQ(result.request.Header("x-request-identifier"),
+                "0123456789abcdef0123456789abcdef");
+      EXPECT_EQ(result.content_length, 0u);
+      EXPECT_FALSE(result.chunked);
+      EXPECT_TRUE(result.keep_alive);
+      EXPECT_EQ(result.head_size, request.size());
+    }
+  }
+}
+
+TEST(NetworkH1Codec, HeadViewsInput) {
+  const std::string_view request =
+    "GET /views HTTP/1.1\r\nHost: example\r\nX-Trace: abc\r\n\r\n";
+  H1Codec codec;
+  const HeadResult result = DriveHead(codec, request, 5);
+  ASSERT_TRUE(result.ok);
+  EXPECT_EQ(result.request.target.data(), request.data() + 4);
+  EXPECT_EQ(result.request.Header("x-trace").data(),
+            request.data() + request.find("abc"));
+}
+
+TEST(NetworkH1Codec, OwnHeadOutlivesInput) {
+  std::string input =
+    "POST /owned/target HTTP/1.1\r\nHost: example\r\n"
+    "X-Long: 0123456789abcdef0123456789abcdef\r\n"
+    "Transfer-Encoding: chunked\r\n\r\n";
+  H1Codec codec;
+  HeadResult result = DriveHead(codec, input, 7);
+  ASSERT_TRUE(result.ok);
+  EXPECT_TRUE(result.chunked);
+  codec.OwnHead(result.request);
+  std::ranges::fill(input, '#');
+  EXPECT_EQ(result.request.target, "/owned/target");
+  EXPECT_EQ(result.request.Header(HttpHeader::Host), "example");
+  EXPECT_EQ(result.request.Header("x-long"),
+            "0123456789abcdef0123456789abcdef");
+  EXPECT_EQ(result.request.Header(HttpHeader::TransferEncoding), "chunked");
+}
+
+TEST(NetworkH1Codec, ReadableViewFromOffset) {
+  sdb::message::Buffer buffer{16, 16};
+  const std::string_view data = "head-bytes|body-across-several-chunks";
+  for (size_t offset = 0; offset < data.size();) {
+    const auto span = buffer.Reserve(1);
+    const size_t take = std::min(span.size(), data.size() - offset);
+    std::copy_n(data.data() + offset, take, span.data());
+    buffer.CommitWrite(take);
+    offset += take;
+  }
+  for (size_t skip = 0; skip <= data.size(); ++skip) {
+    EXPECT_EQ(Flatten(buffer.ReadableView(skip, data.size() - skip)),
+              data.substr(skip))
+      << "skip=" << skip;
   }
 }
 

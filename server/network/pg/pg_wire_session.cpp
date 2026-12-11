@@ -1858,7 +1858,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
     std::array<uint8_t, kHeader> head;
     {
       size_t off = 0;
-      for (const auto buffer : this->_recv.ReadableView(kHeader)) {
+      for (const auto buffer : this->_recv.ReadableView(0, kHeader)) {
         std::memcpy(head.data() + off, buffer.data(), buffer.size());
         off += buffer.size();
       }

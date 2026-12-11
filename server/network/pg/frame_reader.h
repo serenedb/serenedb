@@ -71,7 +71,7 @@ class FrameReader {
   // Copy the first `n` readable bytes (which may span chunks) into `dst`.
   void CopyInto(uint8_t* dst, size_t n) const {
     size_t offset = 0;
-    for (const auto buffer : _recv.ReadableView(n)) {
+    for (const auto buffer : _recv.ReadableView(0, n)) {
       std::memcpy(dst + offset, buffer.data(), buffer.size());
       offset += buffer.size();
     }

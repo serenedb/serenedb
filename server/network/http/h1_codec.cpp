@@ -70,39 +70,48 @@ int H1Codec::Fail(http::HttpStatus status) noexcept {
   return HPE_USER;
 }
 
+int H1Codec::Append(Range& to, const char* at, size_t length) noexcept {
+  const size_t end =
+    _head_size + static_cast<size_t>(at - _input.data()) + length;
+  if (end > _limits.max_head_bytes) {
+    return Fail(http::HttpStatus::RequestHeaderFieldsTooLarge);
+  }
+  if (to.size == 0) {
+    to.offset = static_cast<uint32_t>(end - length);
+  }
+  to.size += static_cast<uint32_t>(length);
+  return HPE_OK;
+}
+
+void H1Codec::ViewHead(const char* head) noexcept {
+  const auto view = [head](Range range) {
+    return std::string_view{head + range.offset, range.size};
+  };
+  _target_view = view(_target);
+  for (size_t i = 0; i != _ranges.size(); ++i) {
+    _fields[i].raw = view(_ranges[i].raw);
+    _fields[i].value = view(_ranges[i].value);
+  }
+}
+
 int H1Codec::OnUrl(llhttp_t* parser, const char* at, size_t length) {
   auto* self = static_cast<H1Codec*>(parser->data);
-  self->_head_bytes += length;
-  if (self->_head_bytes > self->_limits.max_head_bytes) {
-    return self->Fail(http::HttpStatus::RequestHeaderFieldsTooLarge);
-  }
-  self->_target.append(at, length);
-  return HPE_OK;
+  return self->Append(self->_target, at, length);
 }
 
 int H1Codec::OnHeaderField(llhttp_t* parser, const char* at, size_t length) {
   auto* self = static_cast<H1Codec*>(parser->data);
-  self->_head_bytes += length;
-  if (self->_head_bytes > self->_limits.max_head_bytes) {
-    return self->Fail(http::HttpStatus::RequestHeaderFieldsTooLarge);
-  }
-  if (self->_last_was_value || self->_fields.empty()) {
-    self->_fields.emplace_back();
+  if (self->_last_was_value || self->_ranges.empty()) {
+    self->_ranges.emplace_back();
     self->_last_was_value = false;
   }
-  self->_fields.back().raw.append(at, length);
-  return HPE_OK;
+  return self->Append(self->_ranges.back().raw, at, length);
 }
 
 int H1Codec::OnHeaderValue(llhttp_t* parser, const char* at, size_t length) {
   auto* self = static_cast<H1Codec*>(parser->data);
-  self->_head_bytes += length;
-  if (self->_head_bytes > self->_limits.max_head_bytes) {
-    return self->Fail(http::HttpStatus::RequestHeaderFieldsTooLarge);
-  }
-  self->_fields.back().value.append(at, length);
   self->_last_was_value = true;
-  return HPE_OK;
+  return self->Append(self->_ranges.back().value, at, length);
 }
 
 int H1Codec::OnHeadersComplete(llhttp_t* parser) {
@@ -113,14 +122,20 @@ int H1Codec::OnHeadersComplete(llhttp_t* parser) {
   if (self->_content_length > self->_limits.max_body_bytes) {
     return self->Fail(http::HttpStatus::ContentTooLarge);
   }
+  const char* head = self->_pieces.front().data();
+  if (self->_pieces.size() != 1) {
+    for (const auto piece : self->_pieces) {
+      self->_owned.append(piece);
+    }
+    head = self->_owned.data();
+  }
+  self->_fields.resize(self->_ranges.size());
+  self->ViewHead(head);
   std::string_view expect;
   for (auto& field : self->_fields) {
     field.name = InternHeader(field.raw);
-    if (field.name != HttpHeader::Unknown) {
-      if (field.name == HttpHeader::Expect) {
-        expect = field.value;
-      }
-      field.raw.clear();
+    if (field.name == HttpHeader::Expect) {
+      expect = field.value;
     }
   }
   if (!expect.empty()) {
@@ -162,23 +177,37 @@ H1FeedResult H1Codec::ParseHead(std::string_view input) noexcept {
     return {0, H1Event::Error};
   }
   _event = H1Event::NeedMore;
+  _input = input;
+  if (!_pieces.empty() &&
+      _pieces.back().data() + _pieces.back().size() == input.data()) {
+    _pieces.back() = {_pieces.back().data(),
+                      _pieces.back().size() + input.size()};
+  } else {
+    _pieces.push_back(input);
+  }
   const llhttp_errno_t err =
     llhttp_execute(&_parser, input.data(), input.size());
   if (err == HPE_PAUSED) {
     _paused = true;
     const auto consumed =
       static_cast<size_t>(llhttp_get_error_pos(&_parser) - input.data());
+    _head_size += consumed;
     return {consumed, _event};
   }
-  if (err != HPE_OK) {
-    if (_error_status == http::HttpStatus::None) {
-      _error_status = http::HttpStatus::BadRequest;
+  if (err == HPE_OK) {
+    _head_size += input.size();
+    if (_head_size <= _limits.max_head_bytes) {
+      return {input.size(), H1Event::NeedMore};
     }
-    const auto consumed =
-      static_cast<size_t>(llhttp_get_error_pos(&_parser) - input.data());
-    return {consumed, H1Event::Error};
+    _error_status = http::HttpStatus::RequestHeaderFieldsTooLarge;
+    return {input.size(), H1Event::Error};
   }
-  return {input.size(), H1Event::NeedMore};
+  if (_error_status == http::HttpStatus::None) {
+    _error_status = http::HttpStatus::BadRequest;
+  }
+  const auto consumed =
+    static_cast<size_t>(llhttp_get_error_pos(&_parser) - input.data());
+  return {consumed, H1Event::Error};
 }
 
 H1BodyResult H1Codec::DecodeBody(std::string_view input,
@@ -215,19 +244,31 @@ H1BodyResult H1Codec::DecodeBody(std::string_view input,
 HttpRequest H1Codec::TakeHead() noexcept {
   HttpRequest request;
   request.method = MapMethod(llhttp_get_method(&_parser));
-  request.target = std::move(_target);
-  request.headers = std::move(_fields);
+  request.target = _target_view;
+  request.headers = _fields;
   request.keep_alive = _keep_alive;
   return request;
 }
 
+void H1Codec::OwnHead(HttpRequest& request) {
+  if (_owned.empty()) {
+    _owned.assign(_pieces.front().data(), _head_size);
+    ViewHead(_owned.data());
+    request.target = _target_view;
+  }
+}
+
 void H1Codec::Reset() noexcept {
   llhttp_reset(&_parser);
-  _target.clear();
+  _pieces.clear();
+  _owned.clear();
+  _target = {};
+  _target_view = {};
+  _ranges.clear();
   _fields.clear();
   _content_length = 0;
   _body_bytes = 0;
-  _head_bytes = 0;
+  _head_size = 0;
   _body_out = nullptr;
   _chunked = false;
   _last_was_value = false;

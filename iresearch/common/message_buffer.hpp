@@ -99,8 +99,8 @@ public:
 		return _next;
 	}
 
-	std::span<const uint8_t> Data(size_t end) const {
-		return {Bytes() + _begin, end - _begin};
+	std::span<const uint8_t> Data(size_t begin, size_t end) const {
+		return {Bytes() + begin, end - begin};
 	}
 	uint8_t *WritableData() {
 		return reinterpret_cast<uint8_t *>(this + 1);
@@ -168,7 +168,7 @@ public:
 		}
 		value_type operator*() const {
 			D_ASSERT(_it != _end);
-			return _it.chunk->Data(_it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
+			return _it.chunk->Data(_it.in_chunk, _it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
 		}
 		bool operator==(const ConstIterator &it) const = default;
 
@@ -283,7 +283,7 @@ public:
 	}
 
 	size_t ReadableSize() noexcept;
-	SequenceView ReadableView(size_t length) noexcept;
+	SequenceView ReadableView(size_t offset, size_t length) noexcept;
 
 	SequenceView Written() const noexcept {
 		return SequenceView {BufferOffset {_head, _head->GetBegin()}, BufferOffset {_tail, _tail->GetEnd()}};

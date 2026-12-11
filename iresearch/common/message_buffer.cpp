@@ -89,7 +89,7 @@ std::string_view Buffer::Front() noexcept {
 	while (_consumed && _head != _consumed.chunk && _head->GetBegin() == ReadableEndOf(_head, _consumed)) {
 		Release(std::exchange(_head, _head->Next()));
 	}
-	const auto data = _head->Data(ReadableEndOf(_head, _consumed));
+	const auto data = _head->Data(_head->GetBegin(), ReadableEndOf(_head, _consumed));
 	return {reinterpret_cast<const char *>(data.data()), data.size()};
 }
 
@@ -110,10 +110,21 @@ size_t Buffer::ReadableSize() noexcept {
 	}
 }
 
-SequenceView Buffer::ReadableView(size_t length) noexcept {
+SequenceView Buffer::ReadableView(size_t offset, size_t length) noexcept {
 	RefreshReadable();
 	const Chunk *chunk = _head;
 	size_t pos = chunk->GetBegin();
+	for (;;) {
+		const size_t available = ReadableEndOf(chunk, _consumed) - pos;
+		if (offset < available || chunk == _consumed.chunk) {
+			pos += offset;
+			break;
+		}
+		offset -= available;
+		chunk = chunk->Next();
+		D_ASSERT(chunk);
+		pos = chunk->GetBegin();
+	}
 	const BufferOffset begin {chunk, pos};
 	while (length != 0) {
 		const size_t available = ReadableEndOf(chunk, _consumed) - pos;

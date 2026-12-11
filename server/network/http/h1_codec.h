@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "network/http/common.h"
@@ -64,6 +65,10 @@ class H1Codec final {
 
   [[nodiscard]] HttpRequest TakeHead() noexcept;
 
+  void OwnHead(HttpRequest& request);
+
+  [[nodiscard]] size_t HeadSize() const noexcept { return _head_size; }
+
   [[nodiscard]] H1BodyResult DecodeBody(std::string_view input,
                                         message::Writer& out) noexcept;
 
@@ -91,15 +96,31 @@ class H1Codec final {
   static int OnBody(llhttp_t* parser, const char* at, size_t length);
   static int OnMessageComplete(llhttp_t* parser);
 
+  struct Range {
+    uint32_t offset = 0;
+    uint32_t size = 0;
+  };
+  struct FieldRanges {
+    Range raw;
+    Range value;
+  };
+
   int Fail(http::HttpStatus status) noexcept;
+  int Append(Range& to, const char* at, size_t length) noexcept;
+  void ViewHead(const char* head) noexcept;
 
   H1Limits _limits;
   llhttp_t _parser;
-  std::string _target;
+  std::string_view _input;
+  std::vector<std::string_view> _pieces;
+  std::string _owned;
+  Range _target;
+  std::vector<FieldRanges> _ranges;
+  std::string_view _target_view;
   std::vector<HttpRequest::Field> _fields;
   uint64_t _content_length{0};
   uint64_t _body_bytes{0};
-  size_t _head_bytes{0};
+  size_t _head_size{0};
   message::Writer* _body_out{nullptr};
   bool _chunked{false};
   bool _last_was_value{false};

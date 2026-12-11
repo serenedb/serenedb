@@ -49,7 +49,7 @@ void Match(benchmark::State& state, HttpMethod method,
   auto& router = Router();
   HttpRequest request;
   request.method = method;
-  request.target = std::string{target};
+  request.target = target;
   for (auto _ : state) {
     benchmark::DoNotOptimize(router.Match(request));
   }

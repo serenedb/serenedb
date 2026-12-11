@@ -309,14 +309,18 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
     formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
     WriteCString(w, names[i].GetIdentifierName());
-    absl::big_endian::Store32(w.Alloc(kInt32), 0);
-    absl::big_endian::Store16(w.Alloc(kInt16), 0);
     const auto type_info = sdb::pg::Logical2Pg(types[i]);
-    absl::big_endian::Store32(w.Alloc(kInt32), sdb::pg::WireOid(type_info.oid));
-    absl::big_endian::Store16(w.Alloc(kInt16), type_info.typlen);
-    absl::big_endian::Store32(w.Alloc(kInt32), type_info.typmod);
     const auto format = i < formats.size() ? formats[i] : default_format;
-    absl::big_endian::Store16(w.Alloc(kInt16), std::to_underlying(format));
+    auto* field = w.Alloc(3 * kInt32 + 3 * kInt16);
+    absl::big_endian::Store32(field, 0);
+    absl::big_endian::Store16(field + kInt32, 0);
+    absl::big_endian::Store32(field + kInt32 + kInt16,
+                              sdb::pg::WireOid(type_info.oid));
+    absl::big_endian::Store16(field + 2 * kInt32 + kInt16, type_info.typlen);
+    absl::big_endian::Store32(field + 2 * kInt32 + 2 * kInt16,
+                              type_info.typmod);
+    absl::big_endian::Store16(field + 3 * kInt32 + 2 * kInt16,
+                              std::to_underlying(format));
   }
   prefix[0] = PQ_MSG_ROW_DESCRIPTION;
   absl::big_endian::Store32(

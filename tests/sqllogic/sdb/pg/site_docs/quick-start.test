@@ -56,7 +56,7 @@ Romance	2	7.85
 # DOCS_TEST: example_003
 
 # DOCS_TEST_RAW
-#| ALTER TABLE movies ADD COLUMN embedding FLOAT[4];
+#| ALTER TABLE movies ADD COLUMN embedding FLOAT[1536];
 #|
 #| UPDATE movies
 #| SET embedding = ai_embed(overview, 'text-embedding-3-small', 'openai');

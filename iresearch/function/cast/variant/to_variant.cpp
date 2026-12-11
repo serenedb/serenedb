@@ -10,7 +10,6 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
-#include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 
 #include "iresearch/function/cast/variant/to_variant.hpp"

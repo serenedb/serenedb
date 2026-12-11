@@ -71,9 +71,6 @@ std::string_view VarType(const absl::CommandLineFlag& flag) {
   return "string";
 }
 
-constexpr std::string_view kSecretFlags[] = {"auth_api_key",
-                                             "auth_bearer_token"};
-
 SystemRows<const absl::CommandLineFlag*> LoadFlags(SystemScan&) {
   static const auto kFlags = [] {
     auto flags = std::views::values(absl::GetAllFlags()) |
@@ -119,13 +116,7 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
   static constexpr auto kFlag = Shape<kSql, const Flag>(
     Col<"name">(
       [](const auto& row) { return std::string_view{row.flag.Name()}; }),
-    Col<"setting">([](const auto& row) -> std::string_view {
-      if (absl::c_linear_search(kSecretFlags, row.flag.Name()) &&
-          !row.Current().empty()) {
-        return "***";
-      }
-      return row.Current();
-    }),
+    Col<"setting">([](const auto& row) { return row.Current(); }),
     Col<"short_desc">([](const auto& row) { return row.flag.Help(); }),
     Col<"context">([](const auto&) { return std::string_view{"postmaster"}; }),
     Col<"vartype">([](const auto& row) { return VarType(row.flag); }),

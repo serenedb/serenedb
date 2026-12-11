@@ -37,6 +37,7 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/hyperloglog
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
+        ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
@@ -46,6 +47,7 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
         ${CMAKE_SOURCE_DIR}/third_party/vergesort
 )
+target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
 target_link_libraries(
     duckdb_deps
     INTERFACE
@@ -87,9 +89,7 @@ target_include_directories(
 target_include_directories(
     iresearch
     SYSTEM
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
-        ${CMAKE_SOURCE_DIR}/third_party/magic_enum
+    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
 )
 
 if(ARCH_AMD64)
@@ -170,6 +170,15 @@ add_subdirectory(icu)
 target_link_libraries(duckdb_static PUBLIC icu_extension)
 
 if(IRESEARCH_BENCH)
+    add_library(
+        json_serializer
+        STATIC
+        json/json_common.cpp
+        json/json_serializer.cpp
+        json/json_deserializer.cpp
+    )
+    target_link_libraries(json_serializer PUBLIC duckdb_static)
+    target_link_libraries(iresearch PUBLIC json_serializer)
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR

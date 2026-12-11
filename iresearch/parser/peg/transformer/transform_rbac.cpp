@@ -506,7 +506,7 @@ RoleSpec PEGTransformerFactory::TransformOwnerRoleSpec(PEGTransformer &transform
 	if (role.type != ParseResultType::KEYWORD) {
 		return RoleSpec(transformer.Transform<Identifier>(role));
 	}
-	return RoleSpec(EnumUtil::FromString<RoleSpecType>(role.Cast<KeywordParseResult>().keyword));
+	return RoleSpec(EnumFromString<RoleSpecType>(role.Cast<KeywordParseResult>().keyword));
 }
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterOwnerStatement(PEGTransformer &transformer,

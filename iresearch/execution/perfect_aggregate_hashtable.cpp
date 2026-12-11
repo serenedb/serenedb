@@ -40,15 +40,6 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
 	memset(group_is_set.get(), 0, total_groups * sizeof(bool));
 }
 
-data_ptr_t PerfectAggregateHashTable::SetGroup(idx_t group, idx_t &new_count) {
-	const auto state = data + group * tuple_size;
-	if (!group_is_set[group]) {
-		group_is_set[group] = true;
-		FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
-	}
-	return state;
-}
-
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
 	if (new_count == 0) {
 		return;
@@ -79,6 +70,10 @@ static void ComputeGroupLocationTemplated(UnifiedVectorFormat &group_data, Value
 				auto adjusted_value = UnsafeNumericCast<uintptr_t>((data[index] - min_val) + 1);
 				address_data[i] += adjusted_value << current_shift;
 			}
+		}
+	} else if (!group_data.sel->IsSet()) {
+		for (idx_t i = 0; i < count; i++) {
+			address_data[i] += UnsafeNumericCast<uintptr_t>((data[i] - min_val) + 1) << current_shift;
 		}
 	} else {
 		// no null values: we can directly compute the addresses
@@ -224,15 +219,20 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	auto target_addresses_ptr = FlatVector::GetDataMutable<data_ptr_t>(target_addresses);
 
 	// iterate over all entries of both hash tables and call combine for all entries that can be combined
-	data_ptr_t source_ptr = other.data;
+	const auto source_is_set = other.group_is_set.get();
 	idx_t combine_count = 0;
 	idx_t new_count = 0;
 	RowOperationsState row_state(*aggregate_allocator);
-	for (idx_t i = 0; i < total_groups; i++) {
-		auto has_entry_source = other.group_is_set[i];
-		// we only have any work to do if the source has an entry for this group
-		if (has_entry_source) {
-			source_addresses_ptr[combine_count] = source_ptr;
+	for (idx_t block = 0; block < total_groups; block += sizeof(uint64_t)) {
+		const auto block_end = MinValue<idx_t>(block + sizeof(uint64_t), total_groups);
+		if (block_end - block == sizeof(uint64_t) && Load<uint64_t>(const_data_ptr_cast(source_is_set + block)) == 0) {
+			continue;
+		}
+		for (idx_t i = block; i < block_end; i++) {
+			if (!source_is_set[i]) {
+				continue;
+			}
+			source_addresses_ptr[combine_count] = other.data + i * tuple_size;
 			target_addresses_ptr[combine_count] = SetGroup(i, new_count);
 			combine_count++;
 			if (combine_count == STANDARD_VECTOR_SIZE) {
@@ -244,7 +244,6 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 				combine_count = 0;
 			}
 		}
-		source_ptr += tuple_size;
 	}
 	InitializeNewStates(new_count);
 	FlatVector::SetSize(source_addresses, combine_count);

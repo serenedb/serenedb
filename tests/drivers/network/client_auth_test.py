@@ -10,6 +10,7 @@ import base64
 import datetime
 import hashlib
 import hmac
+import http.client
 import http.server
 import json
 import os
@@ -44,7 +45,7 @@ PASSWORD = "su_pw"
 class AuthServer(Serened):
     def __init__(self, binary, sockdir, extra_args=(), env=None):
         super().__init__(binary, prefix="client_auth_", extra_args=extra_args,
-                         env=env)
+                         env=env, http="api=test")
         self.sockdir = sockdir
 
     def argv(self):
@@ -95,6 +96,21 @@ def cleartext_login(path, user, password):
                   b"\0")
         kind, body = read_message(s)
         return error_message(body) if kind == b"E" else kind.decode()
+
+
+def http_login(port, user, password, conn=None):
+    own = conn is None
+    if own:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    credentials = base64.b64encode(f"{user}:{password}".encode()).decode()
+    try:
+        conn.request("GET", "/test/system_user",
+                     headers={"Authorization": f"Basic {credentials}"})
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+    finally:
+        if own:
+            conn.close()
 
 
 def oauth_login(port, user, auth):
@@ -241,6 +257,7 @@ class Directory:
                           "uid=alice,ou=people,dc=example,dc=com": "alice_pw"}
         self.started_tls = 0
         self.inject = b""
+        self.unauthenticated = False
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
@@ -262,7 +279,7 @@ class Directory:
                 if op == 0x60:
                     _, name, auth = [v for _, v in ber_items(body)]
                     ok = self.passwords.get(name.decode()) == auth.decode() or (
-                        name == b"" and auth == b"")
+                        auth == b"" and (name == b"" or self.unauthenticated))
                     conn.sendall(ldap_result(message_id, 0x61, 0 if ok else 49))
                 elif op == 0x63:
                     values = dict(filter_values(*list(ber_items(body))[6]))
@@ -465,6 +482,13 @@ def run(binary):
                   login(f"{tcp} user=carol sslmode=disable").endswith(
                       'FATAL:  Ident authentication failed for user "carol"'),
                   True)
+            check("http ident, mapped",
+                  http_login(srv.http_port, "alice", "unused"),
+                  (200, "ident:ident_user"))
+            check("http ident, query names the HTTP port",
+                  ident.queries[-1].split(",")[1].strip(), str(srv.http_port))
+            check("http ident, unmapped",
+                  http_login(srv.http_port, "carol", "unused")[0], 401)
 
         for name, options in (
             ("simple bind", 'ldapprefix="uid=" '
@@ -500,6 +524,19 @@ def run(binary):
                   'FATAL:  LDAP authentication failed for user "alice"'),
               True)
         directory.inject = b""
+        su("SET hba = $$host all all 127.0.0.1/32 ldap ldapserver=127.0.0.1 "
+           f"ldapport={directory.port} ldapprefix=\"uid=\" "
+           "ldapsuffix=\",ou=people,dc=example,dc=com\"$$")
+        check("http ldap, right password",
+              http_login(srv.http_port, "alice", "alice_pw"),
+              (200, "ldap:uid=alice,ou=people,dc=example,dc=com"))
+        check("http ldap, wrong password",
+              http_login(srv.http_port, "alice", "nope")[0], 401)
+        directory.unauthenticated = True
+        check("http ldap, empty password to a server that takes "
+              "unauthenticated binds",
+              http_login(srv.http_port, "alice", "")[0], 401)
+        directory.unauthenticated = False
 
         radius = RadiusServer(b"radius_secret", {"alice": b"alice_pw"})
         radius_rule = ("local all all radius radiusservers=127.0.0.1 "
@@ -533,6 +570,32 @@ def run(binary):
         check("radius, default identifier",
               radius.requests[-1]["identifier"], "postgresql")
         silent.close()
+        su("SET hba = 'host all all 127.0.0.1/32 radius "
+           "radiusservers=127.0.0.1 radiussecrets=radius_secret "
+           f"radiusports={radius.port}'")
+        sent = len(radius.requests)
+        keep_alive = http.client.HTTPConnection("127.0.0.1", srv.http_port,
+                                                timeout=30)
+        try:
+            check("http radius, right password",
+                  http_login(srv.http_port, "alice", "alice_pw", keep_alive),
+                  (200, "radius:alice"))
+            check("http radius, the same header again",
+                  http_login(srv.http_port, "alice", "alice_pw", keep_alive),
+                  (200, "radius:alice"))
+            check("http radius, another password on that connection",
+                  http_login(srv.http_port, "alice", "nope", keep_alive)[0],
+                  401)
+            check("http radius, the first header once more",
+                  http_login(srv.http_port, "alice", "alice_pw", keep_alive),
+                  (200, "radius:alice"))
+        finally:
+            keep_alive.close()
+        check("http radius, one request per header and connection",
+              len(radius.requests) - sent, 2)
+        check("http radius, empty password asks no server",
+              (http_login(srv.http_port, "alice", "")[0],
+               len(radius.requests) - sent), (401, 2))
 
         su(f"SET hba = 'host all all 127.0.0.1/32 oauth issuer={issuer.url} "
            "scope=\"openid db\" map=mail'")
@@ -545,6 +608,14 @@ def run(binary):
         check("oauth es256", oauth_login(
             srv.port, "alice", "Bearer " + issuer.token(claims, "ec")),
             ("ok", b""))
+        check("http oauth, the token as the password",
+              http_login(srv.http_port, "alice", issuer.token(claims)),
+              (200, "oauth:alice@example.com"))
+        check("http oauth, another subject",
+              http_login(srv.http_port, "alice", issuer.token(
+                  dict(claims, sub="bob@example.com")))[0], 401)
+        check("http oauth, a password instead of a token",
+              http_login(srv.http_port, "alice", "alice_pw")[0], 401)
         failed = ("challenged", ({
             "status": "invalid_token",
             "openid-configuration":

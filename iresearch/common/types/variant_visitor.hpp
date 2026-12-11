@@ -7,7 +7,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 
 #include <type_traits>
@@ -319,7 +319,7 @@ private:
 		if (type_id == VariantLogicalType::BITSTRING) {
 			return Visitor::VisitBitstring(decoded_string, std::forward<Args>(args)...);
 		}
-		throw InternalException("String-backed variant type (%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("String-backed variant type (%s) not handled", magic_enum::enum_name(type_id));
 	}
 
 	template <typename... Args>
@@ -339,7 +339,7 @@ private:
 		if (type_id == VariantLogicalType::BITSTRING) {
 			return Visitor::VisitBitstring(value, std::forward<Args>(args)...);
 		}
-		throw InternalException("String-backed variant type (%s) not handled", EnumUtil::ToString(type_id));
+		throw InternalException("String-backed variant type (%s) not handled", magic_enum::enum_name(type_id));
 	}
 
 	template <typename... Args>

@@ -27,13 +27,16 @@ target_link_libraries(
         sereneserver
         iresearch
         iresearch-test-object-store
+        iresearch-test-engine
+        serenedb-gtest-command
         gtest
         simdjson
         simdutf
 )
 
-add_executable(
+add_library(
     iresearch-tests
+    OBJECT
     analysis/analyzer_test.cpp
     analysis/classification_tokenizer_test.cpp
     analysis/collation_tokenizer_test.cpp
@@ -87,6 +90,8 @@ add_executable(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/row_lexer_tests.cpp
+    duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
@@ -219,6 +224,7 @@ add_executable(
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
+    utils/registry_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/string_tests.cpp
@@ -229,13 +235,13 @@ add_executable(
 )
 target_link_libraries(
     iresearch-tests
-    PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
+    PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
 
-add_executable(iresearch-load-tests search/load_test.cpp)
+add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
-    PRIVATE
+    PUBLIC
         iresearch-test-support
         iresearch-test-writer
         search-benchmark-common

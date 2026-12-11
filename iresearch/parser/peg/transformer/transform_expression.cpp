@@ -1916,7 +1916,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCollateExpression(
 			collate_string = StringUtil::Join(col_ref.ColumnNames(), ".");
 		} else {
 			throw NotImplementedException("Unexpected expression encountered for collate, %s",
-			                              EnumUtil::ToString(collate_string_expr->GetExpressionClass()));
+			                              magic_enum::enum_name(collate_string_expr->GetExpressionClass()));
 		}
 		auto collate_expr = make_uniq<CollateExpression>(collate_string, std::move(expr));
 		expr = std::move(collate_expr);
@@ -2810,7 +2810,7 @@ PEGTransformerFactory::TransformExtractArguments(PEGTransformer &transformer,
 unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformExtractDatePartArgument(PEGTransformer &transformer,
                                                         const DatePartSpecifier &extract_date_part) {
-	return ConstantExpression::String(EnumUtil::ToString(extract_date_part));
+	return ConstantExpression::String(string(magic_enum::enum_name(extract_date_part)));
 }
 
 unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExtractIdentifierArgument(PEGTransformer &transformer,

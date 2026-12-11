@@ -134,7 +134,8 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 
 		vector<ColumnBinding> insert_bindings;
 		vector<LogicalType> insert_types;
-		if (!action.default_values && action.expressions.empty()) {
+		const bool listed = !action.expressions.empty();
+		if (!action.default_values && !listed) {
 			// no expressions: *
 			// expand source bindings
 			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
@@ -149,6 +150,13 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
 			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
+			if (column.Generated() && action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
+				if (listed) {
+					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
+					                      column.Name().GetIdentifierName());
+				}
+				throw BinderException("Cannot insert into a generated column \"%s\"", column.Name().GetIdentifierName());
+			}
 
 			InsertBinder insert_binder(*this, context);
 			insert_binder.target_type = table.GetExpectedTypeForInsert(column);

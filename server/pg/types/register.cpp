@@ -35,6 +35,7 @@
 #include <iresearch/pg/types/time_zone.hpp>
 #include <iresearch/pg/types/vector.hpp>
 #include <iresearch/pg/types/xml.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 
 #include "connector/functions/ts_query_codec.h"
@@ -45,20 +46,34 @@
 #include "pg/types/reg.h"
 
 namespace sdb::pg {
+namespace {
+
+struct HookSession final : irs::pg::CatalogSession {
+  explicit HookSession(Session session) : session{std::move(session)} {}
+
+  Session session;
+};
+
+}  // namespace
 
 void RegisterTypes(duckdb::DatabaseInstance& db) {
-  SetHooks({
+  irs::pg::SetHooks({
     .find_type =
       [](duckdb::idx_t nsp, std::string_view name) {
         return FindBuiltinType(nsp, name);
       },
-    .open_session = [](duckdb::ClientContext* context) -> const Session* {
-      return new Session{MakeSession(context)};
+    .open_session = [](duckdb::ClientContext* context) -> irs::pg::SessionPtr {
+      return std::make_unique<HookSession>(MakeSession(context));
     },
-    .close_session = [](const Session* session) { delete session; },
-    .reg_out = &RegOut,
+    .reg_out =
+      [](const irs::pg::CatalogSession& session, irs::pg::RegKind kind,
+         uint64_t oid) {
+        return RegOut(irs::utils::downCast<HookSession>(session).session, kind,
+                      oid);
+      },
     .reg_in =
-      [](duckdb::ClientContext& context, RegKind kind, std::string_view text) {
+      [](duckdb::ClientContext& context, irs::pg::RegKind kind,
+         std::string_view text) {
         return *RegIn(MakeSession(&context), kind, text, nullptr);
       },
     .type_name =
@@ -76,22 +91,22 @@ void RegisterTypes(duckdb::DatabaseInstance& db) {
     .tsquery_value = &connector::MakeTSQueryValue,
   });
   auto& casts = duckdb::DBConfig::GetConfig(db).GetCastFunctions();
-  Functions functions;
+  irs::pg::Functions functions;
   RegisterRegTypes(casts);
-  RegisterPgLsn(casts, functions);
-  RegisterBytea(casts);
+  irs::pg::RegisterPgLsn(casts, functions);
+  irs::pg::RegisterBytea(casts);
   RegisterAclitem(casts);
-  RegisterChar(casts);
-  RegisterFloat(casts);
-  RegisterVectors(casts);
-  RegisterTid(casts);
-  RegisterMacaddr(casts, functions);
-  RegisterMoney(casts, functions);
-  RegisterXml(casts, functions);
-  RegisterRange(casts, functions);
-  RegisterGeometric(casts, functions);
-  RegisterTimeZoneAbbreviations();
-  RegisterFunctions(db, std::move(functions));
+  irs::pg::RegisterChar(casts);
+  irs::pg::RegisterFloat(casts);
+  irs::pg::RegisterVectors(casts);
+  irs::pg::RegisterTid(casts);
+  irs::pg::RegisterMacaddr(casts, functions);
+  irs::pg::RegisterMoney(casts, functions);
+  irs::pg::RegisterXml(casts, functions);
+  irs::pg::RegisterRange(casts, functions);
+  irs::pg::RegisterGeometric(casts, functions);
+  irs::pg::RegisterTimeZoneAbbreviations();
+  irs::pg::RegisterFunctions(db, std::move(functions));
 }
 
 }  // namespace sdb::pg

@@ -49,7 +49,6 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -71,6 +70,7 @@
 #include "catalog/entry/replication_lsn.h"
 #include "catalog/schema.h"
 #include "network/credentials.h"
+#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
@@ -96,7 +96,8 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
   std::vector<std::pair<duckdb::idx_t, size_t>> remote;
   size_t hidden = 0;
   const auto current = DefaultSereneDBCatalog(context);
-  const auto local = current ? current->GetAttached().oid : pg::kInvalidOid;
+  const auto local =
+    current ? current->GetAttached().oid : irs::pg::kInvalidOid;
   pg::VisitRoleReferences(
     context, role.oid, duckdb::Role(context),
     [&](const pg::RoleReference& reference,
@@ -105,7 +106,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
         ++hidden;
         return;
       }
-      if (reference.dbid != pg::kInvalidOid && reference.dbid != local) {
+      if (reference.dbid != irs::pg::kInvalidOid && reference.dbid != local) {
         if (remote.empty() || remote.back().first != reference.dbid) {
           remote.emplace_back(reference.dbid, 0);
         }

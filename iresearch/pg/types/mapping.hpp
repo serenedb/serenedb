@@ -30,7 +30,7 @@
 #include <iresearch/utils/system_compiler.hpp>
 #include <span>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 // Postgres stores date/time/timestamp from 2000-01-01
 inline constexpr int64_t kGapDays =
@@ -123,4 +123,4 @@ inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   return id == duckdb::LogicalTypeId::ARRAY || id == duckdb::LogicalTypeId::MAP;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

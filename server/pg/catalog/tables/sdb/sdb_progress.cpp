@@ -28,6 +28,11 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/progress_registry.h"
 
+using irs::pg::kInt4;
+using irs::pg::kInt8;
+using irs::pg::kOid;
+using irs::pg::kText;
+
 namespace sdb::pg {
 namespace {
 
@@ -35,15 +40,15 @@ constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"pid", kInt4, 0, false, false, 0, 0, SystemKey::None},
   {"datid", kOid, 0, false, false, 0, 0, SystemKey::None},
   {"usesysid", kOid, 0, false, false, 0, 0, SystemKey::None},
-  {"usename", kName, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"datname", kName, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"usename", irs::pg::kName, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"datname", irs::pg::kName, 0, false, false, kCCollation, 0, SystemKey::None},
   {"state", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"query", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"backend_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"xact_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"query_start_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"state_change_us", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"percent", kFloat8, 0, false, false, 0, 0, SystemKey::None},
+  {"percent", irs::pg::kFloat8, 0, false, false, 0, 0, SystemKey::None},
   {"rows_processed", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"rows_total", kInt8, 0, false, false, 0, 0, SystemKey::None},
   {"command", kText, 0, false, false, kCCollation, 0, SystemKey::None},
@@ -65,7 +70,7 @@ constexpr SystemSqlColumn kSdbProgressColumns[] = {
   {"client_addr", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"client_hostname", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"client_port", kInt4, 0, false, false, 0, 0, SystemKey::None},
-  {"ssl", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"ssl", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
   {"sslversion", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"sslcipher", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"sslbits", kInt4, 0, false, false, 0, 0, SystemKey::None},

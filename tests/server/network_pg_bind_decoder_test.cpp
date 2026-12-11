@@ -63,9 +63,9 @@ TEST(NetworkPgBindDecoder, TextAndBinaryCodes) {
   std::string_view cursor = payload;
   const auto formats = ParseBindFormats(cursor);
   ASSERT_EQ(formats.size(), 3u);
-  EXPECT_EQ(formats[0], sdb::pg::VarFormat::Text);
-  EXPECT_EQ(formats[1], sdb::pg::VarFormat::Binary);
-  EXPECT_EQ(formats[2], sdb::pg::VarFormat::Text);
+  EXPECT_EQ(formats[0], irs::pg::VarFormat::Text);
+  EXPECT_EQ(formats[1], irs::pg::VarFormat::Binary);
+  EXPECT_EQ(formats[2], irs::pg::VarFormat::Text);
   EXPECT_TRUE(cursor.empty());
 }
 
@@ -78,11 +78,11 @@ TEST(NetworkPgBindDecoder, AdvancesCursorPastArrayOnly) {
   std::string_view cursor = payload;
   const auto input = ParseBindFormats(cursor);
   ASSERT_EQ(input.size(), 1u);
-  EXPECT_EQ(input[0], sdb::pg::VarFormat::Binary);
+  EXPECT_EQ(input[0], irs::pg::VarFormat::Binary);
   EXPECT_EQ(cursor, tail);
   const auto output = ParseBindFormats(cursor);
   ASSERT_EQ(output.size(), 1u);
-  EXPECT_EQ(output[0], sdb::pg::VarFormat::Text);
+  EXPECT_EQ(output[0], irs::pg::VarFormat::Text);
   EXPECT_TRUE(cursor.empty());
 }
 

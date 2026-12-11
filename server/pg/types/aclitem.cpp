@@ -34,7 +34,7 @@
 namespace sdb::pg {
 namespace {
 
-struct AclitemInputState final : InputState {
+struct AclitemInputState final : irs::pg::InputState {
   explicit AclitemInputState(duckdb::ClientContext* context)
     : roles{catalog::RolesOf(context)} {}
 
@@ -72,7 +72,8 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 void RegisterAclitem(duckdb::CastFunctionSet& casts) {
-  RegisterTextInput(casts, ACLITEM(), TextToAclitem, InitAclitemInput);
+  irs::pg::RegisterTextInput(casts, irs::pg::ACLITEM(), TextToAclitem,
+                             InitAclitemInput);
 }
 
 }  // namespace sdb::pg

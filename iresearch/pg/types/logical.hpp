@@ -28,7 +28,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 // PG logical types for DuckDB -- base type + alias, following the same
 // pattern as DuckDB's LogicalType::JSON() (VARCHAR + alias "JSON").
@@ -244,4 +244,4 @@ inline bool IsInetOrCidr(const duckdb::LogicalType& type) {
 inline duckdb::LogicalType INET() { return duckdb::make_inet_type(); }
 inline duckdb::LogicalType CIDR() { return duckdb::make_cidr_type(); }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

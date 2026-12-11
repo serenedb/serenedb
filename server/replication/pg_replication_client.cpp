@@ -402,7 +402,7 @@ bool PgReplicationClient::SyncSequential() {
       rows.Rows() == 0 || rows.Columns() < 2 || rows.IsNull(0, 1)) {
     return false;
   }
-  const auto consistent_point = pg::ParseLsn(rows.Value(0, 1));
+  const auto consistent_point = irs::pg::ParseLsn(rows.Value(0, 1));
   if (!consistent_point) {
     Fail(ERRCODE_PROTOCOL_VIOLATION, "invalid replication slot LSN");
     return false;
@@ -434,7 +434,7 @@ bool PgReplicationClient::SyncParallel(size_t workers) {
       rows.IsNull(0, 2)) {
     return false;
   }
-  const auto consistent_point = pg::ParseLsn(rows.Value(0, 1));
+  const auto consistent_point = irs::pg::ParseLsn(rows.Value(0, 1));
   if (!consistent_point) {
     Fail(ERRCODE_PROTOCOL_VIOLATION, "invalid replication slot LSN");
     return false;
@@ -506,7 +506,7 @@ bool PgReplicationClient::StartReplication() {
   const bool streaming = _target.streaming && version >= 14;
   auto command = absl::StrCat(
     "START_REPLICATION SLOT ", pg::QuoteIdentifier(_target.slot_name),
-    " LOGICAL ", pg::FormatLsn(_target.start_lsn), " (proto_version '",
+    " LOGICAL ", irs::pg::FormatLsn(_target.start_lsn), " (proto_version '",
     streaming ? "2" : "1", "', publication_names ",
     pg::QuoteLiteral(
       absl::StrJoin(_target.publications, ",",
@@ -528,7 +528,7 @@ bool PgReplicationClient::StartReplication() {
     return false;
   }
   SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
-           "' streaming from ", pg::FormatLsn(_target.start_lsn));
+           "' streaming from ", irs::pg::FormatLsn(_target.start_lsn));
   return true;
 }
 
@@ -1140,7 +1140,7 @@ void PgReplicationClient::BeginTxn(const BeginMessage& message) {
     SDB_INFO(REPLICATION,
              "logical replication starts skipping transaction "
              "at LSN ",
-             pg::FormatLsn(message.final_lsn));
+             irs::pg::FormatLsn(message.final_lsn));
   }
   if (!_in_txn) {
     _txn_state->Arm();
@@ -1179,7 +1179,7 @@ bool PgReplicationClient::CommitTxn(const CommitMessage& message) {
     _target.skip_lsn = 0;
     SDB_INFO(REPLICATION,
              "logical replication completed skipping transaction at LSN ",
-             pg::FormatLsn(_final_lsn));
+             irs::pg::FormatLsn(_final_lsn));
   }
   GroupCommit(message);
   if (_hold_commits != 0 && --_hold_commits != 0) {
@@ -1404,7 +1404,7 @@ std::string PgReplicationClient::ApplyContext() const {
                       type, "\" for replication target relation \"",
                       relation->schema, ".", relation->table,
                       "\" in transaction ", _xid, ", finished at ",
-                      pg::FormatLsn(_final_lsn));
+                      irs::pg::FormatLsn(_final_lsn));
 }
 
 bool PgReplicationClient::MultipleUniqueConflicts(

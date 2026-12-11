@@ -28,7 +28,7 @@
 #include <iterator>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 enum PgTypeOID : int32_t {
 #include <iresearch/pg/catalog/generated/builtin_type_oids.gen.inc>
@@ -202,4 +202,4 @@ constexpr std::string_view SqlTypeName(int32_t oid) {
   return {};
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

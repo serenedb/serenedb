@@ -53,7 +53,7 @@
 
 #pragma clang fp contract(off)
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace geo {
 namespace {
 
@@ -3069,4 +3069,4 @@ void RegisterGeometric(duckdb::CastFunctionSet& casts, Functions& functions) {
   geo::RegisterCircleFunctions(functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

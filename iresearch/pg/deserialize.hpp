@@ -45,7 +45,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 // Lazily-built, per-context cache of a record type's field deserializers --
 // the deserialize twin of serialize's TypesSerializationCache. Defined below
@@ -277,4 +277,4 @@ struct RecordDeserializers {
     fields;
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

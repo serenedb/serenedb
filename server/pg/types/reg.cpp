@@ -32,10 +32,12 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
 
+using irs::pg::RegKind;
+
 namespace sdb::pg {
 namespace {
 
-struct RegInputState final : InputState {
+struct RegInputState final : irs::pg::InputState {
   explicit RegInputState(duckdb::CastLocalStateParameters& parameters)
     : session{MakeSession(parameters.context.get(), parameters.bound_role,
                           parameters.search_path)} {}
@@ -99,32 +101,32 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
 template<RegKind Kind>
 void RegisterRegCasts(duckdb::CastFunctionSet& casts,
                       const duckdb::LogicalType& reg) {
-  RegisterTextInput(casts, reg, TextToReg<Kind>, InitRegInput);
+  irs::pg::RegisterTextInput(casts, reg, TextToReg<Kind>, InitRegInput);
   casts.RegisterCastFunction(
     reg, duckdb::LogicalType::VARCHAR,
     duckdb::BoundCastInfo(RegToText<Kind>, nullptr, InitRegCast), 50);
   casts.RegisterCastFunction(
-    OID(), reg, duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast),
-    1);
+    irs::pg::OID(), reg,
+    duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast), 1);
   casts.RegisterCastFunction(
-    reg, OID(), duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast),
-    1);
+    reg, irs::pg::OID(),
+    duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast), 1);
 }
 
 }  // namespace
 
 void RegisterRegTypes(duckdb::CastFunctionSet& casts) {
-  RegisterRegCasts<RegKind::Proc>(casts, REGPROC());
-  RegisterRegCasts<RegKind::Procedure>(casts, REGPROCEDURE());
-  RegisterRegCasts<RegKind::Oper>(casts, REGOPER());
-  RegisterRegCasts<RegKind::Operator>(casts, REGOPERATOR());
-  RegisterRegCasts<RegKind::Class>(casts, REGCLASS());
-  RegisterRegCasts<RegKind::Type>(casts, REGTYPE());
-  RegisterRegCasts<RegKind::Collation>(casts, REGCOLLATION());
-  RegisterRegCasts<RegKind::Config>(casts, REGCONFIG());
-  RegisterRegCasts<RegKind::Dictionary>(casts, REGDICTIONARY());
-  RegisterRegCasts<RegKind::Role>(casts, REGROLE());
-  RegisterRegCasts<RegKind::Namespace>(casts, REGNAMESPACE());
+  RegisterRegCasts<RegKind::Proc>(casts, irs::pg::REGPROC());
+  RegisterRegCasts<RegKind::Procedure>(casts, irs::pg::REGPROCEDURE());
+  RegisterRegCasts<RegKind::Oper>(casts, irs::pg::REGOPER());
+  RegisterRegCasts<RegKind::Operator>(casts, irs::pg::REGOPERATOR());
+  RegisterRegCasts<RegKind::Class>(casts, irs::pg::REGCLASS());
+  RegisterRegCasts<RegKind::Type>(casts, irs::pg::REGTYPE());
+  RegisterRegCasts<RegKind::Collation>(casts, irs::pg::REGCOLLATION());
+  RegisterRegCasts<RegKind::Config>(casts, irs::pg::REGCONFIG());
+  RegisterRegCasts<RegKind::Dictionary>(casts, irs::pg::REGDICTIONARY());
+  RegisterRegCasts<RegKind::Role>(casts, irs::pg::REGROLE());
+  RegisterRegCasts<RegKind::Namespace>(casts, irs::pg::REGNAMESPACE());
 }
 
 }  // namespace sdb::pg

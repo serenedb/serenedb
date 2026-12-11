@@ -25,7 +25,7 @@
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/utils/assert.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 using Guard = duckdb::annotated_lock_guard<duckdb::annotated_mutex>;
 
@@ -340,4 +340,4 @@ void CopyInBatches::WaitForPush(Lock& lock) {
   lock.lock();
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

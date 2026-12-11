@@ -29,7 +29,7 @@
 #include <string>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 struct InputFailure;
 
@@ -60,4 +60,4 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
 [[noreturn]] void ThrowInContext(const std::exception_ptr& error,
                                  std::string context);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

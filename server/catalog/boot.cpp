@@ -38,7 +38,6 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/attach_info.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
@@ -67,6 +66,7 @@
 #include "catalog/pins.h"
 #include "catalog/record.h"
 #include "catalog/transaction.h"
+#include "pg/catalog/oids.h"
 #include "search/store.h"
 #include "search/wal_recovery.h"
 

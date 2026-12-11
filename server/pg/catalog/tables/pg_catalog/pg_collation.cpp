@@ -37,7 +37,7 @@ constexpr auto kLocale = [](const BuiltinCollation& collation) {
 
 constexpr auto kCollation = Shape<kPgCollationSql, const BuiltinCollation>(
   Col<"oid">(&BuiltinCollation::oid), Col<"collname">(&BuiltinCollation::name),
-  Col<"collnamespace">([](const auto&) { return kPgCatalogSchema; }),
+  Col<"collnamespace">([](const auto&) { return irs::pg::kPgCatalogSchema; }),
   Col<"collowner">([](const auto&) { return kRootUser; }),
   Col<"collprovider">(&BuiltinCollation::provider),
   Col<"collisdeterministic">(&BuiltinCollation::deterministic),

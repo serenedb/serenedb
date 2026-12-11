@@ -37,7 +37,7 @@ double CopyFromProgress(const duckdb::GlobalTableFunctionState& state);
 
 duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitCopyFromGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input,
-  std::unique_ptr<duckdb::ScanFile> file, pg::CopyInTarget target);
+  std::unique_ptr<duckdb::ScanFile> file, irs::pg::CopyInTarget target);
 
 duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitCopyFromLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,

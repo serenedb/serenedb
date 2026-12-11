@@ -22,87 +22,29 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/acl.hpp>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/utils/static_strings.hpp>
-#include <span>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr uint64_t kInvalidOid = 0;
 
 constexpr uint32_t WireOid(uint64_t oid) { return static_cast<uint32_t>(oid); }
 
-inline constexpr int32_t kSqlAsciiEncoding = 0;
-inline constexpr int32_t kUtf8Encoding = 6;
-inline constexpr int32_t kLatin1Encoding = 8;
-
 inline constexpr duckdb::idx_t kMinSystem = 16384;
 inline constexpr duckdb::idx_t kMaxSystem = 262144;
 
-#include <iresearch/pg/catalog/generated/catalog_oids.gen.inc>
-
-inline constexpr duckdb::idx_t kRootUser = duckdb::BOOTSTRAP_ROLE_OID;
-
-inline constexpr duckdb::idx_t kPgAmInverted = kMinSystem + 300;
-inline constexpr duckdb::idx_t kPgAmIResearch = kMinSystem + 301;
-
-inline constexpr duckdb::idx_t kPgOpclassIvf = kMinSystem + 200;
-inline constexpr duckdb::idx_t kPgOpclassIncluded = kMinSystem + 201;
-inline constexpr duckdb::idx_t kPgOpclassHnsw = kMinSystem + 202;
-
-inline constexpr duckdb::idx_t kSdbFlagsTable = kMinSystem + 400;
-inline constexpr duckdb::idx_t kSdbMetricsTable = kMinSystem + 401;
-inline constexpr duckdb::idx_t kSdbProgressTable = kMinSystem + 402;
-inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsView =
-  kMinSystem + 403;
-inline constexpr duckdb::idx_t kSdbLicensesTable = kMinSystem + 404;
-inline constexpr duckdb::idx_t kSdbContributorsTable = kMinSystem + 405;
-inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
-  kMinSystem + 406;
+#include <iresearch/pg/catalog/generated/type_catalog_oids.gen.inc>
 
 struct SystemObject {
   duckdb::idx_t oid;
   std::string_view name;
 };
 
-inline constexpr std::array kForeignDataWrappers{
-  SystemObject{kMinSystem + 500, "clickhouse_fdw"},
-  SystemObject{kMinSystem + 501, "iceberg_fdw"},
-  SystemObject{kMinSystem + 502, "postgres_fdw"},
-  SystemObject{kMinSystem + 504, "serenedb_fdw"},
-};
-
 inline constexpr std::array kSystemNamespaces{
   SystemObject{kPgCatalogSchema, irs::StaticStrings::kPgCatalogSchema},
   SystemObject{kPgInformationSchema, irs::StaticStrings::kInformationSchema},
-};
-
-struct SystemLanguage {
-  duckdb::idx_t oid;
-  std::string_view name;
-  bool trusted;
-  duckdb::idx_t validator;
-};
-
-inline constexpr std::array kSystemLanguages{
-  SystemLanguage{kPgInternalLanguage, "internal", false,
-                 kPgInternalLanguageValidator},
-  SystemLanguage{kPgSqlLanguage, "sql", true, kPgSqlLanguageValidator},
-};
-
-struct SystemAccessMethod {
-  duckdb::idx_t oid;
-  std::string_view name;
-  char type;
-  duckdb::idx_t handler;
-};
-
-inline constexpr std::array kSystemAccessMethods{
-  SystemAccessMethod{kPgAmHeap, "heap", 't', kPgAmHeapHandler},
-  SystemAccessMethod{kPgAmInverted, "inverted", 'i', kInvalidOid},
-  SystemAccessMethod{kPgAmIResearch, "iresearch", 't', kInvalidOid},
 };
 
 template<typename T, size_t N>
@@ -127,13 +69,10 @@ constexpr const T* FindSystemObject(const std::array<T, N>& objects,
   return nullptr;
 }
 
-inline constexpr duckdb::idx_t kFirstCollation = 32768;
-inline constexpr duckdb::idx_t kFirstBuiltinFunction = 65536;
-
 constexpr uint64_t TypeArrayOid(uint64_t element_oid) {
   return element_oid - 1;
 }
 
 constexpr uint64_t TypeElementOid(uint64_t array_oid) { return array_oid + 1; }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

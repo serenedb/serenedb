@@ -45,6 +45,8 @@
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 
+using irs::pg::TypeArrayOid;
+
 namespace sdb::pg {
 namespace {
 
@@ -337,7 +339,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void RowType(const duckdb::CatalogEntry& relation) {
     const auto row = RowTypeOid(relation);
-    SDB_ASSERT(row != kInvalidOid);
+    SDB_ASSERT(row != irs::pg::kInvalidOid);
     Depend(kPgTypeTable, row, 0, kPgClassTable, relation.oid, 0, 'i');
     Depend(kPgTypeTable, TypeArrayOid(row), 0, kPgTypeTable, row, 0, 'i');
   }
@@ -593,7 +595,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       return;
     }
     for (const auto& column : table.GetColumns().Logical()) {
-      const auto oid = CatalogTypeOid(column.Type());
+      const auto oid = irs::pg::CatalogTypeOid(column.Type());
       if (oid == type.oid || oid == TypeArrayOid(type.oid)) {
         Depend(kPgClassTable, table.oid, Attnum(column), kPgTypeTable, oid, 0,
                'n');

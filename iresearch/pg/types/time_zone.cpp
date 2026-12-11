@@ -25,7 +25,7 @@
 #include <iterator>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr ConfiguredAbbreviation kAbbreviations[] = {
@@ -61,4 +61,4 @@ void RegisterTimeZoneAbbreviations() {
   duckdb::TimeZoneNames::abbreviations = FindAbbreviation;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

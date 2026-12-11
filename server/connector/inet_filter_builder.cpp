@@ -52,12 +52,12 @@ constexpr std::string_view kOverlapsOp = "&&";
 
 const duckdb::Expression& PeelCidrCast(const duckdb::Expression& expr) {
   if (!duckdb::BoundCastExpression::IsCast(expr) ||
-      !pg::IsInet(expr.GetReturnType())) {
+      !irs::pg::IsInet(expr.GetReturnType())) {
     return expr;
   }
   const auto& child = duckdb::BoundCastExpression::Child(
     expr.Cast<duckdb::BoundFunctionExpression>());
-  return pg::IsCidr(child.GetReturnType()) ? child : expr;
+  return irs::pg::IsCidr(child.GetReturnType()) ? child : expr;
 }
 
 const duckdb::Expression& PeelSortKey(const duckdb::Expression& expr) {
@@ -351,11 +351,11 @@ void AddContains(BoolTarget target, const SearchColumnInfo& column,
 const SearchColumnInfo* FindInetColumn(const FilterContext& ctx,
                                        const duckdb::Expression& expr) {
   const auto& column = PeelSortKey(expr);
-  if (!pg::IsInetOrCidr(column.GetReturnType())) {
+  if (!irs::pg::IsInetOrCidr(column.GetReturnType())) {
     return nullptr;
   }
   const auto* info = FindColumnInfoForExpr(ctx, column);
-  return info && pg::IsInetOrCidr(info->logical_type) ? info : nullptr;
+  return info && irs::pg::IsInetOrCidr(info->logical_type) ? info : nullptr;
 }
 
 std::optional<InetOperands> ResolveInetOperands(

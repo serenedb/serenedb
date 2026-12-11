@@ -38,7 +38,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 std::optional<irs::pg::SqlErrorData> TryParseInt2At(std::string_view text,
@@ -172,4 +172,4 @@ void RegisterVectors(duckdb::CastFunctionSet& casts) {
                              VectorToText<int64_t>);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -80,7 +80,7 @@ std::string BuildBackupLabel(std::string_view label, uint64_t start_lsn,
                              const UniqueId& server_id, absl::Time start_time,
                              const Cut& cut) {
   const auto one_line = absl::StrReplaceAll(label, {{"\n", " "}, {"\r", " "}});
-  const auto lsn = pg::FormatLsn(start_lsn);
+  const auto lsn = irs::pg::FormatLsn(start_lsn);
   std::string out = absl::StrCat(
     kStartLocation, lsn, " (file ", WalFileName(start_lsn), ")\n",
     "CHECKPOINT LOCATION: ", lsn, "\n", "BACKUP METHOD: streamed\n",
@@ -115,7 +115,7 @@ absl::StatusOr<BackupLabel> ParseBackupLabel(std::string_view text) {
     std::string_view value;
     if (absl::StartsWith(line, kStartLocation)) {
       value = line.substr(kStartLocation.size());
-      const auto lsn = pg::ParseLsn(value.substr(0, value.find(' ')));
+      const auto lsn = irs::pg::ParseLsn(value.substr(0, value.find(' ')));
       if (!lsn) {
         return Malformed(line);
       }

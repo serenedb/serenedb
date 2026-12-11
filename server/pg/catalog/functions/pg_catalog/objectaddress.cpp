@@ -34,7 +34,6 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -50,10 +49,13 @@
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
+
+using irs::pg::RegKind;
 
 namespace sdb::pg {
 namespace {
@@ -188,14 +190,14 @@ ObjectIdentity IdentifyRelation(const Session& session, uint64_t oid,
 ObjectIdentity IdentifyFunction(const Session& session, uint64_t oid) {
   char kind = 'f';
   std::string_view schema;
-  if (oid < kMaxSystem) {
+  if (oid < irs::pg::kMaxSystem) {
     const auto builtins = GetBuiltinFunctions(*session.context);
     const auto* builtin = builtins->Find(oid);
     if (!builtin) {
       return Missing("routine");
     }
     kind = builtin->kind;
-    schema = FindSystemObject(kSystemNamespaces, builtin->nsp)->name;
+    schema = FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name;
   } else {
     const auto found = FindMacro(session, oid);
     if (!found.entry) {
@@ -310,7 +312,7 @@ ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
 
 ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
   const auto view_oid = RuleRelation(session, oid);
-  if (view_oid == kInvalidOid) {
+  if (view_oid == irs::pg::kInvalidOid) {
     return Missing("rule");
   }
   const auto relation = RelationByOid(session, view_oid);
@@ -367,7 +369,7 @@ ObjectIdentity IdentifyNamed(std::string_view type, std::string_view name) {
 
 ObjectIdentity IdentifyNamed(std::string_view type, const auto& objects,
                              uint64_t oid) {
-  const auto* object = FindSystemObject(objects, oid);
+  const auto* object = irs::pg::FindSystemObject(objects, oid);
   return object ? IdentifyNamed(type, object->name)
                 : Missing(std::string{type});
 }
@@ -638,7 +640,7 @@ std::string DescribeObject(duckdb::ClientContext& context, uint64_t classid,
 void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader) {
   using enum duckdb::FunctionStability;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
-  const auto oid = OID();
+  const auto oid = irs::pg::OID();
   const auto int4 = duckdb::LogicalType::INTEGER;
   const auto text = duckdb::LogicalType::VARCHAR;
   RegisterScalar(

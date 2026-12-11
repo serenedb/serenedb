@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr int32_t kVarHdrSz = 4;
 
@@ -38,4 +38,4 @@ constexpr int32_t NumericTypmodScale(int32_t typmod) {
   return (((typmod - kVarHdrSz) & 0x7FF) ^ 1024) - 1024;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

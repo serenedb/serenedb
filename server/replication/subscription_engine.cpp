@@ -43,6 +43,7 @@
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/subscription.h"
+#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "replication/settings.h"
 

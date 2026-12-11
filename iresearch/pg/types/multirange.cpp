@@ -32,7 +32,7 @@
 #include <iresearch/utils/system_compiler.hpp>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace ranges {
 namespace {
 
@@ -748,4 +748,4 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row) {
     });
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

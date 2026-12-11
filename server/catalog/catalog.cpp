@@ -44,7 +44,6 @@
 #include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
@@ -81,6 +80,7 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/view_index_bind.h"
 #include "pg/catalog/engine/registry.h"
+#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
@@ -98,8 +98,8 @@ class BuiltinWrappers final : public duckdb::DefaultGenerator {
 
   duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
-    const auto* wrapper =
-      pg::FindSystemObject(pg::kForeignDataWrappers, name.GetIdentifierName());
+    const auto* wrapper = irs::pg::FindSystemObject(pg::kForeignDataWrappers,
+                                                    name.GetIdentifierName());
     if (!wrapper) {
       return nullptr;
     }
@@ -353,7 +353,7 @@ void SereneDBCatalog::Initialize(bool) {
                        : pg::PublicSchemaPermissions();
   info.oid = GetAttached().IsTemporary()
                ? duckdb::DatabaseManager::Get(GetDatabase()).NextOid()
-               : pg::kPgPublicSchema;
+               : irs::pg::kPgPublicSchema;
   BaseCatalog::CreateSchema(data, info);
   MountSystemSchemas(*this);
 }

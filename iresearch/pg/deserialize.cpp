@@ -86,7 +86,7 @@
 #include <utility>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 void VectorSink::Tsquery(std::string_view text) {
   GetHooks().tsquery_in(vec, row, text);
@@ -2774,4 +2774,4 @@ bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
   return true;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

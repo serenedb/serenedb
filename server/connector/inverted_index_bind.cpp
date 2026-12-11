@@ -942,7 +942,7 @@ void ValidateInvertedIndexKey(std::string_view label,
       ERR_MSG("Unknown built-in opclass '", opclass.name, "' on '", label,
               "' (known: ", DescribeKnownOpclassTypes(), ")"));
   }
-  if (pg::IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     if (!opclass.name.empty()) {
       const auto& type_name = type.GetAlias();
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -1135,7 +1135,7 @@ duckdb::optional_ptr<const duckdb::BoundColumnRefExpression> AsColumnRef(
 }
 
 bool ContainsRegLike(const duckdb::Expression& expr) {
-  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), pg::IsRegLike)) {
+  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), irs::pg::IsRegLike)) {
     return true;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {

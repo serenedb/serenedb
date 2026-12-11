@@ -57,7 +57,7 @@
 #include <string>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr std::array<std::string_view, 2> kXmlOptions{"content", "document"};
@@ -988,4 +988,4 @@ void RegisterXml(duckdb::CastFunctionSet& casts, Functions& functions) {
   RegisterFunctions(functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

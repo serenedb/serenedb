@@ -25,7 +25,7 @@
 #include <iresearch/function/cast/cast_function_set.hpp>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kCharText = sizeof("\\377") - 1;
 
@@ -34,4 +34,4 @@ size_t WriteChar(uint8_t value, char* buffer);
 
 void RegisterChar(duckdb::CastFunctionSet& casts);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

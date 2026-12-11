@@ -28,7 +28,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kMacaddr8Text = sizeof("08:00:2b:ff:fe:01:02:03") - 1;
 inline constexpr size_t kMacaddrBytes = 6;
@@ -46,4 +46,4 @@ void MacSend(uint64_t mac, size_t bytes, uint8_t* buffer);
 
 void RegisterMacaddr(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

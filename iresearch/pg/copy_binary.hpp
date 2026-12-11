@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr std::string_view kPgCopySignature{"PGCOPY\n\xFF\r\n\0", 11};
 inline constexpr std::string_view kPgCopyHeader{
@@ -34,4 +34,4 @@ inline constexpr std::string_view kPgCopyHeader{
 inline constexpr int16_t kPgCopyTrailer = -1;
 inline constexpr int32_t kPgCopyNull = -1;
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -34,6 +34,8 @@
 #include "pg/catalog/utils/lookup.h"
 #include "replication/subscription_engine.h"
 
+using irs::pg::OID;
+
 namespace sdb::pg {
 namespace {
 
@@ -50,7 +52,7 @@ struct SubscriptionStats {
 };
 
 void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
-  const auto text = FormatLsn(lsn);
+  const auto text = irs::pg::FormatLsn(lsn);
   writer.WriteValue(duckdb::string_t::Unsafe(text));
 }
 

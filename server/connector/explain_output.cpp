@@ -243,7 +243,7 @@ class Emitter {
       _builder->EmitNull();
       return;
     }
-    char buffer[pg::kNumberStrMaxLen];
+    char buffer[irs::pg::kNumberStrMaxLen];
     const auto* end =
       duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score,
                                                                    buffer);
@@ -574,7 +574,7 @@ void AppendReal(Builder& out, T value) {
     out.Null();
     return;
   }
-  char buffer[pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
   out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});

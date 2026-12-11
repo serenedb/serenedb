@@ -20,7 +20,7 @@
 
 #include <iresearch/pg/hooks.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace detail {
 
 constinit Hooks gHooks{};
@@ -29,4 +29,4 @@ constinit Hooks gHooks{};
 
 void SetHooks(const Hooks& hooks) noexcept { detail::gHooks = hooks; }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

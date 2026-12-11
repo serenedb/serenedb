@@ -23,7 +23,7 @@
 #include <iresearch/common/types/time_zone_names.hpp>
 #include <span>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 struct ConfiguredAbbreviation {
   duckdb::TimeZoneAbbreviation abbreviation;
@@ -34,4 +34,4 @@ std::span<const ConfiguredAbbreviation> TimeZoneAbbreviations();
 
 void RegisterTimeZoneAbbreviations();
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -40,7 +40,7 @@
 #include <limits>
 #include <string>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr int kFractionDigits = 2;
@@ -531,4 +531,4 @@ void RegisterMoney(duckdb::CastFunctionSet& casts, Functions& functions) {
   RegisterFunctions(functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -25,11 +25,12 @@
 #include <iresearch/catalog/catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "pg/catalog/oids.h"
 
 namespace sdb::pg {
 

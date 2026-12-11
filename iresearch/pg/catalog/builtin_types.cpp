@@ -22,7 +22,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <utility>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 static_assert(absl::c_is_sorted(kBuiltinTypes, kByOid));
 
@@ -44,4 +44,4 @@ const BuiltinType* FindBaseType(duckdb::idx_t nsp, std::string_view name) {
   return it == kByName.end() ? nullptr : it->second;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

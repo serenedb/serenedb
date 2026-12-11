@@ -28,7 +28,7 @@
 
 namespace sdb::network::pg {
 
-std::vector<sdb::pg::VarFormat> ParseBindFormats(std::string_view& cursor) {
+std::vector<irs::pg::VarFormat> ParseBindFormats(std::string_view& cursor) {
   if (cursor.size() < sizeof(uint16_t)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("malformed Bind message"));
@@ -39,7 +39,7 @@ std::vector<sdb::pg::VarFormat> ParseBindFormats(std::string_view& cursor) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("malformed Bind message"));
   }
-  std::vector<sdb::pg::VarFormat> formats;
+  std::vector<irs::pg::VarFormat> formats;
   formats.reserve(count);
   for (uint16_t i = 0; i < count; ++i) {
     const auto code = absl::big_endian::Load16(cursor.data());
@@ -48,8 +48,8 @@ std::vector<sdb::pg::VarFormat> ParseBindFormats(std::string_view& cursor) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("invalid format code: ", code));
     }
-    formats.push_back(code == 0 ? sdb::pg::VarFormat::Text
-                                : sdb::pg::VarFormat::Binary);
+    formats.push_back(code == 0 ? irs::pg::VarFormat::Text
+                                : irs::pg::VarFormat::Binary);
   }
   return formats;
 }

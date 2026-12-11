@@ -47,7 +47,6 @@
 #include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -61,6 +60,7 @@
 #include <utf8proc_wrapper.hpp>
 
 #include "connector/common.h"
+#include "pg/catalog/oids.h"
 #include "pg/sql_utils.h"
 
 namespace sdb::connector {
@@ -247,7 +247,7 @@ int32_t Encoding(LastEncoding& last, duckdb::string_t name,
                  std::string_view role) {
   if (last.encoding < 0 || name.AsView() != last.name) {
     last.name = name.AsView();
-    last.encoding = pg::EncodingId(last.name);
+    last.encoding = irs::pg::EncodingId(last.name);
     if (last.encoding < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -260,8 +260,8 @@ int32_t Encoding(LastEncoding& last, duckdb::string_t name,
 [[noreturn]] void ThrowNoConversion(int32_t from, int32_t to) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                   ERR_MSG("default conversion function for encoding \"",
-                          pg::EncodingName(from), "\" to \"",
-                          pg::EncodingName(to), "\" does not exist"));
+                          irs::pg::EncodingName(from), "\" to \"",
+                          irs::pg::EncodingName(to), "\" does not exist"));
 }
 
 std::string ByteSequence(std::string_view bytes, size_t length) {
@@ -284,7 +284,7 @@ void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
-                            pg::EncodingName(encoding),
+                            irs::pg::EncodingName(encoding),
                             "\": ", ByteSequence(bytes.substr(end), 1)));
   }
 }
@@ -494,9 +494,9 @@ void EncodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       }
       if (format == "escape") {
         // PG escape format -- same as byteaout escape
-        auto required = pg::ByteaOutEscapeLength(input);
+        auto required = irs::pg::ByteaOutEscapeLength(input);
         auto target = duckdb::StringVector::EmptyString(result, required);
-        pg::ByteaOutEscape(target.GetDataWriteable(), input);
+        irs::pg::ByteaOutEscape(target.GetDataWriteable(), input);
         target.Finalize();
         return target;
       }
@@ -1834,7 +1834,7 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   // pg_client_encoding() -> name
   {
     duckdb::ScalarFunction func{
-      "pg_client_encoding", {}, pg::NAME(), PgClientEncodingFunction};
+      "pg_client_encoding", {}, irs::pg::NAME(), PgClientEncodingFunction};
     func.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
     loader.RegisterFunction(func);
   }

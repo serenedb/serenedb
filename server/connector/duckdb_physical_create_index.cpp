@@ -214,7 +214,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
   const duckdb::LogicalType pk_type =
     extras ? extras->generated_pk_type : duckdb::LogicalType::INVALID;
   state->pk_shape =
-    pk_type.id() == duckdb::LogicalTypeId::STRUCT && pk_type != pg::CTID()
+    pk_type.id() == duckdb::LogicalTypeId::STRUCT && pk_type != irs::pg::CTID()
       ? PkShape::Struct
       : PkShape::Single;
   if (_relation.type == duckdb::CatalogType::TABLE_ENTRY &&

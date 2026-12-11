@@ -58,7 +58,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 class TextNode {
  public:
@@ -2152,7 +2152,7 @@ class TextBuilder {
   void AttachSession() {
     auto& caches = Caches(_context);
     if (!caches.session) {
-      caches.session = OpenSession(_context.client);
+      caches.session = GetHooks().open_session(_context.client);
     }
   }
 
@@ -2463,4 +2463,4 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
   }
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

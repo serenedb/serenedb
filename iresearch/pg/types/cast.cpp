@@ -33,7 +33,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 bool ReportsInputErrors(const duckdb::LogicalType& type) {
@@ -287,4 +287,4 @@ void RegisterStorageCasts(duckdb::CastFunctionSet& casts,
   }
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

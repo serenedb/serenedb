@@ -27,7 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 std::optional<irs::pg::SqlErrorData> ParseChar(std::string_view text,
@@ -104,4 +104,4 @@ void RegisterChar(duckdb::CastFunctionSet& casts) {
                              -1);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

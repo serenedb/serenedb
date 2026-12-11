@@ -41,10 +41,10 @@ namespace {
 
 // The settings template is cloned per lstate (SerializationContext owns a
 // per-lstate types cache and buffer pointer, so it is not copyable as-is).
-sdb::pg::SerializationContext CloneProto(
-  const sdb::pg::SerializationContext& proto) {
-  sdb::pg::SerializationContext context;
-  static_cast<sdb::pg::SerializationSettings&>(context) = proto;
+irs::pg::SerializationContext CloneProto(
+  const irs::pg::SerializationContext& proto) {
+  irs::pg::SerializationContext context;
+  static_cast<irs::pg::SerializationSettings&>(context) = proto;
   return context;
 }
 
@@ -59,8 +59,8 @@ class PgWireCollectorLocalState final : public duckdb::LocalSinkState {
   // _send instead and never touches it. Starts tiny: short queries seal one
   // small chain (or none in direct mode).
   message::Buffer buffer{kWireChunkMin, kWireChunkMax};
-  sdb::pg::SerializationContext sctx;
-  std::optional<sdb::pg::ChunkSerializer> serializer;
+  irs::pg::SerializationContext sctx;
+  std::optional<irs::pg::ChunkSerializer> serializer;
   // Committed-bytes watermark at the last Seal; the gap to the buffer's
   // TotalCommitted() drives the next seal. Direct mode reads ctx.send instead.
   size_t sealed_total = 0;
@@ -85,7 +85,7 @@ bool RenderColumns(duckdb::ClientContext& context, const WireSinkContext& ctx,
   bool any = false;
   for (size_t column = 0; column < types.size(); ++column) {
     lstate.rendered[column] =
-      FormatFor(ctx.formats, column) != sdb::pg::VarFormat::Binary &&
+      FormatFor(ctx.formats, column) != irs::pg::VarFormat::Binary &&
       types[column] != duckdb::LogicalType::VARCHAR;
     any = any || lstate.rendered[column];
     text_types.push_back(lstate.rendered[column] ? duckdb::LogicalType::VARCHAR
@@ -134,7 +134,7 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
         lstate.rendered.clear();
       }
       duckdb::vector<duckdb::LogicalType> column_types;
-      std::vector<sdb::pg::VarFormat> formats;
+      std::vector<irs::pg::VarFormat> formats;
       column_types.reserve(types.size());
       formats.reserve(types.size());
       for (size_t column = 0; column < types.size(); ++column) {

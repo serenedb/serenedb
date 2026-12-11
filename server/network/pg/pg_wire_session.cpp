@@ -136,7 +136,7 @@ inline duckdb::LogicalType ResolveExpectedType(
 }
 
 inline bool IsNumericOid(uint64_t oid) {
-  return oid == sdb::pg::kNumeric || oid == sdb::pg::kNumericArray;
+  return oid == irs::pg::kNumeric || oid == irs::pg::kNumericArray;
 }
 
 inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
@@ -155,7 +155,7 @@ duckdb::LogicalType DeclaredNumericParamType(
     return type;
   }
   type = duckdb::DefaultTypeGenerator::PostgresNumericType();
-  return stmt.ParamOids()[id] == sdb::pg::kNumericArray
+  return stmt.ParamOids()[id] == irs::pg::kNumericArray
            ? duckdb::LogicalType::LIST(type)
            : type;
 }
@@ -683,7 +683,7 @@ PgWireSession::DriveStatementToResult(
 }
 
 std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
-  std::span<const sdb::pg::VarFormat> formats) {
+  std::span<const irs::pg::VarFormat> formats) {
   // The collector's gstate co-owns the context, so a previous query torn down
   // late (error paths) may still hold a reference -- allocate fresh then.
   if (_wire_ctx && _wire_ctx.use_count() == 1) {
@@ -1537,17 +1537,17 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   }
   CheckCopyColumns(copy_columns);
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
-                      sdb::pg::kCopyStreamBatchesPerThread;
+                      irs::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);
   if (!_feeder_task) {
     _feeder_task = duckdb::make_shared_ptr<CpuResumer>(
       duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
   }
-  sdb::pg::CopyInBatches batches{window};
+  irs::pg::CopyInBatches batches{window};
   batches.OnWake([task = _feeder_task] { task->RequestRun(); });
   batches.UsePool(&this->_recv_chunks);
   _connection_ctx->SetSideChannel(&batches);
-  std::optional<sdb::pg::CopyInStreamOffer> stream;
+  std::optional<irs::pg::CopyInStreamOffer> stream;
   stream.emplace(*_connection_ctx, copy_info.file_path, batches, window);
   this->SetReadSize(kCopyReadBlock, kCopyChunkBytes);
   WriteCopyInResponse(this->_send, IsBinaryWireFormat(format), copy_columns);
@@ -1586,7 +1586,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   this->SetReader(nullptr);
   this->SetReadSize(kReadBlock, 0);
   this->_recv_chunks.Resize(0);
-  _connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
+  _connection_ctx->SetSideChannel<irs::pg::CopyInBatches>(nullptr);
   if (error) {
     std::rethrow_exception(error);
   }
@@ -1617,7 +1617,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   // staging in PendingQueryEnsured never sees this statement.
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
-  std::vector<sdb::pg::VarFormat> formats{sdb::pg::VarFormat::Binary};
+  std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
   if (!binary) {
     formats = sdb::connector::CopyFieldFormats(options, prepared->GetNames());
   }
@@ -1678,7 +1678,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Future<> PgWireSession::RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
+yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                                 CopyFormat format) {
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
@@ -1692,7 +1692,7 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
   bool closed = false;
   const auto fail = [&](int code, auto&&... msg) {
     closed = true;
-    batches.Fail(sdb::pg::SqlError(
+    batches.Fail(irs::pg::SqlError(
       code, absl::StrCat(std::forward<decltype(msg)>(msg)...)));
   };
   absl::Cleanup close_guard = [&] {
@@ -1704,8 +1704,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
   };
   constexpr size_t kHeader = 1 + sizeof(uint32_t);
   duckdb::CopyEndMarkerScanner scanner;
-  sdb::pg::CopyBatchBuilder builder{sdb::pg::CopyBatchFormat::Raw,
-                                    sdb::pg::kCopyBatchBytes};
+  irs::pg::CopyBatchBuilder builder{irs::pg::CopyBatchFormat::Raw,
+                                    irs::pg::kCopyBatchBytes};
   bool eod = false;
   bool failed = false;
   message::Chain retained;
@@ -1999,7 +1999,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
     duckdb::case_insensitive_map_t<duckdb::LogicalType> type_hints;
     for (size_t i = 0; i < param_oids.size(); ++i) {
       const auto oid = param_oids[i];
-      if (oid == 0 || oid == sdb::pg::kUnknown) {
+      if (oid == 0 || oid == irs::pg::kUnknown) {
         continue;
       }
       const auto number = absl::StrCat(i + 1);
@@ -2065,8 +2065,8 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
 
   duckdb::vector<duckdb::Value> values;
   values.reserve(params);
-  sdb::pg::DeserializeContext dctx;
-  sdb::pg::FillDeserializeContext(*_connection_ctx, dctx);
+  irs::pg::DeserializeContext dctx;
+  irs::pg::FillDeserializeContext(*_connection_ctx, dctx);
   for (uint16_t i = 0; i < params; ++i) {
     if (cursor.size() < sizeof(int32_t)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
@@ -2090,36 +2090,36 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
     bool decoded = false;
     std::exception_ptr error;
     dctx.failure = {};
-    if ((format == sdb::pg::VarFormat::Text ||
-         (sdb::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
+    if ((format == irs::pg::VarFormat::Text ||
+         (irs::pg::ReceivesText(type) && !IsDeclaredNumeric(stmt, i))) &&
         !duckdb::CopyValidText(field)) {
-      error = sdb::pg::InvalidUtf8Error(field);
+      error = irs::pg::InvalidUtf8Error(field);
     } else {
-      decoded = sdb::pg::TryDecodeInput(
+      decoded = irs::pg::TryDecodeInput(
         [&] {
           if (IsDeclaredNumeric(stmt, i) &&
-              !sdb::pg::DeclaredNumericType(
-                field, format, stmt.ParamOids()[i] == sdb::pg::kNumericArray,
+              !irs::pg::DeclaredNumericType(
+                field, format, stmt.ParamOids()[i] == irs::pg::kNumericArray,
                 type)) {
             return false;
           }
-          sdb::pg::ValueSink sink{type, out};
-          return sdb::pg::GetDeserialization<sdb::pg::ValueSink>(type, format)(
+          irs::pg::ValueSink sink{type, out};
+          return irs::pg::GetDeserialization<irs::pg::ValueSink>(type, format)(
             dctx, field, sink);
         },
         &error);
     }
     if (!decoded && !error) {
       error =
-        format == sdb::pg::VarFormat::Binary
-          ? sdb::pg::SqlError(
+        format == irs::pg::VarFormat::Binary
+          ? irs::pg::SqlError(
               ERRCODE_INVALID_BINARY_REPRESENTATION,
               absl::StrCat("incorrect binary data format in bind parameter ",
                            i + 1))
-          : sdb::pg::InputError(*_connection_ctx, type, field, dctx.failure);
+          : irs::pg::InputError(*_connection_ctx, type, field, dctx.failure);
     }
     if (error) {
-      sdb::pg::ThrowInContext(
+      irs::pg::ThrowInContext(
         error, portal_name.empty()
                  ? absl::StrCat("unnamed portal parameter $", i + 1, " = '...'")
                  : absl::StrCat("portal \"", portal_name, "\" parameter $",
@@ -2335,7 +2335,7 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
     if (_txn_state->StatusByte() == 'E') {
       ThrowAbortedTransaction();
     }
-    sdb::pg::CheckColumnCount(prepared.ColumnCount());
+    irs::pg::CheckColumnCount(prepared.ColumnCount());
   }
   stmt.MarkDescribed(prepared);
   const auto param_count = prepared.GetNamedParameterMap().size();
@@ -2348,7 +2348,7 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
       continue;
     }
     oids.emplace_back(
-      sdb::pg::Type2Oid(ResolveExpectedType(prepared, stmt.TypeHints(), i)));
+      irs::pg::Type2Oid(ResolveExpectedType(prepared, stmt.TypeHints(), i)));
   }
   WriteParameterDescription(this->_send, oids);
 

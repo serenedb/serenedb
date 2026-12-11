@@ -45,13 +45,18 @@
 
 #include "iresearch/common/fault_points.hpp"
 
+using irs::pg::CopyBatch;
+using irs::pg::CopyBatchBuilder;
+using irs::pg::CopyBatchFormat;
+using irs::pg::CopyInBatches;
+
 namespace {
 
-using sdb::pg::CopyBatch;
-using sdb::pg::CopyBatchBuilder;
-using sdb::pg::CopyBatchFormat;
-using sdb::pg::CopyBatchLease;
-using sdb::pg::CopyInBatches;
+using irs::pg::CopyBatch;
+using irs::pg::CopyBatchBuilder;
+using irs::pg::CopyBatchFormat;
+using irs::pg::CopyBatchLease;
+using irs::pg::CopyInBatches;
 
 std::string Join(const CopyBatch& batch) {
   std::string out;
@@ -541,7 +546,7 @@ void ReadConcurrently(bool viewed) {
   for (uint64_t round = 0; round < 20; ++round) {
     CopyInBatches queue{8};
     SpaceWaiter space{queue};
-    sdb::pg::CopyInStream stream{queue, 4};
+    irs::pg::CopyInStream stream{queue, 4};
     std::vector<std::thread> readers;
     for (size_t r = 0; r < kReaders; ++r) {
       readers.emplace_back([&, r] {

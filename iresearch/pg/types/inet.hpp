@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr uint8_t kPgsqlAfInet = 2;
 inline constexpr uint8_t kPgsqlAfInet6 = 3;
@@ -36,4 +36,4 @@ struct InetWireHeader {
   uint8_t size;
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

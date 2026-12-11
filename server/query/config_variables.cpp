@@ -749,7 +749,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "Sets the output format for bytea.",
         [] { return duckdb::Value{"hex"}; },
-        OneOfEnum<pg::ByteaOutput, "bytea_output">,
+        OneOfEnum<irs::pg::ByteaOutput, "bytea_output">,
       },
     },
     {
@@ -760,7 +760,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Sets whether XML data in implicit parsing and serialization "
         "operations is to be considered as documents or content fragments.",
         [] { return duckdb::Value{"content"}; },
-        OneOfEnum<pg::XmlOption, "xmloption">,
+        OneOfEnum<irs::pg::XmlOption, "xmloption">,
       },
     },
 };

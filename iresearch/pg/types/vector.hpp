@@ -27,7 +27,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 std::optional<irs::pg::SqlErrorData> ParseInt2Vector(
   std::string_view text, std::vector<int16_t>& values);
@@ -36,4 +36,4 @@ std::optional<irs::pg::SqlErrorData> ParseOidVector(
 
 void RegisterVectors(duckdb::CastFunctionSet& casts);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

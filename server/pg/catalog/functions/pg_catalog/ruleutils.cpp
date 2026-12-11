@@ -65,6 +65,8 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
 
+using irs::pg::RegKind;
+
 namespace sdb::pg {
 namespace {
 
@@ -158,7 +160,7 @@ duckdb::ViewCatalogEntry* UserView(const Session& session, int64_t oid) {
     return nullptr;
   }
   if (!view->ParentCatalog().IsTemporaryCatalog() &&
-      FindSystemObject(kSystemNamespaces,
+      FindSystemObject(irs::pg::kSystemNamespaces,
                        NameOf(*session.transaction, *view).schema)) {
     return nullptr;
   }
@@ -215,7 +217,7 @@ Definition ViewDefinition(const Session& session, int64_t oid) {
 Definition RuleDefinition(const Session& session, int64_t rule_oid,
                           bool pretty) {
   const auto oid = RuleRelation(session, static_cast<uint64_t>(rule_oid));
-  if (oid == kInvalidOid) {
+  if (oid == irs::pg::kInvalidOid) {
     return std::nullopt;
   }
   std::string relation;
@@ -511,7 +513,7 @@ Definition TriggerDefinition(const Session& session, int64_t oid, bool pretty) {
 
 std::string_view FormatType(const Session& session,
                             const duckdb::LogicalType& type) {
-  return RegOut(session, RegKind::Type, CatalogTypeOid(type));
+  return RegOut(session, RegKind::Type, irs::pg::CatalogTypeOid(type));
 }
 
 const duckdb::ParsedExpression* ParameterDefault(
@@ -763,7 +765,7 @@ void PgGetIndexdefColumn(duckdb::DataChunk& args,
 
 void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
-  const auto oid = OID();
+  const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   const auto bigint = duckdb::LogicalType::BIGINT;

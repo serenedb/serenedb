@@ -50,13 +50,14 @@ void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
                      duckdb::DataChunk& output) {
   constexpr size_t kChunkMin = 4 << 10;
   constexpr size_t kChunkMax = 1 << 20;
-  pg::SerializationContext context;
-  pg::FillContext(client, context);
+  irs::pg::SerializationContext context;
+  irs::pg::FillContext(client, context);
   const auto rows = input.size();
   const auto columns = input.ColumnCount();
   const auto types = input.GetTypes();
-  const std::vector<pg::VarFormat> formats(columns, pg::VarFormat::Text);
-  pg::ChunkSerializer serializer{types, formats, context};
+  const std::vector<irs::pg::VarFormat> formats(columns,
+                                                irs::pg::VarFormat::Text);
+  irs::pg::ChunkSerializer serializer{types, formats, context};
   message::Buffer buffer{kChunkMin, kChunkMax};
   serializer.Write(buffer, context, input, 0, rows, {});
   std::string bytes;

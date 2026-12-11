@@ -32,7 +32,7 @@
 #include <limits>
 #include <optional>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr int kOffsetBits = 16;
@@ -131,4 +131,4 @@ void RegisterTid(duckdb::CastFunctionSet& casts) {
   casts.RegisterCastFunction(TID(), duckdb::LogicalType::VARCHAR, TidToText);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -23,9 +23,9 @@
 #include <iresearch/formats/value_codecs.hpp>
 #include <iresearch/main/client_context.hpp>
 
-namespace sdb::formats {
+namespace irs::pg {
 
 duckdb::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
   duckdb::ClientContext& context, const duckdb::LogicalType& type);
 
-}  // namespace sdb::formats
+}  // namespace irs::pg

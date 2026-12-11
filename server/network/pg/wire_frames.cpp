@@ -82,31 +82,31 @@ void WriteCopyResponse(message::Buffer& out, char type, bool binary,
 }  // namespace
 
 void CheckCopyColumns(size_t columns) {
-  sdb::pg::CheckColumnCount(columns, kMaxCopyColumns);
+  irs::pg::CheckColumnCount(columns, kMaxCopyColumns);
 }
 
 void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context, duckdb::idx_t begin,
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context, duckdb::idx_t begin,
                     duckdb::idx_t end) {
-  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  irs::pg::CheckColumnCount(chunk.ColumnCount());
   serializer.Write(out, context, chunk, begin, end,
                    {.tag = PQ_MSG_DATA_ROW, .field_count = true});
 }
 
 template<RowEncoding Encoding>
 void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context,
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context,
                     bool binary_header) {
-  sdb::pg::CheckColumnCount(chunk.ColumnCount());
+  irs::pg::CheckColumnCount(chunk.ColumnCount());
   if constexpr (Encoding == RowEncoding::CopyBinary) {
     serializer.Write(
       out, context, chunk, 0, chunk.size(),
       {
         .tag = PQ_MSG_COPY_DATA,
         .field_count = true,
-        .first = binary_header ? sdb::pg::kPgCopyHeader : std::string_view{},
+        .first = binary_header ? irs::pg::kPgCopyHeader : std::string_view{},
       });
   } else {
     static_assert(Encoding == RowEncoding::CopyText,
@@ -121,11 +121,11 @@ void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
 }
 
 template void WriteCopyChunk<RowEncoding::CopyBinary>(
-  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
-  sdb::pg::SerializationContext&, bool);
+  message::Buffer&, const duckdb::DataChunk&, irs::pg::ChunkSerializer&,
+  irs::pg::SerializationContext&, bool);
 template void WriteCopyChunk<RowEncoding::CopyText>(
-  message::Buffer&, const duckdb::DataChunk&, sdb::pg::ChunkSerializer&,
-  sdb::pg::SerializationContext&, bool);
+  message::Buffer&, const duckdb::DataChunk&, irs::pg::ChunkSerializer&,
+  irs::pg::SerializationContext&, bool);
 
 void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns) {
   WriteCopyResponse(out, PQ_MSG_COPY_OUT_RESPONSE, binary, columns);
@@ -144,8 +144,8 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(prefix + kFrameTag,
                             absl::big_endian::Load32(frame + kFrameTag) +
-                              sdb::pg::kPgCopyHeader.size());
-  w.Write(sdb::pg::kPgCopyHeader);
+                              irs::pg::kPgCopyHeader.size());
+  w.Write(irs::pg::kPgCopyHeader);
   w.Commit(false);
   head.SetBegin(head.GetBegin() + kFrameHeader);
   first.bytes -= kFrameHeader;
@@ -153,7 +153,7 @@ void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first) {
 
 void WriteCopyHeader(message::Buffer& out,
                      std::span<const duckdb::Identifier> names,
-                     sdb::pg::SerializationContext& context,
+                     irs::pg::SerializationContext& context,
                      const duckdb::CopyFormatOptions& options) {
   message::Writer w{out};
   const auto start = w.Written();
@@ -172,9 +172,9 @@ void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header) {
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader);
   if (binary_header) {
-    w.Write(sdb::pg::kPgCopyHeader);
+    w.Write(irs::pg::kPgCopyHeader);
   }
-  absl::big_endian::Store16(w.Alloc(kInt16), sdb::pg::kPgCopyTrailer);
+  absl::big_endian::Store16(w.Alloc(kInt16), irs::pg::kPgCopyTrailer);
   prefix[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(
     prefix + kFrameTag, static_cast<int32_t>(w.Written() - start - kFrameTag));
@@ -199,21 +199,21 @@ void WriteParameterStatus(message::Buffer& out, std::string_view name,
 void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
-                         std::span<const sdb::pg::VarFormat> formats) {
-  sdb::pg::CheckColumnCount(types.size());
+                         std::span<const irs::pg::VarFormat> formats) {
+  irs::pg::CheckColumnCount(types.size());
   message::Writer w{out};
   const auto num_fields = static_cast<uint16_t>(types.size());
   const auto start = w.Written();
   auto* prefix = w.Alloc(kFrameHeader + kInt16);
   const auto default_format =
-    formats.empty() ? sdb::pg::VarFormat::Text : formats[0];
+    formats.empty() ? irs::pg::VarFormat::Text : formats[0];
   for (uint16_t i = 0; i < num_fields; ++i) {
     w.Write(names[i].GetIdentifierName());
     w.Write(kNull);
     absl::big_endian::Store32(w.Alloc(kInt32), 0);
     absl::big_endian::Store16(w.Alloc(kInt16), 0);
-    const auto type_info = sdb::pg::Logical2Pg(types[i]);
-    absl::big_endian::Store32(w.Alloc(kInt32), sdb::pg::WireOid(type_info.oid));
+    const auto type_info = irs::pg::Logical2Pg(types[i]);
+    absl::big_endian::Store32(w.Alloc(kInt32), irs::pg::WireOid(type_info.oid));
     absl::big_endian::Store16(w.Alloc(kInt16), type_info.typlen);
     absl::big_endian::Store32(w.Alloc(kInt32), type_info.typmod);
     const auto format = i < formats.size() ? formats[i] : default_format;
@@ -235,7 +235,7 @@ void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
   if (tag.rowcount) {
     // PG appends the affected/returned count straight into the frame: " 0 <n>"
     // for INSERT (the legacy oid field, always 0), " <n>" for the rest.
-    w.Write(sdb::pg::kIntStrMaxLen + 3, [&](auto* data) {
+    w.Write(irs::pg::kIntStrMaxLen + 3, [&](auto* data) {
       char* buf = reinterpret_cast<char*>(data);
       char* ptr = buf;
       *ptr++ = ' ';
@@ -304,7 +304,7 @@ void WriteNoticeResponse(message::Buffer& out,
 
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids) {
-  sdb::pg::CheckParameterCount(oids.size());
+  irs::pg::CheckParameterCount(oids.size());
   message::Writer w{out};
   const auto count = static_cast<uint16_t>(oids.size());
   auto* prefix = w.Alloc(kFrameHeader + kInt16);
@@ -313,7 +313,7 @@ void WriteParameterDescription(message::Buffer& out,
     prefix + kFrameTag, static_cast<int32_t>(kInt32 + kInt16 + kInt32 * count));
   absl::big_endian::Store16(prefix + kFrameHeader, count);
   for (const auto oid : oids) {
-    absl::big_endian::Store32(w.Alloc(kInt32), sdb::pg::WireOid(oid));
+    absl::big_endian::Store32(w.Alloc(kInt32), irs::pg::WireOid(oid));
   }
   w.Commit(false);
 }

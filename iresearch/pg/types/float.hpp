@@ -33,10 +33,10 @@
 #include <string_view>
 #include <type_traits>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kNumberStrMaxLen = duckdb::NumberText::SLACK;
 
 void RegisterFloat(duckdb::CastFunctionSet& casts);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

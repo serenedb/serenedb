@@ -31,7 +31,6 @@
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
@@ -40,6 +39,7 @@
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/engine/system_table.h"
+#include "pg/catalog/oids.h"
 
 namespace sdb::catalog {
 namespace {
@@ -231,9 +231,10 @@ void MountSystemSchemas(SereneDBCatalog& catalog) {
       ->Cast<Schema>();
   };
   for (const auto& [name, oid] :
-       {std::pair{irs::StaticStrings::kPgCatalogSchema, pg::kPgCatalogSchema},
+       {std::pair{irs::StaticStrings::kPgCatalogSchema,
+                  irs::pg::kPgCatalogSchema},
         std::pair{irs::StaticStrings::kInformationSchema,
-                  pg::kPgInformationSchema}}) {
+                  irs::pg::kPgInformationSchema}}) {
     duckdb::CreateSchemaInfo info;
     info.SetQualifiedName(duckdb::QualifiedName(
       {duckdb::Identifier{std::string{name}}}, duckdb::Identifier()));

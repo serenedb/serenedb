@@ -70,8 +70,9 @@ def outputs():
         gen = Generator()
         claims.check_types(gen)
         constants, types = builtins.generate(gen)
-        relations.generate(gen, constants, types)
-        functions.generate(gen, constants, types, views.generate(gen))
+        qualified = {oid: f'irs::pg::{name}' for oid, name in constants.items()}
+        relations.generate(gen, qualified, types)
+        functions.generate(gen, qualified, types, views.generate(gen))
         roles.generate(gen)
         privileges.generate(gen)
         control.generate(gen)

@@ -175,7 +175,7 @@ bool DependsOnSession(const duckdb::LogicalType& type) {
     return t.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ ||
            t.id() == duckdb::LogicalTypeId::TIMESTAMP_TZ_NS ||
            t.id() == duckdb::LogicalTypeId::TIME_TZ ||
-           t.id() == duckdb::LogicalTypeId::VARIANT || pg::IsRegLike(t);
+           t.id() == duckdb::LogicalTypeId::VARIANT || irs::pg::IsRegLike(t);
   });
 }
 

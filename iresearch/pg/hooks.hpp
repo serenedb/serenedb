@@ -38,18 +38,21 @@ class Vector;
 struct RecursiveUnifiedVectorFormat;
 
 }  // namespace duckdb
-namespace sdb::pg {
+namespace irs::pg {
 
-struct Session;
+struct CatalogSession {
+  virtual ~CatalogSession() = default;
+};
+
+using SessionPtr = std::unique_ptr<const CatalogSession>;
 
 using TextWrite = absl::FunctionRef<void(std::string_view)>;
 
 struct Hooks {
   const BuiltinType* (*find_type)(duckdb::idx_t nsp,
                                   std::string_view name) = &FindBaseType;
-  const Session* (*open_session)(duckdb::ClientContext* context) = nullptr;
-  void (*close_session)(const Session* session) = nullptr;
-  std::string_view (*reg_out)(const Session& session, RegKind kind,
+  SessionPtr (*open_session)(duckdb::ClientContext* context) = nullptr;
+  std::string_view (*reg_out)(const CatalogSession& session, RegKind kind,
                               uint64_t oid) = nullptr;
   uint64_t (*reg_in)(duckdb::ClientContext& context, RegKind kind,
                      std::string_view text) = nullptr;
@@ -75,16 +78,4 @@ inline const Hooks& GetHooks() noexcept { return detail::gHooks; }
 
 void SetHooks(const Hooks& hooks) noexcept;
 
-struct SessionClose {
-  void operator()(const Session* session) const noexcept {
-    GetHooks().close_session(session);
-  }
-};
-
-using SessionPtr = std::unique_ptr<const Session, SessionClose>;
-
-inline SessionPtr OpenSession(duckdb::ClientContext* context) {
-  return SessionPtr{GetHooks().open_session(context)};
-}
-
-}  // namespace sdb::pg
+}  // namespace irs::pg

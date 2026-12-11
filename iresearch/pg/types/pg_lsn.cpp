@@ -30,7 +30,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr size_t kLsnPartDigits = 8;
@@ -149,4 +149,4 @@ void RegisterPgLsn(duckdb::CastFunctionSet& casts, Functions& functions) {
   RegisterFunctions(functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

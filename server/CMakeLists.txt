@@ -49,7 +49,6 @@ target_compile_definitions(
     serenedb
     PRIVATE
         SDB_REMAP_EXECUTABLE=$<IF:$<BOOL:${SDB_REMAP_EXECUTABLE}>,true,false>
-        SDB_STATIC=$<IF:$<BOOL:${SDB_STATIC}>,true,false>
 )
 target_link_libraries(
     serenedb

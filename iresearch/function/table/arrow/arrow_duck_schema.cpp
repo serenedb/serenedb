@@ -277,7 +277,9 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		if (format[2] != 's') {
 			throw NotImplementedException("Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
 		}
-		D_ASSERT(format[3] == ':');
+		if (format[3] != ':') {
+			throw InvalidInputException("Invalid Arrow sparse union format string: \"%s\"", format);
+		}
 
 		child_list_t<LogicalType> members;
 		vector<shared_ptr<ArrowType>> children;

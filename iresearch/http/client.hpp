@@ -210,6 +210,7 @@ class Exchange {
   Body _body = Body::None;
   Result _result;
   bool _finished = false;
+  bool _foreign = false;
   Clock::time_point _attempt_started;
   int64_t _attempt_started_us = 0;
   size_t _accounted_sent = 0;

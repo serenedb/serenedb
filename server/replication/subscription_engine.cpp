@@ -50,6 +50,9 @@
 namespace sdb::replication {
 namespace {
 
+using irs::pg::Outcome;
+using irs::pg::SessionAttrs;
+
 constexpr auto kTransientRetry = std::chrono::milliseconds{50};
 
 bool SameConfig(ReplicationTarget running, const ReplicationTarget& target) {
@@ -112,7 +115,7 @@ ReplicationTarget MakeReplicationTarget(
   auto roles = catalog::RolesOf(nullptr);
   const auto owner = roles->Access(config.permissions.owner);
   const bool superuser = owner && owner->is_superuser;
-  target.conninfo = ParseConnInfo(config.conninfo, superuser);
+  target.conninfo = irs::pg::ParseConnInfo(config.conninfo, superuser);
   target.subscription_oid = subscription;
   target.database_name.assign(database);
   target.subscription_name =
@@ -467,16 +470,20 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
     duckdb::shared_ptr<PgReplicationClient> client;
     auto target_attrs = SessionAttrs::Any;
     size_t hosts = 1;
+    size_t encryptions = 1;
     try {
       auto target = ResolveTarget(database, subscription);
       if (!target) {
         break;
       }
-      ArrangeHosts(target->conninfo, host_seed, any_session);
+      irs::pg::ArrangeHosts(target->conninfo, host_seed, any_session);
       name = target->subscription_name;
       target_attrs = target->conninfo.target_session_attrs;
       hosts = std::max<size_t>(target->conninfo.hosts.size(), 1);
       host %= hosts;
+      encryptions = irs::pg::EncryptionOrder(target->conninfo,
+                                             target->conninfo.hosts.at(host))
+                      .size();
       client = duckdb::make_shared_ptr<PgReplicationClient>(exec, *target, host,
                                                             encryption);
       absl::MutexLock lock{&_mu};
@@ -539,10 +546,12 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
       }
       if (failed || disable) {
         if (!client->Connected()) {
-          if (client->RetryEncryption()) {
+          const auto failure = client->Failure();
+          if (failure == Outcome::NextEncryption &&
+              encryption + 1 < encryptions) {
             state.encryption = encryption + 1;
             retry_now = true;
-          } else {
+          } else if (failure == Outcome::NextHost) {
             state.encryption = 0;
             state.host = (host + 1) % hosts;
             retry_now = state.host != 0;
@@ -553,6 +562,10 @@ yaclib::Task<> SubscriptionEngine::Supervise(duckdb::idx_t subscription,
             } else if (state.host == 0) {
               state.any_session = false;
             }
+          } else {
+            state.encryption = 0;
+            state.host = 0;
+            state.any_session = false;
           }
         } else if (client->SyncFailed()) {
           ++stats.sync_error_count;

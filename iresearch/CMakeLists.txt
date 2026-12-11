@@ -81,6 +81,8 @@ add_subdirectory(store)
 add_subdirectory(utils)
 add_subdirectory(network)
 add_subdirectory(http)
+add_subdirectory(pg)
+add_subdirectory(cloud)
 add_subdirectory(runtime)
 
 target_include_directories(

@@ -144,6 +144,87 @@ bool IsRedirect(uint16_t status) noexcept {
          status == 308;
 }
 
+bool Credential(std::string_view name) noexcept {
+  return absl::EqualsIgnoreCase(name, "Authorization") ||
+         absl::EqualsIgnoreCase(name, "Cookie") ||
+         absl::EqualsIgnoreCase(name, "Host");
+}
+
+bool Secret(std::string_view name) noexcept {
+  static constexpr std::string_view kSecrets[] = {
+    "Authorization",
+    "Proxy-Authorization",
+    "Cookie",
+    "x-amz-security-token",
+    "x-amz-server-side-encryption-customer-key",
+    "x-amz-copy-source-server-side-encryption-customer-key",
+    "x-ms-encryption-key",
+    "x-goog-encryption-key",
+  };
+  return std::any_of(std::begin(kSecrets), std::end(kSecrets),
+                     [&](std::string_view secret) {
+                       return absl::EqualsIgnoreCase(name, secret);
+                     });
+}
+
+std::string RedactUrl(std::string_view url) {
+  static constexpr std::string_view kSecrets[] = {
+    "sig",
+    "X-Amz-Signature",
+    "X-Amz-Credential",
+    "X-Amz-Security-Token",
+    "X-Goog-Signature",
+    "X-Goog-Credential",
+  };
+  const auto question = url.find('?');
+  if (question == std::string_view::npos) {
+    return std::string{url};
+  }
+  std::string result{url.substr(0, question + 1)};
+  auto query = url.substr(question + 1);
+  for (bool first = true; !query.empty(); first = false) {
+    const auto amp = query.find('&');
+    const auto parameter = query.substr(0, amp);
+    query = amp == std::string_view::npos ? std::string_view{}
+                                          : query.substr(amp + 1);
+    if (!first) {
+      result += '&';
+    }
+    const auto equals = parameter.find('=');
+    const auto name = parameter.substr(0, equals);
+    if (equals != std::string_view::npos &&
+        std::any_of(std::begin(kSecrets), std::end(kSecrets),
+                    [&](std::string_view secret) {
+                      return absl::EqualsIgnoreCase(name, secret);
+                    })) {
+      absl::StrAppend(&result, name, "=REDACTED");
+    } else {
+      result += parameter;
+    }
+  }
+  return result;
+}
+
+void LogConnection(const Options& options, std::string_view type,
+                   const Url& url) {
+  auto* logger = options.logger;
+  if (logger == nullptr || !logger->LogEnabled() ||
+      !logger->ShouldLog(duckdb::HTTPFSInfoLogType::NAME,
+                         duckdb::HTTPFSInfoLogType::LEVEL)) {
+    return;
+  }
+  logger->WriteLog(duckdb::HTTPFSInfoLogType::NAME,
+                   duckdb::HTTPFSInfoLogType::LEVEL,
+                   absl::StrCat(R"({"type":")", type, R"(","host":")",
+                                url.scheme, "://", url.authority, R"("})"));
+}
+
+bool SameOrigin(const Url& lhs, std::string_view next) {
+  Url rhs;
+  return ParseUrl(next, rhs) && lhs.tls == rhs.tls && lhs.port == rhs.port &&
+         absl::EqualsIgnoreCase(lhs.host, rhs.host);
+}
+
 bool IsRetryable(uint16_t status) noexcept {
   switch (status) {
     case 408:
@@ -287,7 +368,7 @@ class Connection {
 
   bool Open(const Url& url, const Options& options);
   void WriteHead(const Url& url, Method method, std::span<const Header> headers,
-                 uint64_t body_size, const Options& options);
+                 uint64_t body_size, const Options& options, bool foreign);
   bool ReadHead(bool head_request);
   Head MakeHead() const noexcept;
   bool HasBody(bool head_request) const noexcept;
@@ -430,7 +511,7 @@ bool Connection::Open(const Url& url, const Options& options) {
 
 void Connection::WriteHead(const Url& url, Method method,
                            std::span<const Header> headers, uint64_t body_size,
-                           const Options& options) {
+                           const Options& options, bool foreign) {
   const bool absolute = !options.proxy_host.empty() && !url.tls;
   head.clear();
   absl::StrAppend(&head, MethodName(method), " ");
@@ -444,7 +525,7 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_authorization = false;
   bool has_agent = false;
   for (const auto& header : headers) {
-    if (header.name.empty()) {
+    if (header.name.empty() || (foreign && Credential(header.name))) {
       continue;
     }
     absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
@@ -456,7 +537,8 @@ void Connection::WriteHead(const Url& url, Method method,
     has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
   }
   for (const auto& [name, value] : options.extra_headers) {
-    if (std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
+    if ((!foreign || !Credential(name)) &&
+        std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
           return absl::EqualsIgnoreCase(header.name, name);
         })) {
       absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
@@ -473,7 +555,7 @@ void Connection::WriteHead(const Url& url, Method method,
   if (!has_accept) {
     head += "Accept: */*\r\n";
   }
-  if (!has_authorization && !options.bearer_token.empty()) {
+  if (!has_authorization && !foreign && !options.bearer_token.empty()) {
     absl::StrAppend(&head, "Authorization: Bearer ", options.bearer_token,
                     "\r\n");
   }
@@ -748,8 +830,12 @@ bool Exchange::Attempt() {
       Adopt(Pool::Get().Take(key));
       reused = _connection != nullptr;
     }
+    if (reused) {
+      LogConnection(_options, "connection_cache_hit", url);
+    }
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
+        LogConnection(_options, "connection_cache_miss", url);
         Adopt(std::make_unique<Connection>(Runtime::Get().IoPool().Next()));
         _connection->key = std::move(key);
         if (!_connection->Open(url, _options)) {
@@ -769,8 +855,8 @@ bool Exchange::Attempt() {
           : Clock::now() + _options.timeout +
               std::chrono::seconds{_request.expected_bytes /
                                    kMinBytesPerSecond});
-      connection.WriteHead(url, _method, _request.headers, _body_size,
-                           _options);
+      connection.WriteHead(url, _method, _request.headers, _body_size, _options,
+                           _foreign);
       absl::InlinedVector<asio_ns::const_buffer, 8> pieces;
       pieces.emplace_back(connection.head.data(), connection.head.size());
       for (const auto& piece : _body_out) {
@@ -799,6 +885,7 @@ bool Exchange::Attempt() {
         redirects < kMaxRedirects) {
       if (auto location = _head->headers.Find("Location")) {
         auto next = ResolveLocation(_url, url, *location);
+        _foreign = _foreign || !SameOrigin(url, next);
         const bool drained = connection.reusable && !connection.Chunked() &&
                              _head->content_length &&
                              *_head->content_length <= kDrainLimit &&
@@ -916,27 +1003,41 @@ void Exchange::Log() {
       1, std::memory_order_relaxed);
   }
   auto* logger = _options.logger;
-  if (logger == nullptr || !logger->ShouldLog(duckdb::HTTPLogType::NAME,
-                                              duckdb::HTTPLogType::LEVEL)) {
+  if (logger == nullptr || !logger->LogEnabled() ||
+      !logger->ShouldLog(duckdb::HTTPLogType::NAME,
+                         duckdb::HTTPLogType::LEVEL)) {
     return;
   }
   auto map = [](auto&& each) {
+    std::vector<std::pair<std::string, std::string>> fields;
+    each([&](std::string_view name, std::string_view value) {
+      auto it =
+        std::find_if(fields.begin(), fields.end(), [&](const auto& field) {
+          return absl::EqualsIgnoreCase(field.first, name);
+        });
+      if (it == fields.end()) {
+        fields.emplace_back(name, value);
+      } else {
+        absl::StrAppend(&it->second, ", ", value);
+      }
+    });
     duckdb::vector<duckdb::Value> keys;
     duckdb::vector<duckdb::Value> values;
-    each([&](std::string_view name, std::string_view value) {
-      keys.emplace_back(std::string{name});
-      values.emplace_back(std::string{value});
-    });
+    for (auto& [name, value] : fields) {
+      keys.emplace_back(std::move(name));
+      values.emplace_back(std::move(value));
+    }
     return duckdb::Value::MAP(duckdb::LogicalType::VARCHAR,
                               duckdb::LogicalType::VARCHAR, std::move(keys),
                               std::move(values));
   };
   duckdb::child_list_t<duckdb::Value> request = {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
-    {"url", duckdb::Value(std::string{_url})},
+    {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
        for (const auto& header : _request.headers) {
-         add(header.name, header.value);
+         add(header.name,
+             Secret(header.name) ? std::string_view{"REDACTED"} : header.value);
        }
      })},
     {"start_time",

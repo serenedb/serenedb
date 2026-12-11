@@ -31,6 +31,8 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/statement/copy_statement.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -47,7 +49,6 @@
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
 #include "pg/copy_in_stream.h"
-#include "pg/protocol.h"
 #include "pg/sql_utils.h"
 #include "pg/types/mapping.h"
 #include "pg/types/pg_lsn.h"
@@ -56,8 +57,8 @@
 namespace sdb::replication {
 namespace {
 
-using network::pg::FrameKind;
-using network::pg::FrameStatus;
+using irs::pg::FrameKind;
+using irs::pg::FrameStatus;
 
 }  // namespace
 
@@ -200,7 +201,7 @@ yaclib::Task<bool> SyncSession::CopyTable(const SyncTable& table, bool binary) {
     }
     const char type = frame.type;
     if (type == PQ_MSG_ERROR_RESPONSE) {
-      Fail(network::pg::ParseErrorResponse(frame.payload));
+      Fail(irs::pg::ParseErrorResponse(frame.payload));
       this->_frames.Consume(frame);
       co_await ReadUntilReady(nullptr);
       co_return false;

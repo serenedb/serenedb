@@ -20,16 +20,14 @@
 
 #pragma once
 
-#include <openssl/evp.h>
-#include <openssl/objects.h>
 #include <openssl/ssl.h>
-#include <openssl/x509.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/network/asio_buffers.hpp>
 #include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/stream.hpp>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -202,36 +200,9 @@ class Socket final {
   // Empty when not TLS. Non-const: asio's native_handle() is non-const.
   [[nodiscard]] std::vector<uint8_t> ChannelBinding() {
     if constexpr (kSslBacked) {
-      X509* cert = SSL_get_certificate(_stream.native_handle());
-      if (cert == nullptr) {
-        return {};
-      }
-      int hash_nid = NID_undef;
-      if (X509_get_signature_info(cert, &hash_nid, nullptr, nullptr, nullptr) ==
-            0 ||
-          hash_nid == NID_undef || hash_nid == NID_md5 ||
-          hash_nid == NID_sha1) {
-        hash_nid = NID_sha256;
-      }
-      const EVP_MD* md = EVP_get_digestbynid(hash_nid);
-      if (md == nullptr) {
-        md = EVP_sha256();
-      }
-      unsigned char* der = nullptr;
-      const int der_len = i2d_X509(cert, &der);
-      if (der_len <= 0) {
-        return {};
-      }
-      std::vector<uint8_t> digest(EVP_MAX_MD_SIZE);
-      unsigned int digest_len = 0;
-      const int ok = EVP_Digest(der, static_cast<size_t>(der_len),
-                                digest.data(), &digest_len, md, nullptr);
-      OPENSSL_free(der);
-      if (ok == 0) {
-        return {};
-      }
-      digest.resize(digest_len);
-      return digest;
+      const auto binding =
+        EndPointBinding(SSL_get_certificate(_stream.native_handle()));
+      return {binding.begin(), binding.end()};
     } else {
       return {};
     }

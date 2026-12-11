@@ -1,0 +1,172 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/cloud/token.hpp"
+
+#include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+
+#include <iresearch/cloud/aws/sigv4.hpp>
+#include <iresearch/cloud/json.hpp>
+#include <iresearch/common/exception.hpp>
+#include <memory>
+
+namespace irs::cloud {
+namespace {
+
+std::string OpenSslError() {
+  const auto* reason = ERR_reason_error_string(ERR_get_error());
+  return reason ? reason : "unknown OpenSSL error";
+}
+
+http::Response Send(const http::Options& options, http::Method method,
+                    std::string_view url, std::span<const http::Header> headers,
+                    std::string_view body) {
+  const std::span<const char> piece{body};
+  std::span<const std::span<const char>> pieces;
+  if (!body.empty()) {
+    pieces = {&piece, 1};
+  }
+  return http::Fetch(
+    {.method = method, .url = url, .headers = headers, .body = pieces},
+    options);
+}
+
+}  // namespace
+
+http::Options TokenOptions(const http::Options& base) {
+  http::Options options;
+  options.timeout =
+    std::min<std::chrono::milliseconds>(base.timeout, std::chrono::seconds{30});
+  options.connect_timeout = base.connect_timeout;
+  options.retries = base.retries;
+  options.retry_wait = base.retry_wait;
+  options.retry_backoff = base.retry_backoff;
+  options.verify = base.verify;
+  options.ca_file = base.ca_file;
+  options.proxy_host = base.proxy_host;
+  options.proxy_port = base.proxy_port;
+  options.proxy_username = base.proxy_username;
+  options.proxy_password = base.proxy_password;
+  options.user_agent = base.user_agent;
+  return options;
+}
+
+Token ParseToken(const http::Response& response, std::string_view source,
+                 std::string_view token_field) {
+  if (response.status != 200) {
+    throw duckdb::IOException(
+      "Could not get a token from %s: %s", std::string{source},
+      response.status == 0 ? response.error
+                           : absl::StrCat("HTTP ", response.status, " ",
+                                          response.body.substr(0, 500)));
+  }
+  auto json = Json::Parse(response.body);
+  if (!json) {
+    throw duckdb::IOException("Could not get a token from %s: invalid JSON",
+                              std::string{source});
+  }
+  Token token{.value = std::string{json->Text(token_field)}};
+  if (token.value.empty()) {
+    throw duckdb::IOException("Could not get a token from %s: no %s",
+                              std::string{source}, std::string{token_field});
+  }
+  const auto now = UnixNow();
+  if (auto lifetime = json->Integer("expires_in")) {
+    token.expiration = now + *lifetime;
+  } else if (auto until = json->Integer("expires_on")) {
+    token.expiration = *until;
+  } else if (auto until = ParseTime(json->Text("expires_on"))) {
+    token.expiration = *until;
+  } else {
+    token.expiration = now + 3600;
+  }
+  return token;
+}
+
+http::Response Post(const http::Options& options, std::string_view url,
+                    std::string_view content_type, std::string_view body,
+                    std::span<const http::Header> headers) {
+  std::vector<http::Header> all{headers.begin(), headers.end()};
+  all.push_back({"Content-Type", content_type});
+  return Send(options, http::Method::Post, url, all, body);
+}
+
+http::Response Get(const http::Options& options, std::string_view url,
+                   std::span<const http::Header> headers) {
+  return Send(options, http::Method::Get, url, headers, {});
+}
+
+std::string FormEncode(std::string_view value) {
+  std::string out;
+  aws::AppendUriEncoded(out, value, true);
+  return out;
+}
+
+std::string Base64Url(std::string_view bytes) {
+  return absl::WebSafeBase64Escape(bytes);
+}
+
+std::string SignRs256(std::string_view private_key_pem,
+                      std::string_view message) {
+  ERR_clear_error();
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio{
+    BIO_new_mem_buf(private_key_pem.data(),
+                    static_cast<int>(private_key_pem.size())),
+    &BIO_free};
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{
+    PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr),
+    &EVP_PKEY_free};
+  if (!key) {
+    throw duckdb::InvalidConfigurationException(
+      "Could not parse the private key (%s); expected a PEM private key",
+      OpenSslError());
+  }
+  if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
+    throw duckdb::InvalidConfigurationException(
+      "The private key is not an RSA key");
+  }
+  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
+    EVP_MD_CTX_new(), &EVP_MD_CTX_free};
+  const auto* data = reinterpret_cast<const unsigned char*>(message.data());
+  size_t size = 0;
+  if (!context ||
+      EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr,
+                         key.get()) != 1 ||
+      EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
+        1) {
+    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
+                                                OpenSslError());
+  }
+  std::string signature(size, '\0');
+  if (EVP_DigestSign(context.get(),
+                     reinterpret_cast<unsigned char*>(signature.data()), &size,
+                     data, message.size()) != 1) {
+    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
+                                                OpenSslError());
+  }
+  signature.resize(size);
+  return signature;
+}
+
+}  // namespace irs::cloud

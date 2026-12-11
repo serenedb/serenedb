@@ -30,7 +30,6 @@
 #include <iresearch/main/database.hpp>
 
 namespace irs::http {
-namespace {
 
 void ParseProxy(std::string_view value, Options& options) {
   if (absl::StartsWithIgnoreCase(value, "http://")) {
@@ -51,8 +50,6 @@ void ParseProxy(std::string_view value, Options& options) {
   }
   options.proxy_port = static_cast<uint16_t>(port);
 }
-
-}  // namespace
 
 Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                     duckdb::optional_ptr<duckdb::FileOpenerInfo> info) {

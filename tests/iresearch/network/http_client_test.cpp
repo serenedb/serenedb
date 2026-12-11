@@ -46,217 +46,15 @@
 #include <thread>
 #include <vector>
 
+#include "network/http_server.hpp"
+
 namespace irs::http {
 namespace {
 
-struct Reply {
-  std::string bytes;
-  bool close = false;
-  bool hang = false;
-};
-
-struct Certificate {
-  EVP_PKEY* key = nullptr;
-  X509* cert = nullptr;
-  std::string path;
-
-  Certificate() {
-    key = EVP_EC_gen("P-256");
-    cert = X509_new();
-    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
-    X509_gmtime_adj(X509_getm_notBefore(cert), -60);
-    X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
-    X509_set_pubkey(cert, key);
-    auto* name = X509_get_subject_name(cert);
-    X509_NAME_add_entry_by_txt(
-      name, "CN", MBSTRING_ASC,
-      reinterpret_cast<const unsigned char*>("127.0.0.1"), -1, -1, 0);
-    X509_set_issuer_name(cert, name);
-    X509V3_CTX context;
-    X509V3_set_ctx_nodb(&context);
-    X509V3_set_ctx(&context, cert, cert, nullptr, nullptr, 0);
-    auto* san = X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name,
-                                    "IP:127.0.0.1");
-    X509_add_ext(cert, san, -1);
-    X509_EXTENSION_free(san);
-    auto* constraints = X509V3_EXT_conf_nid(
-      nullptr, &context, NID_basic_constraints, "critical,CA:TRUE");
-    X509_add_ext(cert, constraints, -1);
-    X509_EXTENSION_free(constraints);
-    X509_sign(cert, key, EVP_sha256());
-    path = (std::filesystem::temp_directory_path() /
-            absl::StrCat("http_client_test_", ::getpid(), ".pem"))
-             .string();
-    auto* file = std::fopen(path.c_str(), "w");
-    PEM_write_X509(file, cert);
-    std::fclose(file);
-  }
-
-  ~Certificate() {
-    std::filesystem::remove(path);
-    X509_free(cert);
-    EVP_PKEY_free(key);
-  }
-};
-
-class Server {
- public:
-  using Script =
-    std::function<Reply(const std::string& head, const std::string& body)>;
-
-  explicit Server(Script script, const Certificate* tls = nullptr)
-    : _script{std::move(script)} {
-    if (tls != nullptr) {
-      _ssl = SSL_CTX_new(TLS_server_method());
-      SSL_CTX_use_certificate(_ssl, tls->cert);
-      SSL_CTX_use_PrivateKey(_ssl, tls->key);
-    }
-    _listener = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    ::bind(_listener, reinterpret_cast<sockaddr*>(&address), sizeof(address));
-    socklen_t size = sizeof(address);
-    ::getsockname(_listener, reinterpret_cast<sockaddr*>(&address), &size);
-    _port = ntohs(address.sin_port);
-    ::listen(_listener, 64);
-    _acceptor = std::thread{[this] { Accept(); }};
-  }
-
-  ~Server() {
-    _stopping = true;
-    ::shutdown(_listener, SHUT_RDWR);
-    ::close(_listener);
-    _acceptor.join();
-    {
-      std::lock_guard lock{_mutex};
-      for (int fd : _open) {
-        ::shutdown(fd, SHUT_RDWR);
-      }
-    }
-    for (auto& thread : _sessions) {
-      thread.join();
-    }
-    if (_ssl != nullptr) {
-      SSL_CTX_free(_ssl);
-    }
-  }
-
-  std::string Url(std::string_view path) const {
-    return absl::StrCat(_ssl != nullptr ? "https" : "http",
-                        "://127.0.0.1:", _port, path);
-  }
-
-  int Accepted() const { return _accepted.load(); }
-  int Requests() const { return _requests.load(); }
-
- private:
-  void Accept() {
-    while (!_stopping) {
-      const int fd = ::accept(_listener, nullptr, nullptr);
-      if (fd < 0) {
-        return;
-      }
-      ++_accepted;
-      std::lock_guard lock{_mutex};
-      _open.push_back(fd);
-      _sessions.emplace_back([this, fd] { Serve(fd); });
-    }
-  }
-
-  void Serve(int fd) {
-    SSL* ssl = nullptr;
-    if (_ssl != nullptr) {
-      ssl = SSL_new(_ssl);
-      SSL_set_fd(ssl, fd);
-      if (SSL_accept(ssl) != 1) {
-        SSL_free(ssl);
-        ::close(fd);
-        return;
-      }
-    }
-    auto read = [&](char* data, size_t size) -> ptrdiff_t {
-      return ssl != nullptr ? SSL_read(ssl, data, static_cast<int>(size))
-                            : ::recv(fd, data, size, 0);
-    };
-    auto write = [&](std::string_view bytes) {
-      while (!bytes.empty()) {
-        const auto sent =
-          ssl != nullptr
-            ? SSL_write(ssl, bytes.data(), static_cast<int>(bytes.size()))
-            : ::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL);
-        if (sent <= 0) {
-          return;
-        }
-        bytes.remove_prefix(static_cast<size_t>(sent));
-      }
-    };
-    std::string buffer;
-    char chunk[16384];
-    while (true) {
-      size_t end;
-      while ((end = buffer.find("\r\n\r\n")) == std::string::npos) {
-        const auto got = read(chunk, sizeof(chunk));
-        if (got <= 0) {
-          goto done;
-        }
-        buffer.append(chunk, static_cast<size_t>(got));
-      }
-      {
-        auto head = buffer.substr(0, end + 4);
-        buffer.erase(0, end + 4);
-        size_t length = 0;
-        if (auto at = head.find("Content-Length: "); at != std::string::npos) {
-          EXPECT_TRUE(absl::SimpleAtoi(
-            head.substr(at + 16, head.find("\r\n", at) - at - 16), &length));
-        }
-        while (buffer.size() < length) {
-          const auto got = read(chunk, sizeof(chunk));
-          if (got <= 0) {
-            goto done;
-          }
-          buffer.append(chunk, static_cast<size_t>(got));
-        }
-        auto body = buffer.substr(0, length);
-        buffer.erase(0, length);
-        ++_requests;
-        auto reply = _script(head, body);
-        if (reply.hang) {
-          while (read(chunk, sizeof(chunk)) > 0) {
-          }
-          goto done;
-        }
-        write(reply.bytes);
-        if (reply.close) {
-          goto done;
-        }
-      }
-    }
-  done:
-    if (ssl != nullptr) {
-      SSL_free(ssl);
-    }
-    ::shutdown(fd, SHUT_RDWR);
-    ::close(fd);
-  }
-
-  Script _script;
-  SSL_CTX* _ssl = nullptr;
-  int _listener = -1;
-  uint16_t _port = 0;
-  std::atomic<bool> _stopping = false;
-  std::atomic<int> _accepted = 0;
-  std::atomic<int> _requests = 0;
-  std::thread _acceptor;
-  std::mutex _mutex;
-  std::vector<int> _open;
-  std::vector<std::thread> _sessions;
-};
-
-std::string Ok(std::string_view body) {
-  return absl::StrCat("HTTP/1.1 200 OK\r\nContent-Length: ", body.size(),
-                      "\r\n\r\n", body);
-}
+using test::Certificate;
+using test::Ok;
+using test::Reply;
+using test::Server;
 
 Options Fast() {
   Options options;
@@ -542,6 +340,56 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-One: 1\r\n"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Two: mine\r\n"));
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
+}
+
+TEST(HttpClientTest, KeepsCredentialsOnlyWithinTheOrigin) {
+  std::mutex mutex;
+  std::string away;
+  Server other{[&](const std::string& head, const std::string&) {
+    std::lock_guard lock{mutex};
+    away = head;
+    return Reply{Ok("away")};
+  }};
+  std::string near;
+  Server server{[&](const std::string& head, const std::string&) {
+    if (head.starts_with("GET /near ")) {
+      return Reply{
+        "HTTP/1.1 307 Moved\r\nLocation: /there\r\nContent-Length: 0\r\n\r\n"};
+    }
+    if (head.starts_with("GET /far ")) {
+      return Reply{absl::StrCat(
+        "HTTP/1.1 302 Found\r\nLocation: ", other.Url("/elsewhere"),
+        "\r\nContent-Length: 0\r\n\r\n")};
+    }
+    std::lock_guard lock{mutex};
+    near = head;
+    return Reply{Ok("near")};
+  }};
+  auto options = Fast();
+  options.bearer_token = "token";
+  options.extra_headers = {{"Cookie", "jar"}, {"X-Extra", "kept"}};
+  const Header headers[] = {{"X-Own", "kept"}};
+  auto response =
+    Fetch({.url = server.Url("/near"), .headers = headers}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "near");
+  EXPECT_TRUE(absl::StrContains(near, "\r\nAuthorization: Bearer token\r\n"));
+  EXPECT_TRUE(absl::StrContains(near, "\r\nCookie: jar\r\n"));
+
+  const Header signed_headers[] = {{"Authorization", "AWS4-HMAC-SHA256 x"},
+                                   {"Host", "bucket.example"},
+                                   {"X-Own", "kept"}};
+  response =
+    Fetch({.url = server.Url("/far"), .headers = signed_headers}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "away");
+  EXPECT_FALSE(absl::StrContains(away, "Authorization"));
+  EXPECT_FALSE(absl::StrContains(away, "Cookie"));
+  EXPECT_FALSE(absl::StrContains(away, "bucket.example"));
+  EXPECT_TRUE(absl::StrContains(away, "\r\nX-Own: kept\r\n"));
+  EXPECT_TRUE(absl::StrContains(away, "\r\nX-Extra: kept\r\n"));
+  EXPECT_TRUE(absl::StrContains(
+    away, absl::StrCat("\r\nHost: ", other.Url("").substr(7), "\r\n")));
 }
 
 }  // namespace

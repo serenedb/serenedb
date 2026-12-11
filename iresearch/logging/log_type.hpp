@@ -74,6 +74,15 @@ public:
 	static string ConstructLogMessage(const FileHandle &handle, std::string_view op);
 };
 
+class HTTPFSInfoLogType : public LogType {
+public:
+	static constexpr const char *NAME = "HTTPFSInfo";
+	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+
+	HTTPFSInfoLogType() : LogType(NAME, LEVEL) {
+	}
+};
+
 class HTTPLogType : public LogType {
 public:
 	static constexpr const char *NAME = "HTTP";

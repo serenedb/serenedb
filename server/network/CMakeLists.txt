@@ -25,7 +25,6 @@ target_sources(
         http/otel/schema.cpp
         http/mcp/tools.cpp
         http/test/handlers.cpp
-        pg/pg_frame_codec.cpp
         pg/wire_frames.cpp
         pg/wire_collector.cpp
         pg/pg_wire_session.cpp
@@ -33,7 +32,6 @@ target_sources(
         pg/startup_request.cpp
         pg/bind_decoder.cpp
         pg/scram_messages.cpp
-        pg/scram_client.cpp
         pg/auth_file.cpp
         pg/hba.cpp
         pg/ident_client.cpp

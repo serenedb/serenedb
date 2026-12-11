@@ -22,14 +22,17 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <iresearch/pg/protocol.hpp>
 #include <string>
 #include <string_view>
 
 #include "network/pg/frame_reader.h"
-#include "pg/protocol.h"
 #include "server/utils/message_buffer.h"
 
 using namespace sdb::network::pg;
+using irs::pg::FrameKind;
+using irs::pg::FrameStatus;
+using irs::pg::StartupCode;
 
 namespace {
 

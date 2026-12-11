@@ -49,6 +49,8 @@
 #include <iresearch/parser/parsed_data/alter_sequence_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -68,7 +70,6 @@
 #include "catalog/transaction.h"
 #include "network/pg/wire_frames.h"
 #include "pg/connection_context.h"
-#include "pg/protocol.h"
 #include "pg/sql_utils.h"
 #include "pg/types/mapping.h"
 #include "pg/types/pg_lsn.h"
@@ -78,8 +79,8 @@
 namespace sdb::replication {
 namespace {
 
-using network::pg::FrameKind;
-using network::pg::FrameStatus;
+using irs::pg::FrameKind;
+using irs::pg::FrameStatus;
 
 constexpr auto kFeedbackTick = std::chrono::seconds{1};
 constexpr int64_t kPgEpochMicros = 946684800LL * 1000000;
@@ -502,7 +503,7 @@ yaclib::Task<bool> PgReplicationClient::StartReplication() {
     }
     const char type = frame.type;
     if (type == PQ_MSG_ERROR_RESPONSE) {
-      Fail(network::pg::ParseErrorResponse(frame.payload));
+      Fail(irs::pg::ParseErrorResponse(frame.payload));
     }
     this->_frames.Consume(frame);
     if (type == PQ_MSG_COPY_BOTH_RESPONSE) {
@@ -654,7 +655,7 @@ yaclib::Task<> PgReplicationClient::Feeder() {
     const char type = frame.type;
     const std::string_view payload = frame.payload;
     if (type == PQ_MSG_ERROR_RESPONSE) {
-      Fail(network::pg::ParseErrorResponse(payload));
+      Fail(irs::pg::ParseErrorResponse(payload));
       this->_frames.Consume(frame);
       break;
     }
@@ -847,7 +848,7 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
   absl::big_endian::Store64(
     body.data() + 25, static_cast<uint64_t>(NowMicros() - kPgEpochMicros));
   body[33] = reply ? 1 : 0;
-  network::pg::WriteCopyData(this->_send, {body.data(), body.size()});
+  irs::pg::WriteCopyData(this->_send, {body.data(), body.size()});
   this->KickSend();
   _latest_end_time.store(NowMicros(), std::memory_order_relaxed);
 }

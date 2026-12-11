@@ -45,7 +45,7 @@ A view's query keeps the tables, views and functions its names referred to when 
 
 A view can give a role some of a table's rows: grant `SELECT` on the view and not on the table. `CREATE SECURE VIEW` makes sure that a query on such a view reveals nothing about the rows the view leaves out:
 
-- A condition in the query runs only on the rows the view returns, so an error it raises can't show a hidden value. The exceptions are conditions that can't fail: comparisons of columns and constants, `AND`, `OR`, `NOT`, `IS NULL`, casts that always succeed, `starts_with` and the hash functions `md5`, `sha1` and `sha256`. These can run earlier.
+- A condition in the query runs only on the rows the view returns, so an error it raises can't show a hidden value. The exceptions are conditions that can't fail, which can run earlier: those built only from columns, constants, comparisons, `AND`, `OR`, `NOT`, `IS NULL`, `IN`, `BETWEEN`, `CASE`, `COALESCE`, casts that always succeed, `starts_with` and the hash functions `md5`, `sha1` and `sha256`, in any combination, such as `md5(name) = md5('x')`.
 - `stats()` on a column of the view shows no values from the hidden rows.
 - `EXPLAIN` shows the view as one step, with the conditions the query applies to it. The view's own query stays hidden.
 

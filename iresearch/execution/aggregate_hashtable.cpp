@@ -178,7 +178,7 @@ void GroupedAggregateHashTable::Abandon() {
 	adopted_rows = false;
 
 	// Resetting the id ensures the dict state is reset properly when needed
-	state.dict_state.dictionary_id = string();
+	state.dict_state.dictionary_id.clear();
 }
 
 void GroupedAggregateHashTable::Repartition() {
@@ -1745,7 +1745,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	skip_lookups = false;
 	enable_hll = false;
 	hll = HyperLogLog();
-	state.dict_state.dictionary_id = string();
+	state.dict_state.dictionary_id.clear();
 
 	// Compute effective capacity based on the previous iteration's actual group count.
 	// This avoids clearing a large pointer table (O(max_capacity)) when prior iterations

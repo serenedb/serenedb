@@ -531,16 +531,16 @@ bool Locale::GetCollation(std::string &collation) const {
 	if (bogus) {
 		return true;
 	}
-	auto keywords = std::string_view(name).substr(base_length);
-	if (!keywords.empty() && keywords[0] == '@') {
-		keywords.remove_prefix(1);
-		for (std::string_view pair : absl::StrSplit(keywords, ';')) {
-			auto equals = pair.find('=');
-			if (equals != std::string_view::npos) {
-				auto key = pair.substr(0, equals);
-				if (key.substr(0, 3) == "col" || key == "maxvariable") {
-					return false;
-				}
+	const auto keywords = std::string_view(name).substr(base_length);
+	if (keywords.starts_with('@')) {
+		for (std::string_view pair : absl::StrSplit(keywords.substr(1), ';')) {
+			const auto equals = pair.find('=');
+			if (equals == std::string_view::npos) {
+				continue;
+			}
+			const auto key = pair.substr(0, equals);
+			if (key.starts_with("col") || key == "maxvariable") {
+				return false;
 			}
 		}
 	}

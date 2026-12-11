@@ -1401,7 +1401,7 @@ bool ColumnDataCollection::ResultEquals(const ColumnDataCollection &left, const 
 		if (!found_all) {
 			return false;
 		}
-		error_message = string();
+		error_message.clear();
 	}
 	return true;
 }

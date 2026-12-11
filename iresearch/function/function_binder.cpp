@@ -22,7 +22,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -392,17 +394,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
-	string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
-	string candidate_str;
-	for (auto &conf : candidate_functions) {
-		const auto &f = functions.GetFunctionByOffset(conf);
-		absl::StrAppend(&candidate_str, "\t", f->ToString(), "\n");
-	}
 	error = ErrorData(
 	    ExceptionType::BINDER,
-	    absl::StrCat("Could not choose a best candidate function for the function call \"", call_str,
+	    absl::StrCat("Could not choose a best candidate function for the function call \"",
+	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
 	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
-	                 candidate_str));
+	                 absl::StrJoin(candidate_functions, "", [&](string *out, idx_t conf) {
+		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
+	                 })));
 	return optional_idx();
 }
 
@@ -667,7 +666,7 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 			continue;
 		}
 		// list every option any overload accepts, in name order
-		map<string, string> candidates;
+		absl::btree_map<string, string> candidates;
 		for (idx_t i = 0; i < functions.functions.size(); i++) {
 			for (auto &param : functions.functions[i]->GetSignature().GetParameters()) {
 				if (!param.IsVariadic() && param.HasDefaultValue()) {
@@ -675,18 +674,21 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 				}
 			}
 		}
-		string candidate_list;
 		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
-			absl::StrAppend(&candidate_list, "    ", candidate.first, " ", candidate.second, "\n");
 			candidate_names.push_back(candidate.first);
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
 		const auto suggestion = closest.empty() ? string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
-		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
-		                      name.GetIdentifierName(), suggestion,
-		                      candidate_list.empty() ? "Function does not accept any named parameters."
-		                                             : absl::StrCat("Candidates:\n", candidate_list));
+		throw BinderException(
+		    "Invalid named parameter %s for function %s\n%s%s", named_argument.first, name.GetIdentifierName(),
+		    suggestion,
+		    candidates.empty() ? "Function does not accept any named parameters."
+		                       : absl::StrCat("Candidates:\n",
+		                                      absl::StrJoin(candidates, "", [](string *out, const auto &candidate) {
+			                                      absl::StrAppend(out, "    ", candidate.first, " ", candidate.second,
+			                                                      "\n");
+		                                      })));
 	}
 }
 

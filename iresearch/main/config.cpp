@@ -450,7 +450,7 @@ void DBConfig::SetDefaultMaxMemory() {
 
 void DBConfig::SetDefaultTempDirectory() {
 	if (!options.use_temporary_directory) {
-		options.temporary_directory = string();
+		options.temporary_directory.clear();
 	} else if (DBConfig::IsInMemoryDatabase(options.database_path.c_str())) {
 		options.temporary_directory = ".tmp";
 	} else {

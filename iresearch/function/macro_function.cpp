@@ -26,24 +26,23 @@ MacroFunction::MacroFunction(MacroType type) : type(type) {
 }
 
 string FormatMacroFunction(const MacroFunction &function, const Identifier &name) {
-	string parameters;
-	for (idx_t param_idx = 0; param_idx < function.parameters.size(); param_idx++) {
-		if (!parameters.empty()) {
-			parameters += ", ";
-		}
-		const auto &param_name = function.parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-		parameters += param_name;
-
-		if (!function.types.empty() && function.types[param_idx] != LogicalType::UNKNOWN) {
-			absl::StrAppend(&parameters, " ", function.types[param_idx].ToString());
-		}
-
-		auto it = function.default_parameters.find(param_name);
-		if (it != function.default_parameters.end()) {
-			absl::StrAppend(&parameters, " := ", it->second->ToString());
-		}
-	}
-	return absl::StrCat(SQLIdentifier::ToString(name.GetIdentifierName()), "(", parameters, ")");
+	idx_t param_idx = 0;
+	return absl::StrCat(
+	    SQLIdentifier::ToString(name.GetIdentifierName()), "(",
+	    absl::StrJoin(function.parameters, ", ",
+	                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+		                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
+		                  absl::StrAppend(out, param_name.GetIdentifierName());
+		                  if (!function.types.empty() && function.types[param_idx] != LogicalType::UNKNOWN) {
+			                  absl::StrAppend(out, " ", function.types[param_idx].ToString());
+		                  }
+		                  param_idx++;
+		                  auto it = function.default_parameters.find(param_name);
+		                  if (it != function.default_parameters.end()) {
+			                  absl::StrAppend(out, " := ", it->second->ToString());
+		                  }
+	                  }),
+	    ")");
 }
 
 static int64_t ArgumentCastCost(ClientContext &context, const LogicalType &argument, const LogicalType &parameter) {
@@ -480,20 +479,22 @@ void MacroFunction::FinalizeDeserialization() {
 }
 
 string MacroFunction::ToSQL() const {
-	vector<string> param_strings;
-	for (idx_t param_idx = 0; param_idx < parameters.size(); param_idx++) {
-		const auto &param_name = parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-		auto param_string = SQLIdentifier::ToString(param_name);
-		if (types[param_idx] != LogicalType::UNKNOWN) {
-			absl::StrAppend(&param_string, " ", types[param_idx].ToString());
-		}
-		auto it = default_parameters.find(param_name);
-		if (it != default_parameters.end()) {
-			absl::StrAppend(&param_string, " := ", it->second->ToString());
-		}
-		param_strings.emplace_back(std::move(param_string));
-	}
-	return absl::StrCat("(", absl::StrJoin(param_strings, ", "), ") AS ");
+	idx_t param_idx = 0;
+	return absl::StrCat("(",
+	                    absl::StrJoin(parameters, ", ",
+	                                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+		                                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
+		                                  SQLIdentifierFormatter()(out, param_name);
+		                                  const auto &type = types[param_idx++];
+		                                  if (type != LogicalType::UNKNOWN) {
+			                                  absl::StrAppend(out, " ", type.ToString());
+		                                  }
+		                                  auto it = default_parameters.find(param_name);
+		                                  if (it != default_parameters.end()) {
+			                                  absl::StrAppend(out, " := ", it->second->ToString());
+		                                  }
+	                                  }),
+	                    ") AS ");
 }
 
 } // namespace duckdb

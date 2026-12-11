@@ -2432,7 +2432,7 @@ string LocalFileSystem::CanonicalizePath(const string &input, optional_ptr<FileO
 		}
 		if (!sep_idx.IsValid()) {
 			// exhausted the full path and nothing exists - break out
-			current = string();
+			current.clear();
 			break;
 		}
 		auto sep = sep_idx.GetIndex();

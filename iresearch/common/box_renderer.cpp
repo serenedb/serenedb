@@ -2214,8 +2214,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 		    absl::StrCat(" (", shown_str, readable_rows_str.empty() ? "" : ", ", readable_rows_str, ")");
 		D_ASSERT(extra_render_str.size() == shown_size);
 		padding -= shown_size;
-		readable_rows_str = string();
-		shown_str = string();
+		readable_rows_str.clear();
+		shown_str.clear();
 	}
 
 	ss << "  ";
@@ -2261,8 +2261,8 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer &ss, idx_t row_c
 			ss << string(total_render_length - combined_shown_length, ' ');
 			ss.Render(ResultRenderType::FOOTER, readable_rows_str);
 			ss << '\n';
-			readable_rows_str = string();
-			shown_str = string();
+			readable_rows_str.clear();
+			shown_str.clear();
 		}
 		ValueRenderAlignment alignment =
 		    render_rows_and_columns ? ValueRenderAlignment::LEFT : ValueRenderAlignment::MIDDLE;

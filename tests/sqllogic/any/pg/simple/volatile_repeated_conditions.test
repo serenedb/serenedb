@@ -73,7 +73,7 @@ calls
 
 
 query
-SELECT count(*) BETWEEN 11000 AND 14000 AS about_12500 FROM generate_series(1, 100000) t(i) WHERE CAST(random() * 100000 AS BIGINT) > i AND i > 50000;
+SELECT count(*) BETWEEN 11000 AND 14000 AS about_12500 FROM generate_series(1::BIGINT, 100000::BIGINT) t(i) WHERE CAST(random() * 100000 AS BIGINT) > i AND i > 50000;
 ----
 about_12500
 t

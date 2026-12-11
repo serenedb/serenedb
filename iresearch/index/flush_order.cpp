@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/sorting/row_sort.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <utility>
 
@@ -90,7 +91,8 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
       continue;
     }
     keyed = true;
-    const auto column_width = duckdb::RowSort::KeyWidth(column->Type());
+    const auto column_width =
+      duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
     width = width == kVariable || column_width == kVariable
               ? kVariable
               : width + column_width;

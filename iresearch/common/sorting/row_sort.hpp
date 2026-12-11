@@ -36,7 +36,6 @@ class RowSort {
 public:
 	RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers, idx_t capacity);
 
-	static idx_t KeyWidth(const LogicalType &type);
 	static idx_t KeySize(idx_t key_width);
 
 	void Append(DataChunk &keys);

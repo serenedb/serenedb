@@ -25,6 +25,7 @@
 #include <iresearch/common/sorting/row_sort.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -494,7 +495,7 @@ void KeyOrder::Begin(size_t partitions) {
     }
   }
   for (const auto& key : _keys) {
-    const auto width = duckdb::RowSort::KeyWidth(key.type);
+    const auto width = duckdb::TupleDataLayout::GetSortKeyWidth(key.type);
     _key_width = _key_width == duckdb::DConstants::INVALID_INDEX ||
                      width == duckdb::DConstants::INVALID_INDEX
                    ? duckdb::DConstants::INVALID_INDEX
@@ -688,7 +689,8 @@ SortFootprint InputSortFootprint(const SegmentView& input,
     if (!column) {
       continue;
     }
-    const auto width = duckdb::RowSort::KeyWidth(column->Type());
+    const auto width =
+      duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
     footprint.key_width = footprint.key_width == kVariable || width == kVariable
                             ? kVariable
                             : footprint.key_width + width;

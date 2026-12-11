@@ -31,6 +31,7 @@
 #include <functional>
 #include <iresearch/common/sorting/row_sort.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -562,9 +563,10 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr irs::doc_id_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
-  const auto key_bytes = duckdb::RowSort::KeySize(duckdb::RowSort::KeyWidth(
-                           duckdb::LogicalType::BIGINT)) +
-                         sizeof(uint32_t);
+  const auto key_bytes =
+    duckdb::RowSort::KeySize(duckdb::TupleDataLayout::GetSortKeyWidth(
+      duckdb::LogicalType::BIGINT)) +
+    sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
     auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,

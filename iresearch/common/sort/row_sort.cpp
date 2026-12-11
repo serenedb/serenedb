@@ -21,37 +21,45 @@
 #include "iresearch/common/sorting/row_sort.hpp"
 
 #include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/sorting/sort_key_range.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "ska_sort.hpp"
-#include "vergesort.h"
+
+#include <type_traits>
 
 namespace duckdb {
 
 namespace {
 
-template <class SORT_KEY>
-struct RowSortExtractKey {
-	using result_type = uint64_t;
+LogicalType RowSortKeyLogicalType(idx_t key_width) {
+	return key_width <= sizeof(int64_t) ? LogicalType::BIGINT : LogicalType::BLOB;
+}
 
-	const result_type &operator()(const SORT_KEY &key) const {
-		return key.part0;
+SortKeyType RowSortKeyType(idx_t key_width) {
+	return TupleDataLayout::GetSortKeyType(key_width, RowSortKeyLogicalType(key_width), true);
+}
+
+template <class OP>
+auto RowSortDispatch(SortKeyType sort_key_type, OP &&op) {
+	switch (sort_key_type) {
+#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
+	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
+		return op.template operator()<SortKeyType::SORT_KEY_TYPE>();
+		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
+#undef DUCKDB_SORT_KEY_CASE
+	default:
+		throw InternalException("RowSort for %s", EnumUtil::ToString(sort_key_type));
 	}
+}
 
-	bool ByteIsSkippable(const idx_t &) const {
-		return false;
-	}
+idx_t RowSortKeySize(SortKeyType sort_key_type) {
+	return RowSortDispatch(sort_key_type, []<SortKeyType TYPE>() -> idx_t { return sizeof(SortKey<TYPE>); });
+}
 
-	bool Interrupted() const {
-		return false;
-	}
-
-	bool requires_next_sort;
-	idx_t ska_sort_width;
-};
-
-template <SortKeyType SORT_KEY_TYPE, class T>
+template <SortKeyType SORT_KEY_TYPE>
 void RowSortConstruct(const Vector &key, idx_t rows, idx_t first, data_ptr_t keys, ArenaAllocator &heap) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
+	using T = std::conditional_t<SORT_KEY_TYPE == SortKeyType::PAYLOAD_FIXED_16, int64_t, string_t>;
 	const auto values = FlatVector::GetData<T>(key);
 	const auto sort_keys = reinterpret_cast<SORT_KEY *>(keys) + first;
 	for (idx_t i = 0; i < rows; i++) {
@@ -64,21 +72,6 @@ void RowSortConstruct(const Vector &key, idx_t rows, idx_t first, data_ptr_t key
 		sort_keys[i].Construct(values[i], heap_ptr);
 		sort_keys[i].payload.u.pad = first + i;
 	}
-}
-
-template <SortKeyType SORT_KEY_TYPE>
-void RowSortRange(data_ptr_t keys, idx_t begin, idx_t end, idx_t sort_width) {
-	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-	const auto first = reinterpret_cast<SORT_KEY *>(keys) + begin;
-	const auto last = reinterpret_cast<SORT_KEY *>(keys) + end;
-	const RowSortExtractKey<SORT_KEY> extract_key {
-	    .requires_next_sort = !SORT_KEY::CONSTANT_SIZE || SORT_KEY::INLINE_LENGTH != sizeof(uint64_t),
-	    .ska_sort_width = MinValue<idx_t>(sort_width, sizeof(uint64_t)),
-	};
-	duckdb_vergesort::vergesort(first, last, std::less<SORT_KEY>(),
-	                            [&extract_key](SORT_KEY *fallback_begin, SORT_KEY *fallback_end) {
-		                            duckdb_ska_sort::ska_sort(fallback_begin, fallback_end, extract_key);
-	                            });
 }
 
 template <SortKeyType SORT_KEY_TYPE>
@@ -137,73 +130,19 @@ idx_t RowMergeRuns(const_data_ptr_t data, const vector<idx_t> &ends, vector<idx_
 	return written;
 }
 
-template <class OP>
-void RowSortDispatch(SortKeyType sort_key_type, OP &&op) {
-	switch (sort_key_type) {
-	case SortKeyType::PAYLOAD_FIXED_16:
-		return op.template operator()<SortKeyType::PAYLOAD_FIXED_16>();
-	case SortKeyType::PAYLOAD_FIXED_24:
-		return op.template operator()<SortKeyType::PAYLOAD_FIXED_24>();
-	case SortKeyType::PAYLOAD_FIXED_32:
-		return op.template operator()<SortKeyType::PAYLOAD_FIXED_32>();
-	case SortKeyType::PAYLOAD_VARIABLE_32:
-		return op.template operator()<SortKeyType::PAYLOAD_VARIABLE_32>();
-	default:
-		throw InternalException("RowSort for %s", EnumUtil::ToString(sort_key_type));
-	}
-}
-
-SortKeyType RowSortKeyType(idx_t key_width) {
-	if (key_width <= SortKey<SortKeyType::PAYLOAD_FIXED_16>::INLINE_LENGTH) {
-		return SortKeyType::PAYLOAD_FIXED_16;
-	}
-	if (key_width <= SortKey<SortKeyType::PAYLOAD_FIXED_24>::INLINE_LENGTH) {
-		return SortKeyType::PAYLOAD_FIXED_24;
-	}
-	if (key_width <= SortKey<SortKeyType::PAYLOAD_FIXED_32>::INLINE_LENGTH) {
-		return SortKeyType::PAYLOAD_FIXED_32;
-	}
-	return SortKeyType::PAYLOAD_VARIABLE_32;
-}
-
 } // namespace
 
-idx_t RowSort::KeyWidth(const LogicalType &type) {
-	const auto physical_type = type.InternalType();
-	if (!TypeIsConstantSize(physical_type)) {
-		return DConstants::INVALID_INDEX;
-	}
-	return 1 + GetTypeIdSize(physical_type);
-}
-
 idx_t RowSort::KeySize(idx_t key_width) {
-	switch (RowSortKeyType(key_width)) {
-	case SortKeyType::PAYLOAD_FIXED_16:
-		return sizeof(SortKey<SortKeyType::PAYLOAD_FIXED_16>);
-	case SortKeyType::PAYLOAD_FIXED_24:
-		return sizeof(SortKey<SortKeyType::PAYLOAD_FIXED_24>);
-	case SortKeyType::PAYLOAD_FIXED_32:
-		return sizeof(SortKey<SortKeyType::PAYLOAD_FIXED_32>);
-	default:
-		return sizeof(SortKey<SortKeyType::PAYLOAD_VARIABLE_32>);
-	}
+	return RowSortKeySize(RowSortKeyType(key_width));
 }
 
 RowSort::RowSort(const vector<LogicalType> &types, vector<OrderModifiers> modifiers_p, idx_t capacity_p)
-    : modifiers(std::move(modifiers_p)), sort_width(0), capacity(capacity_p), count(0),
+    : modifiers(std::move(modifiers_p)), sort_width(TupleDataLayout::GetSortKeyWidth(types)),
+      key_type(RowSortKeyLogicalType(sort_width)),
+      sort_key_type(TupleDataLayout::GetSortKeyType(sort_width, key_type, true)), capacity(capacity_p), count(0),
+      keys(Allocator::DefaultAllocator().Allocate(capacity * RowSortKeySize(sort_key_type))),
       heap(Allocator::DefaultAllocator()) {
 	D_ASSERT(!types.empty() && types.size() == modifiers.size());
-	for (const auto &type : types) {
-		const auto width = KeyWidth(type);
-		if (width == DConstants::INVALID_INDEX) {
-			sort_width = DConstants::INVALID_INDEX;
-			break;
-		}
-		sort_width += width;
-	}
-	key_type = sort_width <= sizeof(int64_t) ? LogicalType::BIGINT : LogicalType::BLOB;
-	sort_key_type = RowSortKeyType(sort_width);
-	keys = Allocator::DefaultAllocator().Allocate(capacity * KeySize(sort_width));
 }
 
 void RowSort::Append(DataChunk &chunk) {
@@ -211,22 +150,8 @@ void RowSort::Append(DataChunk &chunk) {
 	D_ASSERT(count + rows <= capacity);
 	Vector key(key_type, rows);
 	CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, key);
-	switch (sort_key_type) {
-	case SortKeyType::PAYLOAD_FIXED_16:
-		RowSortConstruct<SortKeyType::PAYLOAD_FIXED_16, int64_t>(key, rows, count, keys.get(), heap);
-		break;
-	case SortKeyType::PAYLOAD_FIXED_24:
-		RowSortConstruct<SortKeyType::PAYLOAD_FIXED_24, string_t>(key, rows, count, keys.get(), heap);
-		break;
-	case SortKeyType::PAYLOAD_FIXED_32:
-		RowSortConstruct<SortKeyType::PAYLOAD_FIXED_32, string_t>(key, rows, count, keys.get(), heap);
-		break;
-	case SortKeyType::PAYLOAD_VARIABLE_32:
-		RowSortConstruct<SortKeyType::PAYLOAD_VARIABLE_32, string_t>(key, rows, count, keys.get(), heap);
-		break;
-	default:
-		throw InternalException("RowSort::Append for %s", EnumUtil::ToString(sort_key_type));
-	}
+	RowSortDispatch(sort_key_type,
+	                [&]<SortKeyType TYPE>() { RowSortConstruct<TYPE>(key, rows, count, keys.get(), heap); });
 	count += rows;
 }
 
@@ -244,18 +169,18 @@ void RowSort::SortRun() {
 	if (begin == count) {
 		return;
 	}
-	RowSortDispatch(sort_key_type,
-	                [&]<SortKeyType TYPE>() { RowSortRange<TYPE>(keys.get(), begin, count, sort_width); });
+	RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
+		const auto first = reinterpret_cast<SortKey<TYPE> *>(keys.get());
+		SortKeyRange<SortKey<TYPE>>(first + begin, first + count, sort_width, false, {}, nullptr);
+	});
 	run_ends.push_back(count);
 }
 
 idx_t RowSort::MergeRuns(std::span<sel_t> order) {
 	D_ASSERT(run_ends.empty() ? count == 0 : run_ends.back() == count);
-	idx_t written = 0;
-	RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
-		written = RowMergeRuns<TYPE>(keys.get(), run_ends, run_next, losers, winner, order);
+	return RowSortDispatch(sort_key_type, [&]<SortKeyType TYPE>() {
+		return RowMergeRuns<TYPE>(keys.get(), run_ends, run_next, losers, winner, order);
 	});
-	return written;
 }
 
 } // namespace duckdb

@@ -4,8 +4,7 @@
 #include "iresearch/main/profiler/metrics_manager.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/http/http_util.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/execution/index/index_type_set.hpp"
@@ -63,7 +62,6 @@ DBConfig::DBConfig() {
 	index_types = make_uniq<IndexTypeSet>();
 	error_manager = make_uniq<ErrorManager>();
 	secret_manager = make_uniq<SecretManager>();
-	http_transport_manager = HTTPTransportManager::Create(make_shared_ptr<HTTPUtil>());
 	callback_manager = make_uniq<ExtensionCallbackManager>();
 }
 
@@ -79,7 +77,6 @@ DatabaseInstance::~DatabaseInstance() {
 	if (db_manager) {
 		db_manager->ResetDatabases();
 	}
-	config.http_transport_manager->Close();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.reset();
@@ -671,7 +668,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		memory_file_system = memory_fs.get();
 		config.file_system->RegisterSubSystem(std::move(memory_fs));
 	}
-	config.http_transport_manager->Initialize(config);
+	irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
 	if (database_path && !Settings::Get<EnableExternalAccessSetting>(*this)) {
 		config.AddAllowedDatabasePath(database_path);
 		if (!config.options.temporary_directory.empty()) {

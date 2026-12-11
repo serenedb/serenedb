@@ -279,6 +279,9 @@ struct Response {
 
 Response Fetch(const Request& request, const Options& options);
 
+void SetPoolCapacity(size_t capacity);
+size_t PoolCapacity();
+
 class HeaderMap {
  public:
   void Insert(std::string_view name, std::string_view value);

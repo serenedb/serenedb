@@ -14,8 +14,6 @@
 namespace duckdb {
 
 struct FileHandle;
-struct BaseRequest;
-struct HTTPResponse;
 class PhysicalOperator;
 enum class PhysicalOperatorType : uint8_t;
 //! Log types provide some structure to the formats that the different log messages can have
@@ -92,13 +90,6 @@ public:
 	HTTPLogType();
 
 	static LogicalType GetLogType();
-
-	static string ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response);
-
-	// FIXME: HTTPLogType should be structured probably
-	static string ConstructLogMessage(std::string_view str) {
-		return string(str);
-	}
 };
 
 class PhysicalOperatorLogType : public LogType {

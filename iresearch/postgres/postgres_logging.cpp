@@ -2,7 +2,6 @@
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/http_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/execution/physical_operator.hpp"

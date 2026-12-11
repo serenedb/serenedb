@@ -77,6 +77,37 @@ TEST(HttpClientTest, KeepsTheConnectionAlive) {
   EXPECT_EQ(server.Requests(), 3);
 }
 
+TEST(HttpClientTest, KeepsAtMostThePoolCapacityOfIdleConnections) {
+  const auto capacity = PoolCapacity();
+  SetPoolCapacity(2);
+  auto serve = [](const std::string&, const std::string&) {
+    return Reply{Ok("idle")};
+  };
+  Server first{serve};
+  Server second{serve};
+  Server third{serve};
+  auto fetch = [](const Server& server) {
+    auto response = Fetch({.url = server.Url("/")}, Fast());
+    EXPECT_EQ(response.status, 200) << response.error;
+  };
+  fetch(first);
+  fetch(second);
+  fetch(third);
+  fetch(second);
+  EXPECT_EQ(second.Accepted(), 1);
+  fetch(first);
+  EXPECT_EQ(first.Accepted(), 2);
+  SetPoolCapacity(1);
+  EXPECT_EQ(PoolCapacity(), 1);
+  fetch(first);
+  EXPECT_EQ(first.Accepted(), 2);
+  fetch(second);
+  EXPECT_EQ(second.Accepted(), 2);
+  fetch(third);
+  EXPECT_EQ(third.Accepted(), 2);
+  SetPoolCapacity(capacity);
+}
+
 TEST(HttpClientTest, DecodesChunkedAndCloseDelimitedBodies) {
   Server chunked{[](const std::string&, const std::string&) {
     return Reply{

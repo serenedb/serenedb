@@ -7,8 +7,6 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

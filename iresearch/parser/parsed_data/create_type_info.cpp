@@ -7,7 +7,6 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/logical_type_info.hpp"
-#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 

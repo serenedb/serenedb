@@ -6,7 +6,6 @@
 #include <absl/strings/strip.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/function/macro_function.hpp"
@@ -627,7 +626,7 @@ string AddColumnInfo::ToString() const {
 	                                           : "",
 	    has_default ? " DEFAULT " : "", has_default ? new_column.DefaultValue().ToString() : string(),
 	    has_compression ? " USING COMPRESSION " : "",
-	    has_compression ? CompressionTypeToString(compression) : std::string_view {}, ";");
+	    has_compression ? CompressionTypeToString(compression) : "", ";");
 }
 
 //===--------------------------------------------------------------------===//

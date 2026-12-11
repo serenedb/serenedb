@@ -32,9 +32,11 @@ unique_ptr<AlterInfo> RestartSequenceInfo::Copy() const {
 }
 
 string RestartSequenceInfo::ToString() const {
-	return absl::StrCat("ALTER SEQUENCE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
-	                    " RESTART", restart_with ? " WITH " : "", restart_with ? absl::StrCat(*restart_with) : string(),
-	                    ";");
+	const auto name = GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	if (!restart_with) {
+		return absl::StrCat("ALTER SEQUENCE ", name, " RESTART;");
+	}
+	return absl::StrCat("ALTER SEQUENCE ", name, " RESTART WITH ", *restart_with, ";");
 }
 
 } // namespace duckdb

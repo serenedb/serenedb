@@ -4,8 +4,6 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 
-#include "iresearch/common/string_util.hpp"
-
 namespace duckdb {
 
 unique_ptr<ConnectInfo> ConnectInfo::Copy() const {

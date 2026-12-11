@@ -3,7 +3,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/main/config.hpp"
 
 namespace duckdb {

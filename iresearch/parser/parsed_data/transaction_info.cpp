@@ -1,4 +1,5 @@
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
+#include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
@@ -13,37 +14,37 @@ TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPo
 }
 
 string TransactionInfo::ToString() const {
-	string result = "";
+	std::string_view statement;
 	switch (type) {
 	case TransactionType::BEGIN_TRANSACTION:
-		result += "BEGIN";
+		statement = "BEGIN";
 		break;
 	case TransactionType::COMMIT:
-		result += "COMMIT";
+		statement = "COMMIT";
 		break;
 	case TransactionType::ROLLBACK:
-		result += "ROLLBACK";
+		statement = "ROLLBACK";
 		break;
 	default: {
 		throw InternalException("ToString for TransactionStatement with type: %s not implemented",
 		                        magic_enum::enum_name(type));
 	}
 	}
+	std::string_view access_mode;
 	switch (modifier) {
 	case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
 		break;
 	case TransactionModifierType::TRANSACTION_READ_ONLY:
-		result += " READ ONLY";
+		access_mode = " READ ONLY";
 		break;
 	case TransactionModifierType::TRANSACTION_READ_WRITE:
-		result += " READ WRITE";
+		access_mode = " READ WRITE";
 		break;
 	default:
 		throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
 		                        magic_enum::enum_name(modifier));
 	}
-	result += ";";
-	return result;
+	return absl::StrCat(statement, access_mode, ";");
 }
 
 unique_ptr<TransactionInfo> TransactionInfo::Copy() const {

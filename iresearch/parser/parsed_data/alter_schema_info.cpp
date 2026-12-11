@@ -4,7 +4,6 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 
 namespace duckdb {
 

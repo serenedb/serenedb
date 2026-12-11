@@ -9,7 +9,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/role_spec.hpp"
 
 namespace duckdb {

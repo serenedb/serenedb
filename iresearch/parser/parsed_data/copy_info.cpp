@@ -74,8 +74,6 @@ string CopyInfo::CopyOptionsToString() const {
 	});
 	auto bound = absl::StrJoin(options, ", ", [](string *out, const auto &opt) {
 		auto &values = opt.second;
-		// Options like HEADER don't need an explicit value
-		// just providing the name already sets it to true
 		const bool list = values.size() > 1;
 		auto sql_values = absl::StrJoin(values, ", ", [](string *out, const Value &value) {
 			absl::StrAppend(out, value.ToSQLString());

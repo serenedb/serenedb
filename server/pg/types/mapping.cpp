@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -86,7 +87,7 @@ constexpr PgTypeMapping kMappings[] = {
   {kTimetz, []() -> duckdb::LogicalType { return duckdb::LogicalType::TIME_TZ; }, false},
   {kBit, []() -> duckdb::LogicalType { return duckdb::LogicalType::BIT; }, false},
   {kVarbit, []() -> duckdb::LogicalType { return duckdb::LogicalType::BIT; }, true},
-  {kNumeric, []() -> duckdb::LogicalType { return duckdb::LogicalType::DECIMAL(18, 3); }, false},
+  {kNumeric, &duckdb::DefaultTypeGenerator::PostgresNumericType, false},
   {kRefcursor, &REFCURSOR, true},
   {kRegprocedure, &REGPROCEDURE, true},
   {kRegoper, &REGOPER, true},

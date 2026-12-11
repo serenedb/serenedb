@@ -34,6 +34,7 @@
 #include <cstring>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/default/default_types.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -151,7 +152,7 @@ duckdb::LogicalType DeclaredNumericParamType(
   if (PlannedParamType(prepared, id, type)) {
     return type;
   }
-  type = duckdb::LogicalType::DECIMAL(18, 3);
+  type = duckdb::DefaultTypeGenerator::PostgresNumericType();
   return stmt.ParamOids()[id] == sdb::pg::kNumericArray
            ? duckdb::LogicalType::LIST(type)
            : type;
@@ -609,8 +610,7 @@ void PgWireSession::SendStartupBurst() {
   WriteReadyForQuery(this->_send, 'I');
 }
 
-duckdb::unique_ptr<duckdb::QueryResult>
-PgWireSession::PendingQueryEnsured(
+duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
   duckdb::PreparedStatement& prepared, duckdb::vector<duckdb::Value>& values,
   std::shared_ptr<WireSinkContext> wire) {
   if (prepared.GetStatementType() == duckdb::StatementType::COPY_STATEMENT ||
@@ -643,8 +643,7 @@ PgWireSession::PendingQueryEnsured(
   return pending;
 }
 
-duckdb::unique_ptr<duckdb::QueryResult>
-PgWireSession::PendingStatementEnsured(
+duckdb::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
   const std::shared_ptr<WireSinkContext>& wire) {
   StagePendingCopyProgress(*_connection_ctx, *statement);
@@ -760,8 +759,8 @@ yaclib::Task<> PgWireSession::FinishWireDrain(WireSinkContext& wire) {
   }
 }
 
-auto PgWireSession::FunnelError(const std::exception& exception,
-                                      char type) -> PostError {
+auto PgWireSession::FunnelError(const std::exception& exception, char type)
+  -> PostError {
   // Notices accumulated before the failure go out ahead of the error, as PG
   // orders them (the post-dispatch drain would otherwise emit them after).
   DrainNotices();
@@ -808,7 +807,7 @@ void PgWireSession::ReportChangedParameters() {
 }
 
 void PgWireSession::ReportParameter(std::string_view name,
-                                          std::string_view value) {
+                                    std::string_view value) {
   if (name == "application_name") {
     _connection_ctx->ProgressSource()->SetApplicationName(value);
   }
@@ -823,8 +822,7 @@ void PgWireSession::ReportParameter(std::string_view name,
 // it owns -- even a suspended paged stream -- goes, and a later re-Execute
 // fails like PG's 34000. Returns the commit error, if any, so the caller orders
 // it against the CommandComplete.
-std::optional<irs::pg::SqlErrorData>
-PgWireSession::CommitImplicitBlock() {
+std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
   if (!_txn_state->ShouldCommitAtSync()) {
     return std::nullopt;
   }
@@ -862,9 +860,9 @@ void PgWireSession::CommitAndReportReady() {
 // Row-returning results never come through here -- they flow via the wire
 // collector or SerializePage; this only extracts the affected-row count and
 // writes the tag.
-void PgWireSession::WriteCommandTag(
-  const sdb::pg::CommandTag& tag, duckdb::QueryResult& result,
-  duckdb::StatementReturnType return_type) {
+void PgWireSession::WriteCommandTag(const sdb::pg::CommandTag& tag,
+                                    duckdb::QueryResult& result,
+                                    duckdb::StatementReturnType return_type) {
   uint64_t rows = 0;
   if (return_type == duckdb::StatementReturnType::CHANGED_ROWS) {
     auto chunk = result.FetchRaw();
@@ -1016,8 +1014,8 @@ bool PgWireSession::AuthFailed(hba::Method method) {
 }
 
 yaclib::Task<bool> PgWireSession::ReadAuthMessage(uint32_t max_length,
-                                                        std::string_view what,
-                                                        std::string& out) {
+                                                  std::string_view what,
+                                                  std::string& out) {
   auto frame = co_await NextFrame(FrameKind::Typed, max_length);
   if (frame.status != FrameStatus::Ok ||
       frame.type != PQ_MSG_PASSWORD_MESSAGE) {
@@ -1037,8 +1035,7 @@ yaclib::Task<bool> PgWireSession::ReadAuthMessage(uint32_t max_length,
   co_return true;
 }
 
-yaclib::Task<bool> PgWireSession::ReadCleartextPassword(
-  std::string& password) {
+yaclib::Task<bool> PgWireSession::ReadCleartextPassword(std::string& password) {
   if (!this->_stream.IsTls() && !_allow_cleartext) {
     WriteFatalResponse(
       this->_send,
@@ -1062,8 +1059,7 @@ yaclib::Task<bool> PgWireSession::ReadCleartextPassword(
   co_return true;
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticatePassword(
-  hba::Method method) {
+yaclib::Task<bool> PgWireSession::AuthenticatePassword(hba::Method method) {
   const auto credential =
     _credentials ? _credentials->LookupCredential(UserName()) : std::nullopt;
   bool ok = false;
@@ -1086,8 +1082,8 @@ yaclib::Task<bool> PgWireSession::AuthenticatePassword(
   co_return ok;
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticatePeer(
-  const hba::Rule& rule, std::string& authn_id) {
+yaclib::Task<bool> PgWireSession::AuthenticatePeer(const hba::Rule& rule,
+                                                   std::string& authn_id) {
   if (this->IsLocal()) {
     ucred credentials{};
     socklen_t length = sizeof(credentials);
@@ -1148,8 +1144,8 @@ yaclib::Task<bool> PgWireSession::AuthenticateRadius(const hba::Rule& rule) {
     AuthFailed(hba::Method::Radius);
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateOauth(
-  const hba::Rule& rule, std::string& authn_id) {
+yaclib::Task<bool> PgWireSession::AuthenticateOauth(const hba::Rule& rule,
+                                                    std::string& authn_id) {
   static constexpr std::string_view kMechanism = "OAUTHBEARER";
   WriteAuthRequest(this->_send, 10,
                    std::string_view{"OAUTHBEARER\0", kMechanism.size() + 2});
@@ -1196,8 +1192,7 @@ yaclib::Task<bool> PgWireSession::AuthenticateCleartext(
     AuthFailed(hba::Method::Password);
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateMd5(
-  std::string stored_md5) {
+yaclib::Task<bool> PgWireSession::AuthenticateMd5(std::string stored_md5) {
   uint8_t salt[4];
   if (!RandomBytes(salt)) {
     WriteFatalResponse(this->_send,
@@ -1223,8 +1218,8 @@ yaclib::Task<bool> PgWireSession::AuthenticateMd5(
     AuthFailed(hba::Method::Md5);
 }
 
-yaclib::Task<bool> PgWireSession::AuthenticateScram(
-  ScramVerifier verifier, bool doomed) {
+yaclib::Task<bool> PgWireSession::AuthenticateScram(ScramVerifier verifier,
+                                                    bool doomed) {
   const auto fail = [&](int code, auto&&... msg) {
     WriteFatalResponse(
       this->_send,
@@ -1274,8 +1269,8 @@ yaclib::Task<bool> PgWireSession::AuthenticateScram(
            "unsupported SCRAM channel binding type");
       co_return false;
     }
-    cbind_data = irs::network::EndPointBinding(
-      SSL_get_certificate(this->_stream.Tls()));
+    cbind_data =
+      irs::network::EndPointBinding(SSL_get_certificate(this->_stream.Tls()));
     if (cbind_data.empty()) {
       fail(ERRCODE_INTERNAL_ERROR, "channel binding data unavailable");
       co_return false;
@@ -1472,9 +1467,9 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
 
 yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>>
 PgWireSession::DriveToResult(duckdb::PreparedStatement& prepared,
-                                   duckdb::vector<duckdb::Value>& values,
-                                   ClosingPending& pending,
-                                   std::shared_ptr<WireSinkContext> wire) {
+                             duckdb::vector<duckdb::Value>& values,
+                             ClosingPending& pending,
+                             std::shared_ptr<WireSinkContext> wire) {
   pending = PendingQueryEnsured(prepared, values, wire);
   ThrowIfError(*pending);
   const auto status = co_await DriveQuery(*pending, wire.get());
@@ -1673,8 +1668,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Task<> PgWireSession::RunCopyInFeeder(
-  sdb::pg::CopyInBatches& batches, CopyFormat format) {
+yaclib::Task<> PgWireSession::RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
+                                              CopyFormat format) {
   // Only the PG text format has the "\." end-of-data marker to scan for; binary
   // and csv stream straight through.
   const bool is_text = format == CopyFormat::Text;
@@ -2033,9 +2028,9 @@ void PgWireSession::HandleParse(std::string_view payload) {
 }
 
 BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
-                                            const Statement& stmt,
-                                            std::string_view statement_name,
-                                            std::string_view portal_name) {
+                                      const Statement& stmt,
+                                      std::string_view statement_name,
+                                      std::string_view portal_name) {
   const auto& prepared = stmt.GetPrepared();
   const auto input_formats = ParseBindFormats(cursor);
   if (cursor.size() < sizeof(uint16_t)) {
@@ -2381,8 +2376,8 @@ void PgWireSession::DescribePortal(Portal& portal) {
                       prepared.GetNames(), portal.bind_info.output_formats);
 }
 
-PlanPtr PgWireSession::ResolvePlan(
-  Statement& stmt, const PlanPtr& plan, std::span<const duckdb::Value> values) {
+PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
+                                   std::span<const duckdb::Value> values) {
   if (!plan ||
       (plan->GetStatementProperties().bound_all_parameters &&
        !DeclaredNumericValueRetyped(*plan, stmt, values)) ||
@@ -2412,8 +2407,7 @@ PlanPtr PgWireSession::ResolvePlan(
   return result;
 }
 
-duckdb::unique_ptr<duckdb::PreparedStatement>
-PgWireSession::PrepareInternal(
+duckdb::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
   duckdb::unique_ptr<duckdb::SQLStatement> statement,
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
@@ -2560,7 +2554,7 @@ void PgWireSession::PlanPortal(Portal& portal) {
 }
 
 yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
-                                                    uint64_t max_rows) {
+                                              uint64_t max_rows) {
   auto& exec = portal.exec;
   auto& prepared = *portal.plan;
   const auto return_type = prepared.GetStatementProperties().return_type;
@@ -3115,6 +3109,5 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
     }
   }
 }
-
 
 }  // namespace sdb::network::pg

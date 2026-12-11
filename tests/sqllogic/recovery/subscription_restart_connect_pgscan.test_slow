@@ -2,7 +2,19 @@ control substitution on
 
 onlyif serenedb
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rrc_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+onlyif serenedb
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rrc_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 statement ok
@@ -30,7 +42,7 @@ CREATE TABLE rsub_rrc_rows (id INTEGER PRIMARY KEY);
 
 onlyif serenedb
 statement ok
-CREATE SUBSCRIPTION rsub_rrc CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_rrc_pub WITH (copy_data = false);
+CREATE SUBSCRIPTION rsub_rrc CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rsub_rrc_pub WITH (copy_data = false);
 
 onlyif serenedb
 query ok retry 120 backoff 250ms
@@ -88,3 +100,15 @@ CALL postgres_execute('rrc_${__DATABASE__}', 'DROP TABLE rsub_rrc_rows');
 onlyif serenedb
 statement ok
 DETACH rrc_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+onlyif serenedb
+statement ok
+DETACH pgdb_${__DATABASE__};

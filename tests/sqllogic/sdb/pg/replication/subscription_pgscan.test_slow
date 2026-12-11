@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rpub_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rpub_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -61,7 +70,7 @@ CREATE TABLE rsub_child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES rs
 
 
 statement ok
-CREATE SUBSCRIPTION rsub_basic CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_basic_pub;
+CREATE SUBSCRIPTION rsub_basic CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rsub_basic_pub;
 
 
 query ok retry 120 backoff 250ms
@@ -251,3 +260,12 @@ CALL postgres_execute('rpub_${__DATABASE__}', 'DROP TABLE rsub_items, rsub_shift
 
 statement ok
 DETACH rpub_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

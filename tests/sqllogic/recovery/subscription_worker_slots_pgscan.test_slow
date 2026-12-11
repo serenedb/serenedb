@@ -2,7 +2,19 @@ control substitution on
 
 onlyif serenedb
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rws_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+onlyif serenedb
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rws_${__DATABASE__} (TYPE postgres);
 
 onlyif serenedb
 statement ok
@@ -57,7 +69,7 @@ max_logical_replication_workers
 
 onlyif serenedb
 statement ok
-CREATE SUBSCRIPTION rsub_rws_a CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_rws_a_pub WITH (copy_data = false);
+CREATE SUBSCRIPTION rsub_rws_a CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rsub_rws_a_pub WITH (copy_data = false);
 
 onlyif serenedb
 query ok retry 120 backoff 250ms
@@ -68,7 +80,7 @@ n
 
 onlyif serenedb
 statement ok
-CREATE SUBSCRIPTION rsub_rws_b CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_rws_b_pub WITH (copy_data = false);
+CREATE SUBSCRIPTION rsub_rws_b CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rsub_rws_b_pub WITH (copy_data = false);
 
 onlyif serenedb
 statement ok
@@ -173,3 +185,15 @@ CALL postgres_execute('rws_${__DATABASE__}', 'DROP TABLE rsub_rws_a_rows, rsub_r
 onlyif serenedb
 statement ok
 DETACH rws_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+onlyif serenedb
+statement ok
+DETACH pgdb_${__DATABASE__};

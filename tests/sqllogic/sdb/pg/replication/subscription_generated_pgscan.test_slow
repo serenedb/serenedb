@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rgen_${__DATABASE__} (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rgen_${__DATABASE__} (TYPE postgres);
 
 
 statement ok
@@ -33,19 +42,19 @@ CREATE TABLE rgen_badsync (id INTEGER PRIMARY KEY, a INTEGER, g INTEGER GENERATE
 
 
 statement ok
-CREATE SUBSCRIPTION rgen_sub_stored CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rgen_pub_stored WITH (slot_name = 'rgen_sub_stored');
+CREATE SUBSCRIPTION rgen_sub_stored CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rgen_pub_stored WITH (slot_name = 'rgen_sub_stored');
 
 
 statement ok
-CREATE SUBSCRIPTION rgen_sub_none CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rgen_pub_none WITH (slot_name = 'rgen_sub_none');
+CREATE SUBSCRIPTION rgen_sub_none CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rgen_pub_none WITH (slot_name = 'rgen_sub_none');
 
 
 statement ok
-CREATE SUBSCRIPTION rgen_sub_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rgen_pub_bad WITH (slot_name = 'rgen_sub_bad', copy_data = false);
+CREATE SUBSCRIPTION rgen_sub_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rgen_pub_bad WITH (slot_name = 'rgen_sub_bad', copy_data = false);
 
 
 statement ok
-CREATE SUBSCRIPTION rgen_sub_badsync CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rgen_pub_badsync WITH (slot_name = 'rgen_sub_badsync');
+CREATE SUBSCRIPTION rgen_sub_badsync CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rgen_pub_badsync WITH (slot_name = 'rgen_sub_badsync');
 
 
 query ok retry 240 backoff 250ms
@@ -146,3 +155,12 @@ CALL postgres_execute('rgen_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION rgen
 
 statement ok
 DETACH rgen_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

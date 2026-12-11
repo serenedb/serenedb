@@ -1,7 +1,16 @@
 control substitution on
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS arsr_pg (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS arsr_pg (TYPE postgres);
 
 
 statement ok
@@ -37,7 +46,7 @@ SET ROLE arsr_root;
 
 
 statement ok
-CREATE SUBSCRIPTION arsr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION arsr_pub WITH (copy_data = false);
+CREATE SUBSCRIPTION arsr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION arsr_pub WITH (copy_data = false);
 
 
 statement ok
@@ -87,3 +96,12 @@ CALL postgres_execute('arsr_pg', 'DROP PUBLICATION IF EXISTS arsr_pub');
 
 statement ok
 CALL postgres_execute('arsr_pg', 'DROP TABLE IF EXISTS arsr_rows');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

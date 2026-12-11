@@ -1,1 +1,11 @@
-target_sources(iresearch PRIVATE aws/sigv4.cpp)
+target_sources(
+    iresearch
+    PRIVATE
+        aws/credentials.cpp
+        aws/sigv4.cpp
+        command.cpp
+        gcp/credentials.cpp
+        json.cpp
+        token.cpp
+        xml.cpp
+)

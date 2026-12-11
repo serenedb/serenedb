@@ -50,18 +50,16 @@ std::string ToUtf8(std::string text) {
   }
   std::string_view rest = text;
   std::string utf8;
-  utf8.resize_and_overwrite(
-    simdutf::utf8_length_from_latin1(rest), [&](char* out, size_t) {
-      auto* end = out;
-      do {
-        end = absl::c_copy_n(rest, valid.count, end);
-        end +=
-          simdutf::convert_latin1_to_utf8(rest.data() + valid.count, 1, end);
-        rest.remove_prefix(valid.count + 1);
-        valid = simdutf::validate_utf8_with_errors(rest);
-      } while (valid.error != simdutf::error_code::SUCCESS);
-      return absl::c_copy(rest, end) - out;
-    });
+  utf8.reserve(simdutf::utf8_length_from_latin1(rest));
+  do {
+    utf8.append(rest.substr(0, valid.count));
+    char latin1[2]{};
+    utf8.append(latin1, simdutf::convert_latin1_to_utf8(
+                          rest.data() + valid.count, 1, latin1));
+    rest.remove_prefix(valid.count + 1);
+    valid = simdutf::validate_utf8_with_errors(rest);
+  } while (valid.error != simdutf::error_code::SUCCESS);
+  utf8.append(rest);
   return utf8;
 }
 

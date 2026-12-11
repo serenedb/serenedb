@@ -411,6 +411,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::optional<VectorScorerOptions> owned_vector_scorer;
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
+  std::vector<uint64_t> sample_row_bases;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;

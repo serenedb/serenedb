@@ -280,9 +280,6 @@ void ApplyGoogle(duckdb::FileOpener& opener, duckdb::FileOpenerInfo& info,
   } else {
     config.tokens = gcp::Default();
   }
-  if (config.user_project.empty()) {
-    config.user_project = reader.Text("project_id");
-  }
 }
 
 std::string_view NextParameter(std::string_view& query) {

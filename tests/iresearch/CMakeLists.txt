@@ -88,6 +88,7 @@ add_library(
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
     cloud/aws_credentials_test.cpp
+    cloud/azure_test.cpp
     cloud/gcp_credentials_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp

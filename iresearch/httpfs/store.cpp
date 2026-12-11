@@ -82,6 +82,10 @@ void Store::Select(Call& call, const ReadOptions& read) const {
 
 Version Store::VersionOf(const http::Headers&) const { return {}; }
 
+bool Store::Directory(std::string_view, const http::Headers&) const {
+  return false;
+}
+
 void Store::Unsupported(std::string_view what) const {
   throw duckdb::NotImplementedException("%s is not supported for '%s'",
                                         std::string{what}, Display({}));

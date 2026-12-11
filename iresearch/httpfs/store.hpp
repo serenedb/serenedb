@@ -184,6 +184,8 @@ class Store {
   virtual void Annotate(duckdb::OpenFileInfo& file) const;
   virtual void Select(Call& call, const ReadOptions& read) const;
   virtual Version VersionOf(const http::Headers& headers) const;
+  virtual bool Directory(std::string_view key,
+                         const http::Headers& headers) const;
 
   virtual void List(std::string_view prefix, bool delimited,
                     std::string_view token, uint32_t max_keys, ListPage& page);

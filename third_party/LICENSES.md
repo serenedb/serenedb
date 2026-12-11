@@ -69,10 +69,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Boost](https://www.boost.org): `third_party/boost/LICENSE_1_0.txt`
 * [ska_sort](https://github.com/skarupke/ska_sort): `third_party/ska_sort/LICENSE`
 
-### curl
-
-* [curl](https://curl.se): `third_party/curl/COPYING`
-
 ### LGPL-2.1-or-later
 
 * [GNU C Library](https://www.gnu.org/software/libc): `resources/licenses/glibc/COPYING.LESSERv2`, `resources/licenses/glibc/COPYINGv2`, `resources/licenses/glibc/LICENSES`
@@ -85,13 +81,12 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### MIT
 
 * [ALP](https://github.com/cwida/ALP): `iresearch/formats/column/codecs/numeric/LICENSE.alp`
-* [Azure SDK for C++](https://github.com/Azure/azure-sdk-for-cpp): `third_party/azure-sdk-for-cpp/LICENSE.txt`, `third_party/azure-sdk-for-cpp/sdk/core/azure-core/NOTICE.txt`, `third_party/azure-sdk-for-cpp/sdk/identity/azure-identity/NOTICE.txt`, `third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-blobs/NOTICE.txt`, `third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-common/NOTICE.txt`, `third_party/azure-sdk-for-cpp/sdk/storage/azure-storage-files-datalake/NOTICE.txt`
 * [Brotli](https://github.com/google/brotli): `third_party/brotli/LICENSE`
 * [CityHash](https://github.com/google/cityhash): `third_party/clickhouse-cpp/clickhouse/cityhash/COPYING`
 * [database-connector](https://github.com/duckdb/database-connector): `iresearch/database_connector/LICENSE`
 * [DuckDB](https://duckdb.org): `iresearch/LICENSE.duckdb`
 * [duckdb-avro](https://github.com/duckdb/duckdb-avro): `iresearch/avro/LICENSE`
-* [duckdb-azure](https://github.com/duckdb/duckdb-azure): `iresearch/azure/LICENSE`
+* [duckdb-azure](https://github.com/duckdb/duckdb-azure): `iresearch/httpfs/azure/LICENSE`
 * [duckdb-httpfs](https://github.com/duckdb/duckdb-httpfs): `iresearch/httpfs/LICENSE`
 * [duckdb-iceberg](https://github.com/duckdb/duckdb-iceberg): `iresearch/iceberg/LICENSE`
 * [duckdb-inet](https://github.com/duckdb/duckdb-inet): `iresearch/inet/LICENSE`

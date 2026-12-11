@@ -27,16 +27,16 @@ asof_loop_join_threshold	64	The maximum number of rows we need on the left side 
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
 azure_account_name	NULL	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	1	Enable/disable the caching of some context when performing queries. This cache is by default enable, and will for a given connection keep a local context when performing a query. If you suspect that the caching is causing some side effect you can try to disable it by setting this option to false.
+azure_context_caching	on	Has no effect.
 azure_credential_chain	NULL	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
 azure_http_proxy	NULL	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
-azure_http_stats	0	Include http info from the Azure Storage in the explain analyze statement.
+azure_http_stats	off	Include http info from the Azure Storage in the explain analyze statement.
 azure_proxy_password	NULL	Http proxy password if needed.
 azure_proxy_user_name	NULL	Http proxy user name if needed.
 azure_read_buffer_size	8388608	Size of the read buffer.
 azure_storage_connection_string	NULL	Azure connection string, used for authenticating and configuring azure requests
-azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 × azure_write_block_size bytes.
+azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
@@ -94,7 +94,7 @@ disabled_filesystems	(empty)	Disable specific file systems, thereby preventing t
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
@@ -106,7 +106,7 @@ enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Enable server side certificate verification.
+enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
 enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 error_on_division_by_zero	on	Throw an error instead of returning NULL when dividing by zero.
@@ -144,7 +144,7 @@ http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
 http_timeout	30	HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server; off, every request opens its own connection.
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.
@@ -367,16 +367,16 @@ asof_loop_join_threshold	64	The maximum number of rows we need on the left side 
 async_threads	<slt:ignore>	The number of async tasks, such as I/O, a query runs at once. -1 = automatic, four times the number of CPU cores, at most 256; 0 runs the I/O on the threads that run the query.
 auto_fallback_to_full_download	on	Allows automatically falling back to full file downloads when possible.
 azure_account_name	NULL	Azure account name, when set, the extension will attempt to automatically detect credentials
-azure_context_caching	1	Enable/disable the caching of some context when performing queries. This cache is by default enable, and will for a given connection keep a local context when performing a query. If you suspect that the caching is causing some side effect you can try to disable it by setting this option to false.
+azure_context_caching	on	Has no effect.
 azure_credential_chain	NULL	Ordered list of Azure credential providers, in string format separated by ';'. E.g. 'cli;workload_identity;managed_identity;env'
 azure_endpoint	blob.core.windows.net	Override the azure endpoint for when the Azure credential providers are used.
 azure_http_proxy	NULL	Proxy to use when login & performing request to azure. By default it will use the HTTP_PROXY environment variable if set.
-azure_http_stats	0	Include http info from the Azure Storage in the explain analyze statement.
+azure_http_stats	off	Include http info from the Azure Storage in the explain analyze statement.
 azure_proxy_password	NULL	Http proxy password if needed.
 azure_proxy_user_name	NULL	Http proxy user name if needed.
 azure_read_buffer_size	8388608	Size of the read buffer.
 azure_storage_connection_string	NULL	Azure connection string, used for authenticating and configuring azure requests
-azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 × azure_write_block_size bytes.
+azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
@@ -434,7 +434,7 @@ disabled_filesystems	(empty)	Disable specific file systems, thereby preventing t
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
-enable_curl_server_cert_verification	on	Enable server side certificate verification for CURL backend.
+enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.
@@ -446,7 +446,7 @@ enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
-enable_server_cert_verification	off	Enable server side certificate verification.
+enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
 enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 error_on_division_by_zero	on	Throw an error instead of returning NULL when dividing by zero.
@@ -484,7 +484,7 @@ http_retries	3	HTTP retries on I/O error
 http_retry_backoff	4	Backoff factor for exponentially increasing retry wait time
 http_retry_wait_ms	100	Time between retries
 http_timeout	30	HTTP timeout read/write/connection/retry (in seconds); a ranged read fails after this many seconds plus one per MiB it asks for
-httpfs_connection_caching	on	Enable connection caching for HTTP requests
+httpfs_connection_caching	on	Keep HTTP connections open between requests to the same server; off, every request opens its own connection.
 httpfs_enable_credential_refresh	on	Enable credential refresh for HTTPFS S3 secrets
 iceberg_default_format_version	2	The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.
 iceberg_equality_delete_fast_filter	on	Apply byte-comparable equality deletes through a shared columnar flat hash filter instead of a bound expression per delete row. Unsupported types retain the upstream expression path.

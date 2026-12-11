@@ -13,4 +13,5 @@ build_extension_library(
   upload.cpp
 )
 target_link_libraries(httpfs_extension PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+add_subdirectory(azure)
 add_subdirectory(s3)

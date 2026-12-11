@@ -209,7 +209,6 @@ list(
     autocomplete
     icu
     inet
-    azure
     spatial
     markdown
     clickhouse_scanner
@@ -223,7 +222,6 @@ add_subdirectory(database_connector)
 add_subdirectory(postgres)
 add_subdirectory(autocomplete)
 add_subdirectory(inet)
-add_subdirectory(azure)
 add_subdirectory(spatial)
 add_subdirectory(markdown)
 add_subdirectory(clickhouse)

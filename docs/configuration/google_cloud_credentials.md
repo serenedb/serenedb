@@ -18,7 +18,7 @@ This page explains the four kinds of Google credentials, how to obtain each one,
 | Production, SereneDB runs anywhere (on-prem, AWS, any datacenter)    | [Service account key](#service-account-key)                  |
 | Production, SereneDB runs on Google Cloud (GCE, GKE)                 | [Attached service account](#attached-service-account) — no credential material at all |
 | Personal use, development, trying things out from a laptop           | [Your own Google account (ADC)](#your-own-google-account-adc) |
-| Cloud Storage files only, no Iceberg catalog involved                | [HMAC keys](#hmac-keys) — also usable as the data-plane half of a catalog setup |
+| Cloud Storage files only, no Iceberg catalog involved                | [A `gcp` secret](#cloud-storage-files-with-oauth), or [HMAC keys](#hmac-keys) — also usable as the data-plane half of a catalog setup |
 
 ## Service account key
 
@@ -87,6 +87,20 @@ A browser opens, you approve, and gcloud writes `~/.config/gcloud/application_de
 <DocCallout type="attention">
     This credential is <strong>your personal identity</strong> and is not suitable for shared or production servers: it stops working if your account is disabled, if your organization enforces a <a href="https://support.google.com/a/answer/9368756">Google Cloud session-length policy</a> (tokens then expire every few hours), or if it gets rotated out by Google's limit of 100 outstanding refresh tokens per account per OAuth client. Queries also appear in Cloud audit logs as you, not as the database.
 </DocCallout>
+
+## Cloud Storage files with OAuth
+
+`gs://` and `gcs://` paths can be read and written with OAuth tokens instead of HMAC keys, through a `gcp` secret. Its providers take the credential from where it already is:
+
+<SqlLogicTest id="configuration/google_cloud_credentials/example_gcp" />
+
+| Provider | Credential |
+| --- | --- |
+| `credential_chain` (default) | The application default credentials: the key or `authorized_user` file named by `GOOGLE_APPLICATION_CREDENTIALS`, else `application_default_credentials.json` in the gcloud configuration directory (`CLOUDSDK_CONFIG`, else `~/.config/gcloud`), else the metadata server of the machine (`GCE_METADATA_HOST` names another). |
+| `service_account` | The service account key file at `SERVICE_ACCOUNT_KEY_PATH`, read when the secret is created. |
+| `access_token` | The token in `ACCESS_TOKEN`, used as it is until it expires. |
+
+Tokens are minted and renewed by the server; a request that Cloud Storage refuses is sent once more with a fresh token. A `gcs` secret with `PROVIDER credential_chain` uses the application default credentials as well, and a `gcs` secret with keys or a `BEARER_TOKEN` takes precedence over any `gcp` secret. A `gcp` secret without `SCOPE` matches every path.
 
 ## HMAC keys
 

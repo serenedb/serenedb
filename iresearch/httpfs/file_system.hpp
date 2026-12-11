@@ -84,6 +84,9 @@ class QueryState final : public duckdb::ClientContextState {
   void Forget(const std::string& path);
 
   http::Stats stats;
+  http::Stats azure;
+  std::atomic<bool> stats_used = false;
+  std::atomic<bool> azure_used = false;
 
   void QueryEnd(duckdb::ClientContext& context) final;
   void WriteProfilingInformation(std::ostream& out) final;
@@ -164,6 +167,12 @@ class RemoteHandle : public duckdb::FileHandle {
   absl::Mutex cursor_mutex;
   uint64_t cursor ABSL_GUARDED_BY(cursor_mutex) = 0;
 
+  uint64_t read_buffer_size = 0;
+  absl::Mutex buffer_mutex;
+  std::unique_ptr<char[]> read_buffer ABSL_GUARDED_BY(buffer_mutex);
+  uint64_t buffer_start ABSL_GUARDED_BY(buffer_mutex) = 0;
+  uint64_t buffer_end ABSL_GUARDED_BY(buffer_mutex) = 0;
+
  private:
   mutable absl::Mutex _mutex;
   std::optional<duckdb::timestamp_t> _valid_until ABSL_GUARDED_BY(_mutex);
@@ -234,6 +243,8 @@ class RemoteFileSystem : public duckdb::FileSystem {
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) = 0;
   virtual bool ProbeWithRange(const Failure& failure) const;
+  virtual http::Stats* StatsOf(QueryState& query,
+                               duckdb::optional_ptr<duckdb::FileOpener> opener);
 
   void Initialize(RemoteHandle& handle,
                   duckdb::optional_ptr<duckdb::FileOpener> opener);
@@ -250,6 +261,8 @@ class RemoteFileSystem : public duckdb::FileSystem {
   void ReadAt(RemoteHandle& handle,
               std::span<const duckdb::FileReadTarget> targets,
               uint64_t location, duckdb::FileReadProgress* progress);
+  void ReadBuffered(RemoteHandle& handle, char* out, uint64_t size,
+                    uint64_t location);
   bool TryRange(RemoteHandle& handle,
                 std::span<const duckdb::FileReadTarget> targets,
                 uint64_t location, duckdb::FileReadProgress* progress);

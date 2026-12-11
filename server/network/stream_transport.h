@@ -86,8 +86,7 @@ class StreamTransport : public TransportBase {
 
   bool OverSendHighWater() const noexcept {
     return _send.TotalCommitted() -
-             _send_written.load(std::memory_order_acquire) +
-             _stream.PendingOutput() >
+             _send_written.load(std::memory_order_acquire) >
            kSendHighWater;
   }
 
@@ -104,13 +103,30 @@ class StreamTransport : public TransportBase {
     }
   }
 
+  class [[nodiscard]] ResumeAwaiter {
+   public:
+    ResumeAwaiter(StreamTransport& transport,
+                  CpuResumer::Awaiter suspend) noexcept
+      : _transport{transport}, _suspend{suspend} {}
+    bool await_ready() const noexcept { return false; }
+    template<typename Promise>
+    void await_suspend(std::coroutine_handle<Promise> handle) noexcept {
+      _suspend.await_suspend(handle);
+    }
+    void await_resume() { _transport.Poll(); }
+
+   private:
+    StreamTransport& _transport;
+    CpuResumer::Awaiter _suspend;
+  };
+
+  ResumeAwaiter Park() noexcept { return {*this, _task->Park()}; }
+  ResumeAwaiter Yield() noexcept { return {*this, _task->Yield()}; }
+
   yaclib::Task<> Flush() {
     KickSend();
-    while ((HasUnsentBytes() || _stream.WriteArmed() ||
-            _stream.PendingOutput() != 0) &&
-           !SendBroken()) {
-      co_await _task->Park();
-      Poll();
+    while (HasUnsentBytes() && !SendBroken()) {
+      co_await Park();
     }
     co_return {};
   }
@@ -120,8 +136,7 @@ class StreamTransport : public TransportBase {
   yaclib::Task<> AwaitSendBelowHighWater() {
     Poll();
     while (OverSendHighWater() && !SendBroken()) {
-      co_await _task->Park();
-      Poll();
+      co_await Park();
     }
     co_return {};
   }
@@ -144,7 +159,7 @@ class StreamTransport : public TransportBase {
           co_return true;
         }
       }
-      co_await _task->Park();
+      co_await Park();
     }
   }
 
@@ -169,31 +184,35 @@ class StreamTransport : public TransportBase {
       co_return false;
     }
     for (;;) {
-      Poll();
       if (SendBroken()) {
         co_return false;
       }
-      if (_stream.ReadArmed()) {
-        co_await _task->Park();
+      if (_stream.ReadArmed() || _stream.WriteArmed()) {
+        co_await Park();
         continue;
       }
       const auto status = _stream.TryHandshake();
-      FlushCipher();
+      if (!FlushCipher()) {
+        co_return false;
+      }
       if (status == Status::Done) {
-        co_return true;
+        while (_stream.WriteArmed() && !SendBroken()) {
+          co_await Park();
+        }
+        co_return !SendBroken();
       }
       if (status != Status::Again) {
         co_return false;
       }
       ArmRead();
-      co_await _task->Park();
+      co_await Park();
     }
   }
 
   yaclib::Task<> Quiesce() {
     Stop();
     while (_stream.ReadArmed() || _stream.WriteArmed()) {
-      co_await _task->Park();
+      co_await Park();
     }
     _stream.Close();
     co_return {};
@@ -365,12 +384,8 @@ class StreamTransport : public TransportBase {
   }
 
   void Poll() {
-    if (_write_done.exchange(false, std::memory_order_acq_rel)) {
-      if (!_stream.IsTls() && _view_pending &&
-          !_write_failed.load(std::memory_order_acquire)) {
-        CompleteView();
-      }
-      PumpSend();
+    if (_resume.exchange(false, std::memory_order_acq_rel)) {
+      WriteViews(_resume_view);
     }
   }
 
@@ -379,7 +394,6 @@ class StreamTransport : public TransportBase {
     size_t read = 0;
     const auto status = _stream.TryRead(
       {reinterpret_cast<char*>(into.data()), into.size()}, read);
-    FlushCipher();
     switch (status) {
       case Status::Done:
         _recv.CommitWrite(read);
@@ -412,74 +426,76 @@ class StreamTransport : public TransportBase {
                     });
   }
 
-  void OnSendViewReady(message::SequenceView view) {
-    _view = view;
-    _view_pending = true;
-    if (!_pumping) {
-      PumpSend();
+  void OnSendViewReady(message::SequenceView view) { WriteViews(view); }
+
+  void WriteViews(message::SequenceView view) {
+    while (WriteView(view) && _send.FlushDone(view)) {
     }
   }
 
-  void PumpSend() {
-    _pumping = true;
-    absl::Cleanup pumped = [this] { _pumping = false; };
-    while (_view_pending && !SendBroken()) {
-      if (_stream.WriteArmed() &&
-          (!_stream.IsTls() || _stream.PendingOutput() >= kSendFlushSize)) {
-        return;
-      }
-      if (_rest.empty()) {
-        _view_bytes = 0;
-        for (auto bytes : _view) {
-          _rest.emplace_back(bytes.data(), bytes.size());
-          _view_bytes += bytes.size();
-        }
-      }
-      const auto status = _stream.TryWrite(_rest);
-      if (status == Status::Failed || status == Status::End) {
-        Stop();
-        return;
-      }
-      if (_stream.IsTls() || status == Status::Done) {
-        CompleteView();
-        continue;
-      }
-      ArmWrite();
-      return;
+  bool WriteView(message::SequenceView view) {
+    if (SendBroken()) {
+      return false;
     }
-    FlushCipher();
-  }
-
-  void CompleteView() {
     _rest.clear();
-    _view_pending = false;
-    _send_written.fetch_add(_view_bytes, std::memory_order_release);
-    _send.FlushDone();
+    _view_bytes = 0;
+    for (auto bytes : view) {
+      _rest.emplace_back(bytes.data(), bytes.size());
+      _view_bytes += bytes.size();
+    }
+    switch (_stream.TryWrite(_rest)) {
+      case Status::Done:
+        _send_written.fetch_add(_view_bytes, std::memory_order_release);
+        return true;
+      case Status::Again:
+        _stream.ArmWrite(_rest,
+                         [this](const asio_ns::error_code& ec, size_t) {
+                           OnViewWritten(ec);
+                         });
+        return false;
+      default:
+        Stop();
+        return false;
+    }
   }
 
-  void FlushCipher() {
-    if (!_stream.IsTls() || _stream.WriteArmed() ||
-        _stream.PendingOutput() == 0 || SendBroken()) {
+  void OnViewWritten(const asio_ns::error_code& ec) {
+    if (ec) {
+      Stop();
       return;
+    }
+    _send_written.fetch_add(_view_bytes, std::memory_order_release);
+    if (message::SequenceView next; _send.FlushDone(next)) {
+      if (_stream.IsTls()) {
+        _resume_view = next;
+        _resume.store(true, std::memory_order_release);
+      } else {
+        WriteViews(next);
+      }
+    }
+    _task->RequestRun();
+  }
+
+  bool FlushCipher() {
+    if (_stream.WriteArmed() || _stream.PendingOutput() == 0) {
+      return true;
     }
     irs::network::Stream::Buffers none;
-    const auto status = _stream.TryWrite(none);
-    if (status == Status::Failed || status == Status::End) {
-      Stop();
-    } else if (status == Status::Again) {
-      ArmWrite();
-    }
-  }
-
-  void ArmWrite() {
-    _stream.ArmWrite(_rest, [this](const asio_ns::error_code& ec, size_t) {
-      if (ec) {
-        _write_failed.store(true, std::memory_order_release);
+    switch (_stream.TryWrite(none)) {
+      case Status::Done:
+        return true;
+      case Status::Again:
+        _stream.ArmWrite(none, [this](const asio_ns::error_code& ec, size_t) {
+          if (ec) {
+            Stop();
+          }
+          _task->RequestRun();
+        });
+        return true;
+      default:
         Stop();
-      }
-      _write_done.store(true, std::memory_order_release);
-      _task->RequestRun();
-    });
+        return false;
+    }
   }
 
   void WaitTimer() {
@@ -512,13 +528,10 @@ class StreamTransport : public TransportBase {
   std::atomic<int64_t> _deadline{0};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
-  std::atomic<bool> _write_failed{false};
-  std::atomic<bool> _write_done{false};
-  message::SequenceView _view;
+  std::atomic<bool> _resume{false};
+  message::SequenceView _resume_view;
   irs::network::Stream::Buffers _rest;
   size_t _view_bytes = 0;
-  bool _view_pending = false;
-  bool _pumping = false;
   std::optional<std::string> _proxy_client;
   uint16_t _proxy_port = 0;
   bool _remote_read = false;

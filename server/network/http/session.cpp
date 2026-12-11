@@ -37,7 +37,7 @@ yaclib::Task<bool> HttpSession::Negotiate() {
 
 yaclib::Future<> HttpSession::Run() {
   auto self = shared_from_this();
-  co_await _task->Park();
+  co_await Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };
   if (_active) {
     _active->fetch_add(1, std::memory_order_relaxed);

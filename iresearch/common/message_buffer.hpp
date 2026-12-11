@@ -262,6 +262,7 @@ public:
 	Chain ReleaseChain();
 	void SpliceCommitted(Chain &&chain, bool need_flush);
 	void FlushDone();
+	bool FlushDone(SequenceView &next);
 	void FlushStart();
 
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);

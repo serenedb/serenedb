@@ -31,7 +31,8 @@ SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
 statement error
 SELECT ST_AsText(ST_GeomFromText('POINT (0x1A 1)'));
 ----
-Expected
+db error: ERROR: Expected number at position '8' near: 'POINT (0x'|<---
+
 
 # Mixed dimensionality not allowed
 statement error

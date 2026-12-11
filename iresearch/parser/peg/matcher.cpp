@@ -22,6 +22,7 @@
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -441,7 +442,7 @@ std::string_view ParseResultAllocator::Lower(std::string_view text) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
-	absl::ascii_internal::AsciiStrToLower(data, text.data(), text.size());
+	absl::c_transform(text, data, absl::ascii_tolower);
 	return std::string_view(data, text.size());
 }
 
@@ -450,7 +451,7 @@ std::string_view ParseResultAllocator::Upper(std::string_view text) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
-	absl::ascii_internal::AsciiStrToUpper(data, text.data(), text.size());
+	absl::c_transform(text, data, absl::ascii_toupper);
 	return std::string_view(data, text.size());
 }
 

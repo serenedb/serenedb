@@ -1,5 +1,4 @@
 #pragma once
-#include <absl/container/flat_hash_set.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/arena_linked_list.hpp"
@@ -13,6 +12,7 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/peg/special_string_utils.hpp"
 #include "iresearch/parser/peg/token_type.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/common/windows_undefs.hpp"
 
 #include <span>
@@ -183,13 +183,13 @@ public:
 		}
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const;
 
 	// The public entry point
 	std::string ToString() const {
 		std::string result;
-		absl::flat_hash_set<const ParseResult *> visited;
+		irs::containers::FlatHashSet<const ParseResult *> visited;
 		// The root is always the "last" element at its level
 		ToStringInternal(&result, visited, "", true);
 		return result;
@@ -215,7 +215,7 @@ struct IdentifierParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), identifier(identifier_p) {
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		absl::StrAppend(out, ": ", std::string_view(identifier), "\n");
@@ -231,7 +231,7 @@ struct TokenParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), text(text_p) {
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		absl::StrAppend(out, ": ", text, "\n");
@@ -244,7 +244,7 @@ struct EndOfInputParseResult : ParseResult {
 	EndOfInputParseResult() : ParseResult(TYPE, optional_idx()) {
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		*out += "\n";
@@ -259,7 +259,7 @@ struct KeywordParseResult : ParseResult {
 	    : ParseResult(TYPE, offset, length), keyword(keyword_p) {
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		absl::StrAppend(out, ": \"", keyword, "\"\n");
@@ -291,7 +291,7 @@ public:
 		return GetChild(index).Cast<T>();
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
 
@@ -337,7 +337,7 @@ struct RepeatParseResult : ParseResult {
 		return children[index].get().Cast<T>();
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		absl::StrAppend(out, indent, is_last ? "└─" : "├─");
 
@@ -395,7 +395,7 @@ struct OptionalParseResult : ParseResult {
 		return *optional_result;
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		if (HasResult()) {
 			// The optional node has a value, so we "collapse" it by just printing its child.
@@ -427,7 +427,7 @@ public:
 		return result;
 	}
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		// The choice was resolved. We print a marker and then print the child below it.
 		absl::StrAppend(out, indent, is_last ? "└─" : "├─", " [", ParseResultToString(type), " (idx: ", selected_idx,
@@ -451,7 +451,7 @@ public:
 	}
 	std::string_view number;
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		absl::StrAppend(out, ": ", number, "\n");
@@ -477,7 +477,7 @@ public:
 
 	SpecialStringCharacter string_type;
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		std::string_view special_string;
@@ -501,14 +501,14 @@ public:
 	}
 	std::string_view operator_token;
 
-	void ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited, std::string_view indent,
+	void ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited, std::string_view indent,
 	                      bool is_last) const {
 		HeaderToString(out, indent, is_last);
 		absl::StrAppend(out, ": ", operator_token, "\n");
 	}
 };
 
-inline void ParseResult::ToStringInternal(std::string *out, absl::flat_hash_set<const ParseResult *> &visited,
+inline void ParseResult::ToStringInternal(std::string *out, irs::containers::FlatHashSet<const ParseResult *> &visited,
                                           std::string_view indent, bool is_last) const {
 	switch (type) {
 	case ParseResultType::LIST:

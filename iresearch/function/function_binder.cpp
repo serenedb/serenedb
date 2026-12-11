@@ -1127,7 +1127,7 @@ struct FunctionCollations {
 };
 
 static Identifier CollationFieldName(const LogicalType &type, idx_t index) {
-	return StructType::IsUnnamed(type) ? Identifier(to_string(index)) : StructType::GetChildName(type, index);
+	return StructType::IsUnnamed(type) ? Identifier(absl::StrCat(index)) : StructType::GetChildName(type, index);
 }
 
 //! Recursively extracts the collation of a (possibly nested) type, e.g. the element collation of a LIST(VARCHAR).

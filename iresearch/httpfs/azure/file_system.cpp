@@ -211,6 +211,7 @@ duckdb::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
     duckdb::make_uniq<RemoteHandle>(*this, file, flags, store, std::move(key));
   handle->read_buffer_size =
     Setting<uint64_t>(opener, "azure_read_buffer_size", kBlockSize);
+  handle->fallback = false;
   if (flags.OpenForWriting()) {
     const auto policy = store->Policy();
     auto config = UploadConfig::Create(

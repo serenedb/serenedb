@@ -188,6 +188,7 @@ class Stream final {
                                  size_t& bytes, bool& expired);
   template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
+  asio_ns::error_code AwaitReady(asio_ns::socket_base::wait_type wait);
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
     const asio_ns::generic::stream_protocol::endpoint& endpoint,

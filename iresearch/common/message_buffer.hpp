@@ -309,7 +309,7 @@ public:
 	}
 	bool Readable() noexcept {
 		RefreshReadable();
-		return _consumed.chunk && !(_head == _consumed.chunk && _head->GetBegin() == _consumed.in_chunk);
+		return _readable_size != 0;
 	}
 	std::string_view Front() noexcept;
 	void Consume(size_t size);
@@ -320,7 +320,10 @@ public:
 		_pool = pool;
 	}
 
-	size_t ReadableSize() noexcept;
+	size_t ReadableSize() noexcept {
+		RefreshReadable();
+		return _readable_size;
+	}
 	SequenceView ReadableView() noexcept;
 	SequenceView ReadableView(size_t length) noexcept;
 
@@ -350,8 +353,12 @@ private:
 	void Release(Chunk *chunk);
 
 	void RefreshReadable() noexcept {
-		_consumed = _committed.load(std::memory_order_acquire);
+		const BufferOffset committed = _committed.load(std::memory_order_acquire);
+		if (committed != _consumed) {
+			AdvanceReadable(committed);
+		}
 	}
+	void AdvanceReadable(BufferOffset committed) noexcept;
 	BufferOffset FirstReadable() const noexcept;
 	void AddCommitted(size_t size, std::memory_order order = std::memory_order_relaxed) noexcept {
 		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, order);
@@ -367,6 +374,7 @@ private:
 	mutable size_t _growth;
 	std::atomic<BufferOffset> _committed;
 	BufferOffset _consumed;
+	size_t _readable_size {0};
 
 	Chunk *_head {nullptr};
 	Chunk *_tail {nullptr};

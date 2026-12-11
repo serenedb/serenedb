@@ -1,5 +1,7 @@
 #include "iresearch/common/message_buffer.hpp"
 
+#include "iresearch/common/fault_points.hpp"
+
 #include <algorithm>
 
 namespace duckdb {
@@ -72,6 +74,7 @@ std::span<uint8_t> Buffer::Reserve(size_t min_capacity, size_t chunk_bytes) {
 void Buffer::CommitWrite(size_t size) {
 	_tail->AdjustEnd(size);
 	_committed.store(BufferOffset {_tail, _tail->GetEnd()}, std::memory_order_release);
+	SDB_PARK_ONCE_ON_FAILURE("message_buffer_commit_before_count");
 	AddCommitted(size, std::memory_order_release);
 }
 
@@ -93,10 +96,15 @@ std::string_view Buffer::Front() noexcept {
 	return {reinterpret_cast<const char *>(data.data()), data.size()};
 }
 
-size_t Buffer::ReadableSize() noexcept {
-	const size_t committed = _total_committed.load(std::memory_order_acquire);
-	RefreshReadable();
-	return committed - _total_consumed.load(std::memory_order_relaxed);
+void Buffer::AdvanceReadable(BufferOffset committed) noexcept {
+	BufferOffset from = _consumed ? _consumed : BufferOffset {_head, _head->GetBegin()};
+	while (from.chunk != committed.chunk) {
+		_readable_size += from.chunk->GetEnd() - from.in_chunk;
+		const Chunk *next = from.chunk->Next();
+		from = {next, next->GetBegin()};
+	}
+	_readable_size += committed.in_chunk - from.in_chunk;
+	_consumed = committed;
 }
 
 BufferOffset Buffer::FirstReadable() const noexcept {
@@ -137,6 +145,8 @@ SequenceView Buffer::ReadableView(size_t length) noexcept {
 void Buffer::Consume(size_t size) {
 	_total_consumed.store(_total_consumed.load(std::memory_order_relaxed) + size, std::memory_order_release);
 	RefreshReadable();
+	D_ASSERT(size <= _readable_size);
+	_readable_size -= size;
 	while (size != 0) {
 		const size_t available = ReadableEndOf(_head, _consumed) - _head->GetBegin();
 		if (size < available) {
@@ -168,6 +178,7 @@ void Buffer::Clear() noexcept {
 	_volatile_size = 0;
 	_committed.store(BufferOffset {}, std::memory_order_relaxed);
 	_consumed = BufferOffset {};
+	_readable_size = 0;
 	_total_consumed.store(TotalCommitted(), std::memory_order_relaxed);
 }
 

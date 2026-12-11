@@ -19,12 +19,17 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 
+#include "iresearch/common/fault_points.hpp"
 #include "network/pg/frame_reader.h"
 #include "pg/protocol.h"
 #include "server/utils/message_buffer.h"
@@ -173,6 +178,40 @@ TEST(NetworkPgFrameReader, StartupFrame) {
   EXPECT_EQ(f.status, FrameStatus::Ok);
   EXPECT_EQ(f.type, '\0');
   EXPECT_EQ(StartupCode(f.payload), static_cast<uint32_t>(PG_PROTOCOL_LATEST));
+}
+
+// The io thread publishes the bytes it received before it counts them. A frame
+// the session consumes in between must leave nothing readable, not a readable
+// size that wrapped below zero and made the next assemble read past the bytes.
+TEST(NetworkPgFrameReader, ConsumedBeforeTheProducerCountsThem) {
+  constexpr std::string_view kPark = "message_buffer_commit_before_count";
+  if (!duckdb::FaultPoints::Arm(kPark)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  sdb::message::Buffer buf{64, kMax};
+  FrameReader reader{buf};
+  std::thread producer{[&] { Feed(buf, TypedFrame(PQ_MSG_SYNC, "")); }};
+  absl::Cleanup join = [&] {
+    duckdb::FaultPoints::Clear();
+    producer.join();
+  };
+  const auto parked = absl::StrCat(kPark, ":parked");
+  const auto deadline =
+    std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!duckdb::FaultPoints::Armed(parked) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  ASSERT_TRUE(duckdb::FaultPoints::Armed(parked));
+
+  const auto sync = reader.TryAssemble(FrameKind::Typed, kMax);
+  ASSERT_EQ(sync.status, FrameStatus::Ok);
+  EXPECT_EQ(sync.type, PQ_MSG_SYNC);
+  reader.Consume(sync);
+  ASSERT_EQ(buf.ReadableSize(), 0u);
+  EXPECT_FALSE(buf.Readable());
+  EXPECT_EQ(reader.TryAssemble(FrameKind::Typed, kMax).status,
+            FrameStatus::NeedMore);
 }
 
 TEST(NetworkPgFrameReader, RetainedChunksOutliveConsume) {

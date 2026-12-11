@@ -333,12 +333,14 @@ TEST(HttpfsTest, PinsVersionsAndChecksTheEtag) {
       seen.method == "GET" && absl::StrContains(seen.target, "versionId=v7");
   }
   EXPECT_TRUE(pinned);
+  Execute(*connection, "SET s3_enable_deprecated_url_parameters = true");
   {
     const auto output = Execute(
       *connection,
       "SELECT content FROM read_text('s3://bucket/data.csv?s3_version_id=v3')");
     EXPECT_TRUE(absl::StrContains(output, "x")) << output;
   }
+  Execute(*connection, "RESET s3_enable_deprecated_url_parameters");
   bool explicit_version = false;
   for (const auto& seen : store.Requests()) {
     explicit_version |= absl::StrContains(seen.target, "versionId=v3");
@@ -359,6 +361,44 @@ TEST(HttpfsTest, PinsVersionsAndChecksTheEtag) {
   }
   Execute(*connection, "RESET unsafe_disable_etag_checks");
   Execute(*connection, "DROP SECRET httpfs_versions");
+}
+
+TEST(HttpfsTest, TakesUrlParametersOnlyWhenEnabled) {
+  Objects store;
+  store.Add("/bucket/data.txt", "parsed");
+  store.Add("/bucket/data.txt%3Fs3_access_key_id%3Durl", "literal");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_parameters (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION 'us-east-1', ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  const std::string read =
+    "SELECT content FROM "
+    "read_text('s3://bucket/data.txt?s3_access_key_id=url')";
+  const std::string missing =
+    "SELECT content FROM read_text('s3://bucket/missing.txt?s3_region=x')";
+  constexpr std::string_view kHint =
+    "opt in with SET s3_enable_deprecated_url_parameters = true";
+  const auto literal = Execute(*connection, read);
+  const auto refused = Execute(*connection, missing);
+  Execute(*connection, "SET s3_enable_deprecated_url_parameters = true");
+  const auto parsed = Execute(*connection, read);
+  const auto failed = Execute(*connection, missing);
+  Execute(*connection, "RESET s3_enable_deprecated_url_parameters");
+  const auto again = Execute(*connection, read);
+  Execute(*connection, "DROP SECRET httpfs_parameters");
+  EXPECT_TRUE(absl::StrContains(literal, "literal")) << literal;
+  EXPECT_TRUE(absl::StrContains(refused, kHint)) << refused;
+  EXPECT_TRUE(absl::StrContains(parsed, "parsed")) << parsed;
+  EXPECT_TRUE(absl::StrContains(failed, "404")) << failed;
+  EXPECT_FALSE(absl::StrContains(failed, kHint)) << failed;
+  EXPECT_TRUE(absl::StrContains(again, "literal")) << again;
+  for (const auto& seen : store.Requests()) {
+    const bool from_url = seen.target == "/bucket/data.txt";
+    EXPECT_EQ(absl::StrContains(seen.head, "Credential=url/"), from_url)
+      << seen.target;
+  }
 }
 
 TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {

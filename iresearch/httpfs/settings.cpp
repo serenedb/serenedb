@@ -71,6 +71,23 @@ void GlobalOnly(duckdb::SetScope scope, std::string_view setting) {
   }
 }
 
+bool Disabled(const duckdb::Value& value) {
+  return !value.IsNull() && !value.GetValue<bool>();
+}
+
+void ChangeUrlParameters(duckdb::ClientContext& context,
+                         const duckdb::Value& next) {
+  duckdb::Value current;
+  if (!Disabled(next) &&
+      duckdb::DBConfig::GetConfig(context).TryGetCurrentSetting(
+        duckdb::Identifier{s3::kUrlParameters}, current) &&
+      Disabled(current)) {
+    throw duckdb::InvalidInputException(
+      "%s cannot be changed after being explicitly disabled",
+      s3::kUrlParameters);
+  }
+}
+
 void AtLeastOne(const duckdb::Value& value, const char* setting) {
   if (value.IsNull() || value.GetValue<uint64_t>() == 0) {
     throw duckdb::InvalidInputException("%s must be at least 1", setting);
@@ -267,6 +284,18 @@ void RegisterSettings(duckdb::DBConfig& config) {
   config.AddExtensionOption("s3_url_compatibility_mode",
                             "Disable Globs and Query Parameters on S3 URLs",
                             LogicalType::BOOLEAN, Value::BOOLEAN(false));
+  config.AddExtensionOption(
+    s3::kUrlParameters,
+    "Enable deprecated S3 URL parameters. NULL disables them by default; "
+    "false permanently disables them for this database instance.",
+    LogicalType::BOOLEAN, Value{LogicalType::BOOLEAN},
+    [](duckdb::ClientContext& context, duckdb::SetScope, Value& parameter) {
+      ChangeUrlParameters(context, parameter);
+    },
+    [](duckdb::ClientContext& context, duckdb::SetScope) {
+      ChangeUrlParameters(context, Value{LogicalType::BOOLEAN});
+    },
+    duckdb::SetScope::GLOBAL);
   config.AddExtensionOption("s3_requester_pays", "S3 use requester pays mode",
                             LogicalType::BOOLEAN, Value::BOOLEAN(false));
   config.AddExtensionOption("gcs_user_project",

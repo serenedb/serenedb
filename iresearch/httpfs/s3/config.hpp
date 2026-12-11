@@ -34,6 +34,9 @@
 
 namespace irs::httpfs::s3 {
 
+inline constexpr const char* kUrlParameters =
+  "s3_enable_deprecated_url_parameters";
+
 enum class Kind : uint8_t {
   S3,
   Gcs,
@@ -91,6 +94,7 @@ struct Config {
   bool automatic = true;
   Style style = Style::Virtual;
   bool compatibility = false;
+  bool url_parameters = false;
   std::string region;
   aws::Credentials credentials;
   std::shared_ptr<aws::Provider> provider;
@@ -129,5 +133,7 @@ Object ParseObject(std::string_view url, const Config& config);
 Version ParseVersion(VersionKind kind, std::string_view value);
 
 std::string Display(std::string_view url, const Config& config);
+
+std::string LegacyUrlHint(const Config& config, std::string_view url);
 
 }  // namespace irs::httpfs::s3

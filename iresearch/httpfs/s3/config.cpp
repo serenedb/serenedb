@@ -44,12 +44,13 @@
 namespace irs::httpfs::s3 {
 namespace {
 
-constexpr std::array<std::pair<std::string_view, Kind>, 6> kBuiltin{{
+constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
   {"s3://", Kind::S3},
   {"s3a://", Kind::S3},
   {"s3n://", Kind::S3},
   {"gcs://", Kind::Gcs},
   {"gs://", Kind::Gcs},
+  {"gcss://", Kind::Gcs},
   {"r2://", Kind::R2},
 }};
 

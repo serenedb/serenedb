@@ -522,6 +522,7 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
   ASSERT_TRUE(kept);
   EXPECT_EQ(source.fetches.load(), 5);
   EXPECT_EQ(source.Current(), kept);
+  EXPECT_EQ(source.Refresh(kept.get()), kept);
   EXPECT_EQ(source.fetches.load(), 5);
 
   Counter failing;

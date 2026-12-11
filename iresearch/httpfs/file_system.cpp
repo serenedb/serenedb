@@ -840,7 +840,10 @@ std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
       }
       void Commit(size_t n) { size += n; }
     } sink{*this, handle, {}, 0, 0, {}, Now()};
-    Call call{.method = http::Method::Get, .op = Op::Get, .key = handle.key};
+    Call call{.method = http::Method::Get,
+              .op = Op::Get,
+              .key = handle.key,
+              .expected_bytes = handle.meta.size};
     handle.store->Select(call, {.condition = handle.read.condition,
                                 .condition_value = handle.read.condition_value,
                                 .version = &handle.read.version});

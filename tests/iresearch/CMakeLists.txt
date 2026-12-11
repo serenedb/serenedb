@@ -90,6 +90,7 @@ add_library(
     cloud/aws_credentials_test.cpp
     cloud/azure_test.cpp
     cloud/gcp_credentials_test.cpp
+    cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp

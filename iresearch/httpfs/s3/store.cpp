@@ -772,7 +772,7 @@ std::string S3Store::PostXml(Call& call, std::string_view xml) {
 void S3Store::Copy(std::string_view source, std::string_view target) {
   const auto config = Settings();
   Call call{.method = http::Method::Put, .op = Op::Copy, .key = target};
-  std::string copy_source = absl::StrCat("/", _bucket, "/");
+  std::string copy_source = "/";
   AppendPath(copy_source, source);
   call.headers.Set(config->route.kind == Kind::Gcs ? "x-goog-copy-source"
                                                    : "x-amz-copy-source",

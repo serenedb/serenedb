@@ -332,6 +332,17 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
       return duckdb::FileExistence::EXISTS;
     }
     if (_service == Service::Blob) {
+      duckdb::OpenFileInfo marker{path};
+      auto handle =
+        CreateHandle(marker,
+                     duckdb::FileFlags::FILE_FLAGS_READ |
+                       duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
+                     opener);
+      handle->metadata_only = true;
+      Initialize(*handle, opener);
+      if (!handle->not_found) {
+        return duckdb::FileExistence::EXISTS;
+      }
       ListPage page;
       store->List(prefix, false, {}, 1, page);
       return page.objects.empty() && page.prefixes.empty()

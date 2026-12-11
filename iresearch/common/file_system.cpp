@@ -1163,7 +1163,7 @@ idx_t FileHandle::GetProgress() {
 
 bool FileSystem::IsRemoteFile(const string &path) {
 	static constexpr const char *REMOTE_PREFIXES[] = {"http://", "https://", "s3://",    "s3a://", "s3n://",   "gcs://",
-	                                                  "gs://",   "r2://",    "azure://", "az://",  "abfss://", "hf://"};
+	                                                  "gs://",   "gcss://",  "r2://",    "azure://", "az://",  "abfss://", "abfs://", "hf://"};
 	for (auto prefix : REMOTE_PREFIXES) {
 		if (StringUtil::StartsWith(path, prefix)) {
 			return true;

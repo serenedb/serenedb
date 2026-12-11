@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/enums/http_status_code.hpp>
 #include <iresearch/common/exception.hpp>
@@ -76,6 +77,22 @@ std::string NextPage(std::string_view link) {
   }
   throw duckdb::IOException(
     "Failed to parse Link header for paginated response, pagination support");
+}
+
+HfUrl ParseHf(std::string_view path,
+              duckdb::optional_ptr<duckdb::FileOpener> opener) {
+  auto url = HfUrl::Parse(path);
+  auto endpoint = Setting<std::string>(opener, "hf_endpoint", {});
+  if (endpoint.empty()) {
+    endpoint = cloud::Env("HF_ENDPOINT");
+  }
+  while (endpoint.ends_with('/')) {
+    endpoint.pop_back();
+  }
+  if (!endpoint.empty()) {
+    url.endpoint = std::move(endpoint);
+  }
+  return url;
 }
 
 http::Options HfOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -223,7 +240,7 @@ bool HfFileSystem::CanHandleFile(const std::string& path) {
 duckdb::unique_ptr<RemoteHandle> HfFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  const auto url = HfUrl::Parse(file.path);
+  const auto url = ParseHf(file.path, opener);
   auto store = std::make_shared<HttpStore>(url.File(), file.path,
                                            HfOptions(opener, file.path));
   return duckdb::make_uniq<RemoteHandle>(*this, file, flags, std::move(store),
@@ -251,7 +268,7 @@ void HfFileSystem::ParseListing(std::string_view body,
 
 duckdb::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
-  auto url = HfUrl::Parse(path);
+  auto url = ParseHf(path, opener);
   const auto wildcard = url.path.find_first_of("*[\\");
   if (wildcard == std::string::npos) {
     return {duckdb::OpenFileInfo{path}};

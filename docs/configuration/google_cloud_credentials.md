@@ -92,7 +92,7 @@ A `PROVIDER google` secret with no key fields reads the same file itself, on the
 
 ## Cloud Storage files with OAuth
 
-`gs://` and `gcs://` paths can be read and written with OAuth tokens instead of HMAC keys, through a `gcp` secret. Its providers take the credential from where it already is:
+`gs://`, `gcs://` and `gcss://` paths (the last as the community `gcs` extension names them) can be read and written with OAuth tokens instead of HMAC keys, through a `gcp` secret. Its providers take the credential from where it already is:
 
 <SqlLogicTest id="configuration/google_cloud_credentials/example_gcp" />
 

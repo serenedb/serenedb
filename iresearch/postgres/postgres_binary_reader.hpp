@@ -31,11 +31,8 @@ private:
 	PostgresBinaryParser parser;
 };
 
-//! Parameterized SELECTs cannot ride COPY (postgres forbids $n there); this
-//! reader executes them with BINARY results and feeds the rows to the shared
-//! binary parser: a DataRow carries the same framing as a COPY tuple.
-struct PostgresParamBinaryReader : public PostgresResultReader {
-	explicit PostgresParamBinaryReader(PostgresConnection &con, const vector<column_t> &column_ids,
+struct PostgresQueryBinaryReader : public PostgresResultReader {
+	explicit PostgresQueryBinaryReader(PostgresConnection &con, const vector<column_t> &column_ids,
 	                                   const PostgresBindData &bind_data);
 
 public:

@@ -58,19 +58,19 @@ bool PostgresBinaryReader::FetchNextBuffer() {
 	return true;
 }
 
-PostgresParamBinaryReader::PostgresParamBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
+PostgresQueryBinaryReader::PostgresQueryBinaryReader(PostgresConnection &con_p, const vector<column_t> &column_ids,
                                                      const PostgresBindData &bind_data)
     : PostgresResultReader(con_p, column_ids, bind_data),
       parser(bind_data.types, bind_data.postgres_types, bind_data.type_config) {
 }
 
-void PostgresParamBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
+void PostgresQueryBinaryReader::BeginCopy(ClientContext &context, const string &sql) {
 	result = con.Query(context, sql, bind_data.params, /*result_format=*/1);
 	const auto rows = result->result.RowData();
 	parser.SetBuffer(data_ptr_cast(const_cast<char *>(rows.data())), rows.size());
 }
 
-PostgresReadResult PostgresParamBinaryReader::Read(DataChunk &output) {
+PostgresReadResult PostgresQueryBinaryReader::Read(DataChunk &output) {
 	if (parser.ReadChunk(output, column_ids)) {
 		return PostgresReadResult::HAVE_MORE_TUPLES;
 	}

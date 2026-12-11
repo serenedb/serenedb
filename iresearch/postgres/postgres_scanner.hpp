@@ -64,6 +64,7 @@ public:
 	//! for the scan's lifetime and executed per input key chunk, key columns encoded as
 	//! binary array parameters straight from the vectors.
 	bool lookup = false;
+	bool plain_query = false;
 	vector<Oid> lookup_param_types;
 	idx_t max_threads = 1;
 	PostgresTypeConfig type_config;

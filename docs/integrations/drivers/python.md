@@ -105,7 +105,7 @@ These fail, because SereneDB lacks the statement they need:
 - `Identity()` columns, which need `GENERATED ... AS IDENTITY`
 - `stream_results`, which needs `DECLARE ... CURSOR`
 
-The psycopg dialect (`postgresql+psycopg://`) connects only with `use_native_hstore=False`, and `inspect()` fails with it.
+The psycopg dialect (`postgresql+psycopg://`) connects only with `use_native_hstore=False`, and `inspect(engine).get_columns()` fails with it.
 
 ## Differences from PostgreSQL
 

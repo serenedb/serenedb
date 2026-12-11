@@ -97,6 +97,8 @@ The row groups, with the physical type, compression and min/max statistics of ea
 
 Those statistics are why a filtered query on a large Parquet file can be fast. SereneDB reads only the columns a query uses, and it can skip row groups whose min/max range cannot match the filter ([Filters and row groups](#partial-reading)). [Parquet Metadata](../../data_import_and_export/parquet/metadata.md) lists every metadata function.
 
+<a id="read-many-parquet-files-as-one-table"></a>
+
 ## Read many Parquet files as one table {#tips-for-reading-parquet-files}
 
 `read_parquet` accepts a glob pattern or a list of paths and returns their rows as one result. To try it, split the sample file into one folder per product:
@@ -115,7 +117,7 @@ A list reads the files it names, and a list of globs reads the files of several 
 
 <SqlLogicTest id="data/formats/parquet/read_list" />
 
-By default, every file must have the columns of the first file. SereneDB matches them by name, drops columns that only later files have, and fails the query when a file lacks one of them.
+By default, the columns come from the first file. SereneDB matches the other files' columns by name, drops columns that only later files have, and fails the query when a file lacks a column the query reads.
 
 <a id="use-union_by_name-when-loading-files-with-different-schemas"></a>
 
@@ -133,7 +135,7 @@ For a private bucket, create a secret with your keys and region. `SCOPE` ties th
 
 <SqlLogicTest id="data/formats/parquet/s3_secret" />
 
-A public bucket needs only its region. This reads one file of Ookla's open data set on the AWS Registry of Open Data:
+A public bucket needs no secret. A secret with the bucket's `REGION` saves the redirect to that region. This reads one file of Ookla's open data set on the AWS Registry of Open Data:
 
 <SqlLogicTest id="data/formats/parquet/s3_public" />
 
@@ -388,7 +390,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 | `hive_types_autocast` | `BOOLEAN` | `true` | Gives partition columns the type their values fit, such as `BIGINT`. With `false`, they are text. |
 | `union_by_name` | `BOOLEAN` | `false` | Matches columns across files by name, and fills the columns a file lacks with `NULL`. |
 | `schema` | `MAP` | none | The columns to return and where they come from; see [Choose the columns with `schema`](#choose-the-columns-with-schema). |
-| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte into `?`, and `ignore` drops it. |
+| `utf8_validation` | `VARCHAR` | `strict` | What a text value that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
 | `allow_empty` | `BOOLEAN` | `false` | Returns no rows for a pattern that matches no file. Without it, the query fails with `No files found that match the pattern`. |
 
 The columns `filename`, `file_row_number` and `file_index` can also be selected by name without these options. `file_index` is the position of the file among the files read, counted from 0.

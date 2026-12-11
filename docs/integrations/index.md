@@ -15,28 +15,28 @@ SereneDB speaks the PostgreSQL protocol, so PostgreSQL drivers, SQL clients and 
 
 ## Drivers
 
-Each guide shows how to install the driver, connect and run queries. The tested version is the one SereneDB's driver tests run with.
+Each guide shows how to install the driver, connect and run queries.
 
 | Language | Driver | Tested version | Support | Guide |
 |---|---|---|---|---|
-| Python | psycopg 3 | 3.2.3 | Full | [Python](./drivers/python.md) |
-| Python | psycopg2 | 2.9.10 | Full | [Python](./drivers/python.md) |
+| Python | psycopg 3 | 3.3.10 or later | Full | [Python](./drivers/python.md) |
+| Python | psycopg2 | 2.9.13 or later | Full | [Python](./drivers/python.md) |
 | Java | JDBC | 42.7.4 | Partial | [Java](./drivers/java.md) |
-| JavaScript | node-postgres | 8.13.0 | Full | [JavaScript](./drivers/javascript.md) |
+| JavaScript | node-postgres | 8.21.0 | Full | [JavaScript](./drivers/javascript.md) |
 | Go | pgx | 5.7.1 | Full | [Go](./drivers/go.md) |
 | Go | lib/pq | 1.12.3 | Full | [Go](./drivers/go.md#using-libpq) |
-| C++ | libpqxx | 7.9.1 | Full | [C++](./drivers/cpp.md) |
+| C++ | libpqxx | not tested | Full | [C++](./drivers/cpp.md) |
 | C# | Npgsql | 8.0.4 | Full | [C#](./drivers/csharp.md) |
 | Rust | tokio-postgres | 0.7.17 | Full | [Rust](./drivers/rust.md) |
-| PHP | PDO_PGSQL | Ubuntu 26.04 package | Full | [PHP](./drivers/php.md) |
-| Ruby | pg | latest | Full | [Ruby](./drivers/ruby.md) |
-| R | RPostgres | 1.4.7 | Full | [R](./drivers/r.md) |
+| PHP | PDO_PGSQL | PHP 8.5 on Ubuntu 26.04 | Full | [PHP](./drivers/php.md) |
+| Ruby | pg | 1.7.1 or later | Full | [Ruby](./drivers/ruby.md) |
+| R | RPostgres | 1.5.0 or later | Full | [R](./drivers/r.md) |
 
 <a id="tools"></a>
 
 ## SQL clients
 
-| Client | Tested version | Support | Guide |
+| Client | Version | Support | Guide |
 |---|---|---|---|
 | psql | any | Full | [psql](./sql-clients/psql.md) |
 | `serenedb psql` | included in `serenedb` | Full | [serenedb psql](../clients/serened-psql.md) |
@@ -66,8 +66,8 @@ SereneDB queries the tables of other databases and joins them with its own. [Que
 
 ## Search and observability tools
 
-- [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP to the part of the Elasticsearch REST API that SereneDB serves. The tested Python `elasticsearch` clients are 8.19 and 9.5, with partial support.
-- [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source. The tested Grafana version is 10.4.2, with partial support.
+- [Elasticsearch API](./elasticsearch-api.md): Elasticsearch clients and tools connect over HTTP to the part of the Elasticsearch REST API that SereneDB serves. Support is partial. The guide's example runs with versions 8.19 and 9.5 of the Python `elasticsearch` client.
+- [Grafana](./grafana.md): dashboards from SereneDB tables through Grafana's PostgreSQL data source. Support for Grafana 10.4.2 is partial.
 - [OpenTelemetry Collector](./opentelemetry-collector.md): send traces, metrics and logs to SereneDB.
 
 ## Connection parameters

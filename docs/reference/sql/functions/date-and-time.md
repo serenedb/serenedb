@@ -769,11 +769,13 @@ Adding months or years keeps the day of the month. When the target month is shor
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/month_end" />
 
-An interval with several parts is applied in a fixed order: first the months, then the days, then the time. Subtraction uses the same order:
+An interval with several parts is applied in a fixed order: first the months, then the days, then the time. Subtraction from a `TIMESTAMP` uses the same order:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/interval_order" />
 
 So January 30 plus `1 month 1 day` is March 1: the month comes first and gives February 29, and the day then gives March 1.
+
+Subtracting an interval from a `TIMESTAMPTZ`, or adding one with a negative part, applies the time before the months and days. Near the end of a month, the result can then differ by a day from the same `TIMESTAMP` arithmetic.
 
 Adding days, months or years to a `TIMESTAMPTZ` keeps the time of day in the session time zone, as in [Daylight saving time](#daylight-saving-time).
 

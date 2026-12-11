@@ -373,13 +373,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 #### Date/Time
 | Feature                | Support State | Details                  |
 |------------------------|---------------|--------------------------|
-| +                      | Yes           |                          |
-| -                      | Yes           |                          |
+| +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |
 | clock_timestamp        | Partial       | Returns the start time of the transaction, as `now()` does |
-| pg_sleep_for           | Yes           | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
+| pg_sleep_for           | Partial       | Also `pg_sleep_until`, which counts from the start of the transaction, so later in a transaction it sleeps past the given time |
 | current_date           | Yes           |                          |
 | current_time           | Partial       | A precision is not accepted: `current_time(2)` fails |
 | current_timestamp      | Partial       | A precision is not accepted: `current_timestamp(3)` fails |
@@ -402,7 +402,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | make_timestamptz       | Yes           | With time zone name      |
 | now                    | Yes           |                          |
 | statement_timestamp    | Yes           |                          |
-| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, followed by `UTC` whatever the session's time zone |
+| timeofday              | Partial       | Returns the start time of the transaction in whole seconds, in the session's time zone but labelled `UTC` |
 | timestamp              | Yes           | Also `timestamptz`: the casts as functions, and `timestamp(value, precision)` rounds to the precision |
 | transaction_timestamp  | Yes           |                          |
 | to_timestamp           | Yes               |                          |

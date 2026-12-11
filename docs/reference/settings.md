@@ -121,7 +121,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory the server uses: 80% of the machine's memory by default. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -371,7 +371,13 @@ A table compresses its text columns in segments of about twice its block size.
 
 In a `FROM` clause, the names of the second column return the same rows as their `PRAGMA`, so a query can filter and join them.
 
-A superuser is needed for `PRAGMA database_size` and `PRAGMA storage_info`, and for their table functions. The same holds for `PRAGMA add_parquet_key`.
+A superuser is needed for these `PRAGMA` statements and their table functions:
+
+- `PRAGMA database_list`, `PRAGMA database_size` and `PRAGMA show_databases`
+- `PRAGMA show_tables`, `PRAGMA show_tables_expanded` and `PRAGMA storage_info`
+- `PRAGMA functions` and `PRAGMA collations`
+
+The same holds for `PRAGMA add_parquet_key`. `PRAGMA table_info`, `PRAGMA version` and the statements that turn a feature on or off work for any role.
 
 <a id="schema-information"></a>
 <a id="show-databases"></a>

@@ -18,7 +18,7 @@ Add to your `Cargo.toml`:
 ```toml
 [dependencies]
 tokio = { version = "1", features = ["full"] }
-tokio-postgres = "0.7.15"
+tokio-postgres = "0.7.17"
 ```
 
 ## Connect

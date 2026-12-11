@@ -56,6 +56,8 @@ A `yes_or_no` column holds text, so compare it with `'YES'` or `'NO'`:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/nullable" />
 
+<a id="views"></a>
+
 ## All views
 
 `information_schema` holds 65 views and 4 tables:

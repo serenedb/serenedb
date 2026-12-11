@@ -182,7 +182,7 @@ SereneDB reads standard JSON and accepts three more forms by default: the number
 
 <SqlLogicTest id="data/formats/json/strict" />
 
-A parse error names the file, the line or the record, and the byte at which parsing stopped, counted from 1. A byte order mark at the start of a file is skipped, and anywhere else it fails with `byte order mark (BOM) is not supported`.
+A parse error names the file, the line or the record, and the byte at which parsing stopped, counted from 1. A byte order mark at the start of a file is skipped, and at the start of any other value it fails with `byte order mark (BOM) is not supported`. Inside a string it is part of the text.
 
 Values may nest to any depth. This `deep.json` holds one array nested 100,000 levels deep:
 
@@ -218,6 +218,7 @@ The other columns of a record are converted only when the record passes the filt
 <SqlLogicTest id="data/formats/json/filter_skips_values" />
 
 <a id="loading-with-the-copy-statement-using-format-json"></a>
+<a id="parameters-2"></a>
 
 ## Load JSON into a table
 
@@ -373,6 +374,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 [JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../data_import_and_export/json/json_type.md) describes the `json` type.
 
 <a id="parameters"></a>
+<a id="parameters-1"></a>
 <a id="functions-for-reading-json-as-a-table"></a>
 
 ## Read parameters
@@ -393,8 +395,8 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `maximum_object_size` | `UINTEGER` | `16777216` | The size in bytes up to which a single JSON value always reads. A larger value can fail the query. A setting below the default keeps the default. |
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |
-| `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte into `?`, and `ignore` drops it. |
-| `rendering` | `VARCHAR` | `duckdb` | How strings convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column; see [Rendering](../../sql/statements/copy/index.md#rendering). |
+| `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
+| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one; see [Rendering](../../sql/statements/copy/index.md#rendering). |
 | `filename` | `BOOLEAN` | `false` | Adds the `filename` column, the path of the file each row came from, to `SELECT *`. A query can name the column without it. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. |
 | `hive_types` | `STRUCT` | none | The types of the partition columns, such as `{'year': 'SMALLINT'}`. |

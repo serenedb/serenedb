@@ -26,7 +26,7 @@ The `ATTACH` statement adds a database to the catalog that can be read from and 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The type of an attached database is either given explicitly with the `TYPE` option or deduced from the path:
+The type of an attached database is given with the `TYPE` option, or by a `postgres:` prefix of a connection string. Any other path without `TYPE` fails with `DuckDB database files are not supported`. The types are:
 
 - A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](../../../integrations/databases/postgresql.md) with `TYPE postgres`, or a [ClickHouse database](../../../integrations/databases/clickhouse.md) with `TYPE clickhouse`.
 - A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](../create_server/index.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.

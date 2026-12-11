@@ -61,7 +61,9 @@ The connection string is a list of `key=value` pairs separated by spaces. `ATTAC
 | `passfile` | File with passwords | `~/.pgpass` of the operating system user that runs SereneDB |
 | `sslmode` | When to use TLS, such as `require` or `verify-full` | `prefer` |
 
-`ATTACH` and `postgres_scan` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
+A subscription connects with other defaults. Without `user`, it connects with the name of the role that owns the subscription. It reads `~/.pgpass` and the `PG*` environment variables only when that role is a superuser.
+
+`ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 

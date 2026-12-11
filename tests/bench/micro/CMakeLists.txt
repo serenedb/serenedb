@@ -16,6 +16,28 @@ target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
 )
+target_include_directories(
+    serenedb-bench-micro
+    SYSTEM
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/third_party/fsst
+        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
+        ${CMAKE_SOURCE_DIR}/third_party/zstd/lib/common
+)
+target_sources(
+    serenedb-bench-micro
+    PRIVATE
+        codec_x_leaves.cpp
+        codec_x_int.cpp
+        codec_x_text.cpp
+        codec_x_float.cpp
+        codec_x_gather.cpp
+        codec_x_rlz.cpp
+)
+target_link_libraries(
+    serenedb-bench-micro
+    PUBLIC zstd::zstd lz4_static brotlienc brotlidec brotlicommon
+)
 
 function(add_bench name)
     target_sources(serenedb-bench-micro PRIVATE ${name}.cpp)
@@ -35,6 +57,7 @@ endfunction()
 add_bench(bm25_byte_norm)
 add_bench(col_codecs)
 add_bench(col_codecs_real)
+add_bench(codec_lab)
 add_bench(validity_codecs)
 add_bench(numeric_term_encoding)
 add_bench(ascii_probe)

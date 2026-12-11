@@ -116,7 +116,8 @@ SequenceView Buffer::ReadableView(size_t length, ReadCursor &cursor) noexcept {
 	if (!cursor.at || cursor.consumed != consumed) {
 		cursor = {FirstReadable(), length, consumed};
 	}
-	auto &[at, left] = cursor;
+	auto &at = cursor.at;
+	auto &left = cursor.left;
 	for (;;) {
 		const size_t available = ReadableEndOf(at.chunk, _consumed) - at.in_chunk;
 		if (left <= available) {

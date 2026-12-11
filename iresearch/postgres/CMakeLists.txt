@@ -24,5 +24,4 @@ build_extension_library(
   postgres_utils.cpp
   postgres_logging.cpp
   postgres_oauth.cpp)
-target_link_libraries(postgres_scanner_extension
-                      PRIVATE database_connector PostgreSQL::PostgreSQL)
+target_link_libraries(postgres_scanner_extension PRIVATE database_connector)

@@ -26,7 +26,7 @@ public:
 	bool ReadChunk(DataChunk &output, const vector<column_t> &column_ids);
 	void CheckHeader();
 
-	//! Decode one binary cell (a PGresult cell carries the same wire encoding
+	//! Decode one binary cell (a result cell carries the same wire encoding
 	//! as a COPY BINARY field) into out_vec[output_offset].
 	void ReadCell(const LogicalType &type, const PostgresType &postgres_type, data_ptr_t buf, idx_t len,
 	              Vector &out_vec, idx_t output_offset) {

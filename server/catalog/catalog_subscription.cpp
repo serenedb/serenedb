@@ -282,6 +282,16 @@ void RequirePasswordOption(const duckdb::RoleAccess& role,
   }
 }
 
+irs::pg::ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
+  try {
+    return irs::pg::ParseConnInfo(conninfo, use_defaults);
+  } catch (const irs::SqlException& ex) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("invalid connection string syntax: ", ex.message()));
+  }
+}
+
 void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
                      bool must_use_password) {
   if (irs::pg::NamesServerFiles(conninfo) &&
@@ -294,8 +304,7 @@ void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
       ERR_DETAIL("Only roles with privileges of the \"pg_read_server_files\" "
                  "role may use the passfile, service and SSL file options."));
   }
-  if (must_use_password &&
-      irs::pg::ParseConnInfo(conninfo, false).password.empty()) {
+  if (must_use_password && ParseConnInfo(conninfo, false).password.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
                     ERR_MSG("password is required"),
                     ERR_DETAIL("Non-superuser subscriptions must set a "
@@ -316,7 +325,7 @@ replication::PublisherResult CallPublisher(
   auto& context = conn_ctx;
   const auto owner = info.permissions.owner;
   const bool superuser = duckdb::Role(context, owner).is_superuser;
-  auto conninfo = irs::pg::ParseConnInfo(info.conninfo, superuser);
+  auto conninfo = ParseConnInfo(info.conninfo, superuser);
   if (conninfo.user.empty()) {
     conninfo.user = RolesOf(&context)->NameOf(owner);
   }

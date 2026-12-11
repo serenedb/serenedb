@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include <mutex>
-
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
-#include <libpq-fe.h>
+#include "iresearch/pg/client.hpp"
 #include "iresearch/postgres/postgres_version.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 namespace duckdb {
 class PostgresSchemaEntry;
 class PostgresTransaction;
+
+using Oid = uint32_t;
 
 struct PostgresTypeData {
 	int64_t type_modifier = 0;
@@ -75,11 +75,9 @@ struct PostgresCopyState {
 
 enum class PostgresIsolationLevel { READ_COMMITTED, REPEATABLE_READ, SERIALIZABLE };
 
-enum class PostgresConnectCheck { THROW_ON_CONNECTION_BAD, RETURN_ON_CONNECTION_BAD };
-
 class PostgresUtils {
 public:
-	static PGconn *PGConnect(const string &dsn, const string &attach_path);
+	static void PGConnect(irs::pg::Connection &connection, const string &dsn, const string &attach_path);
 
 	static bool UseInformationSchemaIntrospection(optional_ptr<ClientContext> context);
 	static bool StalenessQueryEnabled(ClientContext &context);
@@ -110,11 +108,6 @@ public:
 	static string WriteIdentifier(const string &identifier);
 
 private:
-	static mutex libpq_init_lock;
-	static bool libpq_connect_succeeded_at_least_once;
-
-	static PGconn *PGConnectInternal(const string &dsn, const string &attach_path, PostgresConnectCheck check);
-
 	static string EscapeQuotes(const string &text, char quote);
 	static string WriteQuoted(const string &text, char quote);
 };

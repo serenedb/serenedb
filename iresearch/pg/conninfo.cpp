@@ -120,9 +120,7 @@ constexpr std::string_view kServerFiles[] = {
 using Values = std::array<std::optional<std::string>, std::size(kKeywords)>;
 
 [[noreturn]] void InvalidConnInfo(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                  ERR_MSG("invalid connection string syntax: ",
-                          absl::StripTrailingAsciiWhitespace(reason)));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(reason));
 }
 
 [[noreturn]] void InvalidValue(std::string_view keyword,

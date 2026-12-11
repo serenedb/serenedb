@@ -5,67 +5,27 @@
 
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
+#include "iresearch/postgres/postgres_oauth.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/pg/sql_exception.hpp"
 
 namespace duckdb {
 
-mutex PostgresUtils::libpq_init_lock;
-bool PostgresUtils::libpq_connect_succeeded_at_least_once = false;
-
-static void PGNoticeProcessor(void *arg, const char *message) {
-}
-
-PGconn *PostgresUtils::PGConnect(const string &dsn, const string &attach_path) {
-	bool lock_needed = true;
-	{
-		lock_guard<mutex> guard(libpq_init_lock);
-		if (libpq_connect_succeeded_at_least_once) {
-			lock_needed = false;
-		}
+void PostgresUtils::PGConnect(irs::pg::Connection &connection, const string &dsn, const string &attach_path) {
+	irs::pg::ConnInfo conninfo;
+	try {
+		conninfo = irs::pg::ParseConnInfo(dsn, true);
+	} catch (const irs::SqlException &ex) {
+		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, ex.message());
 	}
-
-	if (lock_needed) {
-		lock_guard<mutex> guard(libpq_init_lock);
-		idx_t max_attempts = 2;
-		for (idx_t i = 0; i < max_attempts; i++) { // observed sporadic OpenSSL failures on the first connection
-			PostgresConnectCheck check = i < max_attempts - 1 ? PostgresConnectCheck::RETURN_ON_CONNECTION_BAD
-			                                                  : PostgresConnectCheck::THROW_ON_CONNECTION_BAD;
-			PGconn *conn = PGConnectInternal(dsn, attach_path, check);
-			if (PQstatus(conn) == CONNECTION_BAD) {
-				PQfinish(conn);
-				continue;
-			}
-			libpq_connect_succeeded_at_least_once = true;
-			return conn;
-		}
+	irs::pg::StartupOptions options;
+	options.oauth_token = PostgresOAuthToken();
+	TaskScheduler::BlockingScope blocking;
+	if (!connection.Connect(conninfo, options)) {
+		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, connection.ErrorText());
 	}
-
-	return PGConnectInternal(dsn, attach_path, PostgresConnectCheck::THROW_ON_CONNECTION_BAD);
-}
-
-PGconn *PostgresUtils::PGConnectInternal(const string &dsn, const string &attach_path,
-                                         PostgresConnectCheck check_behaviour) {
-	PGconn *conn;
-	{
-		TaskScheduler::BlockingScope blocking;
-		conn = PQconnectdb(dsn.c_str());
-	}
-
-	// both PQStatus and PQerrorMessage check for nullptr
-	if (PQstatus(conn) == CONNECTION_BAD) {
-		if (check_behaviour == PostgresConnectCheck::THROW_ON_CONNECTION_BAD) {
-			char *msg_cstr = PQerrorMessage(conn);
-			string msg = msg_cstr != nullptr ? string(msg_cstr) : string();
-			PQfinish(conn);
-			throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, msg);
-		} else {
-			return conn;
-		}
-	}
-	PQsetNoticeProcessor(conn, PGNoticeProcessor, nullptr);
-	return conn;
 }
 
 string PostgresUtils::TypeToString(const LogicalType &input) {

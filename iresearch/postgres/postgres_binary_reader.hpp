@@ -26,17 +26,14 @@ public:
 
 private:
 	bool FetchNextBuffer();
-	void FreeBuffer();
 
 private:
 	PostgresBinaryParser parser;
-	data_ptr_t buffer = nullptr;
 };
 
 //! Parameterized SELECTs cannot ride COPY (postgres forbids $n there); this
-//! reader executes them via PQexecParams with BINARY results and feeds the
-//! cells to the shared binary parser by repackaging them into COPY tuple
-//! framing.
+//! reader executes them with BINARY results and feeds the rows to the shared
+//! binary parser: a DataRow carries the same framing as a COPY tuple.
 struct PostgresParamBinaryReader : public PostgresResultReader {
 	explicit PostgresParamBinaryReader(PostgresConnection &con, const vector<column_t> &column_ids,
 	                                   const PostgresBindData &bind_data);
@@ -47,7 +44,7 @@ public:
 
 private:
 	PostgresBinaryParser parser;
-	vector<char> buffer;
+	unique_ptr<PostgresResult> result;
 };
 
 } // namespace duckdb

@@ -5,8 +5,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
-#include <libpq-fe.h>
-
 #include <cstdio>
 
 #include "iresearch/postgres/postgres_conversion.hpp"
@@ -538,8 +536,7 @@ PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values
 	}
 
 	copied_values.resize(count);
-	value_ptrs.resize(count);
-	lengths.resize(count);
+	views.resize(count);
 	formats.resize(count);
 
 	for (idx_t i = 0; i < types.size(); i++) {
@@ -548,9 +545,8 @@ PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values
 
 		Param param = CreateParam(types[i], val, copy_holder);
 
-		value_ptrs[i] = param.ptr;
-		lengths[i] = param.length;
-		formats[i] = param.format;
+		views[i] = param.ptr ? std::string_view(param.ptr, static_cast<size_t>(param.length)) : std::string_view();
+		formats[i] = static_cast<int16_t>(param.format);
 	}
 }
 

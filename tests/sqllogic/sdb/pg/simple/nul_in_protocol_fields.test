@@ -44,7 +44,7 @@ n
 
 
 query
-SELECT unnest(from_json('{}', '{"\u0000":"INTEGER","ab\u0000":"INTEGER","ab\u0000cd":"INTEGER","\u0000bcdefghij":"INTEGER","abcdefghijk\u0000":"INTEGER","abcdefghij\u0000lmnopqrstu":"INTEGER"}'));
+SELECT unnest(from_json('{}', '{"\u0000":"INTEGER","a\u0000c":"INTEGER","ab\u0000":"INTEGER","ab\u0000cd":"INTEGER","\u0000bcdefghij":"INTEGER","abcdefghijk\u0000":"INTEGER","abcdefghij\u0000lmnopqrstu":"INTEGER"}'));
 ----
-\\x00	ab\\x00	ab\\x00cd	\\x00bcdefghij	abcdefghijk\\x00	abcdefghij\\x00lmnopqrstu
-NULL	NULL	NULL	NULL	NULL	NULL
+\\x00	a\\x00c	ab\\x00	ab\\x00cd	\\x00bcdefghij	abcdefghijk\\x00	abcdefghij\\x00lmnopqrstu
+NULL	NULL	NULL	NULL	NULL	NULL	NULL

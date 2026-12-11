@@ -31,12 +31,6 @@
 
 namespace {
 
-duckdb::ClientContext& Context() {
-  static auto* conn =
-    new duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
-  return *conn->context;
-}
-
 void RowDescription(benchmark::State& state) {
   const auto columns = static_cast<size_t>(state.range(0));
   const auto length = static_cast<size_t>(state.range(1));
@@ -49,10 +43,11 @@ void RowDescription(benchmark::State& state) {
     name.resize(length, 'x');
     names.emplace_back(std::move(name));
   }
-  auto& context = Context();
+  duckdb::Connection connection{irs::DuckDBEngine::Instance().instance()};
   sdb::message::Buffer send{16 * 1024, 1 << 20};
   for (auto _ : state) {
-    sdb::network::pg::WriteRowDescription(send, context, types, names, {});
+    sdb::network::pg::WriteRowDescription(send, *connection.context, types,
+                                          names, {});
     send.Clear();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * columns));

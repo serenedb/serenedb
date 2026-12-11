@@ -534,13 +534,22 @@ void ConnectionContext::RollbackVariables() noexcept {
 
 void ConnectionContext::CommitVariables() noexcept {
   bool restored = false;
-  for (auto&& [key, var] : _variables) {
-    if (var.commit_restore) {
-      RestoreValue(key, std::move(*var.commit_restore));
-      restored = true;
+  for (auto it = _variables.begin(); it != _variables.end();) {
+    auto& var = it->second;
+    if (!var.commit_restore) {
+      ++it;
+      continue;
+    }
+    const bool undone =
+      duckdb::Value::NotDistinctFrom(var.rollback_restore, *var.commit_restore);
+    RestoreValue(it->first, std::move(*var.commit_restore));
+    restored = true;
+    if (undone) {
+      _variables.erase(it++);
+    } else {
+      ++it;
     }
   }
-  _variables.clear();
   if (restored) {
     MarkSettingsChanged();
   }
@@ -673,9 +682,7 @@ void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
   for (auto& db : written) {
     const auto& name = db.get().GetName();
     if (db.get().GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
-                      ERR_MSG("database \"", name.GetIdentifierName(),
-                              "\" was dropped by another transaction"));
+      catalog::ThrowDroppedDatabase(name);
     }
     auto& cluster = catalog::ClusterOf(*this);
     if (!cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
@@ -708,6 +715,7 @@ void ConnectionContext::OnTransactionCommit(duckdb::MetaTransaction& meta) {
   if (std::exchange(_query_in_transaction, false)) {
     _progress->xact_commit.fetch_add(1, std::memory_order_relaxed);
   }
+  _variables.clear();
   EndTransaction();
   RefreshCatalogEpoch();
 }

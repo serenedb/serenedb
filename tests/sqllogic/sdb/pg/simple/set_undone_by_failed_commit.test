@@ -1,0 +1,60 @@
+statement ok
+CREATE TABLE set_undone_t (a INT);
+
+
+connection set_undone_a
+statement ok
+BEGIN;
+
+
+connection set_undone_a
+statement ok
+SET extra_float_digits = 3;
+
+
+connection set_undone_a
+statement ok
+CREATE VIEW set_undone_v AS SELECT a FROM set_undone_t;
+
+
+connection set_undone_b
+statement ok
+DROP TABLE set_undone_t;
+
+
+connection set_undone_a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "set_undone_t" has been deleted
+
+
+connection set_undone_a
+query
+SHOW extra_float_digits;
+----
+extra_float_digits
+1
+
+
+connection set_undone_a
+statement ok
+BEGIN;
+
+
+connection set_undone_a
+statement ok
+SET extra_float_digits = 2;
+
+
+connection set_undone_a
+statement ok
+COMMIT;
+
+
+connection set_undone_a
+query
+SHOW extra_float_digits;
+----
+extra_float_digits
+2

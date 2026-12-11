@@ -72,6 +72,14 @@ BaseCatalog& Owner(duckdb::CatalogEntry& entry) {
   return entry.ParentCatalog().Cast<BaseCatalog>();
 }
 
+duckdb::idx_t LiveRecordId(const BaseCatalog& catalog) {
+  if (!catalog.GetAttached().IsSystem() &&
+      catalog.Cast<SereneDBCatalog>().Directory()->Dropped()) {
+    ThrowDroppedDatabase(catalog.GetName());
+  }
+  return catalog.RecordId();
+}
+
 uint32_t PartSize(size_t size) {
   if (size > std::numeric_limits<uint32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -1302,7 +1310,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
   for (const auto* change : changes) {
     auto& subject = change->Subject();
     auto& written = record.changes.emplace_back(ChangeRecord{
-      .catalog = Owner(subject).RecordId(),
+      .catalog = LiveRecordId(Owner(subject)),
       .kind = change->kind,
       .oid = subject.oid,
       .owner = change->set->Owner(),
@@ -1319,7 +1327,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
   }
   for (const auto& update : transaction.LsnUpdates()) {
     record.lsns.push_back({
-      .catalog = Owner(*update.entry).RecordId(),
+      .catalog = LiveRecordId(Owner(*update.entry)),
       .oid = update.entry->oid,
       .type = update.entry->type,
       .name = std::string{update.entry->name.GetIdentifierName()},
@@ -1331,7 +1339,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
   for (const auto& [oid, sequence] : sequences) {
     const auto data = sequence->GetData();
     record.sequences.push_back({
-      .catalog = Owner(*sequence).RecordId(),
+      .catalog = LiveRecordId(Owner(*sequence)),
       .oid = sequence->oid,
       .usage_count = data.usage_count,
       .counter = data.counter,
@@ -1372,7 +1380,7 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
         const auto& section = sections[i];
         WriteSection(
           list, *out,
-          section.owner->ParentCatalog().Cast<BaseCatalog>().RecordId(),
+          LiveRecordId(section.owner->ParentCatalog().Cast<BaseCatalog>()),
           section.owner->oid, section.delta);
       });
   }

@@ -699,6 +699,21 @@ void Transactions::CommitStorage(
   AfterCommit();
 }
 
+void Transactions::AppendUnlessDropped(const DatabaseDirectory& database,
+                                       RecordBuffer record) {
+  SDB_ASSERT(_log);
+  Log::Range range;
+  {
+    absl::ReaderMutexLock gate{&_commit_gate};
+    if (database.Dropped()) {
+      return;
+    }
+    range = _log->Reserve(record.PayloadBytes());
+  }
+  _log->Write(range, record);
+  _log->Sync(range.end);
+}
+
 void Transactions::MaintainLog(Lsn end) {
   bool rewrite = false;
   SDB_IF_FAILURE("compact_inside_ddl") { rewrite = true; }

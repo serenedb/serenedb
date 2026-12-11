@@ -44,6 +44,7 @@
 #include <string>
 #include <vector>
 
+#include "catalog/database_directory.h"
 #include "catalog/entry/replication_lsn.h"
 #include "catalog/entry_set.h"
 #include "catalog/log.h"
@@ -216,6 +217,8 @@ class Transactions final {
   void CommitStorage(absl::Mutex& table,
                      absl::FunctionRef<std::optional<RecordBuffer>()> build,
                      absl::FunctionRef<void(duckdb::transaction_t)> apply);
+  void AppendUnlessDropped(const DatabaseDirectory& database,
+                           RecordBuffer record);
   void AwaitPublished(duckdb::transaction_t commit) const;
 
   static constexpr uint64_t kDefaultMaxLogBytes = 1'000'000'000;

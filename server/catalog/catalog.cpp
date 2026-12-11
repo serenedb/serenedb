@@ -336,9 +336,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
 }
 
 void SereneDBCatalog::LogSequenceValue(const duckdb::SequenceValue& value) {
-  if (auto* log = Transactions::Get().GetLog()) {
-    log->Append(SequenceRecord(*this, value));
-  }
+  Transactions::Get().AppendUnlessDropped(*_directory,
+                                          SequenceRecord(*this, value));
 }
 
 void SereneDBCatalog::Initialize(bool) {
@@ -1165,6 +1164,12 @@ duckdb::optional_ptr<SereneDBCatalog> DefaultSereneDBCatalog(
 
 bool IsSereneDB(duckdb::Catalog& catalog) {
   return catalog.GetCatalogType() == SereneDBCatalog::kStorageType;
+}
+
+void ThrowDroppedDatabase(const duckdb::Identifier& name) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+                  ERR_MSG("database \"", name.GetIdentifierName(),
+                          "\" was dropped by another transaction"));
 }
 
 }  // namespace sdb::catalog

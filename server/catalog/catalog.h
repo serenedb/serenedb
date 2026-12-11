@@ -269,6 +269,8 @@ duckdb::optional_ptr<SereneDBCatalog> DefaultSereneDBCatalog(
 
 bool IsSereneDB(duckdb::Catalog& catalog);
 
+[[noreturn]] void ThrowDroppedDatabase(const duckdb::Identifier& name);
+
 void ThrowIfReadOnly(const duckdb::Catalog& catalog, const auto&... command) {
   if (catalog.GetAttached().IsReadOnly()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),

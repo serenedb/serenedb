@@ -23,10 +23,10 @@
 #include <algorithm>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"

@@ -32,7 +32,6 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/add.hpp>
@@ -65,6 +64,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>

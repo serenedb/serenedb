@@ -557,8 +557,8 @@ void TrainLine(const float* x, size_t n, uint32_t k, uint32_t niter,
       if (count[c] != 0) {
         continue;
       }
-      const auto big = static_cast<uint32_t>(
-        absl::c_max_element(count) - count.begin());
+      const auto big =
+        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
       const float v = cent[big];
       cent[c] = v * (1.f + kSplit);
       cent[big] = v * (1.f - kSplit);
@@ -702,8 +702,8 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
       if (count[c] != 0) {
         continue;
       }
-      const auto big = static_cast<uint32_t>(
-        absl::c_max_element(count) - count.begin());
+      const auto big =
+        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
       for (uint32_t j = 0; j < dsub; ++j) {
         const float v = cent[size_t{big} * dsub + j];
         const float sign = j % 2 == 0 ? 1.f : -1.f;

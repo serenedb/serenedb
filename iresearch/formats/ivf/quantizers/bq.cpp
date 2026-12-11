@@ -203,8 +203,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
     for (uint32_t k = 1; k < levels; ++k) {
       const auto cut = static_cast<float>((mean[k - 1] + mean[k]) / 2.0);
       out.cuts[k - 1] = cut;
-      const auto at = k == 1 ? absl::c_upper_bound(col, cut)
-                             : absl::c_lower_bound(col, cut);
+      const auto at =
+        k == 1 ? absl::c_upper_bound(col, cut) : absl::c_lower_bound(col, cut);
       const auto e = static_cast<size_t>(at - col.begin());
       moved |= e != edge[k];
       edge[k] = e;

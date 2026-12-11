@@ -569,10 +569,9 @@ TEST_F(ColNumericCodecTest, EveryNamedCodecStoresWhatItCanAndReadsBack) {
            {duckdb::LogicalType::BIGINT, duckdb::LogicalType::INTEGER,
             duckdb::LogicalType::DOUBLE}) {
         for (const auto& shape : Shapes()) {
-          SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
-                                    shape.name, " ",
-                                    duckdb::LogicalType{type}.ToString(), " ",
-                                    static_cast<int>(tier)));
+          SCOPED_TRACE(absl::StrCat(
+            duckdb::CompressionTypeToString(codec), " ", shape.name, " ",
+            duckdb::LogicalType{type}.ToString(), " ", static_cast<int>(tier)));
           tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
           Write(dir, type, {.tier = tier}, kRows, 4096, shape.gen, codec);
           Verify(dir, type, kRows, shape.gen);

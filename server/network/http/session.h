@@ -23,7 +23,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
-#include <openssl/sha.h>
 
 #include <algorithm>
 #include <array>
@@ -61,6 +60,7 @@
 #include "network/cancel_registry.h"
 #include "network/connection.h"
 #include "network/cpu_resumer.h"
+#include "network/credentials.h"
 #include "network/gate.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
@@ -417,8 +417,8 @@ class HttpSession final
     }
   }
 
-  bool KnownLogin(std::span<const uint8_t> digest) const {
-    return _identity.role && ConstantTimeEqual(digest, _authorization) &&
+  bool KnownLogin(const Sha256Digest& digest) const {
+    return _identity.role && ConstantTimeEqual(digest, _authorization_digest) &&
            pg::ReadRoleLogin(_identity.user).oid == _identity.role;
   }
 
@@ -473,7 +473,7 @@ class HttpSession final
   std::array<PreparedCache, kPreparedSlots> _prepared;
   http::AuthContext _identity;
   http::AuthContext _conn_identity;
-  std::array<uint8_t, SHA256_DIGEST_LENGTH> _authorization{};
+  Sha256Digest _authorization_digest{};
 };
 
 template<SocketKind Kind>
@@ -813,17 +813,13 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
         auto refused = http::HttpStatus::None;
         if (_login) {
           const auto authorization = request.Header(HttpHeader::Authorization);
-          std::array<uint8_t, SHA256_DIGEST_LENGTH> digest{};
-          SHA256_CTX sha{};
-          SHA256_Init(&sha);
-          SHA256_Update(&sha, authorization.data(), authorization.size());
-          SHA256_Final(digest.data(), &sha);
+          const auto digest = Sha256(authorization);
           if (!KnownLogin(digest)) {
             auto login = co_await http::Authenticate(
               _credentials, authorization, _peer, _database, _host, *this);
             refused = login.status;
             if (refused == http::HttpStatus::None) {
-              _authorization = digest;
+              _authorization_digest = digest;
               _identity = std::move(login.context);
             }
           }

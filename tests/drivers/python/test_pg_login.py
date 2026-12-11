@@ -53,7 +53,7 @@ class _Server(Serened):
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     root = tmp_path_factory.mktemp("pg_login")
-    socket_dir = tempfile.mkdtemp(prefix="sdb-pg-login-")
+    socket_dir = tempfile.mkdtemp(prefix="sdb-", dir="/tmp")
     serened = _Server(socket_dir, SERENED_BIN, datadir_root=str(root),
                       log_path=str(root / "serened.log"))
     serened.start()

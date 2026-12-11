@@ -277,10 +277,10 @@ class HttpSession final : public StreamTransport<HttpSession>,
           }
           if (status == duckdb::QueryResultState::NOT_READY) {
             if (duckdb::TaskScheduler::ShouldYield()) {
-              co_await _task->Yield();
+              co_await this->Yield();
             }
           } else {
-            co_await _task->Park();
+            co_await this->Park();
           }
         }
       }

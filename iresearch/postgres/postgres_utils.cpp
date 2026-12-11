@@ -783,10 +783,16 @@ string PostgresUtils::ExtractConnectionOption(const KeyValueSecret &kv_secret, s
 	return absl::StrCat(name, "=", EscapeConnectionString(input_val.ToString()), " ");
 }
 
+void PostgresUtils::AppendLiteral(string &out, std::string_view literal) {
+	namespace query = dbconnector::query;
+	query::QueryWriter::AppendQuotedAndEscaped(
+	    out, query::QueryWriter::CreateConfig('\'', query::QuoteEscapeStyle::DOUBLE_QUOTE), literal);
+}
+
 string PostgresUtils::WriteLiteral(std::string_view literal) {
-	using namespace dbconnector::query;
-	auto config = QueryWriter::CreateConfig('\'', QuoteEscapeStyle::DOUBLE_QUOTE);
-	return QueryWriter::WriteQuotedAndEscaped(config, literal);
+	string result;
+	AppendLiteral(result, literal);
+	return result;
 }
 
 string PostgresUtils::WriteLiteralsCommaSeparated(const vector<string> &literals) {

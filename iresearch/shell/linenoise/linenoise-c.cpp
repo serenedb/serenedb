@@ -1,7 +1,6 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include "iresearch/shell/linenoise/linenoise.h"
 #include "iresearch/shell/linenoise/history.hpp"
@@ -32,7 +31,7 @@ char *linenoise(const char *prompt) {
 	} else if (Terminal::IsUnsupportedTerm()) {
 		size_t len;
 
-		absl::PrintF("%s", prompt);
+		fputs(prompt, stdout);
 		fflush(stdout);
 		if (fgets(buf, LINENOISE_MAX_LINE, stdin) == NULL) {
 			return NULL;

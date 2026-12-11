@@ -68,6 +68,8 @@ bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
 
 string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
+	const bool initial_null = initial_default.IsNull();
+	const bool default_null = default_value.IsNull();
 	return absl::StrCat(
 	    "\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_column VALUES\n\t\t\t(\n",
 	    "\t\t\t\t", column_id, ", -- column_id\n",
@@ -77,10 +79,10 @@ string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, Du
 	    "\t\t\t\t", column_order, ", -- column_order\n",
 	    "\t\t\t\t'", column_name, "', -- column_name\n",
 	    "\t\t\t\t'", column_type, "', -- column_type\n",
-	    "\t\t\t\t", initial_default.IsNull() ? "NULL" : absl::StrCat("'", initial_default.ToString(), "'"),
-	    ", -- initial_default\n",
-	    "\t\t\t\t", default_value.IsNull() ? "NULL" : absl::StrCat("'", default_value.ToString(), "'"),
-	    ", -- default_value\n",
+	    "\t\t\t\t", initial_null ? "NULL" : "'", initial_null ? string() : initial_default.ToString(),
+	    initial_null ? "" : "'", ", -- initial_default\n",
+	    "\t\t\t\t", default_null ? "NULL" : "'", default_null ? string() : default_value.ToString(),
+	    default_null ? "" : "'", ", -- default_value\n",
 	    "\t\t\t\t", nulls_allowed ? "true" : "false", ", -- nulls_allowed\n",
 	    "\t\t\t\t", parent_column.IsValid() ? absl::AlphaNum(parent_column.GetIndex()).Piece() : "NULL",
 	    ", -- parent_column\n",

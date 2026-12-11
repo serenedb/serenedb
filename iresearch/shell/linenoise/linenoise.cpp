@@ -11,7 +11,6 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include "iresearch/shell/linenoise/shortcuts.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
@@ -150,6 +149,15 @@ static bool NarrowsCompletion(char c) {
 	       c == '/' || c == '-' || c == '#';
 }
 
+static size_t CopyCompletionToBuffer(char *buf, size_t buflen, std::string_view completion) {
+	if (buflen) {
+		const auto copied = MinValue<size_t>(completion.size(), buflen - 1);
+		memcpy(buf, completion.data(), copied);
+		buf[copied] = '\0';
+	}
+	return completion.size();
+}
+
 /* This is an helper function for linenoiseEdit() and is called when the
  * user types the <tab> key in order to complete the string currently in the
  * input.
@@ -191,7 +199,8 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)len) {
 				// there is a common prefix longer than the current input - apply it
-				int nwritten = absl::SNPrintF(buf, buflen, "%.*s", static_cast<int>(common_len), first);
+				const auto nwritten =
+				    CopyCompletionToBuffer(buf, buflen, std::string_view(first).substr(0, common_len));
 				pos = nwritten;
 				len = nwritten;
 			}
@@ -355,7 +364,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			int nwritten = absl::SNPrintF(buf, buflen, "%s", accepted_completion.completion);
+			const auto nwritten = CopyCompletionToBuffer(buf, buflen, accepted_completion.completion);
 			pos = accepted_completion.cursor_pos;
 			len = nwritten;
 		}
@@ -1913,7 +1922,7 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
 	auto log_message = Exception::ConstructMessageRecursive(msg, values);
-	absl::FPrintF(lndebug_fp, "%s", log_message);
+	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }
 #endif

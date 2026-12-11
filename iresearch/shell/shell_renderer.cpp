@@ -280,7 +280,7 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return SuccessState::FAILURE;
 		}
 		RenderRow(out, result.metadata, row_data);
@@ -435,7 +435,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult &result) {
 	// materialize the query result
 	while (result.TryConvertChunk()) {
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return;
 		}
 	}
@@ -647,7 +647,7 @@ public:
 		bool capped = false;
 		for (auto &row_data : result) {
 			if (state.seenInterrupt) {
-				state.PrintF("Interrupt\n");
+				state.Print("Interrupt\n");
 				return SuccessState::FAILURE;
 			}
 			auto line = FormatRow(row_data);
@@ -1968,7 +1968,7 @@ public:
 		// the rows are discarded, but the query still runs to completion
 		result.Drain(state);
 		if (state.seenInterrupt) {
-			state.PrintF("Interrupt\n");
+			state.Print("Interrupt\n");
 			return SuccessState::FAILURE;
 		}
 		return SuccessState::SUCCESS;
@@ -2087,7 +2087,8 @@ string FormatElapsed(int64_t micros) {
 		auto hours = static_cast<int32_t>(total_seconds / 3600);
 		auto minutes = static_cast<int32_t>((total_seconds % 3600) / 60);
 		auto seconds = static_cast<int32_t>(total_seconds % 60);
-		str = absl::StrFormat("%02dh%02d'%02d", hours, minutes, seconds);
+		str = absl::StrCat(absl::Dec(hours, absl::kZeroPad2), "h", absl::Dec(minutes, absl::kZeroPad2), "'",
+		                   absl::Dec(seconds, absl::kZeroPad2));
 	}
 	// Right-align within the fixed field so successive lines' elapsed values align on the right
 	if (str.size() < ELAPSED_WIDTH) {

@@ -195,7 +195,7 @@ public:
 	SuccessState RenderQueryResult(PrintStream &out, ShellState &shell, RenderingQueryResult &result) override {
 		auto complete = expanded ? RenderExpanded(out, result) : RenderTable(out, result);
 		if (!complete) {
-			shell.PrintF("Interrupt\n");
+			shell.Print("Interrupt\n");
 			return SuccessState::FAILURE;
 		}
 		return SuccessState::SUCCESS;

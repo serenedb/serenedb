@@ -4,7 +4,6 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <stdexcept>
 
@@ -25,12 +24,13 @@ int64_t PostgresAwsRdsTokenConfig::MaxAgeSeconds() {
 
 static std::string MakeCreateSecretQuery(const std::string &template_secret_name, const std::string &secret_name,
                                          const KeyValueSecret &kv_secret) {
-	const auto options = absl::StrJoin(kv_secret.secret_map, "", [](std::string *out, const auto &en) {
-		absl::StrAppend(out, "  ", en.first.GetIdentifierName(), " ", en.second.ToSQLString(), ",\n");
-	});
-	return absl::StrCat("CREATE OR REPLACE TEMPORARY SECRET \"", secret_name,
-	                    "\" (\n  TYPE rds,\n  PROVIDER credential_chain,\n", options, "  RDS_TEMPLATE_SECRET_NAME ",
-	                    PostgresUtils::WriteLiteral(template_secret_name), "\n)");
+	auto query = absl::StrCat("CREATE OR REPLACE TEMPORARY SECRET \"", secret_name,
+	                          "\" (\n  TYPE rds,\n  PROVIDER credential_chain,\n");
+	for (auto &en : kv_secret.secret_map) {
+		absl::StrAppend(&query, "  ", en.first.GetIdentifierName(), " ", en.second.ToSQLString(), ",\n");
+	}
+	absl::StrAppend(&query, "  RDS_TEMPLATE_SECRET_NAME ", PostgresUtils::WriteLiteral(template_secret_name), "\n)");
+	return query;
 }
 
 static void RunQuery(Connection &conn, const std::string &query, std::string_view err_msg = {}) {

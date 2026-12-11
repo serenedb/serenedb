@@ -1,7 +1,6 @@
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include "iresearch/common/file_system.hpp"
 #include <cerrno>
@@ -425,7 +424,7 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {
-			state.FPrintF(PrintOutput::STDERR, "%s: missing required argument\n", context);
+			state.Print(PrintOutput::STDERR, absl::StrCat(context, ": missing required argument\n"));
 			return MetadataResult::FAIL;
 		}
 		return ToResult(state.ReadFromFile(duckdb::FileSystem::ExpandPath(argument, nullptr)));
@@ -472,8 +471,8 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 	if (command == "timing") {
 		auto enable = !ShellState::TimerEnabled();
 		if (line.NextArgument(argument) && !ParsePsqlBoolean(argument.c_str(), enable)) {
-			state.FPrintF(PrintOutput::STDERR, "unrecognized value \"%s\" for \"%s\": Boolean expected\n", argument,
-			              context);
+			state.Print(PrintOutput::STDERR, absl::StrCat("unrecognized value \"", argument, "\" for \"", context,
+			                                              "\": Boolean expected\n"));
 			return MetadataResult::FAIL;
 		}
 		if (!state.SetTimer(enable)) {
@@ -491,13 +490,13 @@ MetadataResult RunBackslashCommand(ShellState &state, const string &command, Bac
 		return ToResult(state.ExecuteSQL("SHOW DATABASES"));
 	}
 	if (!command.empty() && command[0] == 'd') {
-		state.FPrintF(PrintOutput::STDERR,
-		              "%s: catalog commands are not supported; use .tables, .schema or DESCRIBE instead\n", context);
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(context, ": catalog commands are not supported; use .tables, .schema or DESCRIBE instead\n"));
 		return MetadataResult::FAIL;
 	}
-	state.FPrintF(PrintOutput::STDERR, "invalid command %s\n", context);
+	state.Print(PrintOutput::STDERR, absl::StrCat("invalid command ", context, "\n"));
 	if (!state.in && state.stdin_is_interactive) {
-		state.FPrintF(PrintOutput::STDERR, "Try \\? for help.\n");
+		state.Print(PrintOutput::STDERR, "Try \\? for help.\n");
 	}
 	return MetadataResult::FAIL;
 }
@@ -518,7 +517,7 @@ int ShellState::DoBackslashCommand(std::string_view text, std::string_view query
 			return 1;
 		}
 		while (line.NextArgument(argument)) {
-			FPrintF(PrintOutput::STDERR, "\\%s: extra argument \"%s\" ignored\n", command, argument);
+			Print(PrintOutput::STDERR, absl::StrCat("\\", command, ": extra argument \"", argument, "\" ignored\n"));
 		}
 		if (query_consumed) {
 			query_buffer = std::string_view();
@@ -534,7 +533,7 @@ const char *ShellState::PsqlNullValue() const {
 bool ShellState::SetPrintOption(const string &name, const char *value, bool silent, const char *context) {
 	auto option = StringUtil::Lower(name);
 	auto fail = [&](std::string_view message) {
-		FPrintF(PrintOutput::STDERR, "%s: %s\n", context, message);
+		Print(PrintOutput::STDERR, absl::StrCat(context, ": ", message, "\n"));
 		return false;
 	};
 	auto info = [&](std::string_view message) {
@@ -715,8 +714,8 @@ void ShellState::PrintPrintOptions() {
 	auto fieldsep_zero = IsZeroSeparator(colSeparator);
 	auto recordsep_zero = IsZeroSeparator(rowSeparator);
 	string settings;
-	auto add = [&](const char *setting, std::string_view value) {
-		absl::StrAppendFormat(&settings, "%-24s %s\n", setting, value);
+	auto add = [&](std::string_view setting, std::string_view value) {
+		absl::StrAppend(&settings, setting, string(24 - std::min<size_t>(24, setting.size()), ' '), " ", value, "\n");
 	};
 	add("border", absl::StrCat(psql_border));
 	add("csv_fieldsep", QuoteSetting(std::string_view(&psql_csv_separator, 1)));
@@ -771,20 +770,20 @@ SuccessState ShellState::CopyClientSide(const string &arguments) {
 	ClientCopy copy;
 	string error;
 	if (!ParseClientCopy(arguments, copy, error)) {
-		FPrintF(PrintOutput::STDERR, "\\copy: %s\n", error);
+		Print(PrintOutput::STDERR, absl::StrCat("\\copy: ", error, "\n"));
 		return SuccessState::FAILURE;
 	}
 	FILE *stream = nullptr;
 	FILE *file = nullptr;
 	if (copy.target == ClientCopyTarget::FILE) {
 		if (safe_mode) {
-			FPrintF(PrintOutput::STDERR, "\\copy cannot access files in -safe mode\n");
+			Print(PrintOutput::STDERR, "\\copy cannot access files in -safe mode\n");
 			return SuccessState::FAILURE;
 		}
 		auto path = duckdb::FileSystem::ExpandPath(copy.file, nullptr);
 		file = fopen(path.c_str(), copy.from ? "rb" : "wb");
 		if (!file) {
-			FPrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
+			Print(PrintOutput::STDERR, absl::StrCat(copy.file, ": ", strerror(errno), "\n"));
 			return SuccessState::FAILURE;
 		}
 		stream = file;
@@ -801,7 +800,7 @@ SuccessState ShellState::CopyClientSide(const string &arguments) {
 	copy_in_file = nullptr;
 	copy_out_file = nullptr;
 	if (file && fclose(file) != 0 && result == SuccessState::SUCCESS) {
-		FPrintF(PrintOutput::STDERR, "%s: %s\n", copy.file, strerror(errno));
+		Print(PrintOutput::STDERR, absl::StrCat(copy.file, ": ", strerror(errno), "\n"));
 		result = SuccessState::FAILURE;
 	}
 	if (stream == stdout) {

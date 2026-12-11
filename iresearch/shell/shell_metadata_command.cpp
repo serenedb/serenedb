@@ -2,7 +2,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
@@ -27,7 +26,7 @@ MetadataResult ToggleAbout(ShellState &state, const vector<string> &args) {
 	                    "For more information, visit https://serenedb.com or "
 	                    "https://github.com/serenedb/serenedb\n\n";
 
-	state.FPrintF(PrintOutput::STDOUT, "SereneDB %s\n\n", SERENEDB_SHELL_VERSION);
+	state.Print(PrintOutput::STDOUT, absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n\n"));
 	state.Print(PrintOutput::STDOUT, about_text);
 	return MetadataResult::SUCCESS;
 }
@@ -54,7 +53,7 @@ MetadataResult ToggleBinary(ShellState &state, const vector<string> &args) {
 
 MetadataResult ChangeDirectory(ShellState &state, const vector<string> &args) {
 	if (state.safe_mode) {
-		state.FPrintF(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".cd cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	auto result = state.ChangeDirectory(args[1]);
@@ -74,7 +73,8 @@ MetadataResult ShowDatabases(ShellState &state, const vector<string> &args) {
 MetadataResult SetSeparator(ShellState &state, const vector<string> &args, const char *separator_name,
                             char &separator) {
 	if (args.size() == 1) {
-		state.PrintF("current %s separator: %c\n", separator_name, separator);
+		state.Print(
+		    absl::StrCat("current ", separator_name, " separator: ", std::string_view(&separator, 1), "\n"));
 	} else if (args.size() != 2) {
 		return MetadataResult::PRINT_USAGE;
 	} else if (StringUtil::Equals(args[1], "space")) {
@@ -82,7 +82,8 @@ MetadataResult SetSeparator(ShellState &state, const vector<string> &args, const
 	} else if (StringUtil::Equals(args[1], "none")) {
 		separator = '\0';
 	} else if (args[1].size() != 1) {
-		state.FPrintF(PrintOutput::STDERR, ".%s_sep SEP must be one byte, \"space\" or \"none\"\n", separator_name);
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(".", separator_name, "_sep SEP must be one byte, \"space\" or \"none\"\n"));
 		return MetadataResult::FAIL;
 	} else {
 		separator = args[1][0];
@@ -128,7 +129,7 @@ MetadataResult DumpTable(ShellState &state, const vector<string> &args) {
 			if (StringUtil::Equals(z, "newlines")) {
 				state.ShellSetFlag(ShellFlags::SHFLG_Newlines);
 			} else {
-				state.FPrintF(PrintOutput::STDERR, "Unknown option \"%s\" on \".dump\"\n", args[i].c_str());
+				state.Print(PrintOutput::STDERR, absl::StrCat("Unknown option \"", args[i], "\" on \".dump\"\n"));
 				return MetadataResult::FAIL;
 			}
 		} else {
@@ -251,21 +252,23 @@ MetadataResult ShowHelp(ShellState &state, const vector<string> &args) {
 			for (auto &entry : shortcuts) {
 				if (!current_category || strcmp(current_category, entry.category) != 0) {
 					if (current_category) {
-						state.PrintF("\n");
+						state.Print("\n");
 					}
 					current_category = entry.category;
 					duckdb_shell::ShellHighlight highlighter(state);
 					highlighter.PrintText(entry.category, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
-					state.PrintF("\n");
+					state.Print("\n");
 				}
-				state.PrintF("  %-24s %s\n", entry.key_name, entry.description);
+				const std::string_view key_name = entry.key_name;
+				state.Print(absl::StrCat("  ", key_name, string(24 - std::min<size_t>(24, key_name.size()), ' '),
+				                         " ", entry.description, "\n"));
 			}
 			return MetadataResult::SUCCESS;
 		}
 #endif
 		idx_t n = state.PrintHelp(args[1].c_str());
 		if (n == 0) {
-			state.PrintF("Nothing matches '%s'\n", args[1].c_str());
+			state.Print(absl::StrCat("Nothing matches '", args[1], "'\n"));
 		}
 	} else {
 		state.PrintHelp(0);
@@ -304,7 +307,7 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 	// query the history through the shell_history() table function
 	auto result = state.conn->Query("SELECT id, sql FROM shell_history()");
 	if (result->HasError()) {
-		state.FPrintF(PrintOutput::STDERR, "%s: %s\n", state.program_name, result->GetError().c_str());
+		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": ", result->GetError(), "\n"));
 		return MetadataResult::FAIL;
 	}
 	idx_t row_count = result->RowCount();
@@ -323,16 +326,16 @@ MetadataResult PrintHistory(ShellState &state, const vector<string> &args) {
 		state.HighlightSQL(sql);
 		// prefix each entry with its index - align any continuation lines (from multi-line
 		// statements) underneath the SQL by padding them with spaces to the prefix width
-		const string prefix = absl::StrFormat("%5d  ", id);
+		const string prefix = absl::StrCat(absl::Dec(id, absl::kSpacePad5), "  ");
 		const auto continuation = absl::StrCat("\n", string(prefix.size(), ' '));
-		state.PrintF("%s%s\n", prefix.c_str(), absl::StrReplaceAll(sql, {{"\n", continuation}}).c_str());
+		state.Print(absl::StrCat(prefix, absl::StrReplaceAll(sql, {{"\n", continuation}}).c_str(), "\n"));
 	}
 	return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleLog(ShellState &state, const vector<string> &args) {
 	if (state.safe_mode) {
-		state.FPrintF(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".log cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
 	const char *zFile = args[1].c_str();
@@ -346,7 +349,7 @@ MetadataResult SetMaxBytes(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max bytes: %zu\n", state.max_bytes);
+		state.Print(absl::StrCat("current max bytes: ", state.max_bytes, "\n"));
 		return MetadataResult::SUCCESS;
 	}
 	state.max_bytes = (size_t)ShellState::StringToInt(args[1]);
@@ -358,7 +361,7 @@ MetadataResult SetMaxCellWidth(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max cell width: %zu\n", state.max_cell_width);
+		state.Print(absl::StrCat("current max cell width: ", state.max_cell_width, "\n"));
 		return MetadataResult::SUCCESS;
 	}
 	state.max_cell_width = (size_t)ShellState::StringToInt(args[1]);
@@ -370,7 +373,7 @@ MetadataResult SetMaxRows(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max rows: %zu\n", state.max_rows);
+		state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
 		return MetadataResult::SUCCESS;
 	}
 	state.max_rows = (size_t)ShellState::StringToInt(args[1]);
@@ -385,7 +388,7 @@ MetadataResult SetMaxWidth(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current max rows: %zu\n", state.max_width);
+		state.Print(absl::StrCat("current max rows: ", state.max_width, "\n"));
 	} else {
 		state.max_width = (size_t)ShellState::StringToInt(args[1]);
 	}
@@ -410,13 +413,7 @@ MetadataResult ImportData(ShellState &state, const vector<string> &args) {
 }
 
 MetadataResult PrintArguments(ShellState &state, const vector<string> &args) {
-	for (idx_t i = 1; i < args.size(); i++) {
-		if (i > 1) {
-			state.PrintF(" ");
-		}
-		state.PrintF("%s", args[i].c_str());
-	}
-	state.PrintF("\n");
+	state.Print(absl::StrCat(absl::StrJoin(args.begin() + 1, args.end(), " "), "\n"));
 	return MetadataResult::SUCCESS;
 }
 
@@ -471,7 +468,7 @@ MetadataResult SetOutputMode(ShellState &state, const vector<string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	if (args.size() == 1) {
-		state.PrintF("current output mode: %s\n", ShellState::ModeToString(state.mode));
+		state.Print(absl::StrCat("current output mode: ", ShellState::ModeToString(state.mode), "\n"));
 	} else {
 		if (!state.SetOutputMode(args[1], args.size() > 2 ? args[2].c_str() : nullptr)) {
 			return MetadataResult::FAIL;
@@ -537,7 +534,7 @@ MetadataResult RunShellCommand(ShellState &state, const vector<string> &args) {
 	});
 	x = system(zCmd.c_str());
 	if (x) {
-		state.FPrintF(PrintOutput::STDERR, "System command returns %d\n", x);
+		state.Print(PrintOutput::STDERR, absl::StrCat("System command returns ", x, "\n"));
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -570,16 +567,16 @@ MetadataResult SetStartupText(ShellState &state, const vector<string> &args) {
 }
 
 MetadataResult ShowVersion(ShellState &state, const vector<string> &args) {
-	state.PrintF("SereneDB %s\n", SERENEDB_SHELL_VERSION);
+	state.Print(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n"));
 #define CTIMEOPT_VAL_(opt) #opt
 #define CTIMEOPT_VAL(opt)  CTIMEOPT_VAL_(opt)
 #if defined(__clang__) && defined(__clang_major__)
-	state.PrintF("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(__clang_minor__) "." CTIMEOPT_VAL(
+	state.Print("clang-" CTIMEOPT_VAL(__clang_major__) "." CTIMEOPT_VAL(__clang_minor__) "." CTIMEOPT_VAL(
 	    __clang_patchlevel__) "\n");
 #elif defined(_MSC_VER)
-	state.PrintF("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
+	state.Print("msvc-" CTIMEOPT_VAL(_MSC_VER) "\n");
 #elif defined(__GNUC__) && defined(__VERSION__)
-	state.PrintF("gcc-" __VERSION__ "\n");
+	state.Print("gcc-" __VERSION__ "\n");
 #endif
 	return MetadataResult::SUCCESS;
 }
@@ -683,10 +680,10 @@ MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &arg
 		hint = literal;
 		break;
 	case DeprecatedHighlightColors::CONSTANT:
-		state.FPrintF(PrintOutput::STDERR,
-		              ".constant has been split into numeric_constant and string_constant, use .highlight_colors "
-		              "numeric_constant %s and .highlight_colors string_constant %s instead\n",
-		              args[1].c_str(), args[1].c_str());
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(".constant has been split into numeric_constant and string_constant, use "
+		                         ".highlight_colors numeric_constant ",
+		                         args[1], " and .highlight_colors string_constant ", args[1], " instead\n"));
 		return MetadataResult::FAIL;
 	case DeprecatedHighlightColors::KEYWORD:
 		literal = "keyword";
@@ -707,9 +704,9 @@ MetadataResult SetHighlightingColor(ShellState &state, const vector<string> &arg
 	default:
 		throw std::runtime_error("eek");
 	}
-	state.FPrintF(PrintOutput::STDERR,
-	              "WARNING: .%s [COLOR] will be removed in a future release, use .highlight_colors %s %s instead\n",
-	              literal.c_str(), hint.c_str(), args[1].c_str());
+	state.Print(PrintOutput::STDERR,
+	            absl::StrCat("WARNING: .", literal, " [COLOR] will be removed in a future release, use .highlight_colors ",
+	                         hint, " ", args[1], " instead\n"));
 	return TrySetHighlightColor(state, hint, args[1]);
 }
 
@@ -861,7 +858,7 @@ MetadataResult SetPager(ShellState &state, const vector<string> &args) {
 			mode_str = "automatic";
 			break;
 		}
-		state.PrintF("Pager mode: %s\n", mode_str);
+		state.Print(absl::StrCat("Pager mode: ", mode_str, "\n"));
 		if (state.pager_mode == PagerMode::PAGER_AUTOMATIC) {
 			if (state.max_width == 0) {
 				state.Print(absl::StrCat("Trigger pager when rows exceed ", state.pager_min_rows,
@@ -872,7 +869,7 @@ MetadataResult SetPager(ShellState &state, const vector<string> &args) {
 			}
 		}
 		if (state.pager_mode != PagerMode::PAGER_OFF || !state.pager_command.empty()) {
-			state.PrintF("Pager command: %s\n", state.pager_command);
+			state.Print(absl::StrCat("Pager command: ", state.pager_command, "\n"));
 		}
 		return MetadataResult::SUCCESS;
 	}
@@ -1198,14 +1195,14 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 			highlighter.PrintText(print_info.command_name, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 		}
 		highlighter.PrintText(print_info.first_part, PrintOutput::STDOUT, print_info.first_part_highlight);
-		PrintF("%s%s\n", spaces.c_str(), print_info.second_part.c_str());
+		Print(absl::StrCat(spaces, print_info.second_part.c_str(), "\n"));
 	}
 	if (!print_extended) {
-		PrintF("\nRun .help --all for extended information\n");
+		Print("\nRun .help --all for extended information\n");
 #ifdef HAVE_LINENOISE
-		PrintF("Run .help shortcuts for keyboard shortcuts\n");
+		Print("Run .help shortcuts for keyboard shortcuts\n");
 #endif
-		PrintF("Run \\? for the psql backslash commands\n");
+		Print("Run \\? for the psql backslash commands\n");
 	}
 	return print_info_list.size();
 }

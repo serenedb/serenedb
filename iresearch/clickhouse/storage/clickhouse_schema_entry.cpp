@@ -1,5 +1,6 @@
 #include "iresearch/duckdb.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -128,17 +129,7 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 		}
 	}
 	auto is_not_null = [&](idx_t logical_index, std::string_view col_name) {
-		for (auto idx : not_null_columns) {
-			if (idx == logical_index) {
-				return true;
-			}
-		}
-		for (auto &key : order_by) {
-			if (key == col_name) {
-				return true;
-			}
-		}
-		return false;
+		return absl::c_linear_search(not_null_columns, logical_index) || absl::c_linear_search(order_by, col_name);
 	};
 	const auto column_definitions = absl::StrJoin(
 	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](string *out, idx_t i) {

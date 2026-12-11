@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cctype>
 #include <memory>
-#include <ranges>
 
 // Include actual Markdown parser headers
 #include <cmark-gfm.h>
@@ -575,7 +574,8 @@ class BodyKeepingLines {
 public:
 	explicit BodyKeepingLines(std::string_view markdown_str)
 	    : text(StripFrontmatter(markdown_str)),
-	      line_offset(static_cast<idx_t>(std::count(markdown_str.data(), text.data(), '\n'))) {
+	      line_offset(
+	          static_cast<idx_t>(absl::c_count(markdown_str.substr(0, markdown_str.size() - text.size()), '\n'))) {
 	}
 
 	std::string_view View() const {
@@ -1349,26 +1349,32 @@ char *WriteTableCell(char *out, std::string_view value, const ByteSet &specials)
 }
 
 void AppendTableRow(std::string &out, const std::vector<std::string> &cells, const ByteSet &specials) {
-	out += '|';
+	idx_t row_size = 2;
 	for (const auto &cell : cells) {
-		out += ' ';
-		const auto at = out.size();
-		const auto size = at + TableCellSize(cell, specials);
-		out.resize_and_overwrite(size, [&](char *data, size_t) {
-			WriteTableCell(data + at, cell, specials);
-			return size;
-		});
-		out += " |";
+		row_size += TableCellSize(cell, specials) + 3;
 	}
-	out += '\n';
+	const auto at = out.size();
+	out.resize_and_overwrite(at + row_size, [&](char *data, size_t size) {
+		auto *cursor = data + at;
+		*cursor++ = '|';
+		for (const auto &cell : cells) {
+			*cursor++ = ' ';
+			cursor = WriteTableCell(cursor, cell, specials);
+			*cursor++ = ' ';
+			*cursor++ = '|';
+		}
+		*cursor = '\n';
+		return size;
+	});
 }
 
 void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std::string> &alignments) {
-	const auto cells = absl::StrJoin(std::views::iota(idx_t {0}, columns), "", [&](std::string *cell, idx_t i) {
+	out += '|';
+	for (idx_t i = 0; i < columns; i++) {
 		const std::string_view alignment = i < alignments.size() ? std::string_view(alignments[i]) : "left";
-		absl::StrAppend(cell, alignment == "right" ? "---:|" : alignment == "center" ? ":---:|" : "---|");
-	});
-	absl::StrAppend(&out, "|", cells, "\n");
+		out += alignment == "right" ? "---:|" : alignment == "center" ? ":---:|" : "---|";
+	}
+	out += '\n';
 }
 
 // Returns true when the container's text can live in a `content` field rather

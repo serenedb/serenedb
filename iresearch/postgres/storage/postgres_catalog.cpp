@@ -1,7 +1,6 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 
@@ -148,11 +147,12 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 			return uri_val.ToString();
 		}
 
-		const auto options =
-		    absl::StrJoin(PostgresSecrets::ConnectionOptionNames(), "", [&](string *out, const string &opt_name) {
-			    out->append(PostgresUtils::ExtractConnectionOption(kv_secret, opt_name));
-		    });
-		return absl::StrCat(options, attach_path);
+		string connection_string;
+		for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
+			connection_string += PostgresUtils::ExtractConnectionOption(kv_secret, opt_name);
+		}
+		connection_string += attach_path;
+		return connection_string;
 	}
 	return attach_path;
 }

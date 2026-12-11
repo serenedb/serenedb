@@ -282,12 +282,12 @@ private:
 	}
 
 	string BuildCanonicalRequest(const vector<CanonicalHeader> &canonical_headers, const string &signed_headers) const {
-		return absl::StrCat(method, "\n", encoded_url, "\n", query,
-		                    absl::StrJoin(canonical_headers, "",
-		                                  [](string *out, const CanonicalHeader &header) {
-			                                  absl::StrAppend(out, "\n", header.name, ":", header.value);
-		                                  }),
-		                    "\n\n", signed_headers, "\n", payload_hash);
+		auto result = absl::StrCat(method, "\n", encoded_url, "\n", query);
+		for (const auto &header : canonical_headers) {
+			absl::StrAppend(&result, "\n", header.name, ":", header.value);
+		}
+		absl::StrAppend(&result, "\n\n", signed_headers, "\n", payload_hash);
+		return result;
 	}
 
 	string CreateSignature(const string &canonical_request) const {
@@ -1069,14 +1069,13 @@ string S3RequestUtil::ParseError(const string &error) {
 HTTPException S3RequestUtil::GetError(const S3AuthParams &s3_auth_params, const HTTPResponse &response,
                                       RequestType request_type, std::string_view operation,
                                       std::string_view display_url) {
-	const auto &provider = s3_auth_params.GetProvider();
-	const bool bad_request = response.status == HTTPStatusCode::BadRequest_400;
-	const bool auth_failed =
-	    response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403;
-	const auto extra_text =
-	    absl::StrCat(S3RequestUtil::ParseError(response.body),
-	                 bad_request ? provider.GetBadRequestError(s3_auth_params) : "",
-	                 auth_failed ? provider.GetAuthError(s3_auth_params) : "");
+	string extra_text = S3RequestUtil::ParseError(response.body);
+	if (response.status == HTTPStatusCode::BadRequest_400) {
+		extra_text += s3_auth_params.GetProvider().GetBadRequestError(s3_auth_params);
+	}
+	if (response.status == HTTPStatusCode::Unauthorized_401 || response.status == HTTPStatusCode::Forbidden_403) {
+		extra_text += s3_auth_params.GetProvider().GetAuthError(s3_auth_params);
+	}
 	return HTTPFSUtil::GetHTTPStatusError(response, request_type, operation, display_url, extra_text);
 }
 

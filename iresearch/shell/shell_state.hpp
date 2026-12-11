@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include <absl/strings/str_format.h>
-
 #include <vector>
 #include <string>
 #include <string_view>
@@ -411,14 +409,6 @@ public:
 	void Print(duckdb::string_t str);
 	void Print(const char *str);
 	void Print(const string &str);
-	template <typename... ARGS>
-	void FPrintF(PrintOutput stream, const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
-		Print(stream, absl::StrFormat(format, params...));
-	}
-	template <typename... ARGS>
-	void PrintF(const absl::FormatSpec<ARGS...> &format, const ARGS &...params) {
-		Print(absl::StrFormat(format, params...));
-	}
 	bool ColumnTypeIsInteger(const char *type);
 	unique_ptr<ShellRenderer> GetRenderer();
 	unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);

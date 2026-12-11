@@ -212,7 +212,7 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 	state.zTempFile = string();
 	auto out = fopen(path.c_str(), "wb");
 	if (!out) {
-		state.FPrintF(PrintOutput::STDERR, "Could not write profile to %s\n", path.c_str());
+		state.Print(PrintOutput::STDERR, absl::StrCat("Could not write profile to ", path, "\n"));
 		return string();
 	}
 	fwrite(html.c_str(), 1, html.size(), out);
@@ -228,7 +228,7 @@ static string WriteProfileAndOpen(ShellState &state, const string &html) {
 #endif
 	auto cmd = absl::StrCat(opener, " \"", path, "\"");
 	if (system(cmd.c_str()) != 0) {
-		state.FPrintF(PrintOutput::STDERR, "Failed to launch browser (%s)\n", cmd.c_str());
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to launch browser (", cmd, ")\n"));
 		return string();
 	}
 	return path;
@@ -300,7 +300,7 @@ public:
 		}
 		auto path = WriteProfileAndOpen(state, html);
 		if (!path.empty()) {
-			state.FPrintF(PrintOutput::STDOUT, "Opening query profile in browser: %s\n", path.c_str());
+			state.Print(PrintOutput::STDOUT, absl::StrCat("Opening query profile in browser: ", path, "\n"));
 		}
 	}
 
@@ -336,7 +336,7 @@ bool OpenProfileInBrowser(ShellState &state) {
 		// render the current profile through the "web" format, which opens it in a browser (WebTreeRenderer::Finish)
 		profiler.RenderProfile("web");
 	} catch (const std::exception &e) {
-		state.FPrintF(PrintOutput::STDERR, "Failed to render profile: %s\n", e.what());
+		state.Print(PrintOutput::STDERR, absl::StrCat("Failed to render profile: ", e.what(), "\n"));
 		return false;
 	}
 	return true;

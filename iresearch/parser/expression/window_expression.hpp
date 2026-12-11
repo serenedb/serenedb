@@ -177,16 +177,18 @@ public:
 
 	template <class T>
 	static string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
+		// Start with function call - the qualification (if any) already ends in a "."
+		auto result = absl::StrCat(qualification, function_name, "(");
+
 		//	Only one DISTINCT is allowed (on the first argument)
-		string arguments;
 		if constexpr (std::is_same_v<T, WindowExpression>) {
 			auto &children = entry.GetArguments();
-			arguments = absl::StrCat(entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                         absl::StrJoin(children, ", ", ToStringFormatter()));
+			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
+			                absl::StrJoin(children, ", ", ToStringFormatter()));
 		} else {
 			auto &children = entry.GetChildren();
-			arguments = absl::StrCat(entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                         absl::StrJoin(children, ", ", ToStringFormatter()));
+			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
+			                absl::StrJoin(children, ", ", ToStringFormatter()));
 		}
 
 		auto &arg_orders = entry.ArgOrders();
@@ -298,8 +300,7 @@ public:
 
 		const bool has_frame = !from.empty() || !to.empty();
 		const bool has_range = !from.empty() && !to.empty();
-		// Start with function call - the qualification (if any) already ends in a "."
-		return absl::StrCat(qualification, function_name, "(", arguments, arg_orders.empty() ? "" : " ORDER BY ",
+		absl::StrAppend(&result, arg_orders.empty() ? "" : " ORDER BY ",
 		                arg_orders.empty() ? string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
 		                entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",
 		                entry.Filter() ? entry.Filter()->ToString() : string(), ") OVER (",
@@ -315,6 +316,7 @@ public:
 		                            : "",
 		                from, has_range ? " AND " : "", to,
 		                exclude_clause != WindowExcludeMode::NO_OTHER ? " EXCLUDE " : "", exclude_mode, ")");
+		return result;
 	}
 
 	bool IsLegacyFunctionCall() const {

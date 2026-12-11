@@ -6,12 +6,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <cstring>
-#include <ranges>
 
 namespace duckdb {
 
@@ -219,9 +217,11 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 			ThrowIpc("a union mode is invalid");
 		}
 		auto ids = type.Vector(1, sizeof(int32_t));
-		return absl::StrCat(mode == 0 ? "+us:" : "+ud:",
-		                    absl::StrJoin(std::views::iota(idx_t {0}, ids.Size()), ",",
-		                                  [&](string *out, idx_t i) { absl::StrAppend(out, ids.Scalar<int32_t>(i)); }));
+		string format = mode == 0 ? "+us:" : "+ud:";
+		for (idx_t i = 0; i < ids.Size(); i++) {
+			absl::StrAppend(&format, i ? "," : "", ids.Scalar<int32_t>(i));
+		}
+		return format;
 	}
 	case TYPE_FIXED_BINARY:
 		return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));

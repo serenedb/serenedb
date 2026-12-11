@@ -3,7 +3,6 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 namespace duckdb {
@@ -59,14 +58,18 @@ const unordered_map<string, IRCPathComponent> &IRCEndpointBuilder::GetParams() c
 
 string IRCEndpointBuilder::GetURLEncoded() const {
 	//! {host}[/{version}][/{prefix}]/{path_component[0]}/{path_component[1]}
-	const auto path = absl::StrJoin(path_components, "", [](string *out, const IRCPathComponent &component) {
-		absl::StrAppend(out, "/", component.encoded);
-	});
+	string ret = host;
+	for (auto &component : path_components) {
+		absl::StrAppend(&ret, "/", component.encoded);
+	}
+
 	// encode params
-	const auto query = absl::StrJoin(params, "&", [](string *out, const auto &param) {
-		absl::StrAppend(out, StringUtil::URLEncode(param.first), "=", param.second.encoded);
-	});
-	return absl::StrCat(host, path, params.empty() ? "" : "?", query);
+	auto sep = "?";
+	for (auto &it : params) {
+		absl::StrAppend(&ret, sep, StringUtil::URLEncode(it.first), "=", it.second.encoded);
+		sep = "&";
+	}
+	return ret;
 }
 
 IRCEndpointBuilder IRCEndpointBuilder::FromURL(const string &url) {

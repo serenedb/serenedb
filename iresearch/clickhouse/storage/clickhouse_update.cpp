@@ -125,10 +125,11 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 	const string assignments = absl::StrJoin(
 	    std::views::iota(size_t {0}, gstate.column_names.size()), ", ", [&](string *out, size_t c) {
 		    const string col = ClickHouseQuoteIdentifier(gstate.column_names[c]);
-		    absl::StrAppend(out, col, " = multiIf(", absl::StrJoin(rows, "", [&](string *cases, auto r) {
-			                    absl::StrAppend(cases, pk, " = ", gstate.ids[r], ", ", gstate.values[c][r], ", ");
-		                    }),
-		                    col, ")");
+		    absl::StrAppend(out, col, " = multiIf(");
+		    for (auto r : rows) {
+			    absl::StrAppend(out, pk, " = ", gstate.ids[r], ", ", gstate.values[c][r], ", ");
+		    }
+		    absl::StrAppend(out, col, ")");
 	    });
 
 	string sql = absl::StrCat("ALTER TABLE ", ClickHouseQuoteIdentifier(gstate.table.database), ".",

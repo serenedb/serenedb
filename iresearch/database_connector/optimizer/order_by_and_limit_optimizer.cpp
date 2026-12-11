@@ -1,7 +1,6 @@
 #include "iresearch/database_connector/optimizer/order_by_and_limit_optimizer.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -114,7 +113,8 @@ static bool LimitFoldUnsafe(const OrderByAndLimitOptimizer::Config &config, cons
 
 static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, vector<BoundOrderByNode> &orders,
                                     LogicalOperator &child, LogicalGet &get) {
-	vector<string> fragments;
+	string result = " ORDER BY ";
+	std::string_view separator;
 	for (auto &order : orders) {
 		string quoted;
 		LogicalType key_type;
@@ -138,8 +138,9 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// sorts NULLs first on ASC; Postgres and ClickHouse sort them last). A bare
 		// "col ASC" for NULLS FIRST returns the wrong rows on the latter two -- and
 		// since the fold removes the local sort node, nothing downstream corrects it.
-		const char *null_key = (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
-		const char *dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
+		const std::string_view null_key =
+		    (null_order == OrderByNullType::NULLS_FIRST) ? " IS NOT NULL, " : " IS NULL, ";
+		const std::string_view dir = (direction == OrderType::ASCENDING) ? " ASC" : " DESC";
 
 		// Rewrite the value key per dialect so the remote reproduces DuckDB's
 		// ordering: an isNaN() prefix pins NaN to the greatest position (CH
@@ -147,18 +148,16 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 		// text-backed columns and half-swapped UUIDs (the connector surfaces
 		// those AS their toString() text, so the orders match by construction);
 		// COLLATE "C" replaces postgres' locale collation with byte order.
-		string value_key = quoted;
-		string nan_key;
 		switch (config.dialect) {
 		case query::Dialect::ClickHouse:
 			switch (key_type.id()) {
 			case LogicalTypeId::FLOAT:
 			case LogicalTypeId::DOUBLE:
-				nan_key = absl::StrCat("isNaN(", quoted, ")", dir, ", ");
+				absl::StrAppend(&result, separator, quoted, null_key, "isNaN(", quoted, ")", dir, ", ", quoted, dir);
 				break;
 			case LogicalTypeId::VARCHAR:
 			case LogicalTypeId::UUID:
-				value_key = absl::StrCat("toString(", quoted, ")");
+				absl::StrAppend(&result, separator, quoted, null_key, "toString(", quoted, ")", dir);
 				break;
 			case LogicalTypeId::STRUCT:
 			case LogicalTypeId::LIST:
@@ -167,21 +166,21 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 				if (CompoundContainsDivergent(key_type)) {
 					return {};
 				}
+				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			default:
+				absl::StrAppend(&result, separator, quoted, null_key, quoted, dir);
 				break;
 			}
 			break;
 		case query::Dialect::Postgres:
-			if (key_type.id() == LogicalTypeId::VARCHAR) {
-				value_key = absl::StrCat(quoted, " COLLATE \"C\"");
-			}
+			absl::StrAppend(&result, separator, quoted, null_key, quoted,
+			                key_type.id() == LogicalTypeId::VARCHAR ? " COLLATE \"C\"" : "", dir);
 			break;
 		}
-
-		fragments.push_back(absl::StrCat(quoted, null_key, nan_key, value_key, dir));
+		separator = ", ";
 	}
-	return absl::StrCat(" ORDER BY ", absl::StrJoin(fragments, ", "));
+	return result;
 }
 
 static void CollectBindingRefs(Expression &expr, idx_t target_table_index, unordered_set<idx_t> &referenced) {

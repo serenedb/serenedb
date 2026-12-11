@@ -9,9 +9,7 @@
 #pragma once
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector.hpp"
 
 namespace duckdb {
@@ -55,8 +53,13 @@ public:
 	template <class T, class BASE>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
-		const auto separator = absl::StrCat(" ", ExpressionTypeToOperator(entry.GetExpressionType()), " ");
-		return absl::StrCat("(", absl::StrJoin(children, separator, ToStringFormatter()), ")");
+		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());
+		auto result = absl::StrCat("(", children[0]->ToString());
+		for (idx_t i = 1; i < children.size(); i++) {
+			absl::StrAppend(&result, " ", op, " ", children[i]->ToString());
+		}
+		result += ")";
+		return result;
 	}
 };
 } // namespace duckdb

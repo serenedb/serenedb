@@ -439,12 +439,8 @@ public:
 					}
 
 					auto contains_nan = (!stats.has_nan || *stats.has_nan) ? "true" : "false";
-					auto min_value = !stats.lower_bound || stats.lower_bound->IsNull()
-					                     ? "NULL"
-					                     : absl::StrCat("'", stats.lower_bound->ToString(), "'");
-					auto max_value = !stats.upper_bound || stats.upper_bound->IsNull()
-					                     ? "NULL"
-					                     : absl::StrCat("'", stats.upper_bound->ToString(), "'");
+					const bool min_null = !stats.lower_bound || stats.lower_bound->IsNull();
+					const bool max_null = !stats.upper_bound || stats.upper_bound->IsNull();
 
 					sql.push_back(
 					    absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_file_column_stats VALUES(\n",
@@ -454,8 +450,12 @@ public:
 					                 "\t\t\t\t", column_size_bytes, ", -- column_size_bytes\n",
 					                 "\t\t\t\t", value_count, ", -- value_count\n",
 					                 "\t\t\t\t", null_count.ToString(), ", -- null_count\n",
-					                 "\t\t\t\t", min_value, ", -- min_value\n",
-					                 "\t\t\t\t", max_value, ", -- max_value\n",
+					                 "\t\t\t\t", min_null ? "NULL" : "'",
+					                 min_null ? string() : stats.lower_bound->ToString(), min_null ? "" : "'",
+					                 ", -- min_value\n",
+					                 "\t\t\t\t", max_null ? "NULL" : "'",
+					                 max_null ? string() : stats.upper_bound->ToString(), max_null ? "" : "'",
+					                 ", -- max_value\n",
 					                 "\t\t\t\t", contains_nan, ", -- contains_nan\n",
 					                 "\t\t\t\tNULL -- extra_stats\n",
 					                 "\t\t\t);\n\t\t"));
@@ -541,17 +541,19 @@ public:
 
 				auto contains_null = stats.contains_null ? "true" : "false";
 				auto contains_nan = stats.contains_nan ? "true" : "false";
-				auto min_value =
-				    stats.min_value.IsNull() ? "NULL" : absl::StrCat("'", stats.min_value.ToString(), "'");
-				auto max_value =
-				    stats.max_value.IsNull() ? "NULL" : absl::StrCat("'", stats.max_value.ToString(), "'");
+				const bool min_null = stats.min_value.IsNull();
+				const bool max_null = stats.max_value.IsNull();
 				sql.push_back(absl::StrCat("\n\t\t\tINSERT INTO {METADATA_CATALOG}.ducklake_table_column_stats VALUES(\n",
 				                           "\t\t\t\t", table_id, ", -- table_id\n",
 				                           "\t\t\t\t", column_id, ", -- column_id\n",
 				                           "\t\t\t\t", contains_null, ", -- contains_null\n",
 				                           "\t\t\t\t", contains_nan, ", -- contains_nan\n",
-				                           "\t\t\t\t", min_value, ", -- min_value\n",
-				                           "\t\t\t\t", max_value, ", -- max_value\n",
+				                           "\t\t\t\t", min_null ? "NULL" : "'",
+				                           min_null ? string() : stats.min_value.ToString(), min_null ? "" : "'",
+				                           ", -- min_value\n",
+				                           "\t\t\t\t", max_null ? "NULL" : "'",
+				                           max_null ? string() : stats.max_value.ToString(), max_null ? "" : "'",
+				                           ", -- max_value\n",
 				                           "\t\t\t\tNULL -- extra_stats\n",
 				                           "\t\t\t);\n\t\t"));
 			}

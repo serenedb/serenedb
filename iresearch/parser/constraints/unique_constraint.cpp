@@ -101,11 +101,12 @@ vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &colum
 }
 
 Identifier UniqueConstraint::GetName(const Identifier &table_name) const {
-	const auto columns = absl::StrJoin(GetColumnNames(), "", [](string *out, const Identifier &column_name) {
-		absl::StrAppend(out, "_", column_name.GetIdentifierName());
-	});
-	return Identifier(
-	    absl::StrCat(magic_enum::enum_name(GetIndexConstraintType()), "_", table_name.GetIdentifierName(), columns));
+	auto name =
+	    absl::StrCat(magic_enum::enum_name(GetIndexConstraintType()), "_", table_name.GetIdentifierName());
+	for (const auto &column_name : GetColumnNames()) {
+		absl::StrAppend(&name, "_", column_name.GetIdentifierName());
+	}
+	return Identifier(std::move(name));
 }
 
 } // namespace duckdb

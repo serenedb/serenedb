@@ -5,7 +5,6 @@
 #include "iresearch/function/table_function.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -162,9 +161,17 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	}
 
 	string GetPath() const {
-		return absl::StrCat(path, absl::StrJoin(recursion_nodes, "", [](string *out, const auto &ri) {
-			                    out->append(ri.path);
-		                    }));
+		auto size = path.size();
+		for (const auto &ri : recursion_nodes) {
+			size += ri.path.size();
+		}
+		string result;
+		result.reserve(size);
+		result += path;
+		for (const auto &ri : recursion_nodes) {
+			result += ri.path;
+		}
+		return result;
 	}
 
 	void AddRecursionNode(const JSONNode *val, optional_ptr<const JSONNode> vkey, const optional_idx arr_index) {

@@ -51,14 +51,15 @@ public:
 };
 
 string CreateUpdateTable(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {
-	const auto columns = absl::StrJoin(index, "", [&](string *out, const PhysicalIndex &column) {
-		auto &column_name = table.postgres_names[column.index];
-		auto &col = table.GetColumn(LogicalIndex(column.index));
-		absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name), " ", PostgresUtils::TypeToString(col.Type()),
-		                ", ");
-	});
-	return absl::StrCat("CREATE LOCAL TEMPORARY TABLE ", PostgresUtils::QuotePostgresIdentifier(name), "(", columns,
-	                    "__page_id_string VARCHAR) ON COMMIT DROP;");
+	auto result = absl::StrCat("CREATE LOCAL TEMPORARY TABLE ", PostgresUtils::QuotePostgresIdentifier(name), "(");
+	for (idx_t i = 0; i < index.size(); i++) {
+		auto &column_name = table.postgres_names[index[i].index];
+		auto &col = table.GetColumn(LogicalIndex(index[i].index));
+		absl::StrAppend(&result, PostgresUtils::WriteIdentifier(column_name), " ",
+		                PostgresUtils::TypeToString(col.Type()), ", ");
+	}
+	result += "__page_id_string VARCHAR) ON COMMIT DROP;";
+	return result;
 }
 
 string GetUpdateSQL(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {

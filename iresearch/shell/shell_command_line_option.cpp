@@ -3,7 +3,6 @@
 #include "iresearch/shell/linenoise/terminal.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/substitute.h>
@@ -93,7 +92,7 @@ MetadataResult AllowUnredacted(ShellState &state, const vector<string> &args) {
 }
 
 MetadataResult ShowVersionAndExit(ShellState &state, const vector<string> &args) {
-	absl::PrintF("SereneDB %s\n", SERENEDB_SHELL_VERSION);
+	fputs(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n").c_str(), stdout);
 	return MetadataResult::EXIT;
 }
 
@@ -316,8 +315,8 @@ static bool ParseConnectionTarget(ShellState &state, const char *option, const s
 	type = argument.substr(0, separator);
 	secret = separator == string::npos ? string() : argument.substr(separator + 1);
 	if (type.empty() || (separator != string::npos && secret.empty())) {
-		state.FPrintF(PrintOutput::STDERR, "%s: Error: invalid argument (%s) for '-%s': expected TYPE[:SECRET]\n",
-		              state.program_name, argument.c_str(), option);
+		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": Error: invalid argument (", argument,
+		                                              ") for '-", option, "': expected TYPE[:SECRET]\n"));
 		return false;
 	}
 	return true;
@@ -357,9 +356,9 @@ MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
 		return MetadataResult::EXIT;
 	}
 	if (!StringUtil::CIEquals(type, SERVE_TYPE)) {
-		state.FPrintF(PrintOutput::STDERR,
-		              "%s: Error: cannot serve a database of type '%s' - only '%s' is supported by '-serve'\n",
-		              state.program_name, type.c_str(), SERVE_TYPE);
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
+		                         SERVE_TYPE, "' is supported by '-serve'\n"));
 		ShellState::Exit(1);
 		return MetadataResult::EXIT;
 	}
@@ -440,9 +439,9 @@ MetadataResult FormatStdin(ShellState &state, const vector<string> &args) {
 	state.readStdin = false;
 
 	if (duckdb::Terminal::IsAtty()) {
-		state.FPrintF(PrintOutput::STDERR,
-		              "%s: Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n",
-		              state.program_name);
+		state.Print(PrintOutput::STDERR,
+		            absl::StrCat(state.program_name,
+		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n"));
 		return MetadataResult::FAIL;
 	}
 
@@ -776,18 +775,10 @@ static void PrintPsqlEntry(ShellState &state, ShellHighlight &h, const string &l
 	if (!lines.empty() && lines.back().empty()) {
 		lines.pop_back();
 	}
-	const string indent(PSQL_DESC_COL, ' ');
 	for (idx_t row = 0; row < lines.size(); row++) {
-		if (row == 0) {
-			if (lhs_len >= PSQL_DESC_COL) {
-				state.PrintF("\n%s", indent.c_str());
-			} else {
-				state.PrintF("%s", string(PSQL_DESC_COL - lhs_len, ' ').c_str());
-			}
-		} else {
-			state.PrintF("%s", indent.c_str());
-		}
-		state.PrintF("%s\n", lines[row]);
+		const bool wrap = row == 0 && lhs_len >= PSQL_DESC_COL;
+		const string pad(row == 0 && !wrap ? PSQL_DESC_COL - lhs_len : PSQL_DESC_COL, ' ');
+		state.Print(absl::StrCat(wrap ? "\n" : "", pad, lines[row], "\n"));
 	}
 }
 
@@ -820,7 +811,7 @@ static void PrintInputOutputSection(ShellState &state, ShellHighlight &h, ShellS
 	entry("      --interactive", "force interactive I/O");
 	entry("      --batch", "force batch I/O");
 	entry("      --no-stdin", "exit after processing options (don't read stdin)");
-	state.PrintF("\n");
+	state.Print("\n");
 }
 
 static void PrintOutputFormatSection(ShellState &state, ShellHighlight &h) {
@@ -845,7 +836,7 @@ static void PrintOutputFormatSection(ShellState &state, ShellHighlight &h) {
 	entry("      --nullvalue=<TEXT>", "text string for NULL values (default 'NULL',\nempty in psql output)");
 	entry("      --<MODE>", "set mode directly. MODE is one of:\nascii, box, column, csv, duckbox, html, json,\n"
 	                        "jsonlines, latex, line, list, markdown, quote,\ntable, tabs, tcl, trash");
-	state.PrintF("\n");
+	state.Print("\n");
 }
 
 static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
@@ -855,7 +846,7 @@ static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
 	PrintPsqlSectionHeader(h, "Database options:");
 	entry("      --safe", "enable safe-mode");
 	entry("      --unredacted", "allow printing unredacted secrets");
-	state.PrintF("\n");
+	state.Print("\n");
 }
 
 static void PrintShellSections(ShellState &state) {
@@ -880,7 +871,7 @@ static void PrintShellSections(ShellState &state) {
 	entry("      --help=commands", "list backslash commands, then exit");
 	entry("      --help=interactive", "list interactive (dot) commands, then exit");
 	entry("      --help=interactive-all", "list all interactive (dot) commands, then exit");
-	state.PrintF("\n");
+	state.Print("\n");
 
 	PrintInputOutputSection(state, h, ShellSubcommand::SHELL);
 	PrintOutputFormatSection(state, h);
@@ -910,7 +901,7 @@ static void PrintPsqlSections(ShellState &state) {
 	entry("      --help=commands", "list backslash commands, then exit");
 	entry("      --help=interactive", "list interactive (dot) commands, then exit");
 	entry("      --help=interactive-all", "list all interactive (dot) commands, then exit");
-	state.PrintF("\n");
+	state.Print("\n");
 
 	PrintInputOutputSection(state, h, ShellSubcommand::PSQL);
 	PrintOutputFormatSection(state, h);
@@ -923,7 +914,7 @@ static void PrintPsqlSections(ShellState &state) {
 	entry("  -U, --username=<USERNAME>", "user name (default: $PGUSER, $USER, or \"postgres\")");
 	entry("  -w, --no-password", "accepted, ignored: never prompts, the password\ncomes from PGPASSWORD or ~/.pgpass");
 	entry("  -W, --password", "accepted, ignored: never prompts, the password\ncomes from PGPASSWORD or ~/.pgpass");
-	state.PrintF("\n");
+	state.Print("\n");
 }
 
 // Per-subcommand "Notes" block printed before the shared footer.
@@ -932,41 +923,41 @@ static void PrintPsqlSections(ShellState &state) {
 static void PrintNotes(ShellState &state, ShellHighlight &h) {
 	PrintPsqlSectionHeader(h, "Notes:");
 	if (state.subcommand == ShellSubcommand::PSQL) {
-		state.PrintF("  * pg-wire client; auto-connects on startup (host/port/dbname/user\n"
-		             "    resolved from flags or PG* env vars). For a local-only shell, use\n"
-		             "    `serenedb shell`.\n"
-		             "  * Accepts `serenedb shell` flags too -- --cmd, --init, --bail, --format,\n"
-		             "    --MODE, the whole Database options section, and more.\n"
-		             "  * In this mode: -h is host, -s is single-step (no-op) and --list\n"
-		             "    lists databases. All three mean something different in\n"
-		             "    `serenedb shell`.\n"
-		             "  * Default output is psql's aligned table; `.mode duckbox` (or any\n"
-		             "    `--MODE` flag) switches to DuckDB's rendering.\n"
-		             "  * Backslash commands: \\? lists them (\\copy, \\pset, \\x, \\o, \\i, ...).\n"
-		             "  * Not implemented yet: -v / --set / --variable (psql variables),\n"
-		             "    --help=variables, and the catalog backslash commands (\\d, ...).\n");
+		state.Print("  * pg-wire client; auto-connects on startup (host/port/dbname/user\n"
+		            "    resolved from flags or PG* env vars). For a local-only shell, use\n"
+		            "    `serenedb shell`.\n"
+		            "  * Accepts `serenedb shell` flags too -- --cmd, --init, --bail, --format,\n"
+		            "    --MODE, the whole Database options section, and more.\n"
+		            "  * In this mode: -h is host, -s is single-step (no-op) and --list\n"
+		            "    lists databases. All three mean something different in\n"
+		            "    `serenedb shell`.\n"
+		            "  * Default output is psql's aligned table; `.mode duckbox` (or any\n"
+		            "    `--MODE` flag) switches to DuckDB's rendering.\n"
+		            "  * Backslash commands: \\? lists them (\\copy, \\pset, \\x, \\o, \\i, ...).\n"
+		            "  * Not implemented yet: -v / --set / --variable (psql variables),\n"
+		            "    --help=variables, and the catalog backslash commands (\\d, ...).\n");
 	} else {
-		state.PrintF("  * Local shell -- no auto-connect. For a pg-wire client, use\n"
-		             "    `serenedb psql`.\n"
-		             "  * Accepts psql-style flags too -- -A, -x, -t, -P, -1, --no-align,\n"
-		             "    --expanded, --tuples-only, --pset, --single-transaction, and more.\n"
-		             "  * In this mode: -h is help, -s is alias for -c and --list is `list\n"
-		             "    output mode`. All three mean something different in `serenedb psql`.\n"
-		             "  * Default output is `duckbox` (Unicode + type row); `.mode psql` or\n"
-		             "    `--pset format=aligned` switch to psql's tables, any `--MODE` short\n"
-		             "    flag to another DuckDB mode.\n"
-		             "  * Backslash commands work too: \\? lists them.\n");
+		state.Print("  * Local shell -- no auto-connect. For a pg-wire client, use\n"
+		            "    `serenedb psql`.\n"
+		            "  * Accepts psql-style flags too -- -A, -x, -t, -P, -1, --no-align,\n"
+		            "    --expanded, --tuples-only, --pset, --single-transaction, and more.\n"
+		            "  * In this mode: -h is help, -s is alias for -c and --list is `list\n"
+		            "    output mode`. All three mean something different in `serenedb psql`.\n"
+		            "  * Default output is `duckbox` (Unicode + type row); `.mode psql` or\n"
+		            "    `--pset format=aligned` switch to psql's tables, any `--MODE` short\n"
+		            "    flag to another DuckDB mode.\n"
+		            "  * Backslash commands work too: \\? lists them.\n");
 	}
-	state.PrintF("\n");
+	state.Print("\n");
 }
 
 static void PrintFooter(ShellState &state) {
-	state.PrintF("For more information, type \".help\" (for dot-commands) or \".help --all\"\n"
-	             "(for the full listing) from within the shell, or consult the SereneDB\n"
-	             "documentation.\n"
-	             "\n"
-	             "Report bugs at <https://github.com/serenedb/serenedb/issues>.\n"
-	             "SereneDB home page: <https://serenedb.com>\n");
+	state.Print("For more information, type \".help\" (for dot-commands) or \".help --all\"\n"
+	            "(for the full listing) from within the shell, or consult the SereneDB\n"
+	            "documentation.\n"
+	            "\n"
+	            "Report bugs at <https://github.com/serenedb/serenedb/issues>.\n"
+	            "SereneDB home page: <https://serenedb.com>\n");
 }
 
 void ShellState::PrintUsage() {
@@ -974,7 +965,7 @@ void ShellState::PrintUsage() {
 	const auto display = DisplayProgramName(*this);
 
 	if (subcommand == ShellSubcommand::PSQL) {
-		PrintF("serenedb psql is a PostgreSQL-compatible client for SereneDB.\n\n");
+		Print("serenedb psql is a PostgreSQL-compatible client for SereneDB.\n\n");
 		highlighter.PrintText("Usage:\n  ", PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::BOLD);
 		highlighter.PrintText(display, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 		highlighter.PrintText(" [OPTION]... [DBNAME [USERNAME]]\n\n", PrintOutput::STDOUT,
@@ -985,13 +976,13 @@ void ShellState::PrintUsage() {
 		ShellState::Exit(0);
 	}
 
-	PrintF("serenedb shell is the local interactive shell for SereneDB.\n\n");
+	Print("serenedb shell is the local interactive shell for SereneDB.\n\n");
 	highlighter.PrintText("Usage:\n  ", PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::BOLD);
 	highlighter.PrintText(display, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 	highlighter.PrintText(" [OPTION]... [:memory: [SQL]]\n\n", PrintOutput::STDOUT,
 	                      HighlightElementType::STRING_CONSTANT);
-	PrintF("The shell works in memory and opens no database files.\n"
-	       "SQL is an optional command run before the REPL starts.\n\n");
+	Print("The shell works in memory and opens no database files.\n"
+	      "SQL is an optional command run before the REPL starts.\n\n");
 	PrintShellSections(*this);
 	PrintNotes(*this, highlighter);
 	PrintFooter(*this);

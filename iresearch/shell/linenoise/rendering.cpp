@@ -1,7 +1,6 @@
 #include "iresearch/shell/linenoise/linenoise.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 
 #include "iresearch/shell/linenoise/highlighting.hpp"
 #include "iresearch/shell/linenoise/history.hpp"
@@ -50,6 +49,10 @@ struct AppendBuffer {
 	}
 	void Append(const char *s) {
 		buffer.append(s);
+	}
+	template <typename... Pieces>
+	void AppendPieces(const Pieces &...pieces) {
+		absl::StrAppend(&buffer, pieces...);
 	}
 
 	void Write(int fd) {
@@ -135,7 +138,6 @@ static void renderText(size_t &render_pos, char *&buf, size_t &len, size_t pos, 
  * Rewrite the currently edited line accordingly to the buffer content,
  * cursor position, and number of columns of the terminal. */
 void Linenoise::RefreshSingleLine() const {
-	char seq[64];
 	size_t plen = GetPromptWidth();
 	int fd = ofd;
 	char *render_buf = buf;
@@ -154,8 +156,7 @@ void Linenoise::RefreshSingleLine() const {
 	/* Erase to right */
 	append_buffer.Append("\x1b[0K");
 	/* Move cursor to original position. */
-	absl::SNPrintF(seq, 64, "\r\x1b[%dC", (int)(render_pos + plen));
-	append_buffer.Append(seq);
+	append_buffer.AppendPieces("\r\x1b[", render_pos + plen, "C");
 	append_buffer.Write(fd);
 }
 
@@ -771,7 +772,6 @@ void Linenoise::RefreshMultiLine() {
 	if (!render) {
 		return;
 	}
-	char seq[64];
 	int plen = GetPromptWidth();
 	// utf8 in prompt, get render width
 	RenderTruncation truncation = RenderTruncation::NO_TRUNCATE;
@@ -900,8 +900,7 @@ void Linenoise::RefreshMultiLine() {
 	if (old_rows > old_cursor_rows) {
 		int extra_rows = old_rows - old_cursor_rows;
 		Linenoise::Log("go down %d\n", extra_rows);
-		absl::SNPrintF(seq, 64, "\x1b[%dB", extra_rows);
-		append_buffer.Append(seq);
+		append_buffer.AppendPieces("\x1b[", extra_rows, "B");
 	}
 
 	/* Now for every row clear it, go up. */
@@ -1112,19 +1111,17 @@ void Linenoise::RefreshMultiLine() {
 	/* Go up till we reach the expected position. */
 	if (rows - new_cursor_row > 0) {
 		Linenoise::Log("go-up %d\n", rows - new_cursor_row);
-		absl::SNPrintF(seq, 64, "\x1b[%dA", rows - new_cursor_row);
-		append_buffer.Append(seq);
+		append_buffer.AppendPieces("\x1b[", rows - new_cursor_row, "A");
 	}
 
 	/* Set column. */
 	col = new_cursor_x;
 	Linenoise::Log("set col %d\n", 1 + col);
 	if (col) {
-		absl::SNPrintF(seq, 64, "\r\x1b[%dC", col);
+		append_buffer.AppendPieces("\r\x1b[", col, "C");
 	} else {
-		absl::SNPrintF(seq, 64, "\r");
+		append_buffer.Append("\r");
 	}
-	append_buffer.Append(seq);
 
 	Linenoise::Log("\n");
 	old_cursor_rows = new_cursor_row;

@@ -59,6 +59,8 @@ static bool TakesPushdown(const LogicalGet &get, bool casts) {
 static void FindGetsAndProjections(LogicalOperator &op, optional_ptr<const LogicalOperator> parent, Analyses &analyses,
                                    Projections &projections, bool computing, bool casts) {
 	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_CREATE_INDEX:
+		return;
 	case LogicalOperatorType::LOGICAL_GET: {
 		if (auto &get = op.Cast<LogicalGet>(); TakesPushdown(get, casts)) {
 			analyses.emplace(get.table_index, GetAnalysis {get, {}});

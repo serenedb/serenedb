@@ -1596,41 +1596,52 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyFromStdin(
     this->_recv.Consume(_dispatch_consume);
     _dispatch_consume = 0;
   }
-  // parquet needs a seekable file (footer at EOF); it cannot be read from a
-  // non-seekable STDIN pipe. Reject here -- before CopyInResponse -- so the
-  // client gets a clear error instead of a deep filesystem failure mid-COPY.
-  if (format == CopyFormat::Parquet) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("COPY FROM STDIN (FORMAT parquet) is not supported: "
-              "parquet requires a regular file"));
-  }
-  if (format == CopyFormat::Arrow) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
-              "file format requires a regular file; use FORMAT arrows"));
-  }
-  _connection_ctx->copy_stdin_open_count = 0;
-  // CopyInResponse's column count: the explicit COPY column list, else the
-  // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
-  const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
-  if (IsNativeCopyFormat(format)) {
-    duckdb::CheckCopyFormatOptions(
-      duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
-                                     bound_info->options),
-      true);
-  }
-  auto copy_columns = copy_info.select_list.size();
-  if (copy_columns == 0) {
-    auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
-    if (table) {
-      copy_columns = table->GetColumns().LogicalColumnCount();
+  const auto copy_columns = [&] {
+    try {
+      // parquet needs a seekable file (footer at EOF); it cannot be read from
+      // a non-seekable STDIN pipe. Reject here -- before CopyInResponse -- so
+      // the client gets a clear error instead of a deep filesystem failure
+      // mid-COPY.
+      if (format == CopyFormat::Parquet) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("COPY FROM STDIN (FORMAT parquet) is not supported: "
+                  "parquet requires a regular file"));
+      }
+      if (format == CopyFormat::Arrow) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
+                  "file format requires a regular file; use FORMAT arrows"));
+      }
+      _connection_ctx->copy_stdin_open_count = 0;
+      const auto bound_info =
+        sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
+      if (IsNativeCopyFormat(format)) {
+        duckdb::CheckCopyFormatOptions(
+          duckdb::ParseCopyFormatOptions(NativeCopyFormat(format), true,
+                                         bound_info->options),
+          true);
+      }
+      // CopyInResponse's column count: the explicit COPY column list, else the
+      // target table's column count (PG sends natts + one per-column format
+      // code).
+      auto columns = copy_info.select_list.size();
+      if (columns == 0) {
+        auto table =
+          FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
+        if (table) {
+          columns = table->GetColumns().LogicalColumnCount();
+        }
+      }
+      CheckCopyColumns(columns);
+      return columns;
+    } catch (...) {
+      _connection_ctx->ReportRefusedQuery(statement->query);
+      throw;
     }
-  }
-  CheckCopyColumns(copy_columns);
+  }();
   const auto window = duckdb::TaskScheduler::QueryThreads(*_conn->context) *
                       sdb::pg::kCopyStreamBatchesPerThread;
   this->_recv_chunks.Resize(window);

@@ -2,6 +2,7 @@
 
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/sql_identifier.hpp"
@@ -92,14 +93,21 @@ static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude
 	uint64_t value = 0;
 	for (; pos != unchecked_end; pos++) {
 		const auto digit = static_cast<uint8_t>(*pos - '0');
-		if (digit > 9) {
+		if (digit <= 9) {
+			value = value * 10 + digit;
+		} else if (*pos != '_') {
 			break;
 		}
-		value = value * 10 + digit;
 	}
 	for (; pos != end; pos++) {
 		const auto digit = static_cast<uint8_t>(*pos - '0');
-		if (digit > 9 || __builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
+		if (digit > 9) {
+			if (*pos == '_') {
+				continue;
+			}
+			break;
+		}
+		if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
 			break;
 		}
 	}
@@ -200,7 +208,7 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 	if (TryCast::Operation<string_t, uhugeint_t>(str_val, uhugeint_value)) {
 		return Value::UHUGEINT(uhugeint_value);
 	}
-	return Value::BIGNUM(Bignum::VarcharToBignum(str_val));
+	return Value::BIGNUM(Bignum::VarcharToBignum(string_t(absl::StrReplaceAll(text, {{"_", ""}}))));
 }
 
 [[gnu::noinline]] static Value IntegerToValue(std::string_view text) {
@@ -216,6 +224,9 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 }
 
 [[gnu::noinline]] static Literal SpelledInteger(std::string_view text, uint32_t digit_bits) {
+	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
+		return Literal(LiteralKind::INTEGER, string(text));
+	}
 	string decimal;
 	if (digit_bits == 0) {
 		decimal.resize_and_overwrite(text.size(), [text](char *out, size_t) {

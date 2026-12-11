@@ -65,10 +65,45 @@ TEST(LiteralTest, IntegerBindsToTheFirstTypeThatHoldsIt) {
     SCOPED_TRACE(integer.text);
     const auto actual = Literal::Number(integer.text).ToValue();
     const auto expected = Value(integer.value).DefaultCastAs(integer.type);
-    EXPECT_EQ(actual.type(), expected.type());
+    EXPECT_EQ(actual.type().ToString(), expected.type().ToString());
     EXPECT_FALSE(duckdb::ValueOperations::DistinctFrom(actual, expected))
       << actual.ToSQLString() << " vs " << expected.ToSQLString();
   }
+}
+
+TEST(LiteralTest, IntegerStoredWithItsSpellingBindsLikeItsDecimal) {
+  struct IntegerLiteral {
+    const char* text;
+    const char* value;
+    LogicalType type;
+  };
+  const std::vector<IntegerLiteral> integers = {
+    {"1_000", "1000", LogicalType::INTEGER},
+    {"-1_000", "-1000", LogicalType::INTEGER},
+    {"016", "16", LogicalType::INTEGER},
+    {"0x10", "16", LogicalType::INTEGER},
+    {"1_000_000_000_000", "1000000000000", LogicalType::BIGINT},
+    {"9_223_372_036_854_775_807", "9223372036854775807", LogicalType::BIGINT},
+    {"-9_223_372_036_854_775_808", "-9223372036854775808", LogicalType::BIGINT},
+    {"18_446_744_073_709_551_615", "18446744073709551615",
+     LogicalType::HUGEINT},
+    {"18_446_744_073_709_551_616", "18446744073709551616",
+     LogicalType::HUGEINT},
+    {"1_000_000_000_000_000_000_000_000_000_000_000_000_001",
+     "1000000000000000000000000000000000000001", LogicalType::BIGNUM}};
+  for (const auto& integer : integers) {
+    SCOPED_TRACE(integer.text);
+    const auto actual = Literal(LiteralKind::INTEGER, integer.text).ToValue();
+    const auto expected = Value(integer.value).DefaultCastAs(integer.type);
+    EXPECT_EQ(actual.type().ToString(), expected.type().ToString());
+    EXPECT_FALSE(duckdb::ValueOperations::DistinctFrom(actual, expected))
+      << actual.ToSQLString() << " vs " << expected.ToSQLString();
+  }
+  int64_t position = 0;
+  EXPECT_TRUE(Literal(LiteralKind::INTEGER, "1_0").TryGetInt64(position));
+  EXPECT_EQ(position, 10);
+  EXPECT_FALSE(Literal(LiteralKind::INTEGER, "9_223_372_036_854_775_808")
+                 .TryGetInt64(position));
 }
 
 TEST(LiteralTest, IntegerIsWrittenInDecimal) {

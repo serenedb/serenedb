@@ -142,8 +142,8 @@ uint32_t IoThreads() {
 }  // namespace
 
 Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
-  : _db{CreateDb(configure)},
-    _io{IoThreads()},
+  : _io{IoThreads()},
+    _db{CreateDb(configure)},
     _background{duckdb::TaskScheduler::GetScheduler(*_db),
                 duckdb::SchedulerClass::BACKGROUND} {
   SDB_ASSERT(!gInstance);
@@ -154,7 +154,6 @@ Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
 Runtime::~Runtime() {
   RequestStop();
   _background.Drain();
-  _io.Stop();
   log::SetLogger(nullptr);
   gInstance = nullptr;
 }

@@ -65,8 +65,8 @@ class Runtime final {
  private:
   inline static Runtime* gInstance = nullptr;
 
-  duckdb::shared_ptr<duckdb::DatabaseInstance> _db;
   network::IoThreadPool _io;
+  duckdb::shared_ptr<duckdb::DatabaseInstance> _db;
   DuckExecutor _background;
 };
 

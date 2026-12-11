@@ -75,7 +75,7 @@ class Refreshing {
           force = force && _current.get() == stale;
           continue;
         }
-        if (!force && now < _retry_at) {
+        if (now < _retry_at) {
           if (valid || !_failure) {
             return valid ? _current : nullptr;
           }

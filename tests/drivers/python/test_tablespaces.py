@@ -1244,7 +1244,7 @@ def test_a_lost_marker_response_is_retried(tmp_path: Path, kind: str) -> None:
         server = _Server(tmp_path / "data")
         try:
             assert server.wait_ready(), server.output()
-            fake.drop["PUT" if kind == "s3" else "PUT_BLOCK_LIST"] = 1
+            fake.drop["PUT" if kind == "s3" else "PUT_BLOB"] = 1
             if kind == "s3":
                 _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                                f"s3://bucket/marker-{tmp_path.name}")

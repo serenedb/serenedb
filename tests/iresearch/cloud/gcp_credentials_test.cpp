@@ -201,21 +201,21 @@ TEST(GcpCredentialsTest, RefreshesUserCredentialsThroughTheDefaultChain) {
     }
     return Reply{Token("ya29.user")};
   }};
-  const auto path =
-    directory.Write("adc.json", absl::StrCat(R"({"type": "authorized_user",
+  const auto json = absl::StrCat(R"({"type": "authorized_user",
         "client_id": "client.apps", "client_secret": "shh",
         "refresh_token": "1/refresh", "token_uri": ")",
-                                             server.Url("/token"), R"("})"));
+                                 server.Url("/token"), R"("})");
+  const auto path = directory.Write("adc.json", json);
   env.Set("GOOGLE_APPLICATION_CREDENTIALS", path);
-  auto source = FromFile(path);
   try {
-    source->Current();
+    FromJson(json)->Current();
     FAIL();
   } catch (const duckdb::IOException& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "no access_token"))
       << error.what();
   }
-  auto token = source->Refresh(nullptr);
+  auto source = FromFile(path);
+  auto token = source->Current();
   ASSERT_TRUE(token);
   EXPECT_EQ(token->value, "ya29.user");
   auto chained = FreshDefault();

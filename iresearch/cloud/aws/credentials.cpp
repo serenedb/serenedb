@@ -158,8 +158,7 @@ http::Response Send(http::Method method, std::string_view url,
   options.timeout = timeout;
   options.connect_timeout =
     std::min<std::chrono::milliseconds>(timeout, std::chrono::seconds{2});
-  options.retries = 1;
-  options.retry_wait = std::chrono::milliseconds{100};
+  options.retries = 0;
   const std::span<const char> piece{body};
   std::span<const std::span<const char>> pieces;
   if (!body.empty()) {
@@ -176,6 +175,14 @@ std::string Describe(const http::Response& response) {
   }
   return absl::StrCat("HTTP ", response.status, " ",
                       response.body.substr(0, 300));
+}
+
+std::string Refused(http::Method method, std::string_view url,
+                    const http::Response& response) {
+  return absl::StrCat(
+    http::MethodName(method), " ", url.substr(0, url.find('?')), ": ",
+    response.status == 0 ? response.error
+                         : absl::StrCat("HTTP ", response.status));
 }
 
 std::string SessionName(std::string_view requested) {
@@ -228,8 +235,8 @@ Credentials Container() {
   }
   auto response = Send(http::Method::Get, url, headers, {}, kTimeout);
   if (response.status != 200) {
-    Fail(absl::StrCat("Could not get AWS container credentials from ", url,
-                      ": ", Describe(response)));
+    Fail(absl::StrCat("Could not get AWS container credentials: ",
+                      Refused(http::Method::Get, url, response)));
   }
   return Require(ParseCredentialsJson(response.body), url);
 }
@@ -259,14 +266,15 @@ std::optional<Credentials> Instance() {
              absl::EqualsIgnoreCase(cloud::Env("AWS_EC2_METADATA_V1_DISABLED"),
                                     "true")) {
     Fail(absl::StrCat("Could not get an EC2 instance metadata token: ",
-                      Describe(token)));
+                      Refused(http::Method::Put,
+                              absl::StrCat(host, "/latest/api/token"), token)));
   }
   const auto roles_url =
     absl::StrCat(host, "/latest/meta-data/iam/security-credentials/");
   auto roles = Send(http::Method::Get, roles_url, headers, {}, kTimeout);
   if (roles.status != 200) {
     Fail(absl::StrCat("Could not list the EC2 instance's IAM roles: ",
-                      Describe(roles)));
+                      Refused(http::Method::Get, roles_url, roles)));
   }
   auto role =
     Trim(std::string_view{roles.body}.substr(0, roles.body.find('\n')));
@@ -276,8 +284,9 @@ std::optional<Credentials> Instance() {
   auto credentials =
     Send(http::Method::Get, roles_url + role, headers, {}, kTimeout);
   if (credentials.status != 200) {
-    Fail(absl::StrCat("Could not get the EC2 instance's AWS credentials: ",
-                      Describe(credentials)));
+    Fail(
+      absl::StrCat("Could not get the EC2 instance's AWS credentials: ",
+                   Refused(http::Method::Get, roles_url + role, credentials)));
   }
   return Require(ParseCredentialsJson(credentials.body), roles_url);
 }
@@ -898,22 +907,16 @@ std::optional<Credentials> Provider::Fetch() {
 std::shared_ptr<Provider> SharedProvider(const ChainOptions& options) {
   static absl::NoDestructor<absl::Mutex> mutex;
   static absl::NoDestructor<
-    containers::NodeHashMap<ChainOptions, std::weak_ptr<Provider>>>
+    containers::NodeHashMap<ChainOptions, std::shared_ptr<Provider>>>
     providers;
   absl::MutexLock lock{mutex.get()};
   auto& slot = (*providers)[options];
-  if (auto provider = slot.lock()) {
-    return provider;
+  if (!slot) {
+    slot = std::make_shared<Provider>(options);
   }
-  auto provider = std::make_shared<Provider>(options);
-  slot = provider;
-  return provider;
+  return slot;
 }
 
-Provider& DefaultProvider() {
-  static absl::NoDestructor<std::shared_ptr<Provider>> provider{
-    SharedProvider({})};
-  return **provider;
-}
+Provider& DefaultProvider() { return *SharedProvider({}); }
 
 }  // namespace irs::aws

@@ -25,6 +25,8 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iterator>
@@ -87,9 +89,28 @@ class Objects {
     const auto& method = line[0];
     auto path = line[1].substr(0, line[1].find('?'));
     if (method == "PUT") {
-      _objects[path] = body;
-      return Reply{
-        "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+      const auto copy = head.find("\r\nx-amz-copy-source: ");
+      if (copy == std::string::npos) {
+        _objects[path] = body;
+        return Reply{
+          "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+      }
+      const auto begin =
+        copy + std::string_view{"\r\nx-amz-copy-source: "}.size();
+      const auto source = head.substr(begin, head.find("\r\n", begin) - begin);
+      auto it = _objects.find(source);
+      if (it == _objects.end()) {
+        return Reply{"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"};
+      }
+      _objects[path] = it->second;
+      constexpr std::string_view kCopied =
+        "<CopyObjectResult><ETag>\"copy\"</ETag></CopyObjectResult>";
+      return Reply{absl::StrCat("HTTP/1.1 200 OK\r\nContent-Length: ",
+                                kCopied.size(), "\r\n\r\n", kCopied)};
+    }
+    if (method == "DELETE") {
+      _objects.erase(path);
+      return Reply{"HTTP/1.1 204 No Content\r\n\r\n"};
     }
     auto it = _objects.find(path);
     if (it == _objects.end()) {
@@ -358,6 +379,34 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
     EXPECT_FALSE(absl::StrContains(requests[i].head, "\r\nRange: "))
       << requests[i].head;
   }
+}
+
+TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
+  Objects store;
+  store.Add("/bucket/dir/from.txt", "moved");
+  auto connection = Runtime::Get().CreateConnection();
+  Execute(
+    *connection,
+    absl::StrCat("CREATE SECRET httpfs_move (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION 'us-east-1', ENDPOINT '",
+                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
+  auto& context = *connection->context;
+  context.RunFunctionInTransaction([&] {
+    duckdb::FileSystem::GetFileSystem(context).MoveFile(
+      "s3://bucket/dir/from.txt", "s3://bucket/dir/to.txt");
+  });
+  {
+    const auto output = Execute(
+      *connection, "SELECT content FROM read_text('s3://bucket/dir/to.txt')");
+    EXPECT_TRUE(absl::StrContains(output, "moved")) << output;
+  }
+  Execute(*connection, "DROP SECRET httpfs_move");
+  bool copied = false;
+  for (const auto& seen : store.Requests()) {
+    copied |= seen.method == "PUT" &&
+              Has(seen, "x-amz-copy-source: /bucket/dir/from.txt");
+  }
+  EXPECT_TRUE(copied);
 }
 
 TEST(HttpfsTest, SendsRequestsThroughTheProxy) {

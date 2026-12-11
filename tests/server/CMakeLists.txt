@@ -52,6 +52,7 @@ add_library(
     search_log_entry_test.cpp
     search_store_version_test.cpp
     search_table_changes_test.cpp
+    secure_view_leakproof_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
     stack_trace_test.cpp

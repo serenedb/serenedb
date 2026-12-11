@@ -1,0 +1,265 @@
+statement ok
+DROP ROLE IF EXISTS esvl_reader;
+
+
+statement ok
+CREATE ROLE esvl_reader LOGIN PASSWORD 'esvl_pw';
+
+
+statement ok
+CREATE TABLE esvl_data (id INT, setting TEXT, typmod INT, ts TIMESTAMP, j JSON);
+
+
+statement ok
+INSERT INTO esvl_data VALUES (1, 'search_path', -1, '2020-01-01', '{"a":"x"}'), (2, 'esvl_hidden_value', 12345, '1500-06-15', '{"a":"\u0000"}'), (3, 'TimeZone', -1, '2021-01-01', '{"a":"y"}');
+
+
+statement ok
+CREATE TABLE esvl_allowed (id INT);
+
+
+statement ok
+INSERT INTO esvl_allowed VALUES (1), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvl_joined AS SELECT d.id, d.setting, d.typmod, d.ts, d.j FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id;
+
+
+statement ok
+GRANT SELECT ON esvl_joined TO esvl_reader;
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE lower(setting) = 'timezone';
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE starts_with(setting, 'search') AND md5(setting) = md5('search_path');
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE id IN (1, 2) OR (typmod::BIGINT > 0 AND setting IS NOT NULL);
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+statement error
+SELECT count(*) AS n FROM esvl_joined WHERE CASE WHEN id = 3 THEN true ELSE setting::INT IS NULL END;
+----
+db error: ERROR: Could not convert string 'search_path' to INT32 when casting from source column setting
+
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE setting LIKE 'esvl\';
+----
+n
+0
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE date_bin('1 day', ts, '294000-01-01') IS NOT NULL;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE j->>'a' IS NOT NULL;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE j->>'a' BETWEEN 'a' AND 'z';
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE jsonin(CASE WHEN setting LIKE 'esvl_h%' THEN 'x' ELSE '1' END) IS NOT NULL;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE ts_explain_json(CASE WHEN setting LIKE 'esvl_h%' THEN 1::VARIANT END) IS NULL;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE CASE WHEN setting LIKE 'esvl_h%' THEN to_tsquery(setting) IS NULL ELSE true END;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_joined WHERE CASE WHEN setting LIKE 'esvl_h%' THEN pg_current_xact_id() IS NULL ELSE true END;
+----
+n
+2
+
+
+statement ok
+CREATE SECURE VIEW esvl_computed AS SELECT d.id, d.j->>'a' AS a, md5(d.setting) AS h FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id;
+
+
+statement ok
+CREATE SECURE VIEW esvl_grouped AS SELECT d.j->>'a' AS a, count(*) AS n FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id GROUP BY d.j->>'a';
+
+
+statement ok
+CREATE SECURE VIEW esvl_united AS SELECT d.id, d.j->>'a' AS a FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id UNION ALL SELECT 0, 'z';
+
+
+statement ok
+CREATE SECURE VIEW esvl_intersected AS SELECT d.id, d.j->>'a' AS a FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id INTERSECT SELECT id, 'x' FROM esvl_allowed;
+
+
+statement ok
+CREATE SECURE VIEW esvl_excepted AS SELECT d.id, d.j->>'a' AS a FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id EXCEPT SELECT 1, 'x';
+
+
+statement ok
+GRANT SELECT ON esvl_computed, esvl_grouped, esvl_united, esvl_intersected, esvl_excepted TO esvl_reader;
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_computed WHERE a IS NOT NULL;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT id FROM esvl_computed WHERE h = md5('TimeZone');
+----
+id
+3
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT n FROM esvl_grouped WHERE a = 'x';
+----
+n
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_united WHERE a <> 'z' AND id > 0;
+----
+n
+2
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT id FROM esvl_intersected WHERE a IS NOT NULL;
+----
+id
+1
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT id FROM esvl_excepted WHERE a IS NOT NULL;
+----
+id
+3
+
+
+statement ok
+CREATE SEQUENCE esvl_seq;
+
+
+statement ok
+CREATE SECURE VIEW esvl_counted AS SELECT d.id, nextval('esvl_seq') AS n FROM esvl_data d JOIN esvl_allowed a ON d.id = a.id;
+
+
+statement ok
+GRANT SELECT ON esvl_counted TO esvl_reader;
+
+
+statement ok
+GRANT USAGE ON SEQUENCE esvl_seq TO esvl_reader;
+
+
+connection c_esvl user=esvl_reader password=esvl_pw
+query
+SELECT count(*) AS n FROM esvl_counted WHERE n > 0;
+----
+n
+2
+
+
+query
+SELECT nextval('esvl_seq') AS n;
+----
+n
+3
+
+
+statement ok
+DROP VIEW esvl_counted;
+
+
+statement ok
+DROP SEQUENCE esvl_seq;
+
+
+statement ok
+DROP VIEW esvl_excepted;
+
+
+statement ok
+DROP VIEW esvl_intersected;
+
+
+statement ok
+DROP VIEW esvl_united;
+
+
+statement ok
+DROP VIEW esvl_grouped;
+
+
+statement ok
+DROP VIEW esvl_computed;
+
+
+statement ok
+DROP VIEW esvl_joined;
+
+
+statement ok
+DROP ROLE esvl_reader;

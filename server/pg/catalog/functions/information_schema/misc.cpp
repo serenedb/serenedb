@@ -124,9 +124,10 @@ void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader) {
     RegisterScalar(loader, information_schema, name, CONSISTENT, nullptr,
                    {duckdb::ScalarFunction{{oid, int4}, int4, function}});
   }
-  RegisterScalar(
-    loader, information_schema, "_pg_interval_type", CONSISTENT, nullptr,
-    {duckdb::ScalarFunction{{oid, int4}, text, IntervalTypeFunction}});
+  duckdb::ScalarFunction interval_type{{oid, int4}, text, IntervalTypeFunction};
+  interval_type.SetFallible();
+  RegisterScalar(loader, information_schema, "_pg_interval_type", CONSISTENT,
+                 nullptr, {interval_type});
   RegisterScalar(
     loader, information_schema, "_pg_index_position", CONSISTENT_WITHIN_QUERY,
     InitSession,

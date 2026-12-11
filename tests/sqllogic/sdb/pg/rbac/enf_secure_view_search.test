@@ -1,0 +1,584 @@
+statement ok
+DROP ROLE IF EXISTS esvs_reader;
+
+
+statement ok
+CREATE ROLE esvs_reader LOGIN PASSWORD 'esvs_pw';
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY esvs_text AS split_text() | normalize_tokens('en_US.UTF-8', accent := false) WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY esvs_geo AS encode_geojson();
+
+
+statement ok
+CREATE TABLE esvs_docs (id INTEGER PRIMARY KEY, owner TEXT, body TEXT, setting TEXT, geo JSON, emb FLOAT[3]);
+
+
+statement ok
+CREATE INDEX esvs_idx ON esvs_docs USING inverted (id, owner, body esvs_text, setting, geo esvs_geo, emb ivf (metric = 'l2'));
+
+
+statement ok
+INSERT INTO esvs_docs VALUES (1, 'esvs_reader', 'alpha bravo secres', '11', '{"type":"Point","coordinates":[10,10]}', [1,0,0]), (2, 'boss', 'alpha secret', 'hidden_value', '{"type":"Point","coordinates":[20,20]}', [1,0,0]), (3, 'esvs_reader', 'charlie delta', '33', '{"type":"Point","coordinates":[30,30]}', [0,1,0]), (4, 'boss', 'alpha alpha alpha', '44', '{"type":"Point","coordinates":[10,10]}', [1,0,0]);
+
+
+statement ok
+VACUUM esvs_docs;
+
+
+statement ok
+CREATE TABLE esvs_allowed (id INT);
+
+
+statement ok
+INSERT INTO esvs_allowed VALUES (1), (3);
+
+
+statement ok
+CREATE SECURE VIEW esvs_all AS SELECT id, body FROM esvs_idx;
+
+
+statement ok
+CREATE SECURE VIEW esvs_own AS SELECT id, body, setting, geo, emb FROM esvs_idx WHERE owner = current_user;
+
+
+statement ok
+CREATE SECURE VIEW esvs_joined AS SELECT i.id, i.body, i.setting FROM esvs_idx i JOIN esvs_allowed a ON i.id = a.id;
+
+
+statement ok
+CREATE SECURE VIEW esvs_nested AS SELECT id, body FROM esvs_own WHERE id < 100;
+
+
+statement ok
+CREATE SECURE VIEW esvs_scored AS SELECT id, body, setting, bm25(i.tableoid) AS score FROM esvs_idx i WHERE owner = current_user;
+
+
+statement ok
+CREATE SECURE VIEW esvs_plain AS SELECT d.id, d.body, d.setting FROM esvs_allowed a JOIN (SELECT id, upper(body) AS body, setting FROM esvs_docs) d ON d.id = a.id;
+
+
+statement ok
+CREATE SECURE VIEW esvs_first AS SELECT id, body FROM esvs_idx ORDER BY id LIMIT 1;
+
+
+statement ok
+CREATE SECURE VIEW esvs_distance AS SELECT id, body, setting, emb <-> '[1,0,0]'::FLOAT[3] AS dist FROM esvs_idx WHERE owner = current_user;
+
+
+statement ok
+CREATE SECURE VIEW esvs_series AS SELECT i AS id, i::TEXT AS body FROM range(3) t(i);
+
+
+statement ok
+GRANT SELECT ON esvs_all, esvs_own, esvs_joined, esvs_nested, esvs_scored, esvs_plain, esvs_first, esvs_distance, esvs_series TO esvs_reader;
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_all WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+2
+4
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_nested WHERE body @@ ts_phrase('alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT count(*) AS n FROM esvs_own WHERE body @@ ts_phrase('alpha');
+----
+n
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT count(*) AS n FROM esvs_own WHERE body @@ ts_phrase('secret');
+----
+n
+0
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') ORDER BY id DESC LIMIT 1;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE NOT (body @@ ts_phrase('alpha')) ORDER BY id;
+----
+id
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') OR id = 3 ORDER BY id;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') AND setting::INT = 11;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') OR setting::INT = 33;
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT count(*) AS n FROM esvs_joined WHERE body @@ ts_phrase('alpha');
+----
+n
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT count(*) AS n FROM esvs_joined WHERE body @@ ts_phrase('secret');
+----
+n
+0
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') ORDER BY id DESC LIMIT 1;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE NOT (body @@ ts_phrase('alpha')) ORDER BY id;
+----
+id
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') OR id = 3 ORDER BY id;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') AND setting::INT = 11;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') OR setting::INT = 33;
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase('alpha') OR setting::INT = 33 OR id = 3;
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_distance WHERE body @@ ts_phrase('alpha') OR md5(setting) = md5('33') ORDER BY id;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_series WHERE body @@ ts_phrase('1');
+----
+db error: ERROR: a search condition on a secure view needs an inverted index that answers it
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE phrase_matches(body, 'alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE has_all_tokens(body, ['alpha', 'bravo']) ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE has_any_tokens(body, ['alpha', 'secret']) ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE ngram_matches(body, 'alpha') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE levenshtein_matches(body, 'alphb', 1) ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE ST_Intersects(geo, '{"type":"Point","coordinates":[10,10]}') ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[10,10]}') < 1000 ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE ST_Distance_Between(geo, '{"type":"Point","coordinates":[10,10]}', 0, 1000) ORDER BY id;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_phrase('alpha') ORDER BY emb <-> '[1,0,0]'::FLOAT[3] LIMIT 5;
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id, score > 0 AS scored FROM esvs_scored WHERE body @@ ts_phrase('alpha') ORDER BY score DESC LIMIT 1;
+----
+id	scored
+1	t
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT count(*) AS n, count(DISTINCT score) AS scores FROM (SELECT score FROM esvs_scored WHERE id = 1 UNION ALL SELECT score FROM esvs_scored WHERE setting = '11' UNION ALL SELECT score FROM esvs_scored WHERE body @@ ts_phrase('alpha') UNION ALL SELECT score FROM esvs_scored WHERE body @@ ts_starts_with('sec'));
+----
+n	scores
+4	1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id, score > 0 AS scored FROM esvs_scored WHERE body @@ ts_phrase('secret');
+----
+id	scored
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+SET sdb_levenshtein_max_terms = 1;
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_levenshtein('secret', 1);
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE body @@ ts_levenshtein('secret', 1);
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+PREPARE esvs_own_fuzzy(TEXT) AS SELECT id FROM esvs_own WHERE levenshtein_matches(body, $1, 1);
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_own_fuzzy('secret');
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+PREPARE esvs_joined_fuzzy(TEXT) AS SELECT id FROM esvs_joined WHERE levenshtein_matches(body, $1, 1);
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_joined_fuzzy('secret');
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_own WHERE body @@ ts_levenshtein('secret', 1) OR setting = '33' ORDER BY emb <-> '[1,0,0]'::FLOAT[3] LIMIT 5;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+RESET sdb_levenshtein_max_terms;
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE CASE WHEN setting = 'hidden_value' THEN body @@ ts_phrase('alpha') ELSE true END ORDER BY id;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE setting = 'hidden_value' AND body @@ ts_phrase('alpha');
+----
+id
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_plain WHERE setting = 'hidden_value' AND body @@ ts_phrase('alpha');
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE CASE WHEN setting = 'no_such_value' THEN body @@ ts_phrase('alpha') ELSE true END ORDER BY id;
+----
+id
+1
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+SELECT id FROM esvs_joined WHERE setting = 'no_such_value' AND body @@ ts_phrase('alpha');
+----
+id
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_plain WHERE setting = 'no_such_value' AND body @@ ts_phrase('alpha');
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_first WHERE body @@ ts_phrase('alpha');
+----
+db error: ERROR: a search condition on a secure view needs an inverted index that answers it
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase(setting);
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement error
+SELECT id FROM esvs_joined WHERE body @@ ts_phrase(random()::TEXT);
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+PREPARE esvs_own_q(TEXT) AS SELECT id FROM esvs_own WHERE body @@ ts_phrase($1) ORDER BY id;
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_own_q('alpha');
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_own_q('secret');
+----
+id
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_own_q('charlie');
+----
+id
+3
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+statement ok
+PREPARE esvs_joined_q(TEXT) AS SELECT id FROM esvs_joined WHERE body @@ ts_phrase($1) ORDER BY id;
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_joined_q('alpha');
+----
+id
+1
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_joined_q('secret');
+----
+id
+
+
+connection c_esvs user=esvs_reader password=esvs_pw
+query
+EXECUTE esvs_joined_q('charlie');
+----
+id
+3
+
+
+statement ok
+DROP VIEW esvs_series;
+
+
+statement ok
+DROP VIEW esvs_distance;
+
+
+statement ok
+DROP VIEW esvs_first;
+
+
+statement ok
+DROP VIEW esvs_plain;
+
+
+statement ok
+DROP VIEW esvs_scored;
+
+
+statement ok
+DROP VIEW esvs_nested;
+
+
+statement ok
+DROP VIEW esvs_joined;
+
+
+statement ok
+DROP VIEW esvs_own;
+
+
+statement ok
+DROP VIEW esvs_all;
+
+
+statement ok
+DROP TABLE esvs_allowed;
+
+
+statement ok
+DROP TABLE esvs_docs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY esvs_geo;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY esvs_text;
+
+
+statement ok
+DROP ROLE esvs_reader;

@@ -190,6 +190,7 @@ void RegisterFormatTypeFunctions(duckdb::ExtensionLoader& loader) {
   // typmod nulls the whole result before the function runs.
   format_type_fn.SetNullHandling(
     duckdb::FunctionNullHandling::SPECIAL_HANDLING);
+  format_type_fn.SetFallible();
   RegisterScalar(loader, irs::StaticStrings::kPgCatalogSchema, "format_type",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
                  InitSession, {format_type_fn});

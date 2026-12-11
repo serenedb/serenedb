@@ -101,6 +101,7 @@ unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input) {
 	if (!key_child->HasParameter() && !key_child->IsFoldable()) {
 		bound_function.SetFunctionCallback(CurrentSettingDynamic);
 		bound_function.SetReturnType(LogicalType::VARCHAR);
+		bound_function.SetFallible();
 		return make_uniq<FunctionSettingsBindData>(std::move(function_path));
 	}
 

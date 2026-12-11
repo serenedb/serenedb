@@ -81,7 +81,7 @@ CatalogSearchEntry CatalogSearchEntry::ParseInternal(std::string_view input, idx
 	idx_t quoted_size = 0;
 	bool finished = false;
 normal:
-	idx = input.size() - absl::StripLeadingAsciiWhitespace(std::string_view(input).substr(idx)).size();
+	idx = input.size() - absl::StripLeadingAsciiWhitespace(input.substr(idx)).size();
 	for (; idx < input.size();) {
 		if (input[idx] == '"') {
 			string quoted;

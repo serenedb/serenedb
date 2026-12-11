@@ -34,8 +34,7 @@ CSVErrorHandler::CSVErrorHandler(bool ignore_errors_p, idx_t reject_tolerance_p)
 void CSVErrorHandler::ThrowCopyError(const CSVError &csv_error) {
 	const auto context = CopyContext(absl::StrCat("COPY ", csv_error.copy_table), GetLineInternal(csv_error.error_info),
 	                                 csv_error.copy_column, csv_error.copy_has_value, csv_error.copy_value);
-	duckdb::ThrowCopyError(csv_error.sqlstate.c_str(), csv_error.error_message, context, csv_error.detail,
-	                       csv_error.hint);
+	duckdb::ThrowCopyError(csv_error.sqlstate, csv_error.error_message, context, csv_error.detail, csv_error.hint);
 }
 
 void CSVErrorHandler::ThrowOverRejectLimit() {

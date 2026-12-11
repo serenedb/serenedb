@@ -281,7 +281,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 
 	if (StringUtil::StartsWith(type, "MAP(") && StringUtil::EndsWith(type, ")")) {
 		// map - recurse
-		const auto map_args = std::string_view(type).substr(4, type.size() - 5);
+		const auto map_args = type.substr(4, type.size() - 5);
 		vector<string> map_args_vect = StringUtil::SplitWithParentheses(map_args);
 		if (map_args_vect.size() != 2) {
 			throw InternalException("Ill formatted map type: '%s'", type);
@@ -295,7 +295,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 
 	if (StringUtil::StartsWith(type, "UNION(") && StringUtil::EndsWith(type, ")")) {
 		// union - recurse
-		const auto union_members_str = std::string_view(type).substr(6, type.size() - 7);
+		const auto union_members_str = type.substr(6, type.size() - 7);
 		vector<string> union_members_vect = StringUtil::SplitWithParentheses(union_members_str);
 		child_list_t<LogicalType> union_members;
 		for (idx_t member_idx = 0; member_idx < union_members_vect.size(); member_idx++) {
@@ -322,7 +322,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 
 	if (StringUtil::StartsWith(type, "STRUCT(") && StringUtil::EndsWith(type, ")")) {
 		// struct - recurse
-		const auto struct_members_str = std::string_view(type).substr(7, type.size() - 8);
+		const auto struct_members_str = type.substr(7, type.size() - 8);
 		vector<string> struct_members_vect = StringUtil::SplitWithParentheses(struct_members_str);
 		child_list_t<LogicalType> struct_members;
 		for (idx_t member_idx = 0; member_idx < struct_members_vect.size(); member_idx++) {

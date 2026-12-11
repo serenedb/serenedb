@@ -183,16 +183,16 @@ struct ParquetMetadataLocalState : public LocalTableFunctionState {
 
 template <class T>
 static string ConvertParquetElementToString(T &&entry) {
-	duckdb::stringstream ss;
+	std::ostringstream ss;
 	ss << entry;
-	return ss.str();
+	return std::move(ss).str();
 }
 
 template <class T>
 static string PrintParquetElementToString(T &&entry) {
-	duckdb::stringstream ss;
+	std::ostringstream ss;
 	ThriftPrint(ss, entry);
-	return ss.str();
+	return std::move(ss).str();
 }
 
 template <class T>

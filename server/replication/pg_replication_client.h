@@ -42,7 +42,6 @@
 #include <yaclib/coro/task.hpp>
 
 #include "query/prepared_cache.h"
-#include "replication/conninfo.h"
 #include "replication/pgoutput.h"
 #include "replication/publisher_session.h"
 #include "replication/repl_source.h"

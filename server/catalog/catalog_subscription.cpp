@@ -32,6 +32,7 @@
 #include <iresearch/parser/parsed_data/alter_subscription_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/pg/conninfo.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -45,7 +46,6 @@
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
 #include "pg/types/pg_lsn.h"
-#include "replication/conninfo.h"
 #include "replication/publisher_session.h"
 #include "replication/subscription_engine.h"
 
@@ -284,7 +284,7 @@ void RequirePasswordOption(const duckdb::RoleAccess& role,
 
 void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
                      bool must_use_password) {
-  if (replication::NamesServerFiles(conninfo) &&
+  if (irs::pg::NamesServerFiles(conninfo) &&
       !duckdb::Check<duckdb::AclMode::Usage>(
         role, duckdb::PrivilegeTarget::Role(
                 duckdb::RoleCapability::ReadServerFiles))) {
@@ -295,7 +295,7 @@ void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
                  "role may use the passfile, service and SSL file options."));
   }
   if (must_use_password &&
-      replication::ParseConnInfo(conninfo, false).password.empty()) {
+      irs::pg::ParseConnInfo(conninfo, false).password.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
                     ERR_MSG("password is required"),
                     ERR_DETAIL("Non-superuser subscriptions must set a "
@@ -316,7 +316,7 @@ replication::PublisherResult CallPublisher(
   auto& context = conn_ctx;
   const auto owner = info.permissions.owner;
   const bool superuser = duckdb::Role(context, owner).is_superuser;
-  auto conninfo = replication::ParseConnInfo(info.conninfo, superuser);
+  auto conninfo = irs::pg::ParseConnInfo(info.conninfo, superuser);
   if (conninfo.user.empty()) {
     conninfo.user = RolesOf(&context)->NameOf(owner);
   }

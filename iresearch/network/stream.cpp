@@ -25,6 +25,8 @@
 #include <absl/synchronization/notification.h>
 #include <absl/time/time.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/x509v3.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -270,6 +272,38 @@ void Consume(Stream::Buffers& rest, size_t bytes) noexcept {
 }
 
 }  // namespace
+
+std::string EndPointBinding(X509* certificate) {
+  if (certificate == nullptr) {
+    return {};
+  }
+  int hash = NID_undef;
+  if (X509_get_signature_info(certificate, &hash, nullptr, nullptr, nullptr) ==
+        0 ||
+      hash == NID_undef || hash == NID_md5 || hash == NID_sha1) {
+    hash = NID_sha256;
+  }
+  const EVP_MD* digest = EVP_get_digestbynid(hash);
+  if (digest == nullptr) {
+    digest = EVP_sha256();
+  }
+  unsigned char* der = nullptr;
+  const int der_size = i2d_X509(certificate, &der);
+  if (der_size <= 0) {
+    return {};
+  }
+  std::string binding(EVP_MAX_MD_SIZE, '\0');
+  unsigned int size = 0;
+  const int ok = EVP_Digest(der, static_cast<size_t>(der_size),
+                            reinterpret_cast<unsigned char*>(binding.data()),
+                            &size, digest, nullptr);
+  OPENSSL_free(der);
+  if (ok == 0) {
+    return {};
+  }
+  binding.resize(size);
+  return binding;
+}
 
 Stream::Stream(IoExecutor& io) : _io{io}, _socket{io.Context()} {}
 

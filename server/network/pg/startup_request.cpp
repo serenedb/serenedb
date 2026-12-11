@@ -25,10 +25,9 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <iresearch/pg/protocol.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-
-#include "pg/protocol.h"
 
 namespace sdb::network::pg {
 namespace {

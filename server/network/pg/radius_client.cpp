@@ -30,13 +30,12 @@
 #include <chrono>
 #include <cstring>
 #include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
 #include <string>
 #include <yaclib/coro/await.hpp>
 #include <yaclib/coro/coro.hpp>
-
-#include "network/credentials.h"
 
 namespace sdb::network::pg {
 namespace {
@@ -82,7 +81,7 @@ Digest HmacMd5(std::string_view key, std::string_view data) {
 }
 
 bool Matches(std::string_view received, const Digest& expected) {
-  return ConstantTimeEqual(
+  return irs::pg::ConstantTimeEqual(
     {reinterpret_cast<const uint8_t*>(received.data()), received.size()},
     expected);
 }
@@ -238,7 +237,7 @@ yaclib::Task<Outcome> Transact(asio_ns::io_context& io, std::string_view server,
   }
   const auto target = endpoints.begin()->endpoint();
   Digest authenticator;
-  if (!RandomBytes(authenticator)) {
+  if (!irs::pg::RandomBytes(authenticator)) {
     SDB_INFO(GENERAL, "could not generate random encryption vector");
     co_return Outcome::Error;
   }

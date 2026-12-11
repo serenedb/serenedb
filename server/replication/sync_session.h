@@ -35,7 +35,6 @@
 #include <yaclib/async/promise.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "replication/conninfo.h"
 #include "replication/publisher_session.h"
 
 namespace duckdb {
@@ -58,7 +57,7 @@ struct ReplicationTarget {
   duckdb::idx_t database_oid = 0;
   std::string database_name;
   std::string subscription_name;
-  ConnInfo conninfo;
+  irs::pg::ConnInfo conninfo;
   std::vector<std::string> publications;
   std::string slot_name;
   bool binary = false;

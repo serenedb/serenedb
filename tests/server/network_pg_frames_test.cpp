@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/common/types.hpp>
+#include <iresearch/pg/protocol.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -29,7 +30,6 @@
 #include <vector>
 
 #include "network/pg/wire_frames.h"
-#include "pg/protocol.h"
 #include "server/utils/message_buffer.h"
 
 using namespace sdb;

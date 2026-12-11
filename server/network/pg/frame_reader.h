@@ -25,12 +25,12 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/string_utils.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "network/pg/pg_frame_codec.h"
 #include "server/utils/message_buffer.h"
 
 namespace sdb::network::pg {
@@ -45,7 +45,7 @@ struct Frame {
   std::string_view payload;
   size_t recv_consume = 0;
   char type = 0;
-  FrameStatus status = FrameStatus::NeedMore;
+  irs::pg::FrameStatus status = irs::pg::FrameStatus::NeedMore;
 };
 
 // Synchronous frame assembler over the io->duck recv channel. It turns buffered
@@ -58,7 +58,7 @@ class FrameReader {
   explicit FrameReader(message::Buffer& recv) noexcept : _recv{recv} {}
 
   // A frame; status == NeedMore when more bytes are needed.
-  Frame TryAssemble(FrameKind kind, uint32_t max_len);
+  Frame TryAssemble(irs::pg::FrameKind kind, uint32_t max_len);
 
   // Apply a borrowed frame's pending recv consume (no-op once linearized).
   void Consume(const Frame& frame) noexcept {
@@ -77,8 +77,8 @@ class FrameReader {
     }
   }
 
-  std::optional<size_t> PeekTotalLength(FrameKind kind) const {
-    const size_t offset = kind == FrameKind::Typed ? 1 : 0;
+  std::optional<size_t> PeekTotalLength(irs::pg::FrameKind kind) const {
+    const size_t offset = kind == irs::pg::FrameKind::Typed ? 1 : 0;
     const size_t header = offset + sizeof(uint32_t);
     if (_recv.ReadableSize() < header) {
       return std::nullopt;
@@ -94,21 +94,22 @@ class FrameReader {
   std::string _scratch;
 };
 
-inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
-  const size_t offset = kind == FrameKind::Typed ? 1 : 0;
+inline Frame FrameReader::TryAssemble(irs::pg::FrameKind kind,
+                                      uint32_t max_len) {
+  const size_t offset = kind == irs::pg::FrameKind::Typed ? 1 : 0;
   // Fast path: the head chunk holds the whole frame -- borrow it in place.
   // Front() refreshes the readable watermark itself; an empty/short head parses
   // as NeedMore, so a separate Readable() pre-check is redundant.
-  const auto parsed = ParseFrame(_recv.Front(), kind, max_len);
-  if (parsed.status == FrameStatus::Ok) {
+  const auto parsed = irs::pg::ParseFrame(_recv.Front(), kind, max_len);
+  if (parsed.status == irs::pg::FrameStatus::Ok) {
     return Frame{
       .payload = parsed.payload,
       .recv_consume = parsed.consumed,
       .type = parsed.type,
-      .status = FrameStatus::Ok,
+      .status = irs::pg::FrameStatus::Ok,
     };
   }
-  if (parsed.status != FrameStatus::NeedMore) {
+  if (parsed.status != irs::pg::FrameStatus::NeedMore) {
     return Frame{.status = parsed.status};
   }
   // Front() is head-chunk-only, so a frame spanning recv chunks parses as
@@ -117,10 +118,10 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
   if (const auto total = PeekTotalLength(kind)) {
     const auto length = *total - offset;
     if (length < sizeof(uint32_t)) {
-      return Frame{.status = FrameStatus::Malformed};
+      return Frame{.status = irs::pg::FrameStatus::Malformed};
     }
     if (length > max_len) {
-      return Frame{.status = FrameStatus::TooLarge};
+      return Frame{.status = irs::pg::FrameStatus::TooLarge};
     }
     if (_recv.ReadableSize() >= *total) {
       // Uninitialized resize -- CopyInto overwrites every byte, so skip the
@@ -129,7 +130,7 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
       CopyInto(reinterpret_cast<uint8_t*>(_scratch.data()), *total);
       _recv.Consume(*total);
       const std::string_view flat{_scratch.data(), *total};
-      const auto split = ParseFrame(flat, kind, max_len);
+      const auto split = irs::pg::ParseFrame(flat, kind, max_len);
       return Frame{
         .payload = split.payload,
         .type = split.type,

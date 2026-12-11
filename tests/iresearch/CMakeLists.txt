@@ -224,6 +224,10 @@ add_library(
     utils/regexp_utils_test.cpp
     network/http_client_test.cpp
     network/io_thread_pool_test.cpp
+    pg/conninfo_test.cpp
+    pg/handshake_test.cpp
+    pg/scram_test.cpp
+    pg/wire_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/serializer_tests.cpp

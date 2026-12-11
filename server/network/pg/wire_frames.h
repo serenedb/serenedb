@@ -92,9 +92,6 @@ void WriteCopyHeader(message::Buffer& out,
 // The int16 -1 PGCOPY trailer as its own CopyData frame (end of the rows).
 void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header);
 
-// CopyDone ('c'): ends the CopyData stream after the trailer.
-void WriteCopyDone(message::Buffer& out);
-
 void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
@@ -108,11 +105,6 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
 void WriteCommandComplete(message::Buffer& out, const sdb::pg::CommandTag& tag,
                           uint64_t rows);
 
-// A body-less frame (5 bytes: type + length 4), e.g. ParseComplete '1',
-// BindComplete '2', CloseComplete '3', NoData 'n', EmptyQueryResponse 'I',
-// PortalSuspended 's'.
-void WriteEmptyFrame(message::Buffer& out, char type);
-
 void WriteParameterDescription(message::Buffer& out,
                                std::span<const uint64_t> oids);
 
@@ -121,19 +113,6 @@ void WriteFatalResponse(message::Buffer& out,
 
 void WriteErrorResponse(message::Buffer& out,
                         const irs::pg::SqlErrorData& error);
-
-irs::pg::SqlErrorData ParseErrorResponse(std::string_view body);
-
-void WriteSslRequest(message::Buffer& out);
-void WriteStartupMessage(
-  message::Buffer& out,
-  std::span<const std::pair<std::string_view, std::string_view>> parameters);
-void WriteQuery(message::Buffer& out, std::string_view query);
-void WritePasswordMessage(message::Buffer& out, std::string_view password);
-void WriteSaslInitialResponse(message::Buffer& out, std::string_view mechanism,
-                              std::string_view data);
-void WriteSaslResponse(message::Buffer& out, std::string_view data);
-void WriteCopyData(message::Buffer& out, std::string_view data);
 
 void WriteNoticeResponse(message::Buffer& out,
                          const irs::pg::SqlErrorData& notice);

@@ -50,6 +50,8 @@
 #include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction_context.hpp>
@@ -86,7 +88,6 @@
 #include "network/gate.h"
 #include "network/pg/frame_reader.h"
 #include "network/pg/hba.h"
-#include "network/pg/pg_frame_codec.h"
 #include "network/pg/protocol_state.h"
 #include "network/pg/startup_request.h"
 #include "network/pg/wire_collector.h"
@@ -95,7 +96,6 @@
 #include "pg/connection_context.h"
 #include "pg/copy_in_batches.h"
 #include "pg/deserialize.h"
-#include "pg/protocol.h"
 #include "pg/serialize.h"
 #include "pg/types/mapping.h"
 #include "server/utils/message_buffer.h"
@@ -245,7 +245,7 @@ class PgWireSession
 
     size_t Write(std::string_view bytes) final {
       if (!_session.SendBroken()) {
-        WriteCopyData(_session._send, bytes);
+        irs::pg::WriteCopyData(_session._send, bytes);
       }
       return _session._send.TotalCommitted();
     }
@@ -292,8 +292,8 @@ class PgWireSession
   // Each wraps the shared frame assembler (_frames) with its own wait:
   // NextFrame (RecvLoop startup phase: socket reads), AwaitFrame (SessionTask:
   // park).
-  yaclib::Task<Frame> NextFrame(FrameKind kind, uint32_t max_len);
-  yaclib::Task<Frame> AwaitFrame(FrameKind kind, uint32_t max_len);
+  yaclib::Task<Frame> NextFrame(irs::pg::FrameKind kind, uint32_t max_len);
+  yaclib::Task<Frame> AwaitFrame(irs::pg::FrameKind kind, uint32_t max_len);
   void DrainNotices();
   void ReportChangedParameters();
   void ReportParameter(std::string_view name, std::string_view value);

@@ -78,6 +78,19 @@
 #include "server/utils/metrics.h"
 
 namespace sdb::network::pg {
+
+using irs::pg::Base64Decode;
+using irs::pg::BuildMd5Response;
+using irs::pg::ConstantTimeEqual;
+using irs::pg::FrameKind;
+using irs::pg::FrameStatus;
+using irs::pg::kScramKeyLen;
+using irs::pg::ParseErrorResponse;
+using irs::pg::RandomBytes;
+using irs::pg::StartupCode;
+using irs::pg::WriteCopyDone;
+using irs::pg::WriteEmptyFrame;
+
 namespace {
 
 // PG caps password/GSS auth tokens at PG_MAX_AUTH_TOKEN_LENGTH; a password

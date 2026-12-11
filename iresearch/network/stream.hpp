@@ -44,6 +44,8 @@ struct TlsOptions {
   std::string_view ca_file;
 };
 
+std::string EndPointBinding(X509* certificate);
+
 class Stream final {
  public:
   using Socket = asio_ns::generic::stream_protocol::socket;

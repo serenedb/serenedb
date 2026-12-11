@@ -27,7 +27,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::replication {
+namespace irs::pg {
 
 enum class SslMode : uint8_t {
   Disable,
@@ -36,6 +36,23 @@ enum class SslMode : uint8_t {
   Require,
   VerifyCa,
   VerifyFull,
+};
+
+enum class SslNegotiation : uint8_t {
+  Postgres,
+  Direct,
+};
+
+enum class SslCertMode : uint8_t {
+  Disable,
+  Allow,
+  Require,
+};
+
+enum class ChannelBinding : uint8_t {
+  Disable,
+  Prefer,
+  Require,
 };
 
 enum class SessionAttrs : uint8_t {
@@ -50,6 +67,33 @@ enum class SessionAttrs : uint8_t {
 enum class Encryption : uint8_t {
   Plain,
   Tls,
+};
+
+inline constexpr uint32_t kAuthOk = 0;
+inline constexpr uint32_t kAuthPassword = 3;
+inline constexpr uint32_t kAuthMd5 = 5;
+inline constexpr uint32_t kAuthGss = 7;
+inline constexpr uint32_t kAuthGssContinue = 8;
+inline constexpr uint32_t kAuthSspi = 9;
+inline constexpr uint32_t kAuthSasl = 10;
+inline constexpr uint32_t kAuthSaslContinue = 11;
+inline constexpr uint32_t kAuthSaslFinal = 12;
+
+inline constexpr uint32_t kProtocol30 = (3 << 16) | 0;
+inline constexpr uint32_t kProtocol32 = (3 << 16) | 2;
+
+struct RequireAuth {
+  uint32_t methods = ~uint32_t{0};
+  bool scram = true;
+  bool oauth = true;
+  bool required = false;
+  std::string text;
+
+  bool Allows(uint32_t request) const noexcept {
+    return request < 32 && (methods & (uint32_t{1} << request)) != 0;
+  }
+
+  bool operator==(const RequireAuth&) const = default;
 };
 
 struct ConnHost {
@@ -70,19 +114,38 @@ struct ConnInfo {
   std::string password;
   std::string dbname;
   std::string application_name;
+  std::string fallback_application_name;
   std::string options;
+  std::string client_encoding;
+  std::string replication;
   SslMode sslmode = SslMode::Prefer;
+  SslNegotiation sslnegotiation = SslNegotiation::Postgres;
+  SslCertMode sslcertmode = SslCertMode::Allow;
   std::string sslrootcert;
   std::string sslcert;
   std::string sslkey;
   std::string sslpassword;
   std::string sslcrl;
   std::string sslcrldir;
-  std::string sslsni = "1";
+  bool sslsni = true;
+  int32_t ssl_min_protocol_version = 0;
+  int32_t ssl_max_protocol_version = 0;
   std::string passfile;
+  std::string requirepeer;
+  ChannelBinding channel_binding = ChannelBinding::Prefer;
+  RequireAuth require_auth;
   SessionAttrs target_session_attrs = SessionAttrs::Any;
   bool load_balance_hosts = false;
   std::chrono::seconds connect_timeout{0};
+  bool keepalives = true;
+  int32_t keepalives_idle = 0;
+  int32_t keepalives_interval = 0;
+  int32_t keepalives_count = 0;
+  int32_t tcp_user_timeout = 0;
+  uint32_t min_protocol_version = kProtocol30;
+  uint32_t max_protocol_version = kProtocol30;
+  std::string scram_client_key;
+  std::string scram_server_key;
 
   bool operator==(const ConnInfo&) const = default;
 };
@@ -90,7 +153,7 @@ struct ConnInfo {
 std::string HomeFile(std::string_view name);
 bool FileExists(const std::string& path);
 
-ConnInfo ParseConnInfo(std::string_view conninfo, bool server_defaults);
+ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults);
 
 bool NamesServerFiles(std::string_view conninfo);
 
@@ -103,4 +166,4 @@ std::string_view SslModeName(SslMode mode);
 std::span<const Encryption> EncryptionOrder(const ConnInfo& conninfo,
                                             const ConnHost& host);
 
-}  // namespace sdb::replication
+}  // namespace irs::pg

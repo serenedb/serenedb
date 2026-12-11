@@ -104,6 +104,7 @@ struct Options {
   std::string proxy_password;
   std::string bearer_token;
   std::string user_agent;
+  std::vector<std::pair<std::string, std::string>> extra_headers;
   Stats* stats = nullptr;
   duckdb::Logger* logger = nullptr;
 };

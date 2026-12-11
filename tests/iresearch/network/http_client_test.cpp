@@ -37,6 +37,10 @@
 #include <filesystem>
 #include <functional>
 #include <iresearch/http/client.hpp>
+#include <iresearch/http/settings.hpp>
+#include <iresearch/main/client_context_file_opener.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -428,6 +432,62 @@ TEST(HttpClientTest, VerifiesCertificatesAndStreamsLargeBodies) {
   response = Fetch({.url = plain.Url("/")}, options);
   ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_TRUE(response.body == large);
+}
+
+TEST(HttpClientTest, ReadsOptionsFromSettings) {
+  static constexpr std::string_view kSettings[] = {
+    "http_timeout = 7",
+    "http_connect_timeout_ms = 900",
+    "http_retries = 5",
+    "http_retry_wait_ms = 11",
+    "http_retry_backoff = 2",
+    "http_keep_alive = false",
+    "enable_curl_server_cert_verification = false",
+    "ca_cert_file = '/nowhere.pem'",
+    "http_proxy = 'http://proxy.local:3128'",
+    "http_proxy_username = 'user'",
+    "http_proxy_password = 'secret'",
+    "extra_http_headers = MAP {'X-One': '1'}"};
+  auto connection = Runtime::Get().CreateConnection();
+  for (auto setting : kSettings) {
+    auto result = connection->Query(absl::StrCat("SET ", setting));
+    ASSERT_FALSE(result->HasError()) << result->GetError();
+  }
+  duckdb::ClientContextFileOpener opener{*connection->context};
+  auto options = ReadOptions(&opener);
+  for (auto setting : kSettings) {
+    auto result = connection->Query(
+      absl::StrCat("RESET ", setting.substr(0, setting.find(' '))));
+    ASSERT_FALSE(result->HasError()) << result->GetError();
+  }
+  EXPECT_EQ(options.timeout, std::chrono::seconds{7});
+  EXPECT_EQ(options.connect_timeout, std::chrono::milliseconds{900});
+  EXPECT_EQ(options.retries, 5);
+  EXPECT_EQ(options.retry_wait, std::chrono::milliseconds{11});
+  EXPECT_EQ(options.retry_backoff, 2);
+  EXPECT_FALSE(options.keep_alive);
+  EXPECT_FALSE(options.verify);
+  EXPECT_EQ(options.ca_file, "/nowhere.pem");
+  EXPECT_EQ(options.proxy_host, "proxy.local");
+  EXPECT_EQ(options.proxy_port, 3128);
+  EXPECT_EQ(options.proxy_username, "user");
+  EXPECT_EQ(options.proxy_password, "secret");
+  ASSERT_EQ(options.extra_headers.size(), 1);
+  EXPECT_EQ(options.extra_headers[0].first, "X-One");
+  EXPECT_FALSE(options.user_agent.empty());
+  EXPECT_NE(options.logger, nullptr);
+
+  Server server{[](const std::string& head, const std::string&) {
+    return Reply{Ok(head)};
+  }};
+  options = Fast();
+  options.extra_headers = {{"X-One", "1"}, {"X-Two", ""}};
+  const Header own[] = {{"X-Two", "mine"}};
+  auto response = Fetch({.url = server.Url("/"), .headers = own}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-One: 1\r\n"));
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Two: mine\r\n"));
+  EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
 }
 
 }  // namespace

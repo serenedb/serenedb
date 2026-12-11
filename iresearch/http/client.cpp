@@ -408,6 +408,18 @@ void Connection::WriteHead(const Url& url, Method method,
       has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
     has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
   }
+  for (const auto& [name, value] : options.extra_headers) {
+    if (std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
+          return absl::EqualsIgnoreCase(header.name, name);
+        })) {
+      absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
+      has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
+      has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
+      has_authorization =
+        has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
+      has_agent = has_agent || absl::EqualsIgnoreCase(name, "User-Agent");
+    }
+  }
   if (!has_host) {
     absl::StrAppend(&head, "Host: ", url.authority, "\r\n");
   }

@@ -20,7 +20,8 @@ CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / "
 DUCKDB_URL = "https://github.com/duckdb/duckdb-web.git"
 DUCKDB_COMMIT = "e10892a7fce20265a96fc3ef312b67325e6ea5a9"
 DUCKDB_VERSIONS = ("1.4", "1.5", "2.0")
-POSTGRES_SUBMODULE = "third_party/postgres"
+POSTGRES_URL = "https://github.com/postgres/postgres.git"
+POSTGRES_COMMIT = "f5c41f6681c910b3f69951bf6fb97c6d74605d25"
 POSTGRES_DOCS = "doc/src/sgml"
 
 LIMIT = 0.25
@@ -71,7 +72,8 @@ def changed_files():
 def added_lines():
     added = {path: None for path in untracked() if path.startswith("docs/")}
     current = None
-    for line in git("diff", "HEAD", "-M", "-U0", "--no-color", "--", "docs/").splitlines():
+    for line in git("diff", "HEAD", "-M", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff",
+                    "--src-prefix=a/", "--dst-prefix=b/", "--", "docs/").splitlines():
         if line.startswith("+++ "):
             current = line[len("+++ b/"):] if line.startswith("+++ b/") else None
             if current:
@@ -100,8 +102,19 @@ def fetch(url, commit, paths, name):
             result = subprocess.run(["git", *step], capture_output=True, text=True)
             if result.returncode:
                 sys.exit(f"cannot fetch {url} at {commit}: {result.stderr.strip()}")
-        work.rename(target)
+        try:
+            work.rename(target)
+        except OSError:
+            if not target.is_dir():
+                raise
     return target
+
+
+def corpus_files(url, commit, base, pattern):
+    files = sorted(base.rglob(pattern))
+    if not files:
+        sys.exit(f"no pages in {base}, checked out from {url} at {commit}")
+    return files
 
 
 def duckdb_pages():
@@ -109,7 +122,7 @@ def duckdb_pages():
     pages = {}
     for version in DUCKDB_VERSIONS:
         base = root / "docs" / version
-        for path in sorted(base.rglob("*.md")):
+        for path in corpus_files(DUCKDB_URL, DUCKDB_COMMIT, base, "*.md"):
             text = path.read_text(encoding="utf-8", errors="replace")
             text = TAG_RE.sub(" ", LIQUID_RE.sub(" ", FRONTMATTER_RE.sub("", text)))
             pages[f"DuckDB {version} docs, {path.relative_to(base).with_suffix('').as_posix()}"] = text
@@ -117,13 +130,9 @@ def duckdb_pages():
 
 
 def postgres_pages():
-    root = ROOT / POSTGRES_SUBMODULE / POSTGRES_DOCS
-    if not any(root.glob("*.sgml")):
-        url = git("config", "-f", ".gitmodules", f"submodule.{POSTGRES_SUBMODULE}.url").strip()
-        commit = git("rev-parse", f"HEAD:{POSTGRES_SUBMODULE}").strip()
-        root = fetch(url, commit, [f"/{POSTGRES_DOCS}/"], "postgres") / POSTGRES_DOCS
+    root = fetch(POSTGRES_URL, POSTGRES_COMMIT, [f"/{POSTGRES_DOCS}/"], "postgres") / POSTGRES_DOCS
     pages = {}
-    for path in sorted(root.rglob("*.sgml")):
+    for path in corpus_files(POSTGRES_URL, POSTGRES_COMMIT, root, "*.sgml"):
         text = path.read_text(encoding="utf-8", errors="replace")
         text = ENTITY_RE.sub(" ", TAG_RE.sub(" ", SGML_COMMENT_RE.sub(" ", text)))
         pages[f"PostgreSQL docs, {path.relative_to(root).as_posix()}"] = text

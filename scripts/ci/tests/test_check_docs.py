@@ -51,11 +51,16 @@ def problems_of(check, *calls):
     return problems
 
 
-def test_added_lines_are_checked_for_wraps_and_history_words(check):
+@pytest.mark.parametrize("config", [None, "diff.noprefix=true", "diff.mnemonicPrefix=true", "diff.external=true",
+                                    "diff.interHunkContext=10", "diff.context=5", "diff.renames=false",
+                                    "color.diff=always"])
+def test_added_lines_are_checked_for_wraps_and_history_words(check, config):
     root = check.ROOT
     git(root, "init", "-q")
+    if config:
+        git(root, "config", *config.split("="))
     old = "---\ntitle: Old\n---\n\nAn old paragraph\nwrapped before the change.\n\nA line.\n"
-    write(root, "docs/old.md", old)
+    write(root, "docs/old.md", old.replace("Old", "Older"))
     write(root, "docs/moved.md", "Kept as it was\nwhen it moved.\n")
     commit(root)
     write(root, "docs/old.md", old + "\nCurrently not supported.\nAnd this wraps.\n\n- An item\n  that wraps.\n"
@@ -149,24 +154,38 @@ def test_corpora_come_from_the_pinned_commits(check, monkeypatch, tmp_path):
         return tmp_path / name
 
     monkeypatch.setattr(check, "fetch", fetch)
+    write(tmp_path, "duckdb-web/docs/1.4/fox.md", "Fox.\n")
+    write(tmp_path, "duckdb-web/docs/1.5/fox.md", "Fox.\n")
     write(tmp_path, "duckdb-web/docs/2.0/guides/fox.md", "---\ntitle: Fox\n---\n{% include x %}<b>Fox</b> text.\n")
     write(tmp_path, "postgres/doc/src/sgml/intro.sgml", "<!-- note --><para>Intro &mdash; text.</para>\n")
     assert {name: " ".join(text.split()) for name, text in check.duckdb_pages().items()} == {
-        "DuckDB 2.0 docs, guides/fox": "Fox text."}
-    root = check.ROOT
-    git(root, "init", "-q")
-    write(root, ".gitmodules", '[submodule "third_party/postgres"]\n\tpath = third_party/postgres\n'
-                               "\turl = https://example.com/postgres.git\n")
-    git(root, "add", ".gitmodules")
-    git(root, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},third_party/postgres")
-    git(root, "commit", "-q", "-m", "change")
+        "DuckDB 1.4 docs, fox": "Fox.", "DuckDB 1.5 docs, fox": "Fox.", "DuckDB 2.0 docs, guides/fox": "Fox text."}
     assert {name: " ".join(text.split()) for name, text in check.postgres_pages().items()} == {
         "PostgreSQL docs, intro.sgml": "Intro text."}
-    write(root, "third_party/postgres/doc/src/sgml/local.sgml", "<para>Checked out.</para>\n")
-    assert list(check.postgres_pages()) == ["PostgreSQL docs, local.sgml"]
     assert fetched == [
         (check.DUCKDB_URL, check.DUCKDB_COMMIT, ["/docs/1.4/", "/docs/1.5/", "/docs/2.0/"], "duckdb-web"),
-        ("https://example.com/postgres.git", "1" * 40, ["/doc/src/sgml/"], "postgres"),
+        (check.POSTGRES_URL, check.POSTGRES_COMMIT, ["/doc/src/sgml/"], "postgres"),
+    ]
+
+
+def test_a_corpus_without_pages_fails_the_check(check, monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    git(tmp_path, "init", "-q", str(source))
+    write(source, "src/libpq.c", "int x;\n")
+    write(source, "docs/1.4/a.md", "A page.\n")
+    write(source, "docs/2.0/a.md", "A page.\n")
+    commit(source)
+    sha = git(source, "rev-parse", "HEAD").strip()
+    for corpus in ("DUCKDB", "POSTGRES"):
+        monkeypatch.setattr(check, f"{corpus}_URL", str(source))
+        monkeypatch.setattr(check, f"{corpus}_COMMIT", sha)
+    with pytest.raises(SystemExit) as duckdb:
+        check.duckdb_pages()
+    with pytest.raises(SystemExit) as postgres:
+        check.postgres_pages()
+    assert [str(duckdb.value), str(postgres.value)] == [
+        f"no pages in {check.CACHE}/duckdb-web-{sha}/docs/1.5, checked out from {source} at {sha}",
+        f"no pages in {check.CACHE}/postgres-{sha}/doc/src/sgml, checked out from {source} at {sha}",
     ]
 
 
@@ -184,6 +203,28 @@ def test_fetch_checks_out_the_listed_paths_once(check, tmp_path):
     assert check.fetch(str(source), sha, ["/docs/"], "web") == target
     with pytest.raises(SystemExit, match="cannot fetch"):
         check.fetch(str(source), "2" * 40, ["/docs/"], "web")
+
+
+def test_fetch_uses_the_copy_another_run_fetched_meanwhile(check, monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    git(tmp_path, "init", "-q", str(source))
+    write(source, "docs/a.md", "ours\n")
+    commit(source)
+    sha = git(source, "rev-parse", "HEAD").strip()
+    write(check.CACHE, f"file-{sha}", "not a directory\n")
+    with pytest.raises(NotADirectoryError):
+        check.fetch(str(source), sha, ["/docs/"], "file")
+    run = subprocess.run
+
+    def checkout_beside_another_run(args, **kwargs):
+        if args[-1] == "FETCH_HEAD":
+            write(check.CACHE, f"web-{sha}/docs/a.md", "theirs\n")
+        return run(args, **kwargs)
+
+    monkeypatch.setattr(check.subprocess, "run", checkout_beside_another_run)
+    target = check.fetch(str(source), sha, ["/docs/"], "web")
+    assert (target / "docs" / "a.md").read_text() == "theirs\n"
+    assert sorted(path.name for path in check.CACHE.iterdir()) == [f"file-{sha}", f"web-{sha}"]
 
 
 def test_main_checks_only_changes_that_touch_the_docs(check, monkeypatch):

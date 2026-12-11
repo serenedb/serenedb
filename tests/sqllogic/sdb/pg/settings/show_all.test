@@ -170,6 +170,7 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
+max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
 max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
@@ -502,6 +503,7 @@ match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RE
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
+max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
 max_memory	<slt:ignore>	The maximum memory of the system (e.g. 1GB).
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.

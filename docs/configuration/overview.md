@@ -283,6 +283,7 @@ Server-wide settings of [subscriptions](../sql/statements/create_subscription/in
 
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
+| `max_logical_replication_workers` | How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. A subscription that finds none free logs `out of logical replication worker slots` and waits until one frees; a table synchronization copies with the workers it can get, or in its apply worker. Unlike in PostgreSQL, a change applies without a restart: running workers keep their slots, and the new limit decides which waiting or new worker starts. `0` starts none. | `UINTEGER` | `GLOBAL` | Half of what the server's thread pool can block without starving queries: (1024 − CPU cores − 1) / 2 |
 | `max_sync_workers_per_subscription` | How many tables one subscription copies at the same time during its initial synchronization, each over its own publisher connection (a walsender on the publisher). | `UINTEGER` | `GLOBAL` | `2` |
 | `wal_receiver_status_interval` | How often a subscription reports its position to the publisher (seconds without a unit; units `us`, `ms`, `s`, `min`, `h`, `d`). 0 disables the periodic reports. | `VARCHAR` | `GLOBAL` | `10s` |
 | `wal_receiver_timeout` | A subscription whose publisher sends nothing for this long drops the connection and reconnects (milliseconds without a unit). 0 disables the timeout. | `VARCHAR` | `GLOBAL` | `1min` |

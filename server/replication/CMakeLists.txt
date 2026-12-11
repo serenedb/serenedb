@@ -10,4 +10,5 @@ target_sources(
         spill_buffer.cpp
         subscription_engine.cpp
         sync_session.cpp
+        worker_slots.cpp
 )

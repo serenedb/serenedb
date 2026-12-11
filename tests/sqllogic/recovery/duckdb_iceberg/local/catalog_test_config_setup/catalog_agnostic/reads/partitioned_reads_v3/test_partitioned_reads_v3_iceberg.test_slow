@@ -1,0 +1,155 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test creating and reading from v3 partitioned tables with partition pruning
+
+statement ok
+set enable_external_file_cache=false;
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads (
+	id int,
+	category VARCHAR
+)
+PARTITIONED BY (category)
+WITH ('format-version' = 3);
+
+# Insert into 3 separate partitions
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads select range, 'A' from range(500);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads select 500 + range, 'B' from range(500);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads select 1000 + range, 'C' from range(500);
+
+# Verify total count and basic reads
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads;
+----
+1500
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category = 'A';
+----
+500
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category IN ('A', 'B');
+----
+1000
+
+statement ok
+CALL enable_logging();
+
+statement ok
+set logging_level='debug';
+
+# --- Equality filter: read 1 partition, skip 2 ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category = 'C';
+----
+500
+
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+1
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+# --- IN filter: read 2 partitions, skip 1 ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category IN ('A', 'B');
+----
+1000
+
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+2
+
+query
+select regexp_extract(message, 'bounds \[([^]]*)\]', 1)
+from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+C, C
+
+# The same filter is pushed down during planning and execution, but must prune only once.
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+1
+
+# --- IN filter inside a conjunction: read B, skip A and C once each ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads
+where category IN ('A', 'B') and category >= 'B';
+----
+500
+
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+1
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+2
+
+# --- No filter: read all partitions, skip none ---
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads;
+----
+1500
+
+# no filters, we can use count(*) optimization
+query
+select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
+----
+0
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
+----
+0

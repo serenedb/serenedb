@@ -23,11 +23,11 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/enums/set_scope.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/setting_info.hpp>
-#include <duckdb/parser/parsed_data/transaction_info.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/setting_info.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -134,20 +134,6 @@ std::vector<std::string_view> SortedOptionNames(const Options& options) {
 }  // namespace connector
 }  // namespace sdb
 namespace magic_enum {
-
-template<>
-[[maybe_unused]] constexpr customize::customize_t
-customize::enum_name<sdb::IsolationLevel>(sdb::IsolationLevel value) noexcept {
-  switch (value) {
-    case sdb::IsolationLevel::READ_COMMITTED:
-      return "read committed";
-    case sdb::IsolationLevel::REPEATABLE_READ:
-      return "repeatable read";
-    default:
-      break;
-  }
-  return default_tag;
-}
 
 template<>
 [[maybe_unused]] constexpr customize::customize_t

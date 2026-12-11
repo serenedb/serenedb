@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/parallel/interrupt.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 
 #include "connector/scan/scan_state.h"
 

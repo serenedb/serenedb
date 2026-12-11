@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+WITH c AS MATERIALIZED (SELECT i FROM range(10000) t(i))
+SELECT count(*) FROM range(10000) l(i) JOIN c ON l.i=c.i;
+----
+10000
+
+statement ok
+COPY (SELECT i FROM range(300000) t(i)) TO '${__TEST_DIR__}/log_enum_names.parquet' (ROW_GROUP_SIZE 100000);
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT DISTINCT info.mode FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalCTE' AND event = 'ProducerFinished';
+----
+STREAMING_FANOUT
+
+query
+SELECT DISTINCT info.reason FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class IN ('PhysicalCopyToFile', 'PhysicalBatchCopyToFile') AND event = 'FlushBatch'
+ORDER BY 1;
+----
+BATCH_SIZE
+FORCED_FLUSH

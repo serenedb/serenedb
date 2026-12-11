@@ -1,0 +1,103 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set threads=1;
+
+# ---------------------------------------------------------------------------
+# Setup: create and seed 20 existing tables
+# ---------------------------------------------------------------------------
+
+loop i 0 20
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.cleanup_tbl_${i};
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} (
+	id int,
+	val varchar
+) WITH (
+	'commit.retry.num-retries' = '0'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} values
+	(0, 'seed');
+
+endloop
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.cleanup_new_tbl;
+
+# ---------------------------------------------------------------------------
+# con1: begin transaction, INSERT into all 20 tables, then try to CREATE TABLE.
+# The staged create adds assert-create semantics, which means the transaction
+# would need multiple non-atomic table commit requests and must fail
+# immediately instead of reaching COMMIT.
+# ---------------------------------------------------------------------------
+
+connection con1
+statement ok
+begin
+
+loop i 0 20
+
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} values
+	(1, 'from_con1');
+
+endloop
+
+connection con1
+statement error
+create table my_datalake.default_${__DATABASE__}.cleanup_new_tbl (
+	id int,
+	val varchar
+);
+
+connection con1
+statement ok
+rollback
+
+# ---------------------------------------------------------------------------
+# Verification: every table should still be readable and unchanged.
+# ---------------------------------------------------------------------------
+
+loop i 0 20
+
+query
+select id from my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} where val = 'seed' order by id;
+----
+0
+
+endloop
+
+statement error
+select * from my_datalake.default_${__DATABASE__}.cleanup_new_tbl;
+
+# ---------------------------------------------------------------------------
+# Cleanup
+# ---------------------------------------------------------------------------
+
+loop i 0 20
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.cleanup_tbl_${i};
+
+endloop
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.cleanup_new_tbl;

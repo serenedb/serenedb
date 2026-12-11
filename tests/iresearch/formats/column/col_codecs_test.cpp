@@ -30,34 +30,18 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/function/scalar/string_functions.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/filter/table_filter_functions.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/bytes/zstd.hpp>
 #include <iresearch/formats/column/codecs/compression_function.hpp>
 #include <iresearch/formats/column/codecs/dictionary_cache.hpp>
@@ -77,11 +61,27 @@
 #include <iresearch/formats/column/list_ingest.hpp>
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/formats/format_utils.hpp>
+#include <iresearch/function/scalar/string_functions.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -94,6 +94,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "gtest/gtest.h"
 #include "index_dir.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -371,7 +372,7 @@ class ColCodecsTest : public TestBase {
     return values;
   }
 
-  duckdb::DuckDB _db;
+  duckdb::DuckDB _db = ::tests::NewInstance();
 };
 
 std::string Pseudo(uint64_t g, size_t len) {
@@ -3049,9 +3050,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
               const bool expected = v && holds(cmp, *v, key);
               const bool got = next < kept && sel.get_index(next) == i;
               next += got ? 1 : 0;
-              ASSERT_EQ(got, expected)
-                << "row " << anchor + i << " key " << key << " cmp "
-                << duckdb::EnumUtil::ToString(cmp);
+              ASSERT_EQ(got, expected) << "row " << anchor + i << " key " << key
+                                       << " cmp " << magic_enum::enum_name(cmp);
             }
           }
         }
@@ -3110,7 +3110,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
             COMPRESSION_COL_DICT_FSST_PLUS, COMPRESSION_COL_DICT_ONPAIR,
             COMPRESSION_DICT_LZ4}) {
         SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
-                                  duckdb::EnumUtil::ToString(cmp), " shape ",
+                                  magic_enum::enum_name(cmp), " shape ",
                                   static_cast<int>(shape)));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
         Write(dir, codec, {}, kRows, 4 * STANDARD_VECTOR_SIZE, value);
@@ -3229,7 +3229,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
     for (const auto cmp :
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN}) {
       SCOPED_TRACE(absl::StrCat(duckdb::CompressionTypeToString(codec), " ",
-                                duckdb::EnumUtil::ToString(cmp)));
+                                magic_enum::enum_name(cmp)));
       std::vector<std::string> bounds = {
         Clustered(3999), Clustered(2001), Clustered(2001),
         Clustered(17),   Clustered(4),    "",
@@ -3336,7 +3336,7 @@ TEST_F(ColCodecsTest, FiltersOnAConstantTextRowGroupMatchItsValue) {
           col->GatherFilter(state, anchor, span, sel, offered, filter,
                             *filter_state, irs::NullCheckKind::None, out);
         ASSERT_EQ(kept, expected ? offered : 0)
-          << key << " " << duckdb::EnumUtil::ToString(cmp);
+          << key << " " << magic_enum::enum_name(cmp);
         for (duckdb::idx_t k = 0; k < kept; ++k) {
           ASSERT_EQ(sel.get_index(k), 3 * k);
           ASSERT_EQ(out.GetValue(sel.get_index(k)).ToString(), text);
@@ -4046,7 +4046,7 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   for (const auto& [type, name] : names) {
     SCOPED_TRACE(name);
     EXPECT_TRUE(duckdb::IsSereneDBCompressionType(type));
-    EXPECT_EQ(duckdb::EnumUtil::ToString(type), name);
+    EXPECT_EQ(magic_enum::enum_name(type), name);
     EXPECT_EQ(duckdb::CompressionTypeToString(type), name);
     EXPECT_TRUE(irs::codecs::IsCodec(type));
   }
@@ -4109,9 +4109,7 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   };
   for (const auto& [name, type] : parsed) {
     SCOPED_TRACE(name);
-    EXPECT_EQ(
-      duckdb::EnumUtil::FromString<duckdb::CompressionType>(std::string{name}),
-      type);
+    EXPECT_EQ(duckdb::EnumFromString<duckdb::CompressionType>(name), type);
     EXPECT_TRUE(irs::codecs::IsCodec(type));
     EXPECT_TRUE(
       absl::EqualsIgnoreCase(duckdb::CompressionTypeToString(type), name));
@@ -4120,9 +4118,9 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
 
 TEST(ColCodecNames, SetColumnCompressionAlterTypeRoundTrips) {
   constexpr auto kType = duckdb::AlterTableType::SET_COLUMN_COMPRESSION;
-  const std::string_view name = duckdb::EnumUtil::ToChars(kType);
+  const std::string_view name = magic_enum::enum_name(kType);
   EXPECT_EQ(name, "SET_COLUMN_COMPRESSION");
-  EXPECT_EQ(duckdb::EnumUtil::FromString<duckdb::AlterTableType>(name), kType);
+  EXPECT_EQ(duckdb::EnumFromString<duckdb::AlterTableType>(name), kType);
 }
 
 TEST_F(ColCodecsTest, CorruptedDictionaryCodesAreRejected) {
@@ -6224,8 +6222,7 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
       for (const auto cmp :
            {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
-        SCOPED_TRACE(
-          absl::StrCat(duckdb::EnumUtil::ToString(cmp), " '", key, "'"));
+        SCOPED_TRACE(absl::StrCat(magic_enum::enum_name(cmp), " '", key, "'"));
         const duckdb::ExpressionFilter filter{
           Compared(cmp, duckdb::Value{std::string{key}})};
         ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
@@ -6236,7 +6233,7 @@ TEST_F(ColCodecsTest, DictionarySegmentsOfOnlyNullsReadAndFilter) {
     }
     for (const auto check :
          {Cmp::OPERATOR_IS_NULL, Cmp::OPERATOR_IS_NOT_NULL}) {
-      SCOPED_TRACE(duckdb::EnumUtil::ToString(check));
+      SCOPED_TRACE(magic_enum::enum_name(check));
       const duckdb::ExpressionFilter filter{
         NullChecked(check, duckdb::LogicalType::VARCHAR)};
       ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,
@@ -6334,7 +6331,7 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
               Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_GREATERTHAN,
               Cmp::COMPARE_GREATERTHANOREQUALTO}) {
           SCOPED_TRACE(absl::StrCat(scanned, " rows scanned, ",
-                                    duckdb::EnumUtil::ToString(cmp), " '", key,
+                                    magic_enum::enum_name(cmp), " '", key,
                                     "'"));
           for (const auto& cached : CacheKeys(r, *col)) {
             cache.Delete(cached);
@@ -6487,8 +6484,8 @@ TEST_F(ColCodecsTest, DictionaryFiltersOnABlobColumnMatchTheBytes) {
       for (const auto cmp :
            {Cmp::COMPARE_EQUAL, Cmp::COMPARE_NOTEQUAL, Cmp::COMPARE_LESSTHAN,
             Cmp::COMPARE_GREATERTHANOREQUALTO}) {
-        SCOPED_TRACE(absl::StrCat(duckdb::EnumUtil::ToString(cmp), " ",
-                                  key.size(), " bytes"));
+        SCOPED_TRACE(
+          absl::StrCat(magic_enum::enum_name(cmp), " ", key.size(), " bytes"));
         const duckdb::ExpressionFilter filter{
           Compared(cmp, duckdb::Value::BLOB_RAW(key))};
         ExpectFilterKeeps(r, *col, *con.context, filter, kRows, EveryRow, value,

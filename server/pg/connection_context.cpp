@@ -23,30 +23,29 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/formats/copy_from.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/parsed_data/extra_drop_info.hpp>
-#include <duckdb/parser/statement/drop_statement.hpp>
-#include <duckdb/planner/operator/logical_attach.hpp>
-#include <duckdb/planner/operator/logical_create.hpp>
-#include <duckdb/planner/operator/logical_drop.hpp>
-#include <duckdb/planner/operator/logical_execute.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/formats/copy_from.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
+#include <iresearch/planner/operator/logical_attach.hpp>
+#include <iresearch/planner/operator/logical_create.hpp>
+#include <iresearch/planner/operator/logical_drop.hpp>
+#include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
@@ -553,8 +552,8 @@ void ConnectionContext::ValidateIsolationLevel(
       level != duckdb::TransactionIsolationLevel::REPEATABLE_READ) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("transaction isolation level \"",
-              duckdb::EnumUtil::ToChars(level), "\" is not supported"),
+      ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
+              "\" is not supported"),
       ERR_HINT("Available values: repeatable read, read committed."));
   }
   if (IsExplicitTransaction() && HadQueryInTransaction() &&

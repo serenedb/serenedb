@@ -25,10 +25,10 @@
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
 #include <iresearch/analysis/classification_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/nearest_neighbors_tokenizer.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
@@ -68,7 +68,9 @@ SearchEngine::SearchEngine(Runtime& runtime)
       .width = MaxAnnWorkersPerBuild(),
     },
     _manual_workers{BackgroundWorkers(MaxAnnBuildWorkers())} {
-  gInstance = this;
+  if (gInstance == nullptr) {
+    gInstance = this;
+  }
 }
 
 void SearchEngine::ParallelSnapshot(size_t count,
@@ -79,17 +81,17 @@ void SearchEngine::ParallelSnapshot(size_t count,
   irs::ParallelFor(BackgroundWorkers(held), count, body);
 }
 
-ManualCompactionSlot::ManualCompactionSlot() noexcept
-  : _held{GetSearchEngine().TryAcquireCompaction()} {}
+ManualCompactionSlot::ManualCompactionSlot(SearchEngine& engine) noexcept
+  : _engine{engine}, _held{engine.TryAcquireCompaction()} {}
 
 ManualCompactionSlot::~ManualCompactionSlot() {
   if (_held) {
-    GetSearchEngine().ReleaseCompaction();
+    _engine.ReleaseCompaction();
   }
 }
 
 const irs::Workers& ManualCompactionSlot::BuildWorkers() const noexcept {
-  return GetSearchEngine().ManualWorkers();
+  return _engine.ManualWorkers();
 }
 
 void SearchEngine::Start() {

@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 
 #include "catalog/entry/tokenizer.h"
 

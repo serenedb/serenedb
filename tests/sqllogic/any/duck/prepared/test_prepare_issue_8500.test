@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Issue #8500 - Prepared statement results in INTERVAL type
+
+statement ok
+PREPARE pS1 AS SELECT (? / 1) + 1;
+
+query
+EXECUTE pS1(42)
+----
+43

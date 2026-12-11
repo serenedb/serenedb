@@ -22,10 +22,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/formats/pushed_filters.hpp>
-#include <duckdb/main/client_context.hpp>
 #include <exception>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/formats/pushed_filters.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -46,7 +46,8 @@ struct CopyRowError {
 };
 
 [[noreturn]] void ThrowCopyRowError(const pg::CopyInTarget& target,
-                                    const CopyRowError& error, uint64_t line);
+                                    const CopyRowError& error,
+                                    std::string_view position);
 
 class BinaryCopyDecoder {
  public:

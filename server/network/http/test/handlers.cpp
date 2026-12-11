@@ -27,8 +27,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <string>

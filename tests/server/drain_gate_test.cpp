@@ -21,11 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/optional_idx.hpp>
-#include <duckdb/common/time_point.hpp>
-#include <duckdb/main/connection.hpp>
 #include <future>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/optional_idx.hpp>
+#include <iresearch/common/time_point.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <thread>
 #include <tuple>

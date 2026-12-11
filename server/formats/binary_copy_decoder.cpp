@@ -24,7 +24,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <duckdb/formats/copy_fields.hpp>
+#include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
 
@@ -122,11 +122,11 @@ void BinaryCopyDecoder::FailRow(uint64_t record, std::exception_ptr error,
 }
 
 void ThrowCopyRowError(const pg::CopyInTarget& target,
-                       const CopyRowError& error, uint64_t line) {
+                       const CopyRowError& error, std::string_view position) {
   pg::ThrowInContext(
     error.error,
     duckdb::CopyContext(
-      target.source, line,
+      target.source, position,
       error.column == kNoColumn ? std::string{} : target.names[error.column],
       false, std::string{}));
 }

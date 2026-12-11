@@ -20,99 +20,31 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <iresearch/utils/static_strings.hpp>
-#include <optional>
 #include <string>
 
 #include "app/command.h"
-#include "catalog/boot.h"
+#include "app/embedded.h"
 #include "docs/docs_shell_backend.h"
-#include "duckdb_shell.hpp"
-#include "jobs/scheduler.h"
+#include "iresearch/shell/duckdb_shell.hpp"
 #include "pg/serialize.h"
-#include "query/server_engine.h"
-#include "runtime/runtime.h"
 #include "server/utils/message_buffer.h"
-#include "storage/storage.h"
 
 namespace sdb::app {
 namespace {
 
-struct ShellServices {
-  explicit ShellServices(bool client)
-    : storage{runtime, {.default_database = !client}} {}
-
-  Runtime runtime{ReadIoThreads()};
-  Storage storage;
-  JobScheduler jobs{runtime};
-};
-
-std::optional<ShellServices> gShellServices;
-duckdb::Identifier gShellFile;
 duckdb_shell::ShellSubcommand gShellSubcommand =
   duckdb_shell::ShellSubcommand::SHELL;
 
-duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine(
-  const std::string& path, bool read_only) {
-  auto& engine = irs::DuckDBEngine::Instance();
-  const bool client = gShellSubcommand == duckdb_shell::ShellSubcommand::PSQL;
-  if (!gShellServices) {
-    engine.Initialize(&server::query::ConfigureShellDBConfig);
-    server::query::RegisterServerExtensions(engine.instance());
-    gShellServices.emplace(client);
-  }
-  auto& db = engine.instance();
-  auto& manager = duckdb::DatabaseManager::Get(db);
-  if (const auto opened = std::exchange(gShellFile, {}); !opened.empty()) {
-    const auto conn = engine.CreateConnection();
-    auto& context = *conn->context;
-    context.RunFunctionInTransaction([&] {
-      manager.DetachDatabase(context, opened,
-                             duckdb::OnEntryNotFound::RETURN_NULL, true);
-    });
-  }
-  if (path.empty() || path == IN_MEMORY_PATH) {
-    if (!client) {
-      manager.SetDefaultDatabase(
-        duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-    }
-    return db.shared_from_this();
-  }
-  duckdb::AttachInfo info;
-  info.path = path;
-  info.name = duckdb::AttachedDatabase::ExtractDatabaseName(db, path);
-  if (info.name == irs::StaticStrings::kDefaultDatabase) {
-    info.name =
-      duckdb::Identifier{absl::StrCat(info.name.GetIdentifierName(), "_db")};
-  }
-  const auto conn = engine.CreateConnection();
-  auto& context = *conn->context;
-  context.RunFunctionInTransaction([&] {
-    catalog::Attach(context, info, "duckdb",
-                    read_only ? duckdb::AccessMode::READ_ONLY
-                              : duckdb::AccessMode::READ_WRITE,
-                    duckdb::AttachVisibility::SHOWN, duckdb::optional_idx{});
-  });
-  manager.SetDefaultDatabase(info.name);
-  gShellFile = info.name;
-  return db.shared_from_this();
+duckdb::shared_ptr<duckdb::DatabaseInstance> OpenShellEngine() {
+  StartEmbedded(gShellSubcommand != duckdb_shell::ShellSubcommand::PSQL);
+  return irs::DuckDBEngine::Instance().instance().shared_from_this();
 }
 
-void CloseShellEngine() {
-  if (!gShellServices) {
-    return;
-  }
-  gShellServices.reset();
-  irs::DuckDBEngine::Instance().Shutdown();
-}
+void CloseShellEngine() { StopEmbedded(); }
 
 void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
                      duckdb::DataChunk& output) {
@@ -130,7 +62,7 @@ void RenderShellText(duckdb::ClientContext& client, duckdb::DataChunk& input,
   std::string bytes;
   const auto chain = buffer.ReleaseChain();
   for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
-    const auto data = chunk->Data(chunk->GetEnd());
+    const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
     bytes.append(reinterpret_cast<const char*>(data.data()), data.size());
   }
   struct Cell {

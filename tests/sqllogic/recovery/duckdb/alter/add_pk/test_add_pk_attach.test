@@ -1,0 +1,42 @@
+mode skip https://github.com/serenedb/serenedb/issues/3060
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test adding a PRIMARY KEY combined with ATTACH/DETACH.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+statement ok
+INSERT INTO test VALUES (1, 1)
+
+statement ok
+CREATE DATABASE memory;
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH test_add_pk_attach
+
+statement ok
+CREATE DATABASE test_add_pk_attach;
+
+statement ok
+USE test_add_pk_attach
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (i)
+----
+<REGEX>:.*table "test" can have only one primary key.*
+
+
+statement error
+INSERT INTO test VALUES (2, 1)
+----
+<REGEX>:.*Duplicate key "j: 1" violates primary key constraint.*

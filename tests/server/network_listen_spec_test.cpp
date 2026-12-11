@@ -45,11 +45,11 @@ std::vector<ListenSpec> Parse(std::vector<std::string> urls) {
 }
 
 const ListenProtocol* Protocol(std::string_view scheme) {
-  return Registry<ListenProtocol>::Find(scheme);
+  return irs::Registry<ListenProtocol>::Find(scheme);
 }
 
 const http::Api* Api(std::string_view name) {
-  return Registry<http::Api>::Find(name);
+  return irs::Registry<http::Api>::Find(name);
 }
 
 struct FlavorOptions final : ListenOptions {

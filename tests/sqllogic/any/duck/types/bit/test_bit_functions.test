@@ -1,0 +1,172 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: BIT tests
+
+statement ok
+CREATE TABLE bits (b bit);
+
+# insert valid bit strings
+statement ok
+INSERT INTO bits VALUES('101001111'), ('00111'),  ('100101010110000000000001'), ('111111010100')
+
+# # insert invalid bit string
+statement error Invalid character encountered in string -> bit conversion: '8'
+INSERT INTO bits VALUES('0110108');
+
+# # **** BIT_LENGTH ****
+query
+SELECT bit_length('1010111111101010011101011'::BIT)
+----
+25
+
+query
+SELECT bit_length('0'::BIT)
+----
+1
+
+query rowsort
+SELECT bit_length(b) FROM bits;
+----
+12
+24
+5
+9
+
+# **** OCTET_LENGTH ****
+query
+SELECT octet_length('10101111111010100111010'::BIT)
+----
+3
+
+query
+SELECT octet_length('0'::BIT)
+----
+1
+
+query rowsort
+SELECT octet_length(b) FROM bits;
+----
+1
+2
+2
+3
+
+# # **** GET_BIT ****
+query
+SELECT get_bit('101010101010101010'::BIT, 6)
+----
+1
+
+query
+SELECT get_bit('110'::BIT, 2)
+----
+0
+
+query
+SELECT get_bit('1010000'::BIT, 0)
+----
+1
+
+query rowsort
+SELECT get_bit(b, 4) FROM bits;
+----
+0
+0
+1
+1
+
+statement error
+SELECT get_bit('10101'::BIT, 6)
+----
+<slt:ignore>bit index 6 out of valid range (0..4)<slt:ignore>
+
+
+statement error
+SELECT get_bit('001'::BIT, -1)
+----
+<slt:ignore>bit index -1 out of valid range (0..2)<slt:ignore>
+
+
+# **** SET_BIT ****
+query
+SELECT set_bit('0101010101010101010'::BIT, 2, 1)
+----
+0111010101010101010
+
+query
+SELECT set_bit('1111111'::BIT, 5, 0)
+----
+1111101
+
+query
+SELECT set_bit('11111'::BIT, 0, 0)
+----
+01111
+
+query rowsort
+SELECT set_bit(b, 3, 0) FROM bits
+----
+00101
+100001010110000000000001
+101001111
+111011010100
+
+statement error The new bit must be 1 or 0
+SELECT set_bit('11111'::BIT, 2, 7)
+
+statement error bit index 6 out of valid range
+SELECT set_bit('10101'::BIT, 6, 1)
+
+statement error bit index -1 out of valid range
+SELECT set_bit('011'::BIT, -1, 0)
+
+# **** BIT_COUNT ****
+query
+SELECT bit_count('10101'::BIT)
+----
+3
+
+query
+SELECT bit_count('0000000'::BIT)
+----
+0
+
+query
+SELECT bit_count('1101111111111101111111111111111101111'::BIT)
+----
+34
+
+query rowsort
+SELECT bit_count(b) FROM bits
+----
+3
+6
+7
+8
+
+# **** POSITION ****
+query
+SELECT bit_position('010'::BIT, '010111'::BIT)
+----
+1
+
+query
+SELECT bit_position('010'::BIT, '1110101'::BIT)
+----
+4
+
+query
+SELECT bit_position('010'::BIT, '11110011011011101011'::BIT)
+----
+16
+
+query
+SELECT bit_position('010'::BIT, '1101110101011101'::BIT)
+----
+7
+
+query
+SELECT bit_position(''::BIT, '101'::BIT), bit_position('1'::BIT, ''::BIT), bit_position(''::BIT, ''::BIT)
+----
+2	0	1

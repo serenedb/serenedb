@@ -1,0 +1,323 @@
+show-column-names false
+
+control substitution on
+
+# description: Parquet writer FIELD_IDS tests
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# this should work
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+# needs to be castable to integer, so this works
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:'42'})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+# we can do casts
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42::hugeint})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+# field id can't be a colref
+statement error Could not convert string 'i' to INT32
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:i})
+
+# we don't have to supply a field_id for all columns
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'j'
+----
+NULL
+
+# but we can
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,j:43})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'j'
+----
+43
+
+# we can also specify the col like this
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42},j:{__duckdb_field_id:43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'j'
+----
+43
+
+# we tested a non-nested column type, now do all the nested types so we test all the code paths
+
+# list
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,element:43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'element'
+----
+43
+
+# we don't have to specify a field_id for the top-level list, we can also just specify for the nested children
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{element:43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+NULL
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'element'
+----
+43
+
+# list child is always called "element"
+statement error
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,elem:43}})
+----
+<slt:ignore>Column name "elem" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this column is a partition column. Available column names: [element]<slt:ignore>
+
+
+# struct
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,f:43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i' and num_children > 0
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'f'
+----
+43
+
+# struct does not have child "g"
+statement error
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,g:43}})
+----
+<slt:ignore>Column name "g" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this column is a partition column. Available column names: [f]<slt:ignore>
+
+
+# map
+statement ok
+copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,key:43,value:44}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i' and num_children > 0
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'key'
+----
+43
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'value'
+----
+44
+
+# map type children need to be called "key" and "value"
+statement error
+copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,k:43,v:44}})
+----
+<slt:ignore>Column name "k" specified in FIELD_IDS not found.<slt:ignore>
+
+
+# test auto-generation (flat)
+statement ok
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+0
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'j'
+----
+1
+
+# big nestedness
+statement ok
+set variable field_id_values={i:{__duckdb_field_id:42,key:43,value:{__duckdb_field_id:44,element:{__duckdb_field_id:45,j:46}}}}
+
+statement ok
+copy (select map {'my_key' : [{j : 42}]} as i) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS getvariable('field_id_values'))
+
+query
+select name, field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name in ('i', 'key', 'value', 'element', 'j') order by field_id
+----
+i	42
+key	43
+value	44
+element	45
+j	46
+
+# test auto-generation (list)
+statement ok
+copy (select range(range, range + 3) as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+0
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'element'
+----
+1
+
+# test auto-generation (struct)
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i' and num_children > 0
+----
+0
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'f'
+----
+1
+
+# test auto-generation (map)
+statement ok
+copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i' and num_children > 0
+----
+0
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'key'
+----
+1
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'value'
+----
+2
+
+# test auto-generation (big nestedness)
+statement ok
+copy (select map {'my_key' : [{j : 42}]} as i) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
+
+query
+select name, field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name in ('i', 'key', 'value', 'element', 'j') order by field_id
+----
+i	0
+key	1
+value	2
+element	3
+j	4
+
+# we should be case insensitive here (it's just DuckDB col names / struct col names)
+statement ok
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i'
+----
+42
+
+statement ok
+copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : 42})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'I'
+----
+42
+
+statement ok
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : {__duckdb_field_id: 42, "F": 43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'i' and num_children > 0
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'f'
+----
+43
+
+statement ok
+copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : {__duckdb_field_id: 42, f: 43}})
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'I' and num_children > 0
+----
+42
+
+query
+select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'F'
+----
+43
+
+# unnamed structs use the TUPLE type and generated element names
+statement ok
+copy (select (1, 'a') as t) to '${__TEST_DIR__}/tuple_explicit.parquet'
+    (FORMAT parquet, FIELD_IDS {t:{__duckdb_field_id:10,element1:11,element2:12}})
+
+query
+select name, field_id from parquet_schema('${__TEST_DIR__}/tuple_explicit.parquet')
+where name in ('t', 'element1', 'element2') order by field_id
+----
+t	10
+element1	11
+element2	12
+
+statement ok
+copy (select (1, 'a') as t) to '${__TEST_DIR__}/tuple_auto.parquet' (FORMAT parquet, FIELD_IDS 'auto')
+
+query
+select name, field_id from parquet_schema('${__TEST_DIR__}/tuple_auto.parquet')
+where name in ('t', 'element1', 'element2') order by field_id
+----
+t	0
+element1	1
+element2	2

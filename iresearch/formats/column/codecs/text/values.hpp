@@ -25,10 +25,10 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
 #include <string_view>

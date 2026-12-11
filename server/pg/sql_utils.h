@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/function/macro_function.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <string>

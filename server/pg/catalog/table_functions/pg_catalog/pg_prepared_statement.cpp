@@ -31,6 +31,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
+using irs::pg::Type2Oid;
+
 namespace sdb::pg {
 namespace {
 
@@ -43,7 +45,7 @@ struct PreparedStatement {
 
 std::vector<uint32_t> ParameterTypes(duckdb::PreparedStatementData& data) {
   const auto& parameters = data.unbound_statement->named_param_map;
-  std::vector<uint32_t> oids(parameters.size(), kUnknown);
+  std::vector<uint32_t> oids(parameters.size(), irs::pg::kUnknown);
   for (const auto& [identifier, index] : parameters) {
     if (index < 1 || index > oids.size()) {
       continue;

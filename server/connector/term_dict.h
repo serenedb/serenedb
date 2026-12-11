@@ -108,7 +108,7 @@ constexpr bool IsIndexable(duckdb::LogicalTypeId id) noexcept {
 }
 
 inline bool IsIndexable(const duckdb::LogicalType& type) {
-  return pg::IsInetOrCidr(type) || IsIndexable(type.id());
+  return irs::pg::IsInetOrCidr(type) || IsIndexable(type.id());
 }
 
 // The layout a value of `type` is written with: `json_leaves` when a JSON

@@ -24,7 +24,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 std::string_view EncodingName(int32_t encoding) noexcept;
 
@@ -32,4 +32,4 @@ int32_t EncodingId(std::string_view name) noexcept;
 
 std::optional<int32_t> EncodingMaxLength(int32_t encoding) noexcept;
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

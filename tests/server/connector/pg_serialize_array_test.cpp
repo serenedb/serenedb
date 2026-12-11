@@ -62,7 +62,7 @@ class PgSerializeArrayTest : public ::testing::Test {
  protected:
   std::string _collected;
   std::unique_ptr<sdb::message::Buffer> _buffer;
-  sdb::pg::SerializationContext _ctx;
+  irs::pg::SerializationContext _ctx;
 
   void SetUp() final {
     // flush_size=1 so every Commit(true) drains via the send callback into
@@ -75,13 +75,13 @@ class PgSerializeArrayTest : public ::testing::Test {
                             buf.size());
         }
       });
-    _ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();
+    _ctx.caches = std::make_unique<irs::pg::SerializationCaches>();
   }
 
   // Run one column serializer through a Writer (the wire layer's per-row unit)
   // and return the drained bytes. flush_size=1 means the Commit flushes
   // straight into `_collected`.
-  std::string RenderRow(const sdb::pg::SerializationFunction& fn,
+  std::string RenderRow(const irs::pg::SerializationFunction& fn,
                         const duckdb::RecursiveUnifiedVectorFormat& fmt,
                         duckdb::idx_t row) {
     {
@@ -98,10 +98,10 @@ class PgSerializeArrayTest : public ::testing::Test {
 
   std::string RenderText(const duckdb::DataChunk& chunk,
                          const duckdb::LogicalType& type, duckdb::idx_t row) {
-    const auto format = sdb::pg::VarFormat::Text;
-    sdb::pg::ChunkSerializer serializer{
+    const auto format = irs::pg::VarFormat::Text;
+    irs::pg::ChunkSerializer serializer{
       std::span<const duckdb::LogicalType>{&type, 1},
-      std::span<const sdb::pg::VarFormat>{&format, 1}, _ctx};
+      std::span<const irs::pg::VarFormat>{&format, 1}, _ctx};
     sdb::message::Buffer out{64, 4096};
     serializer.Write(out, _ctx, chunk, row, row + 1, {});
     std::string bytes;
@@ -132,8 +132,8 @@ class PgSerializeArrayTest : public ::testing::Test {
   // given format and return the raw int32-length-framed wire bytes.
   std::string SerializeOne(const duckdb::LogicalType& type,
                            const duckdb::Value& value,
-                           sdb::pg::VarFormat format) {
-    if (format == sdb::pg::VarFormat::Text) {
+                           irs::pg::VarFormat format) {
+    if (format == irs::pg::VarFormat::Text) {
       duckdb::DataChunk chunk;
       chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
                        std::span<const duckdb::LogicalType>{&type, 1}, 1);
@@ -141,12 +141,12 @@ class PgSerializeArrayTest : public ::testing::Test {
       chunk.SetCardinality(1);
       return RenderText(chunk, type, 0);
     }
-    EXPECT_EQ(format, sdb::pg::VarFormat::Binary);
+    EXPECT_EQ(format, irs::pg::VarFormat::Binary);
     duckdb::Vector vec(type, /*capacity=*/1);
     vec.SetValue(0, value);
     duckdb::RecursiveUnifiedVectorFormat fmt;
     duckdb::Vector::RecursiveToUnifiedFormat(vec, 1, fmt);
-    auto fn = sdb::pg::GetSerialization(type, _ctx);
+    auto fn = irs::pg::GetSerialization(type, _ctx);
     EXPECT_NE(fn, nullptr);
     return RenderRow(fn, fmt, 0);
   }
@@ -155,13 +155,13 @@ class PgSerializeArrayTest : public ::testing::Test {
   // `type`, using the same GetDeserialization the wire layer uses.
   static duckdb::Value Deserialize(const duckdb::LogicalType& type,
                                    std::string_view framed,
-                                   sdb::pg::VarFormat format) {
+                                   irs::pg::VarFormat format) {
     EXPECT_GE(framed.size(), 4u);
     const auto body = framed.substr(4);
-    sdb::pg::DeserializeContext dctx{};
+    irs::pg::DeserializeContext dctx{};
     duckdb::Value out(type);
-    sdb::pg::ValueSink sink{type, out};
-    auto fn = sdb::pg::GetDeserialization<sdb::pg::ValueSink>(type, format);
+    irs::pg::ValueSink sink{type, out};
+    auto fn = irs::pg::GetDeserialization<irs::pg::ValueSink>(type, format);
     EXPECT_NE(fn, nullptr);
     EXPECT_TRUE(fn(dctx, body, sink));
     return out;
@@ -207,7 +207,7 @@ TEST_F(PgSerializeArrayTest, ConstantArrayReadsSourceRowZeroForAllRows) {
   constexpr duckdb::idx_t kRows = 5;
   duckdb::Vector::RecursiveToUnifiedFormat(constant_array, kRows, fmt);
 
-  auto fn = sdb::pg::GetSerialization(array_type, _ctx);
+  auto fn = irs::pg::GetSerialization(array_type, _ctx);
   ASSERT_NE(fn, nullptr);
   duckdb::DataChunk chunk;
   ReferenceColumn(chunk, array_type, constant_array, kRows);
@@ -223,7 +223,7 @@ TEST_F(PgSerializeArrayTest, ConstantArrayReadsSourceRowZeroForAllRows) {
          "logical rows; old `i * array_size` read off the end of child "
          "storage)";
     EXPECT_EQ(
-      Deserialize(array_type, RenderRow(fn, fmt, i), sdb::pg::VarFormat::Binary)
+      Deserialize(array_type, RenderRow(fn, fmt, i), irs::pg::VarFormat::Binary)
         .ToString(),
       expected.ToString())
       << "row " << i;
@@ -259,7 +259,7 @@ TEST_F(PgSerializeArrayTest, DictionaryArrayPreservesLogicalContents) {
   duckdb::RecursiveUnifiedVectorFormat fmt;
   duckdb::Vector::RecursiveToUnifiedFormat(source, fmt);
 
-  auto fn = sdb::pg::GetSerialization(array_type, _ctx);
+  auto fn = irs::pg::GetSerialization(array_type, _ctx);
   ASSERT_NE(fn, nullptr);
   duckdb::DataChunk chunk;
   ReferenceColumn(chunk, array_type, source, 4);
@@ -276,7 +276,7 @@ TEST_F(PgSerializeArrayTest, DictionaryArrayPreservesLogicalContents) {
       {duckdb::Value::INTEGER(base), duckdb::Value::INTEGER(base + 1),
        duckdb::Value::INTEGER(base + 2)});
     EXPECT_EQ(
-      Deserialize(array_type, RenderRow(fn, fmt, k), sdb::pg::VarFormat::Binary)
+      Deserialize(array_type, RenderRow(fn, fmt, k), irs::pg::VarFormat::Binary)
         .ToString(),
       expected.ToString())
       << "row " << k;
@@ -295,7 +295,7 @@ TEST_F(PgSerializeArrayTest, RaggedNestedListThrowsInBinaryRendersInText) {
 
   // Text first (clean buffer): nested braces handle the ragged shape.
   EXPECT_EQ(
-    StripLengthPrefix(SerializeOne(type, value, sdb::pg::VarFormat::Text)),
+    StripLengthPrefix(SerializeOne(type, value, irs::pg::VarFormat::Text)),
     "{{1},{2,3}}");
 
   // Binary throws; any uncommitted bytes left behind are dropped at teardown.
@@ -303,7 +303,7 @@ TEST_F(PgSerializeArrayTest, RaggedNestedListThrowsInBinaryRendersInText) {
   vec.SetValue(0, value);
   duckdb::RecursiveUnifiedVectorFormat fmt;
   duckdb::Vector::RecursiveToUnifiedFormat(vec, 1, fmt);
-  auto fn = sdb::pg::GetSerialization(type, _ctx);
+  auto fn = irs::pg::GetSerialization(type, _ctx);
   ASSERT_NE(fn, nullptr);
   sdb::message::Writer writer{*_buffer};
   _ctx.writer = &writer;
@@ -321,17 +321,17 @@ TEST_F(PgSerializeArrayTest, EmptyInnerVsEmptyOuterDistinct) {
   const auto outer_empty = duckdb::Value::LIST(
     duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER), {});
 
-  const auto fi = SerializeOne(type, inner_empty, sdb::pg::VarFormat::Binary);
-  const auto fo = SerializeOne(type, outer_empty, sdb::pg::VarFormat::Binary);
+  const auto fi = SerializeOne(type, inner_empty, irs::pg::VarFormat::Binary);
+  const auto fo = SerializeOne(type, outer_empty, irs::pg::VarFormat::Binary);
   EXPECT_NE(fi, fo);
   // [[]] is rectangular -> multi-dim ndim=2 with dims [1,0] (one empty inner);
   // [] is the empty outer -> ndim=0.
   EXPECT_EQ(LoadBE32(std::string_view{fi}.substr(4), 0), 2);
   EXPECT_EQ(LoadBE32(std::string_view{fo}.substr(4), 0), 0);
 
-  EXPECT_EQ(Deserialize(type, fi, sdb::pg::VarFormat::Binary).ToString(),
+  EXPECT_EQ(Deserialize(type, fi, irs::pg::VarFormat::Binary).ToString(),
             inner_empty.ToString());
-  EXPECT_EQ(Deserialize(type, fo, sdb::pg::VarFormat::Binary).ToString(),
+  EXPECT_EQ(Deserialize(type, fo, irs::pg::VarFormat::Binary).ToString(),
             outer_empty.ToString());
 }
 
@@ -340,16 +340,16 @@ TEST_F(PgSerializeArrayTest, EmptyInnerListsBoundedByEncoding) {
   const auto type = duckdb::LogicalType::LIST(inner);
   const auto value =
     duckdb::Value::LIST(inner, {IntList({}), IntList({}), IntList({})});
-  auto framed = SerializeOne(type, value, sdb::pg::VarFormat::Binary);
-  EXPECT_EQ(Deserialize(type, framed, sdb::pg::VarFormat::Binary).ToString(),
+  auto framed = SerializeOne(type, value, irs::pg::VarFormat::Binary);
+  EXPECT_EQ(Deserialize(type, framed, irs::pg::VarFormat::Binary).ToString(),
             value.ToString());
 
   absl::big_endian::Store32(framed.data() + 16, 0x7FFFFFFF);
-  sdb::pg::DeserializeContext dctx{};
+  irs::pg::DeserializeContext dctx{};
   duckdb::Value out(type);
-  sdb::pg::ValueSink sink{type, out};
-  const auto fn = sdb::pg::GetDeserialization<sdb::pg::ValueSink>(
-    type, sdb::pg::VarFormat::Binary);
+  irs::pg::ValueSink sink{type, out};
+  const auto fn = irs::pg::GetDeserialization<irs::pg::ValueSink>(
+    type, irs::pg::VarFormat::Binary);
   ASSERT_NE(fn, nullptr);
   EXPECT_FALSE(fn(dctx, std::string_view{framed}.substr(4), sink));
 }
@@ -365,7 +365,7 @@ TEST_F(PgSerializeArrayTest, NullSubListThrowsInBinaryRendersInText) {
 
   // Text first (clean buffer).
   EXPECT_EQ(
-    StripLengthPrefix(SerializeOne(type, value, sdb::pg::VarFormat::Text)),
+    StripLengthPrefix(SerializeOne(type, value, irs::pg::VarFormat::Text)),
     "{{1},NULL,{2}}");
 
   // Binary throws.
@@ -373,7 +373,7 @@ TEST_F(PgSerializeArrayTest, NullSubListThrowsInBinaryRendersInText) {
   vec.SetValue(0, value);
   duckdb::RecursiveUnifiedVectorFormat fmt;
   duckdb::Vector::RecursiveToUnifiedFormat(vec, 1, fmt);
-  auto fn = sdb::pg::GetSerialization(type, _ctx);
+  auto fn = irs::pg::GetSerialization(type, _ctx);
   ASSERT_NE(fn, nullptr);
   sdb::message::Writer writer{*_buffer};
   _ctx.writer = &writer;
@@ -394,11 +394,11 @@ TEST_F(PgSerializeArrayTest, AllArrayFixedNestedIsMultiDim) {
               duckdb::LogicalType::INTEGER,
               {duckdb::Value::INTEGER(3), duckdb::Value::INTEGER(4)})});
 
-  const auto framed = SerializeOne(type, value, sdb::pg::VarFormat::Binary);
+  const auto framed = SerializeOne(type, value, irs::pg::VarFormat::Binary);
   const auto body = std::string_view{framed}.substr(4);
   EXPECT_EQ(LoadBE32(body, 0), 2);  // ndim=2 (rectangular flatten)
   // Multi-dim uses the SCALAR leaf OID (int4=23), not the array OID.
-  EXPECT_EQ(LoadBE32(body, 8), sdb::pg::Type2Oid(duckdb::LogicalType::INTEGER));
+  EXPECT_EQ(LoadBE32(body, 8), irs::pg::Type2Oid(duckdb::LogicalType::INTEGER));
   EXPECT_EQ(LoadBE32(body, 12), 2);  // dim0
   EXPECT_EQ(LoadBE32(body, 20), 2);  // dim1
 }
@@ -417,8 +417,8 @@ TEST_F(PgSerializeArrayTest, NumberArraysRoundTripThroughValueSink) {
           duckdb::Value::LIST(child, holed),
           duckdb::Value::ARRAY(child, holed)}) {
       const auto framed =
-        SerializeOne(value.type(), value, sdb::pg::VarFormat::Binary);
-      EXPECT_EQ(Deserialize(value.type(), framed, sdb::pg::VarFormat::Binary)
+        SerializeOne(value.type(), value, irs::pg::VarFormat::Binary);
+      EXPECT_EQ(Deserialize(value.type(), framed, irs::pg::VarFormat::Binary)
                   .ToString(),
                 value.ToString())
         << value.type().ToString();

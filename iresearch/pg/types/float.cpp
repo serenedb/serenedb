@@ -24,7 +24,7 @@
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/utils/settings.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 struct FloatTextCastData final : duckdb::BoundCastData {
@@ -83,4 +83,4 @@ void RegisterFloat(duckdb::CastFunctionSet& casts) {
                              casts.ImplicitCastCost(nullptr, precise, text));
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -35,7 +35,7 @@
 #include <optional>
 #include <string>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr uint64_t kMacaddrMask = 0xFFFF'FFFF'FFFF;
@@ -346,4 +346,4 @@ void RegisterMacaddr(duckdb::CastFunctionSet& casts, Functions& functions) {
   RegisterFunctions(functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

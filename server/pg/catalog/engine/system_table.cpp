@@ -182,7 +182,8 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
       }
       _slots[column] = place;
       _needed |= uint64_t{1} << column;
-      if (!_roles && _table.Sql().columns[column].type == kAclitemArray) {
+      if (!_roles &&
+          _table.Sql().columns[column].type == irs::pg::kAclitemArray) {
         _roles = catalog::RolesOf(&context);
       }
     }

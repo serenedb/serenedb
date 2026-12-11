@@ -63,10 +63,10 @@ duckdb::CopyFormatOptions CheckBinaryOptions(const duckdb::CopyInfo& info,
   return options;
 }
 
-sdb::pg::SerializationContext BinaryCopyContext(
+irs::pg::SerializationContext BinaryCopyContext(
   duckdb::ClientContext& context) {
-  sdb::pg::SerializationContext ctx;
-  sdb::pg::FillContext(ConnectionContext::Get(context), ctx);
+  irs::pg::SerializationContext ctx;
+  irs::pg::FillContext(ConnectionContext::Get(context), ctx);
   return ctx;
 }
 
@@ -84,21 +84,21 @@ class PgBinaryCopyBindData final : public sdb::connector::PgCopyRowsBindData {
     duckdb::ClientContext& context) const final {
     return duckdb::make_uniq<PgCopyEncoder>(
       BinaryCopyContext(context), _sql_types,
-      std::vector<sdb::pg::VarFormat>(_sql_types.size(),
-                                      sdb::pg::VarFormat::Binary),
-      sdb::pg::RowShape{.field_count = true});
+      std::vector<irs::pg::VarFormat>(_sql_types.size(),
+                                      irs::pg::VarFormat::Binary),
+      irs::pg::RowShape{.field_count = true});
   }
 
   void WriteHeader(duckdb::ClientContext&, message::Buffer& out) const final {
     message::Writer writer{out};
-    writer.Write(sdb::pg::kPgCopyHeader);
+    writer.Write(irs::pg::kPgCopyHeader);
     writer.Commit(false);
   }
 
   void WriteTrailer(bool, message::Buffer& out) const final {
     message::Writer writer{out};
-    absl::big_endian::Store16(writer.Alloc(sizeof(sdb::pg::kPgCopyTrailer)),
-                              sdb::pg::kPgCopyTrailer);
+    absl::big_endian::Store16(writer.Alloc(sizeof(irs::pg::kPgCopyTrailer)),
+                              irs::pg::kPgCopyTrailer);
     writer.Commit(false);
   }
 
@@ -111,7 +111,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
   const duckdb::vector<duckdb::Identifier>&,
   const duckdb::vector<duckdb::LogicalType>& sql_types) {
-  sdb::pg::CheckColumnCount(sql_types.size());
+  irs::pg::CheckColumnCount(sql_types.size());
   return duckdb::make_uniq<PgBinaryCopyBindData>(
     sql_types, CheckBinaryOptions(input.info, false).compression_level);
 }
@@ -197,7 +197,7 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalRead(
     file = OpenCopyFromFile(context, bind.path);
   }
   return InitCopyFromGlobal(context, input, std::move(file),
-                            pg::CopyInTarget{
+                            irs::pg::CopyInTarget{
                               .source = bind.source,
                               .types = {bind.types.begin(), bind.types.end()},
                               .names = bind.names,

@@ -28,7 +28,7 @@
 #include <string>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kLsnBufferSize = sizeof("FFFFFFFF/FFFFFFFF");
 
@@ -38,4 +38,4 @@ std::string FormatLsn(uint64_t lsn);
 
 void RegisterPgLsn(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

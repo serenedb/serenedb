@@ -32,7 +32,6 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -55,9 +54,12 @@
 #include "catalog/transaction.h"
 #include "connector/common.h"
 #include "pg/catalog/functions/functions.h"
+#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
 #include "search/store.h"
+
+using irs::pg::OID;
 
 namespace sdb::pg {
 namespace {
@@ -550,7 +552,7 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }  // namespace
 
 void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
-  const auto regclass = REGCLASS();
+  const auto regclass = irs::pg::REGCLASS();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int8 = duckdb::LogicalType::BIGINT;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;

@@ -30,7 +30,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <utility>
 
-namespace sdb::formats {
+namespace irs::pg {
 namespace {
 
 constexpr size_t kWords = STANDARD_VECTOR_SIZE / 64;
@@ -309,4 +309,4 @@ duckdb::idx_t BinaryCopyDecoder::Parse(duckdb::DataChunk& output,
   return row;
 }
 
-}  // namespace sdb::formats
+}  // namespace irs::pg

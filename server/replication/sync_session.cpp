@@ -182,13 +182,13 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
     Fail(_publisher.Error());
     return false;
   }
-  sdb::pg::CopyInBatches batches;
+  irs::pg::CopyInBatches batches;
   _connection_ctx->SetSideChannel(&batches);
   auto statement =
     BuildCopyFromStdin(table.schema, table.table, table.columns, binary);
-  sdb::pg::CopyInStreamOffer offer{
+  irs::pg::CopyInStreamOffer offer{
     *_connection_ctx, statement->Cast<duckdb::CopyStatement>().info->file_path,
-    batches, sdb::pg::kCopyBatchesInFlight};
+    batches, irs::pg::kCopyBatchesInFlight};
   absl::Mutex mutex;
   bool woken = false;
   const auto wake = [&] {
@@ -217,15 +217,15 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
     });
   }
   batches.OnWake(nullptr);
-  _connection_ctx->SetSideChannel<sdb::pg::CopyInBatches>(nullptr);
+  _connection_ctx->SetSideChannel<irs::pg::CopyInBatches>(nullptr);
   return fed && copied;
 }
 
-bool SyncSession::FeedCopy(sdb::pg::CopyInBatches& batches,
+bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
                            absl::FunctionRef<void()> wait_space) {
   try {
-    sdb::pg::CopyBatchBuilder builder{sdb::pg::CopyBatchFormat::Raw,
-                                      sdb::pg::kCopyBatchBytes};
+    irs::pg::CopyBatchBuilder builder{irs::pg::CopyBatchFormat::Raw,
+                                      irs::pg::kCopyBatchBytes};
     const auto publish = [&] {
       if (!builder.HasRows()) {
         return;
@@ -313,7 +313,7 @@ bool SyncSession::CommitSync(const SyncTable& table, uint64_t lsn) {
   }
   SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
            "' synchronized table \"", table.schema, ".", table.table, "\" at ",
-           pg::FormatLsn(lsn));
+           irs::pg::FormatLsn(lsn));
   return true;
 }
 
@@ -417,7 +417,7 @@ int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
 void SyncSession::UseRole(duckdb::idx_t table_owner) {
   auto role = _target.owner_id;
   if (!_target.run_as_owner && table_owner != role &&
-      table_owner != pg::kInvalidOid) {
+      table_owner != irs::pg::kInvalidOid) {
     auto& context = *_conn->context;
     if (!duckdb::Check<duckdb::AclMode::SetRole>(
           context, duckdb::Role(context, role),

@@ -30,6 +30,9 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/catalog/utils/types.h"
 
+using irs::pg::BuiltinType;
+using irs::pg::TypeArrayOid;
+
 namespace sdb::pg {
 namespace {
 
@@ -60,7 +63,7 @@ SystemRows<BuiltinType> LoadBuiltinTypes(SystemScan&) { return BuiltinTypes(); }
 void FindNamed(const SystemRows<BuiltinType>&, const SystemFilter& filter,
                std::vector<const BuiltinType*>& picked) {
   for (const auto& name : *filter.texts.keys) {
-    for (const auto& schema : kSystemNamespaces) {
+    for (const auto& schema : irs::pg::kSystemNamespaces) {
       if (const auto* type = FindBuiltinType(schema.oid, name)) {
         picked.emplace_back(type);
       }
@@ -74,14 +77,18 @@ constexpr ArrayKey<BuiltinType> kBuiltinKeys[] = {
 };
 
 constexpr SystemFact kBuiltinFacts[] = {
-  {kPgTypeSql["typnamespace"], kPgCatalogSchema, kPgCatalogSchema},
-  {kPgTypeSql["typnamespace"], kPgInformationSchema, kPgInformationSchema},
-  {kPgTypeSql["oid"], 0, kMaxSystem - 1},
+  {kPgTypeSql["typnamespace"], irs::pg::kPgCatalogSchema,
+   irs::pg::kPgCatalogSchema},
+  {kPgTypeSql["typnamespace"], irs::pg::kPgInformationSchema,
+   irs::pg::kPgInformationSchema},
+  {kPgTypeSql["oid"], 0, irs::pg::kMaxSystem - 1},
 };
 
 const BuiltinType kComposite = *FindBuiltinRowType(kPgClassTable);
-constexpr BuiltinType kArray = *FindByOid(kBuiltinTypes, kInt4Array);
-constexpr BuiltinType kDomain = *FindByOid(kBuiltinTypes, kCardinalNumber);
+constexpr BuiltinType kArray =
+  *FindByOid(irs::pg::kBuiltinTypes, irs::pg::kInt4Array);
+constexpr BuiltinType kDomain =
+  *FindByOid(irs::pg::kBuiltinTypes, irs::pg::kCardinalNumber);
 
 consteval auto TypeColumns(auto base, auto align) {
   return std::tuple{
@@ -198,10 +205,10 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
     Col<"typbyval">([](const auto&) { return true; }),
     Col<"typtype">([](const auto&) { return 'e'; }),
     Col<"typcategory">([](const auto&) { return 'E'; }),
-    Col<"typinput">([](const auto&) { return kEnumIn; }),
-    Col<"typoutput">([](const auto&) { return kEnumOut; }),
-    Col<"typreceive">([](const auto&) { return kEnumRecv; }),
-    Col<"typsend">([](const auto&) { return kEnumSend; }),
+    Col<"typinput">([](const auto&) { return irs::pg::kEnumIn; }),
+    Col<"typoutput">([](const auto&) { return irs::pg::kEnumOut; }),
+    Col<"typreceive">([](const auto&) { return irs::pg::kEnumRecv; }),
+    Col<"typsend">([](const auto&) { return irs::pg::kEnumSend; }),
     Col<"typalign">([](const auto&) { return 'i'; }),
     Col<"typstorage">([](const auto&) { return 'p'; }),
     Col<"typtypmod">([](const auto&) { return -1; }));
@@ -293,7 +300,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
              std::is_same_v<Relation, duckdb::ViewCatalogEntry>
   void Row(const Relation& relation) {
     const auto oid = relation.row_type_oid;
-    SDB_ASSERT(oid != kInvalidOid);
+    SDB_ASSERT(oid != irs::pg::kInvalidOid);
     Emit<kRowType>(relation, Visible(oid));
     Emit<kArrayType>({relation, oid, kComposite.align, nullptr, _arrays},
                      Visible(TypeArrayOid(oid)));

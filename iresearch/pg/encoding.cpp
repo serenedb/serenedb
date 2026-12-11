@@ -24,7 +24,7 @@
 #include <iresearch/pg/encoding.hpp>
 #include <iterator>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 enum : int32_t {
@@ -235,4 +235,4 @@ std::optional<int32_t> EncodingMaxLength(int32_t encoding) noexcept {
   return kEncodings[encoding].max_length;
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

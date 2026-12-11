@@ -34,7 +34,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::formats {
+namespace irs::pg {
 
 inline constexpr size_t kNoColumn = std::numeric_limits<size_t>::max();
 
@@ -108,4 +108,4 @@ class BinaryCopyDecoder {
   size_t _pos = 0;
 };
 
-}  // namespace sdb::formats
+}  // namespace irs::pg

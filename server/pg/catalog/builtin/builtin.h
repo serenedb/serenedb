@@ -23,9 +23,10 @@
 #include <array>
 #include <cstdint>
 #include <iresearch/pg/catalog/builtin_types.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <span>
 #include <string_view>
+
+#include "pg/catalog/oids.h"
 
 namespace sdb::pg {
 
@@ -51,10 +52,11 @@ struct BuiltinCollation {
   bool deterministic = true;
 };
 
-std::span<const BuiltinType> BuiltinTypes();
-const BuiltinType* FindBuiltinType(int64_t oid);
-const BuiltinType* FindBuiltinType(duckdb::idx_t nsp, std::string_view name);
-const BuiltinType* FindBuiltinRowType(duckdb::idx_t relid);
+std::span<const irs::pg::BuiltinType> BuiltinTypes();
+const irs::pg::BuiltinType* FindBuiltinType(int64_t oid);
+const irs::pg::BuiltinType* FindBuiltinType(duckdb::idx_t nsp,
+                                            std::string_view name);
+const irs::pg::BuiltinType* FindBuiltinRowType(duckdb::idx_t relid);
 
 std::span<const BuiltinProc> BuiltinProcs();
 

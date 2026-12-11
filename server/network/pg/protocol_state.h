@@ -286,7 +286,7 @@ using StatementPtr = std::shared_ptr<Statement>;
 
 // Parameter values bound at Bind + the result column formats chosen there.
 struct BindInfo {
-  std::vector<sdb::pg::VarFormat> output_formats;
+  std::vector<irs::pg::VarFormat> output_formats;
   duckdb::vector<duckdb::Value> param_values;
 };
 

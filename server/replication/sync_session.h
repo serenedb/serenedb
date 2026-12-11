@@ -62,11 +62,11 @@ class SereneDBCatalog;
 class SubscriptionCatalogEntry;
 
 }  // namespace sdb::catalog
-namespace sdb::pg {
+namespace irs::pg {
 
 class CopyInBatches;
 
-}  // namespace sdb::pg
+}  // namespace irs::pg
 namespace sdb::replication {
 
 struct ReplicationTarget {
@@ -184,7 +184,7 @@ class SyncSession {
  private:
   bool BeginSync(SyncTable& table);
   bool CopyTable(const SyncTable& table, bool binary);
-  bool FeedCopy(sdb::pg::CopyInBatches& batches,
+  bool FeedCopy(irs::pg::CopyInBatches& batches,
                 absl::FunctionRef<void()> wait_space);
   bool RunLocalCopy(duckdb::unique_ptr<duckdb::SQLStatement> statement,
                     const SyncTable& table);

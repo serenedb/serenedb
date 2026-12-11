@@ -288,7 +288,7 @@ class SearchSinkInsertBaseImpl {
   };
 
   struct InetBatch {
-    std::array<duckdb::UnifiedVectorFormat, pg::kInetChildCount> fields;
+    std::array<duckdb::UnifiedVectorFormat, irs::pg::kInetChildCount> fields;
     irs::TokenBatch tokens;
     std::array<irs::DocRun,
                irs::TokenBatch::kCapacity / inet_terms::kV4MinTerms>

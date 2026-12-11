@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kCopyBatchBytes = 1 << 20;
 inline constexpr size_t kCopyStreamBatchesPerThread = 4;
@@ -172,4 +172,4 @@ class CopyBatchLease {
   CopyBatch* _batch = nullptr;
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -28,7 +28,7 @@ namespace sdb::pg {
 namespace {
 
 constexpr SystemSqlColumn kSdbContributorsColumns[] = {
-  {"name", kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"name", irs::pg::kText, 0, false, false, kCCollation, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbContributorsSql{

@@ -29,7 +29,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kMoneyText = sizeof("-$92,233,720,368,547,758.08") - 1;
 inline constexpr int64_t kMoneyThousand = 100'000;
@@ -41,4 +41,4 @@ size_t WriteMoney(duckdb::hugeint_t money, char* buffer);
 
 void RegisterMoney(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

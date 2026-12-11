@@ -22,7 +22,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 void ThrowInvalidJson(std::string_view detail) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -41,4 +41,4 @@ void ValidateJson(duckdb::JSONTreeParser& parser, std::string_view text) {
   }
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

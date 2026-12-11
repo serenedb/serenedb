@@ -281,7 +281,7 @@ class PgWireSession final
   // writes the bytes, the session frames them.
   yaclib::Task<> RunCopyToStdoutViaFormat(
     duckdb::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
-  yaclib::Future<> RunCopyInFeeder(sdb::pg::CopyInBatches& batches,
+  yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                    CopyFormat format);
   void HandleParse(std::string_view payload);
   void HandleBind(std::string_view payload);
@@ -344,7 +344,7 @@ class PgWireSession final
     std::shared_ptr<WireSinkContext> wire);
   // Builds an armed per-execution wire-sink contract (see wire_collector.h).
   std::shared_ptr<WireSinkContext> MakeWireContext(
-    std::span<const sdb::pg::VarFormat> formats);
+    std::span<const irs::pg::VarFormat> formats);
   // Splices queued chains onto _send (parallel mode), respecting the send
   // high-water, and reschedules blocked sinks. Returns true while the wire
   // path is healthy (false = client gone).

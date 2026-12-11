@@ -43,10 +43,10 @@ class ClientContext;
 }  // namespace duckdb
 namespace sdb::network::pg {
 
-inline sdb::pg::VarFormat FormatFor(std::span<const sdb::pg::VarFormat> formats,
+inline irs::pg::VarFormat FormatFor(std::span<const irs::pg::VarFormat> formats,
                                     size_t column) {
   if (formats.empty()) {
-    return sdb::pg::VarFormat::Text;
+    return irs::pg::VarFormat::Text;
   }
   if (column < formats.size()) {
     return formats[column];
@@ -68,14 +68,14 @@ enum class RowEncoding : uint8_t {
 // [begin, end) -- the sub-range serves Execute max_rows paging; a full chunk is
 // [0, chunk.size()).
 void WriteDataChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context, duckdb::idx_t begin,
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context, duckdb::idx_t begin,
                     duckdb::idx_t end);
 
 template<RowEncoding Encoding>
 void WriteCopyChunk(message::Buffer& out, const duckdb::DataChunk& chunk,
-                    sdb::pg::ChunkSerializer& serializer,
-                    sdb::pg::SerializationContext& context, bool binary_header);
+                    irs::pg::ChunkSerializer& serializer,
+                    irs::pg::SerializationContext& context, bool binary_header);
 
 void WriteCopyBinaryHeader(message::Buffer& out, message::Chain& first);
 
@@ -86,7 +86,7 @@ void WriteCopyOutResponse(message::Buffer& out, bool binary, size_t columns);
 
 void WriteCopyHeader(message::Buffer& out,
                      std::span<const duckdb::Identifier> names,
-                     sdb::pg::SerializationContext& context,
+                     irs::pg::SerializationContext& context,
                      const duckdb::CopyFormatOptions& options);
 
 // The int16 -1 PGCOPY trailer as its own CopyData frame (end of the rows).
@@ -95,7 +95,7 @@ void WriteCopyBinaryFooter(message::Buffer& out, bool binary_header);
 void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
                          std::span<const duckdb::LogicalType> types,
                          std::span<const duckdb::Identifier> names,
-                         std::span<const sdb::pg::VarFormat> formats);
+                         std::span<const irs::pg::VarFormat> formats);
 
 // CommandComplete: writes the PG verb and, for row-returning/affecting tags,
 // the count -- "INSERT 0 N" / "UPDATE N" / "SELECT N" / "COPY N" / ... --

@@ -57,7 +57,6 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -92,6 +91,7 @@
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/catalog/utils/types.h"
@@ -102,6 +102,13 @@
 #include "query/config.h"
 #include "search/store.h"
 #include "server/utils/build.h"
+
+using irs::pg::CatalogTypeOid;
+using irs::pg::INET;
+using irs::pg::kInvalidOid;
+using irs::pg::OID;
+using irs::pg::RegKind;
+using irs::pg::REGTYPE;
 
 namespace sdb::pg {
 namespace {
@@ -381,7 +388,7 @@ void PgEncodingToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
     args.data[0], result, args.size(), [](int32_t encoding) {
-      const auto name = EncodingName(encoding);
+      const auto name = irs::pg::EncodingName(encoding);
       return duckdb::string_t{name.data(), static_cast<uint32_t>(name.size())};
     });
 }
@@ -390,7 +397,7 @@ void PgCharToEncodingFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
     args.data[0], result, args.size(),
-    [](duckdb::string_t name) { return EncodingId(name.AsView()); });
+    [](duckdb::string_t name) { return irs::pg::EncodingId(name.AsView()); });
 }
 
 void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
@@ -398,7 +405,7 @@ void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
                                  duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, int32_t>(
     args.data[0], result, args.size(),
-    [](int32_t encoding) { return EncodingMaxLength(encoding); });
+    [](int32_t encoding) { return irs::pg::EncodingMaxLength(encoding); });
 }
 
 int64_t LiveTuples(const Session& session, int64_t oid) {
@@ -1314,7 +1321,7 @@ int64_t DatumSize(const duckdb::Value& value) {
       type.id() == duckdb::LogicalTypeId::ARRAY) {
     return ArrayDatumSize(value);
   }
-  if (IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     const auto& fields = duckdb::StructValue::GetChildren(value);
     return kVarHdrSz + kInetHeaderSize +
            (fields[0].GetValue<uint8_t>() == INET_IP_ADDRESS_V4 ? 4 : 16);
@@ -1323,7 +1330,7 @@ int64_t DatumSize(const duckdb::Value& value) {
       type.id() == duckdb::LogicalTypeId::TUPLE) {
     return TupleDatumSize(value);
   }
-  if (Type2Oid(type) == kNumeric) {
+  if (irs::pg::Type2Oid(type) == irs::pg::kNumeric) {
     return NumericDatumSize(value.ToString());
   }
   return kVarHdrSz + static_cast<int64_t>(value.ToString().size());
@@ -1403,7 +1410,7 @@ class InputCheck final : public duckdb::FunctionLocalState {
  public:
   explicit InputCheck(duckdb::ClientContext& context) : _context{context} {}
 
-  TextInput& Input(duckdb::string_t type) {
+  irs::pg::TextInput& Input(duckdb::string_t type) {
     const auto name = type.AsView();
     if (!_input || name != _type) {
       _input.emplace(_context, InputType(_context, name));
@@ -1415,7 +1422,7 @@ class InputCheck final : public duckdb::FunctionLocalState {
  private:
   duckdb::ClientContext& _context;
   std::string _type;
-  std::optional<TextInput> _input;
+  std::optional<irs::pg::TextInput> _input;
 };
 
 duckdb::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
@@ -1634,7 +1641,7 @@ void AbbreviationsScan(duckdb::ClientContext&,
                        duckdb::TableFunctionInput& input,
                        duckdb::DataChunk& output) {
   auto& state = input.global_state->Cast<AbbreviationsState>();
-  const auto abbreviations = TimeZoneAbbreviations();
+  const auto abbreviations = irs::pg::TimeZoneAbbreviations();
   const auto count =
     std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);
   auto names =
@@ -1672,7 +1679,7 @@ void AbbreviationsScan(duckdb::ClientContext&,
 void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = OID();
-  const auto regclass = REGCLASS();
+  const auto regclass = irs::pg::REGCLASS();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   const auto int2 = duckdb::LogicalType::SMALLINT;
@@ -1696,7 +1703,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
   }
   RegisterScalar(
     loader, pg_catalog, "pg_get_userbyid", CONSISTENT_WITHIN_QUERY, nullptr,
-    {duckdb::ScalarFunction{{oid}, NAME(), PgGetUserByIdFunction}});
+    {duckdb::ScalarFunction{{oid}, irs::pg::NAME(), PgGetUserByIdFunction}});
   RegisterScalar(
     loader, pg_catalog, "obj_description", CONSISTENT_WITHIN_QUERY, InitSession,
     {duckdb::ScalarFunction{{oid, text}, text, ObjDescription2Function},
@@ -1727,9 +1734,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     loader, pg_catalog, "statement_timestamp", CONSISTENT_WITHIN_QUERY, nullptr,
     {duckdb::ScalarFunction{
       {}, duckdb::LogicalType::TIMESTAMP_TZ, StatementTimestampFunction}});
-  RegisterScalar(
-    loader, pg_catalog, "pg_encoding_to_char", CONSISTENT_WITHIN_QUERY, nullptr,
-    {duckdb::ScalarFunction{{int4}, NAME(), PgEncodingToCharFunction}});
+  RegisterScalar(loader, pg_catalog, "pg_encoding_to_char",
+                 CONSISTENT_WITHIN_QUERY, nullptr,
+                 {duckdb::ScalarFunction{
+                   {int4}, irs::pg::NAME(), PgEncodingToCharFunction}});
   RegisterScalar(
     loader, pg_catalog, "pg_char_to_encoding", CONSISTENT_WITHIN_QUERY, nullptr,
     {duckdb::ScalarFunction{{text}, int4, PgCharToEncodingFunction}});
@@ -1867,10 +1875,12 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
                  {function, thresholds});
   }
 
-  ExtendScalar(loader, "pg_current_xact_id", CONSISTENT_WITHIN_QUERY, nullptr,
-               {duckdb::ScalarFunction{{}, XID8(), NotSupportedFunction}});
-  ExtendScalar(loader, "pg_xact_status", VOLATILE, nullptr,
-               {duckdb::ScalarFunction{{XID8()}, text, NotSupportedFunction}});
+  ExtendScalar(
+    loader, "pg_current_xact_id", CONSISTENT_WITHIN_QUERY, nullptr,
+    {duckdb::ScalarFunction{{}, irs::pg::XID8(), NotSupportedFunction}});
+  ExtendScalar(
+    loader, "pg_xact_status", VOLATILE, nullptr,
+    {duckdb::ScalarFunction{{irs::pg::XID8()}, text, NotSupportedFunction}});
 
   ExtendScalar(loader, "current_user", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, text, CurrentUserFunction}});
@@ -1962,10 +1972,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
          NullFunction{
            "pg_column_toast_chunk_id", {any}, oid, CONSISTENT_WITHIN_QUERY},
          NullFunction{
-           "pg_clear_relation_stats", {text, text}, VOID(), VOLATILE},
+           "pg_clear_relation_stats", {text, text}, irs::pg::VOID(), VOLATILE},
          NullFunction{"pg_clear_attribute_stats",
                       {text, text, text, boolean},
-                      VOID(),
+                      irs::pg::VOID(),
                       VOLATILE},
        }) {
     duckdb::ScalarFunction function{arguments, result, nullptr};

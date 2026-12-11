@@ -49,7 +49,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace sdb::pg::ranges {
+namespace irs::pg::ranges {
 
 template<typename T>
 struct Bound {
@@ -912,4 +912,4 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
 
 void RegisterMultiranges(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg::ranges
+}  // namespace irs::pg::ranges

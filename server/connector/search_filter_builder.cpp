@@ -2791,7 +2791,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     if (info->layout == irs::DictLayout::JsonList) {
       cast_type = irs::analysis::ElementType(cast_type);
     }
-    if (pg::IsInetOrCidr(cast_type) || pg::IsInetOrCidr(info->logical_type)) {
+    if (irs::pg::IsInetOrCidr(cast_type) ||
+        irs::pg::IsInetOrCidr(info->logical_type)) {
       if (cast_type != info->logical_type) {
         return nullptr;
       }

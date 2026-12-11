@@ -39,7 +39,6 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -64,8 +63,14 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::ACLITEM;
+using irs::pg::FindSystemObject;
+using irs::pg::OID;
+using irs::pg::RegKind;
 
 namespace sdb::pg {
 namespace {
@@ -480,7 +485,7 @@ uint64_t ResolveSchema(const Session& session, std::string_view name) {
 std::optional<ObjectTarget> SchemaTarget(
   const Session& session, uint64_t oid,
   duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
-  if (FindSystemObject(kSystemNamespaces, oid)) {
+  if (FindSystemObject(irs::pg::kSystemNamespaces, oid)) {
     return ObjectTarget{.permissions = &SchemaPermissions()};
   }
   if (entry) {
@@ -506,7 +511,7 @@ std::optional<ObjectTarget> FunctionTarget(
   duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
   MacroOverload found;
   if (!entry) {
-    if (oid >= kMaxSystem) {
+    if (oid >= irs::pg::kMaxSystem) {
       found = FindMacro(session, oid);
     }
   } else if (duckdb::ObjectKindOf(entry->type).pg_class == kPgProcTable) {
@@ -546,9 +551,9 @@ std::optional<ObjectTarget> TypeTarget(
   if (RowTypeOwner(session, oid)) {
     return ObjectTarget{.permissions = &kBuiltinPermissions};
   }
-  if (oid >= kMaxSystem) {
+  if (oid >= irs::pg::kMaxSystem) {
     const auto element = ArrayElementOid(session, oid);
-    if (element == kInvalidOid) {
+    if (element == irs::pg::kInvalidOid) {
       return std::nullopt;
     }
     if (!element_of_array) {
@@ -1270,7 +1275,7 @@ void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   RegisterScalar(loader, pg_catalog, "acldefault",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, nullptr,
-                 {duckdb::ScalarFunction{{CHAR(), OID()},
+                 {duckdb::ScalarFunction{{irs::pg::CHAR(), OID()},
                                          duckdb::LogicalType::LIST(ACLITEM()),
                                          AclDefaultFunction,
                                          AclDefaultBind}});

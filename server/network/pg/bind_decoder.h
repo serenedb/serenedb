@@ -31,6 +31,6 @@ namespace sdb::network::pg {
 // Throws ERRCODE_PROTOCOL_VIOLATION on a truncated array or an out-of-range
 // code. A Bind message carries two such arrays (input formats before the
 // parameter values, output formats after), so this is called twice.
-std::vector<sdb::pg::VarFormat> ParseBindFormats(std::string_view& cursor);
+std::vector<irs::pg::VarFormat> ParseBindFormats(std::string_view& cursor);
 
 }  // namespace sdb::network::pg

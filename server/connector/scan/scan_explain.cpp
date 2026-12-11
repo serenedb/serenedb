@@ -44,8 +44,8 @@ namespace {
 
 void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
-  if (pg::IsInetOrCidr(type)) {
-    name += pg::IsCidr(type) ? "(cidr)" : "(inet)";
+  if (irs::pg::IsInetOrCidr(type)) {
+    name += irs::pg::IsCidr(type) ? "(cidr)" : "(inet)";
     return;
   }
   switch (type.id()) {

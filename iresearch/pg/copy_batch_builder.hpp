@@ -33,7 +33,7 @@
 #include <string>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 enum class BinaryStop : uint8_t {
   Row,
@@ -146,4 +146,4 @@ class CopyBatchBuilder {
   bool _ended = false;
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

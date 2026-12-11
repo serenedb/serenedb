@@ -50,7 +50,7 @@
 
 namespace {
 
-using sdb::pg::VarFormat;
+using irs::pg::VarFormat;
 
 constexpr duckdb::idx_t kRows = 300;
 constexpr duckdb::idx_t kLongStringRow = 5;
@@ -674,7 +674,7 @@ std::string CopyTextField(std::string_view text, char delim) {
 }
 
 std::string CsvField(std::string_view text,
-                     const sdb::pg::SerializationContext& ctx, bool force) {
+                     const irs::pg::SerializationContext& ctx, bool force) {
   const auto quote = ctx.csv_quote;
   const char specials[] = {ctx.copy_delim, quote, '\n', '\r'};
   const bool quoted =
@@ -698,7 +698,7 @@ std::string CsvField(std::string_view text,
 }
 
 std::string TextField(VarFormat format, std::optional<std::string_view> text,
-                      const sdb::pg::SerializationContext& ctx) {
+                      const irs::pg::SerializationContext& ctx) {
   switch (format) {
     case VarFormat::Text: {
       std::string out(4, '\0');
@@ -722,17 +722,17 @@ std::string TextField(VarFormat format, std::optional<std::string_view> text,
   return {};
 }
 
-std::string Reference(sdb::pg::SerializationContext& ctx,
+std::string Reference(irs::pg::SerializationContext& ctx,
                       std::span<const duckdb::LogicalType> types,
                       std::span<const VarFormat> formats,
                       const duckdb::DataChunk& chunk, const Texts& texts,
-                      const sdb::pg::RowShape& shape, duckdb::idx_t begin,
+                      const irs::pg::RowShape& shape, duckdb::idx_t begin,
                       duckdb::idx_t end) {
-  std::vector<sdb::pg::SerializationFunction> binary(types.size());
+  std::vector<irs::pg::SerializationFunction> binary(types.size());
   std::vector<duckdb::RecursiveUnifiedVectorFormat> decoded(types.size());
   for (size_t column = 0; column < types.size(); ++column) {
     if (formats[column] == VarFormat::Binary) {
-      binary[column] = sdb::pg::GetSerialization(types[column], ctx);
+      binary[column] = irs::pg::GetSerialization(types[column], ctx);
       duckdb::Vector::RecursiveToUnifiedFormat(chunk.data[column], chunk.size(),
                                                decoded[column]);
     }
@@ -776,30 +776,30 @@ std::string Reference(sdb::pg::SerializationContext& ctx,
   return Collect(out);
 }
 
-std::string ByChunk(sdb::pg::SerializationContext& ctx,
+std::string ByChunk(irs::pg::SerializationContext& ctx,
                     std::span<const duckdb::LogicalType> types,
                     std::span<const VarFormat> formats,
                     const duckdb::DataChunk& chunk,
-                    const sdb::pg::RowShape& shape, duckdb::idx_t begin,
+                    const irs::pg::RowShape& shape, duckdb::idx_t begin,
                     duckdb::idx_t end) {
   sdb::message::Buffer out{64, 4096};
-  sdb::pg::ChunkSerializer serializer{types, formats, ctx};
+  irs::pg::ChunkSerializer serializer{types, formats, ctx};
   serializer.Write(out, ctx, chunk, begin, end, shape);
   return Collect(out);
 }
 
-sdb::pg::SerializationContext Context() {
-  sdb::pg::SerializationContext ctx;
-  ctx.bytea_output = sdb::pg::ByteaOutput::Hex;
-  ctx.caches = std::make_unique<sdb::pg::SerializationCaches>();
+irs::pg::SerializationContext Context() {
+  irs::pg::SerializationContext ctx;
+  ctx.bytea_output = irs::pg::ByteaOutput::Hex;
+  ctx.caches = std::make_unique<irs::pg::SerializationCaches>();
   return ctx;
 }
 
 struct Mode {
   std::string name;
-  std::function<void(sdb::pg::SerializationContext&)> setup;
+  std::function<void(irs::pg::SerializationContext&)> setup;
   std::function<VarFormat(size_t)> format;
-  sdb::pg::RowShape shape;
+  irs::pg::RowShape shape;
   bool berlin = false;
 };
 
@@ -807,20 +807,20 @@ std::vector<Mode> Modes() {
   const auto all = [](VarFormat format) {
     return [format](size_t) { return format; };
   };
-  const auto none = [](sdb::pg::SerializationContext&) {};
-  const auto berlin = [](sdb::pg::SerializationContext& ctx) {
+  const auto none = [](irs::pg::SerializationContext&) {};
+  const auto berlin = [](irs::pg::SerializationContext& ctx) {
     ctx.tz_zone = duckdb::TimestampTzZone::ForTimeZone(
       *duckdb::ICUHelpers::TryGetTimeZone("Europe/Berlin"));
   };
   const auto text = [](char delim, std::string null) {
-    return [delim, null](sdb::pg::SerializationContext& ctx) {
-      sdb::pg::SetCopyText(ctx, delim, null);
+    return [delim, null](irs::pg::SerializationContext& ctx) {
+      irs::pg::SetCopyText(ctx, delim, null);
     };
   };
   const auto csv = [](char delim, char quote, char escape, std::string null,
                       std::string new_line) {
-    return [=](sdb::pg::SerializationContext& ctx) {
-      sdb::pg::SetCopyCsv(ctx, delim, quote, escape, null, new_line, false);
+    return [=](irs::pg::SerializationContext& ctx) {
+      irs::pg::SetCopyCsv(ctx, delim, quote, escape, null, new_line, false);
     };
   };
   return {
@@ -834,9 +834,9 @@ std::vector<Mode> Modes() {
      {.tag = 'D', .field_count = true},
      true},
     {"copy text in a time zone",
-     [=](sdb::pg::SerializationContext& ctx) {
+     [=](irs::pg::SerializationContext& ctx) {
        berlin(ctx);
-       sdb::pg::SetCopyText(ctx, ' ', "\\N");
+       irs::pg::SetCopyText(ctx, ' ', "\\N");
      },
      all(VarFormat::CopyText),
      {.delimited = true, .after = "\n"},
@@ -1043,8 +1043,8 @@ TEST(PgSerializeChunkTest, MatchesPostgresForSingleColumnCsv) {
   chunk.SetCardinality(kRows);
   const Mode mode{
     "csv single column",
-    [](sdb::pg::SerializationContext& ctx) {
-      sdb::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", true);
+    [](irs::pg::SerializationContext& ctx) {
+      irs::pg::SetCopyCsv(ctx, ',', '"', '"', "", "\n", true);
     },
     [](size_t) { return VarFormat::CopyCsv; },
     {.delimited = true, .after = "\n"},
@@ -1057,7 +1057,7 @@ TEST(PgSerializeChunkTest, WritesRowsWithoutColumns) {
   chunk.SetCardinality(4);
   auto ctx = Context();
   sdb::message::Buffer out{64, 4096};
-  sdb::pg::ChunkSerializer serializer{{}, {}, ctx};
+  irs::pg::ChunkSerializer serializer{{}, {}, ctx};
   serializer.Write(out, ctx, chunk, 0, 4, {.tag = 'D', .field_count = true});
   EXPECT_EQ(Collect(out),
             std::string(std::string_view{

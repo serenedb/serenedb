@@ -27,7 +27,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr size_t kTidBufferSize = sizeof("(4294967295,65535)");
 inline constexpr size_t kTidBytes = 6;
@@ -40,4 +40,4 @@ void TidSend(int64_t tid, uint8_t* buffer);
 
 void RegisterTid(duckdb::CastFunctionSet& casts);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

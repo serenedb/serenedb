@@ -37,10 +37,10 @@ namespace sdb::connector {
 
 class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
  public:
-  PgCopyEncoder(sdb::pg::SerializationContext context,
+  PgCopyEncoder(irs::pg::SerializationContext context,
                 std::span<const duckdb::LogicalType> types,
-                std::span<const sdb::pg::VarFormat> formats,
-                sdb::pg::RowShape shape,
+                std::span<const irs::pg::VarFormat> formats,
+                irs::pg::RowShape shape,
                 std::optional<bool> newline_before = std::nullopt)
     : _ctx{std::move(context)},
       _serializer{types, formats, _ctx},
@@ -55,21 +55,21 @@ class PgCopyEncoder final : public duckdb::CopyRowsEncoder {
   }
 
  private:
-  sdb::pg::SerializationContext _ctx;
-  sdb::pg::ChunkSerializer _serializer;
-  sdb::pg::RowShape _shape;
+  irs::pg::SerializationContext _ctx;
+  irs::pg::ChunkSerializer _serializer;
+  irs::pg::RowShape _shape;
 };
 
 void RegisterPgTextCopyFunctions(duckdb::DatabaseInstance& db);
 
-void SetCopyFormat(sdb::pg::SerializationContext& context,
+void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns);
 
-std::vector<sdb::pg::VarFormat> CopyFieldFormats(
+std::vector<irs::pg::VarFormat> CopyFieldFormats(
   const duckdb::CopyFormatOptions& options,
   const duckdb::vector<duckdb::Identifier>& names);
 
-void SerializeCopyHeader(sdb::pg::SerializationContext& context,
+void SerializeCopyHeader(irs::pg::SerializationContext& context,
                          const duckdb::CopyFormatOptions& options,
                          std::span<const duckdb::Identifier> names);
 

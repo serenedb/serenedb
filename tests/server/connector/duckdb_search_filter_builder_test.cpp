@@ -1277,7 +1277,7 @@ void AddInetTerm(BoolTarget target, irs::bstring term) {
 }
 
 std::vector<ColumnSpec> InetColumns() {
-  return {{.id = 1, .type = sdb::pg::INET(), .name = "ip"}};
+  return {{.id = 1, .type = irs::pg::INET(), .name = "ip"}};
 }
 
 constexpr auto kIncl = irs::BoundType::Inclusive;

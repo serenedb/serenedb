@@ -33,6 +33,8 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
 
+using irs::pg::OID;
+
 namespace sdb::pg {
 namespace {
 
@@ -180,7 +182,7 @@ void PgSequenceParametersFunction(duckdb::DataChunk& args,
       increment.WriteValue(data.increment);
       cycle.WriteValue(data.cycle);
       cache.WriteValue(static_cast<int64_t>(data.cache));
-      data_type.WriteValue(int64_t{kInt8});
+      data_type.WriteValue(int64_t{irs::pg::kInt8});
     });
   }
 }
@@ -227,7 +229,7 @@ void RegisterSequenceFunctions(duckdb::ExtensionLoader& loader) {
   const auto int8 = duckdb::LogicalType::BIGINT;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   duckdb::ScalarFunction last_value{
-    {REGCLASS()}, int8, PgSequenceLastValueFunction};
+    {irs::pg::REGCLASS()}, int8, PgSequenceLastValueFunction};
   last_value.SetFallible();
   RegisterScalar(loader, pg_catalog, "pg_sequence_last_value", VOLATILE,
                  InitSession, {last_value});
@@ -236,7 +238,7 @@ void RegisterSequenceFunctions(duckdb::ExtensionLoader& loader) {
   RegisterScalar(loader, pg_catalog, "lastval", VOLATILE, InitSession,
                  {lastval});
   duckdb::ScalarFunction sequence_data{
-    {REGCLASS()},
+    {irs::pg::REGCLASS()},
     duckdb::LogicalType::STRUCT({{"last_value", int8}, {"is_called", boolean}}),
     PgGetSequenceDataFunction};
   sequence_data.GetSignature().SetRecordResult();

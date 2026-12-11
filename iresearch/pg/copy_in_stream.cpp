@@ -29,7 +29,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <span>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 constexpr size_t kSpareUnits = 64;
@@ -243,4 +243,4 @@ CopyInStreamOffer::~CopyInStreamOffer() {
   _context.registered_state->Remove(_key);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

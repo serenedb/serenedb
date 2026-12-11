@@ -121,8 +121,8 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   };
   config.create_client_context = CreateClientContext;
   config.create_secret_storage = catalog::CreateSecretStorage;
-  config.copy_to_written_type = sdb::pg::ColumnarWrittenType;
-  config.create_postgres_decoder = sdb::formats::MakePostgresDecoder;
+  config.copy_to_written_type = irs::pg::ColumnarWrittenType;
+  config.create_postgres_decoder = irs::pg::MakePostgresDecoder;
   connector::RegisterSereneDBStorage(config);
   connector::RegisterConfigVariables(config);
   config.AddExtensionOption(

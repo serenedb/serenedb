@@ -25,7 +25,7 @@
 #include <iresearch/common/json_document.hpp>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 [[noreturn]] void ThrowInvalidJson(std::string_view detail);
 
@@ -33,4 +33,4 @@ namespace sdb::pg {
 
 void ValidateJson(duckdb::JSONTreeParser& parser, std::string_view text);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

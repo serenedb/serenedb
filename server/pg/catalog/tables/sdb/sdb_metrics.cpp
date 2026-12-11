@@ -43,10 +43,11 @@ namespace sdb::pg {
 namespace {
 
 constexpr SystemSqlColumn kSdbMetricsColumns[] = {
-  {"metric", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"value", kInt8, 0, false, false, 0, 0, SystemKey::None},
-  {"description", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"relation_id", kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"metric", irs::pg::kText, 0, false, false, kCCollation, 0, SystemKey::None},
+  {"value", irs::pg::kInt8, 0, false, false, 0, 0, SystemKey::None},
+  {"description", irs::pg::kText, 0, false, false, kCCollation, 0,
+   SystemKey::None},
+  {"relation_id", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbMetricsSql{.oid = kSdbMetricsTable,

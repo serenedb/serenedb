@@ -31,7 +31,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 struct InputState : duckdb::FunctionLocalState {
   std::optional<irs::pg::SqlErrorData> error;
@@ -115,4 +115,4 @@ void RegisterStorageCast(duckdb::CastFunctionSet& casts,
     });
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

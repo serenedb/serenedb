@@ -43,7 +43,7 @@ class PgAggregate final : public SystemTableScan<kPgAggregateSql> {
     Col<"aggkind">([](const auto&) { return 'n'; }),
     Col<"aggfinalmodify">([](const auto&) { return 'r'; }),
     Col<"aggmfinalmodify">([](const auto&) { return 'r'; }),
-    Col<"aggtranstype">([](const auto&) { return kInternal; }));
+    Col<"aggtranstype">([](const auto&) { return irs::pg::kInternal; }));
 
   void Row(const BuiltinFunction& function) {
     if (function.kind == 'a') {

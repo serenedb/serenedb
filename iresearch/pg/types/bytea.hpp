@@ -27,7 +27,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 enum class ByteaOutput : uint8_t {
   Hex,
@@ -39,17 +39,17 @@ irs::pg::SqlErrorData ByteaInputError(std::string_view input,
 
 void RegisterBytea(duckdb::CastFunctionSet& casts);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg
 namespace magic_enum {
 
 template<>
 [[maybe_unused]] constexpr customize::customize_t
-customize::enum_name<sdb::pg::ByteaOutput>(
-  sdb::pg::ByteaOutput value) noexcept {
+customize::enum_name<irs::pg::ByteaOutput>(
+  irs::pg::ByteaOutput value) noexcept {
   switch (value) {
-    case sdb::pg::ByteaOutput::Hex:
+    case irs::pg::ByteaOutput::Hex:
       return "hex";
-    case sdb::pg::ByteaOutput::Escape:
+    case irs::pg::ByteaOutput::Escape:
       return "escape";
   }
   return default_tag;

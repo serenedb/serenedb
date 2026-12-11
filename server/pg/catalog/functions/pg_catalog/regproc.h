@@ -53,9 +53,10 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
 std::string TypeIdentity(const Session& session, uint64_t oid);
 std::string ProcIdentity(const Session& session, uint64_t oid);
 
-std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid);
+std::string_view RegOut(const Session& session, irs::pg::RegKind kind,
+                        uint64_t oid);
 
-std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
+std::optional<uint64_t> RegIn(const Session& session, irs::pg::RegKind kind,
                               std::string_view text,
                               irs::pg::SqlErrorData* soft_error);
 

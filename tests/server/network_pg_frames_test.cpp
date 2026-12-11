@@ -72,7 +72,7 @@ TEST(NetworkPgFrames, RowDescriptionSingleInt) {
   message::Buffer buf{256, 4096};
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::INTEGER};
   const std::vector<duckdb::Identifier> names{"answer"};
-  const std::vector<sdb::pg::VarFormat> formats{};
+  const std::vector<irs::pg::VarFormat> formats{};
   auto connection = irs::Runtime::Get().CreateConnection();
   WriteRowDescription(buf, *connection->context, types, names, formats);
   const std::string bytes = Flatten(buf.Written());

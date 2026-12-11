@@ -35,7 +35,7 @@
 #include <string_view>
 #include <utf8proc_wrapper.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 irs::pg::SqlErrorData InvalidHexDigit(std::string_view text) {
@@ -155,4 +155,4 @@ void RegisterBytea(duckdb::CastFunctionSet& casts) {
                              duckdb::LogicalType::VARCHAR, BindByteaToText);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

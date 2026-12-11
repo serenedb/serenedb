@@ -28,31 +28,33 @@ namespace sdb {
 namespace {
 
 TEST(SubscriptionLsn, ParsesPostgresText) {
-  EXPECT_EQ(pg::ParseLsn("0/0"), std::optional<uint64_t>{0});
-  EXPECT_EQ(pg::ParseLsn("0/1A2B3C"), std::optional<uint64_t>{0x1A2B3C});
-  EXPECT_EQ(pg::ParseLsn("16/B374D848"),
+  EXPECT_EQ(irs::pg::ParseLsn("0/0"), std::optional<uint64_t>{0});
+  EXPECT_EQ(irs::pg::ParseLsn("0/1A2B3C"), std::optional<uint64_t>{0x1A2B3C});
+  EXPECT_EQ(irs::pg::ParseLsn("16/B374D848"),
             std::optional<uint64_t>{(uint64_t{0x16} << 32) | 0xB374D848});
-  EXPECT_EQ(pg::ParseLsn("ffffffff/ffffffff"),
+  EXPECT_EQ(irs::pg::ParseLsn("ffffffff/ffffffff"),
             std::optional<uint64_t>{UINT64_MAX});
 }
 
 TEST(SubscriptionLsn, RejectsMalformedText) {
-  EXPECT_FALSE(pg::ParseLsn(""));
-  EXPECT_FALSE(pg::ParseLsn("0"));
-  EXPECT_FALSE(pg::ParseLsn("/1"));
-  EXPECT_FALSE(pg::ParseLsn("1/"));
-  EXPECT_FALSE(pg::ParseLsn("g/1"));
-  EXPECT_FALSE(pg::ParseLsn("1/2/3"));
-  EXPECT_FALSE(pg::ParseLsn("123456789/0"));
+  EXPECT_FALSE(irs::pg::ParseLsn(""));
+  EXPECT_FALSE(irs::pg::ParseLsn("0"));
+  EXPECT_FALSE(irs::pg::ParseLsn("/1"));
+  EXPECT_FALSE(irs::pg::ParseLsn("1/"));
+  EXPECT_FALSE(irs::pg::ParseLsn("g/1"));
+  EXPECT_FALSE(irs::pg::ParseLsn("1/2/3"));
+  EXPECT_FALSE(irs::pg::ParseLsn("123456789/0"));
 }
 
 TEST(SubscriptionLsn, FormatsLikePostgres) {
-  EXPECT_EQ(pg::FormatLsn(0), "0/0");
-  EXPECT_EQ(pg::FormatLsn(0x1A2B3C), "0/1A2B3C");
-  EXPECT_EQ(pg::FormatLsn((uint64_t{0x16} << 32) | 0xB374D848), "16/B374D848");
+  EXPECT_EQ(irs::pg::FormatLsn(0), "0/0");
+  EXPECT_EQ(irs::pg::FormatLsn(0x1A2B3C), "0/1A2B3C");
+  EXPECT_EQ(irs::pg::FormatLsn((uint64_t{0x16} << 32) | 0xB374D848),
+            "16/B374D848");
   for (const uint64_t lsn :
        {uint64_t{1}, uint64_t{0xFFFFFFFF}, uint64_t{0x100000000}, UINT64_MAX}) {
-    EXPECT_EQ(pg::ParseLsn(pg::FormatLsn(lsn)), std::optional<uint64_t>{lsn});
+    EXPECT_EQ(irs::pg::ParseLsn(irs::pg::FormatLsn(lsn)),
+              std::optional<uint64_t>{lsn});
   }
 }
 

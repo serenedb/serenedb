@@ -41,7 +41,7 @@ duckdb::LogicalType UserType(const Session& session, uint64_t oid) {
     return entry->Cast<duckdb::TypeCatalogEntry>().user_type;
   }
   if (const auto element = ArrayElementOid(session, oid);
-      element != kInvalidOid) {
+      element != irs::pg::kInvalidOid) {
     return duckdb::LogicalType::LIST(UserType(session, element));
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -51,10 +51,10 @@ duckdb::LogicalType UserType(const Session& session, uint64_t oid) {
 }  // namespace
 
 ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
-  const auto info = CatalogLogical2Pg(type);
+  const auto info = irs::pg::CatalogLogical2Pg(type);
   int16_t ndims = 0;
   const auto* element = &type;
-  while (element->id() != TypeId::MAP && IsArrayDimension(*element)) {
+  while (element->id() != TypeId::MAP && irs::pg::IsArrayDimension(*element)) {
     ++ndims;
     element = element->id() == TypeId::LIST
                 ? &duckdb::ListType::GetChildType(*element)
@@ -91,7 +91,7 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
 }
 
 duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context) {
-  if (oid < kMaxSystem) {
+  if (oid < irs::pg::kMaxSystem) {
     const auto* builtin = FindBuiltinType(oid);
     if (!builtin) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

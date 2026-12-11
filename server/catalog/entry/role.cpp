@@ -21,7 +21,6 @@
 #include "catalog/entry/role.h"
 
 #include <iresearch/catalog/permissions.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -30,6 +29,7 @@
 #include <string_view>
 
 #include "network/credentials.h"
+#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 

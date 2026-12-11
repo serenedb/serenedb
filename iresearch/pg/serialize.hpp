@@ -47,7 +47,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 enum class VarFormat : int16_t {
   Text = 0,
@@ -236,4 +236,4 @@ char* ByteaOutEscape(char* out, std::string_view value);
 
 size_t ByteaOutEscapeLength(std::string_view value);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

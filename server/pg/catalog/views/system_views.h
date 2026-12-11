@@ -21,8 +21,9 @@
 #pragma once
 
 #include <iresearch/common/constants.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <string_view>
+
+#include "pg/catalog/oids.h"
 
 namespace sdb::pg {
 

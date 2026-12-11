@@ -41,7 +41,6 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/parsed_data/extra_drop_info.hpp>
 #include <iresearch/parser/statement/drop_statement.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/operator/logical_attach.hpp>
 #include <iresearch/planner/operator/logical_create.hpp>
 #include <iresearch/planner/operator/logical_drop.hpp>
@@ -65,6 +64,7 @@
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"
+#include "pg/catalog/oids.h"
 #include "pg/progress_registry.h"
 
 namespace sdb::pg {

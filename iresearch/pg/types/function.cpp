@@ -24,7 +24,7 @@
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/utils/assert.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 void ScopeToOwnTypes(duckdb::SimpleFunction& function) {
@@ -59,4 +59,4 @@ void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions) {
   }
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

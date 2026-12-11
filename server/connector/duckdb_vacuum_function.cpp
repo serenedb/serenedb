@@ -34,7 +34,6 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
-#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -46,6 +45,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
+#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "search/engine.h"
@@ -516,7 +516,7 @@ void VacuumExecute(duckdb::ClientContext& context,
                              "VACUUM (", bind_data.option, ")");
   }
 
-  duckdb::idx_t relid = pg::kInvalidOid;
+  duckdb::idx_t relid = irs::pg::kInvalidOid;
   if (verb->scope == Scope::Table) {
     if (auto table =
           FindEntry(context, duckdb::CatalogType::TABLE_ENTRY, target)) {

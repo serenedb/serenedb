@@ -214,7 +214,7 @@ SubscriptionOptions ParseOptions(
         result.lsn = 0;
         continue;
       }
-      result.lsn = pg::ParseLsn(text);
+      result.lsn = irs::pg::ParseLsn(text);
       if (!result.lsn) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
@@ -930,9 +930,9 @@ void SereneDBCatalog::AlterSubscription(duckdb::CatalogTransaction transaction,
       if (*options.lsn != 0 && *options.lsn <= subscription.RemoteLsn()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("skip WAL location (LSN ", pg::FormatLsn(*options.lsn),
+          ERR_MSG("skip WAL location (LSN ", irs::pg::FormatLsn(*options.lsn),
                   ") must be greater than origin LSN ",
-                  pg::FormatLsn(subscription.RemoteLsn())));
+                  irs::pg::FormatLsn(subscription.RemoteLsn())));
       }
       definition->skip_lsn = *options.lsn;
       break;

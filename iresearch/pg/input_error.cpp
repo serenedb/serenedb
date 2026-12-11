@@ -36,7 +36,7 @@
 #include <source_location>
 #include <string>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
@@ -164,4 +164,4 @@ void ThrowInContext(const std::exception_ptr& error, std::string context) {
   THROW_SQL_ERROR_FROM_DATA(std::move(data));
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

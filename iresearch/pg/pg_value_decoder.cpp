@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace sdb::formats {
+namespace irs::pg {
 namespace {
 
 duckdb::ErrorData DecodeError(const std::exception_ptr& error) {
@@ -117,4 +117,4 @@ duckdb::unique_ptr<duckdb::ValueDecoder> MakePostgresDecoder(
   return duckdb::make_uniq<PostgresDecoder>(context, type);
 }
 
-}  // namespace sdb::formats
+}  // namespace irs::pg

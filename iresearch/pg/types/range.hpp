@@ -31,7 +31,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr std::string_view kInt4rangeAlias = "int4range";
 inline constexpr std::string_view kInt8rangeAlias = "int8range";
@@ -99,4 +99,4 @@ void FinishMultirange(duckdb::Vector& multirange, duckdb::idx_t row);
 
 void RegisterRange(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

@@ -36,7 +36,7 @@
 #include <span>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 template<typename T>
 class ScalarArg {
@@ -197,4 +197,4 @@ inline void AddDivision(Functions& functions,
 
 void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

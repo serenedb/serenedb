@@ -34,7 +34,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 inline constexpr std::string_view kPointAlias = "point";
 inline constexpr std::string_view kLineAlias = "line";
@@ -89,14 +89,14 @@ struct GeometricAxis : irs::EnumAxis<Geometric> {
   }
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg
 
 template<>
-struct irs::AxisFor<sdb::pg::Geometric> {
-  using Type = sdb::pg::GeometricAxis;
+struct irs::AxisFor<irs::pg::Geometric> {
+  using Type = irs::pg::GeometricAxis;
 };
 
-namespace sdb::pg {
+namespace irs::pg {
 
 std::optional<irs::pg::SqlErrorData> ParseGeometric(Geometric kind,
                                                     std::string_view text,
@@ -130,4 +130,4 @@ void SendGeometric(Geometric kind,
 
 void RegisterGeometric(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

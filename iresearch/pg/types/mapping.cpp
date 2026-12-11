@@ -32,7 +32,7 @@
 #include <span>
 #include <string>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace {
 
 using TypeId = duckdb::LogicalTypeId;
@@ -550,4 +550,4 @@ duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type) {
   }
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

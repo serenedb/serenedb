@@ -29,7 +29,7 @@
 #include <string>
 #include <string_view>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 enum class XmlOption : uint8_t {
   Content,
@@ -50,4 +50,4 @@ XmlText XmlOut(std::string_view xml);
 
 void RegisterXml(duckdb::CastFunctionSet& casts, Functions& functions);
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

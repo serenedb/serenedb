@@ -28,7 +28,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 void ThrowCopyFormat(std::string_view message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(message));
@@ -217,4 +217,4 @@ void CopyBatchBuilder::Finish() {
     BinaryStopError(BinaryStop::More, _partial, 0, _expected_fields));
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

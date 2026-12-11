@@ -73,7 +73,7 @@ int64_t TookMs(std::chrono::steady_clock::time_point start) {
 }
 
 void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
-  char buffer[sdb::pg::kNumberStrMaxLen];
+  char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score, buffer);
   sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});

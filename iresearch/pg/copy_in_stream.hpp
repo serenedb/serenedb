@@ -34,7 +34,7 @@
 #include <string_view>
 #include <vector>
 
-namespace sdb::pg {
+namespace irs::pg {
 
 class CopyInStream final : public duckdb::RowSource {
  public:
@@ -104,4 +104,4 @@ class CopyInStreamOffer {
   std::string _key;
 };
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

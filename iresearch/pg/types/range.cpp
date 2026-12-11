@@ -29,7 +29,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
 
-namespace sdb::pg {
+namespace irs::pg {
 namespace ranges {
 namespace {
 
@@ -458,4 +458,4 @@ void RegisterRange(duckdb::CastFunctionSet& casts, Functions& functions) {
   ranges::RegisterMultiranges(casts, functions);
 }
 
-}  // namespace sdb::pg
+}  // namespace irs::pg

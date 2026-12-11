@@ -1376,14 +1376,39 @@ bool ClaimSearchConjuncts(
                                           analyzed_fields.end());
     scan.plan_cache.deferred = std::move(deferred.claim);
   }
+  std::optional<connector::GroupedClaim> grouped;
   if (!deferring && (scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments())) {
     std::vector<connector::RowFilter> duals;
+    std::vector<size_t> dual_conjuncts;
     duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> index_only;
-    for (auto& c : claimed) {
-      if (auto row = stored_row(*c)) {
+    for (size_t i = 0; i != claimed.size(); ++i) {
+      if (auto row = stored_row(*claimed[i])) {
         duals.push_back(std::move(*row));
+        dual_conjuncts.push_back(i);
       } else {
-        index_only.push_back(std::move(c));
+        index_only.push_back(claimed[i]->Copy());
+      }
+    }
+    if (!duals.empty() && scan.GroupsClaimsByColumn() &&
+        filter_scorers.empty()) {
+      irs::Deferral deferral;
+      irs::OptimizeContext optimize{.analyzed_fields = analyzed_fields};
+      if (scan.DefersChecks()) {
+        deferral.segments = scan.Read(context).version->Segments();
+        optimize.deferral = &deferral;
+      }
+      grouped = connector::GroupClaim(
+        claimed, dual_conjuncts,
+        [&](const duckdb::BoundColumnRefExpression& ref)
+          -> std::optional<connector::ColumnId> { return column_id(ref); },
+        [&](size_t i) {
+          return connector::MakeConjunctFilter(claimed[i], getter, context,
+                                               expr_getter, &filter_scorers);
+        },
+        optimize);
+      if (grouped) {
+        connector::OrderDuals(duals, grouped->duals);
+        scan.search.groups = std::move(grouped->groups);
       }
     }
     if (!duals.empty()) {
@@ -1403,6 +1428,12 @@ bool ClaimSearchConjuncts(
       }
       scan.search.duals = std::move(duals);
     }
+  }
+  if (grouped) {
+    scan.search.filter = std::move(grouped->filter);
+    scan.search.deferred = std::move(grouped->checks);
+    scan.search.filter_scorers = std::move(filter_scorers);
+    return true;
   }
 
   const bool has_clauses = !root_and->Empty();

@@ -78,11 +78,11 @@ EXPLAIN (FORMAT compact) SELECT sum(pk) FROM snr WHERE num <= 1500 AND tag = 'od
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  IRESEARCH_SCAN (est=400) Table: snr; Projections: pk
+  IRESEARCH_SCAN (est=400) Table: snr; Index or Column Filter: (num <= 1500), (tag = 'odd'); Projections: pk
     Index Filter:
       And
-        Terms {Field: tag(string); Values: 'odd'}
         Granular Range {Field: num(numeric); Range: <=1500}
+        Term {Field: tag(string); Value: odd}
 
 statement ok
 PREPARE snr_wide(INTEGER, INTEGER) AS

@@ -94,6 +94,7 @@ void AddDeferredChecks(ScanGlobalState& state,
     cf.field = check.column;
     cf.filter = check.check.get();
     cf.row_gather = true;
+    cf.group = check.group;
   }
   auto& filters = state.col_filters;
   const auto added = filters.end() - checks.size();

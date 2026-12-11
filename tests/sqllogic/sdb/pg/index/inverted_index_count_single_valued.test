@@ -100,6 +100,58 @@ narrow	dense	full_range	in_list	in_null	negated	range_term	two_ranges	keywords
 108	21546	27000	24	3018	3240	16200	21600	900
 
 
+# A pattern or a range on a keyword column, one value per row, counts from term
+# statistics: each segment stays one unit, so a matched term is counted once
+# per segment, not once per unit. NOT is counted from postings.
+query
+SELECT
+  (SELECT count(*) FROM csv_t WHERE s LIKE 'k1%') AS prefix,
+  (SELECT count(*) FROM csv_t WHERE s LIKE '%9') AS suffix,
+  (SELECT count(*) FROM csv_t WHERE s LIKE '%5%') AS infix,
+  (SELECT count(*) FROM csv_t WHERE regexp_full_match(s, 'k[2-4][0-9]'))
+    AS regexp,
+  (SELECT count(*) FROM csv_t WHERE s BETWEEN 'k3' AND 'k5') AS range,
+  (SELECT count(*) FROM csv_t WHERE s NOT IN ('k1', 'k2')) AS not_in,
+  (SELECT count(*) FROM csv_t WHERE s NOT LIKE 'k1%') AS not_like
+----
+prefix	suffix	infix	regexp	range	not_in	not_like
+3300	3000	5700	9000	6900	29400	26700
+
+
+query
+SELECT
+  (SELECT count(*) FROM csv_idx WHERE s LIKE 'k1%') AS prefix,
+  (SELECT count(*) FROM csv_idx WHERE s LIKE '%9') AS suffix,
+  (SELECT count(*) FROM csv_idx WHERE s LIKE '%5%') AS infix,
+  (SELECT count(*) FROM csv_idx WHERE regexp_full_match(s, 'k[2-4][0-9]'))
+    AS regexp,
+  (SELECT count(*) FROM csv_idx WHERE s BETWEEN 'k3' AND 'k5') AS range,
+  (SELECT count(*) FROM csv_idx WHERE s NOT IN ('k1', 'k2')) AS not_in,
+  (SELECT count(*) FROM csv_idx WHERE s NOT LIKE 'k1%') AS not_like
+----
+prefix	suffix	infix	regexp	range	not_in	not_like
+3300	3000	5700	9000	6900	29400	26700
+
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM csv_t WHERE s LIKE '%5%'
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=6000, rows=5700, time=0.000000s) Table: csv_t; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          Automaton {Field: s(string); Pattern: %5%; Posting Lists: 38; Estimated Matches: 5,700; Postings: 5,700; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 5,700
+          count::WholeCount {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 5,700}
+
+
 # A column filter keeps the count off term statistics: each unit counts the
 # rows of a many-term range that fall inside it.
 query
@@ -170,6 +222,36 @@ SELECT
 ----
 dense	full_range	negated	dense_filtered
 287369775	379800000	52897500	2565
+
+
+query
+SELECT
+  (SELECT count(*) FROM csv_t WHERE s LIKE 'k1%') AS prefix,
+  (SELECT count(*) FROM csv_t WHERE s LIKE '%9') AS suffix,
+  (SELECT count(*) FROM csv_t WHERE s LIKE '%5%') AS infix,
+  (SELECT count(*) FROM csv_t WHERE regexp_full_match(s, 'k[2-4][0-9]'))
+    AS regexp,
+  (SELECT count(*) FROM csv_t WHERE s BETWEEN 'k3' AND 'k5') AS range,
+  (SELECT count(*) FROM csv_t WHERE s NOT IN ('k1', 'k2')) AS not_in,
+  (SELECT count(*) FROM csv_t WHERE s NOT LIKE 'k1%') AS not_like
+----
+prefix	suffix	infix	regexp	range	not_in	not_like
+2860	2600	4940	7800	5980	25479	23139
+
+
+query
+SELECT
+  (SELECT count(*) FROM csv_idx WHERE s LIKE 'k1%') AS prefix,
+  (SELECT count(*) FROM csv_idx WHERE s LIKE '%9') AS suffix,
+  (SELECT count(*) FROM csv_idx WHERE s LIKE '%5%') AS infix,
+  (SELECT count(*) FROM csv_idx WHERE regexp_full_match(s, 'k[2-4][0-9]'))
+    AS regexp,
+  (SELECT count(*) FROM csv_idx WHERE s BETWEEN 'k3' AND 'k5') AS range,
+  (SELECT count(*) FROM csv_idx WHERE s NOT IN ('k1', 'k2')) AS not_in,
+  (SELECT count(*) FROM csv_idx WHERE s NOT LIKE 'k1%') AS not_like
+----
+prefix	suffix	infix	regexp	range	not_in	not_like
+2860	2600	4940	7800	5980	25479	23139
 
 
 # Several count(*) in one aggregate, an aggregate over nothing, and the

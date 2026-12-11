@@ -33,6 +33,7 @@
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -41,12 +42,16 @@
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
+#include <iresearch/utils/bit_utils.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
+#include <tuple>
+#include <utility>
 
 #include "catalog/base_catalog.h"
 #include "catalog/entry/inverted_index.h"
@@ -781,6 +786,104 @@ std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
   return KeyValueCount(filter);
 }
 
+std::optional<GroupedClaim> GroupClaim(
+  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const size_t> duals,
+  absl::FunctionRef<
+    std::optional<ColumnId>(const duckdb::BoundColumnRefExpression&)>
+    column_of,
+  absl::FunctionRef<std::unique_ptr<irs::BooleanFilter>(size_t)> make,
+  const irs::OptimizeContext& optimize) {
+  const auto size = conjuncts.size();
+  std::vector<size_t> label(size);
+  absl::c_iota(label, size_t{0});
+  std::vector<std::string> keys(size);
+  irs::containers::FlatHashMap<ColumnId, size_t> owners;
+  for (size_t i = 0; i != size; ++i) {
+    duckdb::ExpressionIterator::VisitExpression<
+      duckdb::BoundColumnRefExpression>(
+      *conjuncts[i], [&](const duckdb::BoundColumnRefExpression& ref) {
+        if (const auto column = column_of(ref)) {
+          const auto from = label[i];
+          const auto to = label[owners.try_emplace(*column, i).first->second];
+          absl::c_replace(label, from, to);
+        }
+      });
+    keys[i] = conjuncts[i]->ToString();
+  }
+  std::vector<size_t> order(size);
+  absl::c_iota(order, size_t{0});
+  absl::c_stable_sort(order,
+                      [&](size_t l, size_t r) { return keys[l] < keys[r]; });
+  std::vector<uint8_t> group(size);
+  irs::containers::FlatHashMap<size_t, uint8_t> ids;
+  for (const auto i : order) {
+    group[i] =
+      ids.try_emplace(label[i], static_cast<uint8_t>(ids.size())).first->second;
+  }
+  if (ids.size() < 2 || ids.size() > irs::ClauseGroups::kMax) {
+    return std::nullopt;
+  }
+  const auto count = static_cast<uint8_t>(ids.size());
+  auto groups = std::make_shared<irs::ClauseGroups>();
+  groups->count = count;
+  groups->checkable = ~uint64_t{0} >> (irs::ClauseGroups::kMax - count);
+  for (size_t i = 0; i != size; ++i) {
+    if (!absl::c_binary_search(duals, i)) {
+      irs::UnsetBit(groups->checkable, group[i]);
+    }
+  }
+  if (groups->checkable == 0) {
+    return std::nullopt;
+  }
+  std::vector<std::unique_ptr<irs::BooleanFilter>> nodes(count);
+  for (auto& node : nodes) {
+    node = std::make_unique<irs::BooleanFilter>();
+  }
+  for (const auto i : order) {
+    auto part = make(i);
+    if (!part) {
+      return std::nullopt;
+    }
+    auto& node = *nodes[group[i]];
+    if (part->Transparent()) {
+      part->SpliceInto(node);
+    } else {
+      node.Add(std::move(part), irs::Occur::Must);
+    }
+  }
+  GroupedClaim out;
+  auto root = std::make_unique<irs::BooleanFilter>();
+  for (uint8_t g = 0; g != count; ++g) {
+    irs::Filter::ptr filter = std::move(nodes[g]);
+    EnsureIncludeSides(*filter);
+    irs::Optimize(filter, optimize);
+    if (auto* deferral = optimize.deferral) {
+      for (auto& check :
+           MakeChecks({.segments = deferral->segments,
+                       .filters = std::exchange(deferral->filters, {})})) {
+        check.group = g;
+        out.checks.push_back(std::move(check));
+      }
+    }
+    if (filter->type() == irs::Type<irs::Empty>::id()) {
+      return std::nullopt;
+    }
+    root->Bucket(irs::Occur::Must).filters.push_back(std::move(filter));
+  }
+  for (size_t k = 0; k != duals.size(); ++k) {
+    out.duals.emplace_back(k, group[duals[k]]);
+  }
+  absl::c_stable_sort(
+    out.duals, [&](const GroupedClaim::Dual& l, const GroupedClaim::Dual& r) {
+      return std::tie(l.group, keys[duals[l.index]]) <
+             std::tie(r.group, keys[duals[r.index]]);
+    });
+  out.filter = std::move(root);
+  out.groups = std::move(groups);
+  return out;
+}
+
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
                                   const search::StoreVersion& reader) {
@@ -797,6 +900,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   conjuncts.reserve(claim.conjuncts.size());
   const bool keeps_columns =
     scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments();
+  std::vector<size_t> dual_conjuncts;
   const auto keep_column_form = [&](const duckdb::Expression& conjunct) {
     auto form = optimizer::RowFormOf(conjunct);
     if (!form) {
@@ -814,6 +918,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     row.filter =
       duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(form->expr));
     out.dual_filters.push_back(std::move(row));
+    dual_conjuncts.push_back(conjuncts.size());
     return true;
   };
   const auto to_index = [&](duckdb::unique_ptr<duckdb::Expression> conjunct) {
@@ -840,16 +945,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
     [](const duckdb::Expression&) -> std::optional<SearchColumnInfo> {
     return std::nullopt;
   };
-  auto root = std::make_unique<irs::BooleanFilter>();
   FilterScorers scorers;
-  const auto status =
-    MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
-  if (!status.ok()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(status.message()));
-  }
-  irs::Filter::ptr filter = std::move(root);
-  EnsureIncludeSides(*filter);
   const auto scorer =
     scan.score.text ? search::MakeScorer(*scan.score.text) : nullptr;
   irs::OptimizeContext ctx{.scored = static_cast<bool>(scan.score.text),
@@ -860,10 +956,44 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   if (scan.DefersChecks()) {
     ctx.deferral = &deferral;
   }
-  irs::Optimize(filter, ctx);
-  out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
+  std::optional<GroupedClaim> grouped;
+  if (scan.GroupsClaimsByColumn() && !out.dual_filters.empty()) {
+    grouped = GroupClaim(
+      conjuncts, dual_conjuncts,
+      [&](const duckdb::BoundColumnRefExpression& ref)
+        -> std::optional<ColumnId> {
+        const auto it = claim.columns->find(MakeBindingKey(ref.Binding()));
+        if (it == claim.columns->end()) {
+          return std::nullopt;
+        }
+        return it->second.column;
+      },
+      [&](size_t i) {
+        return MakeConjunctFilter(conjuncts[i], getter, context, expr_getter,
+                                  &scorers);
+      },
+      ctx);
+  }
+  if (grouped) {
+    OrderDuals(out.dual_filters, grouped->duals);
+    out.filter = std::move(grouped->filter);
+    out.groups = std::move(grouped->groups);
+    out.checks = std::move(grouped->checks);
+  } else {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    const auto status = MakeSearchFilter(*root, conjuncts, getter, context,
+                                         expr_getter, &scorers);
+    if (!status.ok()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(status.message()));
+    }
+    irs::Filter::ptr filter = std::move(root);
+    EnsureIncludeSides(*filter);
+    irs::Optimize(filter, ctx);
+    out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
+    out.checks = MakeChecks(std::move(deferral));
+  }
   out.scorers = std::move(scorers);
-  out.checks = MakeChecks(std::move(deferral));
   if (!out.dual_filters.empty() && !index_only.empty()) {
     auto rest = std::make_unique<irs::BooleanFilter>();
     FilterScorers rest_scorers;

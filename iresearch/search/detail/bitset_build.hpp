@@ -64,6 +64,7 @@ inline uint64_t FoldRead(uint64_t docs, doc_id_t docs_count,
 }
 
 inline constexpr uint64_t kProbePostings = 20;
+inline constexpr uint64_t kColumnCheck = 8;
 
 inline bool ProbeBeatsFold(doc_id_t rarest, doc_id_t densest,
                            doc_id_t docs_count) noexcept {

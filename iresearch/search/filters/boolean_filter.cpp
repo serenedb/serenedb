@@ -23,9 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/posting/doc_input.hpp"
+#include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
@@ -33,6 +36,13 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
+
+bool SingleField(std::span<const TermClause> terms) noexcept {
+  return absl::c_all_of(terms, [&](const TermClause& clause) noexcept {
+    return SameField(clause, terms.front());
+  });
+}
+
 namespace {
 
 template<typename OnTerms, typename OnFilter>
@@ -131,12 +141,6 @@ class TermsIterator : public WrappedTermIterator {
   std::span<const TermClause> _terms;
   size_t _next = 0;
 };
-
-bool SingleField(std::span<const TermClause> terms) noexcept {
-  return absl::c_all_of(terms, [&](const TermClause& clause) noexcept {
-    return SameField(clause, terms.front());
-  });
-}
 
 TermPredicate::ptr CombinePredicates(std::vector<TermPredicate::ptr>&& preds) {
   if (preds.empty()) {
@@ -434,9 +438,90 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
   return fetching;
 }
 
+namespace {
+
+uint64_t ChooseChecked(std::span<const QueryBuilder::ptr> groups,
+                       uint64_t checkable, uint32_t docs) {
+  std::array<uint8_t, ClauseGroups::kMax> order;
+  size_t size = 0;
+  for (size_t g = 0; g != groups.size(); ++g) {
+    if (groups[g] && groups[g]->Kind() != QueryKind::All) {
+      order[size++] = static_cast<uint8_t>(g);
+    }
+  }
+  absl::c_sort(std::span{order.data(), size}, [&](uint8_t l, uint8_t r) {
+    return groups[l]->EstimateMatches() < groups[r]->EstimateMatches();
+  });
+  const auto all = static_cast<double>(docs);
+  const auto words = detail::SegmentWords(docs);
+  double candidates = all;
+  uint64_t checked = 0;
+  for (size_t i = 0; i != size; ++i) {
+    const auto g = order[i];
+    const auto& query = *groups[g];
+    if (i != 0 && CheckBit(checkable, g)) {
+      const uint64_t leaves = std::max(query.Leaves(), uint32_t{1});
+      const auto fold =
+        leaves * detail::FoldRead(query.Postings() / leaves, docs, words);
+      const auto index =
+        std::min(static_cast<double>(fold),
+                 candidates * static_cast<double>(leaves) *
+                   static_cast<double>(detail::kProbePostings));
+      if (candidates * static_cast<double>(detail::kColumnCheck) < index) {
+        SetBit(checked, g);
+        continue;
+      }
+    }
+    candidates *= all == 0 ? 0.0 : query.EstimateMatches() / all;
+  }
+  return checked;
+}
+
+QueryBuilder::ptr PrepareGrouped(const BooleanFilter& node,
+                                 const SegmentView& segment,
+                                 const PrepareContext& ctx) {
+  const auto& choice = *ctx.columns;
+  const auto groups = node.Filters(Occur::Must);
+  SDB_ASSERT(!ctx.collector && groups.size() == choice.groups->count &&
+             node.Size(Occur::Must) == groups.size() &&
+             node.Size(Occur::Should) == 0 && node.Size(Occur::MustNot) == 0);
+  PrepareContext child = ctx;
+  child.columns = nullptr;
+  child.boost = ctx.boost * node.GetBoost();
+  std::array<QueryBuilder::ptr, ClauseGroups::kMax> queries;
+  for (size_t g = 0; g != groups.size(); ++g) {
+    if (CheckBit(choice.skipped, g)) {
+      continue;
+    }
+    queries[g] = PrepareFilter(*groups[g], segment, child);
+    if (QueryBuilder::IsEmpty(*queries[g])) {
+      *choice.checked = choice.skipped;
+      return QueryBuilder::Empty();
+    }
+  }
+  const auto checked = ChooseChecked(std::span{queries}.first(groups.size()),
+                                     choice.groups->checkable & ~choice.skipped,
+                                     static_cast<uint32_t>(segment.Docs())) |
+                       choice.skipped;
+  *choice.checked = checked;
+  BooleanBuilder out{segment, ctx.memory,     0, child.boost, node.MergeType(),
+                     nullptr, ctx.needs_terms};
+  for (size_t g = 0; g != groups.size(); ++g) {
+    if (!CheckBit(checked, g) && queries[g]->Kind() != QueryKind::All) {
+      out.Add(std::move(queries[g]), Occur::Must);
+    }
+  }
+  return out.Finish();
+}
+
+}  // namespace
+
 QueryBuilder::ptr BooleanFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(Valid());
+  if (ctx.columns) {
+    return PrepareGrouped(*this, segment, ctx);
+  }
   auto* compound = ctx.collector
                      ? &irs::utils::downCast<CompoundCollector>(*ctx.collector)
                      : nullptr;

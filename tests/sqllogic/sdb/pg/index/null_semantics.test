@@ -266,12 +266,14 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (scope = 'y' OR pad = 'q')
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Index or Column Filter: (pad != 'q'), (scope != 'y'); Projections: id
   Index Filter:
-    Not
-      Terms {Field: scope(string); Values: 'y'}
-      Terms {Field: scope(null)}
-      Terms {Field: pad(string); Values: 'q'}
+    And
+      Not
+        Terms {Field: pad(string); Values: 'q'}
+      Not
+        Terms {Field: scope(string); Values: 'y'}
+        Terms {Field: scope(null)}
 
 # A NOT NULL column has no null-marker to exclude: negations stay plain
 # acceptor shapes, and IS [NOT] NULL declines the claim (row filter over the

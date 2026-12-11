@@ -325,8 +325,9 @@ void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
 
 void AddDualFilter(ScanGlobalState& state, std::span<const ColumnId> columns,
                    std::span<const duckdb::LogicalType> types,
-                   const duckdb::TableFilter& filter) {
+                   const duckdb::TableFilter& filter, uint8_t group) {
   auto& cf = state.dual_filters.emplace_back();
+  cf.group = group;
   if (columns.size() == 1) {
     cf.field = columns.front();
     BindExpressionFilter(cf, filter, types.front());
@@ -342,7 +343,7 @@ void AddDualFilter(ScanGlobalState& state, std::span<const ColumnId> columns,
 void BuildDualFilters(ScanGlobalState& state,
                       std::span<const RowFilter> duals) {
   for (const auto& dual : duals) {
-    AddDualFilter(state, dual.columns, dual.types, *dual.filter);
+    AddDualFilter(state, dual.columns, dual.types, *dual.filter, dual.group);
   }
 }
 
@@ -363,11 +364,12 @@ std::optional<ColumnId> FetchableColumn(
 void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   state.owned_where = std::move(built.filter);
   state.owned_index_only = std::move(built.index_only);
+  state.owned_groups = std::move(built.groups);
   state.owned_where_scorers = std::move(built.scorers);
   for (auto& dual : built.dual_filters) {
     const auto& owned =
       state.deferred_filters.emplace_back(std::move(dual.filter));
-    AddDualFilter(state, dual.columns, dual.types, *owned);
+    AddDualFilter(state, dual.columns, dual.types, *owned, dual.group);
   }
   state.deferred_checks = std::move(built.checks);
   AddDeferredChecks(state, state.deferred_checks);

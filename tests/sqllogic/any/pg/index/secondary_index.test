@@ -929,7 +929,7 @@ query
 EXPLAIN (FORMAT compact) SELECT pid, tag FROM babsky_composite WHERE city = 'berlin' AND level = 10;
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Table: babsky_composite; Projections: pid, tag
+IRESEARCH_SCAN (est=1) Table: babsky_composite; Index or Column Filter: (city = 'berlin'), (level = 10); Projections: pid, tag
   Index Filter:
     And
       Terms {Field: city(string); Values: 'berlin'}

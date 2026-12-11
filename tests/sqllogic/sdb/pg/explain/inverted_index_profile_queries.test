@@ -168,16 +168,17 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TABLE_SCAN (est=20000, rows=2223, time=0.000000s) Index: queries_idx; Lookup: search; Projections: id
+    TABLE_SCAN (est=20000, rows=2223, time=0.000000s) Index: queries_idx; Lookup: search; Index or Column Filter: (year BETWEEN 2005 AND 2010); Projections: id
       Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Bool {Posting Lists: 1; Estimated Matches: 1,149; Postings: 88,888; Total: 0µs; Time: 0µs}
-          Must
-            Or {Posting Lists: 1; Estimated Matches: 51,699; Postings: 37,144; Total: 0µs; Time: 0µs}
-              Terms {Field: body(string); Values: 'city'}
-              Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 23,156; Postings: 85,714; Time: 0µs}
-            Granular Range {Field: year(numeric); Range: >=2005, <=2010; Posting Lists: 2; Estimated Matches: 20,003; Postings: 20,003; Time: 0µs}
-          Must Not
-            Terms {Field: body(string); Values: 'pad'}
+        And {Estimated Matches: 1,149; Total: 0µs; Time: 0µs}
+          Bool {Posting Lists: 1; Estimated Matches: 5,745; Postings: 88,888; Total: 0µs; Time: 0µs}
+            Must
+              Or {Posting Lists: 1; Estimated Matches: 51,699; Postings: 37,144; Total: 0µs; Time: 0µs}
+                Terms {Field: body(string); Values: 'city'}
+                Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 23,156; Postings: 85,714; Time: 0µs}
+            Must Not
+              Terms {Field: body(string); Values: 'pad'}
+          Granular Range {Field: year(numeric); Range: >=2005, <=2010; Posting Lists: 2; Estimated Matches: 20,003; Postings: 20,003; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 2,223
         docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 383; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 2,223}
           probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 17,665; Timed: 564; Total: 0µs; Time: 0µs; Rows: 14,288}

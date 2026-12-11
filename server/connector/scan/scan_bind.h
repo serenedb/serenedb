@@ -20,15 +20,20 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <functional>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter.hpp>
+#include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
+#include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -38,6 +43,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,17 +74,20 @@ struct RowFilter {
   std::vector<duckdb::LogicalType> types;
   std::vector<std::shared_ptr<const irs::Filter>> leaves;
   std::shared_ptr<const duckdb::TableFilter> filter;
+  uint8_t group = 0;
 };
 
 struct DeferredCheck {
   const irs::Filter* source;
   irs::field_id column;
   std::shared_ptr<const duckdb::TableFilter> check;
+  uint8_t group = irs::ClauseGroups::kNone;
 };
 
 struct SearchSpec {
   std::shared_ptr<irs::Filter> filter;
   std::shared_ptr<const irs::Filter> index_only;
+  std::shared_ptr<const irs::ClauseGroups> groups;
   std::vector<RowFilter> duals;
   std::vector<DeferredCheck> deferred;
   std::vector<std::shared_ptr<irs::Scorer>> filter_scorers;
@@ -295,6 +304,10 @@ struct ScanBindData final : duckdb::FunctionData {
   bool ReadsRowsOnlySegments() const noexcept {
     return relation.kind != ScanEntryKind::InvertedIndex && !score.vector;
   }
+  bool GroupsClaimsByColumn() const noexcept {
+    return ReadsRowsOnlySegments() && !score.text && !score.order &&
+           !ts_dict.Active() && !offsets.Active();
+  }
   bool IsMatchAll() const noexcept {
     return search.MatchAll() && !score.vector.has_value();
   }
@@ -365,11 +378,13 @@ struct DeferredRowFilter {
   std::vector<ColumnId> columns;
   std::vector<duckdb::LogicalType> types;
   duckdb::unique_ptr<duckdb::TableFilter> filter;
+  uint8_t group = 0;
 };
 
 struct DeferredBuild {
   std::shared_ptr<const irs::Filter> filter;
   std::shared_ptr<const irs::Filter> index_only;
+  std::shared_ptr<const irs::ClauseGroups> groups;
   std::vector<std::shared_ptr<irs::Scorer>> scorers;
   std::vector<DeferredRowFilter> dual_filters;
   std::vector<DeferredCheck> checks;
@@ -378,6 +393,39 @@ struct DeferredBuild {
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
                                   const search::StoreVersion& reader);
+
+struct GroupedClaim {
+  struct Dual {
+    size_t index;
+    uint8_t group;
+  };
+
+  irs::Filter::ptr filter;
+  std::shared_ptr<const irs::ClauseGroups> groups;
+  std::vector<DeferredCheck> checks;
+  std::vector<Dual> duals;
+};
+
+std::optional<GroupedClaim> GroupClaim(
+  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const size_t> duals,
+  absl::FunctionRef<
+    std::optional<ColumnId>(const duckdb::BoundColumnRefExpression&)>
+    column_of,
+  absl::FunctionRef<std::unique_ptr<irs::BooleanFilter>(size_t)> make,
+  const irs::OptimizeContext& optimize);
+
+template<typename Row>
+void OrderDuals(std::vector<Row>& rows,
+                std::span<const GroupedClaim::Dual> order) {
+  std::vector<Row> sorted;
+  sorted.reserve(rows.size());
+  for (const auto& dual : order) {
+    sorted.push_back(std::move(rows[dual.index]));
+    sorted.back().group = dual.group;
+  }
+  rows = std::move(sorted);
+}
 
 bool RowsOnlySegment(const irs::SegmentView& segment);
 

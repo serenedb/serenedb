@@ -18,12 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/search/detail/fold_reach.hpp"
 #include "iresearch/search/fill/make.hpp"
 #include "iresearch/search/filters/query_profile.hpp"
 
 namespace irs::fill {
 
-Node::ptr MakeRoot(const QueryBuilder& query) {
+Node::ptr MakeRoot(const QueryBuilder& query, doc_id_t span) {
+  const detail::FoldReachScope reach{span};
   return ProfileRoot(query,
                      [&] { return query.PlanFill({}, ScoreMergeType::Noop); });
 }

@@ -1,0 +1,240 @@
+hash-threshold 100
+
+# Term counts and term lists under a WHERE on segments split into many units:
+# each unit counts only the matched rows inside it, whether a term's rows are
+# runs, dense or sparse, whether a unit starts on a word boundary or not, with
+# one worker and with several, before and after deletions.
+
+statement ok
+CREATE TABLE wu(id INT PRIMARY KEY, s VARCHAR, w INT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX wu_idx ON wu USING inverted(id, s, w)
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+INSERT INTO wu
+SELECT i,
+  CASE
+    WHEN i % 997 = 0 THEN NULL
+    WHEN (i - 1) % 4000 < 1500 THEN 'run'
+    WHEN (i * 7919) % 13 < 6 THEN 'dense'
+    WHEN i % 37 = 0 THEN 'sparse'
+    ELSE 'other'
+  END,
+  (i * 31) % 100
+FROM generate_series(1, 20000) g(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu
+
+
+statement ok
+INSERT INTO wu
+SELECT i,
+  CASE
+    WHEN i % 997 = 0 THEN NULL
+    WHEN (i - 1) % 4000 < 1500 THEN 'run'
+    WHEN (i * 7919) % 13 < 6 THEN 'dense'
+    WHEN i % 37 = 0 THEN 'sparse'
+    ELSE 'other'
+  END,
+  (i * 31) % 100
+FROM generate_series(20001, 40000) g(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu
+
+
+statement ok
+RESET threads
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s, count(*) FROM wu WHERE w < 40 GROUP BY s
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: s, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=5) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=8) Table: wu; TsDict: s; Projections: sdb_inverted_index_term$s, sdb_inverted_index_term_count$s
+      Index Filter:
+        Granular Range {Field: w(numeric); Range: <40}
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE w < 40 GROUP BY s ORDER BY s
+----
+s	c
+dense	4614
+other	5233
+run	5995
+sparse	142
+NULL	16
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE id BETWEEN 5000 AND 26000
+GROUP BY s ORDER BY s
+----
+s	c
+dense	5992
+other	6801
+run	7996
+sparse	191
+NULL	21
+
+
+query
+SELECT list_sort(ts_dict_agg(s)) AS terms FROM wu_idx WHERE w < 40
+----
+terms
+{dense,other,run,sparse}
+
+
+statement ok
+SET threads = 4
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE w < 40 GROUP BY s ORDER BY s
+----
+s	c
+dense	4614
+other	5233
+run	5995
+sparse	142
+NULL	16
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE id BETWEEN 5000 AND 26000
+GROUP BY s ORDER BY s
+----
+s	c
+dense	5992
+other	6801
+run	7996
+sparse	191
+NULL	21
+
+
+statement ok
+DELETE FROM wu WHERE id % 7 = 0
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE w < 40 GROUP BY s ORDER BY s
+----
+s	c
+dense	3960
+other	4481
+run	5136
+sparse	119
+NULL	16
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE id BETWEEN 5000 AND 26000
+GROUP BY s ORDER BY s
+----
+s	c
+dense	5146
+other	5819
+run	6854
+sparse	164
+NULL	18
+
+
+statement ok
+SET threads = 1
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE w < 40 GROUP BY s ORDER BY s
+----
+s	c
+dense	3960
+other	4481
+run	5136
+sparse	119
+NULL	16
+
+
+query
+SELECT s, count(*) AS c FROM wu WHERE id BETWEEN 5000 AND 26000
+GROUP BY s ORDER BY s
+----
+s	c
+dense	5146
+other	5819
+run	6854
+sparse	164
+NULL	18
+
+
+statement ok
+RESET threads
+
+
+# A term is listed only when a matched row holds it, even when its rows are
+# dense around the matched rows: no row with 't' matches here, whether the
+# segment is one unit or several.
+statement ok
+CREATE TABLE wu_gap(id INT PRIMARY KEY, s VARCHAR, w INT)
+  WITH (compaction_interval = 0)
+
+
+statement ok
+CREATE INDEX wu_gap_idx ON wu_gap USING inverted(s, w)
+
+
+statement ok
+CREATE TABLE wu_gap_units(id INT PRIMARY KEY, s VARCHAR, w INT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX wu_gap_units_idx ON wu_gap_units USING inverted(s, w)
+
+
+statement ok
+INSERT INTO wu_gap
+SELECT i,
+  CASE WHEN (i * 7919) % 13 < 6 AND i NOT BETWEEN 61 AND 65 THEN 't' ELSE 'u' END,
+  CASE WHEN i IN (62, 65) THEN 1 ELSE 0 END
+FROM generate_series(1, 4000) g(i)
+
+
+statement ok
+INSERT INTO wu_gap_units SELECT * FROM wu_gap
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu_gap
+
+
+statement ok
+VACUUM (FLUSH_TABLE) wu_gap_units
+
+
+query
+SELECT
+  (SELECT list_sort(ts_dict_agg(s)) FROM wu_gap_idx WHERE w = 1) AS whole,
+  (SELECT list_sort(ts_dict_agg(s)) FROM wu_gap_units_idx WHERE w = 1)
+    AS units,
+  (SELECT list_sort(list(DISTINCT s)) FROM wu_gap WHERE w = 1) AS rows
+----
+whole	units	rows
+{u}	{u}	{u}

@@ -90,11 +90,11 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx WHERE s = 'alpha' AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_bool_idx; Lookup: search; Index or Column Filter: (s = 'alpha'); Projections: id
   Index Filter:
     And
-      Terms {Field: s(string); Values: 'alpha'}
-      Terms {Field: t(string); Values: 'beta'}
+      Term {Field: s(string); Value: alpha}
+      Term {Field: t(string); Value: beta}
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_bool_idx

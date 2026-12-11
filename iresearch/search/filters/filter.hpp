@@ -60,6 +60,20 @@ namespace irs {
 struct PreparedStateVisitor;
 class QueryProfile;
 
+struct ClauseGroups {
+  static constexpr uint8_t kNone = std::numeric_limits<uint8_t>::max();
+  static constexpr uint32_t kMax = 64;
+
+  uint8_t count = 0;
+  uint64_t checkable = 0;
+};
+
+struct ColumnChoice {
+  const ClauseGroups* groups = nullptr;
+  uint64_t skipped = 0;
+  uint64_t* checked = nullptr;
+};
+
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   IResourceManager& memory = IResourceManager::gNoop;
@@ -69,6 +83,7 @@ struct PrepareContext {
   bool needs_terms = false;
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
+  const ColumnChoice* columns = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

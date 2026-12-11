@@ -352,6 +352,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   uint64_t first_row = 0;
   irs::BlockingOnce prepare;
+  uint64_t checked = 0;
   bool skips = false;
   bool split = false;
 };
@@ -461,6 +462,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
+    uint8_t group = irs::ClauseGroups::kNone;
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
@@ -477,6 +479,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   irs::Filter::ptr owned_filter;
   std::shared_ptr<const irs::Filter> owned_where;
   std::shared_ptr<const irs::Filter> owned_index_only;
+  std::shared_ptr<const irs::ClauseGroups> owned_groups;
   std::vector<std::shared_ptr<irs::Scorer>> owned_where_scorers;
   std::unique_ptr<irs::Scorer> scorer_obj;
   bool needs_terms = false;
@@ -580,6 +583,13 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::shared_ptr<const irs::Filter> ClaimedWhere() const {
     return scan->plan_cache.deferred ? owned_where : scan->search.filter;
   }
+  const irs::ClauseGroups* ClaimedGroups() const noexcept {
+    return (scan->plan_cache.deferred ? owned_groups : scan->search.groups)
+      .get();
+  }
+  bool GroupsClaims() const noexcept {
+    return vector_scorer == nullptr && !collector && ClaimedGroups();
+  }
   std::shared_ptr<const irs::Filter> ClaimedIndexOnly() const {
     return scan->plan_cache.deferred ? owned_index_only
                                      : scan->search.index_only;
@@ -614,7 +624,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   irs::ColFilterStateCache filter_states;
   uint32_t classified_seg = std::numeric_limits<uint32_t>::max();
   irs::ColFilterClassification seg_cls;
-  irs::ColFilterClassification column_form_cls;
   uint32_t checked_seg = std::numeric_limits<uint32_t>::max();
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;

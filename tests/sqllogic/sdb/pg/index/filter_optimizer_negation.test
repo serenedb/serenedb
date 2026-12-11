@@ -123,12 +123,11 @@ EXPLAIN (FORMAT compact) SELECT id FROM fo_neg_idx
 WHERE s = 'alpha' AND n = 2 AND NOT (t @@ ts_phrase('gamma')) AND NOT (t @@ ts_phrase('delta'));
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Projections: id
+IRESEARCH_SCAN (est=1) Index: fo_neg_idx; Lookup: search; Index or Column Filter: (n = 2), (s = 'alpha'); Projections: id
   Index Filter:
-    Bool
-      Must
-        Terms {Field: s(string); Values: 'alpha'}
-        Terms {Field: n(numeric); Values: 2}
-      Must Not
+    And
+      Not
         Terms {Field: t(string); Values: 'delta', 'gamma'}
         Terms {Field: t(null)}
+      Term {Field: n(numeric); Value: 2}
+      Term {Field: s(string); Value: alpha}

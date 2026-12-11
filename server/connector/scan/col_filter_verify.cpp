@@ -22,7 +22,9 @@
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
 
 #include "connector/scan/col_filter_share.h"
 #include "connector/scan/scan_state.h"
@@ -103,17 +105,22 @@ double ColFilterVerify::Share() const {
   return share;
 }
 
-void ClassifySegmentColFilters(
-  const irs::SegmentView& seg, ScanGlobalState& g,
-  std::span<const ScanGlobalState::ColFilter> filters,
-  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
-  bool prepare_leaves) {
-  out.segment_dead = false;
-  out.active.clear();
-  if (filters.empty()) {
-    return;
-  }
+namespace {
+
+bool InGroups(const ScanGlobalState::ColFilter& cf, uint64_t groups) noexcept {
+  return cf.group != irs::ClauseGroups::kNone &&
+         irs::CheckBit(groups, cf.group);
+}
+
+void AddSegmentColFilters(const irs::SegmentView& seg, ScanGlobalState& g,
+                          std::span<const ScanGlobalState::ColFilter> filters,
+                          irs::ColFilterStateCache& states,
+                          irs::ColFilterClassification& out,
+                          bool prepare_leaves, uint64_t skip_groups) {
   for (const auto& cf : filters) {
+    if (InGroups(cf, skip_groups)) {
+      continue;
+    }
     irs::ColFilterSpec spec{
       .field = cf.field,
       .filter = cf.filter,
@@ -191,31 +198,50 @@ void ClassifySegmentColFilters(
   }
 }
 
+}  // namespace
+
+void ClassifySegmentColFilters(
+  const irs::SegmentView& seg, ScanGlobalState& g,
+  std::span<const ScanGlobalState::ColFilter> filters,
+  irs::ColFilterStateCache& states, irs::ColFilterClassification& out,
+  bool prepare_leaves) {
+  out.segment_dead = false;
+  out.active.clear();
+  AddSegmentColFilters(seg, g, filters, states, out, prepare_leaves, 0);
+}
+
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
   return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+         !g.GroupsClaims() && RowsOnlySegment(seg);
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
-  if (classified_seg == seg) {
+  if (std::exchange(classified_seg, seg) == seg) {
     return;
   }
   const auto& segment = g.reader[seg];
+  const bool grouped = g.GroupsClaims();
   ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls,
-                            true);
-  if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
-    ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
-                              column_form_cls, true);
-    if (column_form_cls.segment_dead) {
-      seg_cls.segment_dead = true;
-      seg_cls.active.clear();
-    } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
-                            column_form_cls.active.end());
-    }
+                            !grouped);
+  if (seg_cls.segment_dead) {
+    return;
   }
-  classified_seg = seg;
+  if (!grouped) {
+    if (UsesColumnForms(g, segment)) {
+      AddSegmentColFilters(segment, g, g.dual_filters, filter_states, seg_cls,
+                           true, 0);
+    }
+    return;
+  }
+  EnsureSegmentQuery(g, this, seg);
+  const auto checked = g.segments[seg].checked;
+  seg_cls.active.clear();
+  AddSegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls, true,
+                       checked);
+  if (!seg_cls.segment_dead) {
+    AddSegmentColFilters(segment, g, g.dual_filters, filter_states, seg_cls,
+                         true, ~checked);
+  }
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,

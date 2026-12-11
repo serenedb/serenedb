@@ -82,15 +82,14 @@ class LazyBitset {
 
   const uint64_t* Words() const noexcept { return _set.Words(); }
 
-  doc_id_t Filled() const noexcept { return _filled; }
+  doc_id_t Filled() const noexcept { return std::max(_filled, _empty_to); }
 
   doc_id_t End() const noexcept { return _set.End(); }
 
   void SkipTo(doc_id_t begin) {
-    if (begin > _filled) {
-      const auto filled = std::min(BitsetStorage::WindowMin(begin), _set.End());
-      Zero(_filled, filled);
-      _filled = filled;
+    const auto skip = std::min(BitsetStorage::WindowMin(begin), _set.End());
+    if (skip > _filled) {
+      _filled = skip;
     }
   }
 
@@ -105,6 +104,13 @@ class LazyBitset {
     auto* const words = _set.Words();
     do {
       const auto min = _filled;
+      if (min < _empty_to) {
+        const auto to = std::min<doc_id_t>(
+          _empty_to, BitsetStorage::WindowMin(upto - 1) + kWindowDocs);
+        Zero(min, to);
+        _filled = to;
+        continue;
+      }
       const auto first = (min - kMin) / kBits;
       doc_id_t next;
       if (_node) {
@@ -124,15 +130,8 @@ class LazyBitset {
         _table->Narrow(min, words + first, words + first, nullptr,
                        static_cast<uint32_t>(last - first));
       }
-      if (next >= end) {
-        Zero(min + kWindowDocs, end);
-        _filled = end;
-        break;
-      }
-      const auto filled =
-        std::max(min + kWindowDocs, BitsetStorage::WindowMin(next));
-      Zero(min + kWindowDocs, filled);
-      _filled = filled;
+      _filled = std::min<doc_id_t>(min + kWindowDocs, end);
+      _empty_to = next >= end ? end : BitsetStorage::WindowMin(next);
     } while (_filled < upto);
     if (_filled >= end) {
       Finish();
@@ -150,24 +149,35 @@ class LazyBitset {
 
   bool Contains(doc_id_t doc) {
     SDB_ASSERT(doc_limits::valid(doc));
-    Reach(doc + 1);
+    if (doc >= _filled) {
+      if (doc < _empty_to) {
+        return false;
+      }
+      Reach(doc + 1);
+    }
     const auto offset = doc - kMin;
     return CheckBit(_set.Words()[offset / kBits], offset % kBits);
   }
 
-  doc_id_t Probe(doc_id_t target) {
-    const auto end = _set.End();
+  doc_id_t Probe(doc_id_t target) { return Probe(target, _set.End()); }
+
+  doc_id_t Probe(doc_id_t target, doc_id_t stop) {
+    stop = std::min(stop, _set.End());
     for (;;) {
-      if (target >= end) {
+      if (target >= stop) {
         return doc_limits::eof();
       }
       if (target < _filled) {
-        const auto stop = std::min(_filled, end);
-        if (const auto doc = NextIn(_set.Words(), target, stop);
+        const auto upto = std::min(_filled, stop);
+        if (const auto doc = NextIn(_set.Words(), target, upto);
             doc_limits::valid(doc)) {
           return doc;
         }
-        target = stop;
+        target = upto;
+        continue;
+      }
+      if (target < _empty_to) {
+        target = _empty_to;
         continue;
       }
       Reach(target + 1);
@@ -220,6 +230,7 @@ class LazyBitset {
   bool _has_removals = false;
   TableFilter* _table = nullptr;
   doc_id_t _filled = kMin;
+  doc_id_t _empty_to = kMin;
 };
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,

@@ -231,7 +231,7 @@ void VariantColumnReader::ReconstructVariantRun(
     rg_meta.unshredded->ScanCount(*vstate.unshredded, result, run, out_off);
   } else {
     auto& intermediate =
-      ResetScratch(vstate.intermediate, rg_meta.intermediate_type);
+      codecs::Scratch(vstate.intermediate, rg_meta.intermediate_type);
     auto& entries = duckdb::StructVector::GetEntries(intermediate);
     rg_meta.unshredded->ScanCount(*vstate.unshredded, entries[0], run, 0);
     rg_meta.shredded->ScanCount(*vstate.shredded, entries[1], run, 0);
@@ -239,7 +239,7 @@ void VariantColumnReader::ReconstructVariantRun(
     if (in_place) {
       duckdb::VariantUtils::UnshredVariantData(intermediate, result, run);
     } else {
-      auto& scratch = ResetScratch(vs.scratch, result.GetType());
+      auto& scratch = codecs::Scratch(vs.scratch, result.GetType());
       duckdb::VariantUtils::UnshredVariantData(intermediate, scratch, run);
       duckdb::VectorOperations::Copy(scratch, result, run, 0, out_off);
     }

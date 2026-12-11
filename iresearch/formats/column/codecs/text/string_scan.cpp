@@ -31,6 +31,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/bytes/byte_codec.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -49,6 +50,28 @@ duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
   }
   return slot.cache->Get<DecodedDictionary>(
     SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset));
+}
+
+std::string LengthsKey(const ReadContext::CacheSlot& slot,
+                       ColumnOutput output) {
+  return SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset,
+                                            "#", std::to_underlying(output));
+}
+
+std::string SlicesKey(const ReadContext::CacheSlot& slot, OutputArgs args) {
+  return SegmentCacheKey<DecodedDictionary>(
+    slot.cache_id, slot.file_offset, "#slice", args.skip, ":", args.take);
+}
+
+std::string OffsetsKey(const ReadContext::CacheSlot& slot) {
+  return SegmentCacheKey<DecodedDictionary>(slot.cache_id, slot.file_offset,
+                                            "#offsets");
+}
+
+duckdb::buffer_ptr<duckdb::DictionaryEntry> CachedEntryArray(
+  const ReadContext::CacheSlot& slot, const std::string& key) {
+  const auto hit = slot.cache->Get<DecodedDictionary>(key);
+  return hit ? hit->Dictionary() : nullptr;
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
@@ -124,13 +147,16 @@ EntryRanges Intersect(const EntryRanges& a, const EntryRanges& b) {
   return out;
 }
 
+bool HoldsString(const duckdb::Value& value) noexcept {
+  const auto type = value.type().id();
+  return type == duckdb::LogicalTypeId::VARCHAR ||
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept {
   const auto& value = constant.GetValue();
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &value;
+  return HoldsString(value) ? &value : nullptr;
 }
 
 uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -33,9 +34,11 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/formats/raw_predicates.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
@@ -43,6 +46,8 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -63,6 +68,7 @@
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -73,6 +79,13 @@
 namespace irs::codecs::text {
 
 inline constexpr uint64_t kInListProbeCost = 8;
+inline constexpr uint32_t kSizeSlots = 1024;
+inline constexpr uint32_t kEmptyProbe = 1024;
+
+enum class Measure : bool {
+  IfReady,
+  Every,
+};
 
 class RowCodes {
  public:
@@ -118,6 +131,29 @@ struct DictionaryFetch final : SegmentScanState {
     code_frames.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
     room = HasRoom(segment.cache_slot, DictionaryBytes(frames.header));
+    lengths = {};
+    sized = 0;
+  }
+
+  template<ColumnOutput O>
+  const int64_t* CachedLengths(const ColumnSegment& segment) {
+    auto& slot = lengths[LengthSlot<O>()];
+    return slot.Probe(segment.cache_slot,
+                      [&] { return LengthsKey(segment.cache_slot, O); })
+             ? duckdb::FlatVector::GetData<int64_t>(slot.array->data)
+             : nullptr;
+  }
+
+  template<typename Scan, ColumnOutput O>
+  const int64_t* SizedLengths(const ColumnSegment& segment, uint64_t distinct) {
+    sized += distinct;
+    if (!SizeEveryEntry(sized, frames.header.entry_count)) {
+      return nullptr;
+    }
+    Scan scan{segment, segment.Pin(), {.output = O}};
+    auto& array = lengths[LengthSlot<O>()].array;
+    array = scan.template EntryLengths<O>(true);
+    return duckdb::FlatVector::GetData<int64_t>(array->data);
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -204,6 +240,8 @@ struct DictionaryFetch final : SegmentScanState {
   FetchFrames<Leaf> frames;
   bool room = false;
   std::optional<RowCodes> code_frames;
+  std::array<EntryArraySlot, kLengthOutputCount> lengths;
+  uint64_t sized = 0;
 };
 
 class FilterVerdicts {
@@ -214,10 +252,17 @@ class FilterVerdicts {
 
   void Accept(const EntryRanges& ranges, uint32_t entries) {
     _lazy = false;
-    _ranged = ranges.size() <= 1;
+    _hole = kNoHole;
+    _ranged = ranges.size() <= 1 ||
+              (ranges.size() == 2 && ranges[1].lo == ranges[0].hi + 1);
     if (_ranged) {
-      _range = ranges.empty() ? EntryRange{} : ranges.front();
+      _range = ranges.empty() ? EntryRange{}
+                              : EntryRange{ranges.front().lo, ranges.back().hi};
       _matches = _range.hi - _range.lo;
+      if (ranges.size() == 2) {
+        _hole = ranges[0].hi;
+        --_matches;
+      }
       _verdicts.clear();
       return;
     }
@@ -239,6 +284,22 @@ class FilterVerdicts {
     }
     _matches = count;
     _lazy = false;
+    _accepted_bits = AcceptedBits();
+  }
+
+  template<typename Pass>
+  void AcceptWhere(uint32_t entries, uint32_t first, Pass pass) {
+    _ranged = false;
+    _lazy = false;
+    _verdicts.resize(entries);
+    std::fill_n(_verdicts.data(), first, kRejected);
+    idx_t matches = 0;
+    for (uint32_t e = first; e < entries; ++e) {
+      const bool accepted = pass(e);
+      _verdicts[e] = static_cast<uint8_t>(kRejected + accepted);
+      matches += accepted;
+    }
+    _matches = matches;
     _accepted_bits = AcceptedBits();
   }
 
@@ -272,6 +333,14 @@ class FilterVerdicts {
     _filtered += _pending.size();
   }
 
+  template<typename Pass>
+  void AcceptPendingWhere(Pass pass) {
+    for (const auto code : _pending) {
+      _verdicts[code] = static_cast<uint8_t>(kRejected + pass(code));
+    }
+    _filtered += _pending.size();
+  }
+
   bool MostlyFiltered(uint32_t entries) const noexcept {
     return _filtered * 2 >= entries;
   }
@@ -280,9 +349,12 @@ class FilterVerdicts {
                      duckdb::SelectionVector& rows, idx_t count) const {
     if (_ranged) {
       SDB_ASSERT(_matches != 0);
-      return KeepIf(
-        codes, rows, count,
-        InRange{.lo = _range.lo, .span = _range.hi - _range.lo - 1});
+      const InRange range{.lo = _range.lo, .span = _range.hi - _range.lo - 1};
+      if (_hole == kNoHole) {
+        return KeepIf(codes, rows, count, range);
+      }
+      return KeepIf(codes, rows, count,
+                    InRangeBut{.range = range, .hole = _hole});
     }
     if (!_lazy && _verdicts.size() <= kBitEntries) {
       return Resolve(
@@ -315,6 +387,19 @@ class FilterVerdicts {
 
     IRS_FORCE_INLINE I32x8 operator()(U32x8 codes) const noexcept {
       return codes - lo <= span;
+    }
+  };
+
+  struct InRangeBut {
+    InRange range;
+    uint32_t hole;
+
+    IRS_FORCE_INLINE bool operator()(uint32_t code) const noexcept {
+      return range(code) && code != hole;
+    }
+
+    IRS_FORCE_INLINE I32x8 operator()(U32x8 codes) const noexcept {
+      return range(codes) & (codes != hole);
     }
   };
 
@@ -405,11 +490,14 @@ class FilterVerdicts {
   static constexpr uint8_t kUnfiltered = 0;
   static constexpr uint8_t kRejected = 1;
   static constexpr uint8_t kAccepted = 2;
+  static_assert(kAccepted == kRejected + 1);
   static constexpr uint8_t kPending = 3;
+  static constexpr uint32_t kNoHole = std::numeric_limits<uint32_t>::max();
 
-  std::vector<uint8_t> _verdicts;
+  ScratchVector<uint8_t> _verdicts;
   std::vector<uint32_t> _pending;
   EntryRange _range{};
+  uint32_t _hole = kNoHole;
   idx_t _matches = 0;
   uint64_t _filtered = 0;
   uint64_t _accepted_bits = 0;
@@ -423,32 +511,56 @@ struct DictionaryScan final : SegmentScanState {
   static constexpr Shape kShape = Shape::Dictionary;
   static constexpr ByteCodec kCodec = Leaf::kCodec;
   static constexpr bool kDecodesWhole = true;
+  static constexpr bool kStoredSizes = Leaf::kStoredSizes;
   static constexpr auto kValidity = CompressionValidity::NoValidityRequired;
   static constexpr uint32_t kNullEntry = 0;
   static constexpr uint32_t kFirstEntry =
     EntryFrames<Shape::Dictionary, Leaf>::kFirstEntry;
 
-  DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
-    : DictionaryScan{segment, std::move(handle),
-                     CachedDictionary(segment.cache_slot)} {}
-
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
-                 const duckdb::shared_ptr<DecodedDictionary>& cached)
-    : entries{segment, std::move(handle), !cached},
+                 const OutputSpec& output)
+    : entries{segment, std::move(handle)},
       nullable{segment.stats.CanHaveNull()},
+      ascii{!duckdb::StringStats::CanContainUnicode(segment.stats)},
+      args{output.args},
       cache_slot{segment.cache_slot},
       room{HasRoom(segment.cache_slot, DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
-    if (cached) {
-      AdoptDictionary(*cached);
+    if (output.output == ColumnOutput::Values) {
+      EnsureValues();
+    } else if (output.output == ColumnOutput::Substring && !SlicesReady()) {
+      AdoptCached();
+    }
+  }
+
+  bool AdoptCached() {
+    const auto cached = CachedDictionary(cache_slot);
+    if (!cached) {
+      return false;
+    }
+    AdoptDictionary(*cached);
+    return true;
+  }
+
+  void Allocate() {
+    if (entries.values) {
       return;
     }
+    entries.Open();
+    entries.Allocate();
+    decoded_heap = entries.Heap();
     entries.values[kNullEntry] = string_t{};
     if (nullable) {
       duckdb::FlatVector::ValidityMutable(entries.dictionary->data)
         .SetInvalid(kNullEntry);
     }
     full = entries.frames.empty();
+  }
+
+  void EnsureValues() {
+    if (!entries.values && !AdoptCached()) {
+      Allocate();
+    }
   }
 
   void AdoptDictionary(const DecodedDictionary& cached) {
@@ -471,15 +583,18 @@ struct DictionaryScan final : SegmentScanState {
     entries.dictionary->id = owner->id;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
+    decoded_heap = cached.Heap();
     full = true;
   }
 
+  std::string_view Heap() const noexcept { return decoded_heap; }
+
   void EnsureDictionary() {
-    if (full) {
+    if (full || AdoptCached()) {
       return;
     }
-    if (const auto cached = CachedDictionary(cache_slot)) {
-      AdoptDictionary(*cached);
+    Allocate();
+    if (full) {
       return;
     }
     entries.DecodeAll();
@@ -496,17 +611,247 @@ struct DictionaryScan final : SegmentScanState {
     }
     const auto bytes = entries.CacheBytes();
     if (HasRoom(cache_slot, bytes)) {
-      cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
-                                           cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
+      cache_slot.cache->Put(SegmentCacheKey<DecodedDictionary>(
+                              cache_slot.cache_id, cache_slot.file_offset),
+                            duckdb::make_shared_ptr<DecodedDictionary>(
+                              entries.dictionary, bytes, decoded_heap));
     }
   }
 
+  template<typename Key, typename Fill>
+  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& CachedArray(
+    EntryArraySlot& slot, Key&& key, const duckdb::LogicalType& type,
+    uint64_t count, uint64_t bytes, Fill&& fill) {
+    if (slot.Probe(cache_slot, key)) {
+      return slot.array;
+    }
+    slot.array =
+      duckdb::DictionaryVector::CreateReusableDictionary(type, count);
+    bytes += fill(slot.array->data);
+    if (SecondTouch(cache_slot) && HasRoom(cache_slot, bytes)) {
+      cache_slot.cache->Put(key(), duckdb::make_shared_ptr<DecodedDictionary>(
+                                     slot.array, bytes, std::string_view{}));
+    }
+    return slot.array;
+  }
+
+  template<ColumnOutput O>
+  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& EntryLengths(bool walk) {
+    const uint32_t n = entries.header.entry_count;
+    return CachedArray(
+      entry_lengths[LengthSlot<O>()], [&] { return LengthsKey(cache_slot, O); },
+      duckdb::LogicalType::BIGINT, n, uint64_t{n} * (sizeof(int64_t) + 1),
+      [&](duckdb::Vector& data) -> uint64_t {
+        FillLengths<O>({duckdb::FlatVector::GetDataMutable<int64_t>(data), n},
+                       walk);
+        if (nullable) {
+          duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
+        }
+        return 0;
+      });
+  }
+
+  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Slices() {
+    if (SlicesReady()) {
+      return slices.array;
+    }
+    if constexpr (!Leaf::kDecodesPrefixes) {
+      EnsureDictionary();
+    }
+    const uint32_t n = entries.header.entry_count;
+    return CachedArray(
+      slices, [&] { return SlicesKey(cache_slot, args); }, entries.type, n,
+      uint64_t{n} * (sizeof(string_t) + 1),
+      [&](duckdb::Vector& data) { return FillSlices(data); });
+  }
+
+  uint64_t FillSlices(duckdb::Vector& data) {
+    const uint32_t n = entries.header.entry_count;
+    auto* out = duckdb::FlatVector::GetDataMutable<string_t>(data);
+    auto& heap = duckdb::StringVector::GetStringHeap(data);
+    uint64_t bytes = 0;
+    out[kNullEntry] = string_t{};
+    const auto keep = [&](uint32_t e, std::string_view slice,
+                          bool same) IRS_FORCE_INLINE {
+      if (same || (e > kFirstEntry && slice == out[e - 1].AsView())) {
+        out[e] = out[e - 1];
+        return;
+      }
+      out[e] = heap.AddBlob(slice.data(), slice.size());
+      bytes += slice.size();
+    };
+    if (n > kFirstEntry) {
+      if (full) {
+        for (uint32_t e = kFirstEntry; e < n; ++e) {
+          keep(e, Slice(entries.values[e].AsView(), args, ascii), false);
+        }
+      } else if constexpr (Leaf::kDecodesPrefixes) {
+        entries.Open();
+        PrefixSlices visitor{args, ascii, 0, keep};
+        entries.ValuePrefixes(kFirstEntry, n, visitor);
+      }
+    }
+    if (nullable) {
+      duckdb::FlatVector::ValidityMutable(data).SetInvalid(kNullEntry);
+    } else if (n > kFirstEntry) {
+      out[kNullEntry] = out[kFirstEntry];
+    }
+    return bytes;
+  }
+
+  template<ColumnOutput O>
+  bool LengthsHeld() {
+    return entry_lengths[LengthSlot<O>()].Probe(cache_slot, [&] {
+      return LengthsKey(cache_slot, O);
+    }) || (O == ColumnOutput::OctetLength && full);
+  }
+
+  template<ColumnOutput O>
+  bool LengthsReady() {
+    return LengthsHeld<O>() ||
+           (O == ColumnOutput::OctetLength && Leaf::kStoredSizes);
+  }
+
+  bool SlicesReady() {
+    return slices.Probe(cache_slot,
+                        [&] { return SlicesKey(cache_slot, args); });
+  }
+
+  const uint32_t* EntryOffsets() {
+    if (entry_offsets.array) {
+      return duckdb::FlatVector::GetData<uint32_t>(entry_offsets.array->data);
+    }
+    const uint32_t count = entries.header.entry_count - kFirstEntry;
+    const auto& offsets = CachedArray(
+      entry_offsets, [&] { return OffsetsKey(cache_slot); },
+      duckdb::LogicalType::UINTEGER, uint64_t{count} + 1,
+      (uint64_t{count} + 1) * sizeof(uint32_t),
+      [&](duckdb::Vector& data) -> uint64_t {
+        auto* starts = duckdb::FlatVector::GetDataMutable<uint32_t>(data);
+        uint32_t end = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+          starts[i] = end;
+          end += entries.values[kFirstEntry + i].GetSize();
+        }
+        starts[count] = end;
+        SDB_ASSERT(end == decoded_heap.size());
+        return 0;
+      });
+    return duckdb::FlatVector::GetData<uint32_t>(offsets->data);
+  }
+
+  template<ColumnOutput O>
+  void WalkLengths(std::span<int64_t> out) {
+    entries.Open();
+    const auto keep = [&](uint32_t e, uint64_t n)
+                        IRS_FORCE_INLINE { out[e] = static_cast<int64_t>(n); };
+    for (uint32_t f = 0; f < entries.frames.size(); ++f) {
+      const auto first = entries.frames[f].first_entry;
+      const auto end = entries.FrameEnd(f);
+      if (entries.decoded[f]) {
+        for (auto e = first; e < end; ++e) {
+          out[e] = Output<O>::Of(entries.values[e]);
+        }
+      } else {
+        entries.template Lengths<O>(first, end, keep);
+      }
+    }
+  }
+
+  template<ColumnOutput O>
+  void FillLengths(std::span<int64_t> out, bool walk) {
+    const auto n = static_cast<uint32_t>(out.size());
+    out[kNullEntry] = 0;
+    constexpr bool kStored =
+      Leaf::kStoredSizes && O == ColumnOutput::OctetLength;
+    if (!kStored && !full && !entries.leaf) {
+      AdoptCached();
+    }
+    if (full || !(kStored || walk)) {
+      EnsureDictionary();
+      const auto* values = entries.values;
+      for (uint32_t e = kFirstEntry; e < n; ++e) {
+        out[e] = Output<O>::Of(values[e]);
+      }
+    } else {
+      WalkLengths<O>(out);
+    }
+    if (!nullable && n > kFirstEntry) {
+      out[kNullEntry] = out[kFirstEntry];
+    }
+  }
+
+  bool ResolveLengths(const duckdb::Expression& expr, Measure measure,
+                      bool walk) {
+    const auto cmp = LengthComparisonOf(expr);
+    if (cmp.output == ColumnOutput::Invalid) {
+      return false;
+    }
+    if (cmp.emptiness && !LengthsHeld<ColumnOutput::OctetLength>()) {
+      ResolveEmptiness(cmp.comparison == duckdb::ExpressionType::COMPARE_EQUAL);
+      return true;
+    }
+    return irs::Resolve(
+      ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+        if constexpr (IsLength(O)) {
+          const uint32_t n = entries.header.entry_count;
+          if (measure == Measure::IfReady && !LengthsReady<O>()) {
+            return false;
+          }
+          const auto* lengths =
+            duckdb::FlatVector::GetData<int64_t>(EntryLengths<O>(walk)->data);
+          cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+            verdicts.AcceptWhere(
+              n, nullable ? kFirstEntry : kNullEntry,
+              [&](uint32_t e) IRS_FORCE_INLINE { return pass(lengths[e]); });
+          });
+          return true;
+        } else {
+          return false;
+        }
+      });
+  }
+
+  void ResolveEmptiness(bool empty) {
+    const uint32_t n = entries.header.entry_count;
+    uint32_t found = n;
+    for (uint32_t first = kFirstEntry; first < n && found == n;) {
+      const uint32_t end = first + std::min(n - first, kEmptyProbe);
+      entries.Empties(first, end,
+                      [&](uint32_t e, bool entry_empty)
+                        IRS_FORCE_INLINE { found = entry_empty ? e : found; });
+      first = end;
+    }
+    AcceptRanges(empty ? EntryRanges{{found, std::min(found + 1, n)}}
+                       : EntryRanges{{kFirstEntry, found}, {found + 1, n}});
+  }
+
+  void AcceptRanges(EntryRanges ranges) {
+    ranges = Normalize(std::move(ranges));
+    if (!nullable && !ranges.empty() && ranges.front().lo == kFirstEntry) {
+      ranges.front().lo = kNullEntry;
+    }
+    verdicts.Accept(ranges, entries.header.entry_count);
+  }
+
   template<typename Entry>
-  void EnsureEach(idx_t count, Entry entry_at) {
+  void EnsureEntries(idx_t count, idx_t span, Entry entry_at) {
     if (full) {
       return;
+    }
+    EnsureValues();
+    if (full) {
+      return;
+    }
+    if constexpr (requires(Leaf& leaf) {
+                    leaf.EnsureRow(entries, uint32_t{}, uint32_t{});
+                  }) {
+      const auto& h = entries.header;
+      if (!room && uint64_t{count} * h.row_count * kMeanChainWalk <=
+                     uint64_t{span} * h.entry_count) {
+        entries.EnsureRows(count, entry_at);
+        return;
+      }
     }
     entries.EnsureEach(count, entry_at);
     if (entries.Complete()) {
@@ -514,30 +859,16 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  template<typename Entry>
-  void EnsureEntries(idx_t count, idx_t span, Entry entry_at) {
-    if constexpr (requires(Leaf& leaf) {
-                    leaf.EnsureRow(entries, uint32_t{}, uint32_t{});
-                  }) {
-      const auto& h = entries.header;
-      if (!full && !room &&
-          uint64_t{count} * h.row_count * kMeanChainWalk <=
-            uint64_t{span} * h.entry_count) {
-        entries.EnsureRows(count, entry_at);
-        return;
-      }
+  void OpenOrAdopt() {
+    if (!full && !entries.leaf && !AdoptCached()) {
+      entries.Open();
     }
-    EnsureEach(count, entry_at);
-  }
-
-  void EnsureCodes(const duckdb::SelectionVector& codes, idx_t count,
-                   idx_t span) {
-    EnsureEntries(count, span, [&](idx_t i) { return codes.get_index(i); });
   }
 
   template<typename Before>
   uint32_t Bound(Before before) {
     if constexpr (requires { entries.leaf->Bound(entries, before); }) {
+      OpenOrAdopt();
       if (!full) {
         return entries.leaf->Bound(entries, before);
       }
@@ -549,11 +880,31 @@ struct DictionaryScan final : SegmentScanState {
       [&](size_t e) { return before(entries.values[e].AsView()); }));
   }
 
+  uint32_t EmptyEnd() {
+    if (entries.header.entry_count == kFirstEntry) {
+      return kFirstEntry;
+    }
+    if (full) {
+      return kFirstEntry + entries.values[kFirstEntry].Empty();
+    }
+    bool empty = false;
+    entries.Empties(kFirstEntry, kFirstEntry + 1,
+                    [&](uint32_t, bool first_empty)
+                      IRS_FORCE_INLINE { empty = first_empty; });
+    return kFirstEntry + empty;
+  }
+
   uint32_t Lower(std::string_view key) {
+    if (key.empty()) {
+      return kFirstEntry;
+    }
     return Bound([&](std::string_view v) { return v < key; });
   }
 
   uint32_t Upper(std::string_view key) {
+    if (key.empty()) {
+      return EmptyEnd();
+    }
     return Bound([&](std::string_view v) { return v <= key; });
   }
 
@@ -678,7 +1029,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     if (version == 0) {
       out = Normalize({{0, entries.header.entry_count}});
-    } else if (constant.type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    } else if (!HoldsString(constant)) {
       return false;
     } else {
       [[maybe_unused]] const bool resolved =
@@ -752,78 +1103,271 @@ struct DictionaryScan final : SegmentScanState {
     return *code_sel;
   }
 
-  void WriteCodes(duckdb::Vector& result, idx_t result_offset,
-                  const duckdb::SelectionVector& codes, idx_t count) {
-    entries.ReferenceHeap(result);
-    auto writer =
-      duckdb::FlatVector::Writer<string_t>(result, count, result_offset);
-    for (idx_t i = 0; i < count; ++i) {
-      const auto code = codes.get_index(i);
-      if (code == 0) {
-        writer.WriteNull();
-      } else {
-        writer.WriteStringRef(entries.values[code]);
-      }
+  template<typename T>
+  struct Array {
+    using Value = T;
+    const T* values;
+
+    IRS_FORCE_INLINE T operator()(uint32_t code) const noexcept {
+      return values[code];
     }
+  };
+
+  template<ColumnOutput O>
+  struct LengthsOfEntries {
+    using Value = int64_t;
+    const string_t* values;
+
+    IRS_FORCE_INLINE int64_t operator()(uint32_t code) const noexcept {
+      return Output<O>::Of(values[code]);
+    }
+  };
+
+  template<ColumnOutput O>
+  uint64_t EntryLength(uint32_t e) {
+    uint64_t length = 0;
+    entries.template Lengths<O>(
+      e, e + 1, [&](uint32_t, uint64_t n) IRS_FORCE_INLINE { length = n; });
+    return length;
   }
 
+  struct SizeSlot {
+    uint32_t entry = kNullEntry;
+    uint32_t size = 0;
+  };
+
+  template<ColumnOutput O>
+  struct SizesOfEntries {
+    using Value = int64_t;
+    DictionaryScan* s;
+    SizeSlot* slots;
+
+    IRS_FORCE_INLINE int64_t operator()(uint32_t code) const {
+      auto& slot = slots[code % kSizeSlots];
+      if (slot.entry != code) {
+        slot = {
+          .entry = code,
+          .size = static_cast<uint32_t>(s->template EntryLength<O>(code))};
+        ++s->sized_entries[LengthSlot<O>()];
+      }
+      return slot.size;
+    }
+  };
+
+  struct AsStrings {
+    static bool Ready(DictionaryScan& s) noexcept { return s.full; }
+    static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
+      DictionaryScan& s) {
+      s.EnsureDictionary();
+      return s.entries.dictionary;
+    }
+    template<typename Entry>
+    static void Prepare(DictionaryScan& s, idx_t count, idx_t span,
+                        Entry entry_at) {
+      s.EnsureEntries(count, span, entry_at);
+    }
+    template<typename F>
+    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool,
+                                      duckdb::Vector& result, F&& write) {
+      s.entries.ReferenceHeap(result);
+      write(Array<string_t>{s.entries.values});
+    }
+  };
+
+  template<ColumnOutput O>
+  struct AsLengths {
+    static bool Ready(DictionaryScan& s) { return s.template LengthsHeld<O>(); }
+    static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
+      DictionaryScan& s) {
+      return s.template EntryLengths<O>(true);
+    }
+    static bool Sized(const DictionaryScan& s) noexcept {
+      return !s.full && (O == ColumnOutput::OctetLength ||
+                         (!Leaf::kStoredSizes && !Leaf::kWalksGroups));
+    }
+    template<typename Entry>
+    static void Prepare(DictionaryScan& s, idx_t count, idx_t span,
+                        Entry entry_at) {
+      if (s.entry_lengths[LengthSlot<O>()].array) {
+        return;
+      }
+      if (!Sized(s)) {
+        s.EnsureEntries(count, span, entry_at);
+        return;
+      }
+      s.OpenOrAdopt();
+      if (auto& slots = s.size_slots[LengthSlot<O>()]; slots.empty()) {
+        slots.resize(kSizeSlots);
+      }
+      if (!s.full && SizeEveryEntry(s.sized_entries[LengthSlot<O>()],
+                                    s.entries.header.entry_count)) {
+        Whole(s);
+      }
+    }
+    template<typename F>
+    IRS_FORCE_INLINE static void Source(DictionaryScan& s, bool whole,
+                                        F&& write) {
+      if (const auto& lengths = s.entry_lengths[LengthSlot<O>()].array;
+          whole || lengths) {
+        write(
+          Array<int64_t>{duckdb::FlatVector::GetData<int64_t>(lengths->data)});
+        return;
+      }
+      if (Sized(s)) {
+        write(SizesOfEntries<O>{&s, s.size_slots[LengthSlot<O>()].data()});
+        return;
+      }
+      write(LengthsOfEntries<O>{s.entries.values});
+    }
+    template<typename F>
+    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
+                                      duckdb::Vector&, F&& write) {
+      Source(s, whole, std::forward<F>(write));
+    }
+  };
+
+  struct SlicesOfEntries {
+    using Value = string_t;
+    const string_t* values;
+    OutputArgs args;
+    bool ascii;
+
+    IRS_FORCE_INLINE string_t operator()(uint32_t code) const noexcept {
+      return SliceOf(values[code], args, ascii);
+    }
+  };
+
+  struct AsSlices {
+    static bool Ready(DictionaryScan& s) { return s.SlicesReady(); }
+    static const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole(
+      DictionaryScan& s) {
+      return s.Slices();
+    }
+    template<typename Entry>
+    static void Prepare(DictionaryScan& s, idx_t count, idx_t span,
+                        Entry entry_at) {
+      s.EnsureEntries(count, span, entry_at);
+    }
+    template<typename F>
+    IRS_FORCE_INLINE static void Rows(DictionaryScan& s, bool whole,
+                                      duckdb::Vector& result, F&& write) {
+      if (whole) {
+        ReferenceOnce(s.slice_reference, s.slices.array->data, result);
+        write(Array<string_t>{
+          duckdb::FlatVector::GetData<string_t>(s.slices.array->data)});
+        return;
+      }
+      s.entries.ReferenceHeap(result);
+      write(SlicesOfEntries{s.entries.values, s.args, s.ascii});
+    }
+  };
+
+  template<ColumnOutput O>
+  using Entries = std::conditional_t<
+    O == ColumnOutput::Values, AsStrings,
+    std::conditional_t<O == ColumnOutput::Substring, AsSlices, AsLengths<O>>>;
+
+  template<typename T, bool kSurvivors, typename Entry, typename Row>
+  void WriteRows(bool whole, idx_t count, idx_t span, Entry entry_at,
+                 Row row_at, duckdb::Vector& result) {
+    const auto write = [&](auto value) IRS_FORCE_INLINE {
+      auto* out =
+        duckdb::FlatVector::GetDataMutable<typename decltype(value)::Value>(
+          result);
+      auto& validity = duckdb::FlatVector::ValidityMutable(result);
+      if constexpr (kSurvivors) {
+        validity.SetAllInvalid(span);
+      }
+      for (idx_t i = 0; i < count; ++i) {
+        const auto row = row_at(i);
+        const auto code = static_cast<uint32_t>(entry_at(i));
+        if (code != kNullEntry) {
+          out[row] = value(code);
+          if constexpr (kSurvivors) {
+            validity.SetValid(row);
+          }
+        } else if constexpr (!kSurvivors) {
+          validity.SetInvalid(row);
+        }
+      }
+    };
+    if (whole) {
+      T::Whole(*this);
+    } else {
+      T::Prepare(*this, count, span, entry_at);
+    }
+    T::Rows(*this, whole, result, write);
+  }
+
+  template<typename T>
+  void ScanFlatAs(duckdb::Vector& result, idx_t result_offset, idx_t start,
+                  idx_t count) {
+    const auto& codes = Codes(start, count);
+    WriteRows<T, false>(
+      T::Ready(*this) || count * 2 >= STANDARD_VECTOR_SIZE, count, count,
+      [&](idx_t i) { return codes.get_index(i); },
+      [result_offset](idx_t i) { return result_offset + i; }, result);
+  }
+
+  template<ColumnOutput O>
   void ScanFlat(duckdb::Vector& result, idx_t result_offset, idx_t start,
                 idx_t count) {
-    const auto& codes = Codes(start, count);
-    if (!full) {
-      if (count * 2 >= STANDARD_VECTOR_SIZE) {
-        EnsureDictionary();
-      } else {
-        EnsureCodes(codes, count, count);
-      }
-    }
-    WriteCodes(result, result_offset, codes, count);
+    ScanFlatAs<Entries<O>>(result, result_offset, start, count);
   }
 
+  template<ColumnOutput O>
   void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
-    if (count != STANDARD_VECTOR_SIZE) {
-      ScanFlat(result, 0, start, count);
+    using T = Entries<O>;
+    if (count != STANDARD_VECTOR_SIZE && entries.header.entry_count > count) {
+      ScanFlatAs<T>(result, 0, start, count);
       return;
     }
-    EnsureDictionary();
-    result.Dictionary(entries.dictionary, Codes(start, count), count);
+    const auto& dictionary = T::Whole(*this);
+    result.Dictionary(dictionary, Codes(start, count), count);
   }
 
+  template<ColumnOutput O>
   void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
               idx_t vector_count, const duckdb::SelectionVector& sel,
               idx_t sel_count, duckdb::ScanVectorType scan_type) {
-    if (scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR ||
-        (!full && sel_count * 4 < vector_count)) {
-      const auto& codes = Codes(start, vector_count, sel, sel_count);
-      EnsureCodes(codes, sel_count, vector_count);
-      WriteCodes(result, result_offset, codes, sel_count);
+    using T = Entries<O>;
+    const auto& codes = Codes(start, vector_count, sel, sel_count);
+    const bool ready = T::Ready(*this);
+    if (scan_type != duckdb::ScanVectorType::SCAN_FLAT_VECTOR &&
+        (ready || sel_count * 4 >= vector_count)) {
+      result.Dictionary(T::Whole(*this), codes, sel_count);
       return;
     }
-    EnsureDictionary();
-    result.Dictionary(entries.dictionary,
-                      Codes(start, vector_count, sel, sel_count), sel_count);
+    WriteRows<T, false>(
+      ready, sel_count, vector_count,
+      [&](idx_t i) { return codes.get_index(i); },
+      [result_offset](idx_t i) { return result_offset + i; }, result);
   }
 
+  template<ColumnOutput O>
   void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
               duckdb::SelectionVector& sel, idx_t& sel_count,
               const duckdb::TableFilter& filter,
               duckdb::TableFilterState& filter_state) {
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
+    constexpr bool kWalk =
+      O != ColumnOutput::Values &&
+      (O != ColumnOutput::Substring || Leaf::kDecodesPrefixes);
+    const auto& expr = *filter.Cast<duckdb::ExpressionFilter>().expr;
     if (verdicts.Empty() || BoundMoved()) {
-      if (EntryRanges ranges;
-          Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, ranges)) {
-        verdicts.Accept(ranges, dict_count);
+      if (EntryRanges ranges; Resolve(expr, ranges)) {
+        AcceptRanges(std::move(ranges));
       } else {
         bound = nullptr;
         if (dict_count < kLazyFilterEntries || dense) {
-          FilterEveryEntry(filter_state);
-        } else {
+          FilterEveryEntry(expr, filter_state, kWalk);
+        } else if (!ResolveLengths(expr, Measure::IfReady, kWalk)) {
           verdicts.Defer(dict_count);
         }
       }
     } else if (verdicts.Lazy() && dense) {
-      FilterEveryEntry(filter_state);
+      FilterEveryEntry(expr, filter_state, kWalk);
     }
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
       sel_count = 0;
@@ -831,41 +1375,38 @@ struct DictionaryScan final : SegmentScanState {
     }
     const auto& codes = Codes(start, vector_count);
     if (verdicts.Lazy()) {
-      FilterTouchedEntries(codes, vector_count, sel, sel_count, filter_state);
+      FilterTouchedEntries(expr, codes, vector_count, sel, sel_count,
+                           filter_state, kWalk);
     } else if (verdicts.Matches() != dict_count) {
       sel_count = verdicts.KeepAccepted(codes, sel, sel_count);
     }
-    if (!full && (room || dense) && verdicts.Matches() * 4 >= dict_count) {
-      EnsureDictionary();
+    if constexpr (O != ColumnOutput::RowsOnly) {
+      using T = Entries<O>;
+      if (!T::Ready(*this) && (room || dense) &&
+          verdicts.Matches() * 4 >= dict_count) {
+        T::Whole(*this);
+      }
+      if (T::Ready(*this)) {
+        result.Dictionary(T::Whole(*this), codes, vector_count);
+        return;
+      }
+      WriteRows<T, true>(
+        false, sel_count, vector_count,
+        [&](idx_t i) { return codes.get_index(sel.get_index(i)); },
+        [&](idx_t i) { return sel.get_index(i); }, result);
     }
-    if (full) {
-      result.Dictionary(entries.dictionary, codes, vector_count);
+  }
+
+  void FilterEveryEntry(const duckdb::Expression& expr,
+                        duckdb::TableFilterState& filter_state, bool walk) {
+    if (ResolveLengths(expr, Measure::Every, walk)) {
       return;
     }
-    ScanFiltered(result, codes, vector_count, sel, sel_count);
-  }
-
-  void ScanFiltered(duckdb::Vector& result,
-                    const duckdb::SelectionVector& codes, idx_t count,
-                    const duckdb::SelectionVector& rows, idx_t row_count) {
-    EnsureEntries(row_count, count,
-                  [&](idx_t i) { return codes.get_index(rows.get_index(i)); });
-    entries.ReferenceHeap(result);
-    auto* out = duckdb::FlatVector::GetDataMutable<string_t>(result);
-    auto& validity = duckdb::FlatVector::ValidityMutable(result);
-    validity.SetAllInvalid(count);
-    for (idx_t i = 0; i < row_count; ++i) {
-      const auto row = rows.get_index(i);
-      if (const auto code = codes.get_index(row); code != 0) {
-        out[row] = entries.values[code];
-        validity.SetValid(row);
-      }
-    }
-  }
-
-  void FilterEveryEntry(duckdb::TableFilterState& filter_state) {
     const auto dict_count = entries.header.entry_count;
     EnsureDictionary();
+    if (FilterContaining(expr)) {
+      return;
+    }
     duckdb::SelectionVector dict_sel;
     idx_t filter_count = dict_count;
     FilterSelection(dict_sel, entries.dictionary->data, filter_state,
@@ -873,11 +1414,73 @@ struct DictionaryScan final : SegmentScanState {
     verdicts.Accept(dict_sel, filter_count, dict_count);
   }
 
-  void FilterTouchedEntries(const duckdb::SelectionVector& codes, idx_t span,
+  bool FilterContaining(const duckdb::Expression& expr) {
+    duckdb::vector<duckdb::RawPredicate> predicates;
+    if (!duckdb::CollectRawPredicates(expr, true, predicates) ||
+        predicates.size() != 1) {
+      return false;
+    }
+    const bool negated =
+      predicates.front().kind == duckdb::RawPredicateKind::NOT_LIKE;
+    predicates.front().kind = duckdb::RawPredicateKind::LIKE;
+    const auto contains = duckdb::RawContains::TryCreate(predicates);
+    const uint32_t n = entries.header.entry_count;
+    if (!contains || n == kFirstEntry) {
+      return false;
+    }
+    const uint32_t count = n - kFirstEntry;
+    SDB_ASSERT(decoded_heap.size() <= std::numeric_limits<uint32_t>::max());
+    const auto* starts = EntryOffsets();
+    matches.resize(count);
+    const auto matched = contains->Find(decoded_heap.data(), starts, starts + 1,
+                                        count, matches.data());
+    const bool first_found = matched != 0 && matches[0] == 0;
+    idx_t next = 0;
+    verdicts.AcceptWhere(
+      n, nullable ? kFirstEntry : kNullEntry, [&](uint32_t e) IRS_FORCE_INLINE {
+        if (e == kNullEntry) {
+          return first_found != negated;
+        }
+        const bool found = next < matched && matches[next] == e - kFirstEntry;
+        next += found;
+        return found != negated;
+      });
+    return true;
+  }
+
+  bool FilterPendingLengths(const duckdb::Expression& expr,
+                            std::span<const uint32_t> pending, idx_t span) {
+    const auto cmp = LengthComparisonOf(expr);
+    if (cmp.output == ColumnOutput::Invalid) {
+      return false;
+    }
+    return irs::Resolve(
+      ForSegment(cmp.output, ascii), [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+        if constexpr (IsLength(O)) {
+          AsLengths<O>::Prepare(*this, pending.size(), span,
+                                [&](idx_t i) { return pending[i]; });
+          AsLengths<O>::Source(
+            *this, false, [&](auto lengths) IRS_FORCE_INLINE {
+              cmp.Resolve([&](auto pass) IRS_FORCE_INLINE {
+                verdicts.AcceptPendingWhere(
+                  [&](uint32_t code) IRS_FORCE_INLINE {
+                    return code != kNullEntry && pass(lengths(code));
+                  });
+              });
+            });
+          return true;
+        } else {
+          return false;
+        }
+      });
+  }
+
+  void FilterTouchedEntries(const duckdb::Expression& expr,
+                            const duckdb::SelectionVector& codes, idx_t span,
                             duckdb::SelectionVector& rows, idx_t& count,
-                            duckdb::TableFilterState& filter_state) {
+                            duckdb::TableFilterState& filter_state, bool walk) {
     if (const auto pending = verdicts.Unfiltered(codes, rows, count);
-        !pending.empty()) {
+        !pending.empty() && !FilterPendingLengths(expr, pending, span)) {
       EnsureEntries(pending.size(), span, [&](idx_t i) { return pending[i]; });
       duckdb::Vector candidates{entries.type, pending.size()};
       duckdb::StringVector::AddHeapReference(candidates,
@@ -901,7 +1504,7 @@ struct DictionaryScan final : SegmentScanState {
     }
     count = verdicts.KeepAccepted(codes, rows, count);
     if (verdicts.MostlyFiltered(entries.header.entry_count)) {
-      FilterEveryEntry(filter_state);
+      FilterEveryEntry(expr, filter_state, walk);
     }
   }
 
@@ -923,13 +1526,23 @@ struct DictionaryScan final : SegmentScanState {
 
   EntryFrames<Shape::Dictionary, Leaf> entries;
   bool nullable;
+  bool ascii;
+  OutputArgs args;
   ReadContext::CacheSlot cache_slot;
   bool room;
   bool full = false;
+  std::string_view decoded_heap;
+  std::array<EntryArraySlot, kLengthOutputCount> entry_lengths;
+  EntryArraySlot slices;
+  std::array<std::vector<SizeSlot>, kLengthOutputCount> size_slots;
+  std::array<uint64_t, kLengthOutputCount> sized_entries{};
+  HeapReference slice_reference;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;
+  EntryArraySlot entry_offsets;
+  ScratchVector<uint32_t> matches;
   duckdb::shared_ptr<duckdb::DynamicFilterData> bound;
   duckdb::idx_t bound_version = 0;
 };

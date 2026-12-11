@@ -504,6 +504,29 @@ private:
 	FilterPropagateResult result;
 };
 
+class StringLengthZonemapChecker final : public ZonemapChecker {
+public:
+	StringLengthZonemapChecker(ExpressionType comparison_p, int64_t constant_p)
+	    : comparison(comparison_p), constant(constant_p) {
+	}
+
+	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
+		if (!stats.CanHaveNoNull()) {
+			return AllNullComparisonVerdict(comparison);
+		}
+		auto result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
+		if (const auto lengths = StringStats::TryGetLengthRange(stats)) {
+			result = NumericStats::CheckRange<int64_t>(comparison, NumericCast<int64_t>(lengths->min),
+			                                           NumericCast<int64_t>(lengths->max), constant);
+		}
+		return ComparisonVerdict(stats, comparison, result);
+	}
+
+private:
+	ExpressionType comparison;
+	int64_t constant;
+};
+
 //! Everything else: delegate the subtree to the expression walk.
 class FallbackZonemapChecker final : public ZonemapChecker {
 public:
@@ -657,6 +680,10 @@ static CompileResult CompileRemappedInput(const Expression &input) {
 }
 
 static CompileResult CompileComparison(const BoundFunctionExpression &func) {
+	if (const auto length = ExpressionFilter::GetLengthComparison(func);
+	    length && !length->characters && IsColumnRef(*length->input)) {
+		return make_uniq<StringLengthZonemapChecker>(length->comparison, length->constant);
+	}
 	auto comparison = func.GetExpressionType();
 	auto &left = BoundComparisonExpression::Left(func);
 	auto &right = BoundComparisonExpression::Right(func);

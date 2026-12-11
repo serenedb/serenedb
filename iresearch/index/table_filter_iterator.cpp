@@ -59,6 +59,11 @@ void SetNullColumn(duckdb::Vector& vector) {
   duckdb::ConstantVector::SetNull(vector, true);
 }
 
+void ConfigureScan(ColFilterChain::Col& c) {
+  c.scan.st.dynamic_filter = c.is_dynamic;
+  SetScanOutput(c.scan, c.output, c.expr);
+}
+
 }  // namespace
 
 const ColumnReader* FilteredColumn(const ColumnReader& column,
@@ -108,11 +113,11 @@ bool ColFilterStateCache::AdmitsNull(duckdb::ClientContext& context,
   return *e.admits_null;
 }
 
-irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(
+irs::codecs::VectorScratch& ColFilterStateCache::Scratch(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   auto& e = Find(filter);
   if (!e.scratch) {
-    e.scratch = std::make_unique<irs::ColumnReader::VectorScratch>(type);
+    e.scratch = std::make_unique<irs::codecs::VectorScratch>(type);
   }
   SDB_ASSERT(e.scratch->vector.GetType() == type,
              "one pushed filter evaluates one column, whose type is fixed");
@@ -213,7 +218,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
-    _cols.back().scan.st.dynamic_filter = spec.is_dynamic;
+    ConfigureScan(_cols.back());
   }
 }
 
@@ -226,10 +231,15 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
   return nullptr;
 }
 
-bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot) {
+bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
+                                      const irs::OutputSpec& output) {
   for (auto& c : _cols) {
-    if (c.field == field && c.extract_path.empty()) {
+    if (c.field == field && c.extract_path.empty() &&
+        (output.output == irs::ColumnOutput::Values || !c.nested) &&
+        (c.output_slots.empty() || c.output == output)) {
       c.output_slots.push_back(slot);
+      c.output = output;
+      ConfigureScan(c);
       return true;
     }
   }
@@ -237,12 +247,14 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot) {
 }
 
 void ColFilterChain::FinishBind() {
-  // Filter-only columns (not projected) decode into a cache-owned scratch just
-  // to evaluate the predicate.
   for (auto& c : _cols) {
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
         *c.filter, c.extract ? *c.extract_type : c.reader->Type());
+      if (!c.nested && c.extract_path.empty()) {
+        c.output = {.output = irs::ColumnOutput::RowsOnly};
+        ConfigureScan(c);
+      }
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
@@ -278,7 +290,8 @@ void ColFilterChain::FinishBind() {
       c.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
     if (executor && executor->FiltersMasks() && !c.nested && !c.list_like &&
         !c.row_gather && !c.extract && c.output_slots.empty() &&
-        c.null_check == NullCheckKind::None) {
+        c.null_check == NullCheckKind::None &&
+        c.scan.reads == irs::ScanReads::Values) {
       _dense = executor.get();
     }
   }
@@ -586,13 +599,16 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
 bool ColFilterChain::AdmitRow(uint64_t row) {
   SDB_ASSERT(_col_reader);
   for (auto& f : _cols) {
+    const auto& cmp = f.scan.length_filter;
     if (!f.point) {
+      const auto output = cmp.output == irs::ColumnOutput::Invalid
+                            ? irs::kValuesOutput
+                            : irs::OutputSpec{.output = cmp.output};
+      const auto type = irs::OutputType(output.output, f.reader->Type());
       f.point = std::make_unique<irs::ColumnReader::PointReader>(
-        *_col_reader, *f.reader, true);
-      f.point_scratch =
-        std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
-      f.point_heap =
-        !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
+        *_col_reader, *f.reader, true, output);
+      f.point_scratch = std::make_unique<irs::codecs::VectorScratch>(type);
+      f.point_heap = !duckdb::TypeIsConstantSize(type.InternalType());
       auto& executor =
         f.state->Cast<duckdb::ExpressionFilterState>().fast_executor;
       if (executor && executor->FiltersValues()) {
@@ -605,6 +621,14 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       value = &f.point_scratch->Reset();
     }
     const bool valid = f.point->FetchRow(row, *value, 0);
+    if (irs::IsLength(f.point->Output().output)) {
+      const auto length = duckdb::FlatVector::GetData<int64_t>(*value)[0];
+      if (!valid || !cmp.Resolve([length](auto pass)
+                                   IRS_FORCE_INLINE { return pass(length); })) {
+        return false;
+      }
+      continue;
+    }
     if (f.point_filter) {
       if (!f.point_filter->FilterValue(duckdb::FlatVector::GetData(*value),
                                        valid)) {
@@ -761,7 +785,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
     f.scan = f.reader->InitScan(ctx);
-    f.scan.st.dynamic_filter = f.is_dynamic;
+    ConfigureScan(f);
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);

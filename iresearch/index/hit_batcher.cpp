@@ -101,11 +101,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   _rg_col = _filters.WindowColumn();
 
-  const auto bind = [&](Column& c, const irs::ColumnReader& r) {
+  const auto bind = [&](Column& c, const irs::ColumnReader& r,
+                        const irs::OutputSpec& output) {
     c.reader = &r;
-    c.out_type = r.Type();
+    c.out_type = irs::OutputType(output.output, r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    irs::SetScanOutput(*c.state, output);
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -116,9 +118,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk != nullptr);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk);
+    bind(c, *pk, irs::kValuesOutput);
     if (!_pk_out) {
-      _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
+      _pk_out = std::make_unique<irs::codecs::VectorScratch>(pk->Type());
     }
   }
   for (const auto& p : _projections) {
@@ -127,12 +129,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       _absent.push_back(p.output_slot);
       continue;
     }
-    // A projected column that is also a `.col` filter column materializes as
-    // part of its filter step (decode once into this slot, then Slice) --
-    // record the slot on the filter and don't scan it again below.
     if (!p.IsExtract() &&
         _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
-                                  p.output_slot)) {
+                                  p.output_slot, p.output)) {
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -152,7 +151,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
         _rg_col = r;
       }
     } else {
-      bind(c, *r);
+      bind(c, *r, p.output);
     }
   }
 
@@ -258,7 +257,7 @@ void HitBatcher::Finalize() {
 float* HitBatcher::ScoreData() {
   auto& s = _score_bufs[_score_idx];
   if (!s) {
-    s = std::make_unique<irs::ColumnReader::VectorScratch>(
+    s = std::make_unique<irs::codecs::VectorScratch>(
       duckdb::LogicalType::FLOAT,
       STANDARD_VECTOR_SIZE + irs::doc_limits::kScoresSlack);
   }
@@ -371,12 +370,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
 duckdb::Vector& HitBatcher::Scratch(Column& c) {
   if (_group == 0) {
     c.scratch_idx ^= 1;
-    auto& s = c.scratch[c.scratch_idx];
-    if (!s) {
-      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type);
-      return s->vector;
-    }
-    return s->Reset();
+    return irs::codecs::Scratch(c.scratch[c.scratch_idx], c.out_type);
   }
   return c.scratch[c.scratch_idx]->vector;
 }
@@ -398,10 +392,10 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
-  if (!dense &&
-      column_internal::FetchSparse(
-        c.point, *_col_reader, *c.reader,
-        std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at)) {
+  if (!dense && column_internal::FetchSparse(
+                  c.point, *_col_reader, *c.reader,
+                  std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
+                  out, at, c.state->st.spec)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

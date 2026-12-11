@@ -8,6 +8,7 @@
 #include "iresearch/optimizer/rule/date_trunc_simplification.hpp"
 #include "iresearch/optimizer/rule/distributivity.hpp"
 #include "iresearch/optimizer/rule/empty_needle_removal.hpp"
+#include "iresearch/optimizer/rule/octet_length.hpp"
 #include "iresearch/optimizer/rule/string_prefix.hpp"
 #include "iresearch/optimizer/rule/like_optimizations.hpp"
 #include "iresearch/optimizer/rule/least_greatest_simplification.hpp"

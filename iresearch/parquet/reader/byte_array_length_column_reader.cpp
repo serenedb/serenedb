@@ -1,6 +1,9 @@
 #include "iresearch/parquet/reader/byte_array_length_column_reader.hpp"
 
 #include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/parquet/parquet_statistics.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/storage/statistics/string_stats.hpp"
 
 namespace duckdb {
 
@@ -9,6 +12,46 @@ ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(const ParquetReader &re
 	if (schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY) {
 		fixed_width_string_length = schema.type_length;
 	}
+}
+
+unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::Stats(idx_t, const ArenaSpan<ColumnChunk> &columns) {
+	const auto column_index = ColumnIndex();
+	if (column_index >= columns.size() || !columns[column_index].__isset.meta_data ||
+	    !columns[column_index].meta_data.__isset.statistics) {
+		return nullptr;
+	}
+	auto &column = columns[column_index];
+	return LengthStats(column.meta_data.statistics, &column);
+}
+
+unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::PageStats(const duckdb_parquet::Statistics &page_stats) const {
+	return LengthStats(page_stats, nullptr);
+}
+
+unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const duckdb_parquet::Statistics &statistics,
+                                                                    optional_ptr<const ColumnChunk> column) const {
+	idx_t min_length = 0;
+	idx_t max_length = NumericLimits<uint32_t>::Maximum();
+	if (fixed_width_string_length != DConstants::INVALID_INDEX) {
+		min_length = max_length = fixed_width_string_length;
+	} else {
+		auto byte_arrays =
+		    ParquetStatisticsUtils::TransformParquetStatistics(LogicalType::BLOB, Schema(), statistics, false, column);
+		if (const auto lengths = byte_arrays ? StringStats::TryGetLengthRange(*byte_arrays) : nullopt) {
+			min_length = lengths->min;
+			max_length = lengths->max;
+		}
+	}
+	auto result = NumericStats::CreateUnknown(LogicalType::BIGINT);
+	NumericStats::SetMin(result, Value::BIGINT(NumericCast<int64_t>(min_length)));
+	NumericStats::SetMax(result, Value::BIGINT(NumericCast<int64_t>(max_length)));
+	if (statistics.__isset.null_count && statistics.null_count == 0) {
+		result.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+	}
+	if (column && statistics.__isset.null_count && statistics.null_count == column->meta_data.num_values) {
+		result.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
+	}
+	return result.ToUnique();
 }
 
 void ByteArrayLengthColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,

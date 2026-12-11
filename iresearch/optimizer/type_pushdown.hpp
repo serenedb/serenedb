@@ -12,11 +12,18 @@
 #include "iresearch/common/unique_ptr.hpp"
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
 namespace duckdb {
 class ClientContext;
+
+struct GetFilter {
+	ExpressionFilter &filter;
+	vector<ProjectionIndex> columns;
+	unique_ptr<Expression> expr;
+};
 
 struct GetAnalysis {
 	LogicalGet &get;
@@ -26,6 +33,8 @@ struct GetAnalysis {
 	 * or without expression in the query plan.
 	 */
 	unordered_map<ProjectionIndex, const Expression *> col_to_expr;
+	unordered_set<const Expression *> candidates;
+	vector<GetFilter> filters;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;
 };
@@ -57,6 +66,9 @@ using Projections = unordered_map<TableIndex, LogicalProjection *>;
  * record in "analyses.conflicts"
  */
 struct CastCollect final : LogicalOperatorVisitor {
+	static constexpr bool COMPUTING_PROJECTIONS = false;
+	static constexpr bool CASTS = true;
+
 	Analyses &analyses;
 	const Projections &projections;
 	// Casts that are direct outputs of a clean projection over a GET. Only these
@@ -84,7 +96,7 @@ struct CastReplace final : LogicalOperatorVisitor {
 	unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, unique_ptr<Expression> *ptr) override;
 };
 
-void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &aliases);
+void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &aliases, bool computing, bool casts);
 
 struct GetBinding {
 	GetAnalysis &analysis;
@@ -97,30 +109,60 @@ struct GetBinding {
 	ProjectionIndex projection_column_index;
 };
 
-/*
- * Given a column binding, resolve it to a GET and a GET's column scan index.
- * Returns nullopt for virtual columns and columns which are neither part of
- * GET nor part of PROJECTION wrapping a GET.
- */
 optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, const Projections &projections);
+
+void BuildGetFilters(GetAnalysis &analysis);
+bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index);
+bool ReadsPushedColumn(const GetAnalysis &analysis, const GetFilter &filter);
+void WriteBackGetFilter(GetFilter &filter, const LogicalGet &get);
+
+template <class Collect>
+void CollectGetFilters(Collect &collect, GetAnalysis &analysis) {
+	BuildGetFilters(analysis);
+	unordered_set<ProjectionIndex> plan_columns;
+	for (auto &[column_index, _] : analysis.col_to_expr) {
+		plan_columns.insert(column_index);
+	}
+	for (auto &filter : analysis.filters) {
+		collect.VisitExpression(&filter.expr);
+	}
+	for (auto &[column_index, expr] : analysis.col_to_expr) {
+		if (!plan_columns.count(column_index) && !OnlyFiltersRead(analysis.get, column_index)) {
+			expr = nullptr;
+		}
+	}
+}
+
+template <class Replace>
+void ReplaceGetFilters(Replace &replace, GetAnalysis &analysis) {
+	for (auto &filter : analysis.filters) {
+		if (ReadsPushedColumn(analysis, filter)) {
+			replace.VisitExpression(&filter.expr);
+			WriteBackGetFilter(filter, analysis.get);
+		}
+	}
+}
 
 template <class Collect, class Replace>
 unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, unique_ptr<LogicalOperator> op) {
 	Analyses analyses;
 	Projections projections;
-	FindGetsAndProjections(*op, analyses, projections);
+	FindGetsAndProjections(*op, analyses, projections, Collect::COMPUTING_PROJECTIONS, Collect::CASTS);
 	if (analyses.empty()) {
 		return op;
 	}
-	Collect(analyses, projections).VisitOperator(*op);
+	Collect collect(analyses, projections);
+	collect.VisitOperator(*op);
+	for (auto &[_, analysis] : analyses) {
+		if (!analysis.get.function.projection_pushdown_keeps_filters) {
+			CollectGetFilters(collect, analysis);
+		}
+	}
 
 	bool any_pushed = false;
 	for (auto &[_, analysis] : analyses) {
 		for (auto &[column_index, expr] : analysis.col_to_expr) {
 			if (expr == nullptr) { // Conflict for column
-				continue;
-			}
-			if (analysis.get.GetColumnIds()[column_index].IsVirtualColumn()) {
 				continue;
 			}
 			TableFunctionProjectionExpressionInput input {analysis.get, *expr, column_index};
@@ -138,7 +180,11 @@ unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, unique_ptr<
 	}
 
 	if (any_pushed) {
-		Replace(analyses, projections).VisitOperator(*op);
+		Replace replace(analyses, projections);
+		for (auto &[_, analysis] : analyses) {
+			ReplaceGetFilters(replace, analysis);
+		}
+		replace.VisitOperator(*op);
 	}
 	return op;
 }

@@ -29,6 +29,7 @@ void ParseGroupNameList(const string &function_name, const Value &list_val, cons
 idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base);
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char *data, idx_t size);
+void VerifyUTF8Result(const duckdb_re2::RE2 &pattern, const char *data, idx_t size);
 [[noreturn]] void ThrowPatternError(const duckdb_re2::RE2 &pattern);
 
 inline duckdb_re2::StringPiece CreateStringPiece(const string_t &input) {
@@ -189,11 +190,21 @@ struct RegexLocalState : public FunctionLocalState {
 		D_ASSERT(info.constant_pattern);
 	}
 
+	RE2::SequentialMatcher &Matcher(int nsubmatch) {
+		if (!matcher || matcher_submatches != nsubmatch) {
+			matcher = make_uniq<RE2::SequentialMatcher>(constant_pattern, nsubmatch);
+			matcher_submatches = nsubmatch;
+		}
+		return *matcher;
+	}
+
 	RE2 constant_pattern;
 	//! Used by regexp_extract_all to pre-allocate the args
 	RegexStringPieceArgs group_buffer;
 	std::string rewrite;
 	std::string replaced;
+	unique_ptr<RE2::SequentialMatcher> matcher;
+	int matcher_submatches = 0;
 };
 
 class RegexPatternCache {

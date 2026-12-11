@@ -48,10 +48,9 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
   return fields.size();
 }
 
-duckdb::Vector& GatherScratch(
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
-  const duckdb::LogicalType& type) {
-  auto& scratch = ResetScratch(slot, type);
+duckdb::Vector& GatherScratch(std::unique_ptr<irs::codecs::VectorScratch>& slot,
+                              const duckdb::LogicalType& type) {
+  auto& scratch = codecs::Scratch(slot, type);
   duckdb::FlatVector::ValidityMutable(scratch).Reset();
   return scratch;
 }
@@ -327,7 +326,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
         irs::column_internal::GatherRows(variant_col, variant_state,
                                          Sub(rows, i, glen), variant, 0,
                                          /*whole_output=*/true);
-        auto& extracted = ResetScratch(_extracted, VariantType());
+        auto& extracted = codecs::Scratch(_extracted, VariantType());
         duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
                                              extracted, glen);
         PlaceCast(extracted, scan_type, out_vec, out_off, glen, _casted,
@@ -343,7 +342,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 
   const bool direct_out = variant_out && entire && at == 0;
   auto& extracted =
-    direct_out ? out_vec : ResetScratch(_extracted, VariantType());
+    direct_out ? out_vec : codecs::Scratch(_extracted, VariantType());
   duckdb::VariantUtils::VariantExtract(variant, ComponentsSuffix(skip),
                                        extracted, n);
 
@@ -359,12 +358,12 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
 void ExtractBinding::PlaceCast(
   duckdb::Vector& src, const duckdb::LogicalType& scan_type,
   duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-  std::unique_ptr<irs::ColumnReader::VectorScratch>& slot, bool entire) const {
+  std::unique_ptr<irs::codecs::VectorScratch>& slot, bool entire) const {
   if (entire && at == 0) {
     duckdb::VectorOperations::Cast(*_context, src, out_vec, n);
     return;
   }
-  auto& casted = ResetScratch(slot, scan_type);
+  auto& casted = codecs::Scratch(slot, scan_type);
   duckdb::VectorOperations::Cast(*_context, src, casted, n);
   duckdb::VectorOperations::Copy(casted, out_vec, n, 0, at);
 }

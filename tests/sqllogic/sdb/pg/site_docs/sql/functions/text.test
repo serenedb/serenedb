@@ -537,6 +537,14 @@ SELECT not_like_escape('a%c', 'a$%c', '$') AS result;
 result
 f
 
+# DOCS_TEST: octet_length
+# DOCS_TEST_BODY
+query
+SELECT octet_length('Hello🌊') AS result;
+----
+result
+9
+
 # DOCS_TEST: parse_dirname
 # DOCS_TEST_BODY
 query

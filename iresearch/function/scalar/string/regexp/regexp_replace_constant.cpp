@@ -33,6 +33,7 @@ void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, Reg
 	StringVector::AddHeapReference(result, strings);
 	std::string buffer;
 	duckdb_re2::StringPiece vec[10];
+	auto &matcher = lstate.Matcher(nvec);
 	UnaryExecutor::Execute<string_t, string_t>(strings, result, [&](string_t input) {
 		if (!rewrite_checked) {
 			std::string rewrite_error;
@@ -41,8 +42,7 @@ void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, Reg
 			}
 			rewrite_checked = true;
 		}
-		const duckdb_re2::StringPiece piece(input.GetData(), input.GetSize());
-		if (!re.Match(piece, 0, piece.size(), duckdb_re2::RE2::UNANCHORED, vec, nvec)) {
+		if (!matcher.Match(duckdb_re2::StringPiece(input.GetData(), input.GetSize()), vec)) {
 			return input;
 		}
 		const auto match_begin = static_cast<idx_t>(vec[0].data() - input.GetData());
@@ -50,7 +50,7 @@ void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, Reg
 		buffer.assign(input.GetData(), match_begin);
 		re.Rewrite(&buffer, rewrite, vec, nvec);
 		buffer.append(input.GetData() + match_end, input.GetSize() - match_end);
-		regexp_util::VerifyUTF8Result(buffer.data(), buffer.size());
+		regexp_util::VerifyUTF8Result(re, buffer.data(), buffer.size());
 		return StringVector::AddString(result, buffer);
 	});
 }

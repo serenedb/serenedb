@@ -833,6 +833,9 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_lookup_source = &IResearchGetLookupSource;
   func.pushdown_complex_filter = &optimizer::IResearchPushdownComplexFilter;
   func.pushdown_expression = &IResearchPushdownExpression;
+  func.projection_expression_pushdown = &IResearchPushdownProjectionExpression;
+  func.projection_cast_pushdown = false;
+  func.projection_pushdown_keeps_filters = true;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
   func.consume_top_n = &IResearchConsumeTopN;

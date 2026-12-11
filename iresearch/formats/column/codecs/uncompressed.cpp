@@ -111,7 +111,8 @@ struct PinnedScan final : SegmentScanState {
   duckdb::BufferHandle handle;
 };
 
-std::unique_ptr<SegmentScanState> InitPinnedScan(const ColumnSegment& segment) {
+std::unique_ptr<SegmentScanState> InitPinnedScan(const ColumnSegment& segment,
+                                                 const OutputSpec&) {
   return std::make_unique<PinnedScan>(segment.Pin());
 }
 
@@ -588,12 +589,13 @@ class StringLayout {
                  row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0);
   }
 
-  void Scan(duckdb::Vector& result, idx_t start, idx_t count,
-            duckdb::string_t* target) const {
+  template<typename Write>
+  void Scan(duckdb::Vector& heap, idx_t start, idx_t count,
+            Write&& write) const {
     auto previous = start > 0 ? DictionaryOffset(_offsets[start - 1]) : 0;
     for (idx_t i = 0; i < count; ++i) {
       const auto current = _offsets[start + i];
-      target[i] = Entry(result, current, previous);
+      write(i, Entry(heap, current, previous));
       previous = DictionaryOffset(current);
     }
   }
@@ -623,6 +625,34 @@ class StringLayout {
   uint64_t _count = 0;
 };
 
+template<typename State, typename Emit>
+void EmitAs(const duckdb::BaseStatistics& stats, State& state,
+            duckdb::Vector& result, Emit&& emit) {
+  const bool ascii = !duckdb::StringStats::CanContainUnicode(stats);
+  Resolve(
+    ForSegment(state.spec.output, ascii),
+    [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+      if constexpr (IsLength(O)) {
+        auto& heap = Scratch(state.values, duckdb::LogicalType::VARCHAR);
+        auto* out = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+        emit(heap, [out](idx_t at, duckdb::string_t value)
+                     IRS_FORCE_INLINE { out[at] = Output<O>::Of(value); });
+      } else if constexpr (O == ColumnOutput::Substring) {
+        auto* out =
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+        emit(result, [out, args = state.spec.args, ascii](
+                       idx_t at, duckdb::string_t value) IRS_FORCE_INLINE {
+          out[at] = SliceOf(value, args, ascii);
+        });
+      } else {
+        auto* out =
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+        emit(result, [out](idx_t at, duckdb::string_t value)
+                       IRS_FORCE_INLINE { out[at] = value; });
+      }
+    });
+}
+
 template<typename Row>
 void ReadStrings(const ColumnSegment& segment, ColumnScanState& state,
                  idx_t span, idx_t count, Row row_at, duckdb::Vector& result,
@@ -630,10 +660,11 @@ void ReadStrings(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, span);
-  auto* target = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    target[result_offset + i] = layout.Read(result, start + row_at(i));
-  }
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    for (idx_t i = 0; i < count; ++i) {
+      write(result_offset + i, layout.Read(heap, start + row_at(i)));
+    }
+  });
 }
 
 void StringScan(const ColumnSegment& segment, ColumnScanState& state,
@@ -642,9 +673,11 @@ void StringScan(const ColumnSegment& segment, ColumnScanState& state,
   const StringLayout layout{segment, ScanBase(state)};
   const auto start = state.GetPositionInSegment();
   layout.Validate(start, scan_count);
-  layout.Scan(result, start, scan_count,
-              duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result) +
-                result_offset);
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    layout.Scan(heap, start, scan_count, [&](idx_t i, duckdb::string_t value) {
+      write(result_offset + i, value);
+    });
+  });
 }
 
 void StringSelect(const ColumnSegment& segment, ColumnScanState& state,
@@ -661,13 +694,14 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
                      const duckdb::SelectionVector& result_sel,
                      idx_t result_offset) {
   const StringLayout layout{segment, state.GetOrInsertHandle(segment).Ptr()};
-  auto* target = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  for (idx_t i = 0; i < count; ++i) {
-    SDB_ASSERT(rows[i] < segment.count);
-    layout.Validate(rows[i], 1);
-    target[result_offset + result_sel.get_index(i)] =
-      layout.Read(result, rows[i]);
-  }
+  EmitAs(segment.stats, state, result, [&](duckdb::Vector& heap, auto write) {
+    for (idx_t i = 0; i < count; ++i) {
+      SDB_ASSERT(rows[i] < segment.count);
+      layout.Validate(rows[i], 1);
+      write(result_offset + result_sel.get_index(i),
+            layout.Read(heap, rows[i]));
+    }
+  });
 }
 
 constexpr DecompressionFunction kStringDecompression{

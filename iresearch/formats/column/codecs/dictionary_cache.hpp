@@ -41,8 +41,8 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   static std::string ObjectType() { return "col-dict"; }
 
   DecodedDictionary(duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary,
-                    uint64_t bytes) noexcept
-    : _dictionary{std::move(dictionary)}, _bytes{bytes} {}
+                    uint64_t bytes, std::string_view heap) noexcept
+    : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
   std::string GetObjectType() final { return ObjectType(); }
 
@@ -53,9 +53,12 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
     return _dictionary;
   }
 
+  std::string_view Heap() const noexcept { return _heap; }
+
  private:
   duckdb::buffer_ptr<duckdb::DictionaryEntry> _dictionary;
   uint64_t _bytes;
+  std::string_view _heap;
 };
 
 class DecodedFrame final : public duckdb::ObjectCacheEntry {
@@ -77,9 +80,10 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   ScratchVector<uint8_t> _bytes;
 };
 
-template<typename Entry>
-std::string SegmentCacheKey(uint64_t scope, size_t block) {
-  return absl::StrCat(Entry::ObjectType(), ":", scope, ":", block);
+template<typename Entry, typename... Suffix>
+std::string SegmentCacheKey(uint64_t scope, size_t block,
+                            const Suffix&... suffix) {
+  return absl::StrCat(Entry::ObjectType(), ":", scope, ":", block, suffix...);
 }
 
 inline void FrameCacheKey(std::string_view segment, uint32_t frame,

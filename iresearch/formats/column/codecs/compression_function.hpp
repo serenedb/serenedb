@@ -22,17 +22,21 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/scan_vector_type.hpp>
 #include <iresearch/common/insertion_order_preserving_map.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
@@ -44,6 +48,7 @@
 
 #include "iresearch/formats/column/codecs/codec_type.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/column_output.hpp"
 #include "iresearch/formats/column/internal/write_chunk.hpp"
 #include "iresearch/formats/column/internal/write_context.hpp"
 #include "iresearch/formats/column/read_context.hpp"
@@ -79,6 +84,35 @@ struct SharedScanState {
   std::shared_ptr<const SegmentScanState> decoded;
 };
 
+struct VectorScratch {
+  explicit VectorScratch(const duckdb::LogicalType& type,
+                         duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
+    : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
+      vector{cache} {}
+  VectorScratch(const VectorScratch&) = delete;
+  VectorScratch(VectorScratch&&) = delete;
+
+  duckdb::Vector& Reset() {
+    cache.ResetFromCache(vector);
+    return vector;
+  }
+
+  duckdb::VectorCache cache;
+  duckdb::Vector vector;
+};
+
+inline duckdb::Vector& Scratch(std::unique_ptr<VectorScratch>& scratch,
+                               const duckdb::LogicalType& type,
+                               duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
+  if (!scratch || scratch->vector.GetType() != type ||
+      scratch->cache.GetCapacity().GetIndex() < capacity) {
+    scratch = std::make_unique<VectorScratch>(
+      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
+    return scratch->vector;
+  }
+  return scratch->Reset();
+}
+
 struct ColumnSegment {
   duckdb::BufferHandle Pin() const;
 
@@ -106,6 +140,26 @@ struct ColumnScanState {
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
   bool dynamic_filter = false;
+  OutputSpec spec = kValuesOutput;
+  std::unique_ptr<VectorScratch> values;
+};
+
+class [[nodiscard]] ScopedOutput final {
+ public:
+  ScopedOutput(ColumnScanState& state, ColumnOutput output,
+               bool emptiness) noexcept
+    : _state{state}, _saved{state.spec} {
+    SDB_ASSERT(!emptiness || output == ColumnOutput::OctetLength);
+    state.spec.output = output;
+    state.spec.emptiness = emptiness;
+  }
+  ScopedOutput(const ScopedOutput&) = delete;
+  ScopedOutput& operator=(const ScopedOutput&) = delete;
+  ~ScopedOutput() { _state.spec = _saved; }
+
+ private:
+  ColumnScanState& _state;
+  OutputSpec _saved;
 };
 
 struct ColumnFetchState {
@@ -121,6 +175,8 @@ struct ColumnFetchState {
 
   duckdb::BufferHandle handle;
   std::unique_ptr<SegmentScanState> segment_state;
+  OutputSpec spec = kValuesOutput;
+  std::unique_ptr<VectorScratch> values;
 };
 
 using FlushSegmentFn = absl::FunctionRef<void(
@@ -263,8 +319,8 @@ class CompressedSegment {
 };
 
 struct DecompressionFunction {
-  std::unique_ptr<SegmentScanState> (*init_scan)(const ColumnSegment& segment) =
-    nullptr;
+  std::unique_ptr<SegmentScanState> (*init_scan)(
+    const ColumnSegment& segment, const OutputSpec& output) = nullptr;
   void (*scan)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t scan_count, duckdb::Vector& result,
                duckdb::idx_t result_offset,
@@ -288,6 +344,10 @@ struct DecompressionFunction {
                duckdb::idx_t skip_count) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
+  bool (*reads_prefix)(const duckdb::BaseStatistics& stats,
+                       ScanReads reads) noexcept = nullptr;
+  uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
+                           uint64_t size) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
 };
 
@@ -326,5 +386,46 @@ void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data);
 duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
                          duckdb::TableFilterState& filter_state,
                          duckdb::idx_t count, duckdb::idx_t& sel_count);
+
+template<typename Joins, typename Visit>
+IRS_FORCE_INLINE void ForEachRun(const duckdb::SelectionVector& rows,
+                                 duckdb::idx_t begin, duckdb::idx_t end,
+                                 Joins&& joins, Visit&& visit) {
+  for (duckdb::idx_t i = begin; i < end;) {
+    const auto first = rows.get_index(i);
+    auto last = first;
+    auto j = i + 1;
+    for (; j < end && joins(last, rows.get_index(j)); ++j) {
+      last = rows.get_index(j);
+    }
+    visit(i, j, first, last + 1);
+    i = j;
+  }
+}
+
+IRS_FORCE_INLINE inline bool Contiguous(duckdb::idx_t last,
+                                        duckdb::idx_t next) noexcept {
+  return next == last + 1;
+}
+
+inline duckdb::Vector& ValuesFor(ColumnScanState& state,
+                                 const duckdb::LogicalType& type,
+                                 duckdb::Vector& result) {
+  return IsDerived(state.spec.output) ? Scratch(state.values, type) : result;
+}
+
+inline duckdb::idx_t FilterValues(duckdb::Vector& values,
+                                  duckdb::SelectionVector& sel,
+                                  duckdb::idx_t sel_count,
+                                  duckdb::TableFilterState& filter_state,
+                                  duckdb::idx_t span, duckdb::Vector& result,
+                                  const OutputSpec& output, bool ascii) {
+  const auto kept = FilterRows(sel, values, filter_state, span, sel_count);
+  if (IsDerived(output.output)) {
+    const auto survivor = [&sel](duckdb::idx_t i) { return sel.get_index(i); };
+    WriteDerived(values, kept, survivor, survivor, result, output, ascii);
+  }
+  return kept;
+}
 
 }  // namespace irs::codecs

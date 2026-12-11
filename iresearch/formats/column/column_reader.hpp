@@ -28,6 +28,7 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <limits>
@@ -116,23 +117,6 @@ struct ListScanState;
 
 class ColumnReader {
  public:
-  struct VectorScratch {
-    explicit VectorScratch(const duckdb::LogicalType& type,
-                           duckdb::idx_t capacity = STANDARD_VECTOR_SIZE)
-      : cache{duckdb::Allocator::DefaultAllocator(), type, capacity},
-        vector{cache} {}
-    VectorScratch(const VectorScratch&) = delete;
-    VectorScratch(VectorScratch&&) = delete;
-
-    duckdb::Vector& Reset() {
-      cache.ResetFromCache(vector);
-      return vector;
-    }
-
-    duckdb::VectorCache cache;
-    duckdb::Vector vector;
-  };
-
   struct ScanState {
     ScanState();
     ScanState(ScanState&&);
@@ -148,11 +132,15 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
+    ScanReads reads = ScanReads::Values;
+    uint64_t prefix_row_bytes = 0;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
     duckdb::ValidityMask validity_spare;
-    std::unique_ptr<VectorScratch> scanned;
+    std::unique_ptr<codecs::VectorScratch> scanned;
+    std::unique_ptr<codecs::VectorScratch> lengths;
+    LengthComparison length_filter;
     std::unique_ptr<ListScanState> list;
     struct Fetch {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -296,7 +284,8 @@ class ColumnReader {
   class PointReader {
    public:
     PointReader(const SegmentReader& col_reader, const ColumnReader& col,
-                bool random_access = false);
+                bool random_access = false,
+                const OutputSpec& output = kValuesOutput);
 
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
@@ -325,6 +314,8 @@ class ColumnReader {
 
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
+    const OutputSpec& Output() const noexcept { return _data.output; }
+
    protected:
     struct OpenBlock {
       std::unique_ptr<codecs::ColumnSegment> segment;
@@ -334,12 +325,16 @@ class ColumnReader {
     };
 
     struct Blocks {
-      explicit Blocks(const ColumnReader* reader)
-        : reader{reader}, open(reader ? reader->DataBlocks().size() : 0) {}
+      explicit Blocks(const ColumnReader* reader,
+                      const OutputSpec& output = kValuesOutput)
+        : reader{reader},
+          open(reader ? reader->DataBlocks().size() : 0),
+          output{output} {}
 
       const ColumnReader* reader;
       std::vector<OpenBlock> open;
       BlockWindow window{};
+      OutputSpec output;
     };
 
     OpenBlock& Block(Blocks& blocks, uint64_t row);
@@ -392,10 +387,9 @@ class ColumnReader {
 
     void FetchDocs(std::span<const doc_id_t> docs) {
       SDB_ASSERT(docs.size() <= STANDARD_VECTOR_SIZE);
-      if (!_batch) {
-        _batch = std::make_unique<VectorScratch>(duckdb::LogicalType::BLOB);
-      }
-      PointReader::FetchRows(docs, doc_limits::min(), _batch->Reset(), 0);
+      PointReader::FetchRows(docs, doc_limits::min(),
+                             codecs::Scratch(_batch, duckdb::LogicalType::BLOB),
+                             0);
     }
     bytes_view Fetched(size_t i) const {
       if (!duckdb::FlatVector::Validity(_batch->vector).RowIsValid(i)) {
@@ -410,8 +404,8 @@ class ColumnReader {
       return {reinterpret_cast<const byte_type*>(s.GetData()), s.GetSize()};
     }
 
-    VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
-    std::unique_ptr<VectorScratch> _batch;
+    codecs::VectorScratch _buf{duckdb::LogicalType::BLOB, 1};
+    std::unique_ptr<codecs::VectorScratch> _batch;
   };
 
  protected:
@@ -451,6 +445,16 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
+  void PrefetchPrefix(size_t block, ScanState& s) const noexcept;
+  uint64_t MeasurePrefix(const duckdb::InputFile& file, size_t block,
+                         ScanState& s) const noexcept;
+  uint64_t BytesToRead(const duckdb::InputFile& file, size_t block,
+                       const ScanState& s) const noexcept;
+  uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
+  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
+  bool ReadsShared(size_t block, const ScanState& s) const noexcept {
+    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
+  }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
                                               ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;
@@ -478,6 +482,11 @@ class ColumnReader {
                              duckdb::TableFilterState& filter_state,
                              NullCheckKind null_check,
                              duckdb::Vector& result) const;
+  duckdb::idx_t FilterScanned(ScanState& s, duckdb::idx_t span,
+                              duckdb::SelectionVector& sel,
+                              duckdb::idx_t sel_count,
+                              duckdb::TableFilterState& filter_state,
+                              duckdb::Vector& result, bool ascii) const;
 
   void BeginScanVector(ScanState& s) const;
   void GatherWindow(ScanState& s, uint64_t anchor,
@@ -508,14 +517,7 @@ class ColumnReader {
   bool _frame_point_reads = false;
 };
 
-inline duckdb::Vector& ResetScratch(
-  std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
-  duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {
-  if (!slot || slot->cache.GetCapacity().GetIndex() < capacity) {
-    slot = std::make_unique<ColumnReader::VectorScratch>(
-      type, std::max<duckdb::idx_t>(capacity, STANDARD_VECTOR_SIZE));
-  }
-  return slot->Reset();
-}
+void SetScanOutput(ColumnReader::ScanState& s, const OutputSpec& output,
+                   const duckdb::ExpressionFilter* filter = nullptr);
 
 }  // namespace irs

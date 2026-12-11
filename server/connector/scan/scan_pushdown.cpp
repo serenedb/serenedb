@@ -167,4 +167,31 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   return bind.relation.Stores(col_id);
 }
 
+bool IResearchPushdownProjectionExpression(
+  duckdb::ClientContext&,
+  const duckdb::TableFunctionProjectionExpressionInput& input) {
+  auto& bind = input.get.bind_data->Cast<ScanBindData>();
+  if (bind.ts_dict.Active() || bind.IsViewBacked()) {
+    return false;
+  }
+  const auto output = irs::OutputOf(input.expr);
+  const auto& column = input.get.GetColumnIds()[input.column_index];
+  if (output.output == irs::ColumnOutput::Invalid || column.HasChildren()) {
+    return false;
+  }
+  const auto bind_column = column.GetPrimaryIndex();
+  if (bind_column >= bind.columns.ids.size() ||
+      bind.columns.ids[bind_column] > kMaxRealColumnIdValue ||
+      !bind.relation.Stores(bind.columns.ids[bind_column]) ||
+      bind.ExpressionOf(bind_column)) {
+    return false;
+  }
+  bind.expressions.push_back({
+    .bind_column = bind_column,
+    .output = output,
+    .text = input.expr.ToString(),
+  });
+  return true;
+}
+
 }  // namespace sdb::connector

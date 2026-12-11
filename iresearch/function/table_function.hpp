@@ -516,6 +516,9 @@ public:
 	bool HasBindCallback() const {
 		return bind != nullptr;
 	}
+	bool TakesPushedCasts() const {
+		return projection_expression_pushdown != nullptr && projection_cast_pushdown;
+	}
 	table_function_bind_t GetBindCallback() const {
 		return bind;
 	}
@@ -652,6 +655,8 @@ public:
 	//! kept, and evaluates none on values of rows it does not produce - so filters behind a barrier (secure views)
 	//! can be pushed into it
 	bool ordered_filter_pushdown = false;
+	bool projection_cast_pushdown = true;
+	bool projection_pushdown_keeps_filters = false;
 	TableFunctionReturnType return_type;
 	//! The return type used when this function is invoked through a CALL statement
 	//! By default a CALL returns a query result - functions that only have side effects can use NOTHING instead

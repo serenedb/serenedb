@@ -505,7 +505,8 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
     return false;
   }
   if (columns.ids != o.columns.ids ||
-      partitions_to_scan != o.partitions_to_scan) {
+      partitions_to_scan != o.partitions_to_scan ||
+      expressions != o.expressions) {
     return false;
   }
   if (view) {
@@ -521,7 +522,8 @@ bool ScanBindData::HasPushdowns() const noexcept {
          score.HasTopK() || score.top_offset_expr || score.top_offset != 0 ||
          score.top_n_consumed || score.order ||
          score.static_floor != std::numeric_limits<float>::lowest() ||
-         offsets.Active() || ts_dict.Active() || plan_cache.deferred;
+         offsets.Active() || ts_dict.Active() || plan_cache.deferred ||
+         !expressions.empty();
 }
 
 bool ScanBindData::ReadsParametersAtExecution() const {

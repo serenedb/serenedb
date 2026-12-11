@@ -1,0 +1,87 @@
+statement ok
+CREATE VIEW rsd_v AS
+SELECT a::INTEGER AS a,
+       CASE WHEN a % 97 = 0 THEN NULL
+            WHEN a % 89 = 0 THEN ''
+            WHEN a % 83 = 0 THEN 'https://www.h' || (a % 7) || '.example/x' || chr(10) || 'y'
+            WHEN a % 79 = 0 THEN 'http://h' || (a % 7) || '.example'
+            WHEN a % 73 = 0 THEN 'ftp://h' || (a % 7) || '.example/x'
+            WHEN a % 71 = 0 THEN (CASE a % 2 WHEN 0 THEN 'http://' ELSE 'https://' END) ||
+                                 chr((97 + a % 5)::INTEGER) || repeat('b', (a % 3)::INTEGER) || '/'
+            ELSE (CASE a % 3 WHEN 0 THEN 'https://www.' WHEN 1 THEN 'http://' ELSE 'https://' END) ||
+                 'h' || (a % 7) || '.example/' || repeat(md5((a % 400)::TEXT), 1 + a % 3)
+       END AS u
+FROM range(60000) t(a);
+
+statement ok
+CREATE TABLE rsd_s (a INTEGER PRIMARY KEY,
+                    f TEXT USING COMPRESSION dict_fsst,
+                    z TEXT USING COMPRESSION dict_lz4)
+  WITH (compaction_interval = 0, row_group_size = 16384);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO rsd_s SELECT a, u, u FROM rsd_v;
+
+statement ok
+RESET threads;
+
+statement ok
+VACUUM (FLUSH_TABLE) rsd_s;
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',') AS compression,
+       bool_and(segment_info LIKE '%sorted: true%') AS every_sorted
+FROM pragma_storage_info('rsd_s', include_segment_info = true)
+WHERE column_name IN ('f', 'z') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression	every_sorted
+f	DICT_FSST	t
+z	DICT_LZ4	t
+
+statement ok
+CREATE TABLE rsd_p (host TEXT, hex TEXT);
+
+statement ok
+INSERT INTO rsd_p VALUES ('^https?://(?:www\.)?([^/]+)/.*$', '([a-z]+)\.example/([0-9a-f]{3})');
+
+query
+SELECT count(*) AS mismatches FROM (
+  (SELECT a, regexp_replace(f, '^https?://(?:www\.)?([^/]+)/.*$', '\1') FROM rsd_s
+   EXCEPT SELECT a, regexp_replace(u, host, '\1') FROM rsd_v, rsd_p)
+  UNION ALL
+  (SELECT a, regexp_replace(u, host, '\1') FROM rsd_v, rsd_p
+   EXCEPT SELECT a, regexp_replace(z, '^https?://(?:www\.)?([^/]+)/.*$', '\1') FROM rsd_s)
+  UNION ALL
+  (SELECT a, regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') FROM rsd_v
+   EXCEPT SELECT a, regexp_replace(u, host, '\1') FROM rsd_v, rsd_p)
+  UNION ALL
+  (SELECT a, regexp_extract(f, '([a-z]+)\.example/([0-9a-f]{3})', 2) FROM rsd_s
+   EXCEPT SELECT a, regexp_extract(u, hex, 2) FROM rsd_v, rsd_p)
+);
+----
+mismatches
+0
+
+query
+SELECT count(*) FILTER (WHERE length(u) <= 12) AS short,
+       count(DISTINCT regexp_replace(u, host, '\1')) FILTER (WHERE length(u) <= 12) AS short_hosts
+FROM rsd_v, rsd_p WHERE u LIKE 'http%';
+----
+short	short_hosts
+797	15
+
+query
+SELECT (SELECT string_agg(k || ':' || c, ',' ORDER BY k) FROM
+          (SELECT regexp_replace(f, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) AS c
+           FROM rsd_s WHERE f <> '' GROUP BY k)) =
+       (SELECT string_agg(k || ':' || c, ',' ORDER BY k) FROM
+          (SELECT regexp_replace(u, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, count(*) AS c
+           FROM rsd_v WHERE u <> '' GROUP BY k)) AS same,
+       (SELECT count(DISTINCT regexp_replace(f, '^https?://(?:www\.)?([^/]+)/.*$', '\1')) FROM rsd_s) > 7 AS several;
+----
+same	several
+t	t

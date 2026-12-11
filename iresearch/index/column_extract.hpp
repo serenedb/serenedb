@@ -53,6 +53,7 @@ struct ColumnstoreProjection {
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
+  OutputSpec output = kValuesOutput;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
 };
@@ -111,7 +112,7 @@ class ExtractBinding {
 
   void PlaceCast(duckdb::Vector& src, const duckdb::LogicalType& scan_type,
                  duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-                 std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
+                 std::unique_ptr<irs::codecs::VectorScratch>& slot,
                  bool entire) const;
 
   const irs::ColumnReader* _reader = nullptr;
@@ -125,10 +126,10 @@ class ExtractBinding {
   mutable duckdb::vector<duckdb::VariantPathComponent> _components_suffix;
   mutable size_t _components_suffix_skip = 0;
   mutable bool _components_suffix_built = false;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _variant;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _extracted;
+  mutable std::unique_ptr<irs::codecs::VectorScratch> _scratch;
+  mutable std::unique_ptr<irs::codecs::VectorScratch> _casted;
+  mutable std::unique_ptr<irs::codecs::VectorScratch> _variant;
+  mutable std::unique_ptr<irs::codecs::VectorScratch> _extracted;
 
   ExtractKind _extract_kind = ExtractKind::ScalarLeaf;
   bool _leaf_scalar = false;

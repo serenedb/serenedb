@@ -6,6 +6,7 @@
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
+#include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -83,9 +84,153 @@ unique_ptr<ExpressionFilter> ExpressionFilter::CreateComparisonFilter(Expression
 	return make_uniq<ExpressionFilter>(std::move(comparison));
 }
 
+static optional_ptr<const Value> GetBigintConstant(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
+	    expr.GetReturnType().id() != LogicalTypeId::BIGINT) {
+		return nullptr;
+	}
+	auto &value = expr.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull()) {
+		return nullptr;
+	}
+	return &value;
+}
+
+struct ComparisonSides {
+	const Expression *input;
+	const Expression *constant;
+	ExpressionType comparison;
+};
+
+static ComparisonSides ConstantOnTheRight(const BoundFunctionExpression &comparison) {
+	ComparisonSides sides {&BoundComparisonExpression::Left(comparison), &BoundComparisonExpression::Right(comparison),
+	                       comparison.GetExpressionType()};
+	if (sides.input->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+		std::swap(sides.input, sides.constant);
+		sides.comparison = FlipComparisonExpression(sides.comparison);
+	}
+	return sides;
+}
+
+optional_ptr<const Expression> ExpressionFilter::GetCharacterLengthInput(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+		return nullptr;
+	}
+	auto &function = expr.Cast<BoundFunctionExpression>();
+	if (!IsCharacterLength(function.Function().GetName()) || function.GetChildren().size() != 1 ||
+	    function.GetReturnType().id() != LogicalTypeId::BIGINT) {
+		return nullptr;
+	}
+	auto &input = *function.GetChildren()[0];
+	if (input.GetReturnType().id() != LogicalTypeId::VARCHAR) {
+		return nullptr;
+	}
+	return &input;
+}
+
+bool ExpressionFilter::IsEmptinessType(const LogicalType &type) {
+	return type == LogicalType::VARCHAR || type == LogicalType::BLOB;
+}
+
+optional<ExpressionFilter::LengthComparison> ExpressionFilter::GetLengthComparison(const Expression &expr) {
+	if (!BoundComparisonExpression::IsComparison(expr)) {
+		return nullopt;
+	}
+	switch (expr.GetExpressionType()) {
+	case ExpressionType::COMPARE_EQUAL:
+	case ExpressionType::COMPARE_NOTEQUAL:
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+	case ExpressionType::COMPARE_GREATERTHAN:
+	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+		break;
+	default:
+		return nullopt;
+	}
+	const auto sides = ConstantOnTheRight(expr.Cast<BoundFunctionExpression>());
+	const auto value = GetBigintConstant(*sides.constant);
+	if (!value) {
+		return nullopt;
+	}
+	if (const auto input = GetByteLengthInput(*sides.input)) {
+		return LengthComparison {input, sides.comparison, value->GetValue<int64_t>(), false};
+	}
+	if (const auto input = GetCharacterLengthInput(*sides.input)) {
+		return LengthComparison {input, sides.comparison, value->GetValue<int64_t>(), true};
+	}
+	return nullopt;
+}
+
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression &expr) {
 	return expr.GetExpressionClass() == ExpressionClass::BOUND_REF ||
 	       expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+}
+
+bool ExpressionFilter::IsCharacterLength(const Identifier &name) {
+	return name == LengthFun::Name || name == LenFun::Name || name == CharLengthFun::Name ||
+	       name == CharacterLengthFun::Name;
+}
+
+bool ExpressionFilter::IsStringSlice(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+		return false;
+	}
+	auto &fn = expr.Cast<BoundFunctionExpression>();
+	const auto &name = fn.Function().GetName();
+	if (name != "left" && name != SubstringFun::Name && name != SubstrFun::Name) {
+		return false;
+	}
+	auto &children = fn.GetChildren();
+	if (children.size() < 2 || children[0]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
+		return false;
+	}
+	for (idx_t i = 1; i < children.size(); i++) {
+		if (!GetBigintConstant(*children[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+optional_ptr<const Expression> ExpressionFilter::GetByteLengthInput(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+		return nullptr;
+	}
+	auto &function = expr.Cast<BoundFunctionExpression>();
+	if (function.Function().GetName() != OctetLengthFun::Name || function.GetChildren().size() != 1) {
+		return nullptr;
+	}
+	auto &input = *function.GetChildren()[0];
+	const auto type = input.GetReturnType().id();
+	if (type != LogicalTypeId::VARCHAR && type != LogicalTypeId::BLOB) {
+		return nullptr;
+	}
+	return &input;
+}
+
+optional<ExpressionFilter::Emptiness> ExpressionFilter::GetEmptiness(const Expression &expr) {
+	if (!BoundComparisonExpression::IsComparison(expr)) {
+		return nullopt;
+	}
+	const auto sides = ConstantOnTheRight(expr.Cast<BoundFunctionExpression>());
+	if (sides.constant->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+		return nullopt;
+	}
+	auto &type = sides.input->GetReturnType();
+	auto &value = sides.constant->Cast<BoundConstantExpression>().GetValue();
+	if (!IsEmptinessType(type) || value.IsNull() || value.type() != type || !StringValue::Get(value).empty()) {
+		return nullopt;
+	}
+	switch (sides.comparison) {
+	case ExpressionType::COMPARE_EQUAL:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+		return Emptiness {sides.input, true};
+	case ExpressionType::COMPARE_NOTEQUAL:
+	case ExpressionType::COMPARE_GREATERTHAN:
+		return Emptiness {sides.input, false};
+	default:
+		return nullopt;
+	}
 }
 
 optional_ptr<const BoundConstantExpression>

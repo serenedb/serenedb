@@ -337,7 +337,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
   if (n == 0) {
     return;
   }
-  ColumnReader::VectorScratch scratch{_vectors->Type()};
+  codecs::VectorScratch scratch{_vectors->Type()};
   auto scan = _vectors->InitScan(*_ctx);
   for (size_t b = 0; b < n;) {
     const auto m = std::min<size_t>(STANDARD_VECTOR_SIZE, n - b);

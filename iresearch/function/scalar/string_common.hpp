@@ -42,6 +42,34 @@ idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
                    const duckdb_re2::LiteralFinder &finder);
+inline std::string_view SubstringCodePoints(std::string_view input, idx_t skip, idx_t take) {
+	if (take == 0) {
+		return {};
+	}
+	const auto data = input.data();
+	const auto end_char = skip + take;
+	const auto needed = MinValue<idx_t>(input.size(), end_char);
+	auto i = Utf8Proc::AsciiPrefix(data, needed);
+	if (i == needed) {
+		return input.substr(MinValue<idx_t>(skip, input.size()), take);
+	}
+	idx_t start = skip < i ? skip : input.size();
+	idx_t end = input.size();
+	idx_t chars = i;
+	for (; i < input.size(); i++) {
+		if (Utf8Proc::IsContinuation(data[i])) {
+			continue;
+		}
+		if (chars == skip) {
+			start = i;
+		} else if (chars == end_char) {
+			end = i;
+			break;
+		}
+		chars++;
+	}
+	return start < end ? std::string_view(data + start, end - start) : std::string_view();
+}
 string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t length);
 string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_t length);
 string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length);

@@ -241,6 +241,9 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
                                   const duckdb::vector<std::string>& names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
+    if (const auto* expression = bind.ExpressionOf(col_id)) {
+      return expression->text;
+    }
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
         col_id < bind.columns.types.size()) {
       std::vector<std::string_view> path{names[col_id]};

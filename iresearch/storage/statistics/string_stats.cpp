@@ -126,6 +126,39 @@ optional_idx StringStats::TotalStringLength(const BaseStatistics &stats) {
 	return string_stats.has_total_string_length ? string_stats.total_string_length : optional_idx();
 }
 
+optional<StringStats::LengthRange> StringStats::TryGetLengthRange(const BaseStatistics &stats) {
+	if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
+		return nullopt;
+	}
+	bool known = false;
+	LengthRange range {0, NumericLimits<uint32_t>::Maximum()};
+	if (HasMaxStringLength(stats)) {
+		range.max = MaxStringLength(stats);
+		known = true;
+	}
+	if (const auto min_string_length = MinStringLength(stats); min_string_length.IsValid()) {
+		range.min = min_string_length.GetIndex();
+		known = true;
+	}
+	if (const auto total = TotalStringLength(stats); total.IsValid()) {
+		range.max = MinValue<idx_t>(range.max, total.GetIndex());
+		known = true;
+	}
+	if (HasMinMax(stats)) {
+		if (!GetMinUnsafe(stats).empty()) {
+			range.min = MaxValue<idx_t>(range.min, 1);
+		}
+		if (GetMaxType(stats) == StringStatsType::EXACT_STATS && GetMaxUnsafe(stats).empty()) {
+			range.max = 0;
+		}
+		known = true;
+	}
+	if (!known) {
+		return nullopt;
+	}
+	return range;
+}
+
 bool StringStats::CanContainUnicode(const BaseStatistics &stats) {
 	if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
 		return true;

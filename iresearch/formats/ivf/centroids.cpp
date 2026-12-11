@@ -125,7 +125,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
     pcg32 seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 
-    ColumnReader::VectorScratch scratch{vector_column.Type()};
+    codecs::VectorScratch scratch{vector_column.Type()};
     auto scan = vector_column.InitScan(ctx);
     for (size_t i = 0; i < n_seg && seen < n_train; ++i) {
       const uint64_t w_begin = child->DataBlockFirstRow(order[i]);

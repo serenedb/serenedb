@@ -852,7 +852,8 @@ struct ScanState final : SegmentScanState {
 };
 
 template<typename R>
-std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
+std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment,
+                                           const OutputSpec&) {
   return std::make_unique<ScanState<R>>(segment, segment.Pin());
 }
 
@@ -1173,9 +1174,12 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
     sel_count = 0;
     return;
   }
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   const bool every_row =
     verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  if (every_row && state.spec.output == ColumnOutput::RowsOnly) {
+    return;
+  }
+  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   if constexpr (R::kFiltersRuns) {
     if (!every_row && FilterRuns(scan, start, vector_count, result, sel,
                                  sel_count, filter_state)) {

@@ -306,16 +306,12 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			return result;
 		}
 		for (auto &payload : payload_aggregates) {
-			auto &aggregate = payload->Cast<BoundAggregateExpression>();
-			if (aggregate.Function().GetOrderDependent() != AggregateOrderDependent::ORDER_DEPENDENT) {
-				continue;
-			}
 			auto order_bys = make_uniq<BoundOrderModifier>();
 			order_bys->orders.emplace_back(
 			    OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
 			    make_uniq<BoundColumnRefExpression>(
 			        LogicalType::INTEGER, ColumnBinding(setop_index, ProjectionIndex(internal_types.size()))));
-			aggregate.GetOrderBysMutable() = std::move(order_bys);
+			payload->Cast<BoundAggregateExpression>().GetOrderBysMutable() = std::move(order_bys);
 		}
 
 		auto group_index = GenerateTableIndex();

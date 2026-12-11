@@ -203,6 +203,16 @@ bool Connection::IsOpen() const noexcept {
   return _stream->IsOpen() && !_broken;
 }
 
+void Connection::Interrupt() noexcept {
+  _interrupted.store(true, std::memory_order_release);
+  absl::MutexLock lock{&_socket_mutex};
+  if (_socket >= 0) {
+    ::shutdown(_socket, SHUT_RDWR);
+  }
+}
+
+void Connection::Wake() noexcept { _stream->Wake(); }
+
 void Connection::ResetError() noexcept {
   _error = {};
   _text.clear();
@@ -251,6 +261,10 @@ void Connection::Close() noexcept {
     constexpr char kTerminate[] = {PQ_MSG_TERMINATE, 0, 0, 0, 4};
     const asio_ns::const_buffer piece{kTerminate, sizeof(kTerminate)};
     (void)_stream->Write({&piece, 1});
+  }
+  {
+    absl::MutexLock lock{&_socket_mutex};
+    _socket = -1;
   }
   _stream->Close();
   _out.Clear();
@@ -509,7 +523,15 @@ Outcome Connection::CheckSession(const ConnInfo& conninfo,
 
 Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
                             Encryption encryption) {
+  {
+    absl::MutexLock lock{&_socket_mutex};
+    _socket = -1;
+  }
   _stream->Close();
+  if (_interrupted.load(std::memory_order_acquire)) {
+    ClientError(ERRCODE_CONNECTION_FAILURE, "connection attempt interrupted");
+    return Outcome::Stop;
+  }
   _out.Clear();
   _flushed = _out.TotalCommitted();
   _begin = 0;
@@ -543,6 +565,13 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
     }
     return Outcome::NextHost;
   }
+  {
+    absl::MutexLock lock{&_socket_mutex};
+    _socket = _stream->Lowest().native_handle();
+    if (_interrupted.load(std::memory_order_acquire)) {
+      ::shutdown(_socket, SHUT_RDWR);
+    }
+  }
   _address = RemoteAddress(_stream->Lowest());
   if (!host.IsUnixSocket()) {
     Configure(conninfo);
@@ -570,6 +599,7 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   }
   if (outcome == Outcome::Connected) {
     _stream->SetTimeouts(network::Clock::duration::max());
+    _host = host;
   }
   return outcome;
 }
@@ -593,6 +623,10 @@ bool Connection::Connect(const ConnInfo& conninfo,
       return Attempt(arranged, host, encryption);
     });
   if (!connected) {
+    {
+      absl::MutexLock lock{&_socket_mutex};
+      _socket = -1;
+    }
     _stream->Close();
     _broken = false;
     return false;
@@ -617,9 +651,11 @@ bool Connection::Begin() {
   }
   if (_copy == PQ_MSG_COPY_IN_RESPONSE) {
     WriteCopyFail(_out, "COPY aborted by the client");
-    if (!Flush()) {
-      return false;
-    }
+  } else if (_copy == PQ_MSG_COPY_BOTH_RESPONSE) {
+    WriteCopyDone(_out);
+  }
+  if (_copy != 0 && !Flush()) {
+    return false;
   }
   if (_copy != 0 && !Collect({}, nullptr, nullptr, nullptr) && !IsOpen()) {
     return false;
@@ -770,7 +806,7 @@ bool Connection::Describe(std::string_view sql, Result& result) {
   return Collect(sql, &result, nullptr, nullptr);
 }
 
-bool Connection::StartCopyOut(std::string_view sql) {
+bool Connection::StartCopy(std::string_view sql, char expected) {
   if (!Begin()) {
     return false;
   }
@@ -783,26 +819,44 @@ bool Connection::StartCopyOut(std::string_view sql) {
   if (!Collect(sql, nullptr, nullptr, &copy)) {
     return false;
   }
-  if (copy != PQ_MSG_COPY_OUT_RESPONSE) {
+  if (copy != expected) {
     _broken = copy != 0;
     ClientError(ERRCODE_PROTOCOL_VIOLATION,
-                copy == 0 ? "query did not start a COPY TO STDOUT"
-                          : "unexpected COPY response");
+                copy != 0 ? "unexpected COPY response"
+                : expected == PQ_MSG_COPY_IN_RESPONSE
+                  ? "query did not start a COPY FROM STDIN"
+                  : "query did not start a COPY TO STDOUT");
     return false;
   }
-  _copy = PQ_MSG_COPY_OUT_RESPONSE;
+  _copy = expected;
   return true;
 }
 
-CopyStatus Connection::NextCopyData(std::string_view& data, bool wait) {
+bool Connection::StartCopyOut(std::string_view sql) {
+  return StartCopy(sql, PQ_MSG_COPY_OUT_RESPONSE);
+}
+
+bool Connection::StartCopyBoth(std::string_view sql) {
+  return StartCopy(sql, PQ_MSG_COPY_BOTH_RESPONSE);
+}
+
+bool Connection::StartCopyIn(std::string_view sql) {
+  return StartCopy(sql, PQ_MSG_COPY_IN_RESPONSE);
+}
+
+CopyStatus Connection::NextCopyData(std::string_view& data, Deadline until) {
   for (;;) {
     char type = 0;
     std::string_view payload;
     if (!TakeFrame(type, payload)) {
-      if (!_broken && !wait) {
+      if (_broken) {
+        _copy = 0;
+        return CopyStatus::Failed;
+      }
+      if (until == kNoWait || !_stream->WaitReadable(until)) {
         return CopyStatus::Pending;
       }
-      if (_broken || !Fill()) {
+      if (!Fill()) {
         _copy = 0;
         return CopyStatus::Failed;
       }
@@ -812,6 +866,13 @@ CopyStatus Connection::NextCopyData(std::string_view& data, bool wait) {
       case PQ_MSG_COPY_DATA:
         data = payload;
         return CopyStatus::Data;
+      case PQ_MSG_COPY_DONE:
+        if (_copy == PQ_MSG_COPY_BOTH_RESPONSE) {
+          _copy = 0;
+          _broken = true;
+          return CopyStatus::Done;
+        }
+        break;
       case PQ_MSG_ERROR_RESPONSE:
         ServerError(payload, _query);
         break;
@@ -826,30 +887,6 @@ CopyStatus Connection::NextCopyData(std::string_view& data, bool wait) {
         break;
     }
   }
-}
-
-bool Connection::StartCopyIn(std::string_view sql) {
-  if (!Begin()) {
-    return false;
-  }
-  WriteQuery(_out, sql);
-  if (!Flush()) {
-    return false;
-  }
-  _query = sql;
-  char copy = 0;
-  if (!Collect(sql, nullptr, nullptr, &copy)) {
-    return false;
-  }
-  if (copy != PQ_MSG_COPY_IN_RESPONSE) {
-    _broken = copy != 0;
-    ClientError(ERRCODE_PROTOCOL_VIOLATION,
-                copy == 0 ? "query did not start a COPY FROM STDIN"
-                          : "unexpected COPY response");
-    return false;
-  }
-  _copy = PQ_MSG_COPY_IN_RESPONSE;
-  return true;
 }
 
 bool Connection::PutCopyData(std::string_view data) {

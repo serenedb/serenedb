@@ -70,16 +70,20 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-ColFilterLeaf::ColFilterLeaf(const Filter& filter, const SegmentView& segment)
-  : _query{filter.PrepareSegment(segment, {})} {
+void ColFilterLeaf::Prepare() {
+  _query = _filter->PrepareSegment(*_segment, {});
+  _filter = nullptr;
   if (QueryBuilder::IsEmpty(*_query)) {
     return;
   }
   _set = std::make_unique<detail::LazyBitset>(
-    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(segment.Docs())));
+    detail::MakeDocSet(_query.get(), static_cast<doc_id_t>(_segment->Docs())));
 }
 
 bool ColFilterLeaf::Contains(doc_id_t doc) {
+  if (_filter) [[unlikely]] {
+    Prepare();
+  }
   return _set && doc < _set->End() && _set->Contains(doc);
 }
 

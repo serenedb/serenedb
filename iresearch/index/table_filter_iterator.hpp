@@ -57,11 +57,16 @@ namespace irs {
 
 class ColFilterLeaf {
  public:
-  ColFilterLeaf(const Filter& filter, const SegmentView& segment);
+  ColFilterLeaf(const Filter& filter, const SegmentView& segment) noexcept
+    : _filter{&filter}, _segment{&segment} {}
 
   bool Contains(doc_id_t doc);
 
  private:
+  void Prepare();
+
+  const Filter* _filter;
+  const SegmentView* _segment;
   QueryBuilder::ptr _query;
   std::unique_ptr<detail::LazyBitset> _set;
 };

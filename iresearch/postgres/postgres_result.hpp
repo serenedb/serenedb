@@ -36,11 +36,8 @@ public:
 		return string_t(GetValueInternal(row, col), PQgetlength(res, row, col));
 	}
 
-	int32_t GetInt32(idx_t row, idx_t col) {
-		return ParseInteger<int32_t>(GetValueInternal(row, col));
-	}
 	int64_t GetInt64(idx_t row, idx_t col) {
-		return ParseInteger<int64_t>(GetValueInternal(row, col));
+		return ParseInt64(GetValueInternal(row, col));
 	}
 	bool GetBool(idx_t row, idx_t col) {
 		return strcmp(GetValueInternal(row, col), "t") == 0;
@@ -61,13 +58,12 @@ public:
 		if (!affected || strlen(affected) == 0) {
 			return -1;
 		}
-		return ParseInteger<int64_t>(affected);
+		return ParseInt64(affected);
 	}
 
 private:
-	template <typename T>
-	static T ParseInteger(std::string_view text) {
-		T result = 0;
+	static int64_t ParseInt64(std::string_view text) {
+		int64_t result = 0;
 		fast_float::from_chars(text.data(), text.data() + text.size(), result);
 		return result;
 	}

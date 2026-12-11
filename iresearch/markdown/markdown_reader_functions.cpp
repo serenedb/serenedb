@@ -12,7 +12,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/optional.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/table_function.hpp"

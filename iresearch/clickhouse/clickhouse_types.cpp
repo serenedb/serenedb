@@ -746,7 +746,10 @@ string LogicalTypeToClickHouseType(const LogicalType &type, bool nullable) {
 	default:
 		throw NotImplementedException("Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
 	}
-	return nullable ? absl::StrCat("Nullable(", base, ")") : base;
+	if (nullable) {
+		return absl::StrCat("Nullable(", base, ")");
+	}
+	return base;
 }
 
 static clickhouse::Int128 HugeintToCH(const hugeint_t &value) {

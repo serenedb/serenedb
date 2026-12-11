@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <iterator>
 
 namespace duckdb {

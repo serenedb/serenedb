@@ -6,6 +6,8 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
 
+#include "iresearch/database_connector/functions/configure_pool.hpp"
+
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 
 // The postgres_configure_pool mirror: clickhouse_configure_pool([catalog_name],
@@ -15,85 +17,7 @@
 
 namespace duckdb {
 
-namespace {
-
-enum class ExecState { UNINITIALIZED, EXHAUSTED };
-
-struct ConfigurePoolBindData : public TableFunctionData {
-	std::pair<string, bool> catalog_name;
-	std::pair<dbconnector::pool::AcquireMode, bool> acquire_mode;
-	std::pair<uint64_t, bool> max_connections;
-	std::pair<uint64_t, bool> wait_timeout_millis;
-	std::pair<bool, bool> enable_thread_local_cache;
-	std::pair<uint64_t, bool> max_lifetime_millis;
-	std::pair<uint64_t, bool> idle_timeout_millis;
-	std::pair<bool, bool> enable_reaper_thread;
-
-	static const Value *Lookup(const named_argument_map_t &map, std::string_view key) {
-		auto it = map.find(Identifier(key));
-		if (it == map.end() || it->second.IsNull()) {
-			return nullptr;
-		}
-		return &it->second;
-	}
-
-	static std::pair<string, bool> LookupString(const named_argument_map_t &map, std::string_view key) {
-		const auto *val = Lookup(map, key);
-		if (!val) {
-			return std::make_pair("", true);
-		}
-		return std::make_pair(StringValue::Get(*val), false);
-	}
-
-	static std::pair<uint64_t, bool> LookupUBigInt(const named_argument_map_t &map, std::string_view key) {
-		const auto *val = Lookup(map, key);
-		if (!val) {
-			return std::make_pair(0, true);
-		}
-		return std::make_pair(UBigIntValue::Get(*val), false);
-	}
-
-	static std::pair<bool, bool> LookupBool(const named_argument_map_t &map, std::string_view key) {
-		const auto *val = Lookup(map, key);
-		if (!val) {
-			return std::make_pair(false, true);
-		}
-		return std::make_pair(BooleanValue::Get(*val), false);
-	}
-
-	static std::pair<dbconnector::pool::AcquireMode, bool> LookupAcquireMode(const named_argument_map_t &map,
-	                                                                         std::string_view key) {
-		const auto *val = Lookup(map, key);
-		if (!val) {
-			return std::make_pair(dbconnector::pool::AcquireMode::FORCE, true);
-		}
-		return std::make_pair(dbconnector::pool::AcquireModeHelpers::FromString(StringValue::Get(*val)), false);
-	}
-
-	ConfigurePoolBindData(const named_argument_map_t &map)
-	    : catalog_name(LookupString(map, "catalog_name")), acquire_mode(LookupAcquireMode(map, "acquire_mode")),
-	      max_connections(LookupUBigInt(map, "max_connections")),
-	      wait_timeout_millis(LookupUBigInt(map, "wait_timeout_millis")),
-	      enable_thread_local_cache(LookupBool(map, "enable_thread_local_cache")),
-	      max_lifetime_millis(LookupUBigInt(map, "max_lifetime_millis")),
-	      idle_timeout_millis(LookupUBigInt(map, "idle_timeout_millis")),
-	      enable_reaper_thread(LookupBool(map, "enable_reaper_thread")) {
-		if (catalog_name.second && !(acquire_mode.second && max_connections.second && wait_timeout_millis.second &&
-		                             enable_thread_local_cache.second && max_lifetime_millis.second &&
-		                             idle_timeout_millis.second && enable_reaper_thread.second)) {
-			throw BinderException("'catalog_name' argument must be specified to change any option value on the "
-			                      "connection pool of this catalog");
-		}
-	}
-};
-
-struct GlobalState : public GlobalTableFunctionState {};
-
-struct LocalState : public LocalTableFunctionState {
-	ExecState exec_state = ExecState::UNINITIALIZED;
-};
-
-} // namespace
+using dbconnector::functions::ConfigurePool;
 
 static void AddColumn(vector<LogicalType> &return_types, vector<Identifier> &names, std::string_view col_name,
                       LogicalType col_type) {
@@ -119,23 +43,14 @@ static unique_ptr<FunctionData> ConfigurePoolBind(ClientContext &context, TableF
 	AddColumn(return_types, names, "reaper_thread_running", LogicalType::BOOLEAN);
 	AddColumn(return_types, names, "reaper_thread_period_millis", LogicalType::UBIGINT);
 
-	return make_uniq<ConfigurePoolBindData>(input.named_parameters);
-}
-
-static unique_ptr<GlobalTableFunctionState> ConfigurePoolInitGlobalState(ClientContext &, TableFunctionInitInput &) {
-	return make_uniq<GlobalState>();
-}
-
-static unique_ptr<LocalTableFunctionState> ConfigurePoolInitLocalState(ExecutionContext &, TableFunctionInitInput &,
-                                                                       GlobalTableFunctionState *) {
-	return make_uniq<LocalState>();
+	return make_uniq<ConfigurePool::BindData>(input.named_parameters);
 }
 
 static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
-	auto &bdata = input.bind_data->Cast<ConfigurePoolBindData>();
-	auto &lstate = input.local_state->Cast<LocalState>();
+	auto &bdata = input.bind_data->Cast<ConfigurePool::BindData>();
+	auto &lstate = input.local_state->Cast<ConfigurePool::LocalState>();
 
-	if (lstate.exec_state == ExecState::EXHAUSTED) {
+	if (lstate.exec_state == ConfigurePool::ExecState::EXHAUSTED) {
 		output.SetChildCardinality(0);
 		return;
 	}
@@ -150,7 +65,7 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 		if (catalog.GetCatalogType() != "clickhouse") {
 			continue;
 		}
-		if (!bdata.catalog_name.second && catalog.GetName() != Identifier(bdata.catalog_name.first)) {
+		if (!bdata.catalog_name.second && catalog.GetName() != bdata.catalog_name.first) {
 			continue;
 		}
 		cat_names.push_back(catalog.GetName().GetIdentifierName());
@@ -216,12 +131,12 @@ static void ConfigurePoolFunction(ClientContext &context, TableFunctionInput &in
 	}
 
 	output.SetChildCardinality(row_idx);
-	lstate.exec_state = ExecState::EXHAUSTED;
+	lstate.exec_state = ConfigurePool::ExecState::EXHAUSTED;
 }
 
 ClickHouseConfigurePoolFunction::ClickHouseConfigurePoolFunction()
     : TableFunction("clickhouse_configure_pool", vector<LogicalType>(), ConfigurePoolFunction, ConfigurePoolBind,
-                    ConfigurePoolInitGlobalState, ConfigurePoolInitLocalState) {
+                    ConfigurePool::InitGlobalState, ConfigurePool::InitLocalState) {
 	required_capability = RoleCapability::Superuser;
 	GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("catalog_name", LogicalType::VARCHAR)

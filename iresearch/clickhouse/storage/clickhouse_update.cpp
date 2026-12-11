@@ -101,9 +101,8 @@ SinkFinalizeType ClickHouseUpdate::Finalize(Pipeline &pipeline, Event &event, Cl
 	unordered_map<int64_t, idx_t> first_occurrence;
 	vector<idx_t> rows;
 	for (idx_t r = 0; r < gstate.ids.size(); r++) {
-		auto it = first_occurrence.find(gstate.ids[r]);
-		if (it == first_occurrence.end()) {
-			first_occurrence.emplace(gstate.ids[r], r);
+		const auto [it, inserted] = first_occurrence.try_emplace(gstate.ids[r], r);
+		if (inserted) {
 			rows.push_back(r);
 			continue;
 		}

@@ -2503,10 +2503,9 @@ LIMIT 5)",
 	}
 
 	// syntax-highlight the examples using the shell's SQL highlighter (no-op off-console)
-	ManualHighlighter highlighter = [this](const string &text) {
-		string highlighted = text;
-		HighlightSQL(highlighted);
-		return highlighted;
+	ManualHighlighter highlighter = [this](string text) {
+		HighlightSQL(text);
+		return text;
 	};
 	string page = RenderManualPage(items, content_width, style, highlighter);
 

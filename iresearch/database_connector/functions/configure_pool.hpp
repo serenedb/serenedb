@@ -69,7 +69,7 @@ struct ConfigurePool {
 		for (auto &db_ref : databases) {
 			auto &db = *db_ref;
 			auto &catalog = db.GetCatalog();
-			if (!bdata.catalog_name.second && catalog.GetName() != Identifier(bdata.catalog_name.first)) {
+			if (!bdata.catalog_name.second && catalog.GetName() != bdata.catalog_name.first) {
 				continue;
 			}
 			shared_ptr<pool::ConnectionPool<ConnectionT>> pool = GetConnnectionPoolFromCatalog(catalog);

@@ -51,13 +51,10 @@ static unique_ptr<FunctionData> ClickHouseQueryBindInternal(ClientContext &conte
 	// only for DESCRIBE. A caller re-issuing a large-literal query per batch
 	// (e.g. the external-lookup index source) passes a tiny constant variant so
 	// ClickHouse does not parse the full statement twice.
-	string describe_sql;
 	auto schema_it = input.named_parameters.find("schema_query");
-	if (schema_it != input.named_parameters.end() && !schema_it->second.IsNull()) {
-		describe_sql = absl::StrCat("DESCRIBE (", schema_it->second.GetValue<string>(), ")");
-	} else {
-		describe_sql = absl::StrCat("DESCRIBE (", sql, ")");
-	}
+	const bool has_schema_query = schema_it != input.named_parameters.end() && !schema_it->second.IsNull();
+	const auto describe_sql =
+	    absl::StrCat("DESCRIBE (", has_schema_query ? StringValue::Get(schema_it->second) : sql, ")");
 
 	Value binary_setting;
 	bool binary_as_blob =

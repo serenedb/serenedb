@@ -7,7 +7,6 @@
 #include <fast_float/fast_float.h>
 
 #include <ranges>
-#include <stdexcept>
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -21,7 +20,6 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/postgres/postgres_conversion.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
@@ -175,12 +173,8 @@ void PostgresTableSet::AddConstraint(PostgresResult &result, idx_t row, Postgres
 	vector<Identifier> columns;
 	for (auto split : splits) {
 		int64_t attnum;
-		const auto parsed = fast_float::from_chars(split.data(), split.data() + split.size(), attnum);
-		if (parsed.ec == std::errc::invalid_argument) {
-			throw std::invalid_argument("stoll");
-		}
-		if (parsed.ec == std::errc::result_out_of_range) {
-			throw std::out_of_range("stoll");
+		if (fast_float::from_chars(split.data(), split.data() + split.size(), attnum).ec != std::errc()) {
+			throw IOException("Invalid Postgres constraint key \"%s\"", constraint_key);
 		}
 		auto entry = table_info.attnum_to_logical.find(attnum);
 		if (entry == table_info.attnum_to_logical.end()) {
@@ -380,10 +374,10 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 	const auto column_definitions = absl::StrJoin(
 	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](string *out, idx_t i) {
 		    auto &column = columns.GetColumn(LogicalIndex(i));
-		    bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
-		    bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
-		    bool is_multi_key_pk = multi_key_pks.find(column.Name().GetIdentifierName()) != multi_key_pks.end();
-		    bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
+		    const bool not_null = not_null_columns.contains(column.Logical());
+		    const bool is_single_key_pk = pk_columns.contains(column.Logical());
+		    const bool is_multi_key_pk = multi_key_pks.contains(column.Name().GetIdentifierName());
+		    const bool is_unique = unique_columns.contains(column.Logical());
 		    absl::StrAppend(out, PostgresUtils::WriteIdentifier(column.Name().GetIdentifierName()), " ",
 		                    PostgresUtils::TypeToString(column.Type()),
 		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
@@ -402,18 +396,15 @@ string PostgresColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<C
 string GetPostgresCreateTable(CreateTableInfo &info) {
 	for (idx_t i = 0; i < info.columns.LogicalColumnCount(); i++) {
 		auto &col = info.columns.GetColumnMutable(LogicalIndex(i));
-		col.SetType(PostgresUtils::ToPostgresType(col.GetType()));
+		col.SetType(PostgresUtils::ToPostgresType(col.Type()));
 	}
 
-	auto result =
-	    absl::StrCat("CREATE TABLE ", info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "");
-	if (!info.GetQualifiedName().Schema().empty()) {
-		absl::StrAppend(&result, PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()),
-		                ".");
-	}
-	absl::StrAppend(&result, PostgresUtils::WriteIdentifier(info.GetTableName().GetIdentifierName()),
-	                PostgresColumnsToSQL(info.columns, info.constraints), ";");
-	return result;
+	const auto &schema_name = info.GetQualifiedName().Schema();
+	return absl::StrCat("CREATE TABLE ", info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
+	                    schema_name.empty() ? string() : PostgresUtils::WriteIdentifier(schema_name.GetIdentifierName()),
+	                    schema_name.empty() ? "" : ".",
+	                    PostgresUtils::WriteIdentifier(info.GetTableName().GetIdentifierName()),
+	                    PostgresColumnsToSQL(info.columns, info.constraints), ";");
 }
 
 optional_ptr<CatalogEntry> PostgresTableSet::CreateTable(PostgresTransaction &transaction, BoundCreateTableInfo &info) {

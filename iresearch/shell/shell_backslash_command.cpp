@@ -244,9 +244,8 @@ string QuoteSetting(std::string_view value) {
 }
 
 void AddHelpLine(string &help, std::string_view command, std::string_view description) {
-	constexpr std::string_view padding = "                       ";
-	absl::StrAppend(&help, "  ", command, padding.substr(0, command.size() < 23 ? 23 - command.size() : 1),
-	                description, "\n");
+	absl::StrAppend(&help, "  ", command, string(command.size() < 23 ? 23 - command.size() : 1, ' '), description,
+	                "\n");
 }
 
 enum class ClientCopyTarget : uint8_t { FILE, SHELL, PROCESS };

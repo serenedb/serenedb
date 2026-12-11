@@ -6,7 +6,7 @@ namespace functions {
 using namespace duckdb;
 
 static const Value *Lookup(const named_argument_map_t &map, std::string_view key) {
-	auto it = map.find(Identifier(key));
+	auto it = map.find(key);
 	if (it == map.end() || it->second.IsNull()) {
 		return nullptr;
 	}

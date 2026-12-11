@@ -3,7 +3,6 @@
 
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 

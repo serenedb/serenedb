@@ -17,7 +17,7 @@ namespace duckdb_shell {
 
 //! Applies syntax highlighting to a plain-text fragment, returning it with embedded ANSI codes
 //! (or unchanged when highlighting is disabled).
-using ManualHighlighter = std::function<string(const string &)>;
+using ManualHighlighter = std::function<string(string)>;
 
 //! A single item of the manual page - one row extracted from duckdb_functions().
 struct ManualItem {

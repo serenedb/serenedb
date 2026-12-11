@@ -1,6 +1,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
@@ -131,11 +133,11 @@ bool NeedsQuotes(std::string_view to_quote) {
 		// Always quote the empty string
 		return true;
 	}
-	if (isspace(to_quote[0])) {
+	if (StringUtil::CharacterIsSpace(to_quote[0])) {
 		// The string starts with whitespace, we need to preserve it
 		return true;
 	}
-	if (isspace(to_quote[size - 1])) {
+	if (StringUtil::CharacterIsSpace(to_quote[size - 1])) {
 		// The string ends with whitespace, we need to preserve it
 		return true;
 	}
@@ -160,7 +162,7 @@ void EscapeQuotes(std::string_view to_escape, string &result) {
 		switch (c) {
 		case '"':
 		case '\\':
-			result += "\\";
+			result += '\\';
 		}
 		result += c;
 	}
@@ -258,7 +260,6 @@ void CastStructToPostgres(ClientContext &context, Vector &input, Vector &varchar
 void CastBlobToPostgres(ClientContext &context, Vector &input, Vector &result, idx_t size) {
 	auto input_data = FlatVector::GetDataMutable<string_t>(input);
 	auto result_data = FlatVector::GetDataMutable<string_t>(result);
-	static constexpr std::string_view HEX_STRING = "0123456789ABCDEF";
 	for (idx_t r = 0; r < size; r++) {
 		if (FlatVector::IsNull(input, r)) {
 			FlatVector::SetNull(result, r, true);
@@ -271,8 +272,8 @@ void CastBlobToPostgres(ClientContext &context, Vector &input, Vector &result, i
 		*out++ = '\\';
 		*out++ = 'x';
 		for (idx_t c = 0; c < blob_size; c++) {
-			*out++ = HEX_STRING[blob_data[c] / 16];
-			*out++ = HEX_STRING[blob_data[c] % 16];
+			*out++ = Blob::HEX_TABLE[blob_data[c] >> 4];
+			*out++ = Blob::HEX_TABLE[blob_data[c] & 0x0F];
 		}
 		target.Finalize();
 		result_data[r] = target;

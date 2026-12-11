@@ -10,7 +10,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/profiler_extension.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
 #include "iresearch/main/connection.hpp"
 

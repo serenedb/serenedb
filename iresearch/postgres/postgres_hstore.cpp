@@ -1,5 +1,6 @@
 #include "iresearch/postgres/postgres_hstore.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_format.h>
 
 #include <string_view>
@@ -25,13 +26,6 @@ void SkipWhitespace(std::string_view input, size_t &pos) {
 	while (pos < input.size() && IsSpace(input[pos])) {
 		++pos;
 	}
-}
-
-bool IsNullLiteral(const std::string &s) {
-	return s.size() == 4 && std::tolower(static_cast<unsigned char>(s[0])) == 'n' &&
-	       std::tolower(static_cast<unsigned char>(s[1])) == 'u' &&
-	       std::tolower(static_cast<unsigned char>(s[2])) == 'l' &&
-	       std::tolower(static_cast<unsigned char>(s[3])) == 'l';
 }
 
 unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
@@ -87,7 +81,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 		throw InvalidInputException("syntax error in hstore, near \"%c\" at position %d", input[pos],
 		                            static_cast<int>(pos));
 	}
-	if (!is_key && IsNullLiteral(result)) {
+	if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
 		return nullptr;
 	}
 	return make_uniq<std::string>(std::move(result));

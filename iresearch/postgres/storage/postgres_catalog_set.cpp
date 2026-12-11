@@ -164,15 +164,14 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &
 }
 
 void PostgresCatalogSet::DropEntry(PostgresTransaction &transaction, DropInfo &info) {
-	const auto &entry_name = info.GetQualifiedName().Name().GetIdentifierName();
-	auto drop_query = absl::StrCat("DROP ", CatalogTypeToString(info.type), " ",
-	                               info.if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : "");
-	if (!info.GetQualifiedName().Schema().empty() && info.type != CatalogType::SCHEMA_ENTRY) {
-		absl::StrAppend(&drop_query,
-		                PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName()), ".");
-	}
-	absl::StrAppend(&drop_query, PostgresUtils::WriteIdentifier(entry_name), info.cascade ? " CASCADE" : "");
-	transaction.Query(drop_query);
+	const auto &qualified_name = info.GetQualifiedName();
+	const auto &entry_name = qualified_name.Name().GetIdentifierName();
+	const bool qualify = !qualified_name.Schema().empty() && info.type != CatalogType::SCHEMA_ENTRY;
+	transaction.Query(absl::StrCat(
+	    "DROP ", CatalogTypeToString(info.type), " ",
+	    info.if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : "",
+	    qualify ? PostgresUtils::WriteIdentifier(qualified_name.Schema().GetIdentifierName()) : string(),
+	    qualify ? "." : "", PostgresUtils::WriteIdentifier(entry_name), info.cascade ? " CASCADE" : ""));
 
 	// erase the entry from the catalog set
 	{

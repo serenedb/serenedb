@@ -10,7 +10,6 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
@@ -24,8 +23,8 @@ using namespace duckdb;
 
 FilterPushdown::Config
 FilterPushdown::CreateConfig(char identifier_quote, char constant_quote, query::QuoteEscapeStyle escape_style,
-                             query::Dialect dialect, const string &blob_literal_prefix,
-                             const string &blob_literal_suffix, const std::string &varchar_comparison_collation,
+                             query::Dialect dialect, std::string_view blob_literal_prefix,
+                             std::string_view blob_literal_suffix, std::string_view varchar_comparison_collation,
                              write_distinct_from_t write_distinct_from, get_constant_range_t get_constant_range) {
 	Config res;
 	res.identifier_config = query::QueryWriter::CreateConfig(identifier_quote, escape_style, {}, {}, dialect);
@@ -378,7 +377,7 @@ string FilterPushdown::TransformFilterExpression(const FilterPushdown::Config &c
 	}
 }
 
-string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, const string &column_name,
+string FilterPushdown::TransformFilter(const FilterPushdown::Config &config, std::string_view column_name,
                                        const TableFilter &filter, column_t column_id) {
 	if (IsVirtualColumn(column_id)) {
 		// A rowid has no remote SQL identity; rendering anything (the old FALSE)

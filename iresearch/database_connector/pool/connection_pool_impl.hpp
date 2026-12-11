@@ -786,7 +786,7 @@ uint64_t ConnectionPool<ConnectionT>::PinConnection(PooledConnection<ConnectionT
 	uint64_t conn_id = conn.Id();
 	auto inserted = pinned_connections.emplace(conn_id, std::move(conn));
 	if (!inserted.second) {
-		throw PoolException(absl::StrCat("Error inserting pinned connection, ID: ", conn.Id()));
+		throw PoolException(absl::StrCat("Error inserting pinned connection, ID: ", conn_id));
 	}
 	return conn_id;
 }

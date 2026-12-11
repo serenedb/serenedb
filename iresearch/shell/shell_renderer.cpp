@@ -772,7 +772,7 @@ public:
 			if (c > 0) {
 				line += GetColumnSeparator();
 			}
-			line += row.data[c].GetString();
+			line += row.data[c].AsView();
 		}
 		line += GetRowSeparator();
 		return line;
@@ -2207,10 +2207,10 @@ void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level,
 	const string prefix = absl::StrCat(log_level, ":", log_type);
 	shell_highlight.PrintText(prefix, PrintOutput::STDOUT, element_type);
 
-	const string padding(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' ');
-	shell_highlight.PrintText(absl::StrCat(padding, FormatElapsed(start_time.ElapsedMicros()), "  ",
-	                                       SanitizeLogMessage(log_message), "\n"),
-	                          PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
+	shell_highlight.PrintText(
+	    absl::StrCat(string(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' '),
+	                 FormatElapsed(start_time.ElapsedMicros()), "  ", SanitizeLogMessage(log_message), "\n"),
+	    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
 }
 
 } // namespace duckdb_shell

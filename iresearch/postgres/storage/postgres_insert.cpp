@@ -3,6 +3,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -134,7 +135,6 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 }
 
 static void PostgresCastBlob(const Vector &input, Vector &result, idx_t count) {
-	static constexpr const char *HEX_TABLE = "0123456789ABCDEF";
 	static constexpr std::string_view PREFIX = "'\\x";
 	static constexpr std::string_view SUFFIX = "'::BYTEA";
 	auto input_data = FlatVector::GetData<string_t>(input);
@@ -153,11 +153,8 @@ static void PostgresCastBlob(const Vector &input, Vector &result, idx_t count) {
 		auto target = StringVector::EmptyString(result, PREFIX.size() + blob_size * 2 + SUFFIX.size());
 		auto out = absl::c_copy(PREFIX, target.GetDataWriteable());
 		for (idx_t b = 0; b < blob_size; b++) {
-			auto blob_entry = blob_data[b];
-			auto byte_a = blob_entry >> 4;
-			auto byte_b = blob_entry & 0x0F;
-			*out++ = HEX_TABLE[byte_a];
-			*out++ = HEX_TABLE[byte_b];
+			*out++ = Blob::HEX_TABLE[blob_data[b] >> 4];
+			*out++ = Blob::HEX_TABLE[blob_data[b] & 0x0F];
 		}
 		absl::c_copy(SUFFIX, out);
 		target.Finalize();

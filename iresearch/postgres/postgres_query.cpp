@@ -16,7 +16,7 @@
 namespace duckdb {
 
 static bool ExtractFlag(TableFunctionBindInput &input, std::string_view name, bool default_val) {
-	auto it = input.named_parameters.find(Identifier(name));
+	auto it = input.named_parameters.find(name);
 	if (it != input.named_parameters.end()) {
 		Value &bool_val = it->second;
 		if (!bool_val.IsNull()) {

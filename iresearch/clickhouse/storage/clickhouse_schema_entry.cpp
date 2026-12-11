@@ -136,7 +136,7 @@ static string GetCreateTableSQL(const string &database, CreateTableInfo &info) {
 		    auto &col = columns.GetColumn(LogicalIndex(i));
 		    const auto &name = col.Name().GetIdentifierName();
 		    absl::StrAppend(out, ClickHouseQuoteIdentifier(name), " ",
-		                    LogicalTypeToClickHouseType(col.GetType(), !is_not_null(i, name)));
+		                    LogicalTypeToClickHouseType(col.Type(), !is_not_null(i, name)));
 		    auto default_literal = RenderConstantDefault(col);
 		    if (!default_literal.empty()) {
 			    absl::StrAppend(out, " DEFAULT ", default_literal);
@@ -328,8 +328,8 @@ void ClickHouseSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &inf
 	case AlterTableType::ADD_COLUMN: {
 		auto &add = alter.Cast<AddColumnInfo>();
 		sql = absl::StrCat("ALTER TABLE ", quoted_database, ".", quoted_table, " ADD COLUMN ",
-		                   ClickHouseQuoteIdentifier(add.new_column.GetName().GetIdentifierName()), " ",
-		                   LogicalTypeToClickHouseType(add.new_column.GetType(), true));
+		                   ClickHouseQuoteIdentifier(add.new_column.Name().GetIdentifierName()), " ",
+		                   LogicalTypeToClickHouseType(add.new_column.Type(), true));
 		break;
 	}
 	case AlterTableType::REMOVE_COLUMN: {

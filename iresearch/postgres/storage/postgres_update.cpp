@@ -56,7 +56,7 @@ string CreateUpdateTable(const string &name, PostgresTableEntry &table, const ve
 		auto &column_name = table.postgres_names[index[i].index];
 		auto &col = table.GetColumn(LogicalIndex(index[i].index));
 		absl::StrAppend(&result, PostgresUtils::WriteIdentifier(column_name), " ",
-		                PostgresUtils::TypeToString(col.GetType()), ", ");
+		                PostgresUtils::TypeToString(col.Type()), ", ");
 	}
 	result += "__page_id_string VARCHAR) ON COMMIT DROP;";
 	return result;

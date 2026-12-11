@@ -161,7 +161,7 @@ void ParsePostgresNested(T &parser, string_t list, char start, char end) {
 		case '}':
 		case ')':
 			if (delims.empty() || delims.back() != c) {
-				throw InvalidInputException("Failed to convert list %s - mismatch in brackets", list.GetString());
+				throw InvalidInputException("Failed to convert list %s - mismatch in brackets", list.AsView());
 			}
 			delims.pop_back();
 			current_string += c;

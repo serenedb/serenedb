@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+#include "iresearch/common/types/blob.hpp"
+
 namespace dbconnector {
 namespace query {
 
@@ -50,8 +52,6 @@ std::string QueryWriter::WriteQuotedAndEscaped(const QueryWriter::Config &config
 }
 
 std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, std::string_view val) {
-	static constexpr std::string_view HEX_DIGITS = "0123456789ABCDEF";
-
 	const auto &prefix = config.blob_literal_prefix;
 	const auto &suffix = config.blob_literal_suffix;
 	std::string result;
@@ -59,8 +59,8 @@ std::string QueryWriter::EncodeBlob(const QueryWriter::Config &config, std::stri
 		out = absl::c_copy(prefix, out);
 		for (const auto c : val) {
 			const auto byte_val = static_cast<uint8_t>(c);
-			*out++ = HEX_DIGITS[byte_val >> 4];
-			*out++ = HEX_DIGITS[byte_val & 0xf];
+			*out++ = duckdb::Blob::HEX_TABLE[byte_val >> 4];
+			*out++ = duckdb::Blob::HEX_TABLE[byte_val & 0x0F];
 		}
 		absl::c_copy(suffix, out);
 		return size;

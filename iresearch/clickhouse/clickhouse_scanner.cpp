@@ -13,7 +13,6 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
-#include <algorithm>
 #include <atomic>
 
 #include <clickhouse/client.h>

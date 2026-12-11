@@ -280,31 +280,27 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	auto cte_binding = right_binder->GetCTEBinding(BindingAlias(ctename));
 	bool ref_cte = cte_binding && cte_binding->IsReferenced();
 	if (!ref_cte && !ref_recurring) {
-		auto column_count = internal_types.size();
-		if (is_using_key) {
-			auto add_branch = [&](unique_ptr<LogicalOperator> node, int32_t branch) {
-				node->ResolveOperatorTypes();
-				auto bindings = node->GetColumnBindings();
-				vector<unique_ptr<Expression>> expressions;
-				for (idx_t i = 0; i < bindings.size(); i++) {
-					expressions.push_back(make_uniq<BoundColumnRefExpression>(node->types[i], bindings[i]));
-				}
-				expressions.push_back(make_uniq<BoundConstantExpression>(Value::INTEGER(branch)));
-				auto projection = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(expressions));
-				projection->AddChild(std::move(node));
-				return unique_ptr<LogicalOperator>(std::move(projection));
-			};
-			left_node = add_branch(std::move(left_node), 0);
-			right_node = add_branch(std::move(right_node), 1);
-			column_count++;
-		}
-		auto root =
-		    make_uniq<LogicalSetOperation>(setop_index, column_count, std::move(left_node), std::move(right_node),
-		                                   LogicalOperatorType::LOGICAL_UNION, is_using_key || union_all);
 		if (!is_using_key) {
-			result.plan = std::move(root);
+			result.plan =
+			    make_uniq<LogicalSetOperation>(setop_index, internal_types.size(), std::move(left_node),
+			                                   std::move(right_node), LogicalOperatorType::LOGICAL_UNION, union_all);
 			return result;
 		}
+		auto add_branch = [&](unique_ptr<LogicalOperator> node, int32_t branch) {
+			auto bindings = node->GetColumnBindings();
+			vector<unique_ptr<Expression>> expressions;
+			for (idx_t i = 0; i < bindings.size(); i++) {
+				expressions.push_back(make_uniq<BoundColumnRefExpression>(internal_types[i], bindings[i]));
+			}
+			expressions.push_back(make_uniq<BoundConstantExpression>(Value::INTEGER(branch)));
+			auto projection = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(expressions));
+			projection->AddChild(std::move(node));
+			return unique_ptr<LogicalOperator>(std::move(projection));
+		};
+		left_node = add_branch(std::move(left_node), 0);
+		right_node = add_branch(std::move(right_node), 1);
+		auto root = make_uniq<LogicalSetOperation>(setop_index, internal_types.size() + 1, std::move(left_node),
+		                                           std::move(right_node), LogicalOperatorType::LOGICAL_UNION, true);
 		for (auto &payload : payload_aggregates) {
 			auto order_bys = make_uniq<BoundOrderModifier>();
 			order_bys->orders.emplace_back(

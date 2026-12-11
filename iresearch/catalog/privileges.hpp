@@ -7,6 +7,7 @@
 
 #include <array>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 #include <type_traits>
 
@@ -183,4 +184,9 @@ constexpr bool IsCatalogLevel(CatalogType type) {
 }
 
 } // namespace duckdb
+
+template <>
+struct magic_enum::customize::enum_range<duckdb::AclMode> {
+	static constexpr bool is_flags = true;
+};
 // clang-format on

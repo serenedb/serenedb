@@ -57,7 +57,7 @@ void DuckDBMemoryFunction(ClientContext &context, TableFunctionInput &data_p, Da
 
 	while (data.offset < data.entries.size() && count < STANDARD_VECTOR_SIZE) {
 		auto &entry = data.entries[data.offset++];
-		tag.Append(Value(EnumUtil::ToString(entry.tag)));
+		tag.Append(Value(magic_enum::enum_name(entry.tag)));
 		memory_usage_bytes.Append(Value::BIGINT(ClampReportedMemory(entry.size)));
 		temporary_storage_bytes.Append(Value::BIGINT(ClampReportedMemory(entry.evicted_data)));
 		count++;

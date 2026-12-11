@@ -1736,7 +1736,8 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
     co_return {};
   };
   for (;;) {
-    while (this->_recv.ReadableSize() < kHeader) {
+    message::SequenceView header;
+    while ((header = this->_recv.ReadableView(kHeader)).Empty()) {
       if (this->SendBroken()) {
         fail(ERRCODE_CONNECTION_EXCEPTION,
              "unexpected EOF during COPY from stdin");
@@ -1748,7 +1749,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
       co_await WaitCopyInput();
     }
     std::array<uint8_t, kHeader> head;
-    this->_recv.ReadableView(kHeader).CopyTo(head.data());
+    header.CopyTo(head.data());
     const char type = static_cast<char>(head[0]);
     const uint32_t length = absl::big_endian::Load32(head.data() + 1);
     if (length < sizeof(uint32_t)) {

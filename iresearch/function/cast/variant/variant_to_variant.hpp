@@ -137,7 +137,7 @@ struct VariantToVariantSizeAnalyzer {
 	}
 
 	static uint32_t VisitDefault(VariantLogicalType type_id, const_data_ptr_t, AnalyzeState &) {
-		throw InternalException("Unrecognized VariantLogicalType: %s", EnumUtil::ToString(type_id));
+		throw InternalException("Unrecognized VariantLogicalType: %s", magic_enum::enum_name(type_id));
 	}
 };
 
@@ -242,7 +242,7 @@ struct VariantToVariantDataWriter {
 	}
 
 	static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t, WriteState &) {
-		throw InternalException("Unrecognized VariantLogicalType: %s", EnumUtil::ToString(type_id));
+		throw InternalException("Unrecognized VariantLogicalType: %s", magic_enum::enum_name(type_id));
 	}
 };
 

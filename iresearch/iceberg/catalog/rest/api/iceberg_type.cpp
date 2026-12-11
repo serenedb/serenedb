@@ -96,7 +96,7 @@ string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type) {
 		return "unknown";
 	}
 	default:
-		throw InvalidInputException("Column type %s is not a valid Iceberg Type.", LogicalTypeIdToString(type.id()));
+		throw InvalidInputException("Column type %s is not a valid Iceberg Type.", magic_enum::enum_name(type.id()));
 	}
 }
 

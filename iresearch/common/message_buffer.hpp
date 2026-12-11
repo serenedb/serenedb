@@ -130,6 +130,12 @@ struct BufferOffset {
 	}
 };
 
+struct ReadCursor {
+	BufferOffset at;
+	size_t left = 0;
+	size_t consumed = 0;
+};
+
 inline std::string_view AsChars(std::span<const uint8_t> bytes) {
 	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
@@ -320,9 +326,16 @@ public:
 		_pool = pool;
 	}
 
-	size_t ReadableSize() noexcept;
+	BufferOffset ReadableEnd() noexcept {
+		RefreshReadable();
+		return _consumed;
+	}
 	SequenceView ReadableView() noexcept;
-	SequenceView ReadableView(size_t length) noexcept;
+	SequenceView ReadableView(size_t length) noexcept {
+		ReadCursor cursor;
+		return ReadableView(length, cursor);
+	}
+	SequenceView ReadableView(size_t length, ReadCursor &cursor) noexcept;
 
 	SequenceView Written() const noexcept {
 		return SequenceView {BufferOffset {_head, _head->GetBegin()}, BufferOffset {_tail, _tail->GetEnd()}};
@@ -353,8 +366,8 @@ private:
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
 	BufferOffset FirstReadable() const noexcept;
-	void AddCommitted(size_t size, std::memory_order order = std::memory_order_relaxed) noexcept {
-		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, order);
+	void AddCommitted(size_t size) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_relaxed);
 	}
 
 	std::function<void(SequenceView)> _flush_callback;

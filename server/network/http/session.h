@@ -594,16 +594,15 @@ void HttpSession<Kind>::OnReadDeadline() {
 template<SocketKind Kind>
 yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
   for (;;) {
-    // Observe the readable size ONCE and use it both to decide whether to
-    // parse and as the AwaitMoreBytes threshold. Re-reading ReadableSize() for
-    // the park threshold would race RecvLoop: bytes committed between the parse
-    // decision and the park would inflate `seen`, so the park would wait for
-    // *more* than what just arrived and never reparse the buffered request.
-    const size_t avail = _recv.ReadableSize();
-    if (const size_t parsed = _codec.HeadSize(); avail > parsed) {
+    // One view decides whether to parse and is the AwaitMoreBytes threshold:
+    // taking the threshold later would race RecvLoop, so bytes committed in
+    // between would never wake the park and the buffered request would never
+    // be reparsed.
+    auto unparsed = _recv.ReadableView();
+    const auto seen = unparsed.end().Position();
+    unparsed.RemovePrefix(_codec.HeadSize());
+    if (!unparsed.Empty()) {
       _read_phase.store(ReadPhase::Request, std::memory_order_release);
-      auto unparsed = _recv.ReadableView();
-      unparsed.RemovePrefix(parsed);
       const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
       if (fed.event != H1Event::NeedMore) {
         co_return fed.event;
@@ -612,7 +611,7 @@ yaclib::Task<std::optional<H1Event>> HttpSession<Kind>::ReadHead() {
         continue;
       }
     }
-    if (!co_await AwaitMoreBytes(avail)) {
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return std::nullopt;
     }
   }
@@ -626,11 +625,10 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
     _dechunk.Clear();
     message::Writer writer{_dechunk};
     for (;;) {
-      // Single ReadableSize() observation per iteration (see ReadHead): the
-      // park threshold must match what was inspected, or a body chunk that
-      // arrives between the decode and the park is skipped.
-      const size_t avail = _recv.ReadableSize();
-      if (avail != 0) {
+      // The park threshold is taken before the decode (see ReadHead), or a
+      // body chunk that arrives between the decode and the park is skipped.
+      const auto seen = _recv.ReadableEnd();
+      if (_recv.Readable()) {
         const auto body = _codec.DecodeBody(_recv.Front(), writer);
         _recv.Consume(body.consumed);
         if (body.error) {
@@ -643,7 +641,7 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
           continue;
         }
       }
-      if (!co_await AwaitMoreBytes(avail)) {
+      if (!co_await AwaitMoreBytes(seen)) {
         co_return false;
       }
     }
@@ -653,17 +651,18 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
   }
   const size_t head = _codec.HeadSize();
   const auto length = static_cast<size_t>(_codec.ContentLength());
+  pinned = head + length;
+  message::ReadCursor cursor;
   for (;;) {
-    const size_t avail = _recv.ReadableSize();
-    if (avail >= head + length) {
+    const auto seen = _recv.ReadableEnd();
+    request.body = _recv.ReadableView(pinned, cursor);
+    if (!request.body.Empty()) {
       break;
     }
-    if (!co_await AwaitMoreBytes(avail)) {
+    if (!co_await AwaitMoreBytes(seen)) {
       co_return false;
     }
   }
-  pinned = head + length;
-  request.body = _recv.ReadableView(pinned);
   request.body.RemovePrefix(head);
   co_return true;
 }

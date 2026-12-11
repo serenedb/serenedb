@@ -10,6 +10,8 @@
 
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 enum class TransactionType : uint8_t { INVALID, BEGIN_TRANSACTION, COMMIT, ROLLBACK };
@@ -67,3 +69,24 @@ private:
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t
+customize::enum_name<duckdb::TransactionIsolationLevel>(duckdb::TransactionIsolationLevel value) noexcept {
+	switch (value) {
+	case duckdb::TransactionIsolationLevel::READ_UNCOMMITTED:
+		return "read uncommitted";
+	case duckdb::TransactionIsolationLevel::READ_COMMITTED:
+		return "read committed";
+	case duckdb::TransactionIsolationLevel::REPEATABLE_READ:
+		return "repeatable read";
+	case duckdb::TransactionIsolationLevel::SERIALIZABLE:
+		return "serializable";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

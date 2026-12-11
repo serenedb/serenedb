@@ -98,7 +98,7 @@ static bool OperatorSupportsSerialization(LogicalOperator &op, string &operator_
 	}
 	auto supported = op.SupportSerialization();
 	if (!supported) {
-		operator_name = EnumUtil::ToString(op.type);
+		operator_name = magic_enum::enum_name(op.type);
 	}
 	return supported;
 }

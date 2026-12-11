@@ -282,11 +282,12 @@ class Transport : public TransportBase {
     co_return {};
   }
 
-  // Parks the SessionTask until the recv producer commits bytes beyond `seen`
-  // (false = connection broken). The watermark refresh pairs with the pump's
-  // CommitWrite + RequestRun.
-  yaclib::Task<bool> AwaitMoreBytes(size_t seen) {
-    while (_recv.ReadableSize() <= seen) {
+  // Parks the SessionTask until the recv producer commits bytes beyond `seen`,
+  // the readable end taken before the caller inspected the bytes (false =
+  // connection broken). The refresh pairs with the pump's CommitWrite +
+  // RequestRun.
+  yaclib::Task<bool> AwaitMoreBytes(message::BufferOffset seen) {
+    while (_recv.ReadableEnd() == seen) {
       if (SendBroken()) {
         co_return false;
       }

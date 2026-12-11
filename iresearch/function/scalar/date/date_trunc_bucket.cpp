@@ -267,7 +267,7 @@ ScalarFunction FunctionFor(const ScalarFunctionSet &set, LogicalTypeId input) {
 	case LogicalTypeId::TIME:
 		return *set.functions[3];
 	default:
-		throw InternalException("No bucket function for input type %s", LogicalTypeIdToString(input));
+		throw InternalException("No bucket function for input type %s", magic_enum::enum_name(input));
 	}
 }
 

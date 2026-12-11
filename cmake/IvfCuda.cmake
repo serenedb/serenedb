@@ -1,4 +1,16 @@
-find_package(CUDAToolkit 13.4 REQUIRED)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "SDB_IVF_BUILD_CUDA requires Linux")
+endif()
+
+if(SDB_STATIC)
+    message(
+        FATAL_ERROR
+        "SDB_IVF_BUILD_CUDA needs SDB_STATIC=Off: the CUDA driver is loaded with dlopen"
+    )
+endif()
+
+find_package(CUDAToolkit 13.5 REQUIRED)
+
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
     message(
         FATAL_ERROR

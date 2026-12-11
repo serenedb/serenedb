@@ -85,6 +85,9 @@ int H1Codec::OnUrl(llhttp_t* parser, const char* at, size_t length) {
 }
 
 int H1Codec::OnHeaderField(llhttp_t* parser, const char* at, size_t length) {
+  if ((parser->flags & F_TRAILING) != 0) {
+    return HPE_OK;
+  }
   auto* self = static_cast<H1Codec*>(parser->data);
   if (self->_last_was_value || self->_ranges.empty()) {
     self->_ranges.emplace_back();
@@ -94,6 +97,9 @@ int H1Codec::OnHeaderField(llhttp_t* parser, const char* at, size_t length) {
 }
 
 int H1Codec::OnHeaderValue(llhttp_t* parser, const char* at, size_t length) {
+  if ((parser->flags & F_TRAILING) != 0) {
+    return HPE_OK;
+  }
   auto* self = static_cast<H1Codec*>(parser->data);
   self->_last_was_value = true;
   return self->Extend(self->_ranges.back().value, at, length);

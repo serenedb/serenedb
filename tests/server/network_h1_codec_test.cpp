@@ -78,7 +78,6 @@ struct Connection {
   explicit Connection(size_t chunk = 4096, H1Limits limits = {})
     : codec{limits}, recv{chunk, chunk} {}
 
-  // Feeds `input` in writes of `step` bytes, parsing like HttpSession does.
   HeadResult ReadHead(std::string_view input, size_t step = 4096) {
     HeadResult result;
     for (;;) {
@@ -230,6 +229,27 @@ TEST(NetworkH1Codec, DecodeChunkedBody) {
   }
   writer.Commit(false);
   EXPECT_EQ(Flatten(out.Written()), "hello world");
+}
+
+TEST(NetworkH1Codec, DecodeChunkedBodyWithTrailers) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  connection.recv.Consume(result.head_size);
+
+  sdb::message::Buffer out{256, 4096};
+  sdb::message::Writer writer{out};
+  const std::string body =
+    "5\r\nhello\r\n0\r\nX-Checksum: abc\r\nX-Trailer-Two: "
+    "0123456789abcdef0123456789abcdef\r\n\r\n";
+  const auto step = connection.codec.DecodeBody(body, writer);
+  ASSERT_FALSE(step.error);
+  EXPECT_TRUE(step.done);
+  EXPECT_EQ(step.consumed, body.size());
+  writer.Commit(false);
+  EXPECT_EQ(Flatten(out.Written()), "hello");
+  EXPECT_EQ(result.request.Header("x-checksum"), "");
 }
 
 TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {

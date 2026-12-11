@@ -284,7 +284,7 @@ string CSVReaderOptions::ToString(const String &current_file_path) const {
 	auto &header = dialect_options.header;
 	auto &date_format = dialect_options.date_format.at(LogicalType::DATE);
 	auto &timestamp_format = dialect_options.date_format.at(LogicalType::TIMESTAMP);
-	return absl::StrCat("  file = ", current_file_path.ToStdString(),
+	return absl::StrCat("  file = ", current_file_path.AsView(),
 	                    "\n  delimiter = ", delimiter.FormatValue(), " ", delimiter.FormatSet(),
 	                    "\n  quote = ", quote.FormatValue(), " ", quote.FormatSet(),
 	                    "\n  escape = ", escape.FormatValue(), " ", escape.FormatSet(),

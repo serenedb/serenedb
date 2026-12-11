@@ -155,9 +155,7 @@ IcebergTableSchema::GetFromPath(const vector<Identifier> &path, optional_ptr<opt
 			}
 			throw InvalidInputException(
 			    "Column path %s points to child of variant column %s - but no name_offset is provided",
-			    absl::StrJoin(path, ".",
-			                  [](string *out, const Identifier &part) { out->append(part.GetIdentifierName()); }),
-			    res.get().name);
+			    absl::StrJoin(path, ".", IdentifierNameFormatter()), res.get().name);
 		}
 		auto next_child = column.GetChild(path[i].GetIdentifierName());
 		if (!next_child) {

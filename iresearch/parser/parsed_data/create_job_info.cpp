@@ -31,7 +31,7 @@ vector<unique_ptr<SQLStatement>> CreateJobInfo::CopyBody(const vector<unique_ptr
 	return result;
 }
 
-void CreateJobInfo::SetBody(const string &sql) {
+void CreateJobInfo::SetBody(std::string_view sql) {
 	auto parser = Parser::GetBuiltinParser();
 	parser.ParseQuery(sql);
 	body = std::move(parser.statements);

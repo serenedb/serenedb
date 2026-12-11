@@ -851,10 +851,7 @@ unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
 				throw BinderException(
 				    *unpivot_expr,
 				    "UNPIVOT clause must contain exactly one column - expression \"%s\" contains multiple (%s)",
-				    unpivot_expr->ToString(),
-				    absl::StrJoin(result, ", ", [](string *out, const Identifier &name) {
-					    out->append(name.GetIdentifierName());
-				    }));
+				    unpivot_expr->ToString(), absl::StrJoin(result, ", ", IdentifierNameFormatter()));
 			}
 			handled_columns.insert(result[0]);
 			entry.column_names.push_back(std::move(result[0]));

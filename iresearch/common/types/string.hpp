@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <cstring>
 
 #include "iresearch/common/numeric_utils.hpp"
@@ -229,6 +230,10 @@ public:
 			return std::string(buf, size());
 		}
 		return std::string(ptr, size());
+	}
+
+	std::string_view AsView() const {
+		return {data(), size()};
 	}
 
 	static uint32_t SafeStrLen(const char *data) {

@@ -94,11 +94,7 @@ string BoundFunctionExpression::ToString() const {
 	}
 
 	// standard function call
-	return absl::StrCat(SQLIdentifier::ToString(function_name), "(",
-	                    absl::StrJoin(children, ", ",
-	                                  [](string *out, const unique_ptr<Expression> &child) {
-		                                  out->append(child->ToString());
-	                                  }),
+	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(children, ", ", ToStringFormatter()),
 	                    ")");
 }
 

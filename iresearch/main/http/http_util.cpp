@@ -60,11 +60,11 @@ void HTTPHeaders::Append(string key, string value) {
 	}
 }
 
-bool HTTPHeaders::HasHeader(const string &key) const {
-	return headers.find(key) != headers.end();
+bool HTTPHeaders::HasHeader(std::string_view key) const {
+	return headers.contains(key);
 }
 
-string HTTPHeaders::GetHeaderValue(const string &key) const {
+const string &HTTPHeaders::GetHeaderValue(std::string_view key) const {
 	auto entry = headers.find(key);
 	if (entry == headers.end()) {
 		throw InternalException("Header value not found");
@@ -72,12 +72,12 @@ string HTTPHeaders::GetHeaderValue(const string &key) const {
 	return entry->second;
 }
 
-HTTPHeaders::header_values_t HTTPHeaders::GetHeaderValues(const string &key) const {
+std::span<const string> HTTPHeaders::GetHeaderValues(std::string_view key) const {
 	auto repeated_entry = repeated_headers.find(key);
 	if (repeated_entry != repeated_headers.end()) {
 		return repeated_entry->second;
 	}
-	return {GetHeaderValue(key)};
+	return {&GetHeaderValue(key), 1};
 }
 
 HTTPResponse::HTTPResponse(HTTPStatusCode code) : status(code) {
@@ -85,11 +85,11 @@ HTTPResponse::HTTPResponse(HTTPStatusCode code) : status(code) {
 
 HTTPResponse::~HTTPResponse() = default;
 
-bool HTTPResponse::HasHeader(const string &key) const {
+bool HTTPResponse::HasHeader(std::string_view key) const {
 	return headers.HasHeader(key);
 }
 
-string HTTPResponse::GetHeaderValue(const string &key) const {
+const string &HTTPResponse::GetHeaderValue(std::string_view key) const {
 	return headers.GetHeaderValue(key);
 }
 

@@ -756,7 +756,7 @@ static bool TryParseNonNegativeSeconds(std::string_view input, int64_t &result) 
 
 // Commas inside RFC quoted-strings (e.g., no-cache="a,b") are also split; the resulting
 // fragments are either unparseable (ignored) or match a directive name (conservative).
-static HTTPHeaders::header_values_t GetCacheControlValues(const HTTPHeaders &headers) {
+static std::span<const string> GetCacheControlValues(const HTTPHeaders &headers) {
 	if (!headers.HasHeader("Cache-Control")) {
 		return {};
 	}
@@ -951,7 +951,7 @@ public:
 		if (!headers.HasHeader("Content-Range")) {
 			return {};
 		}
-		const auto content_range = headers.GetHeaderValue("Content-Range");
+		const auto &content_range = headers.GetHeaderValue("Content-Range");
 		auto range_find = content_range.find('/');
 		if (range_find == string::npos || content_range.size() < range_find + 1) {
 			return {};
@@ -1087,8 +1087,7 @@ HTTPMetadataCacheEntry HTTPFileHandle::ReadFileInfo(const HTTPResponse &response
 	result.cache_valid_until = GetCacheValidUntil();
 	result.object_version = ReadObjectVersion(response.headers);
 	if (response.headers.HasHeader("Accept-Ranges")) {
-		auto accept_ranges = response.headers.GetHeaderValue("Accept-Ranges");
-		StringUtil::Trim(accept_ranges);
+		const auto accept_ranges = absl::StripAsciiWhitespace(response.headers.GetHeaderValue("Accept-Ranges"));
 		if (StringUtil::CIEquals(accept_ranges, "bytes")) {
 			file_state->MarkRangeRequestsSupported();
 		}

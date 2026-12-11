@@ -9,18 +9,15 @@ DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE)
 }
 
 string DeleteQueryNode::ToString() const {
-	const auto table_formatter = [](std::string *out, const unique_ptr<TableRef> &target) {
-		out->append(target->ToString());
-	};
 	if (is_truncate) {
 		return absl::StrCat("TRUNCATE ",
 		                    truncate_group.empty() ? table->ToString()
-		                                           : absl::StrJoin(truncate_group, ", ", table_formatter),
+		                                           : absl::StrJoin(truncate_group, ", ", ToStringFormatter()),
 		                    truncate_restart_identity ? " RESTART IDENTITY" : "", truncate_cascade ? " CASCADE" : "");
 	}
 	auto result = absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString());
 	if (!using_clauses.empty()) {
-		absl::StrAppend(&result, " USING ", absl::StrJoin(using_clauses, ", ", table_formatter));
+		absl::StrAppend(&result, " USING ", absl::StrJoin(using_clauses, ", ", ToStringFormatter()));
 	}
 	if (condition) {
 		absl::StrAppend(&result, " WHERE ", condition->ToString());

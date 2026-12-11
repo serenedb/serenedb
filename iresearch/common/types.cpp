@@ -455,10 +455,7 @@ static string TypeModifierListToString(const vector<LogicalTypeModifier> &mod_li
 	if (mod_list.empty()) {
 		return string();
 	}
-	return absl::StrCat("(",
-	                    absl::StrJoin(mod_list, ", ",
-	                                  [](string *out, const LogicalTypeModifier &mod) { out->append(mod.ToString()); }),
-	                    ")");
+	return absl::StrCat("(", absl::StrJoin(mod_list, ", ", ToStringFormatter()), ")");
 }
 
 string LogicalType::ToString() const {
@@ -647,7 +644,7 @@ LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
 	return type.id();
 }
 
-LogicalType TransformStringToLogicalType(const string &str, ClientContext &context) {
+LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context) {
 	return TypeManager::Get(context).ParseLogicalType(str, context);
 }
 

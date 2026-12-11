@@ -232,10 +232,10 @@ public:
 	//! Helper function to parse two digits from a string (e.g. "30" -> 30, "03" -> 3, "3" -> 3)
 	DUCKDB_API static bool ParseDoubleDigit(const char *buf, idx_t len, idx_t &pos, int32_t &result);
 
-	DUCKDB_API static string FormatError(const string &str);
+	DUCKDB_API static string FormatError(std::string_view str);
 	DUCKDB_API static string FormatError(string_t str);
 
-	DUCKDB_API static string RangeError(const string &str);
+	DUCKDB_API static string RangeError(std::string_view str);
 	DUCKDB_API static string RangeError(string_t str);
 
 private:

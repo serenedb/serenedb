@@ -90,14 +90,11 @@ string Settings::ConfigNameToSQL(std::string_view name) {
 		return {};
 	}
 	absl::ConsumeSuffix(&name, ".");
-	return absl::StrJoin(absl::StrSplit(name, '.'), ".", [](string *out, std::string_view part) {
-		absl::StrAppend(out, SQLIdentifier::ToString(string(part)));
-	});
+	return absl::StrJoin(absl::StrSplit(name, '.'), ".", SQLIdentifierFormatter());
 }
 
 Identifier Settings::PathName(const vector<Identifier> &path) {
-	return Identifier(absl::StrJoin(
-	    path, ".", [](string *out, const Identifier &part) { absl::StrAppend(out, part.GetIdentifierName()); }));
+	return Identifier(absl::StrJoin(path, ".", IdentifierNameFormatter()));
 }
 
 string Settings::ConfigToSQL(std::string_view entry) {
@@ -112,7 +109,7 @@ string Settings::ConfigToSQL(std::string_view entry) {
 		absl::StrAppend(&result, " TO ", SQLString::ToString(value));
 		return result;
 	}
-	auto paths = CatalogSearchEntry::ParseList(string(value));
+	auto paths = CatalogSearchEntry::ParseList(value);
 	if (paths.empty()) {
 		result += " TO ''";
 		return result;

@@ -50,10 +50,10 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 	return ExceptionFormatValue::Format(error, values);
 }
 
-InvalidInputException ErrorManager::InvalidUnicodeError(const String &input, const string &context) {
+InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
 	UnicodeInvalidReason reason;
 	size_t pos;
-	auto unicode = Utf8Proc::Analyze(const_char_ptr_cast(input.c_str()), input.size(), &reason, &pos);
+	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
 	if (unicode != UnicodeType::INVALID) {
 		return InvalidInputException(
 		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));

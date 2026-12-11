@@ -121,8 +121,7 @@ vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index
 vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const vector<Value> &set,
                                              const BoundStatement &bound_statement, const Identifier &option_name) {
 	// Parse
-	const auto order_by_clause = absl::StrJoin(
-	    set, ", ", [](string *out, const Value &value) { absl::StrAppend(out, value.ToString()); });
+	const auto order_by_clause = absl::StrJoin(set, ", ", ToStringFormatter());
 	auto parsed_orders = Parser(binder.context).ParseOrderList(order_by_clause);
 
 	// Bind

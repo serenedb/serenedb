@@ -77,13 +77,13 @@ bool DefaultCasts::NopCast(Vector &source, Vector &result, idx_t count, CastPara
 	return true;
 }
 
-void HandleCastError::AssignError(const string &error_message, CastParameters &parameters,
+void HandleCastError::AssignError(std::string_view error_message, CastParameters &parameters,
                                   std::string_view error_subtype) {
 	AssignError(error_message, parameters.error_message, parameters.cast_source, parameters.query_location,
 	            error_subtype);
 }
 
-void HandleCastError::AssignError(const string &error_message, string *error_message_ptr,
+void HandleCastError::AssignError(std::string_view error_message, string *error_message_ptr,
                                   optional_ptr<const Expression> cast_source, QueryLocation error_location,
                                   std::string_view error_subtype) {
 	std::string_view column_prefix;

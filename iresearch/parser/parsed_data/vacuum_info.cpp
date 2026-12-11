@@ -22,9 +22,7 @@ string VacuumInfo::ToString() const {
 	const bool has_columns = ref && !columns.empty();
 	string names;
 	if (has_columns) {
-		names = absl::StrJoin(columns, ", ", [](string *out, const Identifier &column) {
-			absl::StrAppend(out, SQLIdentifier::ToString(column));
-		});
+		names = absl::StrJoin(columns, ", ", SQLIdentifierFormatter());
 	}
 	return absl::StrCat("VACUUM", options.analyze ? " ANALYZE" : "", ref ? " " : "", ref ? ref->ToString() : string(),
 	                    has_columns ? "(" : "", names, has_columns ? ")" : "", ";");

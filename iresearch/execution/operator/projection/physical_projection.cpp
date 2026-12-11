@@ -54,9 +54,7 @@ bool PhysicalProjection::ParallelOperator() const {
 
 InsertionOrderPreservingMap<string> PhysicalProjection::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["__projections__"] = absl::StrJoin(select_list, "\n", [](string *out, const unique_ptr<Expression> &expr) {
-		absl::StrAppend(out, expr->GetName().GetIdentifierName());
-	});
+	result["__projections__"] = absl::StrJoin(select_list, "\n", ExpressionNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

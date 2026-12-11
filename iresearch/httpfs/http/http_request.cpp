@@ -105,7 +105,7 @@ unique_ptr<HTTPResponse> HTTPFileSystem::RunGetRequest(HTTPFileHandle &hfh, cons
 		    download.Reset();
 		    optional_idx content_length;
 		    if (response.HasHeader("Content-Length")) {
-			    const auto value = response.GetHeaderValue("Content-Length");
+			    const auto &value = response.GetHeaderValue("Content-Length");
 			    idx_t length = 0;
 			    // Grow the buffer incrementally when Content-Length is not numeric.
 			    if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), length, STRTO_SYNTAX).ec ==
@@ -204,7 +204,7 @@ private:
 		if (!response.HasHeader("Content-Length")) {
 			return true;
 		}
-		const auto value = response.GetHeaderValue("Content-Length");
+		const auto &value = response.GetHeaderValue("Content-Length");
 		idx_t content_length = 0;
 		if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), content_length, STRTO_SYNTAX)
 		        .ec != std::errc {}) {
@@ -351,7 +351,7 @@ void HTTPFileSystem::ValidateResponseVersion(HTTPFileHandle &hfh, const HTTPRead
 	if (!read_config.validate_etag || read_config.etag.empty() || !response.HasHeader("ETag")) {
 		return;
 	}
-	auto response_etag = response.GetHeaderValue("ETag");
+	const auto &response_etag = response.GetHeaderValue("ETag");
 	if (response_etag.empty() || StripETagQuotes(response_etag) == StripETagQuotes(read_config.etag)) {
 		return;
 	}

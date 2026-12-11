@@ -180,7 +180,7 @@ void Binder::UseFunctionSearchPath(const vector<string> &config, const Catalog &
 		}
 	}
 	if (!config.empty()) {
-		paths = CatalogSearchEntry::ParseList(string(Settings::ConfigValue(config.front())));
+		paths = CatalogSearchEntry::ParseList(Settings::ConfigValue(config.front()));
 		for (auto &path : paths) {
 			if (path.GetCatalog().empty()) {
 				path.SetCatalog(database);

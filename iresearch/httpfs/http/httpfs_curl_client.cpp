@@ -795,8 +795,8 @@ private:
 				if (header.first == "__RESPONSE_STATUS__") {
 					continue;
 				}
-				for (auto &value : response_headers.GetHeaderValues(header.first)) {
-					response->headers.Append(header.first, std::move(value));
+				for (const auto &value : response_headers.GetHeaderValues(header.first)) {
+					response->headers.Append(header.first, value);
 				}
 			}
 		}

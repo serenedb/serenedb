@@ -77,7 +77,7 @@ string RoleSpec::ToString() const {
 }
 
 string RoleSpec::ToString(const vector<RoleSpec> &roles) {
-	return absl::StrJoin(roles, ", ", [](string *out, const RoleSpec &role) { absl::StrAppend(out, role.ToString()); });
+	return absl::StrJoin(roles, ", ", ToStringFormatter());
 }
 
 string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,

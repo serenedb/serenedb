@@ -613,10 +613,7 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 		if (!naming) {
 			return absl::StrCat(ObjectNounOf(object->type), " ", object->name.GetIdentifierName());
 		}
-		return absl::StrCat(naming->noun, " ",
-		                    absl::StrJoin(naming->name, ".", [](string *out, const Identifier &part) {
-			                    out->append(part.GetIdentifierName());
-		                    }));
+		return absl::StrCat(naming->noun, " ", absl::StrJoin(naming->name, ".", IdentifierNameFormatter()));
 	};
 	switch (denial) {
 	case Denial::Privilege:

@@ -19,7 +19,7 @@ const CastFunctionSet &TypeManager::GetCastFunctions() const {
 	return *cast_functions;
 }
 
-static LogicalType TransformStringToUnboundType(const string &str, ClientContext &context) {
+static LogicalType TransformStringToUnboundType(std::string_view str, ClientContext &context) {
 	if (StringUtil::CIEquals(str, "null")) {
 		return LogicalType::SQLNULL;
 	}
@@ -84,7 +84,7 @@ static LogicalType TransformStringToUnboundType(const string &str, ClientContext
 	return column_list.GetColumn(LogicalIndex(0)).Type();
 }
 
-LogicalType TypeManager::ParseLogicalType(const string &type_str, ClientContext &context) const {
+LogicalType TypeManager::ParseLogicalType(std::string_view type_str, ClientContext &context) const {
 	auto type = TransformStringToUnboundType(type_str, context);
 	if (type.IsUnbound()) {
 		if (!context.transaction.HasActiveTransaction()) {

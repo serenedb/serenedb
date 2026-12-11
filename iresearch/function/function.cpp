@@ -364,8 +364,7 @@ string Function::CallToString(const Identifier &catalog_name, const Identifier &
                               const vector<LogicalType> &arguments,
                               const vector<pair<Identifier, LogicalType>> &named_arguments,
                               const LogicalType &varargs) {
-	const auto positional = absl::StrJoin(
-	    arguments, ", ", [](string *out, const LogicalType &arg) { absl::StrAppend(out, arg.ToString()); });
+	const auto positional = absl::StrJoin(arguments, ", ", ToStringFormatter());
 	const auto named =
 	    absl::StrJoin(named_arguments, ", ", [](string *out, const pair<Identifier, LogicalType> &arg) {
 		    absl::StrAppend(out, SQLQuotedIdentifier::ToString(arg.first), " := ", arg.second.ToString());

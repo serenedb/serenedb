@@ -19,6 +19,7 @@
 #include "iresearch/common/multi_file/union_by_name.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -611,7 +612,7 @@ virtual_column_map_t MultiFileReader::FileRowNumberColumns(ClientContext &, opti
 // or hive partitioning columns. `hive_partitions` is a caller-owned lazy cache.
 static bool TryResolvePreOpenConstant(column_t column_id, const OpenFileInfo &file, idx_t file_list_idx,
                                       const MultiFileReaderBindData &reader_bind, const MultiFileOptions &file_options,
-                                      ClientContext &context, std::map<string, string> &hive_partitions,
+                                      ClientContext &context, absl::btree_map<string, string> &hive_partitions,
                                       bool &hive_partitions_parsed, Value &out_constant) {
 	if ((reader_bind.filename_idx.IsValid() && column_id == reader_bind.filename_idx.GetIndex()) ||
 	    column_id == MultiFileReader::COLUMN_IDENTIFIER_FILENAME) {
@@ -657,7 +658,7 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 			name_map[column.name.GetIdentifierName()] = col_idx;
 		}
 	}
-	std::map<string, string> hive_partitions;
+	absl::btree_map<string, string> hive_partitions;
 	bool hive_partitions_parsed = false;
 	Value pre_open_constant;
 	for (idx_t i = 0; i < global_column_ids.size(); i++) {
@@ -1025,7 +1026,7 @@ bool MultiFileReader::CanSkipFileFromFilters(ClientContext &context, const OpenF
 		return false;
 	}
 
-	std::map<string, string> hive_partitions;
+	absl::btree_map<string, string> hive_partitions;
 	bool hive_partitions_parsed = false;
 	Value constant;
 
@@ -1208,14 +1209,14 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 		AutoDetectHiveTypesInternal(files, context);
 	}
 }
-void MultiFileOptions::VerifyHiveTypesArePartitions(const std::map<string, string> &partitions) const {
+void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<string, string> &partitions) const {
 	for (auto &hive_type : hive_types_schema) {
 		if (partitions.find(hive_type.first) == partitions.end()) {
 			throw InvalidInputException("Unknown hive_type: \"%s\" does not appear to be a partition", hive_type.first);
 		}
 	}
 }
-LogicalType MultiFileOptions::GetHiveLogicalType(const string &hive_partition_column) const {
+LogicalType MultiFileOptions::GetHiveLogicalType(std::string_view hive_partition_column) const {
 	if (!hive_types_schema.empty()) {
 		auto it = hive_types_schema.find(hive_partition_column);
 		if (it != hive_types_schema.end()) {
@@ -1256,7 +1257,8 @@ bool MultiFileOptions::AnySet() const {
 	return filename || hive_partitioning || union_by_name || !schema.empty();
 }
 
-Value MultiFileOptions::GetHivePartitionValue(const string &value, const string &key, ClientContext &context) const {
+Value MultiFileOptions::GetHivePartitionValue(std::string_view value, std::string_view key,
+                                              ClientContext &context) const {
 	auto it = hive_types_schema.find(key);
 	if (it == hive_types_schema.end()) {
 		return HivePartitioning::GetValue(context, key, value, LogicalType::VARCHAR);

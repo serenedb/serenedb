@@ -34,10 +34,6 @@
 
 namespace duckdb {
 
-static void AppendIdentifierName(string *out, const Identifier &identifier) {
-	out->append(identifier.GetIdentifierName());
-}
-
 IcebergSchemaEntry::IcebergSchemaEntry(Catalog &catalog, CreateSchemaInfo &info)
     : SchemaCatalogEntry(catalog, info),
       namespace_items(IRCAPI::ParseSchemaName(info.SchemaName().GetIdentifierName())), exists(true), tables(*this) {
@@ -660,7 +656,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (!column_p) {
 			throw BinderException("Table \"%s\" does not have a column with name \"%s\"",
 			                      table_entry.name.GetIdentifierName(),
-			                      absl::StrJoin(column_path, ".", AppendIdentifierName));
+			                      absl::StrJoin(column_path, ".", IdentifierNameFormatter()));
 		}
 		auto &column = *column_p;
 		VerifySchemaEvolution(updated_table.table_metadata, column, change_type_info.target_type);
@@ -855,7 +851,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (!parent_p) {
 			throw CatalogException(
 			    "The parent column ('%s') does not exist on the table '%s', ADD COLUMN failed to add a new field",
-			    absl::StrJoin(parent_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(parent_path, ".", IdentifierNameFormatter()), table_entry.name.GetIdentifierName());
 		}
 		auto &parent = *parent_p;
 
@@ -866,19 +862,19 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') already exists on the table '%s', ADD COLUMN failed to add a new field",
-			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", IdentifierNameFormatter()), table_entry.name.GetIdentifierName());
 		}
 
 		if (parent.type.id() != LogicalTypeId::STRUCT) {
 			throw CatalogException("Can't add field '%s' to column '%s', because the parent is not a struct (type: %s)",
 			                       new_field.GetName().GetIdentifierName(),
-			                       absl::StrJoin(parent_path, ".", AppendIdentifierName), parent.type.ToString());
+			                       absl::StrJoin(parent_path, ".", IdentifierNameFormatter()), parent.type.ToString());
 		}
 
 		auto &last_column_id = updated_table.table_metadata.last_column_id;
 		if (!last_column_id.IsValid()) {
 			throw InvalidConfigurationException("No last_column_id when trying to ADD COLUMN %s",
-			                                    absl::StrJoin(column_path, ".", AppendIdentifierName));
+			                                    absl::StrJoin(column_path, ".", IdentifierNameFormatter()));
 		}
 		auto field_id = last_column_id.GetIndex() + 1;
 		auto next_field_id = [&field_id]() -> idx_t {
@@ -904,7 +900,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		auto column_p = new_schema->GetMutableFromPath(column_path, nullptr);
 		if (!column_p) {
 			throw CatalogException("The column ('%s') doesn't exist on the table '%s', RENAME COLUMN failed",
-			                       absl::StrJoin(column_path, ".", AppendIdentifierName),
+			                       absl::StrJoin(column_path, ".", IdentifierNameFormatter()),
 			                       table_entry.name.GetIdentifierName());
 		}
 
@@ -924,7 +920,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (existing_column) {
 			throw CatalogException(
 			    "The column ('%s') already exists on the table '%s', RENAME COLUMN failed to rename the field",
-			    absl::StrJoin(new_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(new_path, ".", IdentifierNameFormatter()), table_entry.name.GetIdentifierName());
 		}
 		column_p->name = new_name.GetIdentifierName();
 		column_p->RewriteType();
@@ -954,7 +950,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') doesnt exist on the table '%s', DROP COLUMN failed to remove the field",
-			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", IdentifierNameFormatter()), table_entry.name.GetIdentifierName());
 		}
 		auto &parent = *parent_p;
 		auto child = parent.GetChild(column_path.back().GetIdentifierName());
@@ -964,7 +960,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') doesnt exist on the table '%s', DROP COLUMN failed to remove the field",
-			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", IdentifierNameFormatter()), table_entry.name.GetIdentifierName());
 		}
 		if (parent.type.id() != LogicalTypeId::STRUCT) {
 			throw CatalogException("Cannot drop field %s from column %s - it's not a struct", column_path.back(),
@@ -973,7 +969,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 
 		if (parent.GetChildCount() == 1) {
 			throw CatalogException("Can't drop field '%s' because it's the last field of the STRUCT!",
-			                       absl::StrJoin(column_path, ".", AppendIdentifierName));
+			                       absl::StrJoin(column_path, ".", IdentifierNameFormatter()));
 		}
 		parent.RemoveChild(child->name);
 		IntroduceNewSchema(updated_table, transaction_data, new_schema);

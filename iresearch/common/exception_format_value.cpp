@@ -61,16 +61,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const Identifier &v
 }
 
 template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLString &value) {
-	return SQLString::ToString(value.raw_string);
-}
-
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const SQLIdentifier &value) {
-	return SQLIdentifier::ToString(value.raw_string);
-}
-
-template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const char *const &value) {
 	return ExceptionFormatValue(string(value));
 }

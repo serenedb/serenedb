@@ -66,9 +66,9 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_n
 				                      "or '%s.%s')",
 				                      column_name,
 				                      MinimumUniqueAlias(result->GetBindingAlias(), binding.GetBindingAlias()),
-				                      SQLIdentifier(column_name),
+				                      SQLIdentifier::ToString(column_name),
 				                      MinimumUniqueAlias(binding.GetBindingAlias(), result->GetBindingAlias()),
-				                      SQLIdentifier(column_name));
+				                      SQLIdentifier::ToString(column_name));
 			}
 			result = &binding;
 		}

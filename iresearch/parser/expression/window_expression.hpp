@@ -175,14 +175,8 @@ public:
 		}
 	}
 
-	template <class T, class BASE, class ORDER_NODE>
-	static string ToString(const T &entry, const string &qualification, const string &function_name) {
-		const auto expression_formatter = [](std::string *out, const unique_ptr<BASE> &expression) {
-			out->append(expression->ToString());
-		};
-		const auto order_formatter = [](std::string *out, const ORDER_NODE &order) {
-			out->append(order.ToString());
-		};
+	template <class T>
+	static string ToString(const T &entry, std::string_view qualification, std::string_view function_name) {
 		// Start with function call - the qualification (if any) already ends in a "."
 		auto result = absl::StrCat(qualification, function_name, "(");
 
@@ -190,19 +184,17 @@ public:
 		if constexpr (std::is_same_v<T, WindowExpression>) {
 			auto &children = entry.GetArguments();
 			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                absl::StrJoin(children, ", ", [](std::string *out, const FunctionArgument &child) {
-				                out->append(child.ToString());
-			                }));
+			                absl::StrJoin(children, ", ", ToStringFormatter()));
 		} else {
 			auto &children = entry.GetChildren();
 			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
-			                absl::StrJoin(children, ", ", expression_formatter));
+			                absl::StrJoin(children, ", ", ToStringFormatter()));
 		}
 
 		// ORDER BY arguments
 		auto &arg_orders = entry.ArgOrders();
 		if (!arg_orders.empty()) {
-			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(arg_orders, ", ", order_formatter));
+			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(arg_orders, ", ", ToStringFormatter()));
 		}
 
 		// IGNORE NULLS
@@ -221,14 +213,14 @@ public:
 		// Partitions
 		auto &partitions = entry.Partitions();
 		if (!partitions.empty()) {
-			absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(partitions, ", ", expression_formatter));
+			absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(partitions, ", ", ToStringFormatter()));
 			sep = " ";
 		}
 
 		// Orders
 		auto &orders = entry.OrderBy();
 		if (!orders.empty()) {
-			absl::StrAppend(&result, sep, "ORDER BY ", absl::StrJoin(orders, ", ", order_formatter));
+			absl::StrAppend(&result, sep, "ORDER BY ", absl::StrJoin(orders, ", ", ToStringFormatter()));
 			sep = " ";
 		}
 

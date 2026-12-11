@@ -85,15 +85,15 @@ static string CastExceptionText(SRC input, const LogicalType &target_type) {
 	if constexpr (std::is_same<SRC, string_t>::value) {
 		return CastStringExceptionText(ConvertToString::Operation<SRC>(input), target_type.ToString());
 	}
-	return StringUtil::Format("Type %s with value %s can't be cast to the destination type %s",
-	                          magic_enum::enum_name(GetTypeId<SRC>()), ConvertToString::Operation<SRC>(input),
-	                          target_type.ToString());
+	return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
+	                    ConvertToString::Operation<SRC>(input), " can't be cast to the destination type ",
+	                    target_type.ToString());
 }
 
 template <class SRC>
 static string CastExceptionText(SRC input, const LogicalType &source_type, const LogicalType &target_type) {
-	return StringUtil::Format("Type %s with value %s can't be cast to the destination type %s", source_type.ToString(),
-	                          ConvertToString::Operation<SRC>(input), target_type.ToString());
+	return absl::StrCat("Type ", source_type.ToString(), " with value ", ConvertToString::Operation<SRC>(input),
+	                    " can't be cast to the destination type ", target_type.ToString());
 }
 
 struct Cast {
@@ -111,9 +111,9 @@ struct HandleCastError {
 	static constexpr std::string_view NUMERIC_VALUE_OUT_OF_RANGE = "NUMERIC_VALUE_OUT_OF_RANGE";
 	static constexpr std::string_view FEATURE_NOT_SUPPORTED = "FEATURE_NOT_SUPPORTED";
 
-	static void AssignError(const string &error_message, CastParameters &parameters,
+	static void AssignError(std::string_view error_message, CastParameters &parameters,
 	                        std::string_view error_subtype = std::string_view());
-	static void AssignError(const string &error_message, string *error_message_ptr,
+	static void AssignError(std::string_view error_message, string *error_message_ptr,
 	                        optional_ptr<const Expression> cast_source = nullptr,
 	                        QueryLocation error_location = QueryLocation(),
 	                        std::string_view error_subtype = std::string_view());

@@ -41,8 +41,8 @@ void ResourceDeleter::Delete() {
 	// On a separate internal connection, since the current connection's context lock is held.
 	Connection con(db);
 	auto result = con.Query(sql);
-	DUCKDB_LOG(db, ExternalResourceLogType, resource_type, resource_name, string("destroy"),
-	           result->HasError() ? result->GetError() : string(),
+	DUCKDB_LOG(db, ExternalResourceLogType, resource_type, resource_name, "destroy",
+	           result->HasError() ? std::string_view(result->GetError()) : std::string_view(),
 	           Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>()));
 	if (result->HasError()) {
 		// A failed teardown is a leak, so fail loudly and say how to retry it manually.

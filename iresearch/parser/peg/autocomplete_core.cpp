@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-string GetSuggestionType(SuggestionState type) {
+std::string_view GetSuggestionType(SuggestionState type) {
 	switch (type) {
 	case SuggestionState::SUGGEST_KEYWORD:
 		return "keyword";
@@ -138,8 +138,8 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		if (suggestion.extra_char != '\0') {
 			result += suggestion.extra_char;
 		}
-		string type = GetSuggestionType(suggestion.suggestion_type);
-		results.emplace_back(std::move(result), suggestion.suggestion_pos, std::move(type), suggestion.score.GetIndex(),
+		results.emplace_back(std::move(result), suggestion.suggestion_pos,
+		                     string {GetSuggestionType(suggestion.suggestion_type)}, suggestion.score.GetIndex(),
 		                     suggestion.extra_char);
 	}
 	return results;

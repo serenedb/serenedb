@@ -202,7 +202,7 @@ shared_ptr<HTTPState> HTTPState::TryGetState(optional_ptr<FileOpener> opener) {
 	return nullptr;
 }
 
-void HTTPState::WriteProfilingInformation(std::ostream &ss) {
+void HTTPState::WriteProfilingInformation(std::string *out) {
 	auto counters = GetCounters();
 	string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(counters.total_bytes_received));
 	string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(counters.total_bytes_sent));
@@ -215,21 +215,13 @@ void HTTPState::WriteProfilingInformation(std::ostream &ss) {
 	string patch = absl::StrCat("#PATCH: ", counters.patch_count);
 
 	constexpr idx_t TOTAL_BOX_WIDTH = 39;
-	ss << "┌─────────────────────────────────────┐\n";
-	ss << "│┌───────────────────────────────────┐│\n";
-	ss << "││" << QueryProfiler::DrawPadded("HTTPFS HTTP Stats", TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││                                   ││\n";
-	ss << "││" << QueryProfiler::DrawPadded(read, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(written, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(head, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(get, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(put, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(post, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(del, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(options, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(patch, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "│└───────────────────────────────────┘│\n";
-	ss << "└─────────────────────────────────────┘\n";
+	const auto row = [](std::string_view text) { return QueryProfiler::DrawPadded(text, TOTAL_BOX_WIDTH - 4); };
+	absl::StrAppend(out, "┌─────────────────────────────────────┐\n", "│┌───────────────────────────────────┐│\n",
+	                "││", row("HTTPFS HTTP Stats"), "││\n", "││                                   ││\n",
+	                "││", row(read), "││\n", "││", row(written), "││\n", "││", row(head), "││\n",
+	                "││", row(get), "││\n", "││", row(put), "││\n", "││", row(post), "││\n",
+	                "││", row(del), "││\n", "││", row(options), "││\n", "││", row(patch), "││\n",
+	                "│└───────────────────────────────────┘│\n", "└─────────────────────────────────────┘\n");
 }
 
 bool HTTPState::RunCredentialRefresh(const std::function<bool()> &callback) {

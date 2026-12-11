@@ -92,10 +92,7 @@ string CopyInfo::TablePartToString() const {
 
 	// (c1, c2, ..)
 	if (!select_list.empty()) {
-		auto columns = absl::StrJoin(select_list, ", ", [](string *out, const Identifier &column) {
-			absl::StrAppend(out, SQLIdentifier::ToString(column));
-		});
-		absl::StrAppend(&result, " (", columns, " )");
+		absl::StrAppend(&result, " (", absl::StrJoin(select_list, ", ", SQLIdentifierFormatter()), " )");
 	}
 	return result;
 }

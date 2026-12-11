@@ -792,13 +792,7 @@ SourceResultType PhysicalUngroupedAggregate::GetDataInternal(ExecutionContext &c
 
 InsertionOrderPreservingMap<string> PhysicalUngroupedAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Aggregates"] = absl::StrJoin(aggregates, "\n", [](string *out, const unique_ptr<Expression> &expr) {
-		auto &aggregate = expr->Cast<BoundAggregateExpression>();
-		absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
-		if (aggregate.GetFilter()) {
-			absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
-		}
-	});
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

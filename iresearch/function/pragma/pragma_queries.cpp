@@ -23,7 +23,8 @@ static string PragmaTableInfo(ClientContext &context, const FunctionParameters &
 	                    ");");
 }
 
-string PragmaShowTables(ClientContext &context, const string &database, const string &schema, optional_idx schema_oid) {
+string PragmaShowTables(ClientContext &context, std::string_view database, std::string_view schema,
+                        optional_idx schema_oid) {
 	auto &config = DBConfig::GetConfig(context);
 	string where_clause;
 	if (schema_oid.IsValid()) {
@@ -140,7 +141,7 @@ static string PragmaFunctionsQuery(ClientContext &context, const FunctionParamet
 	                    " ORDER BY 1;");
 }
 
-string PragmaShow(const string &table_name) {
+string PragmaShow(std::string_view table_name) {
 	return absl::StrCat("SELECT * FROM pragma_show(", SQLString::ToString(table_name), ");");
 }
 

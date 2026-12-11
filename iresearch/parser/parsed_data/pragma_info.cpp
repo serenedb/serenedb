@@ -27,9 +27,7 @@ string PragmaInfo::ToString() const {
 		named.push_back(absl::StrCat(SQLIdentifier::ToString(entry.first), " = ", entry.second->ToString()));
 	}
 	absl::c_sort(named);
-	auto positional = absl::StrJoin(parameters, ", ", [](string *out, const unique_ptr<ParsedExpression> &param) {
-		absl::StrAppend(out, param->ToString());
-	});
+	auto positional = absl::StrJoin(parameters, ", ", ToStringFormatter());
 	const bool has_parameters = !parameters.empty() || !named.empty();
 	// FIXME: Can pragma's live in different catalog/schemas ?
 	return absl::StrCat("PRAGMA ", SQLIdentifier::ToString(name), has_parameters ? "(" : "", positional,

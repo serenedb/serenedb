@@ -327,8 +327,8 @@ LogicalType ProgressVerificationLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, const string &operator_name,
-                                                        const string &pipeline, const string &detail) {
+string ProgressVerificationLogType::ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
+                                                        std::string_view pipeline, std::string_view detail) {
 	child_list_t<Value> child_list = {
 	    {"invariant", Value(invariant)},
 	    {"operator", Value(operator_name)},
@@ -356,10 +356,10 @@ LogicalType ExternalResourceLogType::GetLogType() {
 	return LogicalType::STRUCT(child_list);
 }
 
-string ExternalResourceLogType::ConstructLogMessage(const string &resource_type, const string &resource_name,
-                                                    const string &operation, const string &error,
+string ExternalResourceLogType::ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
+                                                    std::string_view operation, std::string_view error,
                                                     const Value &extra_info) {
-	auto nullable = [](const string &s) {
+	auto nullable = [](std::string_view s) {
 		return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
 	};
 	child_list_t<Value> child_list = {

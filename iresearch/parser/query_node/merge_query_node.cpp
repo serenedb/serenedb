@@ -9,7 +9,7 @@ namespace duckdb {
 MergeQueryNode::MergeQueryNode() : QueryNode(QueryNodeType::MERGE_QUERY_NODE) {
 }
 
-string MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
+std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
 	switch (condition) {
 	case MergeActionCondition::WHEN_MATCHED:
 		return "WHEN MATCHED";
@@ -27,12 +27,7 @@ string MergeQueryNode::ToString() const {
 	if (join_condition) {
 		absl::StrAppend(&result, " ON ", join_condition->ToString());
 	} else {
-		absl::StrAppend(&result, " USING (",
-		                absl::StrJoin(using_columns, ", ",
-		                              [](std::string *out, const Identifier &column) {
-			                              out->append(column.GetIdentifierName());
-		                              }),
-		                ")");
+		absl::StrAppend(&result, " USING (", absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()), ")");
 	}
 	for (auto &entry : actions) {
 		for (auto &action : entry.second) {

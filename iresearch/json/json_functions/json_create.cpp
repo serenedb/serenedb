@@ -29,6 +29,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <ranges>
 
 namespace duckdb {
 
@@ -1376,9 +1377,7 @@ static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_typ
 	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
 	                      option_name, name,
-	                      absl::StrJoin(child_types, ", ", [](string *out, const auto &child_type) {
-		                      out->append(child_type.first.GetIdentifierName());
-	                      }));
+	                      absl::StrJoin(std::views::keys(child_types), ", ", IdentifierNameFormatter()));
 }
 
 unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,

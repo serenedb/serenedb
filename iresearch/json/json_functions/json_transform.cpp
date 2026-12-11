@@ -90,7 +90,7 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 	case JSONValueType::OBJECT:
 		return StructureToTypeObject(val, context);
 	case JSONValueType::STRING:
-		return TransformStringToLogicalType(string(val.GetString()), context);
+		return TransformStringToLogicalType(val.GetString(), context);
 	default:
 		throw BinderException("invalid JSON structure");
 	}

@@ -85,7 +85,7 @@ HTTPObjectVersion S3Provider::ReadObjectVersion(const HTTPHeaders &headers) cons
 	if (!headers.HasHeader("x-amz-version-id")) {
 		return {};
 	}
-	auto value = headers.GetHeaderValue("x-amz-version-id");
+	const auto &value = headers.GetHeaderValue("x-amz-version-id");
 	return value.empty() ? HTTPObjectVersion() : ParseVersionValue(HTTPObjectVersionType::S3_VERSION_ID, value);
 }
 

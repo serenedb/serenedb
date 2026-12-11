@@ -24,9 +24,7 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
 }
 
 string CreateViewInfo::ToString() const {
-	auto columns = absl::StrJoin(aliases, ", ", [](string *out, const Identifier &name) {
-		absl::StrAppend(out, SQLIdentifier::ToString(name));
-	});
+	auto columns = absl::StrJoin(aliases, ", ", SQLIdentifierFormatter());
 	const bool has_aliases = !aliases.empty();
 	auto result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
 	absl::StrAppend(&result, QualifiedNameToString(), has_aliases ? " (" : "", columns, has_aliases ? ")" : "",
@@ -57,7 +55,7 @@ unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
 	return make_uniq_base<AlterInfo, ReplaceDefinitionInfo>(Copy());
 }
 
-unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, const string &sql) {
+unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {
 	parser.ParseQuery(sql);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
 		throw BinderException(

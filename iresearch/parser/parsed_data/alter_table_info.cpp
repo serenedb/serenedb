@@ -15,19 +15,14 @@
 namespace duckdb {
 
 static string IdentifierPathToSQL(const vector<Identifier> &path) {
-	return absl::StrJoin(path, ".", [](string *out, const Identifier &part) {
-		absl::StrAppend(out, SQLIdentifier::ToString(part));
-	});
+	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
 }
 
 static string DottedNameToSQL(std::string_view name) {
 	if (name.empty()) {
 		return string();
 	}
-	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".",
-	                     [](string *out, std::string_view part) {
-		                     absl::StrAppend(out, SQLIdentifier::ToString(string{part}));
-	                     });
+	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
 }
 
 static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures) {
@@ -966,9 +961,7 @@ unique_ptr<AlterInfo> ResetIndexOptionsInfo::Copy() const {
 }
 
 string ResetIndexOptionsInfo::ToString() const {
-	auto list = absl::StrJoin(options, ", ", [](string *out, const Identifier &option) {
-		absl::StrAppend(out, SQLString::ToString(option.GetIdentifierName()));
-	});
+	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
 	return absl::StrCat("ALTER INDEX ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " RESET (", list,
 	                    ");");
@@ -1111,9 +1104,7 @@ unique_ptr<AlterInfo> SetPartitionedByInfo::Copy() const {
 
 string SetPartitionedByInfo::ToString() const {
 	const bool reset = partition_keys.empty();
-	auto keys = absl::StrJoin(partition_keys, ", ", [](string *out, const unique_ptr<ParsedExpression> &key) {
-		absl::StrAppend(out, key->ToString());
-	});
+	auto keys = absl::StrJoin(partition_keys, ", ", ToStringFormatter());
 	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    reset ? " RESET PARTITIONED BY" : " SET PARTITIONED BY (", keys, reset ? "" : ")");
 }
@@ -1141,9 +1132,7 @@ unique_ptr<AlterInfo> SetSortedByInfo::Copy() const {
 
 string SetSortedByInfo::ToString() const {
 	const bool reset = orders.empty();
-	auto keys = absl::StrJoin(orders, ", ", [](string *out, const OrderByNode &order) {
-		absl::StrAppend(out, order.ToString());
-	});
+	auto keys = absl::StrJoin(orders, ", ", ToStringFormatter());
 	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    reset ? " RESET SORTED BY" : " SET SORTED BY (", keys, reset ? "" : ")");
 }
@@ -1198,9 +1187,7 @@ unique_ptr<AlterInfo> ResetTableOptionsInfo::Copy() const {
 }
 
 string ResetTableOptionsInfo::ToString() const {
-	auto list = absl::StrJoin(table_options, ", ", [](string *out, const Identifier &entry) {
-		absl::StrAppend(out, SQLString::ToString(entry.GetIdentifierName()));
-	});
+	auto list = absl::StrJoin(table_options, ", ", SQLStringFormatter());
 	return absl::StrCat("ALTER TABLE ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    " RESET (", list, ")");
 }

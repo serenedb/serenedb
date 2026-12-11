@@ -243,9 +243,7 @@ SourceResultType PhysicalLimitedDistinct::GetDataInternal(ExecutionContext &cont
 
 InsertionOrderPreservingMap<string> PhysicalLimitedDistinct::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
-		absl::StrAppend(out, group->GetName().GetIdentifierName());
-	});
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
 	result["Limit"] = absl::StrCat(limit);
 	return result;
 }

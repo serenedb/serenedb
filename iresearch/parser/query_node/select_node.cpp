@@ -24,11 +24,7 @@ string SelectNode::ToString() const {
 			result += "DISTINCT ";
 			if (!distinct_modifier.distinct_on_targets.empty()) {
 				absl::StrAppend(&result, "ON (",
-				                absl::StrJoin(distinct_modifier.distinct_on_targets, ", ",
-				                              [](std::string *out, const unique_ptr<ParsedExpression> &target) {
-					                              out->append(target->ToString());
-				                              }),
-				                ") ");
+				                absl::StrJoin(distinct_modifier.distinct_on_targets, ", ", ToStringFormatter()), ") ");
 			}
 		}
 	}

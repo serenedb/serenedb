@@ -4,8 +4,6 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/pair.hpp"
-#include "iresearch/common/stack.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
@@ -20,16 +18,15 @@
 #include <absl/strings/internal/memutil.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <iomanip>
 #include <memory>
 #include <stdarg.h>
 #include <string.h>
-#include <stack>
 
 #include "iresearch/common/json_document.hpp"
 
@@ -225,52 +222,31 @@ bool StringUtil::TryParseQuotedString(std::string_view str, idx_t &pos, string &
 
 vector<string> StringUtil::SplitWithParentheses(std::string_view str, char delimiter, char par_open, char par_close) {
 	vector<string> result;
-	string current;
-	stack<char> parentheses;
-
-	for (size_t i = 0; i < str.size(); ++i) {
-		char ch = str[i];
-
-		// stack to keep track if we are within parentheses
+	idx_t depth = 0;
+	idx_t start = 0;
+	for (idx_t i = 0; i < str.size(); ++i) {
+		const char ch = str[i];
 		if (ch == par_open) {
-			parentheses.push(ch);
+			depth++;
 		}
 		if (ch == par_close) {
-			if (!parentheses.empty()) {
-				parentheses.pop();
-			} else {
+			if (depth == 0) {
 				throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
 			}
+			depth--;
 		}
-		// split if not within parentheses
-		if (parentheses.empty() && ch == delimiter) {
-			result.push_back(current);
-			current.clear();
-		} else {
-			current += ch;
+		if (depth == 0 && ch == delimiter) {
+			result.emplace_back(str.substr(start, i - start));
+			start = i + 1;
 		}
 	}
-	// Add the last segment
-	if (!current.empty()) {
-		result.push_back(current);
+	if (start < str.size()) {
+		result.emplace_back(str.substr(start));
 	}
-	if (!parentheses.empty()) {
+	if (depth != 0) {
 		throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
 	}
 	return result;
-}
-
-string StringUtil::Join(const vector<Identifier> &input, const string &separator) {
-	return absl::StrJoin(input, separator,
-	                     [](string *out, const Identifier &id) { out->append(id.GetIdentifierName()); });
-}
-
-string StringUtil::Join(const vector<string> &input, std::string_view separator) {
-	return absl::StrJoin(input, separator);
-}
-
-string StringUtil::Join(const set<string> &input, std::string_view separator) {
-	return absl::StrJoin(input, separator);
 }
 
 string StringUtil::BytesToHumanReadableString(idx_t bytes, idx_t multiplier) {
@@ -687,12 +663,12 @@ static string JSONValueToString(std::string_view json, JSONValue value) {
 	case JSONValueType::BOOLEAN:
 		return value.GetBoolean() ? "true" : "false";
 	case JSONValueType::UNSIGNED_INTEGER:
-		return to_string(value.GetUnsignedInteger());
+		return absl::StrCat(value.GetUnsignedInteger());
 	case JSONValueType::SIGNED_INTEGER:
-		return to_string(value.GetSignedInteger());
+		return absl::StrCat(value.GetSignedInteger());
 	case JSONValueType::DOUBLE:
 	case JSONValueType::RAW:
-		return to_string(value.GetDouble());
+		return absl::StrFormat("%f", value.GetDouble());
 	case JSONValueType::JSON_NULL:
 		return "null";
 	case JSONValueType::OBJECT:
@@ -767,10 +743,10 @@ string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view messa
 	return writer.ToString();
 }
 
-string StringUtil::GetFileName(std::string_view file_path) {
+std::string_view StringUtil::GetFileName(std::string_view file_path) {
 	idx_t pos = file_path.find_last_of("/\\");
 	if (pos == string::npos) {
-		return string(file_path);
+		return file_path;
 	}
 	auto end = file_path.size() - 1;
 
@@ -784,14 +760,14 @@ string StringUtil::GetFileName(std::string_view file_path) {
 		// Now find the next slash
 		pos = file_path.find_last_of("/\\", end);
 		if (pos == string::npos) {
-			return string(file_path.substr(0, end + 1));
+			return file_path.substr(0, end + 1);
 		}
 	}
 
-	return string(file_path.substr(pos + 1, end - pos));
+	return file_path.substr(pos + 1, end - pos);
 }
 
-string StringUtil::GetFilePath(std::string_view file_path) {
+std::string_view StringUtil::GetFilePath(std::string_view file_path) {
 	// Trim the trailing slashes
 	auto end = file_path.size() - 1;
 	while (end > 0 && (file_path[end] == '/' || file_path[end] == '\\')) {
@@ -800,14 +776,14 @@ string StringUtil::GetFilePath(std::string_view file_path) {
 
 	auto pos = file_path.find_last_of("/\\", end);
 	if (pos == string::npos) {
-		return "";
+		return {};
 	}
 
 	while (pos > 0 && (file_path[pos] == '/' || file_path[pos] == '\\')) {
 		pos--;
 	}
 
-	return string(file_path.substr(0, pos + 1));
+	return file_path.substr(0, pos + 1);
 }
 
 struct URLEncodeLength {
@@ -899,13 +875,22 @@ idx_t StringUtil::URLDecodeSize(const char *input, idx_t input_size, bool plus_t
 	return result_length;
 }
 
+namespace {
+
+void VerifyURLDecoded(std::string_view input, std::string_view decoded) {
+	if (!Utf8Proc::IsValid(decoded.data(), decoded.size())) {
+		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
+		                            input);
+	}
+}
+
+} // namespace
+
 void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *output, bool plus_to_space) {
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
-		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
-		                            std::string_view(input, input_size));
-	}
+	VerifyURLDecoded(std::string_view(input, input_size),
+	                 std::string_view(output_start, NumericCast<idx_t>(output - output_start)));
 }
 
 void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t &buffer_pos) {
@@ -915,8 +900,13 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	string result(URLDecodeSize(input.data(), input.size(), plus_to_space), '\0');
-	URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
+	const auto result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
+	string result;
+	result.resize_and_overwrite(result_size, [&](char *buffer, size_t size) {
+		URLDecodeInternal<URLEncodeWrite>(input.data(), input.size(), buffer, plus_to_space);
+		return size;
+	});
+	VerifyURLDecoded(input, result);
 	return result;
 }
 

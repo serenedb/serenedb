@@ -22,10 +22,10 @@ void HivePartitionComponentFunction(DataChunk &args, ExpressionState &state, Vec
 		auto name = names[row];
 		auto value = values[row];
 		// the name and the value are escaped the same way url_encode does
-		const auto escaped_name = HivePartitioning::Escape(name.IsValid() ? name.GetValue().GetString() : "NULL");
+		const auto escaped_name = HivePartitioning::Escape(name.IsValid() ? name.GetValue().AsView() : "NULL");
 		const auto component =
 		    value.IsValid()
-		        ? absl::StrCat(escaped_name, "=", HivePartitioning::EscapeValue(value.GetValue().GetString()))
+		        ? absl::StrCat(escaped_name, "=", HivePartitioning::EscapeValue(value.GetValue().AsView()))
 		        : absl::StrCat(escaped_name, "=", HivePartitioning::DEFAULT_PARTITION_NAME);
 		writer.WriteValue(string_t::Safe(component));
 	}

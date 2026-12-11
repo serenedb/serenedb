@@ -64,9 +64,7 @@ vector<Identifier> BindingAlias::GetSchemaPath() const {
 }
 
 string BindingAlias::ToString() const {
-	auto path = absl::StrJoin(qualified_name.Path(), ".", [](string *out, const Identifier &component) {
-		out->append(SQLIdentifier::ToString(component));
-	});
+	auto path = absl::StrJoin(qualified_name.Path(), ".", SQLIdentifierFormatter());
 	if (catalog.empty()) {
 		return path;
 	}

@@ -27,7 +27,7 @@ shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(optional_ptr<FileOpener> 
 	return nullptr;
 }
 
-void AzureHTTPState::WriteProfilingInformation(std::ostream &ss) {
+void AzureHTTPState::WriteProfilingInformation(std::string *out) {
 	string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(total_bytes_received));
 	string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(total_bytes_sent));
 	string head = absl::StrCat("#HEAD: ", head_count.load());
@@ -36,18 +36,12 @@ void AzureHTTPState::WriteProfilingInformation(std::ostream &ss) {
 	string post = absl::StrCat("#POST: ", post_count.load());
 
 	constexpr idx_t TOTAL_BOX_WIDTH = 39;
-	ss << "┌─────────────────────────────────────┐\n";
-	ss << "│┌───────────────────────────────────┐│\n";
-	ss << "││" << QueryProfiler::DrawPadded("Azure HTTP Stats", TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││                                   ││\n";
-	ss << "││" << QueryProfiler::DrawPadded(read, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(written, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(head, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(get, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(put, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "││" << QueryProfiler::DrawPadded(post, TOTAL_BOX_WIDTH - 4) << "││\n";
-	ss << "│└───────────────────────────────────┘│\n";
-	ss << "└─────────────────────────────────────┘\n";
+	const auto row = [](std::string_view text) { return QueryProfiler::DrawPadded(text, TOTAL_BOX_WIDTH - 4); };
+	absl::StrAppend(out, "┌─────────────────────────────────────┐\n", "│┌───────────────────────────────────┐│\n",
+	                "││", row("Azure HTTP Stats"), "││\n", "││                                   ││\n",
+	                "││", row(read), "││\n", "││", row(written), "││\n", "││", row(head), "││\n",
+	                "││", row(get), "││\n", "││", row(put), "││\n", "││", row(post), "││\n",
+	                "│└───────────────────────────────────┘│\n", "└─────────────────────────────────────┘\n");
 }
 
 } // namespace duckdb

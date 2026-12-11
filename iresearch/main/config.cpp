@@ -252,7 +252,7 @@ void DBConfig::ResetGenericOption(idx_t setting_index) {
 	user_settings.ClearSetting(setting_index);
 }
 
-LogicalType DBConfig::ParseLogicalType(const string &type) {
+LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	if (StringUtil::EndsWith(type, "[]")) {
 		// list - recurse
 		auto child_type = ParseLogicalType(type.substr(0, type.size() - 2));
@@ -708,7 +708,7 @@ string DBConfig::SanitizeAllowedPath(const string &path_p) const {
 	// allowed_directories/allowed_path always uses forward slashes regardless of the OS
 	auto path_sep = file_system->PathSeparator(path_p);
 	if (path_sep != "/") {
-		result = StringUtil::Replace(result, path_sep, "/");
+		result = StringUtil::Replace(std::move(result), path_sep, "/");
 	}
 	return result;
 }

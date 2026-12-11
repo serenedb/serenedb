@@ -110,10 +110,6 @@ struct TableExpressionName : NameSite {
 	CatalogEntry &entry;
 };
 
-void AppendIdentifierName(string *out, const Identifier &name) {
-	out->append(name.GetIdentifierName());
-}
-
 } // namespace
 
 static optional_ptr<CatalogEntry> LookupName(CatalogEntryRetriever &scope, CatalogType type, QualifiedName name) {
@@ -413,7 +409,7 @@ static string DefaultConstraintName(const CreateTableInfo &base, const Constrain
 			return absl::StrCat(table, "_", base.columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName(),
 			                    "_key");
 		}
-		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", AppendIdentifierName), "_key");
+		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", IdentifierNameFormatter()), "_key");
 	}
 	case ConstraintType::CHECK: {
 		case_insensitive_set_t columns;
@@ -424,7 +420,7 @@ static string DefaultConstraintName(const CreateTableInfo &base, const Constrain
 	case ConstraintType::FOREIGN_KEY:
 		return absl::StrCat(
 		    table, "_",
-		    absl::StrJoin(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_", AppendIdentifierName), "_fkey");
+		    absl::StrJoin(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_", IdentifierNameFormatter()), "_fkey");
 	case ConstraintType::NOT_NULL:
 		return absl::StrCat(
 		    table, "_",
@@ -562,7 +558,7 @@ unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &const
 		if (col.Generated()) {
 			string constraint_type = unique.IsPrimaryKey() ? "PRIMARY KEY" : "UNIQUE constraint";
 			throw BinderException("cannot create a %s on a generated column: %s", constraint_type,
-			                      SQLIdentifier(col.GetName()));
+			                      SQLIdentifier::ToString(col.GetName()));
 		}
 
 		auto physical_index = col.Physical();
@@ -878,8 +874,8 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 	if (!find_primary_key && fk.pk_columns.size() != fk.fk_columns.size()) {
 		throw BinderException(
 		    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-		    absl::StrJoin(fk.fk_columns, ",", AppendIdentifierName),
-		    absl::StrJoin(fk.pk_columns, ",", AppendIdentifierName));
+		    absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
+		    absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter()));
 	}
 	for (auto &constr : constraints) {
 		if (constr->type != ConstraintType::UNIQUE) {
@@ -902,8 +898,8 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 			if (pk_names.size() != fk.fk_columns.size()) {
 				throw BinderException(
 				    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-				    absl::StrJoin(fk.fk_columns, ",", AppendIdentifierName),
-				    absl::StrJoin(pk_names, ",", AppendIdentifierName));
+				    absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
+				    absl::StrJoin(pk_names, ",", IdentifierNameFormatter()));
 			}
 			if (unique.IsDeferred()) {
 				ThrowDeferredReferencedKey();
@@ -942,7 +938,7 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 	}
 	throw BinderException("Failed to create foreign key: referenced table %s does not have a primary key or unique "
 	                      "constraint on the columns %s",
-	                      fk.info.table, absl::StrJoin(fk.pk_columns, ",", AppendIdentifierName));
+	                      fk.info.table, absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter()));
 }
 
 static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList &fk_columns, ForeignKeyConstraint &fk) {

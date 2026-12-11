@@ -132,11 +132,11 @@ public:
 	DUCKDB_API static bool TryParseUTCOffset(const char *str, idx_t &pos, idx_t len, int &hh, int &mm, int &ss,
 	                                         bool strict = true);
 
-	DUCKDB_API static string FormatError(const string &str);
+	DUCKDB_API static string FormatError(std::string_view str);
 	DUCKDB_API static string FormatError(string_t str);
-	DUCKDB_API static string UnsupportedTimezoneError(const string &str);
+	DUCKDB_API static string UnsupportedTimezoneError(std::string_view str);
 	DUCKDB_API static string UnsupportedTimezoneError(string_t str);
-	DUCKDB_API static string RangeError(const string &str);
+	DUCKDB_API static string RangeError(std::string_view str);
 	DUCKDB_API static string RangeError(string_t str);
 };
 

@@ -35,9 +35,7 @@ string CreateTriggerInfo::ToString() const {
 	const bool old_table = !referencing_old_table.empty();
 	string column_list;
 	if (of_columns) {
-		column_list = absl::StrJoin(columns, ", ", [](string *out, const Identifier &column) {
-			absl::StrAppend(out, SQLIdentifier::ToString(column));
-		});
+		column_list = absl::StrJoin(columns, ", ", SQLIdentifierFormatter());
 	}
 	return absl::StrCat(
 	    "CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "", " TRIGGER ",

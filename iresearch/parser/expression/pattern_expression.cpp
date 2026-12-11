@@ -30,12 +30,7 @@ unique_ptr<ParsedExpression> PatternExpression::Deserialize(Deserializer &deseri
 //===--------------------------------------------------------------------===//
 string ConcatenationExpression::ToString() const {
 	// the parentheses keep a quantifier on the concatenation as a whole from binding to its last part
-	return absl::StrCat("(",
-	                    absl::StrJoin(children, " ",
-	                                  [](std::string *out, const unique_ptr<ParsedExpression> &child) {
-		                                  out->append(child->ToString());
-	                                  }),
-	                    ")");
+	return absl::StrCat("(", absl::StrJoin(children, " ", ToStringFormatter()), ")");
 }
 
 bool ConcatenationExpression::Equals(const ParsedExpression &other_p) const {

@@ -36,7 +36,7 @@ static Value ExtraInfo(const string &key, const string &value) {
 static void LogExternalResourceOperation(ClientContext &context, const string &resource_type,
                                          const string &resource_name, const char *operation, const string &error,
                                          const Value &extra_info) {
-	DUCKDB_LOG(context, ExternalResourceLogType, resource_type, resource_name, string(operation), error, extra_info);
+	DUCKDB_LOG(context, ExternalResourceLogType, resource_type, resource_name, operation, error, extra_info);
 }
 
 //! Defaults for the readiness poll loop, both overridable per call via named parameters. A timeout of 0

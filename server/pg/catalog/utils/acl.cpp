@@ -116,7 +116,7 @@ void PutId(std::string& out, std::string_view name) {
     out.append(name);
     return;
   }
-  out.append(duckdb::KeywordHelper::WriteQuotedAndEscaped(name, '"'));
+  duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, name, '"');
 }
 
 void PutRole(std::string& out, duckdb::idx_t role,

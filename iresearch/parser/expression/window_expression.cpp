@@ -87,8 +87,8 @@ void WindowExpression::SetFunctionName(const string &function_name_p) {
 
 string WindowExpression::ToString() const {
 	// the name of the function can be a keyword, which only reads back as a name if it is quoted
-	return ToString<WindowExpression, ParsedExpression, OrderByNode>(*this, qualified_name.QualificationToString(),
-	                                                                 SQLIdentifier::ToString(qualified_name.Name()));
+	return ToString<WindowExpression>(*this, qualified_name.QualificationToString(),
+	                                  SQLIdentifier::ToString(qualified_name.Name()));
 }
 
 void WindowExpression::Serialize(Serializer &serializer) const {

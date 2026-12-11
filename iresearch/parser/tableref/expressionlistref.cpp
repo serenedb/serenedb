@@ -11,11 +11,8 @@ string ExpressionListRef::ToString() const {
 
 string ExpressionListRef::ValuesToString() const {
 	D_ASSERT(!values.empty());
-	const auto value_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &value) {
-		out->append(value->ToString());
-	};
-	const auto row_formatter = [&](std::string *out, const vector<unique_ptr<ParsedExpression>> &row) {
-		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", value_formatter), ")");
+	const auto row_formatter = [](std::string *out, const vector<unique_ptr<ParsedExpression>> &row) {
+		absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()), ")");
 	};
 	return absl::StrCat("(VALUES ", absl::StrJoin(values, ", ", row_formatter), ")");
 }

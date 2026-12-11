@@ -134,10 +134,10 @@ public:
 	void Insert(string key, string value);
 	//! Append another field line without combining its value.
 	void Append(string key, string value);
-	bool HasHeader(const string &key) const;
+	bool HasHeader(std::string_view key) const;
 	//! Return the first field value.
-	string GetHeaderValue(const string &key) const;
-	header_values_t GetHeaderValues(const string &key) const;
+	const string &GetHeaderValue(std::string_view key) const;
+	std::span<const string> GetHeaderValues(std::string_view key) const;
 
 	header_map_t::iterator begin() { // NOLINT: match stl API
 		return headers.begin();
@@ -182,8 +182,8 @@ struct HTTPResponse {
 	bool success = true;
 
 public:
-	bool HasHeader(const string &key) const;
-	string GetHeaderValue(const string &key) const;
+	bool HasHeader(std::string_view key) const;
+	const string &GetHeaderValue(std::string_view key) const;
 
 	bool Success() const;
 

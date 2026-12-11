@@ -389,10 +389,7 @@ string RowComparisonToString(FunctionToStringInput &input) {
 	const auto width = input.children.size() / 2;
 	const auto row = [&](idx_t first) {
 		const auto begin = input.children.begin() + first;
-		return absl::StrJoin(begin, begin + width, ", ",
-		                     [](string *out, const unique_ptr<Expression> &child) {
-			                     absl::StrAppend(out, child->ToString());
-		                     });
+		return absl::StrJoin(begin, begin + width, ", ", ToStringFormatter());
 	};
 	return absl::StrCat("(ROW(", row(0), ") ",
 	                    ExpressionTypeToOperator(input.bind_data->Cast<RowComparisonData>().type), " ROW(", row(width),

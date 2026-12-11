@@ -24,10 +24,7 @@ string StarExpression::ToString() const {
 	auto result = absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
 	                           has_relation ? ".*" : "*");
 	if (!exclude_list.empty()) {
-		absl::StrAppend(&result, " EXCLUDE (",
-		                absl::StrJoin(exclude_list, ", ",
-		                              [](std::string *out, const auto &entry) { out->append(entry.ToString()); }),
-		                ")");
+		absl::StrAppend(&result, " EXCLUDE (", absl::StrJoin(exclude_list, ", ", ToStringFormatter()), ")");
 	}
 	if (!replace_list.empty()) {
 		absl::StrAppend(&result, " REPLACE (",

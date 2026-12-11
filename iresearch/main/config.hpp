@@ -243,7 +243,7 @@ public:
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
 	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
 	                                           optional_ptr<const ConfigurationOption> &option) const;
-	static LogicalType ParseLogicalType(const string &type);
+	static LogicalType ParseLogicalType(std::string_view type);
 
 	DUCKDB_API void CheckLock(const Identifier &name);
 

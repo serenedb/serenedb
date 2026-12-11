@@ -45,6 +45,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <ranges>
 
 #ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
@@ -206,11 +207,9 @@ void DatabaseInstance::CheckUnrecognizedOptions() {
 	if (config.options.unrecognized_options.empty()) {
 		return;
 	}
-	throw InvalidInputException(
-	    absl::StrCat("The following options were not recognized: ",
-	                 absl::StrJoin(config.options.unrecognized_options, ", ", [](string *out, const auto &entry) {
-		                 absl::StrAppend(out, entry.first.GetIdentifierName());
-	                 })));
+	throw InvalidInputException(absl::StrCat(
+	    "The following options were not recognized: ",
+	    absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {

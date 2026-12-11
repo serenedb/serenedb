@@ -36,12 +36,10 @@ unique_ptr<CreateInfo> CreateSubscriptionInfo::Copy() const {
 }
 
 string CreateSubscriptionInfo::ToString() const {
-	auto publication_list = absl::StrJoin(publications, ", ", [](string *out, const string &publication) {
-		absl::StrAppend(out, SQLIdentifier::ToString(publication));
-	});
 	const bool has_options = !options.empty();
 	return absl::StrCat("CREATE SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()), " CONNECTION ",
-	                    SQLString::ToString(conninfo), " PUBLICATION ", publication_list, has_options ? " WITH " : "",
+	                    SQLString::ToString(conninfo), " PUBLICATION ",
+	                    absl::StrJoin(publications, ", ", SQLIdentifierFormatter()), has_options ? " WITH " : "",
 	                    has_options ? RenderSubscriptionOptions(options) : string(), ";");
 }
 

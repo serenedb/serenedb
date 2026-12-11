@@ -56,9 +56,7 @@ CatalogException CatalogException::MissingEntry(const string &type, const Identi
 	extra_info["type"] = type;
 	auto message = absl::StrCat("unrecognized ", type, " ", SQLQuotedIdentifier::ToString(name));
 	if (!suggestions.empty()) {
-		extra_info["candidates"] = absl::StrJoin(suggestions, ", ", [](string *out, const Identifier &suggestion) {
-			out->append(suggestion.GetIdentifierName());
-		});
+		extra_info["candidates"] = absl::StrJoin(suggestions, ", ", IdentifierNameFormatter());
 		absl::StrAppend(&message, "\n",
 		                StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions), name.GetIdentifierName(),
 		                                                   "Did you mean"));

@@ -32,14 +32,10 @@ public:
 	//! Writes a string that is optionally quoted + escaped so it can be used as an identifier
 	[[deprecated("This function has been deprecated due to it having confusing syntax, use "
 	             "SQLIdentifier/SQLQuotedIdentifier instead for identifiers, or SQLString for literals")]] static string
-	WriteOptionallyQuoted(const string &text, char quote = '"', bool allow_caps = true);
+	WriteOptionallyQuoted(std::string_view text, char quote = '"', bool allow_caps = true);
 
 	static string WriteQuotedAndEscaped(std::string_view text, char quote);
-};
-
-struct SQLIdentifierFormatter {
-	void operator()(std::string *out, std::string_view identifier) const;
-	void operator()(std::string *out, const Identifier &identifier) const;
+	static void AppendQuotedAndEscaped(std::string *out, std::string_view text, char quote);
 };
 
 } // namespace duckdb

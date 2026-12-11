@@ -244,10 +244,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 						    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
 						    "WRITE_PARTITION_COLUMNS if this "
 						    "column is a partition column. Available names of VARIANT columns: [%s]",
-						    col_name,
-						    absl::StrJoin(first_named, variant_names.end(), ", ", [](string *out, const Identifier &name) {
-							    out->append(name.GetIdentifierName());
-						    }));
+						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
 					const auto &child_value = struct_children[i];
 					bind_data->shredding_types.AddChild(Identifier(col_name),

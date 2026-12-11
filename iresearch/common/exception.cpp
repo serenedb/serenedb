@@ -1,8 +1,8 @@
 #include "iresearch/common/exception.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/exception/list.hpp"
 #include "iresearch/parser/tableref.hpp"
@@ -156,7 +156,7 @@ static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Inv
                                                    {ExceptionType::DATA_CORRUPTION, "Data Corruption"},
                                                    {ExceptionType::RESOURCE_IN_USE, "Resource In Use"}};
 
-string Exception::ExceptionTypeToString(ExceptionType type) {
+std::string_view Exception::ExceptionTypeToString(ExceptionType type) {
 	for (auto &e : EXCEPTION_MAP) {
 		if (e.type == type) {
 			return e.text;
@@ -218,7 +218,7 @@ unordered_map<string, string> Exception::InitializeExtraInfo(std::string_view su
 void Exception::SetQueryLocation(QueryLocation error_location, unordered_map<string, string> &extra_info) {
 	if (error_location.IsValid()) {
 		// "position" is the start offset (kept for backwards compatibility with existing consumers)
-		extra_info["position"] = to_string(error_location.offset);
+		extra_info["position"] = absl::StrCat(error_location.offset);
 		// "location" is the structured [start, length] source range
 		extra_info["location"] = absl::StrCat("[", error_location.offset, ",", error_location.length, "]");
 	}
@@ -260,9 +260,9 @@ ObjectSizeException::ObjectSizeException(std::string_view msg) : Exception(Excep
 
 OutOfRangeException::OutOfRangeException(const double value, const PhysicalType orig_type, const PhysicalType new_type)
     : Exception(ExceptionType::OUT_OF_RANGE,
-                absl::StrCat("Type ", magic_enum::enum_name(orig_type), " with value ", to_string(value),
-                             " can't be cast because the value is out of range for the destination type ",
-                             magic_enum::enum_name(new_type))) {
+                absl::StrFormat("Type %s with value %f can't be cast because the value is out of range for the "
+                                "destination type %s",
+                                magic_enum::enum_name(orig_type), value, magic_enum::enum_name(new_type))) {
 }
 
 ConnectionException::ConnectionException(std::string_view msg) : Exception(ExceptionType::CONNECTION, msg) {

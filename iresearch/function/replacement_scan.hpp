@@ -18,6 +18,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
+#include <span>
 
 namespace duckdb {
 
@@ -70,14 +71,14 @@ struct ReplacementScan {
 	    : function(function), data(std::move(data_p)) {
 	}
 
-	static bool CanReplace(const string &table_name, const vector<string> &extensions) {
+	static bool CanReplace(std::string_view table_name, std::span<const std::string_view> extensions) {
 		const auto lower_table_name = StringUtil::Lower(table_name);
 		std::string_view lower_name = lower_table_name;
 		if (!absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
 			absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD));
 		}
 
-		return absl::c_any_of(extensions, [&](const string &extension) {
+		return absl::c_any_of(extensions, [&](std::string_view extension) {
 			const auto query_suffix = absl::StrCat(".", extension, "?");
 			const auto suffix = std::string_view(query_suffix).substr(0, query_suffix.size() - 1);
 			return lower_name.ends_with(suffix) || absl::StrContains(lower_name, query_suffix);

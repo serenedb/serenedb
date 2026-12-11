@@ -44,19 +44,16 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 }
 
 string CreateTableInfo::ExtraOptionsToString() const {
-	const auto expression_sql = [](string *out, const unique_ptr<ParsedExpression> &expression) {
-		absl::StrAppend(out, expression->ToString());
-	};
 	auto options_sql = absl::StrJoin(options, ",", [](string *out, const auto &entry) {
 		absl::StrAppend(out, "'", entry.first, "'=", entry.second->ToString());
 	});
 	const bool partitioned = !partition_keys.empty();
 	const bool sorted = !sort_keys.empty();
 	const bool with_options = !options.empty();
-	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", expression_sql),
+	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", ToStringFormatter()),
 	                    partitioned ? ")" : "", sorted ? " SORTED BY (" : "",
-	                    absl::StrJoin(sort_keys, ",", expression_sql), sorted ? ")" : "", with_options ? " WITH (" : "",
-	                    options_sql, with_options ? ")" : "");
+	                    absl::StrJoin(sort_keys, ",", ToStringFormatter()), sorted ? ")" : "",
+	                    with_options ? " WITH (" : "", options_sql, with_options ? ")" : "");
 }
 
 string CreateTableInfo::ToString() const {

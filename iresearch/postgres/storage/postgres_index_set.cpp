@@ -107,11 +107,7 @@ string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	                    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",
 	                    PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()), ".",
 	                    PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName()), "(",
-	                    absl::StrJoin(info.parsed_expressions, ", ",
-	                                  [](string *out, const unique_ptr<ParsedExpression> &expression) {
-		                                  absl::StrAppend(out, expression->ToString());
-	                                  }),
-	                    ")");
+	                    absl::StrJoin(info.parsed_expressions, ", ", ToStringFormatter()), ")");
 }
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,

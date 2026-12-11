@@ -18,10 +18,6 @@
 
 namespace duckdb {
 
-static void AppendIdentifierName(string *out, const Identifier &identifier) {
-	out->append(identifier.GetIdentifierName());
-}
-
 IcebergTransform::IcebergTransform() : raw_transform() {
 	type = IcebergTransformType::INVALID;
 }
@@ -42,7 +38,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto column_lookup = schema.GetFromPath(colref.ColumnNames(), nullptr);
 		if (!column_lookup) {
-			auto column_name = absl::StrJoin(colref.ColumnNames(), ".", AppendIdentifierName);
+			auto column_name = absl::StrJoin(colref.ColumnNames(), ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}
@@ -75,7 +71,7 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 		}
 		auto column_lookup = schema.GetFromPath(fields, nullptr);
 		if (!column_lookup) {
-			auto column_name = absl::StrJoin(fields, ".", AppendIdentifierName);
+			auto column_name = absl::StrJoin(fields, ".", IdentifierNameFormatter());
 			throw InvalidInputException("No column by the name '%s' exists in the current schema (id: %d)", column_name,
 			                            schema.schema_id);
 		}

@@ -28,16 +28,12 @@ bool BoundAggregateExpression::IsNodeVolatile() const {
 
 string BoundAggregateExpression::ToString() const {
 	auto result = absl::StrCat(SQLIdentifier::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
-	                           absl::StrJoin(children, ", ", [](string *out, const unique_ptr<Expression> &child) {
-		                           out->append(child->ToString());
-	                           }));
+	                           absl::StrJoin(children, ", ", ToStringFormatter()));
 
 	// ordered aggregate
 	if (order_bys && !order_bys->orders.empty()) {
 		absl::StrAppend(&result, children.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
-		                absl::StrJoin(order_bys->orders, ", ", [](string *out, const BoundOrderByNode &order) {
-			                out->append(order.ToString());
-		                }));
+		                absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()));
 	}
 	absl::StrAppend(&result, ")",
 	                state_export_mode == AggregateStateExportMode::STATE_EXPORT ? " EXPORT_STATE" : "");
@@ -48,6 +44,14 @@ string BoundAggregateExpression::ToString() const {
 	}
 
 	return result;
+}
+
+void AggregateNameFormatter::operator()(std::string *out, const unique_ptr<Expression> &expression) const {
+	auto &aggregate = expression->Cast<BoundAggregateExpression>();
+	absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
+	if (aggregate.GetFilter()) {
+		absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
+	}
 }
 
 hash_t BoundAggregateExpression::NodeHash() const {

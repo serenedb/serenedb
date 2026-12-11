@@ -1916,9 +1916,7 @@ unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCollateExpression(
 			collate_string = const_expr.GetLiteral().ToValue().GetValue<string>();
 		} else if (collate_string_expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			auto &col_ref = collate_string_expr->Cast<ColumnRefExpression>();
-			collate_string = absl::StrJoin(col_ref.ColumnNames(), ".", [](std::string *out, const Identifier &name) {
-				out->append(name.GetIdentifierName());
-			});
+			collate_string = absl::StrJoin(col_ref.ColumnNames(), ".", IdentifierNameFormatter());
 		} else {
 			throw NotImplementedException("Unexpected expression encountered for collate, %s",
 			                              magic_enum::enum_name(collate_string_expr->GetExpressionClass()));

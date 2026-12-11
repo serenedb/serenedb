@@ -80,16 +80,10 @@ string MatchRecognizeRef::ToString() const {
 	auto result = absl::StrCat(input->ToString(), " MATCH_RECOGNIZE(");
 	if (!config->partition_expressions.empty()) {
 		absl::StrAppend(&result, "PARTITION BY ",
-		                absl::StrJoin(config->partition_expressions, ", ",
-		                              [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
-			                              out->append(expression->ToString());
-		                              }),
-		                " ");
+		                absl::StrJoin(config->partition_expressions, ", ", ToStringFormatter()), " ");
 	}
 	if (!config->order_by_expressions.empty()) {
-		absl::StrAppend(&result, "ORDER BY ",
-		                absl::StrJoin(config->order_by_expressions, ", ",
-		                              [](std::string *out, const OrderByNode &order) { out->append(order.ToString()); }),
+		absl::StrAppend(&result, "ORDER BY ", absl::StrJoin(config->order_by_expressions, ", ", ToStringFormatter()),
 		                " ");
 	}
 	if (!config->measures_expression_list.empty()) {

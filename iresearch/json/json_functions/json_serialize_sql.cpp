@@ -209,9 +209,7 @@ static void JsonDeserializeFunction(DataChunk &args, ExpressionState &state, Vec
 	UnaryExecutor::Execute<string_t, string_t>(inputs, result, [&](string_t input) {
 		auto stmts = DeserializeSelectStatement(input, local_state.parser);
 		// Combine all statements into a single semicolon separated string
-		return heap.AddString(absl::StrJoin(stmts, "; ", [](string *out, const auto &stmt) {
-			out->append(stmt->ToString());
-		}));
+		return heap.AddString(absl::StrJoin(stmts, "; ", ToStringFormatter()));
 	});
 }
 

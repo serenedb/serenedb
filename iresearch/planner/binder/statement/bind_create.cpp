@@ -124,7 +124,7 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 			return false;
 		}
 		throw BinderException("Ambiguous reference to catalog or schema %s - use a fully qualified path like '%s.%s'",
-		                      schema, SQLIdentifier(catalog_name), SQLIdentifier(schema));
+		                      schema, SQLIdentifier::ToString(catalog_name), SQLIdentifier::ToString(schema));
 	}
 	return true;
 }

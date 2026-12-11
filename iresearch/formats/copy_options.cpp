@@ -441,7 +441,7 @@ bool ParseDuckDBBaseOption(const CopyDialect &dialect, const Identifier &key, co
 		option.id = CopyOptionId::DELIMITER;
 		option.text = CopyOptionString(value, key);
 		if (dialect.tab_escape) {
-			option.text = StringUtil::Replace(option.text, "\\t", "\t");
+			option.text = StringUtil::Replace(std::move(option.text), "\\t", "\t");
 		}
 		if (option.text.size() > dialect.max_delimiter_bytes) {
 			throw InvalidInputException("The delimiter option cannot exceed a size of %d bytes.",
@@ -1044,13 +1044,13 @@ void CheckCopyOptions(const CopyDialect &dialect, const CopyOptionView &view) {
 	}
 }
 
-void ThrowCopyError(const char *sqlstate, const string &message) {
-	ThrowCopyError(sqlstate, message, string());
+void ThrowCopyError(std::string_view sqlstate, std::string_view message) {
+	ThrowCopyError(sqlstate, message, {});
 }
 
-InvalidInputException CopyError(const string &sqlstate, const string &message, const string &context,
-                                const string &detail, const string &hint) {
-	unordered_map<string, string> extra_info {{"sqlstate", sqlstate}};
+InvalidInputException CopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
+                                std::string_view detail, std::string_view hint) {
+	unordered_map<string, string> extra_info {{"sqlstate", string {sqlstate}}};
 	if (!context.empty()) {
 		extra_info.emplace("context", context);
 	}
@@ -1063,8 +1063,8 @@ InvalidInputException CopyError(const string &sqlstate, const string &message, c
 	return InvalidInputException(extra_info, message);
 }
 
-void ThrowCopyError(const char *sqlstate, const string &message, const string &context, const string &detail,
-                    const string &hint) {
+void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
+                    std::string_view detail, std::string_view hint) {
 	throw CopyError(sqlstate, message, context, detail, hint);
 }
 

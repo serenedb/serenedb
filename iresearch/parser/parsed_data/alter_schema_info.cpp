@@ -44,9 +44,7 @@ string AlterSchemaInfo::QualifiedSchemaToString() const {
 	auto &path = GetQualifiedName().Path();
 	string schema;
 	if (!path.empty()) {
-		schema = absl::StrJoin(path.begin(), path.end() - 1, ".", [](string *out, const Identifier &part) {
-			absl::StrAppend(out, SQLIdentifier::ToString(part));
-		});
+		schema = absl::StrJoin(path.begin(), path.end() - 1, ".", SQLIdentifierFormatter());
 	}
 	return absl::StrCat("ALTER SCHEMA ", if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "", schema);
 }
@@ -100,9 +98,7 @@ unique_ptr<AlterInfo> ResetSchemaOptionsInfo::Copy() const {
 }
 
 string ResetSchemaOptionsInfo::ToString() const {
-	auto list = absl::StrJoin(options, ", ", [](string *out, const Identifier &entry) {
-		absl::StrAppend(out, SQLString::ToString(entry.GetIdentifierName()));
-	});
+	auto list = absl::StrJoin(options, ", ", SQLStringFormatter());
 	auto result = QualifiedSchemaToString();
 	absl::StrAppend(&result, " RESET (", list, ")");
 	return result;

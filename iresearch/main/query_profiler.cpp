@@ -615,12 +615,11 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 		return;
 	}
 
-	// the registered states write profiling info through an ostream - capture it and emit as layout text
-	duckdb::stringstream state_info;
+	string state_info;
 	for (auto &state : context.registered_state->States()) {
-		state->WriteProfilingInformation(state_info);
+		state->WriteProfilingInformation(&state_info);
 	}
-	ss << state_info.str();
+	ss << state_info;
 
 	// "deterministic" renderer setting: zero out non-deterministic values (timing, IO bytes) so
 	// EXPLAIN ANALYZE output is byte-stable in tests.

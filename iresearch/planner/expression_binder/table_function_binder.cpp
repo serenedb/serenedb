@@ -46,9 +46,7 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 
 	auto query_location = col_ref.GetQueryLocation();
 	auto column_names = col_ref.ColumnNames();
-	auto result_name = absl::StrJoin(column_names, ".", [](string *out, const Identifier &name) {
-		out->append(name.GetIdentifierName());
-	});
+	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
 	// the name is never a column of this scope, so it can only come from an enclosing one. Resolving it
 	// there is not enough to call it a lateral parameter: a scope can reach a name and still fail to
 	// bind it, in which case the name falls through to being read as a string literal instead.

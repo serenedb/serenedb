@@ -251,7 +251,8 @@ static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector
 		return;
 	}
 
-	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier(table.name), SQLIdentifier(col_name));
+	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier::ToString(table.name),
+	                          SQLIdentifier::ToString(col_name));
 }
 
 // To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
@@ -268,7 +269,7 @@ static void VerifyGeneratedExpressionSuccess(ClientContext &context, const Table
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		throw ConstraintException("Incorrect value for generated column '%s %s AS (%s)' : %s",
-		                          SQLIdentifier(col.Name()), col.Type().ToString(),
+		                          SQLIdentifier::ToString(col.Name()), col.Type().ToString(),
 		                          col.GeneratedExpression().ToString(), error.RawMessage());
 	}
 }

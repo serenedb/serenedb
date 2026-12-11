@@ -176,10 +176,8 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 	default: {
 		// input: catalog.schema (schema may contain dots for nested namespaces)
 		auto catalog_name = qualified_name[0];
-		auto schema_name = absl::StrJoin(qualified_name.begin() + 1, qualified_name.end(), ".",
-		                                 [](string *out, const Identifier &part) {
-			                                 out->append(part.GetIdentifierName());
-		                                 });
+		auto schema_name =
+		    absl::StrJoin(qualified_name.begin() + 1, qualified_name.end(), ".", IdentifierNameFormatter());
 		auto lookup_info = EntryLookupInfo(CatalogType::SCHEMA_ENTRY,
 		                                   QualifiedName(catalog_name, Identifier(), Identifier(schema_name)));
 		return retriever.GetSchema(use, lookup_info, OnEntryNotFound::THROW_EXCEPTION);

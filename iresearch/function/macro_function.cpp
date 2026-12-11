@@ -410,8 +410,7 @@ bool MacroFunction::HasParameterTypes(const vector<LogicalType> &parameter_types
 }
 
 string MacroFunction::ParameterTypesToString(const vector<LogicalType> &parameter_types) {
-	return absl::StrJoin(parameter_types, ", ",
-	                     [](string *out, const LogicalType &type) { absl::StrAppend(out, type.ToString()); });
+	return absl::StrJoin(parameter_types, ", ", ToStringFormatter());
 }
 
 void MacroFunction::CopyProperties(MacroFunction &other) const {
@@ -485,7 +484,7 @@ string MacroFunction::ToSQL() const {
 	                    absl::StrJoin(parameters, ", ",
 	                                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
 		                                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
-		                                  absl::StrAppend(out, SQLIdentifier::ToString(param_name));
+		                                  SQLIdentifierFormatter()(out, param_name);
 		                                  const auto &type = types[param_idx++];
 		                                  if (type != LogicalType::UNKNOWN) {
 			                                  absl::StrAppend(out, " ", type.ToString());

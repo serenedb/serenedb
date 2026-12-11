@@ -60,10 +60,7 @@ string QueryNode::ResultModifiersToString() const {
 		auto &modifier = *modifiers[modifier_idx];
 		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
 			auto &order_modifier = modifier.Cast<OrderModifier>();
-			absl::StrAppend(&result, " ORDER BY ",
-			                absl::StrJoin(order_modifier.orders, ", ", [](std::string *out, const OrderByNode &order) {
-				                out->append(order.ToString());
-			                }));
+			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(order_modifier.orders, ", ", ToStringFormatter()));
 		} else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
 			auto &limit_modifier = modifier.Cast<LimitModifier>();
 			if (limit_modifier.limit) {

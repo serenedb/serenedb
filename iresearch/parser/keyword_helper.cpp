@@ -3,7 +3,19 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/identifier.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
+
+namespace {
+
+bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
+	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
+	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
+	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
+}
+
+} // namespace
 
 bool KeywordHelper::IsKeyword(std::string_view text, KeywordCategory category) {
 	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text) != category;
@@ -34,18 +46,25 @@ bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
 	return IsKeyword(text);
 }
 
+void KeywordHelper::AppendQuotedAndEscaped(std::string *out, std::string_view text, char quote) {
+	const auto offset = out->size();
+	out->resize_and_overwrite(offset + text.size() + absl::c_count(text, quote) + 2, [&](char *buffer, size_t size) {
+		auto *dst = buffer + offset;
+		*dst++ = quote;
+		for (const auto c : text) {
+			if (c == quote) {
+				*dst++ = quote;
+			}
+			*dst++ = c;
+		}
+		*dst = quote;
+		return size;
+	});
+}
+
 string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quote) {
 	string result;
-	result.reserve(text.size() + 2);
-	result += quote;
-	for (auto c : text) {
-		if (c == quote) {
-			// character matches quote - escape by adding the quote again
-			result += quote;
-		}
-		result += c;
-	}
-	result += quote;
+	AppendQuotedAndEscaped(&result, text, quote);
 	return result;
 }
 
@@ -55,25 +74,16 @@ string KeywordHelper::WriteQuoted(std::string_view text, char quote) {
 	return WriteQuotedAndEscaped(text, quote);
 }
 
-static bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
-	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
-	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && StringUtil::CharacterIsDigit(text[1]);
-	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
-}
-
-string KeywordHelper::WriteOptionallyQuoted(const string &text, char quote, bool allow_caps) {
+string KeywordHelper::WriteOptionallyQuoted(std::string_view text, char quote, bool allow_caps) {
 	if (!RequiresQuotesForPrinting(text, allow_caps)) {
-		return text;
+		return string(text);
 	}
 	return WriteQuotedAndEscaped(text, quote);
 }
 
-SQLIdentifier::SQLIdentifier(const Identifier &id) : raw_string(id.GetIdentifierName()) {
-}
-
-string SQLIdentifier::ToString(const string &identifier) {
+string SQLIdentifier::ToString(std::string_view identifier) {
 	if (!RequiresQuotesForPrinting(identifier, true)) {
-		return identifier;
+		return string(identifier);
 	}
 	return SQLQuotedIdentifier::ToString(identifier);
 }
@@ -82,7 +92,7 @@ string SQLIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
-string SQLQuotedIdentifier::ToString(const string &identifier) {
+string SQLQuotedIdentifier::ToString(std::string_view identifier) {
 	return KeywordHelper::WriteQuotedAndEscaped(identifier, '"');
 }
 
@@ -96,7 +106,7 @@ string SQLString::ToString(std::string_view literal) {
 
 void SQLIdentifierFormatter::operator()(std::string *out, std::string_view identifier) const {
 	if (RequiresQuotesForPrinting(identifier, true)) {
-		out->append(KeywordHelper::WriteQuotedAndEscaped(identifier, '"'));
+		KeywordHelper::AppendQuotedAndEscaped(out, identifier, '"');
 	} else {
 		out->append(identifier);
 	}
@@ -104,6 +114,14 @@ void SQLIdentifierFormatter::operator()(std::string *out, std::string_view ident
 
 void SQLIdentifierFormatter::operator()(std::string *out, const Identifier &identifier) const {
 	(*this)(out, identifier.GetIdentifierName());
+}
+
+void SQLStringFormatter::operator()(std::string *out, std::string_view literal) const {
+	KeywordHelper::AppendQuotedAndEscaped(out, literal, '\'');
+}
+
+void SQLStringFormatter::operator()(std::string *out, const Identifier &literal) const {
+	(*this)(out, literal.GetIdentifierName());
 }
 
 } // namespace duckdb

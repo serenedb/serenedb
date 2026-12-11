@@ -1040,16 +1040,8 @@ InsertionOrderPreservingMap<string> PhysicalHashAggregate::ParamsToString() cons
 	InsertionOrderPreservingMap<string> result;
 	auto &groups = grouped_aggregate_data.groups;
 	auto &aggregates = grouped_aggregate_data.aggregates;
-	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
-		absl::StrAppend(out, group->GetName().GetIdentifierName());
-	});
-	result["Aggregates"] = absl::StrJoin(aggregates, "\n", [](string *out, const unique_ptr<Expression> &expr) {
-		auto &aggregate = expr->Cast<BoundAggregateExpression>();
-		absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
-		if (aggregate.GetFilter()) {
-			absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
-		}
-	});
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	if (grouped_aggregate_data.group_limit.limit.IsValid()) {
 		result["Group Limit"] = absl::StrCat(grouped_aggregate_data.group_limit.limit.GetIndex());
 	}

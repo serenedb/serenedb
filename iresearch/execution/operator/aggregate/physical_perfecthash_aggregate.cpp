@@ -226,16 +226,8 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext 
 
 InsertionOrderPreservingMap<string> PhysicalPerfectHashAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
-		absl::StrAppend(out, group->GetName().GetIdentifierName());
-	});
-	result["Aggregates"] = absl::StrJoin(aggregates, "\n", [](string *out, const unique_ptr<Expression> &expr) {
-		auto &aggregate = expr->Cast<BoundAggregateExpression>();
-		absl::StrAppend(out, aggregate.GetName().GetIdentifierName());
-		if (aggregate.GetFilter()) {
-			absl::StrAppend(out, " Filter: ", aggregate.GetFilter()->GetName().GetIdentifierName());
-		}
-	});
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

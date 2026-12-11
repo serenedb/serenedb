@@ -701,7 +701,7 @@ struct GeoType {
 
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
-DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);
+DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;

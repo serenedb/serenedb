@@ -105,14 +105,11 @@ string FunctionExpression::ToString() const {
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	auto result = builtin ? BuiltinPrefix() : qualified_name.QualificationToString();
 	absl::StrAppend(&result, SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
-	                absl::StrJoin(arguments, ", ", [](std::string *out, const FunctionArgument &argument) {
-		                out->append(argument.ToString());
-	                }));
+	                absl::StrJoin(arguments, ", ", ToStringFormatter()));
 	// ordered aggregate
 	if (order_bys && !order_bys->orders.empty()) {
 		absl::StrAppend(&result, arguments.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
-		                absl::StrJoin(order_bys->orders, ", ",
-		                              [](std::string *out, const OrderByNode &order) { out->append(order.ToString()); }));
+		                absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()));
 	}
 	result += ")";
 

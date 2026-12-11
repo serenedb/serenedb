@@ -16,12 +16,8 @@ string BoundLambdaExpression::ToString() const {
 		// we do not know the parameter names, e.g. for an internally synthesized lambda
 		return lambda_expr->ToString();
 	}
-	return absl::StrCat("lambda ",
-	                    absl::StrJoin(parameter_names, ", ",
-	                                  [](string *out, const Identifier &name) {
-		                                  out->append(name.GetIdentifierName());
-	                                  }),
-	                    ": ", lambda_expr->ToString());
+	return absl::StrCat("lambda ", absl::StrJoin(parameter_names, ", ", IdentifierNameFormatter()), ": ",
+	                    lambda_expr->ToString());
 }
 
 bool BoundLambdaExpression::Equals(const BaseExpression &other_p) const {

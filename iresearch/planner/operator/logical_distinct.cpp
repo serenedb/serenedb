@@ -12,10 +12,7 @@ LogicalDistinct::LogicalDistinct(vector<unique_ptr<Expression>> targets, Distinc
 InsertionOrderPreservingMap<string> LogicalDistinct::ParamsToString() const {
 	auto result = LogicalOperator::ParamsToString();
 	if (!distinct_targets.empty()) {
-		result["Distinct Targets"] =
-		    absl::StrJoin(distinct_targets, "\n", [](string *out, const unique_ptr<Expression> &child) {
-			    out->append(child->GetName().GetIdentifierName());
-		    });
+		result["Distinct Targets"] = absl::StrJoin(distinct_targets, "\n", ExpressionNameFormatter());
 	}
 	SetParamsEstimatedCardinality(result);
 	return result;

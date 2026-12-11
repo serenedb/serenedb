@@ -19,8 +19,7 @@ unique_ptr<SQLStatement> MultiStatement::Copy() const {
 }
 
 string MultiStatement::ToString() const {
-	auto result =
-	    absl::StrJoin(statements, ";", [](std::string *out, const auto &stmt) { out->append(stmt->ToString()); });
+	auto result = absl::StrJoin(statements, ";", ToStringFormatter());
 	result += ";";
 	return result;
 }

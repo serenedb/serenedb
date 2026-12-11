@@ -106,7 +106,7 @@ public:
 	                     std::string_view message);
 
 public:
-	DUCKDB_API static string ExceptionTypeToString(ExceptionType type);
+	DUCKDB_API static std::string_view ExceptionTypeToString(ExceptionType type);
 	DUCKDB_API static ExceptionType StringToExceptionType(std::string_view type);
 
 	template <typename... ARGS>

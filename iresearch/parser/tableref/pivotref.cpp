@@ -32,12 +32,7 @@ string PivotColumn::ToString() const {
 		}
 	} else if (!pivot_expressions.empty()) {
 		// pivot
-		result = absl::StrCat("(",
-		                      absl::StrJoin(pivot_expressions, ", ",
-		                                    [](std::string *out, const unique_ptr<ParsedExpression> &expr) {
-			                                    out->append(expr->ToString());
-		                                    }),
-		                      ")");
+		result = absl::StrCat("(", absl::StrJoin(pivot_expressions, ", ", ToStringFormatter()), ")");
 	}
 	if (!pivot_enum.empty()) {
 		absl::StrAppend(&result, " IN ", SQLIdentifier::ToString(pivot_enum));

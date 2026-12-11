@@ -249,7 +249,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 	auto memory = file->Memory();
 	const std::string_view content(memory.data, size);
 	if (!Value::StringIsValid(content.data(), content.size())) {
-		throw ErrorManager::InvalidUnicodeError(string(content), "markdown file");
+		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
 	}
 
 	// Normalize content if requested

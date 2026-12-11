@@ -97,12 +97,7 @@ void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
 
 // LCOV_EXCL_START
 string LogicalOperator::ColumnBindingsToString(const vector<ColumnBinding> &bindings) {
-	return absl::StrCat("{",
-	                    absl::StrJoin(bindings, ", ",
-	                                  [](string *out, const ColumnBinding &binding) {
-		                                  out->append(binding.ToString());
-	                                  }),
-	                    "}");
+	return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()), "}");
 }
 
 // LCOV_EXCL_STOP
@@ -113,9 +108,7 @@ string LogicalOperator::GetName() const {
 
 InsertionOrderPreservingMap<string> LogicalOperator::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Expressions"] = absl::StrJoin(expressions, "\n", [](string *out, const unique_ptr<Expression> &expr) {
-		out->append(expr->GetName().GetIdentifierName());
-	});
+	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
 	SetParamsEstimatedCardinality(result);
 	return result;
 }

@@ -77,12 +77,7 @@ string MergeIntoAction::ToString() const {
 		if (expressions.empty()) {
 			result += default_values ? "DEFAULT VALUES" : "*";
 		} else {
-			absl::StrAppend(&result, "VALUES (",
-			                absl::StrJoin(expressions, ", ",
-			                              [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
-				                              out->append(expression->ToString());
-			                              }),
-			                ")");
+			absl::StrAppend(&result, "VALUES (", absl::StrJoin(expressions, ", ", ToStringFormatter()), ")");
 		}
 		break;
 	case MergeActionType::MERGE_DO_NOTHING:

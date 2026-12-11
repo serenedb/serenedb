@@ -63,11 +63,8 @@ vector<ColumnBinding> LogicalAggregate::GetColumnBindings() {
 
 InsertionOrderPreservingMap<string> LogicalAggregate::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	const auto append_name = [](string *out, const unique_ptr<Expression> &expr) {
-		out->append(expr->GetName().GetIdentifierName());
-	};
-	result["Groups"] = absl::StrJoin(groups, "\n", append_name);
-	result["Expressions"] = absl::StrJoin(expressions, "\n", append_name);
+	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
+	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
 	SetParamsEstimatedCardinality(result);
 	return result;
 }

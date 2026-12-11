@@ -898,7 +898,7 @@ SuccessState ShellState::RenderQuery(ShellRenderer &renderer, const string &quer
 ** table name.
 */
 void ShellState::SetTableName(const char *zName) {
-	zDestTable = zName ? SQLIdentifier::ToString(string(zName)) : string();
+	zDestTable = zName ? SQLIdentifier::ToString(std::string_view(zName)) : string();
 }
 
 /*
@@ -1317,11 +1317,7 @@ void ShellState::RunSchemaDumpQuery(const string &zQuery) {
 			}
 
 			/* Build an appropriate SELECT statement */
-			const auto sSelect = absl::StrCat("SELECT ",
-			                                  absl::StrJoin(table_columns, ", ",
-			                                                [](string *out, const string &column) {
-				                                                absl::StrAppend(out, SQLIdentifier::ToString(column));
-			                                                }),
+			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(table_columns, ", ", SQLIdentifierFormatter()),
 			                                  " FROM ", zQualifiedName);
 
 			auto savedDestTable = std::move(zDestTable);

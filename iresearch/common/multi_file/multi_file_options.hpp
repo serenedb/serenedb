@@ -13,6 +13,8 @@
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 
+#include <absl/container/btree_map.h>
+
 namespace duckdb {
 struct BindInfo;
 class MultiFileList;
@@ -55,9 +57,9 @@ struct MultiFileOptions {
 	DUCKDB_API void AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context);
 	DUCKDB_API static bool AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context);
 	DUCKDB_API void AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context);
-	DUCKDB_API void VerifyHiveTypesArePartitions(const std::map<string, string> &partitions) const;
-	DUCKDB_API LogicalType GetHiveLogicalType(const string &hive_partition_column) const;
-	DUCKDB_API Value GetHivePartitionValue(const string &base, const string &entry, ClientContext &context) const;
+	DUCKDB_API void VerifyHiveTypesArePartitions(const absl::btree_map<string, string> &partitions) const;
+	DUCKDB_API LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;
+	DUCKDB_API Value GetHivePartitionValue(std::string_view base, std::string_view entry, ClientContext &context) const;
 	DUCKDB_API bool AnySet() const;
 	//! Set "maximum_sample_files" from an option value - a positive count, or -1 for all files
 	DUCKDB_API void SetMaximumSampleFiles(const Identifier &key, const Value &val);

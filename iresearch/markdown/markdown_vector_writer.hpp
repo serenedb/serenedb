@@ -25,7 +25,7 @@ inline void WriteString(Vector &vector, idx_t row, std::string_view value) {
 
 inline void WriteCheckedString(Vector &vector, idx_t row, std::string_view value) {
 	if (!Value::StringIsValid(value.data(), value.size())) {
-		throw ErrorManager::InvalidUnicodeError(string(value), "value construction");
+		throw ErrorManager::InvalidUnicodeError(value, "value construction");
 	}
 	WriteString(vector, row, value);
 }

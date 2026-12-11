@@ -84,11 +84,11 @@ ConvertKnownColRefToConstants(ClientContext &context, unique_ptr<Expression> &ex
 	}
 }
 
-string HivePartitioning::Escape(const string &input) {
+string HivePartitioning::Escape(std::string_view input) {
 	return StringUtil::URLEncode(input);
 }
 
-string HivePartitioning::EscapeValue(const string &input) {
+string HivePartitioning::EscapeValue(std::string_view input) {
 	auto result = Escape(input);
 	// the comparison is case-insensitive because on a case-insensitive file system a value that differs only in
 	// case still lands in the directory that is reserved for NULL values
@@ -103,11 +103,11 @@ string HivePartitioning::EscapeValue(const string &input) {
 	return absl::StrCat(std::string_view(percent_encoded, sizeof(percent_encoded)), std::string_view(result).substr(1));
 }
 
-string HivePartitioning::Unescape(const string &input) {
+string HivePartitioning::Unescape(std::string_view input) {
 	return StringUtil::URLDecode(input);
 }
 
-bool HivePartitioning::IsNull(const string &input) {
+bool HivePartitioning::IsNull(std::string_view input) {
 	return StringUtil::CIEquals(input, "NULL") || input == DEFAULT_PARTITION_NAME;
 }
 
@@ -115,11 +115,11 @@ bool HivePartitioning::IsNull(const string &input) {
 // 	- s3://bucket/var1=value1/bla/bla/var2=value2
 //  - http(s)://domain(:port)/lala/kasdl/var1=value1/?not-a-var=not-a-value
 //  - folder/folder/folder/../var1=value1/etc/.//var2=value2
-std::map<string, string> HivePartitioning::Parse(const string &filename) {
+absl::btree_map<string, string> HivePartitioning::Parse(std::string_view filename) {
 	idx_t partition_start = 0;
 	idx_t equality_sign = 0;
 	bool candidate_partition = true;
-	std::map<string, string> result;
+	absl::btree_map<string, string> result;
 	for (idx_t c = 0; c < filename.size(); c++) {
 		if (filename[c] == '?' || filename[c] == '\n') {
 			// get parameter or newline - not a partition
@@ -129,9 +129,8 @@ std::map<string, string> HivePartitioning::Parse(const string &filename) {
 			// separator
 			if (candidate_partition && equality_sign > partition_start) {
 				// we found a partition with an equality sign
-				string key = filename.substr(partition_start, equality_sign - partition_start);
-				string value = filename.substr(equality_sign + 1, c - equality_sign - 1);
-				result.insert(make_pair(std::move(key), std::move(value)));
+				result.try_emplace(filename.substr(partition_start, equality_sign - partition_start),
+				                   filename.substr(equality_sign + 1, c - equality_sign - 1));
 			}
 			partition_start = c + 1;
 			candidate_partition = true;
@@ -146,7 +145,7 @@ std::map<string, string> HivePartitioning::Parse(const string &filename) {
 	return result;
 }
 
-Value HivePartitioning::GetValue(ClientContext &context, const string &key, const string &str_val,
+Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, std::string_view str_val,
                                  const LogicalType &type) {
 	// On SQLNULL, DuckDB writes "__HIVE_DEFAULT_PARTITION__", instead of string version "NULL".
 	if (str_val == DEFAULT_PARTITION_NAME) {

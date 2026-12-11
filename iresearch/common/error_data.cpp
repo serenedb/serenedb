@@ -77,8 +77,8 @@ string ErrorData::SanitizeErrorMessage(string error) {
 
 string ErrorData::ConstructFinalMessage() const {
 	const bool typed = type != ExceptionType::UNKNOWN_TYPE;
-	auto error = absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : string(), typed ? " " : "", "Error: ",
-	                          raw_message);
+	auto error = absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : std::string_view(), typed ? " " : "",
+	                          "Error: ", raw_message);
 	if (type == ExceptionType::INTERNAL) {
 		error += "\nThis error signals an assertion failure within SereneDB. This usually occurs due to "
 		         "unexpected conditions or errors in the program's logic.\nPlease open an issue at "

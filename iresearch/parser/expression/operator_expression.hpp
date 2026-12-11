@@ -52,7 +52,7 @@ private:
 	OperatorExpression();
 
 public:
-	template <class T, class BASE>
+	template <class T>
 	static string ToString(const T &entry) {
 		auto &children = entry.GetChildren();
 		const auto op = ExpressionTypeToOperator(entry.GetExpressionType());
@@ -61,26 +61,23 @@ public:
 			D_ASSERT(children.size() == 2);
 			return absl::StrCat(children[0]->ToString(), " ", op, " ", children[1]->ToString());
 		}
-		const auto child_formatter = [](std::string *out, const unique_ptr<BASE> &child) {
-			out->append(child->ToString());
-		};
 		switch (entry.GetExpressionType()) {
 		case ExpressionType::COMPARE_IN:
 		case ExpressionType::COMPARE_NOT_IN:
 			return absl::StrCat("(", children[0]->ToString(),
 			                    entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (",
-			                    absl::StrJoin(children.begin() + 1, children.end(), ", ", child_formatter), "))");
+			                    absl::StrJoin(children.begin() + 1, children.end(), ", ", ToStringFormatter()), "))");
 		case ExpressionType::OPERATOR_UNPACK:
 			return absl::StrCat("UNPACK(", children[0]->ToString(), ")");
 		case ExpressionType::OPERATOR_TRY:
 			return absl::StrCat("TRY(", children[0]->ToString(), ")");
 		case ExpressionType::OPERATOR_NOT:
 			return absl::StrCat("(", ExpressionTypeToString(entry.GetExpressionType()), " ",
-			                    absl::StrJoin(children, ", ", child_formatter), ")");
+			                    absl::StrJoin(children, ", ", ToStringFormatter()), ")");
 		case ExpressionType::GROUPING_FUNCTION:
 		case ExpressionType::OPERATOR_COALESCE:
 			return absl::StrCat(ExpressionTypeToString(entry.GetExpressionType()), "(",
-			                    absl::StrJoin(children, ", ", child_formatter), ")");
+			                    absl::StrJoin(children, ", ", ToStringFormatter()), ")");
 		case ExpressionType::OPERATOR_IS_NULL:
 			return absl::StrCat("(", children[0]->ToString(), " IS NULL)");
 		case ExpressionType::OPERATOR_IS_NOT_NULL:
@@ -106,14 +103,14 @@ public:
 			if (children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 				return {};
 			}
-			auto child_string = children[1]->ToString();
+			const auto child_string = children[1]->ToString();
 			D_ASSERT(child_string.size() >= 3);
 			D_ASSERT(child_string[0] == '\'' && child_string[child_string.size() - 1] == '\'');
-			return absl::StrCat("(", children[0]->ToString(), ").",
-			                    SQLIdentifier::ToString(child_string.substr(1, child_string.size() - 2)));
+			const auto field = std::string_view(child_string).substr(1, child_string.size() - 2);
+			return absl::StrCat("(", children[0]->ToString(), ").", SQLIdentifier::ToString(field));
 		}
 		case ExpressionType::ARRAY_CONSTRUCTOR:
-			return absl::StrCat("(ARRAY[", absl::StrJoin(children, ", ", child_formatter), "])");
+			return absl::StrCat("(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
 		default:
 			throw InternalException("Unrecognized operator type");
 		}

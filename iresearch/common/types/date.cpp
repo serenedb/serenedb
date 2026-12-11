@@ -394,20 +394,20 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 	return Date::TryFromDate(year, month, day, result) ? DateCastResult::SUCCESS : DateCastResult::ERROR_RANGE;
 }
 
-string Date::FormatError(const string &str) {
+string Date::FormatError(std::string_view str) {
 	return absl::StrCat("invalid date field format: \"", str, "\", expected format is (YYYY-MM-DD)");
 }
 
-string Date::RangeError(const string &str) {
+string Date::RangeError(std::string_view str) {
 	return absl::StrCat("date field value out of range: \"", str, "\"");
 }
 
 string Date::RangeError(string_t str) {
-	return RangeError(str.GetString());
+	return RangeError(str.AsView());
 }
 
 string Date::FormatError(string_t str) {
-	return FormatError(str.GetString());
+	return FormatError(str.AsView());
 }
 
 date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
@@ -416,9 +416,9 @@ date_t Date::FromCString(const char *buf, idx_t len, bool strict) {
 	bool special = false;
 	switch (TryConvertDate(buf, len, pos, result, special, strict)) {
 	case DateCastResult::ERROR_INCORRECT_FORMAT:
-		throw ConversionException(FormatError(string(buf, len)));
+		throw ConversionException(FormatError(std::string_view(buf, len)));
 	case DateCastResult::ERROR_RANGE:
-		throw ConversionException(RangeError(string(buf, len)));
+		throw ConversionException(RangeError(std::string_view(buf, len)));
 	case DateCastResult::SUCCESS:
 		break;
 	}

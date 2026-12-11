@@ -453,7 +453,7 @@ public:
 			if (!action->op) {
 				if (action->action_type == MergeActionType::MERGE_ERROR) {
 					// abort - generate an error message
-					auto merge_condition = MergeQueryNode::ActionConditionToString(range.condition);
+					string merge_condition {MergeQueryNode::ActionConditionToString(range.condition)};
 					if (action->condition) {
 						absl::StrAppend(&merge_condition, " AND ", action->condition->ToString());
 					}

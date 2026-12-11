@@ -175,8 +175,8 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(std::string_view invariant, const string &operator_name, const string &pipeline,
-	                                  const string &detail);
+	static string ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
+	                                  std::string_view pipeline, std::string_view detail);
 };
 
 class ExternalResourceLogType : public LogType {
@@ -190,8 +190,8 @@ public:
 
 	//! One recipe callback invocation (create/status/destroy), logged on response. `error` is empty on
 	//! success (rendered NULL); `resource_name` is empty for an anonymous resource (rendered NULL).
-	static string ConstructLogMessage(const string &resource_type, const string &resource_name, const string &operation,
-	                                  const string &error, const Value &extra_info);
+	static string ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
+	                                  std::string_view operation, std::string_view error, const Value &extra_info);
 };
 
 } // namespace duckdb

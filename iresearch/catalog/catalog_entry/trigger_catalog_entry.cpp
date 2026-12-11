@@ -86,9 +86,7 @@ string TriggerCatalogEntry::ToSQL() const {
 	auto result = absl::StrCat("CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing),
 	                           " ", magic_enum::enum_name(event_type));
 	if (event_type == TriggerEventType::UPDATE_EVENT && !columns.empty()) {
-		absl::StrAppend(&result, " OF ", absl::StrJoin(columns, ", ", [](string *out, const auto &column) {
-			                absl::StrAppend(out, SQLIdentifier::ToString(column));
-		                }));
+		absl::StrAppend(&result, " OF ", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()));
 	}
 	absl::StrAppend(&result, " ON ",
 	                base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));

@@ -18,7 +18,6 @@
 
 #include <absl/hash/hash.h>
 #include <concepts>
-#include <iosfwd>
 #include <string_view>
 
 namespace duckdb {
@@ -116,6 +115,12 @@ private:
 	string value;
 };
 
+struct IdentifierNameFormatter {
+	void operator()(std::string *out, const Identifier &identifier) const {
+		out->append(identifier.GetIdentifierName());
+	}
+};
+
 class IdentifierRef {
 public:
 	IdentifierRef() = default;
@@ -138,19 +143,12 @@ public:
 		return value;
 	}
 
-	friend std::ostream &operator<<(std::ostream &os, const IdentifierRef &id) {
-		return os << id.value;
-	}
-
 private:
 	std::string_view value;
 };
 
 //! Generate an internal name: the given prefix followed by a random UUID
 Identifier GenerateInternalName(const char *prefix);
-
-//! Streaming an identifier writes its raw name (without quotes) - this mirrors writing the underlying string
-DUCKDB_API std::ostream &operator<<(std::ostream &os, const Identifier &id);
 
 //! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
 inline string operator+(const Identifier &a, const string &b) {

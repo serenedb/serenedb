@@ -19,6 +19,7 @@
 #include "iresearch/main/settings.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/string_view.h>
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ void ArrowTableFunction::PopulateArrowTableSchema(ClientContext &context, ArrowT
 		if (!schema.release) {
 			throw InvalidInputException("arrow_scan: released schema passed");
 		}
-		const std::string_view name = schema.name;
+		const auto name = absl::NullSafeStringView(schema.name);
 		names.push_back(name.empty() ? absl::StrCat("v", col_idx) : string(name));
 	}
 	QueryResult::DeduplicateColumns(names);
@@ -88,8 +89,9 @@ unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(const ArrowScanFunctionData
 		if (!IsVirtualColumn(col_idx)) {
 			auto &schema = *function.schema_root.arrow_schema.children[col_idx];
 			arrow_types.at(col_idx)->ThrowIfInvalid();
-			parameters.projected_columns.projection_map[idx] = schema.name;
-			parameters.projected_columns.columns.emplace_back(schema.name);
+			const auto name = absl::NullSafeStringView(schema.name);
+			parameters.projected_columns.projection_map[idx] = name;
+			parameters.projected_columns.columns.emplace_back(name);
 			parameters.projected_columns.filter_to_col[idx] = col_idx;
 		}
 	}

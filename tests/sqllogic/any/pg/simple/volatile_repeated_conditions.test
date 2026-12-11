@@ -119,4 +119,35 @@ DROP TABLE vrc_r;
 
 
 statement ok
+CREATE TABLE vrc_a (x INT, y INT);
+
+
+statement ok
+CREATE TABLE vrc_b (x INT, y INT);
+
+
+statement ok
+INSERT INTO vrc_a VALUES (1, 10), (5, 1), (3, 3);
+
+
+statement ok
+INSERT INTO vrc_b VALUES (1, 1), (5, 10), (3, 2);
+
+
+query
+SELECT count(*) AS n FROM vrc_a a JOIN vrc_b b ON a.x = b.x AND (a.y = b.y OR a.x > b.y) WHERE (a.y = b.y OR a.x > b.y);
+----
+n
+1
+
+
+statement ok
+DROP TABLE vrc_a;
+
+
+statement ok
+DROP TABLE vrc_b;
+
+
+statement ok
 DROP SEQUENCE vrc_s;

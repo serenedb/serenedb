@@ -133,5 +133,8 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/runtime.cpp
     )
     target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
-    target_link_libraries(iresearch PRIVATE CUDA::cudart_static CUDA::cublas)
+    target_link_libraries(
+        iresearch
+        PRIVATE CUDA::cudart_static CUDA::cublas_static
+    )
 endif()

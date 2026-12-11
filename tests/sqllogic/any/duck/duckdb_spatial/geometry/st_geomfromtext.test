@@ -28,6 +28,11 @@ SELECT ST_AsText(ST_GeomFromText('POINT Z (1 2)'));
 <slt:ignore>Expected number at position '12' near: 'POINT Z (1 2)'|<---<slt:ignore>
 
 
+statement error
+SELECT ST_AsText(ST_GeomFromText('POINT (0x1A 1)'));
+----
+Expected
+
 # Mixed dimensionality not allowed
 statement error
 SELECT ST_AsText(ST_GeomFromText('GEOMETRYCOLLECTION ZM (POINT Z (1 2 3))'));

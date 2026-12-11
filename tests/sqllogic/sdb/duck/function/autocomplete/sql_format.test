@@ -199,6 +199,21 @@ SELECT sdb_format_sql('select 1', MAP {'keyword_case': 'mixed'})
 statement error
 SELECT sdb_format_sql('select 1', MAP {'bad_key': 'x'})
 
+statement error
+SELECT sdb_format_sql('select 1', MAP {'indent_size': '-1'})
+----
+indent_size
+
+statement error
+SELECT sdb_format_sql('select 1', MAP {'inline_threshold': 'wide'})
+----
+inline_threshold
+
+query
+SELECT sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': ' +0'}) = sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': '0'})
+----
+t
+
 # ══ CREATE TABLE / DDL ════════════════════════════════════════════════════════
 
 # ── Short CREATE TABLE — single column stays inline ──────────────────────────

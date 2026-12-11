@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A bound derived from a comparison with a volatile side would be another evaluation of it
+
+statement ok
+CREATE SEQUENCE transitive_calls;
+
+query
+SELECT i FROM range(5) t(i) WHERE i > 0 AND nextval('transitive_calls') >= i ORDER BY i;
+----
+1
+2
+3
+4
+
+query
+SELECT last_value BETWEEN 4 AND 5 FROM pg_sequences WHERE sequencename='transitive_calls';
+----
+true
+
+statement ok
+CREATE SEQUENCE transitive_reordered_calls;
+
+query
+SELECT i FROM range(5) t(i) WHERE nextval('transitive_reordered_calls') >= i AND i > 0 ORDER BY i;
+----
+1
+2
+3
+4
+
+query
+SELECT last_value BETWEEN 4 AND 5 FROM pg_sequences WHERE sequencename='transitive_reordered_calls';
+----
+true
+
+statement ok
+CREATE SEQUENCE transitive_join_calls;
+
+query
+SELECT i FROM range(5) t(i), range(1) u(j)
+WHERE i+j > 0 AND nextval('transitive_join_calls') >= i+j ORDER BY i;
+----
+1
+2
+3
+4
+
+query
+SELECT last_value BETWEEN 4 AND 5 FROM pg_sequences WHERE sequencename='transitive_join_calls';
+----
+true
+
+query
+SELECT count(*) BETWEEN 11000 AND 14000 FROM range(1, 100001) t(i) WHERE CAST(random() * 100000 AS BIGINT) > i AND i > 50000;
+----
+true

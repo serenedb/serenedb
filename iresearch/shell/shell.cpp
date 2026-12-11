@@ -1317,7 +1317,7 @@ void ShellState::RunSchemaDumpQuery(const string &zQuery) {
 			}
 
 			/* Build an appropriate SELECT statement */
-			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(table_columns, ", ", SQLIdentifierFormatter()),
+			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(table_columns, ", ", duckdb::SQLIdentifierFormatter()),
 			                                  " FROM ", zQualifiedName);
 
 			auto savedDestTable = std::move(zDestTable);

@@ -288,7 +288,7 @@ void FromGeoJSONRecursive(const JSONNode &val, WKBWriter &writer, const bool has
 	}
 	GeometryType type;
 	if (!GeoJSONNameToGeometryType(type_val->str, type_val->size, type)) {
-		throw InvalidInputException("Invalid GeoJSON: unknown geometry type \"%s\"", string(type_val->GetString()));
+		throw InvalidInputException("Invalid GeoJSON: unknown geometry type \"%s\"", type_val->GetString());
 	}
 	const auto context = GeometryTypeToGeoJSONName(type);
 	WriteHeader(writer, type, has_z);

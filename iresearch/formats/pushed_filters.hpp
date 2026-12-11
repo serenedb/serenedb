@@ -17,6 +17,8 @@
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <span>
 
@@ -42,7 +44,7 @@ public:
 		return columns[i];
 	}
 	bool Filters(idx_t column) const {
-		return std::find(columns.begin(), columns.end(), column) != columns.end();
+		return absl::c_linear_search(columns, column);
 	}
 
 	idx_t Apply(SelectionVector &selection, DataChunk &chunk, idx_t count, idx_t approved) {

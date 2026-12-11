@@ -7,15 +7,19 @@
 #include "iresearch/common/vector.hpp"
 #include "iresearch/httpfs/http/httpfs_curl_client.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_replace.h>
 #include <curl/curl.h>
+#include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <random>
-#include <sstream>
 #include <string>
 
 namespace duckdb {
@@ -37,9 +41,7 @@ string ReadToken(const string &path) {
 	if (!in) {
 		throw IOException("Could not read the AWS token file \"%s\"", path);
 	}
-	std::stringstream content;
-	content << in.rdbuf();
-	auto token = content.str();
+	string token {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 	StringUtil::Trim(token);
 	return token;
 }
@@ -55,7 +57,7 @@ size_t AppendBody(char *data, size_t size, size_t count, void *out) {
 }
 
 Response Call(const char *method, const string &url, const vector<string> &headers, long timeout_ms) {
-	const auto shown = url.substr(0, url.find('?'));
+	const auto shown = std::string_view {url}.substr(0, url.find('?'));
 	CURLHandle curl(true);
 	if (const auto ca_file = SelectCURLCertPath(); !ca_file.empty()) {
 		curl.SetOption(CURLOPT_CAINFO, ca_file.c_str());
@@ -85,13 +87,14 @@ Response Call(const char *method, const string &url, const vector<string> &heade
 	}
 	response.status = curl.GetResponseCode();
 	if (response.status != 200) {
-		throw IOException("%s %s: HTTP %d %s", method, shown, response.status, response.body.substr(0, 200));
+		throw IOException("%s %s: HTTP %d %s", method, shown, response.status,
+		                  std::string_view {response.body}.substr(0, 200));
 	}
 	return response;
 }
 
 std::optional<string> JSONString(std::string_view json, std::string_view key) {
-	auto quoted = "\"" + string(key) + "\"";
+	const auto quoted = absl::StrCat("\"", key, "\"");
 	auto at = json.find(quoted);
 	if (at == std::string_view::npos) {
 		return std::nullopt;
@@ -159,8 +162,8 @@ std::optional<string> JSONString(std::string_view json, std::string_view key) {
 }
 
 std::optional<string> XMLText(std::string_view xml, std::string_view tag) {
-	auto open = "<" + string(tag) + ">";
-	auto close = "</" + string(tag) + ">";
+	const auto open = absl::StrCat("<", tag, ">");
+	const auto close = absl::StrCat("</", tag, ">");
 	auto begin = xml.find(open);
 	if (begin == std::string_view::npos) {
 		return std::nullopt;
@@ -170,27 +173,8 @@ std::optional<string> XMLText(std::string_view xml, std::string_view tag) {
 	if (end == std::string_view::npos) {
 		return std::nullopt;
 	}
-	auto text = string(xml.substr(begin, end - begin));
-	text = StringUtil::Replace(text, "&lt;", "<");
-	text = StringUtil::Replace(text, "&gt;", ">");
-	text = StringUtil::Replace(text, "&quot;", "\"");
-	text = StringUtil::Replace(text, "&apos;", "'");
-	return StringUtil::Replace(text, "&amp;", "&");
-}
-
-string PercentEncode(std::string_view value) {
-	static constexpr const char *HEX = "0123456789ABCDEF";
-	string encoded;
-	for (unsigned char c : value) {
-		if (StringUtil::CharacterIsAlphaNumeric(static_cast<char>(c)) || c == '-' || c == '_' || c == '.' || c == '~') {
-			encoded += static_cast<char>(c);
-		} else {
-			encoded += '%';
-			encoded += HEX[c >> 4];
-			encoded += HEX[c & 15];
-		}
-	}
-	return encoded;
+	return absl::StrReplaceAll(xml.substr(begin, end - begin),
+	                           {{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&amp;", "&"}});
 }
 
 int64_t DaysFromCivil(int64_t y, int64_t m, int64_t d) {
@@ -204,6 +188,29 @@ int64_t DaysFromCivil(int64_t y, int64_t m, int64_t d) {
 
 int64_t NowSeconds() {
 	return Timestamp::GetEpochSeconds(Timestamp::GetCurrentTimestamp());
+}
+
+bool ScanInt(std::string_view text, size_t &position, size_t width, int &out) {
+	while (position < text.size() && absl::ascii_isspace(text[position])) {
+		position++;
+	}
+	const auto *first = text.data() + position;
+	const auto [ptr, ec] =
+	    fast_float::from_chars_advanced(first, first + std::min(width, text.size() - position), out,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus});
+	if (ec != std::errc {}) {
+		return false;
+	}
+	position = static_cast<size_t>(ptr - text.data());
+	return true;
+}
+
+bool ScanChar(std::string_view text, size_t &position, char expected) {
+	if (position >= text.size() || text[position] != expected) {
+		return false;
+	}
+	position++;
+	return true;
 }
 
 AWSCredentials Require(std::optional<AWSCredentials> credentials, const string &source) {
@@ -222,19 +229,24 @@ AWSCredentialChain &AWSCredentialChain::Get() {
 
 optional_idx AWSCredentialChain::ParseExpiration(std::string_view time) {
 	int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-	string text(time);
-	if (std::sscanf(text.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d", &year, &month, &day, &hour, &minute, &second) != 6) {
+	size_t position = 0;
+	if (!ScanInt(time, position, 4, year) || !ScanChar(time, position, '-') || !ScanInt(time, position, 2, month) ||
+	    !ScanChar(time, position, '-') || !ScanInt(time, position, 2, day) || !ScanChar(time, position, 'T') ||
+	    !ScanInt(time, position, 2, hour) || !ScanChar(time, position, ':') || !ScanInt(time, position, 2, minute) ||
+	    !ScanChar(time, position, ':') || !ScanInt(time, position, 2, second)) {
 		return optional_idx();
 	}
 	int64_t seconds = DaysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
-	auto zone = text.find_first_of("Z+-", 19);
-	if (zone != string::npos && text[zone] != 'Z') {
+	auto zone = time.find_first_of("Z+-", 19);
+	if (zone != std::string_view::npos && time[zone] != 'Z') {
 		int offset_hours = 0, offset_minutes = 0;
-		if (std::sscanf(text.c_str() + zone + 1, "%2d:%2d", &offset_hours, &offset_minutes) != 2) {
+		position = zone + 1;
+		if (!ScanInt(time, position, 2, offset_hours) || !ScanChar(time, position, ':') ||
+		    !ScanInt(time, position, 2, offset_minutes)) {
 			return optional_idx();
 		}
 		auto offset = offset_hours * 3600 + offset_minutes * 60;
-		seconds += text[zone] == '+' ? -offset : offset;
+		seconds += time[zone] == '+' ? -offset : offset;
 	}
 	if (seconds < 0) {
 		return optional_idx();
@@ -299,7 +311,7 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 	case Source::CONTAINER: {
 		auto url = Env("AWS_CONTAINER_CREDENTIALS_FULL_URI");
 		if (url.empty()) {
-			url = CONTAINER_HOST + Env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI");
+			url = absl::StrCat(CONTAINER_HOST, Env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"));
 		}
 		auto authorization = Env("AWS_CONTAINER_AUTHORIZATION_TOKEN");
 		if (auto file = Env("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"); !file.empty()) {
@@ -307,7 +319,7 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		}
 		vector<string> headers;
 		if (!authorization.empty()) {
-			headers.push_back("Authorization: " + authorization);
+			headers.push_back(absl::StrCat("Authorization: ", authorization));
 		}
 		return Require(ParseJSON(Call("GET", url, headers, REQUEST_TIMEOUT_MS).body), url);
 	}
@@ -319,12 +331,14 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		auto session = Env("AWS_ROLE_SESSION_NAME");
 		if (session.empty()) {
 			std::random_device random;
-			session = StringUtil::Format("serenedb-%08x%08x", random(), random());
+			session = absl::StrFormat("serenedb-%08x%08x", random(), random());
 		}
-		auto host = region.empty() ? string("https://sts.amazonaws.com") : "https://sts." + region + ".amazonaws.com";
-		auto url = host + "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=" +
-		           PercentEncode(Env("AWS_ROLE_ARN")) + "&RoleSessionName=" + PercentEncode(session) +
-		           "&WebIdentityToken=" + PercentEncode(ReadToken(Env("AWS_WEB_IDENTITY_TOKEN_FILE")));
+		auto host = region.empty() ? string("https://sts.amazonaws.com")
+		                           : absl::StrCat("https://sts.", region, ".amazonaws.com");
+		auto url = absl::StrCat(host, "/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=",
+		                        StringUtil::URLEncode(Env("AWS_ROLE_ARN")), "&RoleSessionName=",
+		                        StringUtil::URLEncode(session), "&WebIdentityToken=",
+		                        StringUtil::URLEncode(ReadToken(Env("AWS_WEB_IDENTITY_TOKEN_FILE"))));
 		return Require(ParseAssumeRoleXML(Call("GET", url, {}, REQUEST_TIMEOUT_MS).body), host);
 	}
 	case Source::INSTANCE: {
@@ -335,18 +349,18 @@ AWSCredentials AWSCredentialChain::Fetch(Source source) {
 		while (!host.empty() && host.back() == '/') {
 			host.pop_back();
 		}
-		auto token = Call("PUT", host + "/latest/api/token", {"X-aws-ec2-metadata-token-ttl-seconds: 21600"},
-		                  INSTANCE_PROBE_TIMEOUT_MS)
+		auto token = Call("PUT", absl::StrCat(host, "/latest/api/token"),
+		                  {"X-aws-ec2-metadata-token-ttl-seconds: 21600"}, INSTANCE_PROBE_TIMEOUT_MS)
 		                 .body;
-		vector<string> headers {"X-aws-ec2-metadata-token: " + token};
-		auto roles_url = host + "/latest/meta-data/iam/security-credentials/";
+		vector<string> headers {absl::StrCat("X-aws-ec2-metadata-token: ", token)};
+		auto roles_url = absl::StrCat(host, "/latest/meta-data/iam/security-credentials/");
 		auto roles = Call("GET", roles_url, headers, REQUEST_TIMEOUT_MS).body;
-		auto role = roles.substr(0, roles.find('\n'));
-		StringUtil::Trim(role);
+		const auto role = absl::StripAsciiWhitespace(std::string_view {roles}.substr(0, roles.find('\n')));
 		if (role.empty()) {
 			throw IOException("The EC2 instance has no IAM role");
 		}
-		return Require(ParseJSON(Call("GET", roles_url + role, headers, REQUEST_TIMEOUT_MS).body), roles_url);
+		return Require(ParseJSON(Call("GET", absl::StrCat(roles_url, role), headers, REQUEST_TIMEOUT_MS).body),
+		               roles_url);
 	}
 	default:
 		throw InternalException("No AWS credential source to fetch from");

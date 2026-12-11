@@ -27,6 +27,8 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 class IcebergDeleteLocalState;
 class IcebergDeleteGlobalState;
@@ -352,14 +354,9 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 
 		auto &fs = FileSystem::GetFileSystem(context);
 
-		string file_format;
-		if (write_deletion_vector) {
-			file_format = "puffin";
-		} else {
-			file_format = "parquet";
-		}
+		const std::string_view file_format = write_deletion_vector ? "puffin" : "parquet";
 
-		string delete_filename = UUID::ToString(UUID::GenerateRandomUUID()) + "-deletes." + file_format;
+		auto delete_filename = absl::StrCat(UUID::ToString(UUID::GenerateRandomUUID()), "-deletes.", file_format);
 		// Place the delete file in the same directory as the data file it references,
 		// so that for partitioned tables it lands in the correct partition folder.
 		auto sep = fs.PathSeparator(filename);
@@ -367,10 +364,7 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 		if (last_sep == string::npos) {
 			throw InvalidConfigurationException("Cannot create valid file path for delete file");
 		}
-		string data_file_dir = filename.substr(0, last_sep);
-		string delete_file_path = fs.JoinPath(data_file_dir, delete_filename);
-
-		delete_file.file_name = delete_file_path;
+		delete_file.file_name = fs.JoinPath(std::string_view {filename}.substr(0, last_sep), delete_filename);
 
 		if (!write_deletion_vector) {
 			WritePositionalDeleteFile(context, global_state, filename, delete_file, sorted_deletes);

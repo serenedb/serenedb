@@ -8,18 +8,26 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 // https://iceberg.apache.org/spec/#schemas
 
 //! Hexadecimal values are given without the proper escape sequences, so we add them, for simplicity of conversion
 static string AddEscapesToBlob(const string &hexadecimal_string) {
-	string result;
 	D_ASSERT(hexadecimal_string.size() % 2 == 0);
-	for (idx_t i = 0; i < hexadecimal_string.size() / 2; i++) {
-		result += "\\x";
-		result += hexadecimal_string.substr(i * 2, 2);
-	}
+	const idx_t byte_count = hexadecimal_string.size() / 2;
+	string result;
+	result.resize_and_overwrite(byte_count * 4, [&](char *buffer, size_t) {
+		for (idx_t i = 0; i < byte_count; i++) {
+			buffer[i * 4] = '\\';
+			buffer[i * 4 + 1] = 'x';
+			buffer[i * 4 + 2] = hexadecimal_string[i * 2];
+			buffer[i * 4 + 3] = hexadecimal_string[i * 2 + 1];
+		}
+		return byte_count * 4;
+	});
 	return result;
 }
 
@@ -431,7 +439,7 @@ static bool DefaultsAreEqual(const unique_ptr<Value> &a, const unique_ptr<Value>
 }
 
 void IcebergColumnDefinition::RemoveChild(const string &name) {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
 		return StringUtil::CIEquals(child->name, name);
 	});
 	if (it == children.end()) {
@@ -488,7 +496,7 @@ void IcebergColumnDefinition::RewriteType() {
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const string &name) const {
-	auto it = std::find_if(children.begin(), children.end(), [&name](const unique_ptr<IcebergColumnDefinition> &child) {
+	auto it = absl::c_find_if(children, [&name](const unique_ptr<IcebergColumnDefinition> &child) {
 		return StringUtil::CIEquals(child->name, name);
 	});
 	if (it == children.end()) {

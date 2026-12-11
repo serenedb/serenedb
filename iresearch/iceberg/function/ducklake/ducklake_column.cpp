@@ -2,6 +2,8 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 #include "iresearch/common/string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -67,8 +69,9 @@ bool DuckLakeColumn::operator!=(const DuckLakeColumn &other) {
 string DuckLakeColumn::FinalizeEntry(int64_t table_id, const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto snapshot_ids = DuckLakeUtils::GetSnapshots(start_snapshot, has_end, end_snapshot, snapshots);
 	string parent_column = this->parent_column.IsValid() ? to_string(this->parent_column.GetIndex()) : "NULL";
-	auto initial_default = this->initial_default.IsNull() ? "NULL" : "'" + this->initial_default.ToString() + "'";
-	auto default_value = this->default_value.IsNull() ? "NULL" : "'" + this->default_value.ToString() + "'";
+	auto initial_default =
+	    this->initial_default.IsNull() ? "NULL" : absl::StrCat("'", this->initial_default.ToString(), "'");
+	auto default_value = this->default_value.IsNull() ? "NULL" : absl::StrCat("'", this->default_value.ToString(), "'");
 	auto nulls_allowed = this->nulls_allowed ? "true" : "false";
 
 	const auto COLUMN_SQL = R"(

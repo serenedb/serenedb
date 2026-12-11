@@ -16,6 +16,9 @@
 #include "iresearch/iceberg/rest_catalog/objects/oauth_token_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/oauth_error.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <chrono>
 
 namespace duckdb {
@@ -48,25 +51,7 @@ OAuth2Authorization::OAuth2Authorization(AttachedDatabase &db, unique_ptr<const 
       default_region(default_region), credentials(std::move(credentials)) {
 }
 
-//! NOTE: this doesnt use StringUtil::URLEncode(..., escape_slash=true) because of how ' ' (space) is encoded
 namespace {
-
-static string XWWWFormUrlEncode(const string &input) {
-	string result;
-	static const char *HEX_DIGIT = "0123456789ABCDEF";
-	for (idx_t i = 0; i < input.size(); i++) {
-		char ch = input[i];
-		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' ||
-		    ch == '-' || ch == '~' || ch == '.') {
-			result += ch;
-		} else {
-			result += '%';
-			result += HEX_DIGIT[static_cast<unsigned char>(ch) >> 4];
-			result += HEX_DIGIT[static_cast<unsigned char>(ch) & 15];
-		}
-	}
-	return result;
-}
 
 static unique_ptr<OAuth2Credentials> ExtractOAuth2CredentialsFromSecret(const KeyValueSecret &secret) {
 	// Extra headers are forwarded to the OAuth2 token endpoint as well, not just to catalog requests (issue #978).
@@ -115,7 +100,7 @@ static const ClientCredentials &GetClientCredentials(const OAuth2Credentials &cr
 static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientContext &context,
                                                                      const OAuth2Credentials &credentials,
                                                                      const string &uri, const string &scope) {
-	vector<string> parameters;
+	string post_data;
 	HTTPHeaders headers(*context.db);
 	// Forward user-supplied headers (e.g. `Polaris-Realm` for multi-tenant Polaris catalogs, see
 	// issue #978) before the service headers so the latter always take precedence.
@@ -127,33 +112,26 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 	switch (credentials.grant_type) {
 	case OAuth2GrantType::CLIENT_CREDENTIALS: {
 		auto &client = credentials.Cast<ClientCredentials>();
-		parameters.push_back("grant_type=client_credentials");
-		parameters.push_back(StringUtil::Format("scope=%s", XWWWFormUrlEncode(scope)));
-		auto basic_auth = StringUtil::Format("%s:%s", client.client_id, client.client_secret);
+		post_data = absl::StrCat("grant_type=client_credentials&scope=", StringUtil::URLEncode(scope));
+		auto basic_auth = absl::StrCat(client.client_id, ":", client.client_secret);
 		string_t credentials_blob(basic_auth.data(), basic_auth.size());
-		headers.Insert("Authorization", StringUtil::Format("Basic %s", Blob::ToBase64(credentials_blob)));
+		headers.Insert("Authorization", absl::StrCat("Basic ", Blob::ToBase64(credentials_blob)));
 		break;
 	}
 	case OAuth2GrantType::REFRESH_TOKEN: {
 		auto &refresh = credentials.Cast<RefreshTokenCredentials>();
 		// Google requires client authentication in the POST body for refresh-token grants.
-		parameters.push_back("grant_type=refresh_token");
-		parameters.push_back(StringUtil::Format("refresh_token=%s", XWWWFormUrlEncode(refresh.refresh_token)));
-		parameters.push_back(
-		    StringUtil::Format("client_id=%s", XWWWFormUrlEncode(refresh.client_credentials.client_id)));
-		parameters.push_back(
-		    StringUtil::Format("client_secret=%s", XWWWFormUrlEncode(refresh.client_credentials.client_secret)));
 		// Omitting scope preserves the original grant's scopes.
-		if (!scope.empty()) {
-			parameters.push_back(StringUtil::Format("scope=%s", XWWWFormUrlEncode(scope)));
-		}
+		post_data = absl::StrCat(
+		    "grant_type=refresh_token&refresh_token=", StringUtil::URLEncode(refresh.refresh_token),
+		    "&client_id=", StringUtil::URLEncode(refresh.client_credentials.client_id),
+		    "&client_secret=", StringUtil::URLEncode(refresh.client_credentials.client_secret),
+		    scope.empty() ? "" : "&scope=", StringUtil::URLEncode(scope));
 		break;
 	}
 	default:
 		throw InternalException("Unsupported OAuth2 credentials grant type");
 	}
-
-	string post_data = StringUtil::Join(parameters, "&");
 
 	unique_ptr<HTTPResponse> response;
 	try {
@@ -193,15 +171,13 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 			auto root = doc->GetRoot();
 			try {
 				auto oauth_error = rest_api_objects::OAuthError::FromJSON(root);
-				string error_msg = StringUtil::Format("OAuth2 token request failed (%s): %s",
-				                                      magic_enum::enum_name(response->status), oauth_error._error);
-				if (oauth_error.error_description) {
-					error_msg += StringUtil::Format(" - %s", *oauth_error.error_description);
-				}
-				if (oauth_error.error_uri) {
-					error_msg += StringUtil::Format(" (see %s)", *oauth_error.error_uri);
-				}
-				throw InvalidConfigurationException(error_msg);
+				const auto &description = oauth_error.error_description;
+				const auto &error_uri = oauth_error.error_uri;
+				throw InvalidConfigurationException(absl::StrCat(
+				    "OAuth2 token request failed (", magic_enum::enum_name(response->status), "): ", oauth_error._error,
+				    description ? " - " : "", description ? std::string_view {*description} : std::string_view {},
+				    error_uri ? " (see " : "", error_uri ? std::string_view {*error_uri} : std::string_view {},
+				    error_uri ? ")" : ""));
 			} catch (InvalidInputException &) {
 				// Not a valid OAuth error response, fall through to generic error
 			}
@@ -291,7 +267,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 			}
 			throw InvalidConfigurationException(
 			    "Both 'secret' and the following oauth2 option(s) were given: %s. These are mutually exclusive",
-			    StringUtil::Join(option_names, ", "));
+			    absl::StrJoin(option_names, ", "));
 		}
 
 		CreateSecretInput create_secret_input;
@@ -310,7 +286,7 @@ unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(AttachedD
 	                                             scope.IsNull() ? "" : scope.ToString(), default_region);
 	const auto token = kv_secret.TryGetValue("token");
 	if (token.IsNull()) {
-		throw HTTPException(StringUtil::Format("Failed to retrieve OAuth2 token from %s", result->uri));
+		throw HTTPException(absl::StrCat("Failed to retrieve OAuth2 token from ", result->uri));
 	}
 	{
 		annotated_lock_guard<annotated_mutex> lock(result->token_mutex);
@@ -342,9 +318,8 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 	bool uri_option_set = false;
 	bool legacy_endpoint_option_set = false;
 	for (const auto &named_param : input.options) {
-		auto lower_name = StringUtil::Lower(named_param.first);
-		uri_option_set |= lower_name == "uri";
-		legacy_endpoint_option_set |= lower_name == "endpoint";
+		uri_option_set |= StringUtil::CIEquals(named_param.first, "uri");
+		legacy_endpoint_option_set |= StringUtil::CIEquals(named_param.first, "endpoint");
 	}
 	if (uri_option_set && legacy_endpoint_option_set) {
 		throw InvalidConfigurationException(
@@ -358,12 +333,12 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		auto &param_name = named_param.first;
 		auto it = accepted_parameters.find(param_name);
 		if (it != accepted_parameters.end()) {
-			auto normalized_param_name = StringUtil::Lower(param_name) == "endpoint" ? "uri" : param_name;
+			auto normalized_param_name = StringUtil::CIEquals(param_name, "endpoint") ? "uri" : param_name;
 			// Special handling for extra_http_headers (MAP type)
-			if (StringUtil::Lower(param_name) == "extra_http_headers") {
+			if (StringUtil::CIEquals(param_name, "extra_http_headers")) {
 				// Store the MAP value directly, will be parsed later when creating authorization
 				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
-			} else if (StringUtil::Lower(param_name) == "expires_in") {
+			} else if (StringUtil::CIEquals(param_name, "expires_in")) {
 				// Store expires_in as INTEGER (not string)
 				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
 			} else {
@@ -394,7 +369,7 @@ unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(ClientCo
 		DUCKDB_LOG(
 		    context, IcebergLogType,
 		    "'oauth2_server_uri' is not set, defaulting to deprecated '{uri}/v1/oauth/tokens' oauth2_server_uri");
-		server_uri = StringUtil::Format("%s/v1/oauth/tokens", catalog_uri_it->second.ToString());
+		server_uri = absl::StrCat(catalog_uri_it->second.ToString(), "/v1/oauth/tokens");
 	} else {
 		throw InvalidConfigurationException(
 		    "AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' was provided "
@@ -485,7 +460,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+		headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
 	}
 
 	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
@@ -505,7 +480,7 @@ unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, 
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = StringUtil::Format("Bearer %s", bearer_token);
+			headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
 			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
 		}
 	}

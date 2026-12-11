@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/index/term_dict_prefixes.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <array>
@@ -500,7 +501,7 @@ void PrefixTrie::BuildAnchors() {
     return;
   }
   std::array<byte_type, kAnchorReach> path{};
-  std::copy(_chain.begin(), _chain.end(), path.begin());
+  absl::c_copy(_chain, path.begin());
   std::array<uint64_t, kAnchorLevels> hashes{};
   std::array<uint32_t, kAnchorLevels> parents{};
   uint64_t hash = 0;

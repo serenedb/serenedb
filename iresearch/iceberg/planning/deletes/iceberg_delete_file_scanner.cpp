@@ -17,6 +17,8 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <variant>
 
 namespace duckdb {
@@ -29,7 +31,7 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
                                                                          int64_t content_offset, int64_t content_size) {
 	auto footer_result = IcebergPuffinReader::ReadFooter(fs, handle, handle.GetPath());
 	if (auto error = std::get_if<string>(&footer_result)) {
-		return *error;
+		return std::move(*error);
 	}
 	auto &footer = std::get<IcebergPuffinFileFooter>(footer_result);
 
@@ -43,8 +45,8 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 		}
 	}
 	if (!contains_blob) {
-		return StringUtil::Format("Deletion vector blob with offset (%d) and length (%d) not found in Puffin file",
-		                          content_offset, content_size);
+		return absl::StrCat("Deletion vector blob with offset (", content_offset, ") and length (", content_size,
+		                    ") not found in Puffin file");
 	}
 	return std::monostate {};
 }
@@ -238,7 +240,7 @@ BuildEqualityDeleteSchema(const IcebergTableMetadataSchemas &schemas,
 				    data_file.file_path, field_id);
 			}
 			auto schema_column = column->GetMultiFileColumnDefinition();
-			schema_column.name = Identifier(StringUtil::Format("r%d", field_id));
+			schema_column.name = Identifier(absl::StrCat("r", field_id));
 			schema_column.default_expression = ConstantExpression::FromValue(Value(schema_column.type));
 			schema.push_back(std::move(schema_column));
 		}

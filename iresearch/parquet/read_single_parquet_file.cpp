@@ -7,7 +7,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
-#include <numeric>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -400,7 +400,7 @@ static void ReadSingleParquetFileLookup(ClientContext &context, TableFunctionInp
 	auto &reader = *gstate.reader;
 	if (!lstate.lookup) {
 		vector<idx_t> output_to_scan_col(output.ColumnCount());
-		std::iota(output_to_scan_col.begin(), output_to_scan_col.end(), 0);
+		absl::c_iota(output_to_scan_col, 0);
 		lstate.lookup =
 		    make_uniq<ParquetLookupCursor>(context, reader, output.GetTypes(), std::move(output_to_scan_col));
 	}

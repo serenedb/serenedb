@@ -10,6 +10,11 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/secret/secret.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -124,7 +129,7 @@ void S3Provider::ApplyReadCondition(const HTTPReadCondition &condition, HTTPHead
 
 string S3Provider::GetVersionTag(const HTTPObjectVersion &version, const string &etag) const {
 	if (version.GetType() == HTTPObjectVersionType::GCS_GENERATION) {
-		return "gcs-generation:" + version.GetValue();
+		return absl::StrCat("gcs-generation:", version.GetValue());
 	}
 	return etag;
 }
@@ -143,8 +148,8 @@ static const array<S3ProviderMatch, 6> &ProviderMatches() {
 	return provider_matches;
 }
 
-static bool SchemeIsReserved(const string &scheme) {
-	auto prefix = scheme + "://";
+static bool SchemeIsReserved(std::string_view scheme) {
+	const auto prefix = absl::StrCat(scheme, "://");
 	for (const auto &provider_match : ProviderMatches()) {
 		if (prefix == provider_match.prefix) {
 			return true;
@@ -158,7 +163,7 @@ static bool SchemeIsReserved(const string &scheme) {
 	return scheme == "file" || scheme == "abfs";
 }
 
-static bool SchemeSyntaxIsValid(const string &scheme) {
+static bool SchemeSyntaxIsValid(std::string_view scheme) {
 	if (scheme.empty() || !StringUtil::CharacterIsAlpha(scheme[0])) {
 		return false;
 	}
@@ -193,7 +198,7 @@ Value S3UrlScheme::NormalizeAliases(const Value &aliases) {
 			    "'s3_url_scheme_aliases'",
 			    alias);
 		}
-		if (std::find(seen.begin(), seen.end(), alias) != seen.end()) {
+		if (absl::c_linear_search(seen, alias)) {
 			continue;
 		}
 		seen.push_back(alias);
@@ -219,7 +224,7 @@ vector<string> S3UrlScheme::GetAliasPrefixes(const DBConfig &config) {
 		if (!SchemeSyntaxIsValid(alias) || SchemeIsReserved(alias)) {
 			continue;
 		}
-		result.push_back(alias + "://");
+		result.push_back(absl::StrCat(alias, "://"));
 	}
 	return result;
 }
@@ -239,9 +244,8 @@ const array<const char *, 14> &S3SecretConfig::CredentialMaterialKeys() {
 }
 
 optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url) {
-	auto lower_url = StringUtil::Lower(url);
 	for (const auto &provider_match : ProviderMatches()) {
-		if (StringUtil::StartsWith(lower_url, provider_match.prefix)) {
+		if (absl::StartsWithIgnoreCase(url, provider_match.prefix)) {
 			return provider_match;
 		}
 	}
@@ -254,9 +258,8 @@ optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url, const vector<
 		return provider_match;
 	}
 	// Aliased schemes are served by the plain S3 provider
-	auto lower_url = StringUtil::Lower(url);
 	for (auto &prefix : scheme_alias_prefixes) {
-		if (StringUtil::StartsWith(lower_url, prefix)) {
+		if (absl::StartsWithIgnoreCase(url, prefix)) {
 			return S3ProviderMatch {S3ProviderType::S3, prefix, S3UrlSchemeOrigin::ALIAS};
 		}
 	}
@@ -266,12 +269,10 @@ optional<S3ProviderMatch> S3UrlScheme::TryMatch(const string &url, const vector<
 S3ProviderMatch S3UrlScheme::Match(const string &url) {
 	auto provider_match = TryMatch(url);
 	if (!provider_match) {
-		vector<string> prefixes;
-		for (const auto &entry : ProviderMatches()) {
-			prefixes.push_back(entry.prefix);
-		}
 		throw IOException("URL needs to start with %s (or a scheme listed in the 's3_url_scheme_aliases' setting)",
-		                  StringUtil::Join(prefixes, ", "));
+		                  absl::StrJoin(ProviderMatches(), ", ", [](string *out, const S3ProviderMatch &entry) {
+			                  out->append(entry.prefix);
+		                  }));
 	}
 	return *provider_match;
 }
@@ -285,7 +286,8 @@ S3ProviderMatch S3UrlScheme::MatchRoutedUrl(const string &url) {
 	if (scheme_end == string::npos) {
 		return Match(url);
 	}
-	return {S3ProviderType::S3, StringUtil::Lower(url.substr(0, scheme_end + 3)), S3UrlSchemeOrigin::ALIAS};
+	return {S3ProviderType::S3, StringUtil::Lower(std::string_view {url}.substr(0, scheme_end + 3)),
+	        S3UrlSchemeOrigin::ALIAS};
 }
 
 vector<string> S3SecretConfig::DefaultSecretScope(const string &secret_type) {
@@ -323,7 +325,7 @@ void S3SecretConfig::ApplySecretDefaults(const CreateSecretInput &input, KeyValu
 	if (account_id == input.options.end()) {
 		return;
 	}
-	secret.secret_map["endpoint"] = account_id->second.ToString() + ".r2.cloudflarestorage.com";
+	secret.secret_map["endpoint"] = absl::StrCat(account_id->second.ToString(), ".r2.cloudflarestorage.com");
 	secret.secret_map["url_style"] = "path";
 }
 
@@ -369,12 +371,12 @@ S3AuthType S3Provider::GetAuthType(const S3AuthParams &auth_params) const {
 }
 
 static bool EndpointIsR2(const NormalizedS3Endpoint &endpoint) {
-	static const string R2_ENDPOINT_SUFFIX = ".r2.cloudflarestorage.com";
-	auto &host = endpoint.GetHost();
-	if (!StringUtil::EndsWith(host, R2_ENDPOINT_SUFFIX)) {
+	static constexpr std::string_view R2_ENDPOINT_SUFFIX = ".r2.cloudflarestorage.com";
+	const std::string_view host = endpoint.GetHost();
+	if (!host.ends_with(R2_ENDPOINT_SUFFIX)) {
 		return false;
 	}
-	auto prefix = host.substr(0, host.size() - R2_ENDPOINT_SUFFIX.size());
+	const auto prefix = host.substr(0, host.size() - R2_ENDPOINT_SUFFIX.size());
 	auto separator = prefix.find('.');
 	if (prefix.empty() || separator == 0) {
 		return false;
@@ -434,56 +436,41 @@ string S3Provider::GetBadRequestError(const S3AuthParams &auth_params, const str
 		return {};
 	}
 	auto &credentials = auth_params.GetCredentials();
-	string extra_text = "\n\nBad Request - this can be caused by the S3 region being set incorrectly.";
-	if (credentials.region.empty()) {
-		extra_text += "\n* No region is provided.";
-	} else {
-		extra_text += "\n* Provided region is: \"" + credentials.region + "\"";
-	}
-	if (!correct_region.empty()) {
-		extra_text += "\n* Correct region is: \"" + correct_region + "\"";
-	}
-	return extra_text;
+	const bool has_region = !credentials.region.empty();
+	const bool has_correct_region = !correct_region.empty();
+	return absl::StrCat("\n\nBad Request - this can be caused by the S3 region being set incorrectly.",
+	                    has_region ? "\n* Provided region is: \"" : "\n* No region is provided.", credentials.region,
+	                    has_region ? "\"" : "", has_correct_region ? "\n* Correct region is: \"" : "", correct_region,
+	                    has_correct_region ? "\"" : "");
 }
 
 string S3Provider::GetAuthError(const S3AuthParams &auth_params) const {
 	auto &credentials = auth_params.GetCredentials();
+	const bool no_keys = credentials.secret_access_key.empty() && credentials.access_key_id.empty();
 	if (GetType() == S3ProviderType::GCS) {
-		string extra_text = "\n\nAuthentication Failure - GCS authentication failed.";
-		if (credentials.oauth2_bearer_token.empty() && credentials.secret_access_key.empty() &&
-		    credentials.access_key_id.empty()) {
-			extra_text += "\n* No credentials provided.";
-			extra_text += "\n* For OAuth2: CREATE SECRET (TYPE GCS, bearer_token 'your-token')";
-			extra_text += "\n* For HMAC: CREATE SECRET (TYPE GCS, key_id 'key', secret 'secret')";
+		std::string_view detail = "\n* HMAC credentials were provided but authentication failed."
+		                          "\n* Ensure your HMAC key_id and secret are correct.";
+		if (credentials.oauth2_bearer_token.empty() && no_keys) {
+			detail = "\n* No credentials provided."
+			         "\n* For OAuth2: CREATE SECRET (TYPE GCS, bearer_token 'your-token')"
+			         "\n* For HMAC: CREATE SECRET (TYPE GCS, key_id 'key', secret 'secret')";
 		} else if (!credentials.oauth2_bearer_token.empty()) {
-			extra_text += "\n* Bearer token was provided but authentication failed.";
-			extra_text += "\n* Ensure your OAuth2 token is valid and not expired.";
-		} else {
-			extra_text += "\n* HMAC credentials were provided but authentication failed.";
-			extra_text += "\n* Ensure your HMAC key_id and secret are correct.";
+			detail = "\n* Bearer token was provided but authentication failed."
+			         "\n* Ensure your OAuth2 token is valid and not expired.";
 		}
-		return extra_text;
+		return absl::StrCat("\n\nAuthentication Failure - GCS authentication failed.", detail);
 	}
 	if (GetType() == S3ProviderType::R2) {
-		string extra_text = "\n\nAuthentication Failure - R2 authentication failed.";
-		if (credentials.secret_access_key.empty() && credentials.access_key_id.empty()) {
-			extra_text += "\n* No credentials are provided.";
-			extra_text += "\n* Create an R2 secret with account_id, key_id, and secret.";
-		} else {
-			extra_text += "\n* Credentials were provided, but they did not work.";
-		}
-		return extra_text;
+		return absl::StrCat("\n\nAuthentication Failure - R2 authentication failed.",
+		                    no_keys ? "\n* No credentials are provided."
+		                              "\n* Create an R2 secret with account_id, key_id, and secret."
+		                            : "\n* Credentials were provided, but they did not work.");
 	}
-
-	string extra_text = "\n\nAuthentication Failure - this is usually caused by invalid or missing credentials.";
-	if (credentials.secret_access_key.empty() && credentials.access_key_id.empty()) {
-		extra_text += "\n* No credentials are provided.";
-	} else {
-		extra_text += "\n* Credentials are provided, but they did not work.";
-	}
-	extra_text += "\n* Configure credentials with CREATE SECRET (TYPE S3, key_id 'your-key', secret 'your-secret', "
-	              "region 'your-region').";
-	return extra_text;
+	return absl::StrCat(
+	    "\n\nAuthentication Failure - this is usually caused by invalid or missing credentials.",
+	    no_keys ? "\n* No credentials are provided." : "\n* Credentials are provided, but they did not work.",
+	    "\n* Configure credentials with CREATE SECRET (TYPE S3, key_id 'your-key', secret 'your-secret', "
+	    "region 'your-region').");
 }
 
 bool S3Provider::operator==(const S3Provider &other) const {

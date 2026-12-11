@@ -271,7 +271,7 @@ string CopyPrintout(std::string_view value) {
 	while (size != 0 && Utf8Proc::IsContinuation(static_cast<uint8_t>(value[size]))) {
 		size--;
 	}
-	return string(value.substr(0, size)) + "...";
+	return absl::StrCat(value.substr(0, size), "...");
 }
 
 bool CopyValidText(std::string_view bytes) {
@@ -289,7 +289,7 @@ string CopyInvalidUtf8(std::string_view bytes) {
 	}
 	string message = "invalid byte sequence for encoding \"UTF8\":";
 	for (idx_t at = offset; at < MinValue<idx_t>(offset + length, bytes.size()); at++) {
-		message += StringUtil::Format(" 0x%02x", static_cast<uint8_t>(bytes[at]));
+		absl::StrAppend(&message, " 0x", absl::Hex(static_cast<uint8_t>(bytes[at]), absl::kZeroPad2));
 	}
 	return message;
 }
@@ -300,14 +300,11 @@ string CopyContext(const string &source, idx_t line, const string &column, bool 
 
 string CopyContext(const string &source, std::string_view position, const string &column, bool has_value,
                    const string &value) {
-	auto context = absl::StrCat(source, ", ", position);
-	if (!column.empty()) {
-		absl::StrAppend(&context, ", column ", column);
-	}
+	const std::string_view column_prefix = column.empty() ? "" : ", column ";
 	if (has_value) {
-		absl::StrAppend(&context, ": \"", value, "\"");
+		return absl::StrCat(source, ", ", position, column_prefix, column, ": \"", value, "\"");
 	}
-	return context;
+	return absl::StrCat(source, ", ", position, column_prefix, column);
 }
 
 } // namespace duckdb

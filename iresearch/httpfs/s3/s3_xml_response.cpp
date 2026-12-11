@@ -3,8 +3,11 @@
 #include "iresearch/common/pair.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 
 namespace duckdb {
@@ -265,7 +268,7 @@ private:
 		if (reference_end == string::npos) {
 			return false;
 		}
-		auto reference = input.substr(position + 1, reference_end - position - 1);
+		const auto reference = std::string_view {input}.substr(position + 1, reference_end - position - 1);
 		position = reference_end + 1;
 		if (reference == "lt") {
 			result.push_back('<');
@@ -365,15 +368,12 @@ private:
 		}
 		idx_t attribute_index = 1;
 		if (attribute_index < attributes.size() && attributes[attribute_index].name.local_name == "encoding") {
-			auto encoding = attributes[attribute_index++].value;
-			std::transform(encoding.begin(), encoding.end(), encoding.begin(),
-			               [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-			if (encoding != "utf-8") {
+			if (!absl::EqualsIgnoreCase(attributes[attribute_index++].value, "utf-8")) {
 				return false;
 			}
 		}
 		if (attribute_index < attributes.size() && attributes[attribute_index].name.local_name == "standalone") {
-			auto standalone = attributes[attribute_index++].value;
+			const auto &standalone = attributes[attribute_index++].value;
 			if (standalone != "yes" && standalone != "no") {
 				return false;
 			}
@@ -769,28 +769,8 @@ bool S3XMLResponseParser::TryParseDeleteObjects(const string &input, S3DeleteObj
 	return S3XMLReader(input).Parse(result);
 }
 
-string S3XMLWriter::EscapeText(const string &text) {
-	string result;
-	result.reserve(text.size());
-	for (const auto value : text) {
-		switch (value) {
-		case '&':
-			result += "&amp;";
-			break;
-		case '<':
-			result += "&lt;";
-			break;
-		case '>':
-			result += "&gt;";
-			break;
-		case '\r':
-			result += "&#13;";
-			break;
-		default:
-			result.push_back(value);
-		}
-	}
-	return result;
+string S3XMLWriter::EscapeText(std::string_view text) {
+	return absl::StrReplaceAll(text, {{"&", "&amp;"}, {"<", "&lt;"}, {">", "&gt;"}, {"\r", "&#13;"}});
 }
 
 string S3XMLWriter::WriteDeleteObjectsRequest(const vector<string> &keys, idx_t begin, idx_t end) {
@@ -798,7 +778,7 @@ string S3XMLWriter::WriteDeleteObjectsRequest(const vector<string> &keys, idx_t 
 	string result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 	                "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
 	for (idx_t key_index = begin; key_index < end; key_index++) {
-		result += "<Object><Key>" + EscapeText(keys[key_index]) + "</Key></Object>";
+		absl::StrAppend(&result, "<Object><Key>", EscapeText(keys[key_index]), "</Key></Object>");
 	}
 	result += "<Quiet>true</Quiet></Delete>";
 	return result;
@@ -808,12 +788,10 @@ string S3XMLWriter::WriteCompleteMultipartUploadRequest(const vector<S3Completed
 	string result = "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
 	for (idx_t part_index = 0; part_index < parts.size(); part_index++) {
 		auto &part = parts[part_index];
-		result += "<Part>";
-		if (!part.checksum_crc32c.empty()) {
-			result += "<ChecksumCRC32C>" + EscapeText(part.checksum_crc32c) + "</ChecksumCRC32C>";
-		}
-		result += "<ETag>" + EscapeText(part.etag) + "</ETag><PartNumber>" + std::to_string(part_index + 1) +
-		          "</PartNumber></Part>";
+		const bool has_checksum = !part.checksum_crc32c.empty();
+		absl::StrAppend(&result, "<Part>", has_checksum ? "<ChecksumCRC32C>" : "", EscapeText(part.checksum_crc32c),
+		                has_checksum ? "</ChecksumCRC32C>" : "", "<ETag>", EscapeText(part.etag), "</ETag><PartNumber>",
+		                part_index + 1, "</PartNumber></Part>");
 	}
 	result += "</CompleteMultipartUpload>";
 	return result;

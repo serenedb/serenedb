@@ -4,28 +4,31 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 IcebergMetricsConfig ParseMetricsMode(const string &raw) {
-	auto value = StringUtil::Lower(raw);
-	if (value == "none") {
+	if (absl::EqualsIgnoreCase(raw, "none")) {
 		return {IcebergMetricsMode::NONE, 0};
 	}
-	if (value == "counts") {
+	if (absl::EqualsIgnoreCase(raw, "counts")) {
 		return {IcebergMetricsMode::COUNTS, 0};
 	}
-	if (value == "full") {
+	if (absl::EqualsIgnoreCase(raw, "full")) {
 		return {IcebergMetricsMode::FULL, DConstants::INVALID_INDEX};
 	}
-	if (StringUtil::StartsWith(value, "truncate(") && StringUtil::EndsWith(value, ")")) {
-		auto inner = value.substr(9, value.size() - 10);
-		try {
-			auto length = std::stoull(inner);
-			if (length > 0) {
-				return {IcebergMetricsMode::TRUNCATE, static_cast<idx_t>(length)};
-			}
-		} catch (...) {
-			// fall through to the error below
+	if (absl::StartsWithIgnoreCase(raw, "truncate(") && raw.ends_with(')')) {
+		const auto inner = std::string_view {raw}.substr(9, raw.size() - 10);
+		uint64_t length = 0;
+		if (fast_float::from_chars_advanced(inner.data(), inner.data() + inner.size(), length,
+		                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+		                                                               fast_float::chars_format::skip_white_space})
+		            .ec == std::errc {} &&
+		    length > 0) {
+			return {IcebergMetricsMode::TRUNCATE, length};
 		}
 		throw InvalidConfigurationException("Invalid metrics mode '%s': truncate length must be a positive integer",
 		                                    raw);
@@ -45,7 +48,7 @@ IcebergMetricsConfig GetDefaultMetricsConfig(const IcebergTableMetadata &table_m
 
 IcebergMetricsConfig GetColumnMetricsConfig(const IcebergTableMetadata &table_metadata,
                                             const IcebergMetricsConfig &default_config, const string &column_name) {
-	auto prop = table_metadata.GetTableProperty("write.metadata.metrics.column." + column_name);
+	auto prop = table_metadata.GetTableProperty(absl::StrCat("write.metadata.metrics.column.", column_name));
 	if (prop.empty()) {
 		return default_config;
 	}

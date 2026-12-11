@@ -1,5 +1,8 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <string.h>
 #include <unordered_map>
 #include <vector>
@@ -96,11 +99,10 @@ const char *ParquetPrefetchStrategyToString(ParquetPrefetchStrategy strategy) {
 }
 
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const string &value) {
-	auto lower = StringUtil::Lower(value);
-	if (lower == "auto") {
+	if (StringUtil::CIEquals(value, "auto")) {
 		return ParquetPrefetchStrategyOption::AUTO;
 	}
-	if (lower == "whole_group") {
+	if (StringUtil::CIEquals(value, "whole_group")) {
 		return ParquetPrefetchStrategyOption::WHOLE_GROUP;
 	}
 	throw BinderException("Unrecognized prefetch_strategy '%s' (supported: 'auto', 'whole_group')", value);
@@ -160,16 +162,15 @@ void ParquetLoggerPrefetchMetrics::GeneratePrefetchGroup(ThriftFileTransport &tr
 		if (bucket_it == buckets.end()) {
 			continue;
 		}
-		auto &path = chunk.meta_data.path_in_schema;
-		string name = path.empty() ? string() : JoinArenaStrings(path, ".");
 		// we tag hitchhikers with *column_name*
-		bucket_it->second.emplace_back("*" + std::move(name) + "*", chunk_start);
+		bucket_it->second.emplace_back(absl::StrCat("*", absl::StrJoin(chunk.meta_data.path_in_schema, "."), "*"),
+		                               chunk_start);
 	}
 
 	// Issue one log group per ReadHead, on the order they were registered
 	for (auto &rh_ref : bucket_order) {
 		auto &bucket = buckets[rh_ref];
-		std::sort(bucket.begin(), bucket.end());
+		absl::c_sort(bucket);
 		vector<string> names;
 		names.reserve(bucket.size());
 		for (auto &col : bucket) {
@@ -2057,10 +2058,10 @@ ParquetPrefetchStrategy ParquetReader::WholeGroupPrefetch(ParquetReaderScanState
 	if (log_prefetch) {
 		state.prefetch_metrics.logger.strategy = ParquetPrefetchStrategy::WHOLE_GROUP;
 		vector<ParquetPrefetchColumn> pending_registrations;
+		pending_registrations.reserve(group.columns.size());
 		for (auto &column_chunk : group.columns) {
-			auto &path = column_chunk.meta_data.path_in_schema;
-			string name = path.empty() ? string() : JoinArenaStrings(path, ".");
-			pending_registrations.push_back({name, ParquetColumnChunkFileOffset(column_chunk)});
+			pending_registrations.emplace_back(absl::StrJoin(column_chunk.meta_data.path_in_schema, "."),
+			                                   ParquetColumnChunkFileOffset(column_chunk));
 		}
 		state.prefetch_metrics.logger.GeneratePrefetchGroup(trans, pending_registrations, group.columns);
 	}

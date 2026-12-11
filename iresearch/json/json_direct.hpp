@@ -49,7 +49,7 @@ enum class JsonShape : uint8_t { NULL_VALUE, OBJECT, ARRAY, STRING, SCALAR };
 
 enum class JsonObjectError : uint8_t { NONE, UNKNOWN, DUPLICATE, MISSING };
 
-string JsonObjectErrorMessage(JsonObjectError error, const string &object, std::string_view key);
+string JsonObjectErrorMessage(JsonObjectError error, std::string_view object, std::string_view key);
 
 struct JsonKeyHint {
 	uint64_t words[2] = {};

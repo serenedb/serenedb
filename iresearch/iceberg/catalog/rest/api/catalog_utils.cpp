@@ -4,6 +4,8 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_builder, const string &body) {
@@ -15,13 +17,13 @@ void ICUtils::LogPostBody(ClientContext &context, const IRCEndpointBuilder &url_
 	if (context.TryGetCurrentSetting("iceberg_logging_post_body_truncate_limit", limit_value)) {
 		truncate_limit = limit_value.GetValue<idx_t>();
 	}
-	string body_to_log;
+	string truncated_body;
+	std::string_view body_to_log = body;
 	if (truncate_limit == 0) {
 		body_to_log = "<body omitted>";
 	} else if (body.size() > truncate_limit) {
-		body_to_log = body.substr(0, truncate_limit) + "... (truncated)";
-	} else {
-		body_to_log = body;
+		truncated_body = absl::StrCat(body_to_log.substr(0, truncate_limit), "... (truncated)");
+		body_to_log = truncated_body;
 	}
 	DUCKDB_LOG(context, IcebergLogType, "POST %s body=%s", url_builder.GetURLEncoded(), body_to_log);
 }

@@ -13,15 +13,26 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+
 #include <exception>
 
 namespace duckdb {
 
 enum class S3GlobMatchMode : uint8_t { PREFIX, COMPLETE };
 
-static bool Match(vector<string>::const_iterator key, vector<string>::const_iterator key_end,
-                  vector<string>::const_iterator pattern, vector<string>::const_iterator pattern_end,
-                  S3GlobMatchMode mode) {
+static vector<std::string_view> SplitPath(std::string_view path) {
+	vector<std::string_view> result = absl::StrSplit(path, '/', absl::SkipEmpty());
+	if (result.empty()) {
+		result.push_back(path);
+	}
+	return result;
+}
+
+static bool Match(vector<std::string_view>::const_iterator key, vector<std::string_view>::const_iterator key_end,
+                  vector<std::string_view>::const_iterator pattern,
+                  vector<std::string_view>::const_iterator pattern_end, S3GlobMatchMode mode) {
 
 	if (key == key_end && mode == S3GlobMatchMode::PREFIX) {
 		return true;
@@ -210,7 +221,7 @@ S3ListObjectsV2Result S3GlobResult::Request(const string &path, const string &co
 }
 
 S3ListObjectsV2Result S3GlobResult::ListPrefix(const Entry &entry) const {
-	auto path = parsed_s3_url->GetPrefix() + parsed_s3_url->GetBucket() + '/';
+	auto path = absl::StrCat(parsed_s3_url->GetPrefix(), parsed_s3_url->GetBucket(), "/");
 	return Request(path, entry.prefix->continuation_token, S3ListMode::HIERARCHICAL, &entry.file.path);
 }
 
@@ -221,10 +232,10 @@ void S3GlobResult::AppendPage(const S3ListObjectsV2Result &response) const {
 	for (auto &file : files) {
 		entries.push_back({std::move(file), nullptr});
 	}
-	auto pattern_splits = StringUtil::Split(parsed_s3_url->GetKey(), "/");
+	const auto pattern_splits = SplitPath(parsed_s3_url->GetKey());
 	for (const auto &prefix : response.common_prefixes) {
 		auto path = S3Url::Decode(prefix);
-		auto key_splits = StringUtil::Split(path, "/");
+		const auto key_splits = SplitPath(path);
 		if (Match(key_splits.begin(), key_splits.end(), pattern_splits.begin(), pattern_splits.end(),
 		          S3GlobMatchMode::PREFIX)) {
 			entries.push_back({OpenFileInfo(std::move(path)), make_uniq<Prefix>()});
@@ -372,10 +383,11 @@ void S3GlobResult::SelectGlobType(S3ListObjectsV2Result &response, string &conti
 }
 
 bool S3GlobResult::ContainsDenseDirectories(const vector<OpenFileInfo> &s3_keys) const {
-	unordered_set<string> directories;
+	unordered_set<std::string_view> directories;
 	for (const auto &s3_key : s3_keys) {
 		auto slash = s3_key.path.find_last_of('/');
-		directories.insert(slash == string::npos ? "" : s3_key.path.substr(0, slash + 1));
+		directories.insert(slash == string::npos ? std::string_view {}
+		                                         : std::string_view {s3_key.path}.substr(0, slash + 1));
 	}
 	if (directories.size() * 100 < s3_keys.size()) {
 		return true;
@@ -384,16 +396,14 @@ bool S3GlobResult::ContainsDenseDirectories(const vector<OpenFileInfo> &s3_keys)
 }
 
 void S3GlobResult::AppendMatchingFiles(vector<OpenFileInfo> &s3_keys) const {
-	auto pattern_splits = StringUtil::Split(parsed_s3_url->GetKey(), "/");
+	const auto pattern_splits = SplitPath(parsed_s3_url->GetKey());
 	for (auto &s3_key : s3_keys) {
-		auto key_splits = StringUtil::Split(s3_key.path, "/");
+		const auto key_splits = SplitPath(s3_key.path);
 		if (Match(key_splits.begin(), key_splits.end(), pattern_splits.begin(), pattern_splits.end(),
 		          S3GlobMatchMode::COMPLETE)) {
-			auto result_full_url = parsed_s3_url->GetPrefix() + parsed_s3_url->GetBucket() + "/" + s3_key.path;
-			if (!parsed_s3_url->GetQueryString().empty()) {
-				result_full_url += '?' + parsed_s3_url->GetQueryString();
-			}
-			s3_key.path = std::move(result_full_url);
+			const auto &query_string = parsed_s3_url->GetQueryString();
+			s3_key.path = absl::StrCat(parsed_s3_url->GetPrefix(), parsed_s3_url->GetBucket(), "/", s3_key.path,
+			                           query_string.empty() ? "" : "?", query_string);
 			auto captured = request_session->Capture();
 			auto &snapshot = captured.snapshot->Cast<S3RequestSnapshot>();
 			if (snapshot.region_redirected) {

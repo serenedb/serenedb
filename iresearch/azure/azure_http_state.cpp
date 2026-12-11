@@ -2,6 +2,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void AzureHTTPState::Reset() {
@@ -26,24 +28,24 @@ shared_ptr<AzureHTTPState> AzureHTTPState::TryGetState(optional_ptr<FileOpener> 
 }
 
 void AzureHTTPState::WriteProfilingInformation(std::ostream &ss) {
-	string read = "in: " + StringUtil::BytesToHumanReadableString(total_bytes_received);
-	string written = "out: " + StringUtil::BytesToHumanReadableString(total_bytes_sent);
-	string head = "#HEAD: " + to_string(head_count);
-	string get = "#GET: " + to_string(get_count);
-	string put = "#PUT: " + to_string(put_count);
-	string post = "#POST: " + to_string(post_count);
+	string read = absl::StrCat("in: ", StringUtil::BytesToHumanReadableString(total_bytes_received));
+	string written = absl::StrCat("out: ", StringUtil::BytesToHumanReadableString(total_bytes_sent));
+	string head = absl::StrCat("#HEAD: ", head_count.load());
+	string get = absl::StrCat("#GET: ", get_count.load());
+	string put = absl::StrCat("#PUT: ", put_count.load());
+	string post = absl::StrCat("#POST: ", post_count.load());
 
 	constexpr idx_t TOTAL_BOX_WIDTH = 39;
 	ss << "┌─────────────────────────────────────┐\n";
 	ss << "│┌───────────────────────────────────┐│\n";
-	ss << "││" + QueryProfiler::DrawPadded("Azure HTTP Stats", TOTAL_BOX_WIDTH - 4) + "││\n";
+	ss << "││" << QueryProfiler::DrawPadded("Azure HTTP Stats", TOTAL_BOX_WIDTH - 4) << "││\n";
 	ss << "││                                   ││\n";
-	ss << "││" + QueryProfiler::DrawPadded(read, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(written, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(head, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(get, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(put, TOTAL_BOX_WIDTH - 4) + "││\n";
-	ss << "││" + QueryProfiler::DrawPadded(post, TOTAL_BOX_WIDTH - 4) + "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(read, TOTAL_BOX_WIDTH - 4) << "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(written, TOTAL_BOX_WIDTH - 4) << "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(head, TOTAL_BOX_WIDTH - 4) << "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(get, TOTAL_BOX_WIDTH - 4) << "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(put, TOTAL_BOX_WIDTH - 4) << "││\n";
+	ss << "││" << QueryProfiler::DrawPadded(post, TOTAL_BOX_WIDTH - 4) << "││\n";
 	ss << "│└───────────────────────────────────┘│\n";
 	ss << "└─────────────────────────────────────┘\n";
 }

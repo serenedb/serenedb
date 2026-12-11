@@ -5,6 +5,9 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -126,8 +129,8 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 		if (!supported) {
 			continue;
 		}
-		std::sort(fields.begin(), fields.end(),
-		          [](const EqualityDeleteField &a, const EqualityDeleteField &b) { return a.field_id < b.field_id; });
+		absl::c_sort(fields,
+		             [](const EqualityDeleteField &a, const EqualityDeleteField &b) { return a.field_id < b.field_id; });
 
 		vector<idx_t> columns;
 		vector<idx_t> sources;
@@ -180,7 +183,7 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 			ErrorData error;
 			string error_context;
 			D_ASSERT(!group.files.empty());
-			string error_file_path = delete_files[group.files[0].file_index].get().file_path;
+			std::string_view error_file_path = delete_files[group.files[0].file_index].get().file_path;
 			try {
 				auto layout = make_shared_ptr<IcebergEqualityDeleteFastFilter::Layout>();
 				layout->types = group.types;
@@ -197,12 +200,12 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 				}
 			} catch (std::exception &ex) {
 				error = ErrorData(ex);
-				error_context = StringUtil::Format("Failed to build an equality-delete hash filter for file '%s': ",
-				                                   error_file_path);
+				error_context =
+				    absl::StrCat("Failed to build an equality-delete hash filter for file '", error_file_path, "': ");
 			} catch (...) { // LCOV_EXCL_START
-				error = ErrorData(StringUtil::Format(
-				    "Unknown exception while building an Iceberg equality-delete hash filter for file '%s'",
-				    error_file_path));
+				error = ErrorData(absl::StrCat(
+				    "Unknown exception while building an Iceberg equality-delete hash filter for file '",
+				    error_file_path, "'"));
 			} // LCOV_EXCL_STOP
 
 			{

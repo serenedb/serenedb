@@ -49,6 +49,9 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_table.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -507,10 +510,10 @@ public:
 					auto contains_nan = (!stats.has_nan || *stats.has_nan) ? "true" : "false";
 					auto min_value = !stats.lower_bound || stats.lower_bound->IsNull()
 					                     ? "NULL"
-					                     : "'" + stats.lower_bound->ToString() + "'";
+					                     : absl::StrCat("'", stats.lower_bound->ToString(), "'");
 					auto max_value = !stats.upper_bound || stats.upper_bound->IsNull()
 					                     ? "NULL"
-					                     : "'" + stats.upper_bound->ToString() + "'";
+					                     : absl::StrCat("'", stats.upper_bound->ToString(), "'");
 
 					auto insert_statement = StringUtil::Format(FILE_COLUMN_STATS_SQL,
 					                                           // data_file_id
@@ -533,7 +536,7 @@ public:
 					                                           contains_nan,
 					                                           // extra_stats
 					                                           "NULL");
-					sql.push_back(insert_statement);
+					sql.push_back(std::move(insert_statement));
 
 					if (!data_file.has_end && !column.has_end && !column.IsNested()) {
 						//! This data file is currently active, collect stats for it
@@ -565,7 +568,7 @@ public:
 					if (partition_it == field_id_to_info.end()) {
 						partition_value = "NULL";
 					} else {
-						partition_value = "'" + partition_it->second.get().value.ToString() + "'";
+						partition_value = absl::StrCat("'", partition_it->second.get().value.ToString(), "'");
 					}
 					auto values = StringUtil::Format(FILE_PARTITION_VALUE_SQL,
 					                                 // data_file_id
@@ -576,14 +579,13 @@ public:
 					                                 partition_key_index,
 					                                 // partition_value
 					                                 partition_value);
-					sql.push_back(StringUtil::Format(" %s", values));
+					sql.push_back(absl::StrCat(" ", values));
 				}
 			}
 
 			//! ducklake_delete_file
 			for (auto &delete_file : table.all_delete_files) {
-				auto insert_statement = delete_file.FinalizeEntry(table_id, table.all_data_files, snapshots);
-				sql.push_back(insert_statement);
+				sql.push_back(delete_file.FinalizeEntry(table_id, table.all_data_files, snapshots));
 			}
 
 			//! ducklake_table_stats
@@ -617,7 +619,7 @@ public:
 				                                           record_count,
 				                                           // file_size_bytes
 				                                           file_size_bytes);
-				sql.push_back(insert_statement);
+				sql.push_back(std::move(insert_statement));
 			}
 
 			//! ducklake_table_column_stats
@@ -627,8 +629,10 @@ public:
 
 				auto contains_null = stats.contains_null ? "true" : "false";
 				auto contains_nan = stats.contains_nan ? "true" : "false";
-				auto min_value = stats.min_value.IsNull() ? "NULL" : "'" + stats.min_value.ToString() + "'";
-				auto max_value = stats.max_value.IsNull() ? "NULL" : "'" + stats.max_value.ToString() + "'";
+				auto min_value =
+				    stats.min_value.IsNull() ? "NULL" : absl::StrCat("'", stats.min_value.ToString(), "'");
+				auto max_value =
+				    stats.max_value.IsNull() ? "NULL" : absl::StrCat("'", stats.max_value.ToString(), "'");
 				auto insert_statement = StringUtil::Format(TABLE_COLUMN_STATS_SQL,
 				                                           // table_id
 				                                           table_id,
@@ -644,7 +648,7 @@ public:
 				                                           max_value,
 				                                           // extra_stats
 				                                           "NULL");
-				sql.push_back(insert_statement);
+				sql.push_back(std::move(insert_statement));
 			}
 		}
 
@@ -680,7 +684,7 @@ public:
 			for (auto &schema_name : snapshot.created_schema) {
 				auto escaped_name = SQLString::ToString(schema_name);
 
-				changes.push_back(StringUtil::Format("created_schema:%s", escaped_name));
+				changes.push_back(absl::StrCat("created_schema:", escaped_name));
 			}
 
 			for (auto &table_uuid : snapshot.created_table) {
@@ -689,35 +693,35 @@ public:
 				auto schema_name = SQLString::ToString(table.schema_name);
 				auto table_name = SQLString::ToString(table.table_name);
 
-				changes.push_back(StringUtil::Format("created_table:%s.%s", schema_name, table_name));
+				changes.push_back(absl::StrCat("created_table:", schema_name, ".", table_name));
 			}
 
 			for (auto &table_uuid : snapshot.inserted_into_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("inserted_into_table:%d", table_id));
+				changes.push_back(absl::StrCat("inserted_into_table:", table_id));
 			}
 
 			for (auto &table_uuid : snapshot.deleted_from_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("deleted_from_table:%d", table_id));
+				changes.push_back(absl::StrCat("deleted_from_table:", table_id));
 			}
 
 			for (auto &schema_name : snapshot.dropped_schema) {
 				auto &schema = schemas.at(schema_name);
 				auto schema_id = schema.schema_id.GetIndex();
 
-				changes.push_back(StringUtil::Format("dropped_schema:%d", schema_id));
+				changes.push_back(absl::StrCat("dropped_schema:", schema_id));
 			}
 
 			for (auto &table_uuid : snapshot.dropped_table) {
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("dropped_table:%d", table_id));
+				changes.push_back(absl::StrCat("dropped_table:", table_id));
 			}
 
 			for (auto &table_uuid : snapshot.altered_table) {
@@ -730,21 +734,21 @@ public:
 				auto &table = tables.at(table_uuid);
 
 				auto table_id = table.table_id.GetIndex();
-				changes.push_back(StringUtil::Format("altered_table:%d", table_id));
+				changes.push_back(absl::StrCat("altered_table:", table_id));
 			}
 			auto snapshot_id = snapshot.snapshot_id.GetIndex();
 			auto insert_statement = StringUtil::Format(SNAPSHOT_CHANGES_SQL,
 			                                           // snapshot_id
 			                                           snapshot_id,
 			                                           // changes_made
-			                                           StringUtil::Join(changes, ","),
+			                                           absl::StrJoin(changes, ","),
 			                                           // author
 			                                           "NULL",
 			                                           // commit_message
 			                                           "NULL",
 			                                           // commit_extra_info
 			                                           "NULL");
-			sql.push_back(insert_statement);
+			sql.push_back(std::move(insert_statement));
 		}
 		sql.push_back("COMMIT TRANSACTION;");
 
@@ -858,8 +862,8 @@ static unique_ptr<FunctionData> IcebergToDuckLakeBind(ClientContext &context, Ta
 
 struct IcebergToDuckLakeGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
-	IcebergToDuckLakeGlobalTableFunctionState(unique_ptr<Connection> connection, const string &metadata_catalog)
-	    : connection(std::move(connection)), metadata_catalog(metadata_catalog) {};
+	IcebergToDuckLakeGlobalTableFunctionState(unique_ptr<Connection> connection, string metadata_catalog)
+	    : connection(std::move(connection)), metadata_catalog(std::move(metadata_catalog)) {};
 	virtual ~IcebergToDuckLakeGlobalTableFunctionState() {
 		if (connection) {
 			connection.reset();
@@ -934,13 +938,14 @@ public:
 			throw InvalidInputException("Second parameter must be the name of an attached DuckLake catalog");
 		}
 
-		auto metadata_catalog = StringUtil::Format("__ducklake_metadata_%s", input_string);
+		auto metadata_catalog = absl::StrCat("__ducklake_metadata_", input_string);
 		//! Verify the existence of the metadata catalog and that it's attached as well.
 		(void)Catalog::GetCatalog(context, Identifier(metadata_catalog));
 
 		auto &db = DatabaseInstance::GetDatabase(context);
 		auto connection = make_uniq<Connection>(db);
-		auto res = make_uniq<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), metadata_catalog);
+		auto res =
+		    make_uniq<IcebergToDuckLakeGlobalTableFunctionState>(std::move(connection), std::move(metadata_catalog));
 		res->VerifyDuckLakeVersion();
 		res->VerifyEmptyCatalog();
 		return std::move(res);
@@ -959,8 +964,8 @@ static void IcebergToDuckLakeFunction(ClientContext &context, TableFunctionInput
 	auto &connection = *global_state.connection;
 	auto &statements = bind_data.sql_statements;
 
-	auto query = StringUtil::Join(statements, "\n");
-	query = StringUtil::Replace(query, "{METADATA_CATALOG}", StringUtil::Format("%s", global_state.metadata_catalog));
+	auto query =
+	    StringUtil::Replace(absl::StrJoin(statements, "\n"), "{METADATA_CATALOG}", global_state.metadata_catalog);
 	auto result = connection.Query(query);
 	if (result->HasError()) {
 		result->ThrowError("'iceberg_to_ducklake' failed to commit to the DuckLake metadata catalog: ");

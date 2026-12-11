@@ -5,6 +5,8 @@
 #include "iresearch/main/extension/extension_loader.hpp"
 #include "iresearch/common/local_file_system.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 void CreateS3SecretFunctions::Register(ExtensionLoader &loader) {
@@ -67,7 +69,8 @@ private:
 		} else if (S3SecretConfig::TryApplySecretOption(input, name, value, *secret)) {
 			return;
 		} else {
-			throw InvalidInputException("Unknown named parameter passed to CreateSecretFunctionInternal: " + name);
+			throw InvalidInputException(
+			    absl::StrCat("Unknown named parameter passed to CreateSecretFunctionInternal: ", name));
 		}
 	}
 

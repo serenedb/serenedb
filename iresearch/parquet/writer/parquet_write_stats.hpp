@@ -124,7 +124,7 @@ public:
 				min = TruncateMin(val, MAX_STRING_STATISTICS_SIZE);
 				min_truncated = true;
 			} else {
-				min = val.GetString();
+				min = val.AsView();
 				min_truncated = false;
 			}
 		}
@@ -142,7 +142,7 @@ public:
 				}
 				max_truncated = true;
 			} else {
-				max = val.GetString();
+				max = val.AsView();
 				max_truncated = false;
 			}
 		}
@@ -186,7 +186,7 @@ public:
 			return false;
 		}
 		// set up the result string - we don't care about anything after the increment pos
-		result = string(str.GetData(), increment_pos);
+		result = str.AsView().substr(0, increment_pos);
 		// actually increment
 		result[increment_pos - 1]++;
 		return true;

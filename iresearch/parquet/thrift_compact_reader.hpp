@@ -11,6 +11,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/formats/byte_cursor.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -188,11 +190,11 @@ public:
 			return;
 		}
 		default:
-			Throw("unknown type " + std::to_string(type));
+			Throw(absl::StrCat("unknown type ", type));
 		}
 	}
 
-	[[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(const std::string &what) {
+	[[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(std::string_view what) {
 		throw IOException("Invalid Thrift: %s", what);
 	}
 

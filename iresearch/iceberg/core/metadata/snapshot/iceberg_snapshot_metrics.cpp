@@ -10,6 +10,10 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 namespace {
@@ -64,22 +68,11 @@ static string MetricsTypeToString(IcebergSnapshotMetricType type) {
 	throw InvalidConfigurationException("Metrics type not implemented: %d", static_cast<uint8_t>(type));
 }
 
-static bool TryParseMetricValue(const string &raw_value, int64_t &value) {
-	if (raw_value.empty()) {
+static bool TryParseMetricValue(std::string_view raw_value, int64_t &value) {
+	if (raw_value.empty() || !absl::c_all_of(raw_value, absl::ascii_isdigit)) {
 		return false;
 	}
-	for (auto character : raw_value) {
-		if (character < '0' || character > '9') {
-			return false;
-		}
-	}
-	try {
-		size_t parsed_characters = 0;
-		value = std::stoll(raw_value, &parsed_characters);
-		return parsed_characters == raw_value.size();
-	} catch (...) {
-		return false;
-	}
+	return fast_float::from_chars(raw_value.data(), raw_value.data() + raw_value.size(), value).ec == std::errc {};
 }
 
 } // namespace

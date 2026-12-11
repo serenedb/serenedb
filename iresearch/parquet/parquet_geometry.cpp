@@ -81,7 +81,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			JSONStringWriter crs_writer;
 			for (auto &column_key : columns_val->Keys()) {
 				const auto &column_val = *(&column_key + 1);
-				const auto column_name = string(column_key.GetString());
+				const auto column_name = column_key.GetString();
 
 				auto &column = result->geometry_columns[column_name];
 

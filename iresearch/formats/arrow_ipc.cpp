@@ -4,6 +4,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/block_codecs.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -34,7 +37,7 @@ const char *ArrowIpcCodecName(ArrowIpcCodec codec) {
 
 namespace {
 
-[[noreturn]] void ThrowIpc(const string &message) {
+[[noreturn]] void ThrowIpc(std::string_view message) {
 	throw IOException("Arrow IPC: %s", message);
 }
 
@@ -128,7 +131,7 @@ string IntFormat(int32_t bit_width, bool is_signed) {
 	case 64:
 		return is_signed ? "l" : "L";
 	default:
-		ThrowIpc(StringUtil::Format("an integer of %d bits is not supported", bit_width));
+		ThrowIpc(absl::StrCat("an integer of ", bit_width, " bits is not supported"));
 	}
 }
 
@@ -165,12 +168,12 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 		const auto scale = type.Scalar<int32_t>(1, 0);
 		const auto bit_width = type.Scalar<int32_t>(2, 128);
 		if (bit_width != 32 && bit_width != 64 && bit_width != 128 && bit_width != 256) {
-			ThrowIpc(StringUtil::Format("a decimal of %d bits is not supported", bit_width));
+			ThrowIpc(absl::StrCat("a decimal of ", bit_width, " bits is not supported"));
 		}
 		if (bit_width == 128) {
-			return StringUtil::Format("d:%d,%d", precision, scale);
+			return absl::StrCat("d:", precision, ",", scale);
 		}
-		return StringUtil::Format("d:%d,%d,%d", precision, scale, bit_width);
+		return absl::StrCat("d:", precision, ",", scale, ",", bit_width);
 	}
 	case TYPE_DATE:
 		switch (type.Scalar<int16_t>(0, 1)) {
@@ -187,10 +190,12 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 		if (bit_width != ((unit == 's' || unit == 'm') ? 32 : 64)) {
 			ThrowIpc("a time's bit width does not match its unit");
 		}
-		return string("tt") + unit;
+		return string {'t', 't', unit};
 	}
-	case TYPE_TIMESTAMP:
-		return string("ts") + UnitChar(type.Scalar<int16_t>(0, 0)) + ":" + string(type.String(1));
+	case TYPE_TIMESTAMP: {
+		const char unit = UnitChar(type.Scalar<int16_t>(0, 0));
+		return absl::StrCat("ts", std::string_view(&unit, 1), ":", type.String(1));
+	}
 	case TYPE_INTERVAL:
 		switch (type.Scalar<int16_t>(0, 0)) {
 		case 0:
@@ -214,21 +219,21 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 		auto ids = type.Vector(1, sizeof(int32_t));
 		string format = mode == 0 ? "+us:" : "+ud:";
 		for (idx_t i = 0; i < ids.Size(); i++) {
-			format += (i ? "," : "") + std::to_string(ids.Scalar<int32_t>(i));
+			absl::StrAppend(&format, i ? "," : "", ids.Scalar<int32_t>(i));
 		}
 		return format;
 	}
 	case TYPE_FIXED_BINARY:
-		return StringUtil::Format("w:%d", type.Scalar<int32_t>(0, 0));
+		return absl::StrCat("w:", type.Scalar<int32_t>(0, 0));
 	case TYPE_FIXED_LIST:
-		return StringUtil::Format("+w:%d", type.Scalar<int32_t>(0, 0));
+		return absl::StrCat("+w:", type.Scalar<int32_t>(0, 0));
 	case TYPE_MAP:
 		if (type.Scalar<uint8_t>(0, 0)) {
 			flags |= ARROW_FLAG_MAP_KEYS_SORTED;
 		}
 		return "+m";
 	case TYPE_DURATION:
-		return string("tD") + UnitChar(type.Scalar<int16_t>(0, 1));
+		return string {'t', 'D', UnitChar(type.Scalar<int16_t>(0, 1))};
 	case TYPE_LARGE_BINARY:
 		return "Z";
 	case TYPE_LARGE_UTF8:
@@ -246,7 +251,7 @@ string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t &flags) {
 	case TYPE_LARGE_LIST_VIEW:
 		return "+vL";
 	default:
-		ThrowIpc(StringUtil::Format("type %d is not supported", type_id));
+		ThrowIpc(absl::StrCat("type ", type_id, " is not supported"));
 	}
 }
 
@@ -320,8 +325,8 @@ idx_t ParseNumber(const char *&format) {
 
 //! Fills the layout of a field from its format
 void LayoutOf(const char *format, ArrowIpcField &field) {
-	const string text(format);
-	field.format = text;
+	field.format = format;
+	const std::string_view text = field.format;
 	const auto fixed = [&](idx_t width, idx_t swap) {
 		field.layout = ArrowIpcLayout::FIXED;
 		field.width = width;
@@ -452,7 +457,7 @@ void LayoutOf(const char *format, ArrowIpcField &field) {
 		}
 		return;
 	}
-	ThrowIpc(StringUtil::Format("the format \"%s\" is not supported", text));
+	ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"));
 }
 
 bool HasValidity(ArrowIpcLayout layout) {
@@ -474,7 +479,7 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
 	ArrowIpcMessage result;
 	result.version = message.Scalar<int16_t>(MESSAGE_VERSION, 0);
 	if (result.version < ARROW_IPC_METADATA_V4 || result.version > ARROW_IPC_METADATA_V5) {
-		ThrowIpc(StringUtil::Format("metadata version %d is not supported, expected V4 or V5", result.version + 1));
+		ThrowIpc(absl::StrCat("metadata version ", result.version + 1, " is not supported, expected V4 or V5"));
 	}
 	const auto type = message.Scalar<uint8_t>(MESSAGE_HEADER_TYPE, 0);
 	if (type > uint8_t(ArrowIpcMessageType::SPARSE_TENSOR)) {
@@ -630,7 +635,7 @@ idx_t ArrowIpcFieldTree::Add(const ArrowSchema &schema, const vector<int64_t> &d
 	field.subtree_views = views;
 	const auto expected_children = [&](idx_t count) {
 		if (field.children.size() != count) {
-			ThrowIpc(StringUtil::Format("a field of format \"%s\" must have %d children", field.format, count));
+			ThrowIpc(absl::StrCat("a field of format \"", field.format, "\" must have ", count, " children"));
 		}
 	};
 	switch (field.layout) {
@@ -872,8 +877,8 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
 				                                 static_cast<idx_t>(uncompressed), error)) {
-					ThrowIpc(StringUtil::Format("failed to decompress a buffer with %s: %s",
-					                            ArrowIpcCodecName(message.codec), error));
+					ThrowIpc(absl::StrCat("failed to decompress a buffer with ", ArrowIpcCodecName(message.codec),
+					                      ": ", error));
 				}
 				pointer = target.get();
 				size = static_cast<idx_t>(uncompressed);
@@ -1085,8 +1090,8 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 			}
 		}
 		if (!dictionary) {
-			ThrowIpc(StringUtil::Format("a record batch uses dictionary %d before its dictionary batch",
-			                            field.dictionary_id));
+			ThrowIpc(
+			    absl::StrCat("a record batch uses dictionary ", field.dictionary_id, " before its dictionary batch"));
 		}
 		data->dictionary = ShareDictionary(dictionary);
 		out.dictionary = data->dictionary;
@@ -1317,7 +1322,7 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	}
 	const auto tree_index = tree.DictionaryTree(message.dictionary_id);
 	if (tree_index == DConstants::INVALID_INDEX) {
-		ThrowIpc(StringUtil::Format("dictionary %d is used by no field", message.dictionary_id));
+		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id, " is used by no field"));
 	}
 	if (message.is_delta) {
 		ThrowIpc("delta dictionary batches are not supported");
@@ -1330,8 +1335,8 @@ void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage &message, const Arr
 	std::lock_guard<std::mutex> guard(dictionaries->lock);
 	auto &slot = dictionaries->arrays[message.dictionary_id];
 	if (slot) {
-		ThrowIpc(StringUtil::Format("dictionary %d is replaced, which needs the DICTIONARY_REPLACEMENT feature",
-		                            message.dictionary_id));
+		ThrowIpc(absl::StrCat("dictionary ", message.dictionary_id,
+		                      " is replaced, which needs the DICTIONARY_REPLACEMENT feature"));
 	}
 	slot = std::move(decoded);
 }
@@ -1473,7 +1478,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage &message, const vector<idx_t> &columns,
                                    vector<ColumnStart> &starts) const {
 	const auto &root = tree.Root();
-	const auto count = *std::max_element(columns.begin(), columns.end()) + 1;
+	const auto count = *absl::c_max_element(columns) + 1;
 	if (count > root.children.size()) {
 		throw InternalException("A projected Arrow IPC column is out of range");
 	}
@@ -1689,7 +1694,7 @@ Ref EncodeType(FlatBufferBuilder &builder, const ArrowSchema &schema, uint8_t &t
 		builder.AddOffset(1, ids_ref);
 		return builder.EndTable();
 	}
-	ThrowIpc(StringUtil::Format("the format \"%s\" cannot be written", format));
+	ThrowIpc(absl::StrCat("the format \"", format, "\" cannot be written"));
 }
 
 Ref EncodeField(FlatBufferBuilder &builder, const ArrowSchema &schema) {

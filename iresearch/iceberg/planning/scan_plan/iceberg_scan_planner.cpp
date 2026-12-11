@@ -9,6 +9,8 @@
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 IcebergScanPlanner::IcebergScanPlanner(ClientContext &context_p, shared_ptr<IcebergScanInfo> scan_info,
@@ -252,7 +254,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(annotated_lock_guard<annotated_m
 			order.push_back(i);
 		}
 		auto &entries = data_manifest_entries;
-		std::sort(order.begin(), order.end(), [&entries](idx_t lhs, idx_t rhs) {
+		absl::c_sort(order, [&entries](idx_t lhs, idx_t rhs) {
 			return entries[lhs].entry.data_file.file_path < entries[rhs].entry.data_file.file_path;
 		});
 		vector<BoundIcebergManifestEntry> sorted;

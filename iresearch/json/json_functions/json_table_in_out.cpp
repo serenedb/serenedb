@@ -4,6 +4,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table_function.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 enum class JSONTableInOutType { EACH, TREE };
@@ -126,19 +129,28 @@ static bool JSONPathKeyNeedsQuoting(const char *data, const idx_t len) {
 static void AppendObjectPathElement(const JSONNode &vkey, string &path) {
 	const auto data = vkey.str;
 	const idx_t len = vkey.size;
-	path += '.';
 	if (!JSONPathKeyNeedsQuoting(data, len)) {
-		path.append(data, len);
+		absl::StrAppend(&path, ".", std::string_view(data, len));
 		return;
 	}
-	path += '"';
-	for (idx_t i = 0; i < len; i++) {
-		if (data[i] == '"' || data[i] == '\\') {
-			path += '\\';
+	const auto is_escaped = [](char c) {
+		return c == '"' || c == '\\';
+	};
+	const auto escaped = static_cast<idx_t>(absl::c_count_if(std::string_view(data, len), is_escaped));
+	const auto offset = path.size();
+	path.resize_and_overwrite(offset + len + escaped + 3, [&](char *buffer, size_t size) {
+		auto out = buffer + offset;
+		*out++ = '.';
+		*out++ = '"';
+		for (idx_t i = 0; i < len; i++) {
+			if (is_escaped(data[i])) {
+				*out++ = '\\';
+			}
+			*out++ = data[i];
 		}
-		path += data[i];
-	}
-	path += '"';
+		*out = '"';
+		return size;
+	});
 }
 
 struct JSONTableInOutRecursionNode {
@@ -159,7 +171,13 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 	}
 
 	string GetPath() const {
-		auto result = path;
+		auto size = path.size();
+		for (const auto &ri : recursion_nodes) {
+			size += ri.path.size();
+		}
+		string result;
+		result.reserve(size);
+		result += path;
 		for (const auto &ri : recursion_nodes) {
 			result += ri.path;
 		}
@@ -171,9 +189,9 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
 		if (vkey) {
 			AppendObjectPathElement(*vkey, str);
 		} else if (arr_index.IsValid()) {
-			str = "[" + to_string(arr_index.GetIndex()) + "]";
+			str = absl::StrCat("[", arr_index.GetIndex(), "]");
 		}
-		recursion_nodes.emplace_back(str, val);
+		recursion_nodes.emplace_back(std::move(str), val);
 	}
 
 	JSONTableInOutGlobalState &gstate;
@@ -274,8 +292,8 @@ struct JSONTableInOutResult {
 				AppendObjectPathElement(*vkey, fullkey_str);
 				fullkey.data[count] = StringVector::AddString(fullkey.vector, fullkey_str);
 			} else if (arr_el) { // Array element
-				const auto arr_path = "[" + to_string(recursion_nodes.back().child_index) + "]";
-				fullkey.data[count] = StringVector::AddString(fullkey.vector, path_str + arr_path);
+				fullkey.data[count] = StringVector::AddString(
+				    fullkey.vector, absl::StrCat(path_str, "[", recursion_nodes.back().child_index, "]"));
 			} else { // Other
 				fullkey.data[count] = StringVector::AddString(fullkey.vector, path_str);
 			}

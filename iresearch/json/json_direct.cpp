@@ -22,6 +22,8 @@
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <cmath>
 
 namespace duckdb {
@@ -90,20 +92,20 @@ idx_t WrapScalarInto(vector<char> &buffer, const char *json, idx_t len) {
 
 string JsonStringText(const string_t &text) {
 	JSONStringWriter writer(JSONCommon::WRITE_FLAG);
-	writer.String(std::string_view(text.GetData(), text.GetSize()));
+	writer.String(text.AsView());
 	return JSONCommon::Truncate(writer.View(), 50);
 }
 
 } // namespace
 
-string JsonObjectErrorMessage(JsonObjectError error, const string &object, std::string_view key) {
+string JsonObjectErrorMessage(JsonObjectError error, std::string_view object, std::string_view key) {
 	switch (error) {
 	case JsonObjectError::UNKNOWN:
-		return StringUtil::Format("Object %s has unknown key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " has unknown key \"", key, "\"");
 	case JsonObjectError::DUPLICATE:
-		return StringUtil::Format("Object %s has duplicate key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " has duplicate key \"", key, "\"");
 	default:
-		return StringUtil::Format("Object %s does not have key \"%s\"", object, string(key));
+		return absl::StrCat("Object ", object, " does not have key \"", key, "\"");
 	}
 }
 
@@ -486,10 +488,10 @@ string JsonDirectDecoder::ErrorValue(ondemand::value &value) {
 bool JsonDirectDecoder::FailExpected(const char *expected, ondemand::value &value) {
 	auto node = ErrorNode(value);
 	if (!node) {
-		return Fail(StringUtil::Format("Expected %s, but got %s", expected, ErrorValue(value)));
+		return Fail(absl::StrCat("Expected ", expected, ", but got ", ErrorValue(value)));
 	}
-	return Fail(StringUtil::Format("Expected %s, but got %s: %s", expected, JSONCommon::ValTypeToString(*node),
-	                               JSONCommon::ValToString(*node, 50)));
+	return Fail(absl::StrCat("Expected ", expected, ", but got ", JSONCommon::ValTypeToString(*node), ": ",
+	                         JSONCommon::ValToString(*node, 50)));
 }
 
 bool JsonDirectDecoder::Special(ondemand::value &value) {
@@ -782,8 +784,8 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value &value, idx_t row) {
 				return false;
 			}
 			if (status == JsonDecodeStatus::CONVERSION) {
-				throw ConversionException(StringUtil::Format(
-				    "%s. Cannot default to NULL, because map keys cannot be NULL", options.error_message));
+				throw ConversionException(
+				    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 			}
 		}
 		auto child = std::move(field).value();
@@ -877,8 +879,8 @@ bool JsonDirectDecoder::Array(idx_t id, ondemand::value &value, idx_t row) {
 	if (elements != node.size) {
 		state.validity->SetInvalid(row);
 		if (options.strict_cast) {
-			return Fail(StringUtil::Format("Expected array of size %u, but got '%s' with size %u", node.size,
-			                               ErrorValue(value), elements));
+			return Fail(absl::StrCat("Expected array of size ", node.size, ", but got '", ErrorValue(value),
+			                         "' with size ", elements));
 		}
 		return true;
 	}
@@ -907,8 +909,8 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 			return !ValidateJSONValue(value);
 		}
 		auto error_node = ErrorNode(value);
-		return Fail(StringUtil::Format("Expected an object representing a union, got %s",
-		                               error_node ? JSONTypeDescription(*error_node) : "unknown"));
+		return Fail(absl::StrCat("Expected an object representing a union, got ",
+		                         error_node ? JSONTypeDescription(*error_node) : "unknown"));
 	}
 	ondemand::object object;
 	if (value.get_object().get(object)) {
@@ -946,7 +948,7 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 			if (!options.strict_cast) {
 				return true;
 			}
-			return Fail(StringUtil::Format("Found object containing unknown key, instead of union: %s", string(key)));
+			return Fail(absl::StrCat("Found object containing unknown key, instead of union: ", key));
 		}
 		reinterpret_cast<union_tag_t *>(state.data)[row] = NumericCast<union_tag_t>(tag);
 		state.validity->SetValid(row);
@@ -1455,8 +1457,8 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
 	case JsonDirectKind::MAP:
 		ListVector::SetListSize(*state.target, state.list_size);
 		if (node.key != DConstants::INVALID_INDEX && !Finish(node.key, state.list_size)) {
-			throw ConversionException(StringUtil::Format("%s. Cannot default to NULL, because map keys cannot be NULL",
-			                                             options.error_message));
+			throw ConversionException(
+			    absl::StrCat(options.error_message, ". Cannot default to NULL, because map keys cannot be NULL"));
 		}
 		if (Finish(node.child, state.list_size)) {
 			return true;

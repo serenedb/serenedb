@@ -12,13 +12,15 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_catalog.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/sigv4_utils.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
 
 //! Detect the scheme from a host string, defaulting to HTTPS
-bool DetectHttps(const string &host) {
-	return !StringUtil::StartsWith(StringUtil::Lower(host), "http://");
+bool DetectHttps(std::string_view host) {
+	return !absl::StartsWithIgnoreCase(host, "http://");
 }
 
 } // namespace
@@ -77,8 +79,9 @@ AWSInput SIGV4Authorization::CreateAWSInput(ClientContext &context, const IRCEnd
 	auto decomposed_host = DecomposeHost(stripped_host);
 	aws_input.authority = decomposed_host.authority;
 
-	for (auto &component : decomposed_host.path_components) {
-		aws_input.path_segments.push_back(component);
+	aws_input.path_segments.reserve(decomposed_host.path_components.size() + endpoint_builder.path_components.size());
+	for (const auto component : decomposed_host.path_components) {
+		aws_input.path_segments.emplace_back(component);
 	}
 	for (auto &component : endpoint_builder.path_components) {
 		aws_input.path_segments.push_back(component.raw);

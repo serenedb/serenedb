@@ -1,4 +1,7 @@
 #include "iresearch/formats/block_codecs.hpp"
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <algorithm>
 
 #include "iresearch/common/bswap.hpp"
@@ -227,7 +230,7 @@ bool BlockDecompressor::TryDecompress(BlockCodec codec, const_data_ptr_t src, id
 		return false;
 	}
 	if (out.Used() != dst_size) {
-		error = StringUtil::Format("the data decompresses to %llu bytes instead of %llu", out.Used(), dst_size);
+		error = absl::StrCat("the data decompresses to ", out.Used(), " bytes instead of ", dst_size);
 		return false;
 	}
 	return true;
@@ -290,7 +293,7 @@ bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src
 			return false;
 		}
 		if (!out.Grow()) {
-			error = StringUtil::Format("the data decompresses to more than %llu bytes", out.Used());
+			error = absl::StrCat("the data decompresses to more than ", out.Used(), " bytes");
 			return false;
 		}
 	}
@@ -305,7 +308,7 @@ bool BlockDecompressor::Snappy(const_data_ptr_t src, idx_t src_size, Output &out
 	}
 	out.Expect(length);
 	if (out.Room() < length) {
-		error = StringUtil::Format("the data decompresses to %llu bytes instead of %llu", length, out.Room());
+		error = absl::StrCat("the data decompresses to ", length, " bytes instead of ", out.Room());
 		return false;
 	}
 	if (!duckdb_snappy::RawUncompress(const_char_ptr_cast(src), src_size, char_ptr_cast(out.Position()))) {
@@ -381,7 +384,7 @@ constexpr BlockCodecName BLOCK_CODEC_NAMES[] = {{"gzip", BlockCodec::GZIP},     
                                                 {"lz4", BlockCodec::LZ4_FRAME},       {"brotli", BlockCodec::BROTLI}};
 
 bool Allowed(BlockCodec codec, std::initializer_list<BlockCodec> allowed) {
-	return std::find(allowed.begin(), allowed.end(), codec) != allowed.end();
+	return absl::c_linear_search(allowed, codec);
 }
 
 } // namespace
@@ -398,16 +401,16 @@ optional<BlockCodec> ParseBlockCodecOption(const string &value, std::initializer
 			return entry.codec;
 		}
 	}
-	vector<string> names {"uncompressed"};
+	vector<std::string_view> names {"uncompressed"};
 	for (const auto codec : allowed) {
 		for (const auto &entry : BLOCK_CODEC_NAMES) {
-			if (entry.codec == codec && std::find(names.begin(), names.end(), entry.name) == names.end()) {
+			if (entry.codec == codec && !absl::c_linear_search(names, entry.name)) {
 				names.push_back(entry.name);
 			}
 		}
 	}
 	throw BinderException("Unsupported COMPRESSION '%s' for %s, expected one of: %s", value, format,
-	                      StringUtil::Join(names, ", "));
+	                      absl::StrJoin(names, ", "));
 }
 
 int ParseBlockLevelOption(optional<BlockCodec> codec, optional<int64_t> level) {

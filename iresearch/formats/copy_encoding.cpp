@@ -6,6 +6,8 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "simdutf.h"
 
+#include <absl/strings/str_cat.h>
+
 #include <bit>
 
 namespace duckdb {
@@ -24,10 +26,11 @@ namespace {
 		if (length > 2 || (length == 2 && lead > 0xC3)) {
 			string bytes;
 			for (idx_t i = at; i < at + length; i++) {
-				bytes += StringUtil::Format("%s0x%02x", i == at ? "" : " ", static_cast<uint8_t>(utf8[i]));
+				absl::StrAppend(&bytes, i == at ? "0x" : " 0x",
+				                absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
 			}
-			ThrowCopyError("22P05", "character with byte sequence " + bytes +
-			                            " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\"");
+			ThrowCopyError("22P05", absl::StrCat("character with byte sequence ", bytes,
+			                                     " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
 		}
 		at += length;
 	}

@@ -5,6 +5,7 @@
 
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 
+#include <absl/strings/str_cat.h>
 #include <curl/curl.h>
 #include <mutex>
 #include <sys/stat.h>
@@ -56,22 +57,22 @@ static int SeekBody(void *userp, curl_off_t offset, int origin) {
 
 static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, void *userp) {
 	auto total_size = size * nmemb;
-	string header(char_ptr_cast(contents), total_size);
+	std::string_view header(char_ptr_cast(contents), total_size);
 	auto &header_collection = *static_cast<vector<HTTPHeaders> *>(userp);
 
 	// Trim trailing \r\n
-	if (!header.empty() && header.back() == '\n') {
-		header.pop_back();
-		if (!header.empty() && header.back() == '\r') {
-			header.pop_back();
+	if (header.ends_with('\n')) {
+		header.remove_suffix(1);
+		if (header.ends_with('\r')) {
+			header.remove_suffix(1);
 		}
 	}
 
 	// If header starts with HTTP/... curl has followed a redirect and we have a new Header,
 	// so we push back a new header_collection and store headers from the redirect there.
-	if (header.rfind("HTTP/", 0) == 0) {
+	if (header.starts_with("HTTP/")) {
 		header_collection.emplace_back();
-		header_collection.back().Insert("__RESPONSE_STATUS__", header);
+		header_collection.back().Insert("__RESPONSE_STATUS__", string(header));
 	}
 
 	idx_t colon_pos = header.find(':');
@@ -80,12 +81,11 @@ static size_t RequestHeaderCallback(char *contents, size_t size, size_t nmemb, v
 		if (header_collection.empty()) {
 			header_collection.emplace_back();
 		}
-		auto name = header.substr(0, colon_pos);
 		auto value = header.substr(colon_pos + 1);
-		if (!value.empty() && value.front() == ' ') {
-			value.erase(0, 1);
+		if (value.starts_with(' ')) {
+			value.remove_prefix(1);
 		}
-		header_collection.back().Append(std::move(name), std::move(value));
+		header_collection.back().Append(string(header.substr(0, colon_pos)), string(value));
 	}
 	// TODO: log headers that don't follow the header format
 
@@ -267,8 +267,7 @@ private:
 			if (params.http_proxy.empty()) {
 				return;
 			}
-			client.curl->SetOption(CURLOPT_PROXY,
-			                       StringUtil::Format("%s:%d", params.http_proxy, params.http_proxy_port).c_str());
+			client.curl->SetOption(CURLOPT_PROXY, absl::StrCat(params.http_proxy, ":", params.http_proxy_port).c_str());
 			if (!params.http_proxy_username.empty()) {
 				client.curl->SetOption(CURLOPT_PROXYUSERNAME, params.http_proxy_username.c_str());
 				client.curl->SetOption(CURLOPT_PROXYPASSWORD, params.http_proxy_password.c_str());
@@ -613,8 +612,7 @@ public:
 
 		auto curl_headers = TransformHeadersCurl(info.headers, info.params);
 		if (!info.headers.HasHeader("Content-Type")) {
-			const string content_type = "Content-Type: application/octet-stream";
-			curl_headers.Add(content_type.c_str());
+			curl_headers.Add("Content-Type: application/octet-stream");
 		}
 		// transform parameters
 		request_info->url = info.url;
@@ -694,7 +692,7 @@ private:
 
 		auto curl_headers = TransformHeadersCurl(info.headers, info.params);
 		if (!info.headers.HasHeader("Content-Type")) {
-			curl_headers.Add("Content-Type: " + info.content_type);
+			curl_headers.Add(absl::StrCat("Content-Type: ", info.content_type).c_str());
 		}
 		const bool pieced = !info.pieces.empty();
 		// transform parameters

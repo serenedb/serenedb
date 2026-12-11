@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <faiss/impl/ScalarQuantizer.h>
 #include <faiss/utils/random.h>
 
@@ -25,7 +26,6 @@
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
-#include <numeric>
 #include <optional>
 #include <pcg_random.hpp>
 
@@ -147,7 +147,7 @@ class TurboQuantRotation {
     pcg32 rng{static_cast<uint64_t>(seed)};
     for (auto& round : _rounds) {
       round.perm.resize(rd);
-      std::iota(round.perm.begin(), round.perm.end(), uint32_t{0});
+      absl::c_iota(round.perm, uint32_t{0});
       Shuffle<uint32_t>(round.perm, rng);
       round.signs.resize(rd);
       for (auto& s : round.signs) {
@@ -844,8 +844,8 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       WriteFloats(out, _gammas, count);
     }
     WriteFloats(out, _bias, count);
-    std::fill(_code1.begin(), _code1.end(), 0);
-    std::fill(_code2.begin(), _code2.end(), 0);
+    absl::c_fill(_code1, 0);
+    absl::c_fill(_code2, 0);
     _lane = 0;
   }
 

@@ -44,6 +44,8 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "parquet_types.h"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 class BaseStatistics;
 class ClientContext;
@@ -353,8 +355,7 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 	vector<ParquetLookupRange> ranges;
 	for (idx_t i = 0; i < pks.size();) {
 		const auto group =
-		    NumericCast<idx_t>(std::upper_bound(starts.begin(), starts.end(), NumericCast<idx_t>(pks[i])) -
-		                       starts.begin()) -
+		    NumericCast<idx_t>(absl::c_upper_bound(starts, NumericCast<idx_t>(pks[i])) - starts.begin()) -
 		    1;
 		if (group + 1 >= starts.size()) {
 			break;

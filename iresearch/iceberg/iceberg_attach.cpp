@@ -8,6 +8,10 @@
 #include "iresearch/logging/logger.hpp"
 #include "regex"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 namespace {
@@ -23,22 +27,22 @@ static IcebergEndpointType EndpointTypeFromString(const string &input) {
 			return entry.second;
 		}
 	}
-	set<string> options;
+	set<std::string_view> options;
 	for (auto &entry : mapping) {
 		options.insert(entry.first);
 	}
 	throw InvalidConfigurationException("Unrecognized 'endpoint_type' (%s), accepted options are: %s", input,
-	                                    StringUtil::Join(options, ", "));
+	                                    absl::StrJoin(options, ", "));
 }
 
-static void S3OrGlueAttachInternal(IcebergAttachOptions &input, const string &service, const string &region) {
+static void S3OrGlueAttachInternal(IcebergAttachOptions &input, std::string_view service, std::string_view region) {
 	if (input.authorization_type != IcebergAuthorizationType::INVALID) {
 		throw InvalidConfigurationException("'endpoint_type' can not be combined with 'authorization_type'");
 	}
 
 	input.authorization_type = IcebergAuthorizationType::SIGV4;
 	if (input.catalog_uri.empty()) {
-		input.catalog_uri = StringUtil::Format("%s.%s.amazonaws.com/iceberg", service, region);
+		input.catalog_uri = absl::StrCat(service, ".", region, ".amazonaws.com/iceberg");
 	} else {
 		input.options.emplace("sigv4_service", Value(service));
 		input.options.emplace("sigv4_region", Value(region));
@@ -49,55 +53,46 @@ namespace {
 
 struct ParsedARN {
 public:
-	ParsedARN(const string &arn) {
+	ParsedARN(std::string_view arn) {
 		idx_t section = 0;
-		idx_t start = 0;
-		//! NOTE: we can't use StringUtil::Split because it doesn't keep empty items
-		for (idx_t i = 0; i < arn.size() && section < 5; i++) {
-			if (arn[i] == ':') {
-				sections[section++] = arn.substr(start, i - start);
-				start = i + 1;
-			}
+		for (const auto part : absl::StrSplit(arn, absl::MaxSplits(':', 5))) {
+			sections[section++] = part;
 		}
-		if (section < 5 || sections[0] != "arn") {
+		if (section < sections.size() || sections[0] != "arn") {
 			throw InvalidInputException("Expected an AWS ARN of the form "
 			                            "'arn:<partition>:<service>:<region>:<account-id>[:<resource>]', got '%s'",
 			                            arn);
 		}
-		sections[5] = arn.substr(start);
-		auto &partition = Partition();
-		if (partition.empty()) {
-			throw InvalidInputException("Invalid PARTITION Section of ARN: '%s'", partition);
+		if (Partition().empty()) {
+			throw InvalidInputException("Invalid PARTITION Section of ARN: '%s'", Partition());
 		}
-		auto &service = Service();
-		if (service.empty()) {
-			throw InvalidInputException("Invalid SERVICE Section of ARN: '%s'", service);
+		if (Service().empty()) {
+			throw InvalidInputException("Invalid SERVICE Section of ARN: '%s'", Service());
 		}
-		auto &resource = Resource();
-		if (resource.empty()) {
-			throw InvalidInputException("Invalid RESOURCE Section of ARN: '%s'", resource);
+		if (Resource().empty()) {
+			throw InvalidInputException("Invalid RESOURCE Section of ARN: '%s'", Resource());
 		}
 	}
 
 public:
-	const string &Partition() {
+	std::string_view Partition() const {
 		return sections[1];
 	}
-	const string &Service() {
+	std::string_view Service() const {
 		return sections[2];
 	}
-	const string &Region() {
+	std::string_view Region() const {
 		return sections[3];
 	}
-	const string &AccountID() {
+	std::string_view AccountID() const {
 		return sections[4];
 	}
-	const string &Resource() {
+	std::string_view Resource() const {
 		return sections[5];
 	}
 
 private:
-	array<string, 6> sections;
+	array<std::string_view, 6> sections;
 };
 
 } // namespace
@@ -106,7 +101,7 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 	ParsedARN arn(input.warehouse);
 
 	// Populate sigv4_region so it can be used as a fallback region when creating storage secrets
-	auto &region = arn.Region();
+	const auto region = arn.Region();
 	if (region.empty()) {
 		throw InvalidInputException("Can't ATTACH to S3Tables with an ARN(%s) that has an empty REGION section",
 		                            input.warehouse);
@@ -355,12 +350,11 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 
 	//! We throw if there are any additional options not handled by previous steps
 	if (!attach_options.options.empty()) {
-		set<string> unrecognized_options;
+		set<std::string_view> unrecognized_options;
 		for (auto &entry : attach_options.options) {
 			unrecognized_options.insert(entry.first);
 		}
-		throw InvalidConfigurationException("Unhandled options found: %s",
-		                                    StringUtil::Join(unrecognized_options, ", "));
+		throw InvalidConfigurationException("Unhandled options found: %s", absl::StrJoin(unrecognized_options, ", "));
 	}
 
 	// The URI can be supplied by an ICEBERG secret during authorization setup.

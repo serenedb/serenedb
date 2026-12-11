@@ -2,6 +2,8 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/logging/logger.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type, const vector<Value> &col_stats,
@@ -62,7 +64,7 @@ IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type,
 			continue;
 		} else {
 			// Ignore other stats types
-			DUCKDB_LOG_INFO(context, StringUtil::Format("Did not write column stats %s", stats_name));
+			DUCKDB_LOG_INFO(context, absl::StrCat("Did not write column stats ", stats_name));
 		}
 	}
 	return column_stats;

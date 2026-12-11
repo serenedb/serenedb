@@ -4,7 +4,13 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/time.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
+
+constexpr fast_float::parse_options STRTO_SYNTAX {fast_float::chars_format::allow_leading_plus |
+                                                  fast_float::chars_format::skip_white_space};
 
 static string StripETagQuotes(const string &etag) {
 	if (etag.size() >= 2 && etag.front() == '"' && etag.back() == '"') {
@@ -99,10 +105,13 @@ unique_ptr<HTTPResponse> HTTPFileSystem::RunGetRequest(HTTPFileHandle &hfh, cons
 		    download.Reset();
 		    optional_idx content_length;
 		    if (response.HasHeader("Content-Length")) {
-			    try {
-				    content_length = std::stoull(response.GetHeaderValue("Content-Length"));
-			    } catch (const std::exception &) {
-				    // Grow the buffer incrementally when Content-Length is not numeric.
+			    const auto value = response.GetHeaderValue("Content-Length");
+			    idx_t length = 0;
+			    // Grow the buffer incrementally when Content-Length is not numeric.
+			    if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), length, STRTO_SYNTAX).ec ==
+			            std::errc {} &&
+			        length != DConstants::INVALID_INDEX) {
+				    content_length = length;
 			    }
 		    }
 		    if (content_length.IsValid() && content_length.GetIndex() > 0) {
@@ -195,18 +204,19 @@ private:
 		if (!response.HasHeader("Content-Length")) {
 			return true;
 		}
-		try {
-			auto content_length = NumericCast<idx_t>(stoull(response.GetHeaderValue("Content-Length")));
-			if (content_length == writer.Capacity()) {
-				return true;
-			}
-			range_request_not_supported = true;
-			range_request.MarkNotSupported();
-			return false;
-		} catch (const std::exception &) {
+		const auto value = response.GetHeaderValue("Content-Length");
+		idx_t content_length = 0;
+		if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), content_length, STRTO_SYNTAX)
+		        .ec != std::errc {}) {
 			// A malformed Content-Length cannot be used to validate range support.
 			return true;
 		}
+		if (content_length == writer.Capacity()) {
+			return true;
+		}
+		range_request_not_supported = true;
+		range_request.MarkNotSupported();
+		return false;
 	}
 
 	void ValidateReadLength(const unique_ptr<HTTPResponse> &response) const {
@@ -253,7 +263,7 @@ unique_ptr<HTTPResponse> HTTPFileSystem::RunGetRangeRequest(HTTPFileHandle &hfh,
                                                             const HTTPErrorCallback &get_error,
                                                             const HTTPSendCallback &send_request) {
 	const auto buffer_out_len = FileReadTarget::TotalSize(targets);
-	auto range_expr = "bytes=" + to_string(file_offset) + "-" + to_string(file_offset + buffer_out_len - 1);
+	auto range_expr = absl::StrCat("bytes=", file_offset, "-", file_offset + buffer_out_len - 1);
 	auto request_headers = header_map;
 	request_headers["Range"] = range_expr;
 	ApplyReadCondition(request_headers, read_config);
@@ -267,7 +277,8 @@ unique_ptr<HTTPResponse> HTTPFileSystem::RunGetRangeRequest(HTTPFileHandle &hfh,
 	}
 
 	const auto request_time = Timestamp::GetCurrentTimestamp();
-	HTTPRangeRequestContext context(hfh, read_config, url, range_expr, targets, std::move(range_request), get_error,
+	HTTPRangeRequestContext context(hfh, read_config, url, std::move(range_expr), targets, std::move(range_request),
+	                                get_error,
 	                                [&](const HTTPResponse &response) {
 		                                ValidateResponseVersion(hfh, read_config, response);
 		                                hfh.ApplyCachePolicy(response, request_time, Timestamp::GetCurrentTimestamp());

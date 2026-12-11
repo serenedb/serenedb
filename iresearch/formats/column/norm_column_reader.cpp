@@ -170,8 +170,8 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
 const NormRegion& NormColumnReader::Locate(doc_id_t doc) const noexcept {
   SDB_ASSERT(doc >= doc_limits::min());
   SDB_ASSERT(doc - doc_limits::min() < _row_count);
-  const auto it = std::upper_bound(
-    _regions.begin(), _regions.end(), doc,
+  const auto it = absl::c_upper_bound(
+    _regions, doc,
     [](doc_id_t d, const NormRegion& r) { return d < r.end_doc; });
   SDB_ASSERT(it != _regions.end());
   return *it;

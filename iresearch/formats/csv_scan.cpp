@@ -28,7 +28,9 @@
 #include "iresearch/formats/utf8_validation.hpp"
 #include "utf8proc_wrapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -569,10 +571,10 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 	auto &names = copy->names;
 	const auto match = [&](const string &context, idx_t count, auto &&field_at) {
 		if (count != names.size()) {
-			ThrowCopyError("22P04",
-			               "wrong number of fields in header line: got " + std::to_string(count) + ", expected " +
-			                   std::to_string(names.size()),
-			               context);
+			ThrowCopyError(
+			    "22P04",
+			    absl::StrCat("wrong number of fields in header line: got ", count, ", expected ", names.size()),
+			    context);
 		}
 		string buffer;
 		for (idx_t column = 0; column < count; column++) {
@@ -580,11 +582,11 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			buffer.resize_and_overwrite(raw.size(), [](char *, size_t size) { return size; });
 			std::string_view value = raw;
 			const auto kind = ReadCopyField(*copy, column, raw, buffer.data(), value);
-			const auto field = std::to_string(column + 1);
 			if (kind == CopyFieldKind::NULL_VALUE) {
 				ThrowCopyError("22P04",
-				               "column name mismatch in header line field " + field + ": got null value (\"" +
-				                   copy->options.null_str + "\"), expected \"" + names[column] + "\"",
+				               absl::StrCat("column name mismatch in header line field ", column + 1,
+				                            ": got null value (\"", copy->options.null_str, "\"), expected \"",
+				                            names[column], "\""),
 				               context);
 			}
 			if (kind == CopyFieldKind::DEFAULT_VALUE) {
@@ -592,8 +594,8 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			}
 			if (value != names[column]) {
 				ThrowCopyError("22P04",
-				               "column name mismatch in header line field " + field + ": got \"" + string(value) +
-				                   "\", expected \"" + names[column] + "\"",
+				               absl::StrCat("column name mismatch in header line field ", column + 1, ": got \"", value,
+				                            "\", expected \"", names[column], "\""),
 				               context);
 			}
 		}
@@ -610,7 +612,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			const idx_t shift = reader.cursor.anchor - window.offset;
 			const idx_t row_begin = fields.rows[0] + shift;
 			const std::string_view line(window.data + row_begin, reader.RowEnd(0) - window.offset - row_begin);
-			const auto context = CopyContext("COPY " + copy->table, 1, string(), true, CopyPrintout(line));
+			const auto context = CopyContext(absl::StrCat("COPY ", copy->table), 1, string(), true, CopyPrintout(line));
 			if (reader.cursor.unfinished) {
 				ThrowCopyError("22P04", "unterminated CSV quoted field", context);
 			}
@@ -624,7 +626,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 			return;
 		}
 	}
-	match(CopyContext("COPY " + copy->table, 1, string(), true, CopyPrintout(std::string_view())), 1,
+	match(CopyContext(absl::StrCat("COPY ", copy->table), 1, string(), true, CopyPrintout(std::string_view())), 1,
 	      [](idx_t) { return std::string_view(); });
 }
 
@@ -1101,7 +1103,8 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn &column, idx_t row, Vector &ve
 			error = {CSVErrorType::INVALID_STATE, column.file_column, position,
 			         "unexpected default marker in COPY data"};
 			error.sqlstate = "22P04";
-			error.detail = "Column \"" + global.copy->names[column.file_column] + "\" has no default value.";
+			error.detail =
+			    absl::StrCat("Column \"", global.copy->names[column.file_column], "\" has no default value.");
 			error.line_value = true;
 			return false;
 		}
@@ -1148,7 +1151,7 @@ bool CsvScan::ParseField(const CsvScanColumn &column, const char *value, idx_t s
 			out = string_t();
 			error = {CSVErrorType::INVALID_ENCODING, column.file_column, position, string()};
 			if (owned) {
-				error.value = string(value, size);
+				error.value.assign(value, size);
 			}
 			return false;
 		}
@@ -1204,7 +1207,7 @@ CSVError CsvScan::CopyRowError(const CsvRow &row, const CsvRowError &error) {
 		line_value = true;
 		break;
 	case CSVErrorType::TOO_FEW_COLUMNS:
-		result.error_message = "missing data for column \"" + copy.names[error.column + 1] + "\"";
+		result.error_message = absl::StrCat("missing data for column \"", copy.names[error.column + 1], "\"");
 		result.sqlstate = "22P04";
 		line_value = true;
 		break;
@@ -1880,7 +1883,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
 		failed[row] = true;
 		rows_failed = true;
 		const bool fails_read =
-		    !source.sniffing && std::any_of(row_errors.begin(), row_errors.end(), [](const CsvRowError &error) {
+		    !source.sniffing && absl::c_any_of(row_errors, [](const CsvRowError &error) {
 			    return error.from_lexer && error.type == CSVErrorType::INVALID_STATE;
 		    });
 		if (!global.ignore_errors || global.protocol || fails_read) {
@@ -1912,9 +1915,9 @@ CsvRowError CsvScan::EventError(const RowEvent &event) const {
 	}
 	const bool text = global.copy && global.copy->options.format == CopyFormat::TEXT;
 	const bool carriage = event.line_end == '\r';
-	CsvRowError error {CSVErrorType::INVALID_STATE, event.column, position,
-	                   string(text ? "literal " : "unquoted ") + (carriage ? "carriage return" : "newline") +
-	                       " found in data"};
+	CsvRowError error {
+	    CSVErrorType::INVALID_STATE, event.column, position,
+	    absl::StrCat(text ? "literal " : "unquoted ", carriage ? "carriage return" : "newline", " found in data")};
 	error.from_lexer = true;
 	error.sqlstate = "22P04";
 	if (text) {
@@ -1938,8 +1941,7 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly *anomaly, vector<RowEven
 			field_count = it->column;
 		}
 	}
-	std::stable_sort(values.begin(), values.end(),
-	                 [](const CsvRowError &a, const CsvRowError &b) { return a.column < b.column; });
+	absl::c_stable_sort(values, [](const CsvRowError &a, const CsvRowError &b) { return a.column < b.column; });
 	idx_t value = 0;
 	const auto add_events_until = [&](idx_t column) {
 		while (event != events_end && event->row == event_row && event->column <= column) {

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <exception>
 #include <atomic>
@@ -145,7 +146,7 @@ struct ParquetLoggerPrefetchMetrics {
 
 	void Reset() {
 		prefetch_groups.clear();
-		std::fill(filters_used.begin(), filters_used.end(), false);
+		absl::c_fill(filters_used, false);
 		strategy = ParquetPrefetchStrategy::NONE;
 		accepted_column_gap = 0;
 	}

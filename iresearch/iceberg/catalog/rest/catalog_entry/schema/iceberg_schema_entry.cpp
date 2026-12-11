@@ -29,7 +29,14 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
+
+static void AppendIdentifierName(string *out, const Identifier &identifier) {
+	out->append(identifier.GetIdentifierName());
+}
 
 IcebergSchemaEntry::IcebergSchemaEntry(Catalog &catalog, CreateSchemaInfo &info)
     : SchemaCatalogEntry(catalog, info),
@@ -62,11 +69,10 @@ bool IcebergSchemaEntry::HandleCreateConflict(CatalogTransaction &transaction, C
 		auto table_key = IcebergTable::GetTableKey(ic_catalog, namespace_items, entry_name);
 		auto latest_state = iceberg_transaction.GetLatestTableState(table_key);
 		if (latest_state && latest_state->IsDroppedOrRenamed()) {
-			vector<string> qualified_name = {ic_catalog.GetName().GetIdentifierName()};
-			qualified_name.insert(qualified_name.end(), namespace_items.begin(), namespace_items.end());
-			qualified_name.push_back(entry_name);
-			auto qualified_table_name = StringUtil::Join(qualified_name, ".");
-			throw NotImplementedException("Cannot create table deleted within a transaction: %s", qualified_table_name);
+			throw NotImplementedException("Cannot create table deleted within a transaction: %s",
+			                              absl::StrCat(ic_catalog.GetName().GetIdentifierName(), ".",
+			                                           absl::StrJoin(namespace_items, "."),
+			                                           namespace_items.empty() ? "" : ".", entry_name));
 		}
 		// no conflict
 		return true;
@@ -249,7 +255,7 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateView(CatalogTransaction tra
 			if (i < info.aliases.size() && !info.aliases[i].GetIdentifierName().empty()) {
 				info.names.push_back(info.aliases[i]);
 			} else {
-				info.names.emplace_back("col" + to_string(i));
+				info.names.emplace_back(absl::StrCat("col", i));
 			}
 		}
 	}
@@ -317,14 +323,11 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 	int32_t sort_order_id;
 	auto sort_order_field = FindCurrentSortOrderFieldBySourceId(table_metadata, column.id, sort_order_id);
 	if (sort_order_field) {
-		extra_info = StringUtil::Format(
-		    " (there is a sort order that refers to the column (sort_order_id: %d, transform: %s, direction: %s, "
-		    "null_order: %s))",
-		    sort_order_id, sort_order_field->transform.RawType(), sort_order_field->direction,
-		    sort_order_field->null_order);
-		auto error = StringUtil::Format("Column '%s' of type '%s' can't be altered to type '%s'%s", column.name,
-		                                original_type.ToString(), target_type.ToString(), extra_info);
-		throw CatalogException(error);
+		throw CatalogException(absl::StrCat(
+		    "Column '", column.name, "' of type '", original_type.ToString(), "' can't be altered to type '",
+		    target_type.ToString(), "' (there is a sort order that refers to the column (sort_order_id: ", sort_order_id,
+		    ", transform: ", sort_order_field->transform.RawType(), ", direction: ", sort_order_field->direction,
+		    ", null_order: ", sort_order_field->null_order, "))"));
 	}
 	switch (original_type.id()) {
 	case LogicalTypeId::SQLNULL: {
@@ -371,9 +374,9 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 			auto &partition_spec = table_metadata.GetLatestPartitionSpec();
 			auto partition_field = partition_spec.TryGetFieldBySourceId(column.id);
 			if (partition_field) {
-				extra_info = StringUtil::Format(
-				    " (there is a partition field that refers to the column (name: %s, partition_field_id: %d))",
-				    partition_field->GetPartitionSpecFieldName(), partition_field->partition_field_id);
+				extra_info = absl::StrCat(" (there is a partition field that refers to the column (name: ",
+				                          partition_field->GetPartitionSpecFieldName(),
+				                          ", partition_field_id: ", partition_field->partition_field_id, "))");
 				break;
 			}
 			// Promotion of `date` to `timestamp` or `timestamp_ns` is only valid for
@@ -382,8 +385,8 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 				return;
 			}
 			extra_info =
-			    StringUtil::Format(" (DATE to %s is an Iceberg V3 feature)",
-			                       target_type.id() == LogicalTypeId::TIMESTAMP_NS ? "TIMESTAMP_NS" : "TIMESTAMP");
+			    absl::StrCat(" (DATE to ", target_type.id() == LogicalTypeId::TIMESTAMP_NS ? "TIMESTAMP_NS" : "TIMESTAMP",
+			                 " is an Iceberg V3 feature)");
 			break;
 		}
 		break;
@@ -391,9 +394,8 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 	default:
 		break;
 	}
-	auto error = StringUtil::Format("Column '%s' of type '%s' can't be altered to type '%s'%s", column.name,
-	                                original_type.ToString(), target_type.ToString(), extra_info);
-	throw CatalogException(error);
+	throw CatalogException(absl::StrCat("Column '", column.name, "' of type '", original_type.ToString(),
+	                                    "' can't be altered to type '", target_type.ToString(), "'", extra_info));
 }
 
 static optional_ptr<const IcebergSortOrderField>
@@ -658,7 +660,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (!column_p) {
 			throw BinderException("Table \"%s\" does not have a column with name \"%s\"",
 			                      table_entry.name.GetIdentifierName(),
-			                      StringUtil::Join(IdentifiersToStrings(column_path), "."));
+			                      absl::StrJoin(column_path, ".", AppendIdentifierName));
 		}
 		auto &column = *column_p;
 		VerifySchemaEvolution(updated_table.table_metadata, column, change_type_info.target_type);
@@ -853,7 +855,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (!parent_p) {
 			throw CatalogException(
 			    "The parent column ('%s') does not exist on the table '%s', ADD COLUMN failed to add a new field",
-			    StringUtil::Join(IdentifiersToStrings(parent_path), "."), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(parent_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
 		}
 		auto &parent = *parent_p;
 
@@ -864,19 +866,19 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') already exists on the table '%s', ADD COLUMN failed to add a new field",
-			    StringUtil::Join(IdentifiersToStrings(column_path), "."), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
 		}
 
 		if (parent.type.id() != LogicalTypeId::STRUCT) {
 			throw CatalogException("Can't add field '%s' to column '%s', because the parent is not a struct (type: %s)",
 			                       new_field.GetName().GetIdentifierName(),
-			                       StringUtil::Join(IdentifiersToStrings(parent_path), "."), parent.type.ToString());
+			                       absl::StrJoin(parent_path, ".", AppendIdentifierName), parent.type.ToString());
 		}
 
 		auto &last_column_id = updated_table.table_metadata.last_column_id;
 		if (!last_column_id.IsValid()) {
 			throw InvalidConfigurationException("No last_column_id when trying to ADD COLUMN %s",
-			                                    StringUtil::Join(IdentifiersToStrings(column_path), "."));
+			                                    absl::StrJoin(column_path, ".", AppendIdentifierName));
 		}
 		auto field_id = last_column_id.GetIndex() + 1;
 		auto next_field_id = [&field_id]() -> idx_t {
@@ -902,7 +904,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		auto column_p = new_schema->GetMutableFromPath(column_path, nullptr);
 		if (!column_p) {
 			throw CatalogException("The column ('%s') doesn't exist on the table '%s', RENAME COLUMN failed",
-			                       StringUtil::Join(IdentifiersToStrings(column_path), "."),
+			                       absl::StrJoin(column_path, ".", AppendIdentifierName),
 			                       table_entry.name.GetIdentifierName());
 		}
 
@@ -922,7 +924,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		if (existing_column) {
 			throw CatalogException(
 			    "The column ('%s') already exists on the table '%s', RENAME COLUMN failed to rename the field",
-			    StringUtil::Join(IdentifiersToStrings(new_path), "."), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(new_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
 		}
 		column_p->name = new_name.GetIdentifierName();
 		column_p->RewriteType();
@@ -952,7 +954,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') doesnt exist on the table '%s', DROP COLUMN failed to remove the field",
-			    StringUtil::Join(IdentifiersToStrings(column_path), "."), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
 		}
 		auto &parent = *parent_p;
 		auto child = parent.GetChild(column_path.back().GetIdentifierName());
@@ -962,7 +964,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			throw CatalogException(
 			    "The column ('%s') doesnt exist on the table '%s', DROP COLUMN failed to remove the field",
-			    StringUtil::Join(IdentifiersToStrings(column_path), "."), table_entry.name.GetIdentifierName());
+			    absl::StrJoin(column_path, ".", AppendIdentifierName), table_entry.name.GetIdentifierName());
 		}
 		if (parent.type.id() != LogicalTypeId::STRUCT) {
 			throw CatalogException("Cannot drop field %s from column %s - it's not a struct", column_path.back(),
@@ -971,7 +973,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 
 		if (parent.GetChildCount() == 1) {
 			throw CatalogException("Can't drop field '%s' because it's the last field of the STRUCT!",
-			                       StringUtil::Join(IdentifiersToStrings(column_path), "."));
+			                       absl::StrJoin(column_path, ".", AppendIdentifierName));
 		}
 		parent.RemoveChild(child->name);
 		IntroduceNewSchema(updated_table, transaction_data, new_schema);
@@ -1068,9 +1070,9 @@ void IcebergSchemaEntry::LoadProperties(ClientContext &context) {
 
 	auto get_namespace_result = IRCAPI::GetNamespace(context, ic_catalog, *this);
 	if (get_namespace_result.error_) {
-		throw HTTPException(StringUtil::Format("GetNamespace endpoint returned response code %s with message \"%s\"",
-		                                       magic_enum::enum_name(get_namespace_result.status_),
-		                                       get_namespace_result.error_->_error.message));
+		throw HTTPException(absl::StrCat("GetNamespace endpoint returned response code ",
+		                                 magic_enum::enum_name(get_namespace_result.status_), " with message \"",
+		                                 get_namespace_result.error_->_error.message, "\""));
 	}
 
 	if (auto &properties = get_namespace_result.result_->properties) {

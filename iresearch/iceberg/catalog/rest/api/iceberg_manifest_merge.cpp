@@ -12,6 +12,9 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 
+#include <absl/algorithm/container.h>
+#include <fast_float/fast_float.h>
+
 #include <algorithm>
 #include <string>
 
@@ -35,11 +38,10 @@ bool ParseBoolProperty(ClientContext &context, const char *property_name, const 
 	if (value.empty()) {
 		return fallback;
 	}
-	auto lowered = StringUtil::Lower(value);
-	if (lowered == "true") {
+	if (StringUtil::CIEquals(value, "true")) {
 		return true;
 	}
-	if (lowered == "false") {
+	if (StringUtil::CIEquals(value, "false")) {
 		return false;
 	}
 	DUCKDB_LOG_WARNING(context,
@@ -54,13 +56,14 @@ T ParseIntProperty(ClientContext &context, const char *property_name, const stri
 	if (value.empty()) {
 		return fallback;
 	}
-	try {
-		auto parsed = std::stoll(value);
-		//! A non-positive threshold is meaningless; fall back rather than disable merging silently.
-		if (parsed > 0) {
-			return static_cast<T>(parsed);
-		}
-	} catch (...) {
+	int64_t parsed = 0;
+	//! A non-positive threshold is meaningless; fall back rather than disable merging silently.
+	if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), parsed,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	            .ec == std::errc {} &&
+	    parsed > 0) {
+		return static_cast<T>(parsed);
 	}
 	DUCKDB_LOG_WARNING(context,
 	                   "Invalid value '%s' for Iceberg table property '%s'; expected a positive integer, using "
@@ -139,7 +142,7 @@ vector<vector<idx_t>> IcebergManifestMerge::BinPackManifests(const vector<int64_
 	result.reserve(packed.size());
 	for (idx_t i = packed.size(); i-- > 0;) {
 		auto &bin = packed[i];
-		std::reverse(bin.begin(), bin.end());
+		absl::c_reverse(bin);
 		result.push_back(std::move(bin));
 	}
 	return result;

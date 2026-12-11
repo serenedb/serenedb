@@ -9,6 +9,8 @@
 
 #include <azure/storage/common/storage_exception.hpp>
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/azure/azure_storage_account_client.hpp"
 
 namespace duckdb {
@@ -269,7 +271,7 @@ static string GetContextKeyPath(optional_ptr<FileOpener> opener, const string &p
 		return "";
 	}
 	if (has_account && has_endpoint) {
-		return account + "." + endpoint;
+		return absl::StrCat(account, ".", endpoint);
 	}
 	return has_account ? account : endpoint;
 }

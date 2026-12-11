@@ -387,7 +387,7 @@ bool TransformDecoded(const UnifiedVectorFormat &input_data, const string_t *inp
 			                               wrapped, wrapped + padding, i);
 			lstate.rewrites.push_back(std::move(rewrite));
 			if (status == JsonDecodeStatus::SYNTAX) {
-				throw InternalException("JSON that parses does not decode: %s", string(input, size));
+				throw InternalException("JSON that parses does not decode: %s", std::string_view(input, size));
 			}
 		}
 		if (status == JsonDecodeStatus::CONVERSION) {

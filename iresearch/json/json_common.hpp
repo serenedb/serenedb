@@ -17,6 +17,9 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+
 namespace duckdb {
 
 //! JSONKey / json_key_map_t speeds up mapping from JSON key to column ID
@@ -201,16 +204,18 @@ public:
 		return *root;
 	}
 	static string FormatParseError(const char *data, idx_t length, const JSONParseError &error,
-	                               const string &extra = "") {
+	                               std::string_view extra = {}) {
 		D_ASSERT(error.HasError());
 		// Truncate, so we don't print megabytes worth of JSON
-		auto input = length > 50 ? string(data, 47) + "..." : string(data, length);
+		const bool truncated = length > 50;
 		// Have to replace \r, otherwise output is unreadable
-		input = StringUtil::Replace(input, "\r", "\\r");
-		return StringUtil::Format("Malformed JSON at byte %lld of input: %s. %s Input: \"%s\"", error.position,
-		                          error.message, extra, input);
+		return absl::StrCat("Malformed JSON at byte ", error.position, " of input: ", error.message, ". ", extra,
+		                    " Input: \"",
+		                    absl::StrReplaceAll(std::string_view(data, truncated ? 47 : length), {{"\r", "\\r"}}),
+		                    truncated ? "..." : "", "\"");
 	}
-	static void ThrowParseError(const char *data, idx_t length, const JSONParseError &error, const string &extra = "") {
+	static void ThrowParseError(const char *data, idx_t length, const JSONParseError &error,
+	                            std::string_view extra = {}) {
 		throw InvalidInputException(FormatParseError(data, length, error, extra));
 	}
 	static inline string_t WriteDocument(JSONTreeParser &parser, const string_t &input, JSONStringWriter &writer,
@@ -236,7 +241,7 @@ public:
 		return WriteTo(vector, 0, writer, [&]() { writer.Value(val); });
 	}
 	static string Truncate(std::string_view text, idx_t max_len) {
-		return max_len < text.size() ? string(text.substr(0, max_len)) + "..." : string(text);
+		return max_len < text.size() ? absl::StrCat(text.substr(0, max_len), "...") : string(text);
 	}
 	//! Slow and easy ToString for errors
 	static string ValToString(const JSONNode &val, idx_t max_len = DConstants::INVALID_INDEX);

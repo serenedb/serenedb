@@ -4,6 +4,8 @@
 #include "iresearch/common/string.hpp"
 #include "iresearch/common/to_string.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 namespace iceberg {
@@ -106,8 +108,7 @@ struct DuckLakeUtils {
 		case LogicalTypeId::MAP:
 			return "map";
 		case LogicalTypeId::DECIMAL:
-			return "decimal(" + to_string(DecimalType::GetWidth(type)) + "," + to_string(DecimalType::GetScale(type)) +
-			       ")";
+			return absl::StrCat("decimal(", DecimalType::GetWidth(type), ",", DecimalType::GetScale(type), ")");
 		case LogicalTypeId::VARCHAR:
 			if (!StringType::GetCollation(type).empty()) {
 				throw InvalidInputException("Collations are not supported in DuckLake storage");

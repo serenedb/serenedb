@@ -15,6 +15,9 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/strings/str_join.h>
+#include <fast_float/fast_float.h>
+
 namespace duckdb {
 
 int64_t IcebergUtils::AddFileSizeChecked(int64_t total, int64_t file_size_in_bytes) {
@@ -42,13 +45,15 @@ idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const string &input) {
 		return result;
 	}
 
-	try {
-		auto parsed = std::stoll(input);
-		return parsed;
-	} catch (...) {
+	int64_t parsed = 0;
+	if (fast_float::from_chars_advanced(input.data(), input.data() + input.size(), parsed,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
 		throw InvalidConfigurationException("Invalid format for 'write.target-file-size-bytes' (%s), error: %s", input,
 		                                    error);
 	}
+	return parsed;
 }
 
 CopyFunctionCatalogEntry &IcebergUtils::GetCopyFunction(ClientContext &context, const Identifier &name) {
@@ -171,8 +176,10 @@ optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetrie
 	default: {
 		// input: catalog.schema (schema may contain dots for nested namespaces)
 		auto catalog_name = qualified_name[0];
-		vector<string> schema_parts(qualified_name.begin() + 1, qualified_name.end());
-		auto schema_name = StringUtil::Join(schema_parts, ".");
+		auto schema_name = absl::StrJoin(qualified_name.begin() + 1, qualified_name.end(), ".",
+		                                 [](string *out, const Identifier &part) {
+			                                 out->append(part.GetIdentifierName());
+		                                 });
 		auto lookup_info = EntryLookupInfo(CatalogType::SCHEMA_ENTRY,
 		                                   QualifiedName(catalog_name, Identifier(), Identifier(schema_name)));
 		return retriever.GetSchema(use, lookup_info, OnEntryNotFound::THROW_EXCEPTION);

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <atomic>
 #include <magic_enum/magic_enum.hpp>
@@ -218,7 +219,7 @@ public:
 	ArenaSpan<T> KeepList(const vector<T> &values) {
 		lock_guard<mutex> guard(arena_lock);
 		auto result = ArenaSpan<T>::Allocate(*arena, values.size());
-		std::copy(values.begin(), values.end(), result.begin());
+		absl::c_copy(values, result.begin());
 		return result;
 	}
 	duckdb_parquet::CompressionCodec::type GetCodec() {

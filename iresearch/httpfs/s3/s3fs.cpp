@@ -15,6 +15,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 S3FileSystem::S3FileSystem(BufferManager &buffer_manager_p) : buffer_manager(buffer_manager_p) {
@@ -296,10 +298,8 @@ FileWriteMode S3FileSystem::GetWriteMode(FileHandle &) {
 }
 
 string S3FileSystem::GetDirectoryPath(const string &directory) {
-	auto sep = PathSeparator(directory);
-	auto result = directory;
-	StringUtil::RTrim(result, sep);
-	return result + sep;
+	const auto sep = PathSeparator(directory);
+	return absl::StrCat(std::string_view {directory}.substr(0, directory.find_last_not_of(sep) + 1), sep);
 }
 
 FileExistence S3FileSystem::TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
@@ -335,7 +335,7 @@ void S3FileSystem::CopyFile(const string &source, const string &target, optional
 	const auto gcs = auth_params.GetProvider().GetType() == S3ProviderType::GCS;
 	HTTPHeaders headers;
 	headers[gcs ? "x-goog-copy-source" : "x-amz-copy-source"] =
-	    "/" + parsed_source.GetBucket() + "/" + S3Url::Encode(parsed_source.GetKey(), S3URLEncodeMode::PATH);
+	    absl::StrCat("/", parsed_source.GetBucket(), "/", S3Url::Encode(parsed_source.GetKey(), S3URLEncodeMode::PATH));
 	if (const auto &key = auth_params.GetRequestOptions().sse_customer_key) {
 		headers["x-amz-copy-source-server-side-encryption-customer-algorithm"] = "AES256";
 		headers["x-amz-copy-source-server-side-encryption-customer-key"] = key->GetKey();

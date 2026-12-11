@@ -27,6 +27,9 @@
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 static constexpr const char *JSON_COPY_TO_JSON_INTERNAL_NAME = "__internal_json_copy_to_json";
@@ -310,9 +313,11 @@ static unique_ptr<FunctionData> RowToJSONBind(BindScalarFunctionInput &input) {
 		throw ParameterNotResolvedException();
 	}
 	if (arg_id == LogicalTypeId::TUPLE) {
+		auto &children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 		child_list_t<LogicalType> fields;
-		for (auto &child : StructType::GetChildTypes(arguments[0]->GetReturnType())) {
-			fields.emplace_back(Identifier("f" + to_string(fields.size() + 1)), child.second);
+		fields.reserve(children.size());
+		for (auto &child : children) {
+			fields.emplace_back(Identifier(absl::StrCat("f", fields.size() + 1)), child.second);
 		}
 		arguments[0] = BoundCastExpression::AddCastToType(input.GetClientContext(), std::move(arguments[0]),
 		                                                  LogicalType::STRUCT(std::move(fields)));
@@ -1368,14 +1373,12 @@ static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_typ
 	if (found.IsValid()) {
 		return found;
 	}
-	vector<string> available;
-	available.reserve(child_types.size());
-	for (const auto &child_type : child_types) {
-		available.push_back(child_type.first.GetIdentifierName());
-	}
 	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
-	                      option_name, name, StringUtil::Join(available, ", "));
+	                      option_name, name,
+	                      absl::StrJoin(child_types, ", ", [](string *out, const auto &child_type) {
+		                      out->append(child_type.first.GetIdentifierName());
+	                      }));
 }
 
 unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &context, const LogicalType &payload_type,
@@ -1494,7 +1497,7 @@ void JSONFunctions::WriteJSONCopyRows(ClientContext &context, const FunctionData
 	vector<JSONMember> members;
 	EncodeStructMembers(ctx, payload, count, members);
 	JSONMemberColumns member_columns(ctx, members, count);
-	const string before = string(separator) + "{";
+	const auto before = absl::StrCat(separator, "{");
 	TextRowShape shape;
 	shape.before = before;
 	shape.after = "}";

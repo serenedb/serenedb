@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <faiss/MetricType.h>
 #include <faiss/impl/ScalarQuantizer.h>
 #include <faiss/impl/scalar_quantizer/sq8_batch.h>
@@ -210,8 +211,8 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
       }
     }
     if (IsUniformScalar(_quant)) {
-      const float lo = *std::min_element(_vmin.begin(), _vmin.end());
-      const float hi = *std::max_element(_vmax.begin(), _vmax.end());
+      const float lo = *absl::c_min_element(_vmin);
+      const float hi = *absl::c_max_element(_vmax);
       _sq.trained[0] = lo;
       _sq.trained[1] = hi - lo;
       return;

@@ -6,6 +6,8 @@
 #include "iresearch/iceberg/catalog/rest/api/api_utils.hpp"
 #include "iresearch/iceberg/catalog/rest/storage/authorization/oauth2.hpp"
 
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 IcebergAuthorizationType IcebergAuthorization::TypeFromString(const string &type) {
@@ -13,18 +15,18 @@ IcebergAuthorizationType IcebergAuthorization::TypeFromString(const string &type
 	                                                                       {"sigv4", IcebergAuthorizationType::SIGV4},
 	                                                                       {"none", IcebergAuthorizationType::NONE}};
 
-	for (auto it : mapping) {
+	for (const auto &it : mapping) {
 		if (StringUtil::CIEquals(it.first, type)) {
 			return it.second;
 		}
 	}
 
-	set<string> accepted_options;
-	for (auto it : mapping) {
+	set<std::string_view> accepted_options;
+	for (const auto &it : mapping) {
 		accepted_options.insert(it.first);
 	}
 	throw InvalidConfigurationException("'authorization_type' '%s' is not supported, valid options are: %s", type,
-	                                    StringUtil::Join(accepted_options, ", "));
+	                                    absl::StrJoin(accepted_options, ", "));
 }
 
 void IcebergAuthorization::ParseExtraHttpHeaders(const Value &headers_value,

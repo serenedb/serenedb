@@ -12,6 +12,9 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/maintenance/maintenance_table_loader.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <map>
 
@@ -210,23 +213,23 @@ string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
 	if (partition_info.empty()) {
 		return "";
 	}
-	vector<IcebergPartitionInfo> sorted = partition_info;
-	std::sort(sorted.begin(), sorted.end(),
-	          [](const IcebergPartitionInfo &a, const IcebergPartitionInfo &b) { return a.field_id < b.field_id; });
+	vector<const IcebergPartitionInfo *> sorted;
+	sorted.reserve(partition_info.size());
+	for (auto &p : partition_info) {
+		sorted.push_back(&p);
+	}
+	absl::c_sort(sorted, [](const IcebergPartitionInfo *a, const IcebergPartitionInfo *b) {
+		return a->field_id < b->field_id;
+	});
 	//! Length-prefix values so partition keys cannot collide on delimiters.
 	string out;
-	for (auto &p : sorted) {
-		out += std::to_string(p.field_id);
-		out += ":";
-		if (p.value.IsNull()) {
-			out += "NULL";
+	for (const auto *p : sorted) {
+		if (p->value.IsNull()) {
+			absl::StrAppend(&out, p->field_id, ":NULL;");
 		} else {
-			auto val_str = p.value.ToString();
-			out += std::to_string(val_str.size());
-			out += ":";
-			out += val_str;
+			const auto val_str = p->value.ToString();
+			absl::StrAppend(&out, p->field_id, ":", val_str.size(), ":", val_str, ";");
 		}
-		out += ";";
 	}
 	return out;
 }

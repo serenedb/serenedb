@@ -1580,7 +1580,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   // name = (..;..) test collector call count for field/term/finish
   {
     Docs docs{};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     size_t field_docs = 0;
@@ -1620,7 +1619,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   // value = (..;..) test collector call count for field/term/finish
   {
     Docs docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -1661,7 +1659,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   // value = (..;..)
   {
     Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
 
@@ -1683,7 +1680,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   // value = (..;100)
   {
     Docs docs{4, 11, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
     irs::byte_type max_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
     const auto max_term =
       irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)100.);
@@ -1746,7 +1742,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
     docs.resize(size_t(end - begin));
     std::iota(docs.begin(), docs.end(),
               size_t(begin - seed + irs::doc_limits::min()));
-    Costs costs{docs.size()};
 
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};

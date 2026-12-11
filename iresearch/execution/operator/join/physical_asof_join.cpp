@@ -349,8 +349,7 @@ private:
 		{
 			auto writer = FlatVector::Writer<SORT_KEY *>(sort_key_pointers, result_count);
 			for (idx_t i = 0; i < result_count; ++i) {
-				const auto idx = block_state.GetIndex(chunk_idx, i);
-				writer.WriteValue(&itr[idx]);
+				writer.WriteValue(&itr[i]);
 			}
 		}
 

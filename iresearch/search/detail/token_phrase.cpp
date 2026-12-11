@@ -182,7 +182,7 @@ PhraseVerdict PhraseCheck::Verdict(const State& state) noexcept {
   if (state.freq == 0) {
     return {};
   }
-  return {.freq = state.count ? std::saturate_cast<uint32_t>(state.freq) : 1};
+  return {.freq = state.count ? std::saturating_cast<uint32_t>(state.freq) : 1};
 }
 
 void PhraseCheck::AnchorMatch::Feed(const TokenBatch& batch, uint32_t from,

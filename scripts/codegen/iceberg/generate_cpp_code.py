@@ -7,6 +7,7 @@ from parse_openapi_spec import (
     ObjectProperty,
 )
 import os
+import re
 import sys
 import json
 from typing import Dict, List, Tuple, Set, Optional, cast, Callable
@@ -18,6 +19,7 @@ from python_helpers import codegen_args, write_if_changed
 
 OBJECTS = 'iresearch/iceberg/rest_catalog/objects'
 API_SPEC = os.path.join('iresearch', 'iceberg', 'rest_catalog', 'api.yaml')
+USES_ERROR = re.compile(r'\berror\b\s*(?:=(?!=)|\.|;)')
 
 CPP_KEYWORDS = {
     'namespace',
@@ -862,17 +864,11 @@ class CPPClass:
             ]
         )
         res.extend(self.write_copy_method_source(base))
-        res.extend(
-            [
-                '',
-                f'string {qualified_name}::TryFromJSON(JSONValue obj) {{',
-                'string error;',
-            ]
-        )
-        res.extend(self.write_all_of())
-        res.extend(self.write_one_of())
-        res.extend(self.write_any_of())
-        res.extend(self.try_from_json_body)
+        body = [*self.write_all_of(), *self.write_one_of(), *self.write_any_of(), *self.try_from_json_body]
+        res.extend(['', f'string {qualified_name}::TryFromJSON(JSONValue obj) {{'])
+        if any(USES_ERROR.search(line) for line in body):
+            res.append('string error;')
+        res.extend(body)
         res.extend(
             [
                 'return "";',

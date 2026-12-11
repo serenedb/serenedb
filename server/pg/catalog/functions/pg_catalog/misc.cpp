@@ -22,7 +22,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <libpq-fe.h>
 
 #include <cmath>
 #include <iresearch/catalog/catalog.hpp>
@@ -90,6 +89,7 @@
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
+#include "pg/encoding.h"
 #include "pg/progress_registry.h"
 #include "pg/sql_utils.h"
 #include "pg/types/cast.h"
@@ -100,8 +100,6 @@
 #include "query/config.h"
 #include "search/store.h"
 #include "server/utils/build.h"
-
-extern "C" int pg_encoding_max_length(int encoding);
 
 namespace sdb::pg {
 namespace {
@@ -381,16 +379,16 @@ void PgEncodingToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
     args.data[0], result, args.size(), [](int32_t encoding) {
-      return duckdb::string_t{pg_encoding_to_char(encoding)};
+      const auto name = EncodingName(encoding);
+      return duckdb::string_t{name.data(), static_cast<uint32_t>(name.size())};
     });
 }
 
 void PgCharToEncodingFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t name) {
-      return pg_char_to_encoding(std::string{name.AsView()}.c_str());
-    });
+    args.data[0], result, args.size(),
+    [](duckdb::string_t name) { return EncodingId(name.AsView()); });
 }
 
 void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
@@ -398,12 +396,7 @@ void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
                                  duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, int32_t>(
     args.data[0], result, args.size(),
-    [](int32_t encoding) -> std::optional<int32_t> {
-      if (*pg_encoding_to_char(encoding) == '\0') {
-        return std::nullopt;
-      }
-      return pg_encoding_max_length(encoding);
-    });
+    [](int32_t encoding) { return EncodingMaxLength(encoding); });
 }
 
 int64_t LiveTuples(const Session& session, int64_t oid) {

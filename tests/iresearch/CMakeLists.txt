@@ -219,7 +219,6 @@ add_library(
     utils/pg_errcodes_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp
-    utils/regex_pool_test.cpp
     utils/re2_required_literal_test.cpp
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp

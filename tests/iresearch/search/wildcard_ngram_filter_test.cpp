@@ -356,9 +356,9 @@ TEST(WildcardNGramFilterOptionsTest, pattern_past_default_budget_is_verified) {
     text += "\xD0\xB6";
   }
   text += "xyz";
-  EXPECT_TRUE(re2::RE2::FullMatch(text, *irs::LeasedRegex{*opts.matcher}));
+  EXPECT_TRUE(re2::RE2::FullMatch(text, *opts.matcher));
   text.erase(3, 2);
-  EXPECT_FALSE(re2::RE2::FullMatch(text, *irs::LeasedRegex{*opts.matcher}));
+  EXPECT_FALSE(re2::RE2::FullMatch(text, *opts.matcher));
 }
 
 // ---------------------------------------------------------------------------
@@ -682,10 +682,9 @@ TEST(WildcardNGramFilterTest, match_stored_terms) {
     EXPECT_NE(nullptr, matcher) << pattern;
     return matcher;
   };
-  const auto matches = [](const std::shared_ptr<const irs::RegexPool>& matcher,
+  const auto matches = [](const std::shared_ptr<const re2::RE2>& matcher,
                           irs::bytes_view terms) {
-    return matcher != nullptr &&
-           irs::MatchStoredTerms(*irs::LeasedRegex{*matcher}, terms);
+    return matcher != nullptr && irs::MatchStoredTerms(*matcher, terms);
   };
 
   static constexpr std::string_view kOne[]{"foobar"};
@@ -715,8 +714,8 @@ TEST(WildcardNGramFilterOptionsTest, grams_follow_literals) {
   EXPECT_EQ(2U, opts.grams[0].size());
   EXPECT_EQ(2U, opts.grams[1].size());
   ASSERT_NE(nullptr, opts.matcher);
-  EXPECT_TRUE(re2::RE2::FullMatch("foo-bar", *irs::LeasedRegex{*opts.matcher}));
-  EXPECT_FALSE(re2::RE2::FullMatch("foo", *irs::LeasedRegex{*opts.matcher}));
+  EXPECT_TRUE(re2::RE2::FullMatch("foo-bar", *opts.matcher));
+  EXPECT_FALSE(re2::RE2::FullMatch("foo", *opts.matcher));
 
   const auto exact = MakeRegexpOptions("(?s)foo.*", analyzer);
   EXPECT_EQ(R"("\xfffoo")", irs::ToString(exact.query));

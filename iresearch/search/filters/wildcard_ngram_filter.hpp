@@ -37,7 +37,6 @@
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/regex_pool.hpp"
 #include "iresearch/utils/regexp_ngram.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
@@ -52,12 +51,16 @@ class WildcardTokenizer;
 
 bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms);
 
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared);
+
 class WildcardNGramVerifier {
  public:
-  WildcardNGramVerifier(const RegexPool& matcher,
+  WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
                         const SegmentReader& col_reader)
-    : _matcher{matcher}, _cursor{col_reader, stored_field} {}
+    : _matcher{std::move(matcher)},
+      _owned{OwnedFullMatcher(*_matcher)},
+      _cursor{col_reader, stored_field} {}
 
   bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
 
@@ -70,17 +73,18 @@ class WildcardNGramVerifier {
 
  private:
   bool Matches(bytes_view terms) const {
-    return MatchStoredTerms(*_matcher, terms);
+    return MatchStoredTerms(_owned ? *_owned : *_matcher, terms);
   }
 
-  LeasedRegex _matcher;
+  std::shared_ptr<const re2::RE2> _matcher;
+  std::unique_ptr<const re2::RE2> _owned;
   ColumnReader::BlobPointReader _cursor;
 };
 
 class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
  public:
   WildcardNGramQuery(const SegmentView& segment,
-                     std::shared_ptr<const RegexPool> matcher,
+                     std::shared_ptr<const re2::RE2> matcher,
                      QueryBuilder::ptr&& approx, field_id store_field_id,
                      score_t boost)
     : QueryBuilderImpl{segment, approx->EstimateMax(), QueryKind::Other},
@@ -94,12 +98,12 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   }
 
   struct Recipe {
-    std::shared_ptr<const RegexPool> matcher;
+    std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
     const SegmentReader* col_reader = nullptr;
 
     WildcardNGramVerifier Make() const {
-      return WildcardNGramVerifier{*matcher, *column, *col_reader};
+      return WildcardNGramVerifier{matcher, *column, *col_reader};
     }
   };
 
@@ -117,7 +121,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
-  std::shared_ptr<const RegexPool> _matcher;
+  std::shared_ptr<const re2::RE2> _matcher;
   QueryBuilder::ptr _approx;
   field_id _store_field_id;
   score_t _boost;
@@ -138,7 +142,7 @@ struct ByWildcardNGramOptions {
   std::vector<ByPhraseOptions> grams;
   bool has_pos{false};
   bool bytes{false};
-  std::shared_ptr<const RegexPool> matcher;
+  std::shared_ptr<const re2::RE2> matcher;
   field_id store_field_id{irs::field_limits::invalid()};
 
   bool operator==(const ByWildcardNGramOptions& other) const noexcept {

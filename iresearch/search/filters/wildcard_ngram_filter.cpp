@@ -65,7 +65,7 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
 
 QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
-                       const std::shared_ptr<const RegexPool>& matcher,
+                       const std::shared_ptr<const re2::RE2>& matcher,
                        field_id store_field_id, QueryBuilder::ptr&& approx) {
   if (!approx || QueryBuilder::IsEmpty(*approx)) {
     return QueryBuilder::Empty();
@@ -283,6 +283,15 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
   return false;
 }
 
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared) {
+  if (shared.FullMatchWithoutEngine()) {
+    return nullptr;
+  }
+  auto options = shared.options();
+  options.set_thread_safe(false);
+  return std::make_unique<const re2::RE2>(shared.pattern(), options);
+}
+
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,
                                                          StatsArena& stats,
                                                          uint32_t) const {
@@ -344,8 +353,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
   }
   auto options = RegexpOptions(syntax, bytes);
   options.set_valid_utf8(!bytes && !analyzer.BinaryTerms());
-  options.set_thread_safe(false);
-  auto re = std::make_unique<const re2::RE2>(ViewCast<char>(regexp), options);
+  auto re = std::make_shared<const re2::RE2>(ViewCast<char>(regexp), options);
   if (!re->ok()) {
     if (re->error_code() == re2::RE2::ErrorPatternTooLarge) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -355,7 +363,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     grams.clear();
     return;
   }
-  matcher = std::make_shared<const RegexPool>(std::move(re));
+  matcher = std::move(re);
 }
 
 }  // namespace irs

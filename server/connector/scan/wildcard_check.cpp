@@ -24,7 +24,6 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/regex_pool.hpp>
 #include <memory>
 #include <utility>
 
@@ -33,19 +32,21 @@
 namespace sdb::connector {
 namespace {
 
-using WildcardCheckBind = SharedCheckBind<irs::RegexPool>;
+using WildcardCheckBind = SharedCheckBind<re2::RE2>;
 
 struct WildcardCheckState final : duckdb::FunctionLocalState {
-  explicit WildcardCheckState(const irs::RegexPool& pool) : matcher{pool} {}
+  explicit WildcardCheckState(const re2::RE2& shared)
+    : owned{irs::OwnedFullMatcher(shared)}, matcher{owned ? *owned : shared} {}
 
-  irs::LeasedRegex matcher;
+  std::unique_ptr<const re2::RE2> owned;
+  const re2::RE2& matcher;
 };
 
 void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
-  const auto& matcher = *duckdb::ExecuteFunctionState::GetFunctionState(state)
-                           ->Cast<WildcardCheckState>()
-                           .matcher;
+  const auto& matcher = duckdb::ExecuteFunctionState::GetFunctionState(state)
+                          ->Cast<WildcardCheckState>()
+                          .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
       return irs::MatchStoredTerms(matcher, terms.AsBytesView());
@@ -59,7 +60,7 @@ DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
   auto bind = duckdb::make_uniq<WildcardCheckBind>(
     irs::utils::downCast<irs::ByWildcardNGram>(source).options().matcher);
   return Split(source, column, type, "sdb_wildcard_check", CheckWildcard,
-               std::move(bind), InitCheck<WildcardCheckState, irs::RegexPool>);
+               std::move(bind), InitCheck<WildcardCheckState, re2::RE2>);
 }
 
 }  // namespace sdb::connector

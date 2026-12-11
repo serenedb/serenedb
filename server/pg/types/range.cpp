@@ -26,6 +26,7 @@
 
 #include <array>
 #include <iresearch/catalog/default/default_types.hpp>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 
@@ -226,17 +227,12 @@ duckdb::LogicalType RangeStorageType(const duckdb::LogicalType& element) {
   });
 }
 
-bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
-                 duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  auto& children = duckdb::StructVector::GetEntries(source);
-  duckdb::Vector lower_text{duckdb::LogicalType::VARCHAR, count};
-  duckdb::Vector upper_text{duckdb::LogicalType::VARCHAR, count};
-  CastElements(children[kRangeLowerChild], lower_text, count, parameters);
-  CastElements(children[kRangeUpperChild], upper_text, count, parameters);
-  duckdb::RecursiveUnifiedVectorFormat ranges;
-  duckdb::Vector::RecursiveToUnifiedFormat(source, ranges);
-  auto lowers = lower_text.Values<duckdb::string_t>();
-  auto uppers = upper_text.Values<duckdb::string_t>();
+namespace {
+
+template<typename Append>
+void WriteRanges(const duckdb::RecursiveUnifiedVectorFormat& ranges,
+                 duckdb::Vector& result, duckdb::idx_t count,
+                 const Append& append_lower, const Append& append_upper) {
   auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
   std::string text;
   for (duckdb::idx_t row = 0; row < count; ++row) {
@@ -252,15 +248,50 @@ bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
     }
     text.assign(flags & kRangeLowerInclusive ? "[" : "(");
     if (!(flags & kRangeLowerInfinite)) {
-      AppendBound(text, lowers[row].GetValue().AsView());
+      append_lower(text, row, index);
     }
     text.push_back(',');
     if (!(flags & kRangeUpperInfinite)) {
-      AppendBound(text, uppers[row].GetValue().AsView());
+      append_upper(text, row, index);
     }
     text.push_back(flags & kRangeUpperInclusive ? ']' : ')');
     writer.WriteValue(duckdb::string_t::Unsafe(text));
   }
+}
+
+}  // namespace
+
+bool RangeToText(duckdb::Vector& source, duckdb::Vector& result,
+                 duckdb::idx_t count, duckdb::CastParameters& parameters) {
+  const auto ranges = RecursiveFormat(source);
+  const auto& element = ElementType(source.GetType());
+  if (element.id() == duckdb::LogicalTypeId::DECIMAL) {
+    const auto width = duckdb::DecimalType::GetWidth(element);
+    const auto scale = duckdb::DecimalType::GetScale(element);
+    const auto append = [&](duckdb::idx_t child) {
+      return [=, bounds = FieldReader<NumRange::Element>{ranges, child}](
+               std::string& out, duckdb::idx_t, duckdb::idx_t index) {
+        char buffer[duckdb::NumberText::SLACK];
+        out.append(buffer, duckdb::NumberText::WriteDecimal(
+                             bounds[index], width, scale, buffer));
+      };
+    };
+    WriteRanges(ranges, result, count, append(kRangeLowerChild),
+                append(kRangeUpperChild));
+    return true;
+  }
+  auto& children = duckdb::StructVector::GetEntries(source);
+  duckdb::Vector lower_text{duckdb::LogicalType::VARCHAR, count};
+  duckdb::Vector upper_text{duckdb::LogicalType::VARCHAR, count};
+  CastElements(children[kRangeLowerChild], lower_text, count, parameters);
+  CastElements(children[kRangeUpperChild], upper_text, count, parameters);
+  const auto append = [](const duckdb::Vector& bounds) {
+    return [bounds = bounds.Values<duckdb::string_t>()](
+             std::string& out, duckdb::idx_t row, duckdb::idx_t) {
+      AppendBound(out, bounds[row].GetValue().AsView());
+    };
+  };
+  WriteRanges(ranges, result, count, append(lower_text), append(upper_text));
   return true;
 }
 

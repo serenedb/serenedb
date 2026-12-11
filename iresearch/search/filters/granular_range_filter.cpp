@@ -24,7 +24,7 @@
 #include "granular_range_filter.hpp"
 
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -50,7 +50,7 @@ uint64_t VisitInto(MultiTermQuery& query, const PrepareContext& ctx,
   return docs;
 }
 
-QueryBuilder::ptr Complement(const SubReader& segment,
+QueryBuilder::ptr Complement(const SegmentView& segment,
                              const PrepareContext& ctx,
                              const TermReader& reader, bytes_view from,
                              bytes_view to, uint64_t inside) {
@@ -59,18 +59,18 @@ QueryBuilder::ptr Complement(const SubReader& segment,
       meta.dict.layout != DictLayout::Numeric) {
     return nullptr;
   }
-  const auto* nulls = segment.field(
+  const auto* nulls = segment.Field(
     meta.id, {.layout = meta.dict.layout, .member = DictMember::Nulls});
   const uint64_t null_docs = nulls ? nulls->docs_count() : 0;
   const uint64_t values = reader.docs_count();
-  if (values + null_docs != segment.docs_count()) {
+  if (values + null_docs != segment.Docs()) {
     return nullptr;
   }
   const uint64_t outside = values - inside + null_docs;
   if (2 * inside <= 3 * outside) {
     return nullptr;
   }
-  if (inside == segment.docs_count()) {
+  if (inside == segment.Docs()) {
     return memory::make_tracked<AllQuery>(ctx.memory, segment, ctx.boost);
   }
   auto tails = memory::make_tracked<MultiTermQuery>(
@@ -97,14 +97,14 @@ QueryBuilder::ptr Complement(const SubReader& segment,
 }  // namespace
 
 QueryBuilder::ptr ByGranularRange::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
                         options());
 }
 
-QueryBuilder::ptr ByGranularRange::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,
                                                   const PrepareContext& ctx,
                                                   const TermReader* reader,
                                                   const options_type& options) {

@@ -1,5 +1,7 @@
 ---
-title: Struct Functions
+title: "Struct Functions: build, read and update STRUCT values"
+sidebar_label: Struct Functions
+description: "Create STRUCT values with struct_pack or row, read fields by name or position with dot and bracket notation, and add or change fields with struct_update."
 split: headings
 ---
 

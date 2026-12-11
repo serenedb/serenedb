@@ -1,0 +1,102 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+
+# description: BLOB tests
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+# Insert valid hex strings
+statement ok
+INSERT INTO blobs VALUES('\xaa\xff\xaa'), ('\xAA\xFF\xAA\xAA\xFF\xAA'), ('\xAA\xFF\xAA\xAA\xFF\xAA\xAA\xFF\xAA')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# Insert valid hex strings, lower case
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES('\xaa\xff\xaa'), ('\xaa\xff\xaa\xaa\xff\xaa'), ('\xaa\xff\xaa\xaa\xff\xaa\xaa\xff\xaa')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# Insert valid hex strings with number and letters
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES('\xaa1199'), ('\xaa1199aa1199'), ('\xaa1199aa1199aa1199')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaa31313939
+\\xaa31313939616131313939
+\\xaa31313939616131313939616131313939
+
+# Insert invalid hex strings (invalid hex chars: G, H, I)
+statement error
+INSERT INTO blobs VALUES('\xGA\xFF\xAA')
+
+# Insert invalid hex strings (odd # of chars)
+statement error
+INSERT INTO blobs VALUES('\xA')
+
+statement error
+INSERT INTO blobs VALUES('\xAA\xA')
+
+statement error
+INSERT INTO blobs VALUES('blablabla\x')
+
+# BLOB with “non-printable” octets
+statement error
+SELECT 'abc �'::BYTEA;
+
+# BLOB null and empty values
+query
+SELECT ''::BLOB
+----
+\\x
+
+query
+SELECT NULL::BLOB
+----
+NULL
+
+statement ok
+CREATE TABLE blob_empty (b BYTEA);
+
+statement ok
+INSERT INTO blob_empty VALUES(''), (''::BLOB)
+
+statement ok
+INSERT INTO blob_empty VALUES(NULL), (NULL::BLOB)
+
+query rowsort
+SELECT * FROM blob_empty
+----
+NULL
+NULL
+\\x
+\\x
+
+# convert non-ascii string to blob using cat
+statement error
+select 'ü'::blob;
+
+# Test PR 6633
+query
+SELECT from_hex('7F')::BLOB;
+----
+\\x7f

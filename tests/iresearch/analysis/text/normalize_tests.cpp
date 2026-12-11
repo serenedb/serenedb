@@ -282,8 +282,10 @@ TEST(norm_stringzilla_test, simd_backends_match_serial) {
         check_backend(irs::analysis::sz::Norm, "native");
 #if defined(__x86_64__)
         check_backend(sz_utf8_norm_haswell, "haswell");
-        if (irs::analysis::sz::HasAvx512()) {
+        if (irs::analysis::sz::UseSkylake()) {
           check_backend(sz_utf8_norm_skylake, "skylake");
+        }
+        if (irs::analysis::sz::UseIcelake()) {
           check_backend(sz_utf8_norm_icelake, "icelake");
         }
 #elif defined(__aarch64__)

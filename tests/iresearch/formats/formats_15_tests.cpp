@@ -26,10 +26,9 @@
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/formats/posting/score_bound_writer.hpp>
 #include <iresearch/formats/posting/writer.hpp>
-#include <iresearch/formats/reader_state.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <iresearch/index/index_reader.hpp>
-#include <iresearch/index/index_reader_options.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/detail/posting_count.hpp>
 #include <iresearch/search/detail/posting_fill.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -344,7 +343,7 @@ class Format15TestCase : public tests::FormatTestCase {
       .stats = {.stats = kStats, .scorer = &scorer}};
     const irs::top::Context ctx{.scorer = scorer, .fetcher = fetcher, .k = k};
 
-    return irs::top::MakePrunedPosting(posting, irs::SubReader::empty(), ctx);
+    return irs::top::MakePrunedPosting(posting, irs::SegmentView::Empty(), ctx);
   }
 
   static bool HasScoreBounds(irs::IndexFeatures field_features) noexcept {
@@ -362,7 +361,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   {
     const irs::FlushState state{
       .tracker = dir.Tracker("segment_name"),
-      .norms = &irs::SubReader::empty(),
+      .norms = &irs::SegmentView::Empty().Base().Reader().Norms(),
       .scorer = scorer,
       .doc_count = docs.back().first + 1,
       .index_features = features,
@@ -387,11 +386,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
     out->Close();
   }
 
-  irs::SegmentMeta meta;
-  meta.name = "segment_name";
-
-  const irs::ReaderState state{
-    .db = dir.Db(), .fs = dir.Fs(), .root = dir.Root(), .meta = meta};
+  const auto postings = tests::OpenPostings(dir, "segment_name");
 
   const auto in_file = dir.Open("attributes", duckdb::MappedFileAccess::NORMAL);
   duckdb::InputFileReader in{*in_file};
@@ -399,7 +394,7 @@ Format15TestCase::ReadMeta Format15TestCase::WriteReadMeta(
   [[maybe_unused]] const auto tmp = irs::ReadString<std::string>(in);
 
   auto reader = std::make_unique<irs::PostingsReader>();
-  reader->prepare(state, features);
+  reader->Open(postings);
 
   auto records = tests::ReadRecords(in);
   const auto* begin = records.data.get();
@@ -806,7 +801,7 @@ TEST_P(Format15TestCase, AReaderReadsTheBlocksItHintedWithoutTheirPages) {
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-    meta, *doc_in, kPos, *pos_in, nullptr};
+    meta, doc_in.get(), kPos, *pos_in, nullptr};
   ASSERT_EQ(docs.front().first, follower.Next());
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
@@ -887,8 +882,8 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
     return static_cast<size_t>(absl::c_count(counts, 1U));
   };
 
-  irs::detail::PostingCount<duckdb::MemoryReader> lander{meta, *doc_in, kFreq,
-                                                         true, true};
+  irs::detail::PostingCount<duckdb::MemoryReader> lander{meta, doc_in.get(),
+                                                         kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto index_from = ((meta.doc_start + meta.doc_delta) / page + 1) * page;
   ASSERT_LT(index_from + page, doc_in->GetSize());
@@ -904,8 +899,8 @@ TEST_P(Format15TestCase, AWholeListReaderHintsPastWhereItLandedOnly) {
                                       index_from < range.offset + range.size;
                              }));
 
-  irs::detail::PostingCount<duckdb::MemoryReader> walker{meta, *doc_in, kFreq,
-                                                         true, true};
+  irs::detail::PostingCount<duckdb::MemoryReader> walker{meta, doc_in.get(),
+                                                         kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto first = docs.front().first;
   EXPECT_EQ(expected(first), counted(walker, first));
@@ -924,12 +919,13 @@ TEST_P(Format15TestCase, APrunedReaderReadsTheCompetitiveBlocksItHinted) {
   ASSERT_NE(nullptr, reader);
 
   tests::ScriptedFileSystem fs{dir->Fs()};
-  irs::SegmentMeta segment;
-  segment.name = "segment_name";
-  const irs::ReaderState state{
-    .db = dir->Db(), .fs = fs, .root = dir->Root(), .meta = segment};
   irs::PostingsReader scripted;
-  scripted.prepare(state, kFreq);
+  scripted.Open({
+    .doc = fs.OpenInputFile(
+      fs.JoinPath(dir->Root(),
+                  irs::FileName("segment_name", irs::PostingsWriter::kDocExt)),
+      duckdb::MappedFileAccess::RANDOM),
+  });
   ASSERT_NE(nullptr, fs.mapped);
   auto& doc_pages = *fs.mapped;
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
@@ -1021,7 +1017,7 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
                           });
   };
 
-  irs::detail::PostingFill<duckdb::MemoryReader> fill{meta, *doc_in, kFreq,
+  irs::detail::PostingFill<duckdb::MemoryReader> fill{meta, doc_in.get(), kFreq,
                                                       true, true};
   const auto loads = docs[300 * block + 3].first;
   ASSERT_EQ(expected(loads), filled(fill, loads));
@@ -1043,8 +1039,8 @@ TEST_P(Format15TestCase, AFillReaderHintsTheBlocksOfTheWindowItLandsIn) {
   EXPECT_EQ(0, doc_pages.faults);
   EXPECT_FALSE(doc_pages.prefetched.empty());
 
-  irs::detail::PostingFill<duckdb::MemoryReader> fresh{meta, *doc_in, kFreq,
-                                                       true, true};
+  irs::detail::PostingFill<duckdb::MemoryReader> fresh{meta, doc_in.get(),
+                                                       kFreq, true, true};
   ASSERT_NO_FATAL_FAILURE(drop());
   const auto farther = docs[1700 * block + 3].first;
   EXPECT_EQ(expected(farther), filled(fresh, farther));
@@ -1074,7 +1070,7 @@ TEST_P(Format15TestCase, AHintPastTheEndOfAListStopsAtItsLastBlock) {
     ASSERT_NE(nullptr, fs.mapped);
     auto& doc_pages = *fs.mapped;
     irs::detail::PostingPos<duckdb::MemoryReader, true> follower{
-      meta, *doc_in, kPos, *pos_in, nullptr};
+      meta, doc_in.get(), kPos, *pos_in, nullptr};
     ASSERT_EQ(docs.front().first, follower.Next());
     const auto* index = follower.Blocks();
     ASSERT_NE(nullptr, index);
@@ -1133,8 +1129,8 @@ TEST_P(Format15TestCase, AReaderThatReadNothingYetHintsFromItsFirstBlock) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{meta, *doc_in, kPos,
-                                                            *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader, true> fresh{
+    meta, doc_in.get(), kPos, *pos_in, nullptr};
 
   const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
   const auto from = meta.doc_start / page * page;
@@ -1186,8 +1182,8 @@ TEST_P(Format15TestCase, AReaderOfAListWithoutABlockIndexHintsNothing) {
   auto& pos_pages = *fs.mapped;
   const auto doc_in = open(irs::PostingsWriter::kDocExt);
   auto& doc_pages = *fs.mapped;
-  irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{meta, *doc_in, kPos,
-                                                           *pos_in, nullptr};
+  irs::detail::PostingPos<duckdb::MemoryReader, true> leaf{
+    meta, doc_in.get(), kPos, *pos_in, nullptr};
   ASSERT_EQ(nullptr, leaf.Blocks());
   doc_pages.prefetched.clear();
   pos_pages.prefetched.clear();

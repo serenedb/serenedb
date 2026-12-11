@@ -1,5 +1,6 @@
 ---
 title: Client Authentication
+description: "Set up client authentication in SereneDB with pg_hba.conf rules managed by SET hba. Methods include SCRAM-SHA-256 passwords, client certificates and LDAP."
 sidebar_position: 5
 split: page
 ---
@@ -13,7 +14,7 @@ Before a connection may act as a role, it must prove it is entitled to. SereneDB
 
 Out of the box, without any configuration:
 
-- The bootstrap superuser `postgres` is **trusted on local connections** (unix socket and loopback TCP) — no password asked. This is the anti-lockout guarantee: whoever administers the machine can always reach the server and can never be locked out by a bad configuration.
+- The bootstrap superuser `postgres` can **always connect locally** (unix socket and loopback TCP): without a password while it has none, with its password once it has one. This is the anti-lockout guarantee: whoever administers the machine can always reach the server and can never be locked out by a bad configuration.
 - **Everyone else authenticates with a password** (SCRAM-SHA-256), locally and remotely alike.
 - A role with **no password cannot log in at all** — a password rule never silently degrades to trust. This also means an unknown role and a wrong password produce the same generic error, so role names cannot be probed from the network.
 
@@ -32,7 +33,7 @@ Note the last lines: unlike PostgreSQL's packaged default, password authenticati
 
 ## Passwords
 
-Passwords are stored as SCRAM-SHA-256 verifiers, never in cleartext. Set one at creation or rotate it later:
+Passwords are stored as SCRAM-SHA-256 verifiers, or as MD5 hashes when `password_encryption` is `md5`, never in cleartext. `ENCRYPTED PASSWORD` means the same as `PASSWORD`, and `UNENCRYPTED PASSWORD` is refused. A password given already hashed, such as the one psql's `\password` command sends, is stored as it is. An empty password, or the hash of one, clears the password instead, with the notice `empty string is not a valid password, clearing password`. Renaming a role clears an MD5 password, because the hash includes the role name: the role needs a new password to log in. Set one at creation or rotate it later:
 
 <SqlLogicTest id="security/client_authentication/example_001" />
 
@@ -44,7 +45,7 @@ Passwords are stored as SCRAM-SHA-256 verifiers, never in cleartext. Set one at 
 
 <SqlLogicTest id="security/client_authentication/example_003" />
 
-For containers and provisioning, the `POSTGRES_PASSWORD` environment variable seeds the superuser's password when the data directory is first created:
+For containers and provisioning, the `POSTGRES_PASSWORD` environment variable seeds the superuser's password when the server directory is first created:
 
 ```sh
 POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:7890
@@ -52,13 +53,15 @@ POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:78
 
 <DocCallout type="tip" title="Forgot the superuser password?">
 
-Connect over loopback — `psql -h 127.0.0.1 -U postgres` is always trusted — and run `ALTER ROLE postgres PASSWORD '...'`. No file editing or restart needed.
+Stop the server, put `host all postgres 127.0.0.1/32 trust` as the first line of its rules file and start the server again: `pg_hba.conf` in the server directory, or the file the `--hba_config` flag names. Then connect with `psql -h 127.0.0.1 -p 7890 -U postgres`, run `ALTER ROLE postgres PASSWORD '...'` and take the line out again: with `SET hba` or `RESET hba` for `pg_hba.conf`, by editing the `--hba_config` file otherwise. A password past its `VALID UNTIL` comes back the same way, with `ALTER ROLE postgres VALID UNTIL 'infinity'`.
+
+The container image writes its rules file from `SERENEDB_HOST_AUTH_METHOD` at every start, so there start the container with `SERENEDB_HOST_AUTH_METHOD=trust`. That lets every connection in as any role, so keep the port unreachable from other hosts and containers until the container runs with its usual value again: for example, start it with `--network none` and connect with `docker exec <container> psql -h 127.0.0.1 -p 7890 -U postgres`. With the Helm chart, put the line first in the `config.hba` value and restore the value afterwards.
 
 </DocCallout>
 
 ## The HBA ruleset
 
-The ruleset is a server setting in PostgreSQL's `pg_hba.conf` grammar, managed with SQL. Setting it requires superuser; it is persisted to `<datadir>/pg_hba.conf` and takes effect immediately:
+The ruleset is a server setting in PostgreSQL's `pg_hba.conf` grammar, managed with SQL. Setting it requires superuser; it is persisted to `pg_hba.conf` in the server directory and takes effect immediately:
 
 ```sql
 SET hba = '
@@ -68,7 +71,11 @@ host all all 0.0.0.0/0    scram-sha-256';
 
 `SHOW hba` returns the ruleset as it was set, also after a restart; `pg_hba_file_rules` lists the rules in effect, the safety rules included. `RESET hba`, or a value with no rules, restores [the default ruleset](#the-default-posture).
 
-Rules are matched first-to-last against the connection's type (`local` or `host`), database, role, and client address; the first match decides the method. For example, the ruleset above trusts every client from the private `10.0.0.0/8` network and requires a password from everywhere else.
+Each line is a rule of fields separated by spaces. A field lists several values with commas and no space before them (`alice,bob` or `alice, bob`); a value with a space, a comma or a `#` is double-quoted, with `""` for a quote inside (`"sales team"`); `#` starts a comment, and a line that ends in `\` continues on the next one.
+
+Rules are matched first-to-last against the connection's type, database, role, and client address; the first match decides the method. For example, the ruleset above trusts every client from the private `10.0.0.0/8` network and requires a password from everywhere else.
+
+The connection types are `local` (a unix socket), `host` (TCP, with or without TLS), `hostssl` (TCP with TLS) and `hostnossl` (TCP without TLS). `hostgssenc` rules are accepted and never match, since SereneDB has no GSSAPI encryption; `hostnogssenc` matches like `host`.
 
 | Method | Effect |
 |---|---|
@@ -77,22 +84,110 @@ Rules are matched first-to-last against the connection's type (`local` or `host`
 | `scram-sha-256` | Password authentication via SCRAM (the default and recommended method). |
 | `md5` | Legacy MD5 password exchange, for old clients. |
 | `password` | Cleartext password exchange (use only over TLS). |
+| `peer` | Only on `local` rules: the operating system user of the client process, mapped to the role. |
+| `ident` | The user name the client host's ident server (RFC 1413, port 113) reports for the connection, mapped to the role. On a `local` rule it means `peer`. |
+| `cert` | Only on `hostssl` rules: the client certificate, verified against `--tls_ca`, whose common name (or distinguished name) is mapped to the role. |
+| `ldap` | The password the client sends, checked by binding to an LDAP server. |
+| `radius` | The password the client sends, checked by a RADIUS server. |
+| `oauth` | An OAuth 2.0 bearer token (SASL `OAUTHBEARER`), checked against the issuer's signing keys; its subject is mapped to the role. |
 
-The remaining PostgreSQL methods — `peer`, `ident`, `cert`, `ldap`, `gss` — are accepted by the parser for compatibility but refuse the connection if matched.
+`gss`, `sspi`, `pam` and `bsd` are not supported: a ruleset that uses one is refused with `invalid authentication method "gss": not supported by this build`.
 
-The same rules decide a Basic login to the HTTP APIs, such as the [Elasticsearch API](../clients/elasticsearch-api.md#authentication): the request's client address, its role and the listener's database pick the rule, and the password in the `Authorization` header is checked against the role's stored password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, and every other method refuses it with `401`. Basic sends the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
+A connection whose first matching rule is `reject` is refused with `pg_hba.conf rejects connection for host "10.1.2.3", user "alice", database "sales", SSL encryption`, and one that matches no rule with `no pg_hba.conf entry for host ...` and the same details; a unix socket shows as `[local]`. A method that fails names itself, as in `Peer authentication failed for user "alice"`, and the server log tells why.
+
+After a successful login, `system_user` returns the method and the identity it proved, such as `peer:alice`, `ldap:uid=alice,ou=people,dc=example,dc=com`, `cert:CN=alice` or `scram-sha-256:alice`; it is `NULL` after `trust`.
+
+### Addresses
+
+The address of a `host` rule is one of:
+
+- An IPv4 or IPv6 address with a CIDR prefix (`10.0.0.0/8`, `fd00::/8`), or an address followed by a netmask as the next field (`10.0.0.0 255.0.0.0`).
+- `all`, which matches every address.
+- `samehost`, which matches any of the server's own addresses, and `samenet`, which matches any address in a network the server is directly connected to.
+- A host name, which matches a client whose address resolves back to that name, provided the name resolves forward to the client's address again. A name that starts with a dot matches every name with that suffix: `.example.com` matches `db.example.com`. Names compare without regard to case, and `pg_stat_activity.client_hostname` shows the name a host name rule looked up.
+
+A host name rule looks the client up in DNS when a connection reaches it, so a slow DNS server slows down those logins.
+
+### Method options
+
+Options follow the method as `name=value` fields:
+
+| Option | Methods | Effect |
+|---|---|---|
+| `map` | `ident`, `peer`, `cert`, `oauth` | The [user name map](#user-name-maps) the identity goes through. Without it, the identity must be the role's name. |
+| `clientcert` | any, on `hostssl` rules | `verify-ca` requires a client certificate signed by a trusted CA; `verify-full` also requires its common name (or distinguished name) to be the role's name. `cert` always implies `verify-full`. |
+| `clientname` | `hostssl` rules | `CN` (the default) or `DN`: which part of the certificate `cert` and `clientcert=verify-full` check. The distinguished name is in RFC 2253 form, such as `CN=alice,OU=dev,O=example`. |
+| `ldapserver` | `ldap` | The LDAP server's host names, separated by spaces, tried in order. Required. |
+| `ldapport` | `ldap` | The port; `389`, or `636` with `ldapscheme=ldaps`, by default. |
+| `ldapscheme` | `ldap` | `ldap` or `ldaps` (LDAP over TLS). |
+| `ldaptls` | `ldap` | `1` starts TLS on an `ldap` connection before the password is sent. |
+| `ldapprefix`, `ldapsuffix` | `ldap` | Simple bind: the server binds as the prefix, the role's name and the suffix, with the client's password. |
+| `ldapbasedn` | `ldap` | Search and bind: where to search for the user. |
+| `ldapbinddn`, `ldapbindpasswd` | `ldap` | Search and bind: whom to search as; anonymous without them. |
+| `ldapsearchattribute` | `ldap` | Search and bind: the attribute that holds the user name (`uid` by default). |
+| `ldapsearchfilter` | `ldap` | Search and bind: a search filter where `$username` stands for the role's name, such as `(&(objectClass=person)(uid=$username))`. |
+| `ldapurl` | `ldap` | All of the above as an RFC 4516 URL: `ldap[s]://host[:port]/basedn[?[attribute][?[scope][?[filter]]]]`, where the scope is `base` (the default), `one` or `sub`. |
+| `radiusservers` | `radius` | The RADIUS servers' host names or addresses, separated by commas, tried in order. Required. |
+| `radiussecrets` | `radius` | The secret shared with each server, separated by commas, or one secret for all of them. Required. |
+| `radiusports` | `radius` | The UDP port of each server, or one port for all of them; `1812` by default. |
+| `radiusidentifiers` | `radius` | The `NAS-Identifier` the requests to each server carry, or one for all of them; `postgresql` by default. |
+| `issuer` | `oauth` | The token issuer, whose OpenID discovery document (`<issuer>/.well-known/openid-configuration`, or the issuer itself when it names a `/.well-known/` document) gives its signing keys. Required. |
+| `scope` | `oauth` | The space-separated scopes a token must grant. Required. |
+| `audience` | `oauth` | The audience a token must be issued for: its `aud` claim is or lists this value. Without it, a token the issuer issued for any of its audiences is accepted, so set it when the issuer serves other applications too. |
+
+An option a method does not take is refused with PostgreSQL's message, such as `authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, and oauth`. The `validator` and `delegate_ident_mapping=1` options of `oauth` are refused: tokens are always checked as described below.
+
+- **`peer`** looks the client process's user ID up in `/etc/passwd`: a user that only a directory service such as LDAP or sssd knows is not found, and the login fails.
+- **`ldap`** needs the password in cleartext, so like `password` it is refused on a TCP connection without TLS. Search and bind refuses role names with `*`, `(`, `)`, `\` or `/`. The server verifies an LDAP server's certificate against the system's trusted CAs, which `SSL_CERT_FILE` and `SSL_CERT_DIR` in the server's environment can replace, and checks its name against `ldapserver`.
+- **`radius`** needs the password in cleartext too, and refuses passwords longer than 128 bytes. Every request carries a `Message-Authenticator` attribute (RFC 3579), and a reply without a valid one is ignored, so the RADIUS server must sign its replies. A server that does not answer within 3 seconds is skipped for the next one; a rejection ends the login. An option with several values is quoted as one value: `radiusservers="10.0.0.5,10.0.0.6"`.
+- **`ident`** queries the ident server on the client's address, so it works only for direct TCP connections, not through a proxy.
+- **`oauth`** accepts a JWT signed with one of the issuer's keys (RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or EdDSA) whose `iss` is the issuer, which has not expired (`exp`, `nbf`), and whose `scope` or `scp` claim grants every scope of the rule. Its `sub` claim is the identity the map checks. A client that sends no token gets the discovery document's address and the scopes to ask for, as OAuth clients expect. The discovery document and the keys are fetched over `https` only (plain `http` only from a loopback address). The server keeps the issuer's keys and fetches them again when a token names a key it does not know, at most once a minute, so a key the issuer withdraws stays accepted until then or until the server restarts, and a key the issuer adds is accepted within a minute.
+
+### User name maps
+
+The `map` option names a map in the user name map file, `pg_ident.conf` in the server directory (or the file `--ident_config` names), managed like the ruleset with the `sdb_ident` setting:
+
+```sql
+SET sdb_ident = '
+office  alice                  alice_admin
+office  /^(.*)@example\.com$   \1
+office  /^admin-.*$            +admins';
+```
+
+Each line is a map name, an identity and a role. An identity that starts with `/` is a regular expression; a `\1` in the role then stands for its first parenthesized part, so the second line above lets `bob@example.com` in as `bob`. The role may also be `all`, `+group` (any member of `group`) or a regular expression. A connection is accepted when some line of its map matches both its identity and its role. `pg_ident_file_mappings` lists the maps in effect.
+
+### Rule files
+
+Both files may pull in other files. A line `include <file>` reads that file's rules in its place, `include_if_exists <file>` does the same when the file exists, and `include_dir <directory>` reads every file of a directory whose name ends with `.conf` and does not start with `.`, in name order. In a database or role list, `@<file>` stands for the names in that file. A relative name is relative to the file that names it, and for `SET hba` and `SET sdb_ident` to the server directory. `pg_hba_file_rules` shows the file and line of each rule.
+
+`SELECT pg_reload_conf()` reads both files again, so edits made to them directly take effect without a restart, and `SHOW hba` and `SHOW sdb_ident` show the new contents. A file with an error is not loaded: the previous rules or maps stay in effect, and `pg_reload_conf()` raises a warning with the error. Only superusers may run it, unless granted `EXECUTE` on it.
+
+The same rules decide a Basic login to the HTTP APIs, such as the [Elasticsearch API](../clients/elasticsearch-api.md#authentication): the request's client address, its role and the listener's database pick the rule, and the password in the `Authorization` header is checked against the role's stored password. `trust` accepts the request whatever the password, `scram-sha-256` needs a SCRAM-SHA-256 password, `md5` and `password` accept either stored form, `cert` accepts an HTTPS request whose client certificate matches the role, and every other method refuses it with `401`; a `clientcert` option is checked as for PostgreSQL connections. Basic sends the password in cleartext, so expose an HTTP listener only over `https://` or a trusted network.
 
 <DocCallout type="attention" title="The superuser cannot be locked out">
 
-Whatever ruleset you install, the bootstrap superuser keeps its trusted local access — an un-droppable safety rule is checked first. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
+Whatever ruleset you install, the bootstrap superuser keeps its local access — an un-droppable safety rule is checked first. It lets `postgres` in without a password while it has none; once it has one, the rule asks for it, unless the first rule of your ruleset that matches the connection is `trust`. A configuration mistake can never cut off local administrative access; to restrict the superuser, restrict where the server listens instead.
 
 </DocCallout>
 
+## Connections through a proxy
+
+A listener behind a load balancer or proxy that sends the PROXY protocol header (versions 1 and 2) can take the client's address from that header, so the HBA rules match the client instead of the proxy. Two endpoint parameters set it up:
+
+- `proxy_protocol`: `off` (the default), `optional` or `require`. With `require`, a connection from a trusted proxy that does not start with a PROXY header is closed; with `optional`, it keeps the address it connected from.
+- `proxy_from`: the address or CIDR block of a proxy trusted to send a client's address; repeat it for several proxies. A connection from any other address never has its header read: with `optional` it keeps the address it connected from, and with `require` it is closed.
+
+```bash
+serened /data --listen 'postgres://0.0.0.0:7890?proxy_protocol=require&proxy_from=10.0.0.5&proxy_from=10.0.1.0/24'
+```
+
+A TCP listener with `proxy_protocol` needs `proxy_from`, and `proxy_from` needs `proxy_protocol`: the server does not start without them. A unix socket listener takes `proxy_protocol` but not `proxy_from`: every client that can open the socket is trusted to send a client's address, so give such a socket only to the proxy.
+
 ## Notes
 
-- A misconfigured ruleset is rejected as a whole (`SET hba` fails and the previous ruleset stays active) — the server never ends up between two configurations.
+- A misconfigured ruleset or map file is rejected as a whole (`SET hba` or `SET sdb_ident` fails and the previous one stays active) — the server never ends up between two configurations.
 - IPv4-mapped IPv6 rules (`::ffff:a.b.c.d/128`) match the corresponding IPv4 clients, as in PostgreSQL.
-- A connection that matches no rule is refused with the PostgreSQL-compatible `no pg_hba.conf entry` error.
+- `inet_client_addr()`, `inet_client_port()`, `inet_server_addr()` and `inet_server_port()` return the addresses and ports of the current connection, and `NULL` on a unix socket.
 
 ## See also
 

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -34,7 +34,7 @@ namespace irs::offsets {
 template<typename Leaf>
 class Posting {
  public:
-  Posting(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+  Posting(const PostingMeta& meta, const duckdb::InputFile* doc_in,
           IndexFeatures layout, const duckdb::InputFile& pos_in,
           const duckdb::InputFile* pay_in) {
     _leaf.Prepare(meta, doc_in, layout, pos_in, pay_in);

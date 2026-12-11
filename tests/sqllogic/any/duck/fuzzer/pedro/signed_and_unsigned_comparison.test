@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Issue #9329: Signed and unsigned integer predicate with wrong result
+
+statement ok
+CREATE TABLE t1 (
+	c1 UINT32,
+	c2 INT32
+);
+
+statement ok
+INSERT INTO t1 VALUES (0,0);
+
+query
+SELECT 1 FROM t1 WHERE t1.c2 = t1.c1 AND t1.c2 < t1.c1;
+----

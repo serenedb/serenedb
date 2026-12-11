@@ -1,5 +1,6 @@
 ---
 title: CREATE TABLE
+description: "Create a table with CREATE TABLE and define its columns, keys and constraints. Build one from a query with CREATE TABLE AS, or make a temporary table."
 split: headings
 ---
 

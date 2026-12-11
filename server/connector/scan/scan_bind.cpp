@@ -24,16 +24,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/execution/operator/scan/physical_table_scan.hpp>
-#include <duckdb/parser/constraints/not_null_constraint.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/operator/scan/physical_table_scan.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/parser/constraints/not_null_constraint.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/boolean_rules.hpp>
@@ -254,7 +254,7 @@ uint64_t EstimateFilterMatchCount(const irs::Filter& filter, uint64_t live_docs,
 
 duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   duckdb::ClientContext& context, const ScanBindData& bind) {
-  const auto& reader = *bind.Read(context).reader;
+  const auto reader = bind.Read(context).version->Segments();
   uint64_t estimate = 0;
   for (const auto& req : bind.ts_dict.requests) {
     const uint64_t rows = [&] -> uint64_t {
@@ -267,7 +267,7 @@ duckdb::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
       }
       uint64_t terms = 0;
       for (const auto& segment : reader) {
-        if (const auto* field = segment.field(
+        if (const auto* field = segment.Field(
               req.field_id,
               {.layout = req.layout, .member = irs::DictMember::Strings})) {
           terms += field->size();
@@ -317,6 +317,7 @@ duckdb::unique_ptr<ScanBindData> MakeViewScanBindData(
   spec.name = view.name.GetIdentifierName();
   data->relation.kind = ScanEntryKind::InvertedIndex;
   spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                       view.BindsAsOwner(),
                                        catalog::ParseKeyColumns(index_options));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {
@@ -643,7 +644,7 @@ duckdb::unique_ptr<duckdb::NodeStatistics> ScanBindData::Cardinality(
   if (PinsKeyValue(*this, KeyKinds::Unique)) {
     return duckdb::make_uniq<duckdb::NodeStatistics>(1, 1);
   }
-  const auto live = Read(context).reader->live_docs_count();
+  const auto live = Read(context).version->LiveDocs();
   const auto* filter = search.filter.get();
   const auto estimate =
     filter ? EstimateFilterMatchCount(*filter, live,
@@ -667,20 +668,34 @@ duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
     path.emplace_back(part.GetValue<std::string>());
   }
   const auto qualified = duckdb::QualifiedName::FromPath(std::move(path));
-  auto index = duckdb::Catalog::GetEntry<duckdb::IndexCatalogEntry>(
-    context, qualified, duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index || !catalog::IsInvertedIndex(*index)) {
+  const duckdb::EntryLookupInfo lookup{duckdb::CatalogType::INDEX_ENTRY,
+                                       qualified};
+  duckdb::CatalogEntryRetriever own_retriever{context};
+  auto& retriever =
+    input.binder ? input.binder->EntryRetriever() : own_retriever;
+  auto found = retriever.GetEntry(duckdb::AclMode::NoRights, lookup,
+                                  duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
+      !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("relation \"", qualified.Name().GetIdentifierName(),
                             "\" does not exist"));
   }
+  auto& index = found->Cast<duckdb::IndexCatalogEntry>();
   if (input.binder) {
     auto& properties = input.binder->GetStatementProperties();
-    properties.RegisterDBRead(index->ParentCatalog(), context);
-    properties.RegisterDataRead(*index, context, input.table_index);
+    properties.RegisterDBRead(index.ParentCatalog(), context);
+    properties.RegisterDataRead(index, context, input.table_index);
+  }
+  const auto& role =
+    input.binder ? input.binder->CheckAs() : duckdb::Role(context);
+  if (auto host =
+        index.GetRelation(index.catalog.GetCatalogTransaction(context));
+      host && host->type == duckdb::CatalogType::VIEW_ENTRY) {
+    duckdb::Check<duckdb::AclMode::Select>(context, role, *host).Require();
   }
   auto data = BindIndexScan(
-    context, irs::utils::downCast<catalog::InvertedIndexEntry>(*index));
+    context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
   data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
     return_types.emplace_back(type);
     names.emplace_back(data->ColumnNameById(id));
@@ -742,8 +757,8 @@ std::optional<PkSpec> ViewPkSpecOf(const ScanBindData& bind) {
   return std::nullopt;
 }
 
-bool RowsOnlySegment(const irs::SubReader& segment) {
-  return segment.field_ids().empty();
+bool RowsOnlySegment(const irs::SegmentView& segment) {
+  return segment.FieldIds().empty();
 }
 
 std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
@@ -769,7 +784,7 @@ std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
 
 DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                                   const ScanBindData& scan,
-                                  const irs::CompositeReader& reader) {
+                                  const search::StoreVersion& reader) {
   SDB_ASSERT(scan.plan_cache.deferred);
   const auto& claim = *scan.plan_cache.deferred;
   const auto bound = [&](const std::shared_ptr<const duckdb::Expression>& e) {
@@ -811,22 +826,21 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   for (const auto& e : claim.conjuncts) {
     to_index(bound(e));
   }
+  SDB_ASSERT(!conjuncts.empty());
+  const auto tokenizers = scan.relation.ResolveTokenizers(context);
   const ColumnGetter getter = [&](const duckdb::BoundColumnRefExpression& ref)
     -> std::optional<SearchColumnInfo> {
     const auto it = claim.columns->find(MakeBindingKey(ref.Binding()));
     if (it == claim.columns->end()) {
       return std::nullopt;
     }
-    return optimizer::ResolveSearchColumnById(context, scan, it->second.column,
-                                              it->second.column_stored);
+    return optimizer::ResolveSearchColumnById(
+      scan, tokenizers, it->second.column, it->second.column_stored);
   };
   const ExpressionGetter expr_getter =
     [](const duckdb::Expression&) -> std::optional<SearchColumnInfo> {
     return std::nullopt;
   };
-  if (conjuncts.empty()) {
-    return out;
-  }
   auto root = std::make_unique<irs::BooleanFilter>();
   FilterScorers scorers;
   const auto status =
@@ -843,7 +857,7 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
                            .scorer = scorer.get()};
   ctx.analyzed_fields.insert(claim.analyzed_fields.begin(),
                              claim.analyzed_fields.end());
-  irs::Deferral deferral{.reader = reader};
+  irs::Deferral deferral{.segments = reader.Segments()};
   if (scan.DefersChecks()) {
     ctx.deferral = &deferral;
   }

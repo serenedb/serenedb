@@ -1,5 +1,6 @@
 ---
 title: Iceberg Catalog Authentication
+description: "Authenticate SereneDB to an Iceberg REST catalog with OAuth2, a Google service account or AWS SigV4, and read data files through credential vending."
 split: headings
 ---
 

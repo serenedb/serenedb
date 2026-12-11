@@ -23,9 +23,9 @@
 #include <absl/strings/match.h>
 
 #include <array>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/aggregate_function.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <vector>
 
@@ -37,8 +37,6 @@
 namespace sdb::pg {
 namespace ranges {
 namespace {
-
-using connector::AsView;
 
 template<typename Traits>
 bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
@@ -52,7 +50,7 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto text = inputs[row];
     if (text.IsValid()) {
-      auto error = SplitMultirange(AsView(text.GetValue()), row_texts);
+      auto error = SplitMultirange(text.GetValue().AsView(), row_texts);
       if (!error) {
         entries[row] = {texts.size(), row_texts.size()};
         texts.insert(texts.end(), row_texts.begin(), row_texts.end());
@@ -138,7 +136,7 @@ bool MultirangeToText(duckdb::Vector& source, duckdb::Vector& result,
       if (i != 0) {
         text.push_back(',');
       }
-      text.append(AsView(texts[entry.offset + i].GetValue()));
+      text.append(texts[entry.offset + i].GetValue().AsView());
     }
     text.push_back('}');
     writer.WriteValue(duckdb::string_t::Safe(text));

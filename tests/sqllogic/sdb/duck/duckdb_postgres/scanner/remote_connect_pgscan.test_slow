@@ -1,0 +1,63 @@
+mode skip https://github.com/serenedb/serenedb/issues/3058
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test CONNECT statement
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+query
+SELECT current_database()
+----
+memory
+
+statement ok
+CONNECT 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' (TYPE POSTGRES)
+
+query
+SELECT current_database()
+----
+postgresscanner
+
+statement ok
+DROP TABLE IF EXISTS connect_test
+
+statement ok
+CREATE TABLE connect_test(col1 INT)
+
+statement ok
+INSERT INTO connect_test values (41), (42)
+
+statement error Failed to prepare query
+FROM connect_test
+
+query
+SELECT col1::regclass FROM connect_test ORDER BY col1
+----
+41
+42
+
+# unittester ignores StatementReturnType::NOTHING
+statement count 2
+UPDATE connect_test SET col1 = 43
+
+statement ok
+DROP TABLE connect_test
+
+statement ok
+DISCONNECT
+
+query
+SELECT current_database()
+----
+memory

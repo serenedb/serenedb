@@ -29,8 +29,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>
@@ -38,7 +38,7 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -296,11 +296,11 @@ class HnswGraph {
 
   void Serialize(duckdb::WriteStream& out) const;
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
-                                  ParallelFor parallel) const;
+                                  Parallel parallel) const;
   static HnswGraph Deserialize(duckdb::InputFileReader& in);
   static HnswGraph DeserializePacked(duckdb::InputFileReader& in,
                                      const HnswGraphFrames& frames,
-                                     ParallelFor parallel);
+                                     Parallel parallel);
 
  private:
   friend class HnswGraphWriter;
@@ -379,7 +379,7 @@ class HnswGraphWriter {
 
   void Serialize(duckdb::WriteStream& out) const { _graph.Serialize(out); }
   HnswGraphFrames SerializePacked(duckdb::WriteStream& out,
-                                  ParallelFor parallel) const {
+                                  Parallel parallel) const {
     return _graph.SerializePacked(out, parallel);
   }
 

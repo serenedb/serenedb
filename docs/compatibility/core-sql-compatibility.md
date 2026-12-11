@@ -1,4 +1,5 @@
 ---
+description: "Check which PostgreSQL statements, operators and functions SereneDB supports, and where its behavior differs from PostgreSQL."
 split: headings
 ---
 
@@ -6,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`, `SELECT ... FOR UPDATE`, `FETCH FIRST ... WITH TIES`, identity columns, `CREATE DOMAIN`, unlogged tables, materialized views, `CREATE EXTENSION`, `CREATE INDEX CONCURRENTLY` and PL/pgSQL function bodies; SQL-language functions work. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported.
+SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`, `SELECT ... FOR UPDATE`, `FETCH FIRST ... WITH TIES`, identity columns, `CREATE DOMAIN`, unlogged tables, materialized views, `CREATE EXTENSION`, `CREATE INDEX CONCURRENTLY` and PL/pgSQL function bodies; SQL-language functions work. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 
@@ -51,14 +52,16 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Feature               | Support State | Details                                                      |
 |-----------------------|---------------|--------------------------------------------------------------|
 | CREATE ROLE           | Yes           | See [Database Roles](../security/roles.md) |
-| OWNER TO              | Yes           | Tables, views, sequences, schemas, types, jobs; not databases or functions |
+| OWNER TO              | Yes           | Tables, views, sequences, schemas, types, functions and procedures, databases, text search dictionaries, subscriptions, jobs, foreign servers; see [Ownership](../security/privileges.md#ownership) |
 | ALTER ROLE            | Yes           | Attributes, passwords, `VALID UNTIL`, `RENAME TO` |
 | GRANT                 | Yes           | Privileges and role membership, incl. column grants; see [Privileges](../security/privileges.md) |
 | REVOKE                | Yes           | Incl. `GRANT OPTION FOR` |
 | SET ROLE              | Yes           | Enforced; membership required for non-superusers |
 | INHERIT               | Yes           | `INHERIT`/`NOINHERIT` attributes enforced |
-| ALTER DEFAULT PRIVILEGES | Yes        |                                                     |
-| Row Security Policies | No            | See [issue](https://github.com/serenedb/serenedb/issues/212) |
+| ALTER DEFAULT PRIVILEGES | Yes        | Applied to the objects the role creates afterwards, in the whole database or in one schema |
+| REASSIGN OWNED        | Yes           | Objects in the current database, its subscriptions included, databases and tablespaces; see [Dropping roles](../security/roles.md#dropping-roles) |
+| DROP OWNED            | Yes           | Objects in the current database; privileges in it and on databases and tablespaces; see [Dropping roles](../security/roles.md#dropping-roles) |
+| Row Security Policies | No            | `CREATE POLICY`, `ALTER POLICY`, `DROP POLICY` and `ALTER TABLE ... ROW LEVEL SECURITY` fail with `row-level security is not supported` |
 
 ### Indexes
 | Feature                 | Support State | Details                                                     |
@@ -81,7 +84,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | search_path                | Yes           |              |
 | Table Inheritance          | No            |                                                                |
 | Table Partitioning         | No            |                                                                |
-| Foreign Data Wrappers      | No            |                                                                |
+| Foreign Data Wrappers      | Partial       | Built-in wrappers for [`CREATE SERVER`](../sql/statements/create_server/index.md), with `GRANT USAGE ON FOREIGN DATA WRAPPER`; no `CREATE FOREIGN DATA WRAPPER`, user mappings or foreign tables |
 | Views                      | Yes           |      |
 | Databases                  | Yes           |  |
 | Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create_job/index.md) |
@@ -649,17 +652,17 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | \|\|               | Yes           | Not for multidimensional       |
 | array_append       | Yes           |                                |
 | array_cat          | Yes           |                                |
-| array_dims         | Yes           |                                |
+| array_dims         | Yes           | Each dimension is the length of the first element at its level; `NULL` when one of those is `NULL` or empty |
 | array_fill         | Yes           | Lower bounds must be 1; dimensions taken from a column fill one-dimensional arrays unless written as `ARRAY[...]`; up to 6 dimensions |
 | array_lower        | Yes           |                                |
-| array_ndims        | Yes           |                                |
+| array_ndims        | Yes           | `NULL` when the first element at some level is `NULL` or empty |
 | array_position     | Yes           |                                |
 | array_positions    | Yes           |                                |
 | array_prepend      | Yes           |                                |
 | array_remove       | Yes           |                                |
 | array_replace      | Yes           |                                |
-| array_sample       | Yes           |                                |
-| array_shuffle      | Yes           |                                |
+| array_sample       | Yes           | Arrays of up to 4294967296 elements |
+| array_shuffle      | Yes           | Arrays of up to 4294967296 elements |
 | array_to_string    | Yes           |                                |
 | array_upper        | Yes           |                                |
 | array_cardinality  | Yes           | via cardinality()              |
@@ -818,14 +821,14 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | obj_description                    | Yes           | Also `col_description`. Built-in types, functions and schemas have no description, so they return `NULL` |
 | shobj_description                  | Partial       | Always `NULL`: comments on databases and roles are not stored |
 | pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles, constraints, column defaults, view rules, triggers, databases, collations, languages, access methods and tablespaces; other object classes return `NULL` |
-| pg_get_acl                         | Partial       | Tables, views, sequences and their columns, functions, types and schemas; other object classes return `NULL` |
+| pg_get_acl                         | Yes           |  |
 | pg_relation_is_updatable           | Yes           | Also `pg_column_is_updatable`. Tables are updatable, views are not |
 | pg_sequence_last_value             | Yes           |  |
 | pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data`. `data_type` is always `bigint` |
 | pg_options_to_table                | Yes           |  |
 | pg_encoding_to_char                | Yes           | Also `pg_char_to_encoding` |
 | pg_tablespace_location             | Yes           | The location in normal form; an empty string for `pg_default` and `pg_global`, and `NULL` for an OID that is not a tablespace |
-| pg_tablespace_size                 | Yes           | `pg_default` counts the files of the tables and indexes in the data directory and `pg_global` the catalog that all databases share |
+| pg_tablespace_size                 | Yes           | `pg_default` counts the files of the tables and indexes in the server directory and `pg_global` the catalog that all databases share |
 | pg_tablespace_databases            | Yes           | Lists the databases with files in the tablespace |
 | pg_size_bytes                      | Yes           |  |
 | pg_column_size                     | Partial       | Counts a value as it is held in memory: a value read from a table counts as a computed one, so a short string takes 4 bytes more than its length. A whole row, as in `pg_column_size(t)`, counts as in PostgreSQL |
@@ -834,7 +837,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | acldefault                         | Yes           | Also `aclexplode` |
 | makeaclitem                        | Yes           |  |
 | has_table_privilege                | Yes           | Also `has_column_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `has_database_privilege`, `has_function_privilege`, `has_type_privilege` and `pg_has_role`, with the role and the object given by name or by oid |
-| has_server_privilege               | Yes           | Also `has_foreign_data_wrapper_privilege` (`clickhouse_fdw`, `iceberg_fdw` and `postgres_fdw`) and `has_tablespace_privilege` |
+| has_server_privilege               | Yes           | Also `has_foreign_data_wrapper_privilege` (`clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`) and `has_tablespace_privilege` |
 | has_parameter_privilege            | Yes           | `true` for superusers and `false` for other roles: privileges on settings cannot be granted |
 | has_largeobject_privilege          | Yes           | Always `NULL`: there are no large objects |
 | pg_settings_get_flags              | Partial       | An empty array for every setting, `NULL` for an unknown name |

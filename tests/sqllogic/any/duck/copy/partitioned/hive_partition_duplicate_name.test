@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+# description: Test partitioning names with duplicate keys
+
+# we just use the first partitioning key by default
+query
+select *
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/duplicate_names/**/*.parquet')
+ORDER BY ALL
+----
+1	value1	1
+2	value2	2

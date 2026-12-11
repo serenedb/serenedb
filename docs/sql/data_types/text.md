@@ -1,5 +1,6 @@
 ---
 title: Text
+description: "Store strings in VARCHAR columns, also called TEXT or STRING. Limit length with a CHECK constraint, pick a compression codec, and write special characters."
 split: headings
 ---
 

@@ -23,14 +23,15 @@
 
 #include <atomic>
 #include <cerrno>
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
 #include <functional>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/parallel_for.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -282,17 +283,17 @@ TEST(SimulatedObjectStoreTest,
     << error.RawMessage();
 }
 
-TEST(SimulatedObjectStoreTest, for_each_rethrows_what_a_visit_threw) {
-  ASSERT_SQL_ERROR(irs::ForEach(irs::DuckDBEngine::Instance().instance(),
-                                /*remote=*/true, 4,
-                                [](size_t i) {
-                                  if (i == 2) {
-                                    THROW_SQL_ERROR(
-                                      ERR_CODE(ERRCODE_DATA_CORRUPTED),
-                                      ERR_MSG("segment ", i, " is corrupt"));
-                                  }
-                                }),
-                   ERRCODE_DATA_CORRUPTED);
+TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
+  ASSERT_SQL_ERROR(
+    irs::ParallelFor(irs::IoWorkers(irs::DuckDBEngine::Instance().instance()),
+                     4,
+                     [](size_t i) {
+                       if (i == 2) {
+                         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                                         ERR_MSG("segment ", i, " is corrupt"));
+                       }
+                     }),
+    ERRCODE_DATA_CORRUPTED);
 }
 
 TEST(SimulatedObjectStoreTest, injected_failures) {

@@ -283,3 +283,9 @@ SELECT '{"ab": 4, "a\u0062": 5}'::json ->> 'ab' AS duplicate;
 ----
 duplicate
 5
+
+query
+SELECT json_strip_nulls('{"a": 1 , "b": null , "c": "x y" , "d": [true , 2.5 , null ] }'::json) AS spaced, json_strip_nulls(' 7 '::json) AS scalar, json_strip_nulls(' "z" '::json) AS string;
+----
+spaced	scalar	string
+{"a":1,"c":"x y","d":[true,2.5,null]}	7	"z"

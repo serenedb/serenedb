@@ -1,0 +1,115 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test extended default null order settings
+
+statement ok
+CREATE TABLE integers(i integer);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (NULL);
+
+# NULLS FIRST
+statement ok
+SET default_null_order='nulls_first';
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers ORDER BY i DESC;
+----
+NULL
+3
+2
+1
+
+query
+SELECT FIRST(i ORDER BY i), LAST(i ORDER BY i) FROM integers
+----
+NULL	3
+
+query
+SELECT FIRST(i ORDER BY i DESC), LAST(i ORDER BY i DESC) FROM integers
+----
+NULL	1
+
+query
+SELECT list_sort(LIST(i)), list_reverse_sort(LIST(i)) FROM integers
+----
+{NULL,1,2,3}	{NULL,3,2,1}
+
+# SQLite-style null order
+statement ok
+SET default_null_order='sqlite';
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers ORDER BY i DESC;
+----
+3
+2
+1
+NULL
+
+query
+SELECT FIRST(i ORDER BY i), LAST(i ORDER BY i) FROM integers
+----
+NULL	3
+
+query
+SELECT FIRST(i ORDER BY i DESC), LAST(i ORDER BY i DESC) FROM integers
+----
+3	NULL
+
+query
+SELECT list_sort(LIST(i)), list_reverse_sort(LIST(i)) FROM integers
+----
+{NULL,1,2,3}	{3,2,1,NULL}
+
+# Postgres-style NULL order
+statement ok
+SET default_null_order='postgres';
+
+query
+SELECT * FROM integers ORDER BY i;
+----
+1
+2
+3
+NULL
+
+query
+SELECT * FROM integers ORDER BY i DESC;
+----
+NULL
+3
+2
+1
+
+query
+SELECT FIRST(i ORDER BY i), LAST(i ORDER BY i) FROM integers
+----
+1	NULL
+
+query
+SELECT FIRST(i ORDER BY i DESC), LAST(i ORDER BY i DESC) FROM integers
+----
+NULL	1
+
+query
+SELECT list_sort(LIST(i)), list_reverse_sort(LIST(i)) FROM integers
+----
+{1,2,3,NULL}	{NULL,3,2,1}

@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
@@ -58,7 +58,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                           .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
-      return irs::MatchStoredTerms(matcher, irs::AsBytesView(terms));
+      return irs::MatchStoredTerms(matcher, terms.AsBytesView());
     });
 }
 

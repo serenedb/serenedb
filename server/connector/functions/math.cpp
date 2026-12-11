@@ -28,32 +28,34 @@
 #include <boost/multiprecision/cpp_int.hpp>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/common/enums/date_part_specifier.hpp>
-#include <duckdb/common/operator/add.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/decimal.hpp>
-#include <duckdb/common/types/hugeint.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
-#include <duckdb/common/vector_operations/ternary_executor.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/function/scalar/date_bucket_rewrite.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/optimizer/expression_rewriter.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression_binder.hpp>
-#include <icu-datefunc.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/enums/date_part_specifier.hpp>
+#include <iresearch/common/operator/add.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/operator/multiply.hpp>
+#include <iresearch/common/operator/subtract.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/hugeint.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/common/vector_operations/ternary_executor.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/create_sort_key.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/function/scalar/date_bucket_rewrite.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/optimizer/expression_rewriter.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -187,10 +189,7 @@ void DivDoubleFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("division by zero"));
       }
       double truncated = std::trunc(y / x);
-      if (truncated <
-            static_cast<double>(std::numeric_limits<int64_t>::min()) ||
-          truncated >
-            static_cast<double>(std::numeric_limits<int64_t>::max())) {
+      if (!(truncated >= -0x1p63 && truncated < 0x1p63)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("bigint out of range"));
       }
@@ -530,27 +529,36 @@ void MakeTimestampFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
+bool TryStrideMicros(duckdb::interval_t stride, int64_t& micros) {
+  return duckdb::TryMultiplyOperator::Operation(
+           static_cast<int64_t>(stride.days), duckdb::Interval::MICROS_PER_DAY,
+           micros) &&
+         duckdb::TryAddOperator::Operation(micros, stride.micros, micros);
+}
+
 duckdb::unique_ptr<duckdb::FunctionData> BindDateBin(
   duckdb::BindScalarFunctionInput& input) {
   const auto stride = input.TryGetConstant(0);
-  const auto interval =
-    stride ? stride->DefaultTryCastAs(duckdb::LogicalType::INTERVAL)
-           : std::optional<duckdb::Value>{};
-  if (!interval) {
-    input.GetBoundFunction().SetFallible();
-  } else if (!interval->IsNull()) {
-    const auto value = interval->GetValue<duckdb::interval_t>();
-    if (value.months != 0 ||
-        value.micros + static_cast<int64_t>(value.days) * 86400'000'000LL <=
-          0) {
-      input.GetBoundFunction().SetFallible();
+  const auto origin = input.TryGetConstant(2);
+  const auto valid_stride = [&] {
+    if (stride->IsNull()) {
+      return true;
     }
+    const auto value = stride->GetValue<duckdb::interval_t>();
+    int64_t micros = 0;
+    return value.months == 0 && TryStrideMicros(value, micros) && micros > 0;
+  };
+  const auto valid_origin = [&] {
+    return origin->IsNull() ||
+           duckdb::Value::IsFinite(origin->GetValue<duckdb::timestamp_t>());
+  };
+  if (!stride || !origin || !valid_stride() || !valid_origin()) {
+    input.GetBoundFunction().SetFallible();
   }
   return nullptr;
 }
 
 // date_bin(stride, source, origin) -> timestamp
-// Ported from Velox PgDateBin -- same logic, DuckDB types.
 void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                      duckdb::Vector& result) {
   duckdb::TernaryExecutor::Execute<duckdb::interval_t, duckdb::timestamp_t,
@@ -558,36 +566,42 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], args.data[2], result, args.size(),
     [](duckdb::interval_t stride, duckdb::timestamp_t source,
        duckdb::timestamp_t origin) -> duckdb::timestamp_t {
-      if (stride.micros <= 0 && stride.days <= 0 && stride.months <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("stride must be greater than zero"));
+      if (!source.IsFinite()) {
+        return source;
+      }
+      if (!origin.IsFinite()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("origin out of range"));
       }
       if (stride.months != 0) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("timestamps cannot be binned into intervals "
                                 "containing months or years"));
       }
-
-      int64_t stride_us =
-        stride.micros + static_cast<int64_t>(stride.days) * 86400'000'000LL;
+      int64_t stride_us = 0;
+      if (!TryStrideMicros(stride, stride_us)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
+      }
       if (stride_us <= 0) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("stride must be greater than zero"));
       }
-      if (!source.IsFinite()) {
-        return source;
+      int64_t diff = 0;
+      if (!duckdb::TrySubtractOperator::Operation(source.value, origin.value,
+                                                  diff)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
       }
-
-      int64_t src_us = source.value;
-      int64_t orig_us = origin.value;
-
-      int64_t diff = src_us - orig_us;
-      // Floor division.
-      int64_t bin = diff >= 0
-                      ? (diff / stride_us) * stride_us
-                      : ((diff - stride_us + 1) / stride_us) * stride_us;
-
-      return duckdb::timestamp_t(orig_us + bin);
+      const auto modulo = diff % stride_us;
+      duckdb::timestamp_t bin{origin.value + (diff - modulo)};
+      if (modulo < 0 && (!duckdb::TrySubtractOperator::Operation(
+                           bin.value, stride_us, bin.value) ||
+                         bin <= duckdb::timestamp_t::ninfinity())) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("timestamp out of range"));
+      }
+      return bin;
     });
 }
 
@@ -881,9 +895,8 @@ void DateTruncInZoneFunction(duckdb::DataChunk& args,
       if (!instant.IsFinite()) {
         return instant;
       }
-      const auto truncate =
-        duckdb::ICUDateFunc::TruncationFactory(duckdb::GetDatePartSpecifier(
-          std::string_view{part.GetData(), part.GetSize()}));
+      const auto truncate = duckdb::ICUDateFunc::TruncationFactory(
+        duckdb::GetDatePartSpecifier(part.AsView()));
       zones.SetTimeZone(calendar.GetCalendar(), name);
       auto micros =
         duckdb::ICUDateFunc::SetTime(calendar.GetCalendar(), instant);

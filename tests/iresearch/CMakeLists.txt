@@ -12,7 +12,6 @@ add_library(
     iresearch-test-support
     OBJECT
     formats/column/test_cs_helpers.cpp
-    hook_file_system.cpp
     scripted_file_system.cpp
     search/filter_test_case_base.cpp
     tests_main.cpp
@@ -24,11 +23,20 @@ target_include_directories(
 )
 target_link_libraries(
     iresearch-test-support
-    PUBLIC iresearch iresearch-test-object-store gtest simdjson simdutf
+    PUBLIC
+        sereneserver
+        iresearch
+        iresearch-test-object-store
+        iresearch-test-engine
+        serenedb-gtest-command
+        gtest
+        simdjson
+        simdutf
 )
 
-add_executable(
+add_library(
     iresearch-tests
+    OBJECT
     analysis/analyzer_test.cpp
     analysis/classification_tokenizer_test.cpp
     analysis/collation_tokenizer_test.cpp
@@ -80,9 +88,10 @@ add_executable(
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/row_lexer_tests.cpp
     duckdb/validity_mask_tests.cpp
-    formats/ann_build_env_test.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
@@ -114,7 +123,6 @@ add_executable(
     index/index_adopt_tests.cpp
     index/index_column_tests.cpp
     index/index_death_tests.cpp
-    index/index_profile_tests.cpp
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
@@ -195,6 +203,7 @@ add_executable(
     utils/bit_utils_tests.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
+    utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
@@ -213,7 +222,9 @@ add_executable(
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
+    utils/registry_test.cpp
     utils/serializer_tests.cpp
+    utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
     utils/wildcard_utils_test.cpp
@@ -222,28 +233,15 @@ add_executable(
 )
 target_link_libraries(
     iresearch-tests
-    PRIVATE
-        iresearch-test-support
-        iresearch-test-writer
-        search-benchmark-common
-        zxc::zxc_lib
+    PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
-target_include_directories(
-    iresearch-tests
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-)
-sdb_link_duckdb_extensions(iresearch-tests)
 
-add_executable(iresearch-load-tests search/load_test.cpp)
+add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
-    PRIVATE
+    PUBLIC
         iresearch-test-support
         iresearch-test-writer
         search-benchmark-common
         serene
 )
-sdb_link_duckdb_extensions(iresearch-load-tests)

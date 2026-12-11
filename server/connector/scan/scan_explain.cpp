@@ -22,9 +22,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -679,7 +679,7 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
     checks.duals.push_back(check_of(cf));
   }
   checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
-                         absl::c_any_of(*g.reader, RowsOnlySegment);
+                         absl::c_any_of(g.reader, RowsOnlySegment);
   if (!g.pushed_filters) {
     return checks;
   }

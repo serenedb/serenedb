@@ -1,0 +1,60 @@
+mode skip https://github.com/serenedb/serenedb/issues/3055
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+set enable_logging = true;
+
+statement ok
+set logging_level='trace';
+
+statement ok
+COPY (SELECT 1 as a) TO '${__TEST_DIR__}/test.csv'
+
+statement ok
+FROM '${__TEST_DIR__}/test.csv'
+
+statement ok
+pragma threads=1
+
+# Note: regex for test stability
+query
+SELECT scope, type, log_level, regexp_replace(message, '\"path\":.*test.csv"', '"test.csv"')
+FROM sdb_logs
+WHERE type = 'FileSystem' AND message NOT LIKE '%"op":"WRITE"%'
+ORDER BY timestamp
+----
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"CLOSE"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"READ","bytes":"4","pos":"0"}
+CONNECTION	FileSystem	TRACE	{"fs":"LocalFileSystem","test.csv","op":"CLOSE"}
+
+query
+SELECT sum(bytes), min(pos), max(pos + bytes)
+FROM sdb_logs_parsed('FileSystem')
+WHERE op = 'WRITE' AND parse_filename(path) = 'test.csv'
+----
+4	0	4
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+FROM 'https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv'
+
+query
+SELECT scope, type, log_level, regexp_replace(message, '\"path\":.*test.csv"', '"test.csv"')
+FROM sdb_logs
+WHERE type = 'FileSystem' AND message NOT LIKE '%duckdb_extension%' AND message ILIKE '%HTTPFileSystem%'
+ORDER BY timestamp
+----
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv","op":"OPEN"}
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv","op":"READ","bytes":"1276","pos":"0"}
+CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"https://github.com/duckdb/duckdb/raw/main/data/csv/customer.csv","op":"CLOSE"}

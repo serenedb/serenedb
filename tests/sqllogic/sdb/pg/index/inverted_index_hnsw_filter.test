@@ -16,18 +16,11 @@ INSERT INTO hnsw_f SELECT i, [i::FLOAT, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8],
 
 # Unfiltered kNN keeps the pushed top-k, so the scan runs the graph search.
 query
-EXPLAIN SELECT pk FROM hnsw_f_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_f_idx
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: hnsw_f_idx                 │
-│ Lookup: search                    │
-│ Score: l2_distance(emb, FLOAT[8]) │
-│ Top: 2                            │
-│ Projections: pk                   │
-│ ~300 rows                         │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_f_idx; Lookup: search; Score: l2_distance(emb, FLOAT[8]); Top: 2; Projections: pk
 
 
 query
@@ -83,21 +76,12 @@ pk
 
 
 query
-EXPLAIN SELECT pk FROM hnsw_f_idx
+EXPLAIN (FORMAT compact) SELECT pk FROM hnsw_f_idx
   WHERE label = 'even' OR label = 'odd'
   ORDER BY emb <-> [100.4, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: hnsw_f_idx                   │
-│ Lookup: search                      │
-│ Row Filter:                         │
-│ (label = 'even') OR (label = 'odd') │
-│ Score: l2_distance(emb, FLOAT[8])   │
-│ Top: 3                              │
-│ Projections: pk                     │
-│ ~300 rows                           │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=300) Index: hnsw_f_idx; Lookup: search; Row Filter: ((label = 'even') OR (label = 'odd')); Score: l2_distance(emb, FLOAT[8]); Top: 3; Projections: pk
 
 
 query

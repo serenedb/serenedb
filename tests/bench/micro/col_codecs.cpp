@@ -25,19 +25,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/text/fsst.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
@@ -45,9 +47,12 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
+
+using enum duckdb::CompressionType;
 
 enum class Corpus {
   Dict,
@@ -85,23 +90,21 @@ duckdb::DatabaseInstance& CsDb() {
 
 struct Arm {
   const char* name;
-  irs::codecs::CodecType codec;
+  duckdb::CompressionType codec;
   uint8_t level;
 };
 
 constexpr Arm kArms[] = {
-  {"dict_fsst", irs::codecs::CodecType::DictFsst, 0},
-  {"dict_lz4", irs::codecs::CodecType::DictLz4, 0},
-  {"dict_zstd1", irs::codecs::CodecType::DictZstd, 1},
-  {"dict_zstd3", irs::codecs::CodecType::DictZstd, 3},
-  {"lz4", irs::codecs::CodecType::Lz4, 0},
-  {"dict_zxc3", irs::codecs::CodecType::DictZxc, 3},
-  {"zxc3", irs::codecs::CodecType::Zxc, 3},
-  {"fsst", irs::codecs::CodecType::Fsst, 0},
-  {"auto", irs::codecs::CodecType::Auto, 0},
-  {"zstd1", irs::codecs::CodecType::Zstd, 1},
-  {"zstd3", irs::codecs::CodecType::Zstd, 3},
-  {"uncompressed", irs::codecs::CodecType::Uncompressed, 0},
+  {"dict_fsst", COMPRESSION_DICT_FSST, 0},
+  {"dict_lz4", COMPRESSION_DICT_LZ4, 0},
+  {"dict_zstd1", COMPRESSION_DICT_ZSTD, 1},
+  {"dict_zstd3", COMPRESSION_DICT_ZSTD, 3},
+  {"lz4", COMPRESSION_LZ4, 0},
+  {"fsst", COMPRESSION_FSST, 0},
+  {"auto", COMPRESSION_AUTO, 0},
+  {"zstd1", COMPRESSION_ZSTD, 1},
+  {"zstd3", COMPRESSION_ZSTD, 3},
+  {"uncompressed", COMPRESSION_UNCOMPRESSED, 0},
 };
 
 std::string Value(Corpus corpus, uint64_t g) {
@@ -158,14 +161,14 @@ std::string MakeSegDirectory(Corpus corpus, size_t arm) {
 }
 
 struct Seg {
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   const irs::ColumnReader* col = nullptr;
   uint64_t rows = 0;
   uint64_t bytes = 0;
 };
 
 uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
-               uint64_t rows) {
+               uint64_t rows, irs::SegmentMeta* meta = nullptr) {
   irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(
     kField, duckdb::LogicalType::VARCHAR,
@@ -187,6 +190,14 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
   for (const auto& block : reader->Column(kField)->DataBlocks()) {
     bytes += block.byte_size;
   }
+  if (meta) {
+    *meta =
+      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                            irs::format_utils::View(irs::WriteSegment(
+                              tracker, [&](duckdb::BinarySerializer& out) {
+                                irs::WriteSegmentColumns(out, *reader);
+                              })));
+  }
   return bytes;
 }
 
@@ -199,9 +210,14 @@ const Seg& GetSeg(Corpus corpus, size_t arm) {
     auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
     const auto root = MakeSegDirectory(corpus, arm);
     irs::FileTracker tracker{fs, root, kSeg};
-    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows);
-    slot->reader = std::make_unique<irs::ColReader>(
-      CsDb(), fs, root, kSeg, true, duckdb::MappedFileAccess::RANDOM);
+    irs::SegmentMeta meta;
+    slot->bytes = Build(tracker, corpus, kArms[arm], slot->rows, &meta);
+    slot->reader = std::make_unique<irs::SegmentReader>(
+      CsDb(),
+      irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile),
+                                   duckdb::MappedFileAccess::RANDOM),
+      std::move(meta));
     slot->col = slot->reader->Column(kField);
     if (slot->col == nullptr) {
       std::fprintf(stderr, "col_codecs: column missing\n");
@@ -447,7 +463,7 @@ void Register() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   Register();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
@@ -456,7 +472,7 @@ static int Main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::remove_all(SegRoot(), ec);
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

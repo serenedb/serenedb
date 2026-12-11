@@ -1,5 +1,7 @@
 ---
-title: Nested Functions
+title: "Nested Functions: overview by nested data type"
+sidebar_label: Nested Functions
+description: "Find the functions for each nested data type, such as LIST, MAP and STRUCT, with links to the matching type and function reference pages."
 split: headings
 ---
 

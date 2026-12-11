@@ -1,0 +1,232 @@
+mode skip https://github.com/serenedb/serenedb/issues/3077
+show-column-names false
+
+# description: Test JSON type
+
+# unary type function
+query
+select json_type('{"str": 42}')
+----
+OBJECT
+
+query
+select json_type('[1, 2, 3]')
+----
+ARRAY
+
+# invalid JSON but we can still get the type of the singleton
+query
+select json_type('"other"')
+----
+VARCHAR
+
+query
+select json_type('42')
+----
+UBIGINT
+
+query
+select json_type('NaN')
+----
+DOUBLE
+
+query
+select json_type('null')
+----
+NULL
+
+query
+select json_type(NULL)
+----
+NULL
+
+# binary type function
+# tests with constant input and constant query
+query
+select json_type('{"str": 42}', 'str')
+----
+UBIGINT
+
+query
+select json_type('{"str": "quack"}', 'str')
+----
+VARCHAR
+
+query
+select json_type('{"str": "quack"}', 'str2')
+----
+NULL
+
+query
+select json_type('{"str": "quack"}', NULL)
+----
+NULL
+
+query
+select json_type(NULL, 'str')
+----
+NULL
+
+# NaN and Infinity should become DOUBLE
+query
+select json_type('{"null": NaN}', 'null')
+----
+DOUBLE
+
+query
+select json_type('{"null": nan}', 'null')
+----
+DOUBLE
+
+query
+select json_type('{"null": Infinity}', 'null')
+----
+DOUBLE
+
+query
+select json_type('{"null": -Infinity}', 'null')
+----
+DOUBLE
+
+statement ok
+create table test(json varchar, query varchar)
+
+statement ok
+insert into test values
+    ('{"str": "quack", "int": 4, "double": 0.42, "bool": true, "arr": [], "nested": {"val": 1}}', '/nested/val'),
+    ('{"str": "woof", "int": -4, "double": -0.42, "bool": false, "arr": [0, 1, 2], "nested": {"val": 42}}', '/arr/2'),
+    ('{"str": null, "int": null, "double": null, "bool": null, "arr": null, "nested": null}', 'bool')
+
+# tests with columnref input and constant query
+query rowsort
+select json_type(json, 'str') from test
+----
+NULL
+VARCHAR
+VARCHAR
+
+query rowsort
+select json_type(json, 'int') from test
+----
+BIGINT
+NULL
+UBIGINT
+
+query rowsort
+select json_type(json, 'double') from test
+----
+DOUBLE
+DOUBLE
+NULL
+
+query rowsort
+select json_type(json, 'bool') from test
+----
+BOOLEAN
+BOOLEAN
+NULL
+
+query rowsort
+select json_type(json, 'arr') from test
+----
+ARRAY
+ARRAY
+NULL
+
+# json path queries
+query rowsort
+select json_type(json, '/arr/0') from test
+----
+NULL
+NULL
+UBIGINT
+
+query rowsort
+select json_type(json, '/nested/val') from test
+----
+NULL
+UBIGINT
+UBIGINT
+
+# query multiple paths
+query rowsort
+select json_type(json, ['str', '/nested/val']) from test
+----
+{"NULL",NULL}
+{VARCHAR,UBIGINT}
+{VARCHAR,UBIGINT}
+
+# test with columnref input and columnref query
+query rowsort
+select json_type(json, query) from test
+----
+NULL
+UBIGINT
+UBIGINT
+
+# some SQLite json_type tests
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}');
+----
+OBJECT
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$');
+----
+OBJECT
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a');
+----
+ARRAY
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[0]');
+----
+UBIGINT
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[1]');
+----
+DOUBLE
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[2]');
+----
+BOOLEAN
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[3]');
+----
+BOOLEAN
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[4]');
+----
+NULL
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[5]');
+----
+VARCHAR
+
+query
+SELECT json_type('{"a":[2,3.5,true,false,null,"x"]}','$.a[6]');
+----
+NULL
+
+# test LIST(JSON) compatibility
+query
+select json_type(json_extract('{"duck":[1,2,3]}', '$..duck'))
+----
+ARRAY
+
+query
+select json_type(json_extract('{"a":{"duck":[1]},"b":{"duck":[2,3]}}', '$..duck'))
+----
+ARRAY
+
+query
+select json_type(json_extract('{"duck":[1,2,3]}', '$.duck[*]'))
+----
+ARRAY

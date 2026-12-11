@@ -1,0 +1,25 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+pragma preserve_insertion_order=true
+
+statement ok
+CREATE TABLE t4 (i INT[3]);
+
+statement ok
+INSERT INTO t4 SELECT array_value(a::VARCHAR,b::VARCHAR,c::VARCHAR)
+FROM range(1,100) AS r1(a), range(1,100) AS r2(b), range(1,50) AS r3(c);
+
+statement ok
+INSERT INTO t4 SELECT array_value(5, 5, 5);
+
+query
+SELECT * FROM t4 OFFSET 480249
+----
+{5,5,5}

@@ -25,11 +25,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/hugeint.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/uhugeint.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/hugeint.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/uhugeint.hpp>
 #include <limits>
 #include <string_view>
 #include <type_traits>
@@ -276,7 +276,7 @@ constexpr std::string_view TransformName(Shape shape,
 }
 
 inline FrameHeader ParseFrames(duckdb::const_data_ptr_t p, uint64_t size,
-                               uint64_t rows, CodecType codec) {
+                               uint64_t rows, duckdb::CompressionType codec) {
   if (size < kNumericHeaderSize) [[unlikely]] {
     ThrowCorrupted("numeric", "segment is smaller than its header");
   }

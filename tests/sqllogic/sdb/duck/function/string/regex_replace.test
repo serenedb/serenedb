@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+# description: regex replace test
+
+# this also works with tables
+statement ok
+CREATE TABLE test(v VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('hello'), ('HELLO');
+
+# make sure this also holds for non-constant case
+statement ok
+create table regex (s string, r string);
+
+statement ok
+insert into regex values ('abc', '*');
+
+# Options are retained when a non-constant input is rewritten to regexp_extract.
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = 'OPTIMIZED_ONLY';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT regexp_replace(s, '^(foo)-(.*)$', '\2', 'i')
+FROM (VALUES ('FOO-bar')) t(s);
+----
+logical_opt	<REGEX>:(?s).*regexp_extract.*'ik'.*
+
+query
+SELECT regexp_replace(s, '^(foo)-(.*)$', '\2', 'i')
+FROM (VALUES ('FOO-bar'), ('no-match')) t(s)
+ORDER BY s;
+----
+bar
+no-match

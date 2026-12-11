@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "bench_token_sink.h"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -308,7 +309,7 @@ void RunSplit(benchmark::State& state, const std::string& data,
   SplitByNonAlphaTokenizer::Options opts;
   opts.case_convert = state.range(0) != 0 ? irs::Case::Lower : irs::Case::None;
   opts.chars = chars;
-  auto stream = SplitByNonAlphaTokenizer::Make(opts);
+  auto stream = SplitByNonAlphaTokenizer::Make(opts, tests::MakeCtx());
   bench::DrainSink sink;
   for (auto _ : state) {
     stream->Fill(data, sink.writer, {sink.layout});
@@ -362,7 +363,7 @@ void RunPatternWith(benchmark::State& state, const std::string& data,
   PatternTokenizer::Options opts;
   opts.pattern = std::string{pattern};
   opts.group = -1;
-  auto stream = PatternTokenizer::Make(std::move(opts));
+  auto stream = PatternTokenizer::Make(std::move(opts), tests::MakeCtx());
   bench::DrainSink sink;
   for (auto _ : state) {
     stream->Fill(data, sink.writer, {sink.layout});
@@ -380,7 +381,7 @@ void RunText(benchmark::State& state, const std::string& data) {
   opts.separate = TextTokenizer::Options::Separate::Word;
   opts.accept = TextTokenizer::Options::Accept::AlphaNumeric;
   opts.convert = state.range(0) != 0 ? irs::Case::Lower : irs::Case::None;
-  auto stream = TextTokenizer::Make(std::move(opts));
+  auto stream = TextTokenizer::Make(std::move(opts), tests::MakeCtx());
   bench::DrainSink sink;
   for (auto _ : state) {
     stream->Fill(data, sink.writer, {sink.layout});

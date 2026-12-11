@@ -1,0 +1,78 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS eprs_srv_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS eprs_vedernikoff;
+
+
+statement ok
+CREATE ROLE eprs_vedernikoff LOGIN PASSWORD 'eprs_pw';
+
+
+statement ok
+CREATE SERVER eprs_srv_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+DROP SCHEMA IF EXISTS eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__} CASCADE;
+
+
+statement ok
+CREATE SCHEMA eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__}.docs (id integer);
+
+
+statement ok
+INSERT INTO eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__}.docs VALUES (1), (2), (3);
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER eprs_srv_${__DATABASE__} TO eprs_vedernikoff;
+
+
+connection c_eprs user=eprs_vedernikoff password=eprs_pw
+statement ok
+PREPARE eprs_server_q AS SELECT count(*) AS n FROM eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__}.docs;
+
+
+connection c_eprs user=eprs_vedernikoff password=eprs_pw
+query
+EXECUTE eprs_server_q;
+----
+n
+3
+
+
+statement ok
+REVOKE USAGE ON FOREIGN SERVER eprs_srv_${__DATABASE__} FROM eprs_vedernikoff;
+
+
+connection c_eprs user=eprs_vedernikoff password=eprs_pw
+statement error
+EXECUTE eprs_server_q;
+----
+db error: ERROR: Table with name "eprs_srv_<slt:ignore>
+
+
+connection c_eprs user=eprs_vedernikoff password=eprs_pw
+statement ok
+DEALLOCATE ALL;
+
+
+statement ok
+DROP SCHEMA eprs_srv_${__DATABASE__}.eprs_docs_${__DATABASE__} CASCADE;
+
+
+statement ok
+DROP SERVER eprs_srv_${__DATABASE__};
+
+
+statement ok
+DROP ROLE eprs_vedernikoff;

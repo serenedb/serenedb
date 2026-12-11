@@ -20,19 +20,19 @@
 
 #include "connector/iresearch_replacement_scan.h"
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/function/replacement_scan.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/expression/constant_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression_binder/where_binder.hpp>
-#include <duckdb/planner/operator/logical_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression_binder/where_binder.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 
 #include "catalog/entry/inverted_index.h"
 #include "connector/scan/scan_bind.h"
@@ -43,23 +43,27 @@ namespace {
 duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
   duckdb::ClientContext& context, duckdb::ReplacementScanInput& input,
   duckdb::optional_ptr<duckdb::ReplacementScanData> /*data*/) {
-  duckdb::CatalogEntryRetriever retriever{context};
-  auto index = duckdb::Catalog::GetEntry<duckdb::IndexCatalogEntry>(
-    context, duckdb::Binder::BindTableName(retriever, input.name),
+  const auto found = input.retriever.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{
+      duckdb::CatalogType::INDEX_ENTRY,
+      duckdb::Binder::BindTableName(input.retriever, input.name)},
     duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index || !catalog::IsInvertedIndex(*index)) {
+  if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
+      !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {
     return nullptr;
   }
+  auto& index = found->Cast<duckdb::IndexCatalogEntry>();
   duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> arguments;
   arguments.emplace_back(duckdb::ConstantExpression::String(
-    index->ParentCatalog().GetName().GetIdentifierName()));
+    index.ParentCatalog().GetName().GetIdentifierName()));
   for (const auto& schema :
-       index->ParentSchemaPath(index->catalog.GetCatalogTransaction(context))) {
+       index.ParentSchemaPath(index.catalog.GetCatalogTransaction(context))) {
     arguments.emplace_back(
       duckdb::ConstantExpression::String(schema.GetIdentifierName()));
   }
   arguments.emplace_back(
-    duckdb::ConstantExpression::String(index->name.GetIdentifierName()));
+    duckdb::ConstantExpression::String(index.name.GetIdentifierName()));
 
   auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
   ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(

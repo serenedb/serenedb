@@ -60,4 +60,4 @@ FROM information_schema.views
 WHERE table_name = 'is_demo_v';
 ----
 table_name	view_definition
-is_demo_v	SELECT id, "name" FROM is_demo;
+is_demo_v	SELECT id, "name" FROM public.is_demo;

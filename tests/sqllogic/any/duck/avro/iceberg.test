@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+# description: test avro extension
+
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/10eaca8a-1e1c-421e-ad6d-b232e5ee23d3-m0.avro'));
+----
+data_file	STRUCT("content" INTEGER, file_path VARCHAR, file_format VARCHAR, "partition" "NULL", record_count BIGINT, file_size_in_bytes BIGINT, column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), nan_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[], equality_ids INTEGER[], sort_order_id INTEGER)
+sequence_number	BIGINT
+snapshot_id	BIGINT
+status	INTEGER
+
+query
+FROM (FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/10eaca8a-1e1c-421e-ad6d-b232e5ee23d3-m0.avro') SELECT status, snapshot_id, sequence_number, data_file.*) SELECT status, snapshot_id, sequence_number, content, file_path, file_format, partition, record_count, file_size_in_bytes
+----
+2	7635660646343998149	NULL	0	lineitem_iceberg/data/00000-411-0792dcfe-4e25-4ca3-8ada-175286069a47-00001.parquet	PARQUET	NULL	60175	1390176
+
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-7635660646343998149-1-10eaca8a-1e1c-421e-ad6d-b232e5ee23d3.avro'));
+----
+added_data_files_count	INTEGER
+added_rows_count	BIGINT
+added_snapshot_id	BIGINT
+content	INTEGER
+deleted_data_files_count	INTEGER
+deleted_rows_count	BIGINT
+existing_data_files_count	INTEGER
+existing_rows_count	BIGINT
+manifest_length	BIGINT
+manifest_path	VARCHAR
+min_sequence_number	BIGINT
+partition_spec_id	INTEGER
+partitions	STRUCT(contains_null BOOLEAN, contains_nan BOOLEAN, lower_bound BLOB, upper_bound BLOB)[]
+sequence_number	BIGINT
+
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-7635660646343998149-1-10eaca8a-1e1c-421e-ad6d-b232e5ee23d3.avro') ORDER BY manifest_path
+----
+lineitem_iceberg/metadata/10eaca8a-1e1c-421e-ad6d-b232e5ee23d3-m0.avro	7687	0	0	2	2	7635660646343998149	0	0	1	0	0	60175	{}
+lineitem_iceberg/metadata/10eaca8a-1e1c-421e-ad6d-b232e5ee23d3-m1.avro	7692	0	0	2	2	7635660646343998149	1	0	0	51793	0	0	{}
+
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-4438118734176652631-1-2936af0b-e8dd-4ca3-b8b5-3e0346b5c662.avro') ORDER BY manifest_path
+----

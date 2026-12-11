@@ -26,33 +26,34 @@
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/operator/date_trunc_operators.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/hash.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/create_job_info.hpp>
-#include <duckdb/parser/parser.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/operator/date_trunc_operators.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/parser/parser.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "auth/role_closure.h"
 #include "catalog/catalog.h"
+#include "catalog/cluster.h"
 #include "catalog/entry/job.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
@@ -186,7 +187,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                    " exceeded. Use \"SET sdb_job_max_depth TO x\" to "
                    "increase the maximum job depth.")};
   }
-  const auto roles = auth::RolesOf(nullptr);
+  const auto roles = catalog::RolesOf(nullptr);
   const auto user = roles->NameOf(job.owner);
   if (user.empty()) {
     return duckdb::ErrorData{
@@ -208,20 +209,47 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       database->GetCatalog().Cast<catalog::SereneDBCatalog>().IsDropped()) {
     return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT, "Interrupted!"};
   }
+  const auto& database_name = database->GetName().GetIdentifierName();
+  if (!temporary) {
+    const auto in_database = roles->InDatabase(database_name);
+    const auto owner = in_database ? in_database->Access(job.owner) : nullptr;
+    bool accepting = false;
+    bool connect = false;
+    catalog::ReadEntry<duckdb::DatabaseEntry>(
+      database_name, [&](const duckdb::DatabaseEntry& entry) {
+        accepting = entry.AllowConnections();
+        connect =
+          owner && duckdb::Check<duckdb::AclMode::Connect>(*owner, entry);
+      });
+    if (!accepting) {
+      return duckdb::ErrorData{
+        duckdb::ExceptionType::PERMISSION,
+        absl::StrCat("database \"", database_name,
+                     "\" is not currently accepting connections")};
+    }
+    if (!connect) {
+      return duckdb::ErrorData{
+        duckdb::ExceptionType::PERMISSION,
+        absl::StrCat("permission denied for database \"", database_name, "\"")};
+    }
+  }
   SystemConnection connection{
     {.user = user,
      .role = job.owner,
-     .database = database->GetName().GetIdentifierName(),
+     .database = database_name,
      .database_id = database->oid,
      .temporary = temporary},
     {.what = "job", .name = job.name.GetIdentifierName()}};
   ConnectionContext::Get(*connection.conn->context).job_depth = depth;
   context = connection.conn->context;
-  context->caller = caller.get();
   if (!temporary && !job.schema->parent) {
     context->client_data->catalog_search_path->Set(
       {duckdb::CatalogSearchEntry{database->GetName(), job.schema->Name()}},
       duckdb::CatalogSetPathType::SET_DIRECTLY);
+  }
+  if (!state.session_path.empty()) {
+    context->client_data->catalog_search_path->Set(
+      state.session_path, duckdb::CatalogSetPathType::SET_DIRECTLY);
   }
   {
     absl::MutexLock lock{&state.mutex};
@@ -418,6 +446,7 @@ duckdb::ErrorData JobScheduler::RunBody(
   duckdb::optional_ptr<duckdb::ClientContext> caller, uint64_t timer) {
   JobRunRecord run{
     .database_oid = job.database_oid,
+    .job_oid = job.oid,
     .catalog = job.catalog,
     .schema = job.schema->Name(),
     .name = job.name,

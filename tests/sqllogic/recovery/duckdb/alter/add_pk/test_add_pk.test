@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test adding a PRIMARY KEY to a table.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1)
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+statement ok
+INSERT INTO test VALUES (1, 2)
+
+# Reverse the column order in the index.
+
+statement ok
+CREATE TABLE reverse (i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO reverse VALUES (1, 2)
+
+statement ok
+ALTER TABLE reverse ADD PRIMARY KEY (j, i)
+
+# Use an index scan.
+
+statement ok
+CREATE TABLE scan (i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO scan SELECT range, range + 1 FROM range(30000);
+
+statement ok
+ALTER TABLE scan ADD PRIMARY KEY (i)
+
+# test that ADD PRIMARY KEY preserves temporary flag
+statement ok
+CREATE TEMPORARY TABLE temp_pk_test(x INTEGER)
+
+query
+SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_pk_test'
+----
+temp_pk_test	temp	t
+
+statement ok
+ALTER TABLE temp_pk_test ADD PRIMARY KEY (x)
+
+query
+SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_pk_test'
+----
+temp_pk_test	temp	t

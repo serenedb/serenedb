@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: Test between statement with expressions that have side effects
+
+# prepared statement with BETWEEN
+statement ok
+PREPARE v1 AS SELECT ? BETWEEN 1 AND 2
+
+query
+EXECUTE v1(1)
+----
+t
+
+query
+EXECUTE v1(3)
+----
+f
+
+statement error
+EXECUTE v1(1, 2)
+
+statement ok
+PREPARE v2 AS SELECT 1 WHERE ? BETWEEN now() - INTERVAL '1 minute' AND now() + INTERVAL '1 minute';
+
+query
+EXECUTE v2(now())
+----
+1
+
+query
+EXECUTE v2(now() - INTERVAL '10 minute')
+----
+
+loop i 0 10
+
+# this should always be false
+query
+SELECT (RANDOM() * 10)::INT BETWEEN 6 AND 5
+----
+f
+
+# this should always be true
+query
+SELECT (RANDOM() * 10)::INT NOT BETWEEN 6 AND 5
+----
+t
+
+endloop

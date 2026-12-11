@@ -1,0 +1,72 @@
+mode skip https://github.com/serenedb/serenedb/issues/3019
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Error message coverage test
+statement error Could not choose a best candidate function
+SELECT array_inner_product('foo', 'bar');
+
+statement error No function matches the given name and argument types
+SELECT array_inner_product([1,2,3]::INT[3], ['a','b','c']::VARCHAR[3]);
+
+statement error No function matches the given name and argument types
+SELECT array_distance(['a','b']::VARCHAR[2],['foo','bar']::VARCHAR[2]);
+
+# Tests for supported types
+foreach type FLOAT DOUBLE
+
+query
+SELECT array_inner_product([1, 1, 1]::${type}[3], [1, 1, 1]::${type}[3]);
+----
+3
+
+statement ok
+CREATE OR REPLACE TABLE arrays (l ${type}[3]);
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+query rowsort
+SELECT array_inner_product(l, [1, 2, 3]::${type}[3]) FROM arrays;
+----
+-14.0
+14.0
+17.0
+50.0
+NULL
+
+statement error left argument can not contain NULL values
+SELECT array_inner_product([1, NULL, 3]::${type}[3], [1, 2, 3]::${type}[3]);
+
+statement error right argument can not contain NULL values
+SELECT array_inner_product([1, 2, 3]::${type}[3], [1, NULL, 3]::${type}[3]);
+
+statement error array_inner_product: Array arguments must be of the same size
+SELECT array_inner_product([1, 2, 3]::${type}[3], [1, 2, 3, 4]::${type}[4]);
+
+endloop
+
+# Strict binary array functions are NULL when either parent array is NULL.
+statement ok
+CREATE DATABASE array_fold_db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE array_fold_db.inputs AS
+SELECT NULL::DOUBLE[2] AS a, [1::DOUBLE, 1]::DOUBLE[2] AS b
+FROM range(6144) tbl(i)
+
+query
+SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
+----
+0
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE
+SELECT count(*) FROM array_fold_db.inputs WHERE array_inner_product(a, b) IS NOT NULL;
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*

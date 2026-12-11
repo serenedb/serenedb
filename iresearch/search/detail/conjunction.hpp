@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/posting_probe.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -47,7 +47,7 @@ template<typename Result, typename P = NoPins, typename Term, typename Scoring,
          typename ProbeClause, typename LeadClause, typename Make>
 Result BuildConjunction(std::span<const Term> terms,
                         std::span<const QueryBuilder::ptr> filters,
-                        const TermReader* field, const SubReader& segment,
+                        const TermReader* field, const SegmentView& segment,
                         const Scoring& scoring, ProbeClause&& probe_clause,
                         LeadClause&& lead_clause, Make&& make) {
   constexpr bool kScored = kScores<Scoring>;
@@ -65,13 +65,13 @@ Result BuildConjunction(std::span<const Term> terms,
     const auto& own = FieldOf(term, field);
     if constexpr (kScored) {
       const auto posting = clause(term);
-      return std::tuple<const PostingMeta&, const duckdb::InputFile&,
-                        const SubReader&, const TermReader&, ScoreArgs>{
-        CookieOf(term), *DocOf(own), segment, own,
+      return std::tuple<const PostingMeta&, const duckdb::InputFile*,
+                        const SegmentView&, const TermReader&, ScoreArgs>{
+        CookieOf(term), DocOf(own), segment, own,
         scoring.recipe.Args(posting.stats, posting.boost)};
     } else {
-      return std::tuple<const PostingMeta&, const duckdb::InputFile&,
-                        IndexFeatures, bool>{CookieOf(term), *DocOf(own),
+      return std::tuple<const PostingMeta&, const duckdb::InputFile*,
+                        IndexFeatures, bool>{CookieOf(term), DocOf(own),
                                              LayoutOf(own), BoundsOf(own)};
     }
   };
@@ -197,7 +197,7 @@ Result BuildConjunction(std::span<const Term> terms,
         std::forward_as_tuple(std::move(node)));
     }
     return Resolve<P>(
-      *DocOf(FieldOf(rest.front(), field)), [&]<typename Input> -> Result {
+      DocOf(FieldOf(rest.front(), field)), [&]<typename Input> -> Result {
         return build_concrete.template operator()<Input, lead::Erased>(
           std::forward_as_tuple(std::move(node)));
       });
@@ -213,16 +213,16 @@ Result BuildConjunction(std::span<const Term> terms,
       return build_erased_lead(
         lead::MakePostingScored(posting, segment, scoring.recipe));
     }
-    return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result {
+    return Resolve<P>(DocOf(own), [&]<typename Input> -> Result {
       return build.template operator()<Input, PostingLeadScored<Input>>(
         std::forward_as_tuple(
-          CookieOf(terms.front()), *DocOf(own), segment, own,
+          CookieOf(terms.front()), DocOf(own), segment, own,
           scoring.recipe.Args(posting.stats, posting.boost)));
     });
   } else {
-    return Resolve<P>(*DocOf(own), [&]<typename Input> -> Result {
+    return Resolve<P>(DocOf(own), [&]<typename Input> -> Result {
       return build.template operator()<Input, PostingLead<Input>>(
-        std::forward_as_tuple(CookieOf(terms.front()), *DocOf(own),
+        std::forward_as_tuple(CookieOf(terms.front()), DocOf(own),
                               LayoutOf(own), BoundsOf(own)));
     });
   }

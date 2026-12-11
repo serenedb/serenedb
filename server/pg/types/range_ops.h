@@ -23,20 +23,20 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/function/aggregate_function.hpp>
-#include <duckdb/function/cast/cast_function_set.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/function/aggregate_function.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -860,7 +860,7 @@ bool TextToRange(duckdb::Vector& source, duckdb::Vector& result,
     for (duckdb::idx_t row = 0; row < count; ++row) {
       const auto text = texts[row];
       if (text.IsValid()) {
-        auto error = ParseRange(connector::AsView(text.GetValue()), range);
+        auto error = ParseRange(text.GetValue().AsView(), range);
         if (!error) {
           flags[row] = range.flags;
           write(lowers, range, kRangeLowerInfinite, range.lower);

@@ -286,6 +286,55 @@ id	dl
 
 
 statement ok
+CREATE TEXT SEARCH DICTIONARY sp_word_stem AS
+    [split_text(case := 'lower'), split_text(case := 'lower') | stem_words('en_US.UTF-8')]
+    WITH (frequency, position)
+
+
+query
+SELECT ts_lexize('sp_word_stem', 'red cars') AS tokens;
+----
+tokens
+{red,red,cars,car}
+
+
+statement ok
+CREATE TABLE sp_stem_cars (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO sp_stem_cars VALUES (1, 'red cars parked'), (2, 'a red car here'), (3, 'red paint on cars'), (4, 'cars red');
+
+
+statement ok
+CREATE INDEX sp_stem_cars_idx ON sp_stem_cars USING inverted (id, body sp_word_stem);
+
+
+query
+SELECT id FROM sp_stem_cars_idx WHERE body @@ ts_phrase('red cars') ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM sp_stem_cars_idx WHERE body @@ to_tsquery('"red cars"') ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+DROP TABLE sp_stem_cars CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sp_word_stem;
+
+
+statement ok
 DROP TABLE sp_norm_cars CASCADE;
 
 

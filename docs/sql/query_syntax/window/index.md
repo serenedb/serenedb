@@ -1,5 +1,6 @@
 ---
 title: WINDOW
+description: "Define a named window once with the WINDOW clause and reuse it in several window functions, such as rank() and dense_rank(), without repeating OVER."
 sidebar_position: 12
 split: headings
 ---

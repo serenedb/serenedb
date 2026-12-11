@@ -21,23 +21,25 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 #include <algorithm>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs {
 namespace {
 
-bool CompressAs(CodecType type, ColumnDataCheckpointData& data) {
+using enum duckdb::CompressionType;
+
+bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
   const auto* codec = GetCodec(type, data.type.InternalType());
   return codec && CompressAs(*codec, data);
 }
@@ -58,19 +60,19 @@ duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(
 }
 
 void CompressUncompressed(ColumnDataCheckpointData& data) {
-  SDB_ENSURE(CompressAs(CodecType::Uncompressed, data),
+  SDB_ENSURE(CompressAs(COMPRESSION_UNCOMPRESSED, data),
              "column writer: no codec writes the physical type ",
              duckdb::TypeIdToString(data.type.InternalType()));
 }
 
-void Compress(CodecType method, ColumnDataCheckpointData& data) {
-  if (CompressAs(CodecType::Empty, data) ||
-      (!data.disabled.test(std::to_underlying(CodecType::Constant)) &&
-       CompressAs(CodecType::Constant, data))) {
+void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data) {
+  if (CompressAs(COMPRESSION_EMPTY, data) ||
+      (!data.disabled.test(std::to_underlying(COMPRESSION_CONSTANT)) &&
+       CompressAs(COMPRESSION_CONSTANT, data))) {
     return;
   }
   ++data.tuning.row_group;
-  if (method == CodecType::Auto) {
+  if (method == COMPRESSION_AUTO) {
     CompressAuto(data);
   } else if (!CompressAs(method, data)) {
     CompressUncompressed(data);
@@ -91,12 +93,10 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count) {
-    return duckdb::ColumnSegment::FilterSelection(sel, values, filter_state,
-                                                  count, sel_count);
+    return FilterSelection(sel, values, filter_state, count, sel_count);
   }
   duckdb::SelectionVector every_row;
-  duckdb::ColumnSegment::FilterSelection(every_row, values, filter_state, count,
-                                         sel_count);
+  FilterSelection(every_row, values, filter_state, count, sel_count);
   if (sel_count != count) {
     sel.Initialize(every_row);
   }
@@ -120,8 +120,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
   SDB_ASSERT(size <= kBlockSize);
   const auto physical = _type.InternalType();
   if (_type.id() == duckdb::LogicalTypeId::VALIDITY && !stats.CanHaveNull()) {
-    checkpoint_data.flush(*EmptyCodec(physical),
-                          duckdb::BaseStatistics::CreateEmpty(_type), count, {},
+    checkpoint_data.flush(*EmptyCodec(physical), std::move(stats), count, {},
                           {});
   } else if (const auto* constant = ConstantCodec(physical);
              constant && stats.IsConstant()) {

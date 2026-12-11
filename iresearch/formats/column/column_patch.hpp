@@ -22,10 +22,10 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
 #include <utility>
@@ -73,14 +73,13 @@ class ColumnPatch final {
   static std::shared_ptr<const ColumnPatch> Merge(
     const ColumnPatch* base, const duckdb::LogicalType& type,
     std::span<const uint64_t> rows, const duckdb::Vector& values);
-  static std::shared_ptr<const ColumnPatch> Merge(
-    const ColumnPatch* base, const ColumnPatch& added, uint64_t tick,
-    ParallelFor parallel = SerialFor);
+  static std::shared_ptr<const ColumnPatch> Merge(const ColumnPatch* base,
+                                                  const ColumnPatch& added,
+                                                  Parallel parallel = Serial);
 
   const duckdb::LogicalType& Type() const noexcept { return _type; }
   uint64_t Count() const noexcept { return _count; }
   uint64_t Bytes() const noexcept { return _bytes; }
-  uint64_t MaxTick() const noexcept { return _max_tick; }
   const duckdb::BaseStatistics& Stats() const noexcept { return _stats; }
 
   Entries EntriesSince(const ColumnPatch* since) const;
@@ -133,7 +132,6 @@ class ColumnPatch final {
   std::vector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
   uint64_t _count = 0;
   uint64_t _bytes = 0;
-  uint64_t _max_tick = 0;
   duckdb::BaseStatistics _stats;
 };
 
@@ -178,6 +176,12 @@ class NullColumnReader final : public ColumnReader {
 
  protected:
   void NewOutputVector(ScanState&) const final {}
+
+ private:
+  NullColumnReader(field_id id, const duckdb::LogicalType& type,
+                   std::vector<ColumnBlockMeta> blocks);
+
+  std::vector<ColumnBlockMeta> _blocks;
 };
 
 class PatchedColumnReader final : public ColumnReader {
@@ -225,10 +229,15 @@ class PatchedColumnReader final : public ColumnReader {
                   duckdb::Vector& scratch) const final;
 
  private:
+  PatchedColumnReader(const ColumnReader& base,
+                      std::vector<ColumnBlockMeta> blocks,
+                      std::shared_ptr<const ColumnPatch> patch);
+
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
+  std::vector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };

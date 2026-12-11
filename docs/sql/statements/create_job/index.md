@@ -1,5 +1,6 @@
 ---
 title: CREATE JOB
+description: "Schedule SQL statements to run inside the server with CREATE JOB and an EVERY or AFTER schedule. Run jobs on demand, suspend them and monitor their runs."
 split: headings
 ---
 
@@ -110,7 +111,7 @@ A job can live in any SereneDB database, not only the current one; wherever it l
 
 <SqlLogicTest id="sql/statements/create_job/index/example_006" />
 
-Jobs exist only in SereneDB databases, like text search dictionaries: a job in `memory` or in an attached DuckDB file is rejected with `Jobs are not supported by this catalog`.
+Jobs exist only in SereneDB databases, like text search dictionaries: a job in another attached database is rejected with `Jobs are not supported in schema <schema>`.
 
 ## Temporary jobs
 

@@ -7,38 +7,35 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `yaclib` is the exception --
-it tracks its upstream remote and carries no serenedb branches.
+`scripts/check_submodule_pointers.py` enforces it. `cmocka` and `yaclib` are the
+exceptions -- they track their upstream remotes and carry no serenedb branches.
 
-**2. DuckDB extensions are separate submodules.** The `duckdb_*` directories sit
-alongside `duckdb` rather than inside it, and are wired in through
-`BUILD_EXTENSIONS` and `DUCKDB_EXTENSION_CONFIGS`. `duckdb_clickhouse` is the
-reverse case: our own code, here only to sit with the extensions. So is
-`duckdb_versions`, the storage version list DuckDB is built with: a new SereneDB
-storage version changes it, never the fork.
-
-**3. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
+**2. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
 build system is unusable for us, the submodule stays pristine and our CMakeLists
 lives beside it. Nothing in the submodule is patched for build reasons, so an
 update is a plain pointer bump.
 
-**4. No submodule inside a submodule.** A recursive `git submodule update` must
+**3. No submodule inside a submodule.** A recursive `git submodule update` must
 produce the same tree as a non-recursive one, or the build depends on how the
 checkout was made and CI stops matching a developer's tree. Remove any that a
 fork introduces, on our version branch.
 
 # Layout
 
-48 submodules, all serenedb forks except `yaclib`.
+35 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
-5 wrappers: `azure-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
-`libxml2-cmake`, `openssl-cmake`. Three of them carry
+6 wrappers: `azure-cmake`, `jemalloc-cmake`, `libpq-cmake`,
+`libstemmer_c-cmake`, `libxml2-cmake`, `openssl-cmake`. Three of them carry
 generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
 `openssl-cmake`.
 
-6 directories in-tree rather than submodules -- mostly historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`, `sse2neon`, plus our own
-`duckdb_clickhouse` and `duckdb_versions`.
+3 directories in-tree rather than submodules -- historical, to be fixed:
+`fastText`, `llhttp`, `magic_enum`.
+
+15 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fastpforlib`, `fsst`, `hyperloglog`, `jaro_winkler`, `mbedtls`, `parquet`,
+`pcg`, `pdqsort`, `shapelib`, `ska_sort`, `skiplist`, `tdigest`, `utf8proc`,
+`vergesort`.
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only

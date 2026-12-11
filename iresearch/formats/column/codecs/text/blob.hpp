@@ -28,13 +28,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/main/database.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -583,14 +582,8 @@ class SizeEstimator {
 };
 
 consteval StateId SizesState(ByteCodec codec) noexcept {
-  switch (codec) {
-    case ByteCodec::Zstd:
-      return StateId::TextZstdSizes;
-    case ByteCodec::Zxc:
-      return StateId::TextZxcSizes;
-    default:
-      return StateId::TextLz4Sizes;
-  }
+  return codec == ByteCodec::Zstd ? StateId::TextZstdSizes
+                                  : StateId::TextLz4Sizes;
 }
 
 template<typename Codec>
@@ -758,9 +751,10 @@ class TrialSizes final : public State {
     if (!rows.coded) {
       rows.coded = true;
       double ratio = 0;
-      CompressCodes(rows.locals, ratio, [&](CodecType, std::string_view bytes) {
-        rows.codes_bytes = bytes.size();
-      });
+      CompressCodes(rows.locals, ratio,
+                    [&](duckdb::CompressionType, std::string_view bytes) {
+                      rows.codes_bytes = bytes.size();
+                    });
     }
     return rows.codes_bytes;
   }

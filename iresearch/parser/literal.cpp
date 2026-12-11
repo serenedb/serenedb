@@ -2,12 +2,12 @@
 
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/blob.hpp"
-#include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/value.hpp"
 
@@ -49,12 +49,29 @@ static uint32_t PrefixedIntegerDigitBits(const string &text) {
 	}
 }
 
-static const char *ReadPrefixedInteger(const string &text, uint32_t digit_bits, uint64_t &magnitude) {
-	const char *pos = text.data() + (text[0] == '-' ? 3 : 2);
-	const char *const end = text.data() + text.size();
+static bool ReadEightHexDigits(const char *pos, uint64_t &digits) {
+	uint64_t chars;
+	memcpy(&chars, pos, sizeof(chars));
+	if ((chars & chars >> 2 & 0x1010101010101010) != 0) {
+		return false;
+	}
+	chars = (chars & 0x0F0F0F0F0F0F0F0F) + 9 * (chars >> 6 & 0x0101010101010101);
+	chars = (chars << 4 | chars >> 8) & 0x00FF00FF00FF00FF;
+	chars = (chars << 8 | chars >> 16) & 0x0000FFFF0000FFFF;
+	digits = static_cast<uint32_t>(chars << 16 | chars >> 32);
+	return true;
+}
+
+static inline const char *ReadPrefixedDigits(const char *pos, const char *end, uint32_t digit_bits,
+                                             uint64_t &magnitude) {
 	const auto unchecked_digits = static_cast<ptrdiff_t>(64 / digit_bits);
 	const char *const unchecked_end = end - pos > unchecked_digits ? pos + unchecked_digits : end;
 	uint64_t value = 0;
+	uint64_t eight;
+	while (digit_bits == 4 && unchecked_end - pos >= 8 && ReadEightHexDigits(pos, eight)) {
+		value = value << 32 | eight;
+		pos += 8;
+	}
 	for (; pos != unchecked_end; pos++) {
 		if (*pos != '_') {
 			value = value << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
@@ -71,6 +88,11 @@ static const char *ReadPrefixedInteger(const string &text, uint32_t digit_bits, 
 	}
 	magnitude = value;
 	return pos;
+}
+
+static const char *ReadPrefixedInteger(const string &text, uint32_t digit_bits, uint64_t &magnitude) {
+	return ReadPrefixedDigits(text.data() + (text[0] == '-' ? 3 : 2), text.data() + text.size(), digit_bits,
+	                          magnitude);
 }
 
 static const char *ReadDecimalInteger(const string &text, uint64_t &magnitude) {
@@ -211,12 +233,16 @@ static string PrefixedIntegerToBignum(const char *begin, const char *end, uint32
 		text.erase(0, MinValue(text.find_first_not_of('0'), text.size() - 1));
 		return Literal(LiteralKind::INTEGER, std::move(text));
 	}
+	const char *const end = text.data() + text.size();
 	uint64_t value;
-	if (ReadPrefixedInteger(text, digit_bits, value) == text.data() + text.size()) {
-		text.resize(NumericCast<idx_t>(NumericHelper::UnsignedLength(value)));
-		NumericHelper::FormatUnsigned(value, text.data() + text.size());
+	if (ReadPrefixedDigits(text.data() + 2, end, digit_bits, value) != end) {
+		return Literal(LiteralKind::INTEGER, std::move(text));
 	}
-	return Literal(LiteralKind::INTEGER, std::move(text));
+	Literal result(LiteralKind::INTEGER, string());
+	result.text.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 1, [value](char *out, size_t) {
+		return NumberText::Default::WriteUnsignedExact(value, NumberText::Digits(value), out) - out;
+	});
+	return result;
 }
 
 Literal Literal::Number(string text) {

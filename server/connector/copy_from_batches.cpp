@@ -512,7 +512,6 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   std::unique_ptr<duckdb::RowLookup> lookup;
   std::string lookup_bytes;
   std::vector<int64_t> lookup_starts;
-  std::optional<formats::BinaryCopyDecoder> lookup_parser;
   duckdb::PushedFilters filters;
   std::optional<formats::BinaryCopyDecoder> parser;
   BinaryRangeScan scan;
@@ -689,11 +688,7 @@ void LookupCopyFrom(duckdb::ClientContext& context,
   }
   pg::CopyBatch batch;
   batch.AddView(l.lookup_bytes);
-  if (!l.lookup_parser) {
-    l.lookup_parser.emplace(context, g.target.types, g.outputs, nullptr,
-                            g.row_number);
-  }
-  auto& parser = *l.lookup_parser;
+  auto& parser = Parser(context, g, l);
   parser.Start(batch, l.lookup_starts);
   const auto rows = l.lookup_starts.empty() ? 0 : parser.Parse(output, 0);
   if (parser.Failed()) {
@@ -702,15 +697,10 @@ void LookupCopyFrom(duckdb::ClientContext& context,
       absl::StrCat("byte offset ", l.lookup_starts[parser.Error().record]));
   }
   parser.Stop();
-  output.SetChildCardinality(rows);
-  if (!l.filters.Empty() && rows != 0) {
-    const auto kept = l.filters.Scan(output, rows);
-    if (kept != rows) {
-      l.filters.SliceRest(output, kept);
-      l.filters.Remap(input.pk_survivors, kept);
-      output.SetChildCardinality(kept);
-    }
+  if (!l.filters.Empty() && rows < l.lookup_starts.size()) {
+    l.filters.Remap(input.pk_survivors, rows);
   }
+  output.SetChildCardinality(rows);
 }
 
 }  // namespace sdb::connector

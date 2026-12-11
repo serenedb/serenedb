@@ -138,6 +138,7 @@ typedef void (*table_function_finish_batch_t)(ClientContext &context, TableFunct
 //! scheduled ahead of being scanned. Only meaningful together with table_function_claim_batch_t
 //! Bind data can be absent when the schema is supplied without opening a file, e.g. by a table format.
 typedef bool (*table_function_supports_read_ahead_t)(optional_ptr<const FunctionData> bind_data);
+typedef idx_t (*table_function_lookup_batch_size_t)(const FunctionData &bind_data);
 //! Schedules the I/O needed by the batch a local state has claimed, so it can be loaded before it is scanned
 typedef AsyncResult (*table_function_schedule_io_t)(ClientContext &context, TableFunctionInput &input);
 //! Called on the read-ahead pool once the scan of this function has been initialized, before any batch is claimed.
@@ -223,6 +224,7 @@ struct TableFunctionMultiFileSettings {
 	table_function_get_file_columns_t get_file_columns = nullptr;
 	table_function_t lookup = nullptr;
 	table_function_supports_read_ahead_t supports_lookup = nullptr;
+	table_function_lookup_batch_size_t lookup_batch_size = nullptr;
 	bool row_storage = false;
 	vector<string> row_id_names;
 	//! Whether one local state may be used to scan several files in turn - the scan then keeps the state it created
@@ -317,6 +319,7 @@ public:
 	                       LocalTableFunctionState &lstate) override;
 	AsyncResult Scan(ClientContext &context, GlobalTableFunctionState &gstate, LocalTableFunctionState &lstate,
 	                 DataChunk &chunk, optional_ptr<const InterruptState> interrupt_state) override;
+	idx_t LookupBatchSize() const override;
 	void Lookup(ClientContext &context, GlobalTableFunctionState &gstate, LocalTableFunctionState &lstate,
 	            std::span<const int64_t> rows, std::span<idx_t> survivors, DataChunk &chunk) override;
 	double GetProgressInFile(ClientContext &context) override;

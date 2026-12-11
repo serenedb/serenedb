@@ -57,9 +57,7 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
   : _failed(kWords),
     _outputs(types.size(), kNoColumn),
     _row_number{row_number},
-    _max_field_rows{
-      std::clamp<size_t>(kFieldBudget / std::max<size_t>(types.size(), 1), 1,
-                         STANDARD_VECTOR_SIZE)},
+    _max_field_rows{WalkRows(types.size())},
     _starts(STANDARD_VECTOR_SIZE),
     _filters{filters} {
   _sources.assign(outputs.size(), kNoColumn);
@@ -83,6 +81,11 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
       pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Binary));
   }
   pg::FillDeserializeContext(context, _dctx);
+}
+
+size_t BinaryCopyDecoder::WalkRows(size_t columns) noexcept {
+  return std::clamp<size_t>(kFieldBudget / std::max<size_t>(columns, 1), 1,
+                            STANDARD_VECTOR_SIZE);
 }
 
 void BinaryCopyDecoder::ReserveFields(size_t rows) {

@@ -56,20 +56,6 @@
       "paths": ["third_party/brotli"]
     },
     {
-      "name": "CityHash",
-      "url": "https://github.com/google/cityhash",
-      "license": "MIT",
-      "files": ["third_party/clickhouse-cpp/clickhouse/cityhash/COPYING"],
-      "paths": ["third_party/clickhouse-cpp/clickhouse/cityhash"]
-    },
-    {
-      "name": "clickhouse-cpp",
-      "url": "https://github.com/ClickHouse/clickhouse-cpp",
-      "license": "Apache-2.0",
-      "files": ["third_party/clickhouse-cpp/LICENSE"],
-      "paths": ["third_party/clickhouse-cpp"]
-    },
-    {
       "name": "cmark-gfm",
       "url": "https://github.com/github/cmark-gfm",
       "license": "BSD-2-Clause",

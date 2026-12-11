@@ -100,10 +100,6 @@
 	path = third_party/ada
 	url = https://github.com/serenedb/ada.git
 	shallow = true
-[submodule "third_party/clickhouse-cpp"]
-	path = third_party/clickhouse-cpp
-	url = https://github.com/serenedb/clickhouse-cpp.git
-	shallow = true
 [submodule "third_party/OpenBLAS"]
 	path = third_party/OpenBLAS
 	url = https://github.com/serenedb/OpenBLAS.git

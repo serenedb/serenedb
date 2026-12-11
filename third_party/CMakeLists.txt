@@ -443,47 +443,6 @@ if(NOT TARGET CURL::libcurl)
     add_library(CURL::libcurl ALIAS libcurl_static)
 endif()
 
-################################################################################
-## clickhouse-cpp (submodule; compiled into our own static lib; do NOT
-## add_subdirectory its CMakeLists -- that bundles contrib/{absl,lz4,zstd}
-## and collides with ours)
-################################################################################
-
-sdb_update_module(clickhouse-cpp)
-
-file(
-    GLOB_RECURSE CLICKHOUSE_CPP_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/*.cpp"
-)
-list(
-    APPEND CLICKHOUSE_CPP_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/cityhash/city.cc"
-)
-
-add_library(clickhouse_cpp STATIC ${CLICKHOUSE_CPP_SOURCES})
-
-target_include_directories(
-    clickhouse_cpp
-    SYSTEM
-    PUBLIC
-        "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/clickhouse-cpp/clickhouse/cityhash"
-)
-
-target_compile_definitions(
-    clickhouse_cpp
-    PRIVATE WITH_OPENSSL=1
-    PUBLIC
-        CH_MAP_BOOL_TO_UINT8=0
-        CH_USE_ABSEIL_FOR_BIGNUM=0
-        CH_NON_OPTIONAL_CURRENT_ENDPOINT=1
-)
-
-target_link_libraries(
-    clickhouse_cpp
-    PUBLIC lz4_static zstd::zstd OpenSSL::SSL OpenSSL::Crypto
-)
-
 ###############################################################################
 ## ada (WHATWG URL parsing) -- comes after simdutf (ADA_USE_SIMDUTF can use it)
 ################################################################################

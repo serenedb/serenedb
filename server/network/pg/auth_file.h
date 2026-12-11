@@ -102,18 +102,18 @@ class AuthConfig {
     if (error.empty()) {
       Publish(std::move(parsed));
     }
-    return error;
+    return ToUtf8(error);
   }
 
   std::string Load(std::string& text) {
     absl::MutexLock lock{&_mutex};
     auto error = ReadAuthConfig(_what, _path, text);
     if (!error.empty()) {
-      return error;
+      return ToUtf8(error);
     }
     auto parsed = _parse(text, _path, error);
     if (!error.empty()) {
-      return absl::StrCat(_what, " config file '", ToUtf8(_path), "': ", error);
+      return ToUtf8(absl::StrCat(_what, " config file '", _path, "': ", error));
     }
     Publish(std::move(parsed));
     return {};

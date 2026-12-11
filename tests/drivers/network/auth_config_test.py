@@ -191,7 +191,8 @@ def run(binary):
     base = tempfile.mkdtemp(prefix="auth_config_dir_")
     root = os.path.join(os.fsencode(base), "règles".encode("latin-1"))
     os.makedirs(root)
-    for name, text in ((b"pg_hba.conf", b"include extra.conf\n"),
+    for name, text in ((b"pg_hba.conf", b"host all nobody 127.0.0.1/32 reject\n"
+                                        b"include extra.conf\n"),
                        (b"extra.conf", b"include more.conf\n"),
                        (b"more.conf", b"host all all 127.0.0.1/32 trust\n")):
         with open(os.path.join(root, name), "wb") as out:
@@ -205,10 +206,45 @@ def run(binary):
             shown = os.path.join(base, "règles")
             check("latin-1 directory", conn.execute(
                 "SELECT file_name, line_number FROM pg_hba_file_rules "
-                "WHERE line_number IS NOT NULL").fetchall(),
-                [(os.path.join(shown, "more.conf"), 1)])
+                "WHERE line_number IS NOT NULL ORDER BY rule_number")
+                .fetchall(),
+                [(os.path.join(shown, "pg_hba.conf"), 1),
+                 (os.path.join(shown, "more.conf"), 1)])
             check("latin-1 directory reload", conn.execute(
                 "SELECT pg_reload_conf()").fetchone()[0], True)
+
+            notices = []
+            conn.add_notice_handler(
+                lambda notice: notices.append(notice.message_primary))
+            with open(os.path.join(root, b"extra.conf"), "wb") as out:
+                out.write(b"include absent.conf\n")
+            conn.execute("SELECT pg_reload_conf()")
+            main = os.path.join(shown, "pg_hba.conf")
+            check("latin-1 include error", notices, [
+                f"hba config file '{main}': line 1 of configuration file "
+                f'"{os.path.join(shown, "extra.conf")}": could not open file '
+                f'"{os.path.join(shown, "absent.conf")}": '
+                "No such file or directory"])
+            try:
+                conn.execute("SET hba = 'include absent.conf'")
+                refused = None
+            except psycopg.Error as error:
+                refused = error.diag.message_primary
+            check("latin-1 set error", refused,
+                  "invalid hba ruleset: line 1: could not open file "
+                  f'"{os.path.join(shown, "absent.conf")}": '
+                  "No such file or directory")
+
+            notices.clear()
+            os.remove(os.path.join(root, b"pg_hba.conf"))
+            os.symlink(b"pg_hba.conf", os.path.join(root, b"pg_hba.conf"))
+            conn.execute("SELECT pg_reload_conf()")
+            repaired = os.path.join(base, "r\N{REPLACEMENT CHARACTER}gles",
+                                    "pg_hba.conf")
+            check("latin-1 read error", notices, [
+                f"hba config file '{main}' could not be read: Cannot check "
+                f'whether "{repaired}" exists: Too many levels of symbolic '
+                "links"])
     finally:
         srv.stop()
         shutil.rmtree(base)

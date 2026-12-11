@@ -110,8 +110,7 @@ std::string Unquote(std::string_view raw) {
 class Tokenizer {
  public:
   Tokenizer(std::string_view file, std::string& error) : _error{error} {
-    _paths.emplace_back(file);
-    _result.files.push_back(ToUtf8(file));
+    _result.files.emplace_back(file);
   }
 
   bool Tokenize(std::string_view text, uint32_t file, uint32_t depth,
@@ -197,7 +196,7 @@ class Tokenizer {
   }
 
   std::string Locate(std::string_view name, const AuthFileLine& line) const {
-    const std::string_view from = _paths[line.file];
+    const std::string_view from = _result.files[line.file];
     const auto path = duckdb::Path::FromString(name);
     if (path.IsAbsolute() || from.empty()) {
       return std::string{name};
@@ -208,14 +207,14 @@ class Tokenizer {
   bool TokenizeFile(std::string path, const AuthFileLine& line, uint32_t depth,
                     bool missing_ok, std::vector<AuthFileLine>& lines) {
     if (depth > kMaxDepth) {
-      return Fail(line, absl::StrCat("could not open file \"", ToUtf8(path),
+      return Fail(line, absl::StrCat("could not open file \"", path,
                                      "\": maximum nesting depth exceeded"));
     }
     std::string text;
     try {
       if (!Fs().FileExists(path)) {
         if (!missing_ok) {
-          return Fail(line, absl::StrCat("could not open file \"", ToUtf8(path),
+          return Fail(line, absl::StrCat("could not open file \"", path,
                                          "\": No such file or directory"));
         }
         SDB_INFO(GENERAL, "skipping missing authentication file \"",
@@ -224,13 +223,11 @@ class Tokenizer {
       }
       text = ReadText(path);
     } catch (const std::exception& e) {
-      return Fail(line,
-                  absl::StrCat("could not open file \"", ToUtf8(path),
-                               "\": ", duckdb::ErrorData{e}.RawMessage()));
+      return Fail(line, absl::StrCat("could not open file \"", path, "\": ",
+                                     duckdb::ErrorData{e}.RawMessage()));
     }
     const auto file = static_cast<uint32_t>(_result.files.size());
-    _result.files.push_back(ToUtf8(path));
-    _paths.push_back(std::move(path));
+    _result.files.push_back(std::move(path));
     return Tokenize(text, file, depth, lines);
   }
 
@@ -249,12 +246,12 @@ class Tokenizer {
               paths.push_back(Fs().JoinPath(directory, entry));
             }
           })) {
-        return Fail(line, absl::StrCat("could not open directory \"",
-                                       ToUtf8(directory), "\""));
+        return Fail(
+          line, absl::StrCat("could not open directory \"", directory, "\""));
       }
     } catch (const std::exception& e) {
       return Fail(line,
-                  absl::StrCat("could not open directory \"", ToUtf8(directory),
+                  absl::StrCat("could not open directory \"", directory,
                                "\": ", duckdb::ErrorData{e}.RawMessage()));
     }
     absl::c_sort(paths);
@@ -281,7 +278,6 @@ class Tokenizer {
   }
 
   AuthFile _result;
-  std::vector<std::string> _paths;
   std::string& _error;
 };
 
@@ -293,6 +289,9 @@ AuthFile TokenizeAuthFile(std::string_view text, std::string_view file,
   auto& result = tokenizer.Result();
   if (!tokenizer.Tokenize(text, 0, 0, result.lines)) {
     return {};
+  }
+  for (auto& name : result.files) {
+    name = ToUtf8(name);
   }
   return std::move(result);
 }
@@ -335,8 +334,8 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
     }
     irs::WriteWhole(Fs(), path, text, true);
   } catch (const std::exception& e) {
-    return absl::StrCat("could not write ", what, " config file '",
-                        ToUtf8(path), "': ", duckdb::ErrorData{e}.RawMessage());
+    return absl::StrCat("could not write ", what, " config file '", path,
+                        "': ", duckdb::ErrorData{e}.RawMessage());
   }
   return {};
 }
@@ -353,9 +352,8 @@ std::string ReadAuthConfig(std::string_view what, const std::string& path,
     }
     text = ReadText(path);
   } catch (const std::exception& e) {
-    return absl::StrCat(
-      what, " config file '", ToUtf8(path),
-      "' could not be read: ", duckdb::ErrorData{e}.RawMessage());
+    return absl::StrCat(what, " config file '", path, "' could not be read: ",
+                        duckdb::ErrorData{e}.RawMessage());
   }
   return {};
 }

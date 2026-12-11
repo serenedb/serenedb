@@ -25,7 +25,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <fast_float/fast_float.h>
-#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -189,8 +188,24 @@ std::string ScramVerifierToString(const ScramVerifier& verifier) {
 }
 
 bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
-  return a.size() == b.size() &&
-         CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
+  if (a.size() != b.size()) {
+    return false;
+  }
+  uint64_t diff = 0;
+  size_t i = 0;
+  for (; i + sizeof(diff) <= a.size(); i += sizeof(diff)) {
+    uint64_t x;
+    uint64_t y;
+    std::memcpy(&x, a.data() + i, sizeof(x));
+    std::memcpy(&y, b.data() + i, sizeof(y));
+    diff |= x ^ y;
+    asm volatile("" : "+r"(diff));
+  }
+  for (; i < a.size(); ++i) {
+    diff |= a[i] ^ b[i];
+    asm volatile("" : "+r"(diff));
+  }
+  return diff == 0;
 }
 
 bool VerifyCleartextAgainstScram(const ScramVerifier& verifier,

@@ -80,7 +80,7 @@ struct HttpRequest {
         return field.value;
       }
     }
-    return {};
+    return "";
   }
 
   std::string_view Header(std::string_view name) const {
@@ -94,7 +94,7 @@ struct HttpRequest {
         return field.value;
       }
     }
-    return {};
+    return "";
   }
 
   std::string_view Param(std::string_view name) const {

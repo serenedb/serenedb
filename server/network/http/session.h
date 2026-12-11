@@ -455,9 +455,12 @@ class HttpSession final
     return _database.empty() ? irs::StaticStrings::kDefaultDatabase : _database;
   }
 
-  void BindUser(SessionScope scope, std::string_view run_as) {
-    if (run_as != _run_as) {
-      _run_as.assign(run_as);
+  void BindUser(SessionScope scope, const HttpRequest& request) {
+    if (_run_as_header) {
+      if (const auto run_as = request.Header(HttpHeader::RunAsUser);
+          run_as != _run_as) {
+        _run_as.assign(run_as);
+      }
     }
     if (_conn && (scope == SessionScope::Request ||
                   _conn_identity != _identity || _conn_run_as != _run_as)) {
@@ -905,9 +908,7 @@ yaclib::Future<> HttpSession<Kind>::SessionMain() {
           writer.Error(decoding.status, decoding.error);
         } else if (const auto route = _router.Match(request, _route);
                    route.handler) {
-          BindUser(route.session, _run_as_header
-                                    ? request.Header(HttpHeader::RunAsUser)
-                                    : std::string_view{});
+          BindUser(route.session, request);
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {

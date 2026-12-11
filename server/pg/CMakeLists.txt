@@ -84,6 +84,7 @@ target_sources(
         copy_in_stream.cpp
         copy_batch_builder.cpp
         connection_context.cpp
+        encoding.cpp
         types/aclitem.cpp
         types/bytea.cpp
         types/cast.cpp

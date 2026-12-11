@@ -59,7 +59,6 @@
 #include <yaclib/coro/task.hpp>
 
 #include "network/cancel_registry.h"
-#include "network/connection.h"
 #include "network/cpu_resumer.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
@@ -77,7 +76,7 @@ namespace sdb::network {
 
 struct HttpServerContext {
   HttpRouter& router;
-  asio_ns::ssl::context* ssl = nullptr;
+  SSL_CTX* ssl = nullptr;
   // Same credential store as the pg endpoint (one user database for both
   // protocols); null => trust, matching the pg session.
   const CredentialProvider* credentials = nullptr;
@@ -115,7 +114,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
 
   HttpSession(HttpServerContext& ctx, irs::network::IoExecutor& exec)
     : StreamTransport<HttpSession>{exec},
-      _tls_context{ctx.ssl != nullptr ? ctx.ssl->native_handle() : nullptr},
+      _tls_context{ctx.ssl},
       _router{ctx.router},
       _auth{ctx.credentials, ctx.api_keys, ctx.bearer},
       _login{ctx.login},
@@ -218,6 +217,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
     // as an ErrorData result too, not an escaped exception.
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -228,6 +228,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
     try {
+      KickSend();
       duckdb::vector<duckdb::Value> params;
       co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
     } catch (const std::exception& ex) {
@@ -237,6 +238,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunStatement(
     duckdb::unique_ptr<duckdb::SQLStatement> statement) final {
     try {
+      KickSend();
       auto& conn = Connection();
       co_return co_await Drive(
         conn.Submit(std::move(statement), MaterializedQuery()));

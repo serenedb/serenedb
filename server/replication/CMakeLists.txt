@@ -11,5 +11,3 @@ target_sources(
         subscription_engine.cpp
         sync_session.cpp
 )
-
-target_link_libraries(sereneserver PRIVATE libpq)

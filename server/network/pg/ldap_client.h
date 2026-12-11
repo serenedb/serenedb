@@ -21,19 +21,17 @@
 #pragma once
 
 #include <chrono>
-#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
 #include <string>
 #include <string_view>
-#include <yaclib/coro/task.hpp>
 
 #include "network/pg/hba.h"
 
 namespace sdb::network::pg {
 
-yaclib::Task<std::string> LdapLogin(asio_ns::io_context& io,
-                                    const hba::LdapOptions& options,
-                                    std::string_view user,
-                                    std::string_view password,
-                                    std::chrono::milliseconds timeout);
+std::string LdapLogin(irs::network::IoExecutor& io,
+                      const hba::LdapOptions& options, std::string_view user,
+                      std::string_view password,
+                      std::chrono::milliseconds timeout);
 
 }  // namespace sdb::network::pg

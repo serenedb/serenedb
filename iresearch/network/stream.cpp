@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <iresearch/network/await.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
@@ -441,43 +442,29 @@ bool Stream::FailErrno(std::string_view what, int error) {
 }
 
 template<typename Arm>
+asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
+                                       size_t& bytes, bool& expired) {
+  const auto waited = AwaitIo(
+    _socket.get_executor(), std::forward<Arm>(arm), [this] { Cancel(); },
+    deadline);
+  expired = waited.timed_out;
+  bytes = waited.bytes;
+  return waited.ec;
+}
+
+template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
-  SDB_ASSERT(!IoThreadPool::OnIoThread());
-  struct Completion {
-    absl::Notification done;
-    asio_ns::error_code ec;
-    size_t bytes = 0;
-  } completion;
-  arm([&completion](const asio_ns::error_code& ec, size_t n) {
-    completion.ec = ec;
-    completion.bytes = n;
-    completion.done.Notify();
-  });
   auto deadline = _deadline;
   if (_stall != Clock::duration::max()) {
     deadline = std::min(deadline, Clock::now() + _stall);
   }
-  {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    if (deadline == Clock::time_point::max()) {
-      completion.done.WaitForNotification();
-    } else if (!completion.done.WaitForNotificationWithTimeout(
-                 absl::FromChrono(deadline - Clock::now()))) {
-      absl::Notification cancelled;
-      asio_ns::post(_socket.get_executor(), [&] {
-        Cancel();
-        cancelled.Notify();
-      });
-      cancelled.WaitForNotification();
-      completion.done.WaitForNotification();
-      if (completion.ec == asio_ns::error::operation_aborted) {
-        _timed_out = true;
-        completion.ec = asio_ns::error::timed_out;
-      }
-    }
+  bool expired = false;
+  const auto ec = AwaitUntil(std::forward<Arm>(arm), deadline, bytes, expired);
+  if (expired) {
+    _timed_out = true;
+    return asio_ns::error::timed_out;
   }
-  bytes = completion.bytes;
-  return completion.ec;
+  return ec;
 }
 
 bool Stream::Connect(std::string_view host, uint16_t port) {
@@ -503,9 +490,13 @@ bool Stream::Connect(std::string_view host, uint16_t port) {
 }
 
 asio_ns::error_code Stream::Open(
-  const asio_ns::generic::stream_protocol::endpoint& endpoint) {
+  const asio_ns::generic::stream_protocol::endpoint& endpoint,
+  const asio_ns::generic::stream_protocol::endpoint* local) {
   asio_ns::error_code ec;
   _socket.open(endpoint.protocol(), ec);
+  if (!ec && local != nullptr) {
+    _socket.bind(*local, ec);
+  }
   if (!ec) {
     size_t unused = 0;
     ec = Await(
@@ -522,6 +513,19 @@ asio_ns::error_code Stream::Open(
     _socket.close(ignored);
   }
   return ec;
+}
+
+bool Stream::Connect(const asio_ns::ip::tcp::endpoint& remote,
+                     const asio_ns::ip::address& local) {
+  Close();
+  const asio_ns::generic::stream_protocol::endpoint from{
+    asio_ns::ip::tcp::endpoint{local, 0}};
+  const auto ec =
+    Open(asio_ns::generic::stream_protocol::endpoint{remote}, &from);
+  return !ec || Fail(absl::StrCat("Failed to connect to ",
+                                  remote.address().to_string(), " from ",
+                                  local.to_string()),
+                     ec);
 }
 
 bool Stream::ConnectUnix(std::string_view path) {
@@ -830,6 +834,70 @@ bool Stream::Settle() {
     }
   }
   return true;
+}
+
+bool Stream::WaitReadable(Clock::time_point until) {
+  if (_input_begin != _input_end ||
+      (_ssl != nullptr && SSL_has_pending(_ssl) == 1)) {
+    return true;
+  }
+  asio_ns::error_code ec;
+  if (_socket.available(ec) != 0 || ec) {
+    return true;
+  }
+  if (until <= Clock::now()) {
+    return false;
+  }
+  {
+    absl::MutexLock lock{&_wake_mutex};
+    if (std::exchange(_woken, false)) {
+      return false;
+    }
+  }
+  size_t ignored = 0;
+  bool expired = false;
+  ec = AwaitUntil(
+    [&](auto&& handler) {
+      _socket.async_wait(
+        asio_ns::socket_base::wait_read,
+        [handler = std::forward<decltype(handler)>(handler)](
+          const asio_ns::error_code& code) mutable { handler(code, 0); });
+      absl::MutexLock lock{&_wake_mutex};
+      _waiting = true;
+      if (_woken) {
+        PostWakeCancel();
+      }
+    },
+    until, ignored, expired);
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&_wake_mutex};
+  _waiting = false;
+  _wake_mutex.Await(absl::Condition(
+    +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
+  if (!expired && ec != asio_ns::error::operation_aborted) {
+    return true;
+  }
+  _woken = false;
+  return false;
+}
+
+void Stream::Wake() {
+  absl::MutexLock lock{&_wake_mutex};
+  _woken = true;
+  if (_waiting) {
+    PostWakeCancel();
+  }
+}
+
+void Stream::PostWakeCancel() {
+  ++_wake_cancels;
+  asio_ns::post(_socket.get_executor(), [this] {
+    absl::MutexLock lock{&_wake_mutex};
+    if (_waiting) {
+      Cancel();
+    }
+    --_wake_cancels;
+  });
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {

@@ -332,7 +332,6 @@ yaclib::Task<> HttpSession::Serve() {
       if (close) {
         break;
       }
-      KickSend();
 
       if (pinned_body != 0) {
         _recv.Consume(pinned_body);

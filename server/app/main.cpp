@@ -22,6 +22,7 @@
 #include <absl/base/config.h>
 #include <pthread.h>
 
+#include <csignal>
 #include <cstddef>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -50,6 +51,7 @@ void SetLargeThreadStackSize() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  std::signal(SIGPIPE, SIG_IGN);
   irs::CheckCpuFeatures(argv[0]);
   sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();

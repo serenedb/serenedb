@@ -42,20 +42,6 @@
       "paths": ["third_party/brotli"]
     },
     {
-      "name": "CityHash",
-      "url": "https://github.com/google/cityhash",
-      "license": "MIT",
-      "files": ["third_party/clickhouse-cpp/clickhouse/cityhash/COPYING"],
-      "paths": ["third_party/clickhouse-cpp/clickhouse/cityhash"]
-    },
-    {
-      "name": "clickhouse-cpp",
-      "url": "https://github.com/ClickHouse/clickhouse-cpp",
-      "license": "Apache-2.0",
-      "files": ["third_party/clickhouse-cpp/LICENSE"],
-      "paths": ["third_party/clickhouse-cpp"]
-    },
-    {
       "name": "cmark-gfm",
       "url": "https://github.com/github/cmark-gfm",
       "license": "BSD-2-Clause",
@@ -418,13 +404,6 @@
       "paths": ["third_party/OpenBLAS/lapack-netlib"]
     },
     {
-      "name": "libpq",
-      "url": "https://www.postgresql.org",
-      "license": "PostgreSQL",
-      "files": ["third_party/postgres/COPYRIGHT"],
-      "paths": ["third_party/libpq-cmake", "third_party/postgres"]
-    },
-    {
       "name": "libxml2",
       "url": "https://gitlab.gnome.org/GNOME/libxml2",
       "license": "MIT",
@@ -500,6 +479,12 @@
       "license": "Zlib",
       "files": ["third_party/pdqsort/LICENSE"],
       "paths": ["third_party/pdqsort"]
+    },
+    {
+      "name": "PostgreSQL",
+      "url": "https://www.postgresql.org",
+      "license": "PostgreSQL",
+      "files": ["resources/licenses/postgresql/COPYRIGHT"]
     },
     {
       "name": "RE2",

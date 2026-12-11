@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -180,9 +181,11 @@ class Exchange {
 
   size_t TakeBuffered(std::span<char> into) noexcept;
   bool ReadExactly(std::span<char> into);
+  size_t ReadSome(std::span<char> into);
   bool NextPieces(std::span<const std::span<const char>>& pieces);
 
   bool Done();
+  void Fail();
   bool Failed();
   void Abort() noexcept;
   Result Finish();
@@ -191,6 +194,7 @@ class Exchange {
   bool Attempt();
   void Adopt(std::unique_ptr<Connection> connection) noexcept;
   void Drop(bool keep) noexcept;
+  bool Logged() const;
   void Log();
 
   const Request& _request;
@@ -204,6 +208,7 @@ class Exchange {
   uint64_t _body_size = 0;
   std::unique_ptr<Connection> _connection;
   std::optional<Head> _head;
+  std::vector<std::pair<std::string, std::string>> _head_headers;
   Body _body = Body::None;
   Result _result;
   bool _finished = false;
@@ -263,6 +268,26 @@ Result Send(const Request& request, const Options& options, Handler& handler) {
   }
   return exchange.Finish();
 }
+
+class BodyReader {
+ public:
+  BodyReader(const Request& request, const Options& options)
+    : _exchange{request, options} {}
+
+  bool Open();
+  const Head& GetHead() const noexcept { return _exchange.GetHead(); }
+  ptrdiff_t Read(std::span<char> into);
+  Result Finish() { return _exchange.Finish(); }
+
+ private:
+  detail::Exchange _exchange;
+  detail::Body _body = detail::Body::None;
+  uint64_t _left = 0;
+  std::span<const std::span<const char>> _pieces;
+  std::span<const char> _piece;
+  bool _done = false;
+  bool _failed = false;
+};
 
 struct Response {
   uint16_t status = 0;

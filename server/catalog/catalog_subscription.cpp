@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -282,6 +283,16 @@ void RequirePasswordOption(const duckdb::RoleAccess& role,
   }
 }
 
+irs::pg::ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
+  try {
+    return irs::pg::ParseConnInfo(conninfo, use_defaults);
+  } catch (const irs::SqlException& ex) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("invalid connection string syntax: ", ex.message()));
+  }
+}
+
 void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
                      bool must_use_password) {
   if (irs::pg::NamesServerFiles(conninfo) &&
@@ -294,8 +305,7 @@ void RequireConnInfo(const duckdb::RoleAccess& role, std::string_view conninfo,
       ERR_DETAIL("Only roles with privileges of the \"pg_read_server_files\" "
                  "role may use the passfile, service and SSL file options."));
   }
-  if (must_use_password &&
-      irs::pg::ParseConnInfo(conninfo, false).password.empty()) {
+  if (must_use_password && ParseConnInfo(conninfo, false).password.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
                     ERR_MSG("password is required"),
                     ERR_DETAIL("Non-superuser subscriptions must set a "
@@ -312,18 +322,18 @@ std::string PublicationList(const duckdb::vector<std::string>& publications) {
 
 replication::PublisherResult CallPublisher(
   ConnectionContext& conn_ctx, const duckdb::CreateSubscriptionInfo& info,
-  replication::PublisherCall::Body body) {
+  absl::FunctionRef<bool(irs::pg::Connection&)> body) {
   auto& context = conn_ctx;
   const auto owner = info.permissions.owner;
   const bool superuser = duckdb::Role(context, owner).is_superuser;
-  auto conninfo = irs::pg::ParseConnInfo(info.conninfo, superuser);
+  auto conninfo = ParseConnInfo(info.conninfo, superuser);
   if (conninfo.user.empty()) {
     conninfo.user = RolesOf(&context)->NameOf(owner);
   }
   const bool require_password = info.password_required && !superuser;
   return replication::CallPublisher(
     conninfo, info.GetQualifiedName().Name().GetIdentifierName(),
-    require_password, std::move(body));
+    require_password, body);
 }
 
 [[noreturn]] void ThrowNotConnected(
@@ -357,47 +367,43 @@ std::string OtherOriginQuery(const duckdb::CreateSubscriptionInfo& info) {
 std::vector<duckdb::SubscriptionRelation> FetchRelations(
   ConnectionContext& conn_ctx, const duckdb::CreateSubscriptionInfo& info,
   bool copy_data) {
-  std::vector<replication::PublisherRow> publications;
-  std::vector<replication::PublisherRow> tables;
-  std::vector<replication::PublisherRow> other_origins;
+  irs::pg::Result publications;
+  irs::pg::Result tables;
+  irs::pg::Result other_origins;
   const bool check_origin = copy_data && info.origin == "none";
   bool listed = false;
-  auto result = CallPublisher(
-    conn_ctx, info,
-    [&](replication::PublisherCall& call) -> yaclib::Task<bool> {
-      if (!co_await call.Query(
-            absl::StrCat("SELECT t.pubname FROM\n"
-                         " pg_catalog.pg_publication t WHERE\n"
-                         " t.pubname IN (",
-                         PublicationList(info.publications), ")"),
-            &publications)) {
-        co_return false;
-      }
-      listed = true;
-      if (check_origin &&
-          !co_await call.Query(OtherOriginQuery(info), &other_origins)) {
-        co_return false;
-      }
-      const auto list = PublicationList(info.publications);
-      if (call.ServerVersion() >= 16) {
-        co_return co_await call.Query(
-          absl::StrCat("SELECT DISTINCT n.nspname, c.relname, gpt.attrs\n"
-                       "  FROM pg_class c\n"
-                       "  JOIN pg_namespace n ON n.oid = c.relnamespace\n"
-                       "  JOIN (SELECT (pg_get_publication_tables(VARIADIC "
-                       "array_agg(pubname::text))).*\n"
-                       "          FROM pg_publication WHERE pubname IN (",
-                       list, ")) AS gpt ON gpt.relid = c.oid"),
-          &tables);
-      }
-      co_return co_await call.Query(
-        absl::StrCat("SELECT DISTINCT t.schemaname, t.tablename",
-                     call.ServerVersion() >= 15 ? ", t.attnames" : "",
-                     "\n  FROM pg_catalog.pg_publication_tables t\n"
-                     " WHERE t.pubname IN (",
-                     list, ")"),
+  auto result = CallPublisher(conn_ctx, info, [&](irs::pg::Connection& call) {
+    if (!call.Execute(absl::StrCat("SELECT t.pubname FROM\n"
+                                   " pg_catalog.pg_publication t WHERE\n"
+                                   " t.pubname IN (",
+                                   PublicationList(info.publications), ")"),
+                      &publications)) {
+      return false;
+    }
+    listed = true;
+    if (check_origin && !call.Execute(OtherOriginQuery(info), &other_origins)) {
+      return false;
+    }
+    const auto list = PublicationList(info.publications);
+    if (call.ServerVersion() >= 16) {
+      return call.Execute(
+        absl::StrCat("SELECT DISTINCT n.nspname, c.relname, gpt.attrs\n"
+                     "  FROM pg_class c\n"
+                     "  JOIN pg_namespace n ON n.oid = c.relnamespace\n"
+                     "  JOIN (SELECT (pg_get_publication_tables(VARIADIC "
+                     "array_agg(pubname::text))).*\n"
+                     "          FROM pg_publication WHERE pubname IN (",
+                     list, ")) AS gpt ON gpt.relid = c.oid"),
         &tables);
-    });
+    }
+    return call.Execute(
+      absl::StrCat("SELECT DISTINCT t.schemaname, t.tablename",
+                   call.ServerVersion() >= 15 ? ", t.attnames" : "",
+                   "\n  FROM pg_catalog.pg_publication_tables t\n"
+                   " WHERE t.pubname IN (",
+                   list, ")"),
+      &tables);
+  });
   const auto name = info.GetQualifiedName().Name().GetIdentifierName();
   if (!result.connected) {
     ThrowNotConnected(name, result);
@@ -413,9 +419,12 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
   }
   std::vector<std::string> missing;
   for (const auto& publication : info.publications) {
-    if (absl::c_none_of(publications, [&](const auto& row) {
-          return !row.empty() && row[0] == publication;
-        })) {
+    bool found = false;
+    for (size_t row = 0; !found && row < publications.Rows(); ++row) {
+      found = publications.Columns() != 0 && !publications.IsNull(row, 0) &&
+              publications.Value(row, 0) == publication;
+    }
+    if (!found) {
       missing.push_back(absl::StrCat("\"", publication, "\""));
     }
   }
@@ -428,9 +437,10 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
                                   : " do not exist on the publisher")));
   }
   std::vector<std::string> origin_publications;
-  for (const auto& row : other_origins) {
-    if (!row.empty() && row[0]) {
-      origin_publications.push_back(absl::StrCat("\"", *row[0], "\""));
+  for (size_t row = 0; row < other_origins.Rows(); ++row) {
+    if (other_origins.Columns() != 0 && !other_origins.IsNull(row, 0)) {
+      origin_publications.push_back(
+        absl::StrCat("\"", other_origins.Value(row, 0), "\""));
     }
   }
   if (!origin_publications.empty()) {
@@ -455,33 +465,36 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
   auto& context = conn_ctx;
   const auto database = duckdb::DatabaseManager::GetDefaultDatabase(context);
   std::vector<duckdb::SubscriptionRelation> relations;
-  relations.reserve(tables.size());
+  relations.reserve(tables.Rows());
   irs::containers::FlatHashSet<std::pair<std::string_view, std::string_view>>
     seen;
-  seen.reserve(tables.size());
-  for (const auto& row : tables) {
-    if (row.size() < 2 || !row[0] || !row[1]) {
+  seen.reserve(tables.Rows());
+  for (size_t row = 0; row < tables.Rows(); ++row) {
+    if (tables.Columns() < 2 || tables.IsNull(row, 0) ||
+        tables.IsNull(row, 1)) {
       continue;
     }
-    if (!seen.emplace(*row[0], *row[1]).second) {
+    const auto schema = tables.Value(row, 0);
+    const auto table_name = tables.Value(row, 1);
+    if (!seen.emplace(schema, table_name).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot use different column lists for table \"", *row[0], ".",
-                *row[1], "\" in different publications"));
+        ERR_MSG("cannot use different column lists for table \"", schema, ".",
+                table_name, "\" in different publications"));
     }
     auto table = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
       context,
       duckdb::QualifiedName::FromCatalogSchema(
-        database, {duckdb::Identifier{*row[0]}}, duckdb::Identifier{*row[1]}),
+        database, {duckdb::Identifier{schema}}, duckdb::Identifier{table_name}),
       duckdb::OnEntryNotFound::RETURN_NULL);
     if (!table) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-        ERR_MSG("relation \"", *row[0], ".", *row[1], "\" does not exist"));
+        ERR_MSG("relation \"", schema, ".", table_name, "\" does not exist"));
     }
     relations.push_back(
-      {.schema = *row[0],
-       .table = *row[1],
+      {.schema = std::string{schema},
+       .table = std::string{table_name},
        .sync_id = duckdb::DatabaseManager::Get(context).NextOid()});
   }
   return relations;
@@ -489,20 +502,18 @@ std::vector<duckdb::SubscriptionRelation> FetchRelations(
 
 void CreateSlot(ConnectionContext& conn_ctx,
                 const duckdb::CreateSubscriptionInfo& info) {
-  auto result =
-    CallPublisher(conn_ctx, info,
-                  [&](replication::PublisherCall& call) -> yaclib::Task<bool> {
-                    auto command = absl::StrCat(
-                      "CREATE_REPLICATION_SLOT ",
-                      pg::QuoteIdentifier(info.slot_name), " LOGICAL pgoutput");
-                    if (call.ServerVersion() >= 15) {
-                      absl::StrAppend(&command, " (SNAPSHOT 'nothing'",
-                                      info.failover ? ", FAILOVER" : "", ")");
-                    } else {
-                      command.append(" NOEXPORT_SNAPSHOT");
-                    }
-                    co_return co_await call.Query(command);
-                  });
+  auto result = CallPublisher(conn_ctx, info, [&](irs::pg::Connection& call) {
+    auto command =
+      absl::StrCat("CREATE_REPLICATION_SLOT ",
+                   pg::QuoteIdentifier(info.slot_name), " LOGICAL pgoutput");
+    if (call.ServerVersion() >= 15) {
+      absl::StrAppend(&command, " (SNAPSHOT 'nothing'",
+                      info.failover ? ", FAILOVER" : "", ")");
+    } else {
+      command.append(" NOEXPORT_SNAPSHOT");
+    }
+    return call.Execute(command, nullptr);
+  });
   if (!result.connected) {
     ThrowNotConnected(info.GetQualifiedName().Name().GetIdentifierName(),
                       result);
@@ -519,13 +530,12 @@ void CreateSlot(ConnectionContext& conn_ctx,
 
 void DropSlot(ConnectionContext& conn_ctx,
               const duckdb::CreateSubscriptionInfo& info) {
-  auto result =
-    CallPublisher(conn_ctx, info,
-                  [&](replication::PublisherCall& call) -> yaclib::Task<bool> {
-                    co_return co_await call.Query(absl::StrCat(
-                      "DROP_REPLICATION_SLOT ",
-                      pg::QuoteIdentifier(info.slot_name), " WAIT"));
-                  });
+  auto result = CallPublisher(conn_ctx, info, [&](irs::pg::Connection& call) {
+    return call.Execute(
+      absl::StrCat("DROP_REPLICATION_SLOT ",
+                   pg::QuoteIdentifier(info.slot_name), " WAIT"),
+      nullptr);
+  });
   if (!result.connected) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CONNECTION_FAILURE),
@@ -549,13 +559,13 @@ void DropSlot(ConnectionContext& conn_ctx,
 
 void AlterSlotFailover(ConnectionContext& conn_ctx,
                        const duckdb::CreateSubscriptionInfo& info) {
-  auto result = CallPublisher(
-    conn_ctx, info,
-    [&](replication::PublisherCall& call) -> yaclib::Task<bool> {
-      co_return co_await call.Query(absl::StrCat(
-        "ALTER_REPLICATION_SLOT ", pg::QuoteIdentifier(info.slot_name),
-        " ( FAILOVER ", info.failover ? "true" : "false", " )"));
-    });
+  auto result = CallPublisher(conn_ctx, info, [&](irs::pg::Connection& call) {
+    return call.Execute(
+      absl::StrCat("ALTER_REPLICATION_SLOT ",
+                   pg::QuoteIdentifier(info.slot_name), " ( FAILOVER ",
+                   info.failover ? "true" : "false", " )"),
+      nullptr);
+  });
   if (!result.connected) {
     ThrowNotConnected(info.GetQualifiedName().Name().GetIdentifierName(),
                       result);

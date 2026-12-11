@@ -64,11 +64,14 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	}
 	query += ")";
 
-	PostgresResult pg_res(PQExecute(context, query.c_str()));
-	auto result = pg_res.res;
-	if (!result || PQresultStatus(result) != PGRES_COPY_IN) {
-		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error("Failed to prepare COPY \"" + query + "\": " + string(error));
+	{
+		TaskScheduler::BlockingScope blocking;
+		auto start = std::chrono::steady_clock::now();
+		const bool ok = GetConn().StartCopyIn(query);
+		LogQuery(context, query, start);
+		if (!ok) {
+			throw std::runtime_error("Failed to prepare COPY \"" + query + "\": " + GetConn().ErrorText());
+		}
 	}
 	if (state.format == PostgresCopyFormat::BINARY) {
 		// binary copy requires a header
@@ -80,12 +83,8 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 
 void PostgresConnection::CopyData(data_ptr_t buffer, idx_t size) {
 	TaskScheduler::BlockingScope blocking;
-	int result;
-	do {
-		result = PQputCopyData(GetConn(), (const char *)buffer, int(size));
-	} while (result == 0);
-	if (result == -1) {
-		throw InternalException("Error during PQputCopyData: %s", PQerrorMessage(GetConn()));
+	if (!GetConn().PutCopyData(std::string_view(char_ptr_cast(buffer), size))) {
+		throw InternalException("Error during COPY data: %s", GetConn().ErrorText());
 	}
 }
 
@@ -111,16 +110,8 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 	}
 
 	TaskScheduler::BlockingScope blocking;
-	auto result_code = PQputCopyEnd(GetConn(), nullptr);
-	if (result_code != 1) {
-		throw InternalException("Error during PQputCopyEnd: %s", PQerrorMessage(GetConn()));
-	}
-	// fetch the query result to check for errors
-	PostgresResult pg_res(PQgetResult(GetConn()));
-	auto result = pg_res.res;
-	if (!result || PQresultStatus(result) != PGRES_COMMAND_OK) {
-		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error("Failed to copy data: " + string(error));
+	if (!GetConn().EndCopyIn(nullptr)) {
+		throw std::runtime_error("Failed to copy data: " + GetConn().ErrorText());
 	}
 }
 

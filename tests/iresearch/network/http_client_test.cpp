@@ -217,6 +217,60 @@ TEST(HttpClientTest, TimesOutAndFailsToConnect) {
     << result.error;
 }
 
+TEST(HttpClientTest, ReadsBodiesAsTheyArrive) {
+  Server server{[](const std::string& head, const std::string&) {
+    if (head.starts_with("POST /chunked ")) {
+      return Reply{
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"};
+    }
+    if (head.starts_with("POST /empty ")) {
+      return Reply{"HTTP/1.1 204 No Content\r\n\r\n"};
+    }
+    if (head.starts_with("POST /cut ")) {
+      return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort", true};
+    }
+    if (head.starts_with("POST /late ")) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{300});
+    }
+    return Reply{Ok("hello world")};
+  }};
+  const auto read = [&](std::string_view path, const Options& options) {
+    const auto url = server.Url(path);
+    const Request request{.method = Method::Post, .url = url};
+    BodyReader reader{request, options};
+    std::string body;
+    if (!reader.Open()) {
+      return std::pair{body, reader.Finish()};
+    }
+    EXPECT_NE(reader.GetHead().status, 0);
+    char piece[3];
+    for (ptrdiff_t got; (got = reader.Read(piece)) > 0;) {
+      body.append(piece, static_cast<size_t>(got));
+    }
+    EXPECT_LE(reader.Read(piece), 0);
+    return std::pair{body, reader.Finish()};
+  };
+  for (const auto* path : {"/length", "/chunked", "/empty"}) {
+    const auto [body, result] = read(path, Fast());
+    EXPECT_EQ(body, std::string_view{path} == "/empty" ? "" : "hello world");
+    EXPECT_TRUE(result.error.empty()) << result.error;
+  }
+  EXPECT_EQ(server.Accepted(), 1);
+
+  const auto [cut, failed] = read("/cut", Fast());
+  EXPECT_EQ(cut, "short");
+  EXPECT_EQ(failed.error, "Connection closed before the end of the body");
+
+  auto options = Fast();
+  options.retries = 0;
+  options.timeout = std::chrono::milliseconds{100};
+  EXPECT_EQ(read("/late", options).second.error, "Timeout was reached");
+  options.timeout = std::chrono::milliseconds{0};
+  options.connect_timeout = std::chrono::milliseconds{0};
+  EXPECT_EQ(read("/late", options).first, "hello world");
+}
+
 TEST(HttpClientTest, ReconnectsWhenThePooledConnectionDied) {
   Server server{[](const std::string&, const std::string&) {
     return Reply{Ok("once"), true};

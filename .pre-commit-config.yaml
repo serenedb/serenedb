@@ -14,7 +14,6 @@ exclude: |
     autocomplete|
     avro|
     catalog|
-    clickhouse|
     common|
     core_functions|
     database_connector|

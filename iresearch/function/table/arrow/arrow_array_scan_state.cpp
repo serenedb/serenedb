@@ -48,7 +48,8 @@ bool ArrowArrayScanState::CacheOutdated(ArrowArray *dictionary) const {
 		// Already cached, not outdated
 		return false;
 	}
-	return true;
+	return !arrow_dictionary || dictionary->buffers != arrow_dictionary->buffers ||
+	       dictionary->length != arrow_dictionary->length || dictionary->offset != arrow_dictionary->offset;
 }
 
 Vector &ArrowArrayScanState::GetDictionary() {

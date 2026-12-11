@@ -35,7 +35,6 @@
 #include <iresearch/network/asio_awaitable.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/network/socket.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -71,16 +70,7 @@ struct AcceptorOptions {
   std::string unix_group;
 };
 
-template<typename Session>
-constexpr bool UnixSession() {
-  if constexpr (requires { Session::kSocketKind; }) {
-    return Session::kSocketKind == irs::network::SocketKind::Unix;
-  } else {
-    return false;
-  }
-}
-
-template<typename Session, bool kUnix = UnixSession<Session>()>
+template<typename Session, bool kUnix = false>
 class Acceptor final
   : public AcceptorBase,
     public std::enable_shared_from_this<Acceptor<Session, kUnix>> {

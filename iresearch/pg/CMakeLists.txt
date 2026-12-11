@@ -1,1 +1,4 @@
-target_sources(iresearch PRIVATE conninfo.cpp handshake.cpp scram.cpp wire.cpp)
+target_sources(
+    iresearch
+    PRIVATE client.cpp conninfo.cpp handshake.cpp scram.cpp wire.cpp
+)

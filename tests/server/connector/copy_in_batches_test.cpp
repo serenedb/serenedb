@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -38,11 +39,6 @@
 #include <thread>
 #include <tuple>
 #include <vector>
-#include <yaclib/async/future.hpp>
-#include <yaclib/coro/coro.hpp>
-#include <yaclib/coro/future.hpp>
-#include <yaclib/coro/on.hpp>
-#include <yaclib/runtime/fair_thread_pool.hpp>
 
 #include "iresearch/common/fault_points.hpp"
 #include "pg/copy_batch_builder.h"
@@ -290,7 +286,7 @@ TEST(PgCopyInBatches, NextReadsInOrderUntilFinish) {
 TEST(PgCopyInBatches, WaitingConsumerSignalsStarvationUntilPush) {
   CopyInBatches queue;
   std::atomic<size_t> starved{0};
-  queue.OnStarve([&] { ++starved; });
+  queue.OnWake([&] { ++starved; });
   EXPECT_FALSE(queue.Starving());
   std::thread consumer{[&] {
     auto batch = queue.Next();
@@ -417,7 +413,6 @@ TEST(PgCopyInBatches, DroppedLeaseMarksItsBatchDone) {
   auto moved = std::move(first);
   EXPECT_FALSE(first);
   second.Reset();
-  queue.ResetSpace();
   EXPECT_FALSE(queue.NeedSpace());
   queue.Push(MakeBatch("f"), {});
   EXPECT_TRUE(queue.NeedSpace());
@@ -455,18 +450,35 @@ TEST(PgCopyInBatches, NextBlocksUntilPush) {
   consumer.join();
 }
 
-yaclib::Future<> Produce(CopyInBatches& queue, yaclib::IExecutor& io,
-                         size_t count) {
-  co_await yaclib::On(io);
-  for (size_t i = 0; i < count; ++i) {
-    if (queue.NeedSpace()) {
-      co_await queue.SpaceReady(io);
-      queue.ResetSpace();
+class SpaceWaiter {
+ public:
+  explicit SpaceWaiter(CopyInBatches& queue) : _queue{queue} {
+    queue.OnWake([this] {
+      absl::MutexLock lock{&_mutex};
+      _woken = true;
+    });
+  }
+
+  void Wait() {
+    while (_queue.NeedSpace()) {
+      absl::MutexLock lock{&_mutex};
+      _mutex.Await(absl::Condition{&_woken});
+      _woken = false;
     }
+  }
+
+ private:
+  CopyInBatches& _queue;
+  absl::Mutex _mutex;
+  bool _woken = false;
+};
+
+void Produce(CopyInBatches& queue, SpaceWaiter& space, size_t count) {
+  for (size_t i = 0; i < count; ++i) {
+    space.Wait();
     queue.Push(MakeBatch(std::to_string(i)), {});
   }
   queue.Finish();
-  co_return {};
 }
 
 TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
@@ -474,7 +486,7 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
   constexpr size_t kConsumers = 4;
   for (int round = 0; round < 20; ++round) {
     CopyInBatches queue{4};
-    yaclib::FairThreadPool io{1};
+    SpaceWaiter space{queue};
     std::vector<std::vector<uint64_t>> seen(kConsumers);
     std::vector<std::thread> consumers;
     for (size_t c = 0; c < kConsumers; ++c) {
@@ -489,12 +501,10 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
         }
       });
     }
-    std::ignore = Produce(queue, io, kBatches).Get();
+    Produce(queue, space, kBatches);
     for (auto& consumer : consumers) {
       consumer.join();
     }
-    io.Stop();
-    io.Wait();
     std::vector<int> count(kBatches);
     for (const auto& seqs : seen) {
       for (const auto seq : seqs) {
@@ -508,22 +518,17 @@ TEST(PgCopyInBatches, ParallelConsumersSeeEveryBatchOnce) {
   }
 }
 
-yaclib::Future<> ProduceStream(CopyInBatches& queue, yaclib::IExecutor& io,
-                               std::string_view data, uint64_t seed) {
-  co_await yaclib::On(io);
+void ProduceStream(CopyInBatches& queue, SpaceWaiter& space,
+                   std::string_view data, uint64_t seed) {
   std::mt19937_64 rng{seed};
   for (size_t at = 0; at < data.size();) {
-    if (queue.NeedSpace()) {
-      co_await queue.SpaceReady(io);
-      queue.ResetSpace();
-    }
+    space.Wait();
     const auto size = std::min<size_t>(1 + rng() % 512, data.size() - at);
     queue.Push(MakeBatch(std::string{data.substr(at, size)}), {});
     at += size;
     std::this_thread::yield();
   }
   queue.Finish();
-  co_return {};
 }
 
 void ReadConcurrently(bool viewed) {
@@ -535,8 +540,8 @@ void ReadConcurrently(bool viewed) {
   const size_t region = data.size() / kReaders;
   for (uint64_t round = 0; round < 20; ++round) {
     CopyInBatches queue{8};
+    SpaceWaiter space{queue};
     sdb::pg::CopyInStream stream{queue, 4};
-    yaclib::FairThreadPool io{1};
     std::vector<std::thread> readers;
     for (size_t r = 0; r < kReaders; ++r) {
       readers.emplace_back([&, r] {
@@ -570,12 +575,10 @@ void ReadConcurrently(bool viewed) {
         }
       });
     }
-    std::ignore = ProduceStream(queue, io, data, round).Get();
+    ProduceStream(queue, space, data, round);
     for (auto& reader : readers) {
       reader.join();
     }
-    io.Stop();
-    io.Wait();
   }
 }
 

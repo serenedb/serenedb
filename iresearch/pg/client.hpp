@@ -1,0 +1,212 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iresearch/common/message_buffer.hpp>
+#include <iresearch/pg/conninfo.hpp>
+#include <iresearch/pg/handshake.hpp>
+#include <iresearch/utils/pg/sql_error.hpp>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace irs::network {
+
+class Stream;
+
+}  // namespace irs::network
+namespace irs::pg {
+
+struct Field {
+  std::string name;
+  uint32_t table = 0;
+  int16_t column = 0;
+  uint32_t type = 0;
+  int16_t size = 0;
+  int32_t modifier = -1;
+  int16_t format = 0;
+};
+
+class Result {
+ public:
+  size_t Rows() const noexcept { return _rows; }
+  size_t Columns() const noexcept { return _fields.size(); }
+  const Field& GetField(size_t column) const noexcept {
+    return _fields[column];
+  }
+  std::span<const Field> Fields() const noexcept { return _fields; }
+  std::span<const uint32_t> ParameterTypes() const noexcept {
+    return _parameter_types;
+  }
+  bool HasRows() const noexcept { return _described; }
+  bool IsNull(size_t row, size_t column) const noexcept {
+    return _cells[row * _fields.size() + column].size < 0;
+  }
+  std::string_view Value(size_t row, size_t column) const noexcept {
+    const auto& cell = _cells[row * _fields.size() + column];
+    return cell.size < 0 ? std::string_view{}
+                         : std::string_view{_data}.substr(
+                             cell.offset, static_cast<size_t>(cell.size));
+  }
+  std::string_view RowData() const noexcept { return _data; }
+  std::string_view CommandTag() const noexcept { return _tag; }
+  int64_t AffectedRows() const noexcept;
+
+  void Clear() noexcept;
+
+ private:
+  friend class Connection;
+
+  struct Cell {
+    uint32_t offset;
+    int32_t size;
+  };
+
+  bool AddRow(std::string_view payload);
+  void Describe(std::string_view payload);
+  void ClearRows() noexcept;
+
+  std::vector<Field> _fields;
+  std::vector<uint32_t> _parameter_types;
+  std::vector<Cell> _cells;
+  std::string _data;
+  std::string _tag;
+  size_t _rows = 0;
+  bool _described = false;
+};
+
+struct Parameters {
+  std::span<const uint32_t> types;
+  std::span<const std::string_view> values;
+  std::span<const int16_t> formats;
+};
+
+enum class CopyStatus : uint8_t {
+  Data,
+  Done,
+  Failed,
+  Pending,
+};
+
+using Deadline = std::chrono::steady_clock::time_point;
+inline constexpr Deadline kNoWait = Deadline::min();
+inline constexpr Deadline kForever = Deadline::max();
+
+class Connection {
+ public:
+  Connection();
+  ~Connection();
+
+  Connection(const Connection&) = delete;
+  Connection& operator=(const Connection&) = delete;
+
+  bool Connect(const ConnInfo& conninfo, const StartupOptions& options);
+  bool Reset();
+  void Close() noexcept;
+  bool IsOpen() const noexcept;
+  void Interrupt() noexcept;
+  void Wake() noexcept;
+
+  const SqlErrorData& Error() const noexcept { return _error; }
+  const std::string& ErrorText() const noexcept { return _text; }
+
+  char TransactionStatus() const noexcept { return _transaction; }
+  std::string_view Parameter(std::string_view name) const noexcept {
+    return FindParameter(_parameters, name);
+  }
+  int ServerVersion() const noexcept { return _server_version; }
+  const std::string& PeerAddress() const noexcept { return _address; }
+  const ConnHost& Host() const noexcept { return _host; }
+
+  bool Execute(std::string_view sql, Result* result);
+  bool Execute(std::string_view sql, std::vector<Result>& results);
+  bool Execute(std::string_view sql, const Parameters& parameters,
+               int16_t result_format, Result& result);
+  bool Describe(std::string_view sql, Result& result);
+
+  bool StartCopyOut(std::string_view sql);
+  bool StartCopyBoth(std::string_view sql);
+  CopyStatus NextCopyData(std::string_view& data, Deadline until);
+
+  bool StartCopyIn(std::string_view sql);
+  bool PutCopyData(std::string_view data);
+  bool EndCopyIn(Result* result);
+  bool Flush();
+
+ private:
+  Outcome Attempt(const ConnInfo& conninfo, const ConnHost& host,
+                  Encryption encryption);
+  bool Open(const ConnHost& host);
+  bool NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
+                    bool& plain);
+  Outcome RunHandshake(const ConnInfo& conninfo, const ConnHost& host,
+                       bool tls);
+  Outcome CheckSession(const ConnInfo& conninfo, const ConnHost& host);
+  void Configure(const ConnInfo& conninfo);
+  bool Begin();
+  bool StartCopy(std::string_view sql, char expected);
+  bool TakeFrame(char& type, std::string_view& payload);
+  bool Fill();
+  bool ReadFrame(char& type, std::string_view& payload);
+  bool Collect(std::string_view query, Result* result,
+               std::vector<Result>* results, char* copy);
+  bool Lost(bool sending);
+  void ConnectFailed(std::string_view identity, std::string message,
+                     int errcode);
+  void ServerError(std::string_view body, std::string_view query);
+  void ClientError(int errcode, std::string message);
+  void ResetError() noexcept;
+
+  std::unique_ptr<network::Stream> _stream;
+  duckdb::message::Buffer _out{1 << 10, 1 << 20};
+  size_t _flushed = 0;
+  std::unique_ptr<char[]> _in;
+  size_t _capacity = 0;
+  size_t _begin = 0;
+  size_t _end = 0;
+  std::optional<ConnInfo> _conninfo;
+  StartupOptions _options;
+  std::vector<ServerParameter> _parameters;
+  ConnHost _host;
+  std::string _address;
+  std::string _query;
+  SqlErrorData _error;
+  std::string _text;
+  int _server_version = 0;
+  char _transaction = 0;
+  char _copy = 0;
+  bool _broken = false;
+  std::atomic<bool> _interrupted = false;
+  absl::Mutex _socket_mutex;
+  int _socket ABSL_GUARDED_BY(_socket_mutex) = -1;
+};
+
+}  // namespace irs::pg

@@ -22,17 +22,17 @@
 
 #include <chrono>
 #include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_executor.hpp>
 #include <string>
 #include <string_view>
-#include <yaclib/coro/task.hpp>
 
 namespace sdb::network::pg {
 
 std::string ParseIdentResponse(std::string_view response);
 
-yaclib::Task<std::string> QueryIdent(asio_ns::io_context& io,
-                                     asio_ns::ip::tcp::endpoint local,
-                                     asio_ns::ip::tcp::endpoint remote,
-                                     std::chrono::milliseconds timeout);
+std::string QueryIdent(irs::network::IoExecutor& io,
+                       const asio_ns::ip::tcp::endpoint& local,
+                       const asio_ns::ip::tcp::endpoint& remote,
+                       std::chrono::milliseconds timeout);
 
 }  // namespace sdb::network::pg

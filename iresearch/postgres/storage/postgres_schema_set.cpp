@@ -74,11 +74,10 @@ FROM pg_namespace
 ${CONDITION}
 ORDER BY oid;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		absl::StrAppend(&condition, "WHERE pg_namespace.nspname IN (",
-		                PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
-	}
+	const auto condition =
+	    schemas.empty()
+	        ? string()
+	        : absl::StrCat("WHERE pg_namespace.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
@@ -90,10 +89,9 @@ WHERE schema_name NOT IN ('information_schema', 'pg_catalog', 'pg_toast')
 ${CONDITION}
 ORDER BY schema_name;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		absl::StrAppend(&condition, "AND schema_name IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
-	}
+	const auto condition =
+	    schemas.empty() ? string()
+	                    : absl::StrCat("AND schema_name IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 

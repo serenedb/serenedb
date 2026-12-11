@@ -260,6 +260,13 @@ static unique_ptr<FunctionData> PGQueryBind(ClientContext &context, TableFunctio
 	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
 }
 
+static unique_ptr<FunctionData> PGExecuteBind(ClientContext &context, TableFunctionBindInput &input,
+                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
+	auto result = PGQueryBindInternal(context, input, return_types, names, /*lookup=*/false);
+	result->Cast<PostgresBindData>().plain_query = true;
+	return result;
+}
+
 static unique_ptr<FunctionData> PGLookupBind(ClientContext &context, TableFunctionBindInput &input,
                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
 	return PGQueryBindInternal(context, input, return_types, names, /*lookup=*/true);
@@ -305,7 +312,7 @@ PostgresQueryFunction::PostgresQueryFunction()
 }
 
 PostgresExecuteFunction::PostgresExecuteFunction()
-    : TableFunction("postgres_execute", PostgresQuerySignature(false), nullptr, PGQueryBind) {
+    : TableFunction("postgres_execute", PostgresQuerySignature(false), nullptr, PGExecuteBind) {
 	required_capability = RoleCapability::Superuser;
 	PostgresScanFunction scan_function;
 	init_global = scan_function.init_global;

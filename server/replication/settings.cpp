@@ -20,9 +20,12 @@
 
 #include "replication/settings.h"
 
+#include <algorithm>
 #include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <string_view>
+#include <thread>
 
 #include "query/config.h"
 #include "query/config_variable_names.h"
@@ -55,6 +58,14 @@ int64_t WalRetrieveRetryIntervalMillis() {
 
 uint32_t MaxSyncWorkersPerSubscription() {
   return Global(kMaxSyncWorkersPerSubscriptionSetting).GetValue<uint32_t>();
+}
+
+uint32_t DefaultMaxLogicalReplicationWorkers() {
+  const uint64_t threads = std::max(std::thread::hardware_concurrency(), 1U);
+  const uint64_t spare = duckdb::TaskScheduler::MAX_WORKERS > threads
+                           ? duckdb::TaskScheduler::MAX_WORKERS - threads
+                           : 0;
+  return static_cast<uint32_t>(spare > 2 ? (spare - 1) / 2 : 1);
 }
 
 }  // namespace sdb::replication

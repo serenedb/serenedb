@@ -5,6 +5,13 @@ timeout	status	retry	workers
 1min	10s	5s	2
 
 
+query
+SELECT current_setting('max_logical_replication_workers')::integer BETWEEN 1 AND 511 AS slots;
+----
+slots
+t
+
+
 skipif pg-wire-extended
 statement ok
 SET wal_receiver_timeout = '60000';

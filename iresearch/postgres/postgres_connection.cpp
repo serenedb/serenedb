@@ -54,7 +54,7 @@ bool PostgresConnection::Run(optional_ptr<ClientContext> context, const string &
 	TaskScheduler::BlockingScope blocking;
 	auto start = std::chrono::steady_clock::now();
 	auto &conn = GetConn();
-	const bool ok = params.Empty()
+	const bool ok = params.Empty() && result_format == 0
 	                    ? conn.Execute(query, &result)
 	                    : conn.Execute(query, params.Bind(), static_cast<int16_t>(result_format), result);
 	LogQuery(context, query, start);

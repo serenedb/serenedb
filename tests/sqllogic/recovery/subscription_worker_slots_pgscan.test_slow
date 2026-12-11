@@ -1,0 +1,175 @@
+control substitution on
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rws_${__DATABASE__} (TYPE postgres);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name IN (''rsub_rws_a'', ''rsub_rws_b'')');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP PUBLICATION IF EXISTS rsub_rws_a_pub');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP PUBLICATION IF EXISTS rsub_rws_b_pub');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP TABLE IF EXISTS rsub_rws_a_rows, rsub_rws_b_rows');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'CREATE TABLE rsub_rws_a_rows (id integer PRIMARY KEY)');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'CREATE TABLE rsub_rws_b_rows (id integer PRIMARY KEY)');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'CREATE PUBLICATION rsub_rws_a_pub FOR TABLE rsub_rws_a_rows');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'CREATE PUBLICATION rsub_rws_b_pub FOR TABLE rsub_rws_b_rows');
+
+onlyif serenedb
+statement ok
+CREATE TABLE rsub_rws_a_rows (id INTEGER PRIMARY KEY);
+
+onlyif serenedb
+statement ok
+CREATE TABLE rsub_rws_b_rows (id INTEGER PRIMARY KEY);
+
+onlyif serenedb
+statement ok
+SET GLOBAL max_logical_replication_workers = 1;
+
+onlyif serenedb
+query
+SHOW max_logical_replication_workers;
+----
+max_logical_replication_workers
+1
+
+onlyif serenedb
+statement ok
+CREATE SUBSCRIPTION rsub_rws_a CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_rws_a_pub WITH (copy_data = false);
+
+onlyif serenedb
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('rws_${__DATABASE__}', 'SELECT 1 FROM pg_replication_slots WHERE slot_name = ''rsub_rws_a'' AND active');
+----
+n
+1
+
+onlyif serenedb
+statement ok
+CREATE SUBSCRIPTION rsub_rws_b CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' PUBLICATION rsub_rws_b_pub WITH (copy_data = false);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'INSERT INTO rsub_rws_b_rows VALUES (1)');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'INSERT INTO rsub_rws_a_rows VALUES (1)');
+
+onlyif serenedb
+query ok retry 80 backoff 250ms
+SELECT count(*) AS n FROM rsub_rws_a_rows;
+----
+n
+1
+
+sleep 1s
+
+onlyif serenedb
+query
+SELECT subname, count(pid) AS workers FROM pg_stat_subscription WHERE subname IN ('rsub_rws_a', 'rsub_rws_b') GROUP BY subname ORDER BY subname;
+----
+subname	workers
+rsub_rws_a	1
+rsub_rws_b	0
+
+onlyif serenedb
+query
+SELECT (SELECT count(*) FROM rsub_rws_b_rows) AS b_rows, (SELECT count(*) FROM postgres_query('rws_${__DATABASE__}', 'SELECT 1 FROM pg_replication_slots WHERE slot_name = ''rsub_rws_b'' AND active')) AS b_active;
+----
+b_rows	b_active
+0	0
+
+onlyif serenedb
+statement ok
+ALTER SUBSCRIPTION rsub_rws_a DISABLE;
+
+onlyif serenedb
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM rsub_rws_b_rows;
+----
+n
+1
+
+onlyif serenedb
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM postgres_query('rws_${__DATABASE__}', 'SELECT 1 FROM pg_replication_slots WHERE slot_name IN (''rsub_rws_a'', ''rsub_rws_b'') AND active');
+----
+n
+1
+
+onlyif serenedb
+statement ok
+SET GLOBAL max_logical_replication_workers = 2;
+
+onlyif serenedb
+statement ok
+ALTER SUBSCRIPTION rsub_rws_a ENABLE;
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'INSERT INTO rsub_rws_a_rows VALUES (2)');
+
+onlyif serenedb
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM rsub_rws_a_rows;
+----
+n
+2
+
+onlyif serenedb
+statement ok
+RESET GLOBAL max_logical_replication_workers;
+
+onlyif serenedb
+query
+SELECT current_setting('max_logical_replication_workers')::integer > 2 AS restored;
+----
+restored
+t
+
+onlyif serenedb
+statement ok
+DROP SUBSCRIPTION rsub_rws_a;
+
+onlyif serenedb
+statement ok
+DROP SUBSCRIPTION rsub_rws_b;
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP PUBLICATION rsub_rws_a_pub');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP PUBLICATION rsub_rws_b_pub');
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('rws_${__DATABASE__}', 'DROP TABLE rsub_rws_a_rows, rsub_rws_b_rows');
+
+onlyif serenedb
+statement ok
+DETACH rws_${__DATABASE__};

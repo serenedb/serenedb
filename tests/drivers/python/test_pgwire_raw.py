@@ -591,6 +591,20 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
     conn.run_ok("DROP TABLE untyped_scale")
 
 
+def test_a_null_parameter_declared_numeric_is_a_bare_numeric(conn):
+    numeric_38_10 = ((38 << 16) | 10) + 4
+    for query, oid in (("SELECT $1", 1700), ("SELECT $1", 1231)):
+        conn.parse("", query, oids=(oid,))
+        conn.bind("", "", params=(None,))
+        conn.describe("P", "")
+        conn.execute("")
+        conn.sync()
+        msgs = conn.drain_to_ready()
+        assert not errors(msgs), errors(msgs)
+        assert row_description(msgs) == [("?column?", oid, numeric_38_10)]
+        assert all_fields(msgs) == [None]
+
+
 def test_an_untyped_token_list_parameter_is_text(conn):
     assert all_fields(_run_with(
         conn, "SELECT filter_tokens($1, lambda x: length(x) > 1)",

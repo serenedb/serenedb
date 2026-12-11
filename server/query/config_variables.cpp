@@ -70,6 +70,8 @@
 #include "pg/version.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "replication/settings.h"
+#include "replication/worker_slots.h"
 #include "search/engine.h"
 
 namespace sdb {
@@ -1776,6 +1778,28 @@ constexpr std::pair<std::string_view, VariableDescription>
         [] { return duckdb::Value::UINTEGER(2); },
         nullptr,
         nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
+      kMaxLogicalReplicationWorkersSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UINTEGER,
+        "How many logical replication workers run at once: each "
+        "subscription's apply worker and each table synchronization worker "
+        "takes one. Server-wide, superuser only.",
+        [] {
+          return duckdb::Value::UINTEGER(
+            replication::DefaultMaxLogicalReplicationWorkers());
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          replication::WorkerSlots::Get().SetLimit(value.GetValue<uint32_t>());
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          replication::WorkerSlots::Get().SetLimit(
+            replication::DefaultMaxLogicalReplicationWorkers());
+        },
         duckdb::SetScope::GLOBAL,
       },
     },

@@ -274,7 +274,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 	if (!bind_data->order_by_and_limit_bind_data.limit_clause.empty()) {
 		query += bind_data->order_by_and_limit_bind_data.limit_clause;
 	}
-	if (!bind_data->use_text_protocol && bind_data->params.Empty()) {
+	if (!bind_data->use_text_protocol && bind_data->params.Empty() && !bind_data->plain_query) {
 		query = StringUtil::Format(R"(COPY (%s) TO STDOUT (FORMAT "binary");)", query);
 	} else {
 		query += ";";
@@ -514,9 +514,11 @@ void PostgresLocalState::ScanChunk(ClientContext &context, const PostgresBindDat
 	idx_t output_offset = 0;
 	if (!reader) {
 		if (!bind_data.params.Empty()) {
-			reader = make_uniq<PostgresParamBinaryReader>(connection, column_ids, bind_data);
+			reader = make_uniq<PostgresQueryBinaryReader>(connection, column_ids, bind_data);
 		} else if (bind_data.use_text_protocol) {
 			reader = make_uniq<PostgresTextReader>(context, connection, column_ids, bind_data);
+		} else if (bind_data.plain_query) {
+			reader = make_uniq<PostgresQueryBinaryReader>(connection, column_ids, bind_data);
 		} else {
 			reader = make_uniq<PostgresBinaryReader>(connection, column_ids, bind_data);
 		}

@@ -72,6 +72,7 @@
 #include "pg/types/pg_lsn.h"
 #include "replication/repl_source.h"
 #include "replication/settings.h"
+#include "replication/worker_slots.h"
 
 namespace sdb::replication {
 namespace {
@@ -198,6 +199,7 @@ void PgReplicationClient::StopClient() noexcept {
   }
   Interrupt();
   _stream.Finish();
+  WorkerSlots::Get().Wake();
 }
 
 void PgReplicationClient::WaitStopped(
@@ -209,6 +211,10 @@ void PgReplicationClient::WaitStopped(
 }
 
 void PgReplicationClient::RunClient() {
+  if (!WorkerSlots::Get().Acquire(_interrupted)) {
+    return;
+  }
+  absl::Cleanup release = [] { WorkerSlots::Get().Release(1); };
   SDB_IF_FAILURE("publisher_slow_connect") {
     WaitStopped(std::chrono::seconds{3});
   }
@@ -254,10 +260,18 @@ bool PgReplicationClient::SyncTables() {
   }
   SDB_INFO(REPLICATION, "subscription '", _target.subscription_name,
            "' synchronizing ", _sync_tables.size(), " table(s)");
-  const auto workers =
+  const auto wanted = static_cast<uint32_t>(
     std::min<size_t>(std::max<uint64_t>(MaxSyncWorkersPerSubscription(), 1),
-                     _sync_tables.size());
-  return workers == 1 ? SyncSequential() : SyncParallel(workers);
+                     _sync_tables.size()));
+  if (wanted == 1) {
+    return SyncSequential();
+  }
+  auto workers = WorkerSlots::Get().TryAcquire(wanted);
+  if (workers < 2) {
+    WorkerSlots::Get().Release(std::exchange(workers, 0));
+  }
+  absl::Cleanup release = [&] { WorkerSlots::Get().Release(workers); };
+  return workers == 0 ? SyncSequential() : SyncParallel(workers);
 }
 
 bool PgReplicationClient::DescribeTables() {

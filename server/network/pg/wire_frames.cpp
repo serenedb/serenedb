@@ -97,6 +97,12 @@ IRS_FORCE_INLINE void WriteCString(message::Writer& w, std::string_view value) {
   w.Write(kNull);
 }
 
+template<typename... T>
+IRS_FORCE_INLINE void WriteBigEndian(message::Writer& w, T... values) {
+  auto* data = w.Alloc((sizeof(T) + ...));
+  ((absl::big_endian::Store(data, values), data += sizeof(T)), ...);
+}
+
 void WriteNoticeField(message::Writer& w, char tag, std::string_view value) {
   w.Write({&tag, 1});
   WriteCString(w, value);
@@ -342,16 +348,9 @@ void WriteRowDescription(message::Buffer& out, duckdb::ClientContext& context,
     WriteCString(w, names[i].GetIdentifierName());
     const auto type_info = sdb::pg::Logical2Pg(types[i]);
     const auto format = i < formats.size() ? formats[i] : default_format;
-    auto* field = w.Alloc(3 * kInt32 + 3 * kInt16);
-    absl::big_endian::Store32(field, 0);
-    absl::big_endian::Store16(field + kInt32, 0);
-    absl::big_endian::Store32(field + kInt32 + kInt16,
-                              sdb::pg::WireOid(type_info.oid));
-    absl::big_endian::Store16(field + 2 * kInt32 + kInt16, type_info.typlen);
-    absl::big_endian::Store32(field + 2 * kInt32 + 2 * kInt16,
-                              type_info.typmod);
-    absl::big_endian::Store16(field + 3 * kInt32 + 2 * kInt16,
-                              std::to_underlying(format));
+    WriteBigEndian(w, uint32_t{0}, int16_t{0}, sdb::pg::WireOid(type_info.oid),
+                   type_info.typlen, type_info.typmod,
+                   std::to_underlying(format));
   }
   prefix[0] = PQ_MSG_ROW_DESCRIPTION;
   absl::big_endian::Store32(

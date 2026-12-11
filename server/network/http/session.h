@@ -616,9 +616,10 @@ yaclib::Task<bool> HttpSession<Kind>::ReadBody(HttpRequest& request,
   const size_t head = _codec.HeadSize();
   const auto length = static_cast<size_t>(_codec.ContentLength());
   pinned = head + length;
+  message::ReadCursor cursor;
   for (;;) {
     const auto seen = _recv.ReadableEnd();
-    request.body = _recv.ReadableView(pinned);
+    request.body = _recv.ReadableView(pinned, cursor);
     if (!request.body.Empty()) {
       break;
     }

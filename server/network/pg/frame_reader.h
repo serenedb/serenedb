@@ -82,6 +82,8 @@ class FrameReader {
   // Linearization buffer for a frame that spans recv chunks (resized on demand,
   // reused across frames); the parser needs a contiguous payload.
   std::string _scratch;
+  // How far the frame that has not fully arrived was already walked.
+  message::ReadCursor _wait;
 };
 
 inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
@@ -112,7 +114,8 @@ inline Frame FrameReader::TryAssemble(FrameKind kind, uint32_t max_len) {
     if (length > max_len) {
       return Frame{.status = FrameStatus::TooLarge};
     }
-    if (const auto view = _recv.ReadableView(*total); !view.Empty()) {
+    if (const auto view = _recv.ReadableView(*total, _wait); !view.Empty()) {
+      _wait = {};
       const auto flat = view.Copy(_scratch);
       _recv.Consume(*total);
       const auto split = ParseFrame(flat, kind, max_len);

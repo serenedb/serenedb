@@ -107,26 +107,28 @@ SequenceView Buffer::ReadableView() noexcept {
 	return _consumed ? SequenceView {FirstReadable(), _consumed} : SequenceView {};
 }
 
-SequenceView Buffer::ReadableView(size_t length) noexcept {
+SequenceView Buffer::ReadableView(size_t length, ReadCursor &cursor) noexcept {
 	RefreshReadable();
 	if (length == 0 || !_consumed) {
 		return {};
 	}
-	const BufferOffset begin = FirstReadable();
-	const Chunk *chunk = begin.chunk;
-	size_t pos = begin.in_chunk;
+	if (!cursor.at) {
+		cursor = {FirstReadable(), length};
+	}
+	auto &[at, left] = cursor;
 	for (;;) {
-		const size_t available = ReadableEndOf(chunk, _consumed) - pos;
-		if (length <= available) {
-			return SequenceView {begin, BufferOffset {chunk, pos + length}};
+		const size_t available = ReadableEndOf(at.chunk, _consumed) - at.in_chunk;
+		if (left <= available) {
+			return SequenceView {FirstReadable(), BufferOffset {at.chunk, at.in_chunk + left}};
 		}
-		if (chunk == _consumed.chunk) {
+		left -= available;
+		if (at.chunk == _consumed.chunk) {
+			at.in_chunk += available;
 			return {};
 		}
-		length -= available;
-		chunk = chunk->Next();
-		D_ASSERT(chunk);
-		pos = chunk->GetBegin();
+		at.chunk = at.chunk->Next();
+		D_ASSERT(at.chunk);
+		at.in_chunk = at.chunk->GetBegin();
 	}
 }
 

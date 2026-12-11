@@ -341,3 +341,20 @@ TEST(MessageSequenceView, ReadableViewSkipsConsumedChunk) {
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView(4).begin()), "next");
   EXPECT_EQ(sdb::message::AsChars(*buffer.ReadableView().begin()), "next");
 }
+
+TEST(MessageSequenceView, ReadableViewResumesFromCursor) {
+  sdb::message::Buffer buffer{16, 16};
+  Write(buffer, "0123");
+  buffer.Consume(2);
+  const std::string_view rest = "456789abcdefghijklmnopqrstuvwxyz";
+  sdb::message::ReadCursor cursor;
+  std::string scratch;
+  for (size_t i = 0; i < rest.size(); i += 3) {
+    EXPECT_TRUE(buffer.ReadableView(35, cursor).Empty());
+    Write(buffer, rest.substr(i, 3));
+  }
+  EXPECT_TRUE(buffer.ReadableView(35, cursor).Empty());
+  Write(buffer, "!");
+  EXPECT_EQ(buffer.ReadableView(35, cursor).Copy(scratch),
+            "23456789abcdefghijklmnopqrstuvwxyz!");
+}

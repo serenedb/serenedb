@@ -16,6 +16,7 @@ target_sources(
         log_flags.cpp
         parallel_for.cpp
         pg/error_mapping.cpp
+        regex_pool.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp

@@ -65,7 +65,7 @@ ByPhrase MakePhraseFilter(irs::field_id field, DictRef dict,
 
 QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
                        score_t boost,
-                       const std::shared_ptr<const re2::RE2>& matcher,
+                       const std::shared_ptr<const RegexPool>& matcher,
                        field_id store_field_id, QueryBuilder::ptr&& approx) {
   if (!approx || QueryBuilder::IsEmpty(*approx)) {
     return QueryBuilder::Empty();
@@ -344,7 +344,8 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
   }
   auto options = RegexpOptions(syntax, bytes);
   options.set_valid_utf8(!bytes && !analyzer.BinaryTerms());
-  auto re = std::make_shared<const re2::RE2>(ViewCast<char>(regexp), options);
+  options.set_thread_safe(false);
+  auto re = std::make_unique<const re2::RE2>(ViewCast<char>(regexp), options);
   if (!re->ok()) {
     if (re->error_code() == re2::RE2::ErrorPatternTooLarge) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -354,7 +355,7 @@ ByWildcardNGramOptions::ByWildcardNGramOptions(
     grams.clear();
     return;
   }
-  matcher = std::move(re);
+  matcher = std::make_shared<const RegexPool>(std::move(re));
 }
 
 }  // namespace irs

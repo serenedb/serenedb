@@ -65,6 +65,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -353,11 +354,10 @@ duckdb::unique_ptr<duckdb::Expression> PushdownTsDictCall(
     const auto output =
       index->ResolveTermType(index->TermField(col_id), element);
     if (output != duckdb::LogicalTypeId::VARCHAR) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(fn, "(): column has no text term dictionary"),
-        ERR_HINT("its terms are ", duckdb::LogicalTypeIdToString(output),
-                 ", which ts_dict_raw_agg returns"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(fn, "(): column has no text term dictionary"),
+                      ERR_HINT("its terms are ", magic_enum::enum_name(output),
+                               ", which ts_dict_raw_agg returns"));
     }
   }
   return MakeTsDictAggregate(
@@ -1030,6 +1030,24 @@ bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
       found = found || ContainsTSQueryExpr(child);
     });
   return found;
+}
+
+duckdb::unique_ptr<duckdb::Expression> NotNullOf(
+  duckdb::unique_ptr<duckdb::Expression> filter) {
+  duckdb::unique_ptr<duckdb::Expression> column;
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundColumnRefExpression>(
+    filter, [&](duckdb::BoundColumnRefExpression&,
+                duckdb::unique_ptr<duckdb::Expression>& ref) {
+      if (!column) {
+        column = std::move(ref);
+      }
+    });
+  SDB_ASSERT(column);
+  auto not_null = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+    duckdb::ExpressionType::OPERATOR_IS_NOT_NULL, duckdb::LogicalType::BOOLEAN);
+  not_null->GetChildrenMutable().push_back(std::move(column));
+  return not_null;
 }
 
 // The implicit rewrites below are only sound for a bare `SELECT <aggs> FROM
@@ -2172,6 +2190,9 @@ class TsDictFilterClaim {
       _multi_term[i] = multi_tok;
       _row_origin[i] = source_ref;
       if (!term_level) {
+        if (_bind_data.search.filter) {
+          continue;
+        }
         if (auto one = ClaimConjunct(_filters[i], _getters.getter,
                                      _getters.expr_getter)) {
           _where_and->Add(std::move(one), irs::Occur::Must);
@@ -2187,6 +2208,11 @@ class TsDictFilterClaim {
       for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
         const auto& req = _bind_data.ts_dict.requests[f];
         if (IsCompilableAcceptorOn(*one, req.field_id)) {
+          if (req.having_filter ||
+              (_bind_data.search.filter && EnumeratedFieldCount() > 1 &&
+               _row_origin[i] && !_multi_term[i])) {
+            break;
+          }
           if (!_having_and[f]) {
             _having_and[f] = std::make_unique<irs::BooleanFilter>();
           }
@@ -2195,6 +2221,10 @@ class TsDictFilterClaim {
             _row_origin[i] || (EnumeratedFieldCount() == 1 && !req.nulls);
           _routes[i] =
             exact ? TsDictRoute::HavingFast : TsDictRoute::PostFilter;
+          if (!exact && (ContainsTSQueryExpr(*_filters[i]) ||
+                         connector::ContainsIndexOnlyPredicate(*_filters[i]))) {
+            _filters[i] = NotNullOf(std::move(_filters[i]));
+          }
           break;
         }
       }
@@ -2320,12 +2350,11 @@ class TsDictFilterClaim {
       const auto output = _bind_data.relation.inverted_config->ResolveTermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
       if (output != duckdb::LogicalTypeId::VARCHAR) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
-                  "post-filters over text terms only"),
-          ERR_HINT("the column's dictionary produces ",
-                   duckdb::LogicalTypeIdToString(output), " tokens"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("ts_dict_agg() WHERE evaluates scalar "
+                                "post-filters over text terms only"),
+                        ERR_HINT("the column's dictionary produces ",
+                                 magic_enum::enum_name(output), " tokens"));
       }
     }
     const auto kind = req.bytes ? TsDictColumn::TermRaw : TsDictColumn::Term;

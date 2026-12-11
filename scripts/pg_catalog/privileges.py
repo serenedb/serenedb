@@ -111,6 +111,7 @@ def generate(gen):
         '',
         '#include <array>',
         '#include <limits>',
+        '#include <magic_enum/magic_enum.hpp>',
         '#include <string_view>',
         '#include <type_traits>',
         '',
@@ -237,6 +238,11 @@ def generate(gen):
         '}',
         '',
         '} // namespace duckdb',
+        '',
+        'template <>',
+        'struct magic_enum::customize::enum_range<duckdb::AclMode> {',
+        '\tstatic constexpr bool is_flags = true;',
+        '};',
     ]
     gen.write_path(PRIVILEGES, lines)
 

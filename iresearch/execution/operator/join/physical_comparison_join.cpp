@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
@@ -30,7 +30,7 @@ PhysicalComparisonJoin::PhysicalComparisonJoin(PhysicalPlan &physical_plan, Logi
 
 InsertionOrderPreservingMap<string> PhysicalComparisonJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Join Type"] = EnumUtil::ToString(join_type);
+	result["Join Type"] = magic_enum::enum_name(join_type);
 	string condition_info;
 	for (idx_t i = 0; i < conditions.size(); i++) {
 		auto &join_condition = conditions[i];

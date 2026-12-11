@@ -16,7 +16,6 @@
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/common/enum_util.hpp"
 
 namespace duckdb {
 

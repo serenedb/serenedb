@@ -16,6 +16,8 @@
 #include "iresearch/common/unordered_set.hpp"
 #include "iresearch/common/typedefs.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 // Note: `LOG_` prefix is to avoid problems with DEBUG and ERROR macros, these are ToString-ed without the prefix
@@ -78,3 +80,26 @@ struct CachedLogConfig {
 };
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::LogLevel>(duckdb::LogLevel value) noexcept {
+	switch (value) {
+	case duckdb::LogLevel::LOG_TRACE:
+		return "TRACE";
+	case duckdb::LogLevel::LOG_DEBUG:
+		return "DEBUG";
+	case duckdb::LogLevel::LOG_INFO:
+		return "INFO";
+	case duckdb::LogLevel::LOG_WARNING:
+		return "WARNING";
+	case duckdb::LogLevel::LOG_ERROR:
+		return "ERROR";
+	case duckdb::LogLevel::LOG_FATAL:
+		return "FATAL";
+	}
+	return default_tag;
+}
+
+} // namespace magic_enum

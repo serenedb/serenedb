@@ -67,6 +67,15 @@ bool RandomBytes(std::span<uint8_t> out) {
   return RAND_bytes(out.data(), static_cast<int>(out.size())) == 1;
 }
 
+Sha256Digest Sha256(std::string_view data) {
+  Sha256Digest digest{};
+  SHA256_CTX sha{};
+  SHA256_Init(&sha);
+  SHA256_Update(&sha, data.data(), data.size());
+  SHA256_Final(digest.data(), &sha);
+  return digest;
+}
+
 std::string SaslPrep(std::string_view password) {
   // ASCII passthrough; full RFC 4013 NFKC normalization is a follow-up.
   return std::string{password};
@@ -300,8 +309,8 @@ bool VerifyCleartext(const Credential& stored, std::string_view username,
   if (stored.scram) {
     return VerifyCleartextAgainstScram(*stored.scram, password);
   }
-  return stored.md5 &&
-         VerifyCleartextAgainstMd5(*stored.md5, username, password);
+  return !stored.md5.empty() &&
+         VerifyCleartextAgainstMd5(stored.md5, username, password);
 }
 
 }  // namespace sdb::network

@@ -459,7 +459,7 @@ static idx_t MergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, MergeJoinGlo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", EnumUtil::ToString(lstate.sort_key_type));
+		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(lstate.sort_key_type));
 	}
 }
 
@@ -608,7 +608,7 @@ static idx_t MergeJoinComplexBlocks(const SortKeyType &sort_key_type, ChunkMerge
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(sort_key_type));
 	}
 }
 
@@ -739,7 +739,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(ExecutionConte
 			if (gstate.table->found_match) {
 				//	Absolute position of the block + start position inside that block
 				for (idx_t i = 0; i < result_count; i++) {
-					gstate.table->found_match[state.right_base + right_info.rhs[sel->get_index(i)]] = true;
+					StoreRacy(gstate.table->found_match[state.right_base + right_info.rhs[sel->get_index(i)]], true);
 				}
 			}
 			chunk.Verify(context.client.db);

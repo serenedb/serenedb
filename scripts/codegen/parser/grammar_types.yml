@@ -1256,13 +1256,6 @@ String:
     - SetNullability
     - MinValue
     - MaxValue
-    - IntType
-    - IntegerType
-    - SmallintType
-    - BigintType
-    - RealType
-    - BooleanType
-    - DoubleType
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexConcurrently
@@ -1560,6 +1553,13 @@ LogicalTypeId:
     - TimeOrTimestamp
     - TimeTypeId
     - TimestampTypeId
+    - IntType
+    - IntegerType
+    - SmallintType
+    - BigintType
+    - RealType
+    - BooleanType
+    - DoubleType
 
 ShowType:
   type: "ShowType"

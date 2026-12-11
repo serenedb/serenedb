@@ -46,7 +46,8 @@ struct CopyRowError {
 };
 
 [[noreturn]] void ThrowCopyRowError(const pg::CopyInTarget& target,
-                                    const CopyRowError& error, uint64_t line);
+                                    const CopyRowError& error,
+                                    std::string_view position);
 
 class BinaryCopyDecoder {
  public:

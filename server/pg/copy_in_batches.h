@@ -83,6 +83,9 @@ class CopyInBatches {
   void OnStarve(std::function<void()> callback) {
     _on_starve = std::move(callback);
   }
+  void OnWake(std::function<void()> callback) {
+    _on_wake = std::move(callback);
+  }
   void UsePool(message::ChunkPool* pool) noexcept { _pool = pool; }
   bool Starving() const;
   bool Pending() const;
@@ -140,6 +143,7 @@ class CopyInBatches {
   bool _space_waiter = false;
   yaclib::OneShotEvent _space;
   std::function<void()> _on_starve;
+  std::function<void()> _on_wake;
   message::ChunkPool* _pool = nullptr;
   std::atomic<uint64_t> _changes{0};
   std::atomic<int64_t> _last_push{0};

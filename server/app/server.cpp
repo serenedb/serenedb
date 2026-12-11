@@ -72,7 +72,7 @@ int Serve() {
   auto& runtime = irs::Runtime::Get();
   Storage storage{runtime, ReadStorageConfig()};
   {
-    replication::SubscriptionEngine subscriptions{runtime.IoPool()};
+    replication::SubscriptionEngine subscriptions;
     JobScheduler jobs{runtime};
     Server network{runtime.IoPool(), std::move(server_config)};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");

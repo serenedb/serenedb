@@ -201,6 +201,9 @@ void CopyInBatches::Abort() {
   Wake(waiters);
   if (space) {
     _space.Set();
+    if (_on_wake) {
+      _on_wake();
+    }
   }
 }
 
@@ -294,6 +297,9 @@ void CopyInBatches::Done(uint64_t seq) {
   }
   if (space) {
     _space.Set();
+    if (_on_wake) {
+      _on_wake();
+    }
   }
 }
 
@@ -315,6 +321,9 @@ std::vector<duckdb::InterruptState> CopyInBatches::TakeAllWaiters() {
 void CopyInBatches::Starve() const {
   if (_on_starve) {
     _on_starve();
+  }
+  if (_on_wake) {
+    _on_wake();
   }
 }
 

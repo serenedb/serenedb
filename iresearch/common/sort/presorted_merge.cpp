@@ -68,19 +68,12 @@ string_t View(const string &key) {
 
 class KeyEncoder {
 public:
-	KeyEncoder(const vector<LogicalType> &types_p, const vector<OrderModifiers> &modifiers_p, bool byte_keys_p)
-	    : types(types_p), modifiers(modifiers_p), byte_keys(byte_keys_p) {
+	KeyEncoder(const vector<LogicalType> &types_p, const vector<OrderModifiers> &modifiers_p)
+	    : types(types_p), modifiers(modifiers_p) {
 		chunk.Initialize(Allocator::DefaultAllocator(), types);
 	}
 
 	unique_ptr<Vector> Load(PresortedMergeReader &reader, idx_t begin, idx_t count) {
-		if (byte_keys) {
-			DataChunk bytes;
-			bytes.Initialize(Allocator::DefaultAllocator(), types, count);
-			reader.Read(begin, count, bytes);
-			bytes.data[0].Flatten();
-			return make_uniq<Vector>(std::move(bytes.data[0]));
-		}
 		chunk.Reset();
 		reader.Read(begin, count, chunk);
 		auto keys = make_uniq<Vector>(LogicalType::BLOB, count);
@@ -97,7 +90,6 @@ public:
 private:
 	const vector<LogicalType> &types;
 	const vector<OrderModifiers> &modifiers;
-	const bool byte_keys;
 	DataChunk chunk;
 };
 
@@ -117,13 +109,11 @@ bool Before(const KeyRow &a, const KeyRow &b) {
 
 class PartitionState : public PresortedPartitionState {
 public:
-	PartitionState(idx_t max_partitions_p, bool keep_equal_keys_p, idx_t inputs, bool sampling_p)
-	    : max_partitions(max_partitions_p), keep_equal_keys(keep_equal_keys_p), sampling(sampling_p), readers(inputs),
-	      sampled(inputs) {
+	PartitionState(idx_t max_partitions_p, idx_t inputs, bool sampling_p)
+	    : max_partitions(max_partitions_p), sampling(sampling_p), readers(inputs), sampled(inputs) {
 	}
 
 	const idx_t max_partitions;
-	const bool keep_equal_keys;
 	const bool sampling;
 	vector<unique_ptr<PresortedMergeReader>> readers;
 	vector<vector<KeyRow>> sampled;
@@ -158,9 +148,8 @@ struct Cursor {
 
 class CursorMerge : public PresortedMergeState {
 public:
-	CursorMerge(vector<Cursor> cursors_p, const vector<LogicalType> &types, const vector<OrderModifiers> &modifiers,
-	            bool byte_keys)
-	    : cursors(std::move(cursors_p)), encoder(types, modifiers, byte_keys), losers(cursors.size()) {
+	CursorMerge(vector<Cursor> cursors_p, const vector<LogicalType> &types, const vector<OrderModifiers> &modifiers)
+	    : cursors(std::move(cursors_p)), encoder(types, modifiers), losers(cursors.size()) {
 		done = cursors.empty();
 	}
 
@@ -369,15 +358,11 @@ PresortedMerge::PresortedMerge(vector<LogicalType> key_types_p, vector<OrderModi
 	D_ASSERT(key_types.size() == modifiers.size());
 }
 
-PresortedMerge::PresortedMerge(vector<shared_ptr<PresortedMergeInput>> inputs_p)
-    : key_types({LogicalType::BLOB}), inputs(std::move(inputs_p)), byte_keys(true) {
-}
-
 PresortedMerge::~PresortedMerge() {
 }
 
-void PresortedMerge::Partition(idx_t max_partitions, bool keep_equal_keys) {
-	const auto state = BeginPartition(max_partitions, keep_equal_keys);
+void PresortedMerge::Partition(idx_t max_partitions) {
+	const auto state = BeginPartition(max_partitions);
 	for (idx_t i = 0; i < inputs.size(); i++) {
 		Sample(*state, i);
 	}
@@ -388,12 +373,12 @@ void PresortedMerge::Partition(idx_t max_partitions, bool keep_equal_keys) {
 	EndPartition(*state);
 }
 
-unique_ptr<PresortedPartitionState> PresortedMerge::BeginPartition(idx_t max_partitions, bool keep_equal_keys) const {
+unique_ptr<PresortedPartitionState> PresortedMerge::BeginPartition(idx_t max_partitions) const {
 	idx_t total = 0;
 	for (const auto &input : inputs) {
 		total += input->Count();
 	}
-	return make_uniq<PartitionState>(max_partitions, keep_equal_keys, inputs.size(), max_partitions > 1 && total != 0);
+	return make_uniq<PartitionState>(max_partitions, inputs.size(), max_partitions > 1 && total != 0);
 }
 
 void PresortedMerge::Sample(PresortedPartitionState &state_p, idx_t input) const {
@@ -402,7 +387,7 @@ void PresortedMerge::Sample(PresortedPartitionState &state_p, idx_t input) const
 	if (!state.sampling || count == 0) {
 		return;
 	}
-	KeyEncoder encoder(key_types, modifiers, byte_keys);
+	KeyEncoder encoder(key_types, modifiers);
 	auto &reader = state.readers[input];
 	reader = inputs[input]->CreateReader();
 	const auto samples = MinValue(state.max_partitions * SAMPLES_PER_PARTITION, count);
@@ -446,13 +431,13 @@ void PresortedMerge::Locate(PresortedPartitionState &state_p, idx_t input) const
 	if (!reader) {
 		return;
 	}
-	KeyEncoder encoder(key_types, modifiers, byte_keys);
+	KeyEncoder encoder(key_types, modifiers);
 	const auto &own = state.sampled[input];
 	idx_t lo = 0;
 	for (idx_t s = 0; s < state.splits.size(); s++) {
 		const KeyRow &split = state.splits[s];
 		const auto before = [&](const KeyRow &row) {
-			return state.keep_equal_keys ? CompareKeys(View(row.key), View(split.key)) < 0 : Before(row, split);
+			return Before(row, split);
 		};
 		const auto first = std::partition_point(own.begin(), own.end(), before);
 		if (first != own.begin()) {
@@ -509,7 +494,7 @@ unique_ptr<PresortedMergeState> PresortedMerge::BeginMerge(idx_t partition) cons
 		cursor.reader = inputs[i]->CreateReader();
 		cursors.push_back(std::move(cursor));
 	}
-	return make_uniq<CursorMerge>(std::move(cursors), key_types, modifiers, byte_keys);
+	return make_uniq<CursorMerge>(std::move(cursors), key_types, modifiers);
 }
 
 bool PresortedMerge::Merge(PresortedMergeState &state, vector<PresortedRun> &runs, idx_t max_runs,

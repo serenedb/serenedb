@@ -209,6 +209,62 @@ void TermReaderImpl::SampleTerms(
   }
 }
 
+void TermReaderImpl::SampleKeys(
+  uint64_t step, uint64_t offset,
+  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
+  SDB_ASSERT(step != 0);
+  const uint32_t blocks = Blocks();
+  PinnedRange pinned;
+  const auto entries_of = [&](uint32_t block) -> uint64_t {
+    const uint64_t first = block == 0 ? FirstEntry() : 0;
+    const uint64_t stop = BlockEntries(Block(block, pinned));
+    if (stop <= first) {
+      Corrupted("block entry count", _meta.id);
+    }
+    return stop - first;
+  };
+  uint32_t block = 0;
+  uint64_t block_start = 0;
+  uint64_t block_entries = entries_of(0);
+  Cursor cursor{*this};
+  bool started = false;
+  uint64_t at = 0;
+  const auto move_to = [&](uint64_t rank) {
+    while (block_start + block_entries <= rank) {
+      block_start += block_entries;
+      if (++block == blocks) {
+        Corrupted("block entry count", _meta.id);
+      }
+      block_entries = entries_of(block);
+    }
+    if (!started || cursor.BlockIndex() != block) {
+      cursor.Start(block);
+      started = true;
+      at = block_start;
+    }
+    for (; at != rank; ++at) {
+      cursor.Advance();
+    }
+  };
+  bstring before;
+  for (uint64_t rank = 0, next = offset; rank < size();) {
+    while (next <= rank) {
+      next += step;
+    }
+    const uint64_t end = std::min<uint64_t>(next, size());
+    if (rank == 0) {
+      move_to(0);
+    } else {
+      move_to(rank - 1);
+      before.assign(cursor.Term());
+      cursor.Advance();
+      ++at;
+    }
+    visit(before, cursor.Term(), end - rank);
+    rank = end;
+  }
+}
+
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
   if (!Store().Mapped()) {
     return;

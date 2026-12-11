@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/sorting/presorted_merge.hpp>
 #include <vector>
 
 #include "iresearch/formats/term_reader.hpp"
@@ -30,7 +29,6 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -56,19 +54,18 @@ class CompoundTermIterator : public TermOnlyIterator {
     _term_iterator_mask.clear();
     _term_iterators.clear();
     _heads.clear();
-    _shared = nullptr;
-    _partition = 0;
+    _begin = {};
+    _end = {};
+    _ranged = false;
     _started = false;
   }
 
   void Add(const TermReader& reader, const DocRemap& remap);
 
-  void AddInput(const TermReader& reader, const DocRemap& remap,
-                const TermKeys& keys);
-
-  void Range(const duckdb::PresortedMerge& merge, size_t partition) noexcept {
-    _shared = &merge;
-    _partition = partition;
+  void Range(bytes_view begin, bytes_view end) noexcept {
+    _begin = begin;
+    _end = end;
+    _ranged = true;
   }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final {
@@ -88,7 +85,6 @@ class CompoundTermIterator : public TermOnlyIterator {
   struct TermIteratorImpl {
     SeekTermIterator::ptr it;
     const DocRemap* remap;
-    const TermKeys* keys;
     mutable TermPostings::ptr postings;
     uint64_t left = 0;
   };
@@ -105,14 +101,16 @@ class CompoundTermIterator : public TermOnlyIterator {
 
   void Start();
   void Advance(size_t input);
+  void Push(size_t input);
 
   bytes_view _current_term;
   const FieldMeta* _meta{};
   std::vector<size_t> _term_iterator_mask;
   std::vector<TermIteratorImpl> _term_iterators;
   std::vector<Head> _heads;
-  const duckdb::PresortedMerge* _shared = nullptr;
-  size_t _partition = 0;
+  bytes_view _begin;
+  bytes_view _end;
+  bool _ranged = false;
   bool _started = false;
   mutable Postings _doc_itr;
   ProgressTracker _progress;

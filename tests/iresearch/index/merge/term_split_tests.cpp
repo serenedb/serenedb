@@ -260,6 +260,63 @@ class TermSplitTest : public ::testing::Test {
     return Segments(_reader);
   }
 
+  void AddKeySegment(std::span<const std::string> keys) {
+    auto batch = _writer->Session();
+    for (const auto& key : keys) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", key};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+    }
+    _writer->Commit(batch);
+  }
+
+  void ExpectBalancedCuts(std::vector<std::string> terms, size_t parts) {
+    absl::c_sort(terms);
+    const auto inputs = Snapshot();
+    irs::DocRemap remap{irs::IResourceManager::gNoop};
+    std::vector<irs::SplitInput> split_inputs;
+    for (const auto* input : inputs) {
+      split_inputs.push_back({.terms = input->Field(kIdField), .remap = &remap});
+    }
+    const irs::MergeProgress progress;
+    irs::SplitDict split{
+      {.id = kIdField, .member = irs::DictMember::Strings},
+      irs::FieldProperties{.index_features = irs::IndexFeatures::None},
+      std::move(split_inputs),
+      parts,
+      irs::SplitDict::Target{
+        .fs = irs::DuckDBEngine::Instance().instance().GetInternalFileSystem(),
+        .root = "",
+        .norms = nullptr,
+        .scorer = nullptr,
+        .docs = 0,
+        .order = irs::MergedDocOrder::Concatenated,
+      },
+      progress};
+    for (size_t i = 0; i != inputs.size(); ++i) {
+      split.Sample(i);
+    }
+    split.Cut();
+    ASSERT_EQ(parts, split.PartCount());
+    const auto mean =
+      static_cast<double>(terms.size()) / static_cast<double>(parts);
+    for (size_t p = 0; p != parts; ++p) {
+      SCOPED_TRACE(testing::Message("part ") << p);
+      const auto begin = irs::ViewCast<char>(split.PartBegin(p));
+      const auto end = irs::ViewCast<char>(split.PartEnd(p));
+      EXPECT_EQ(p == 0, begin.empty());
+      EXPECT_EQ(p + 1 == parts, end.empty());
+      if (p != 0) {
+        EXPECT_LT(irs::ViewCast<char>(split.PartBegin(p - 1)), begin);
+      }
+      const auto first = absl::c_lower_bound(terms, begin);
+      const auto last =
+        end.empty() ? terms.end() : absl::c_lower_bound(terms, end);
+      EXPECT_NEAR(mean, static_cast<double>(last - first), mean / 4);
+    }
+  }
+
   irs::MergePlan& MakePlan(const tests::IndexDir& out,
                            std::span<const irs::SegmentView* const> inputs,
                            const std::vector<irs::SortKey>* spec = nullptr,
@@ -989,6 +1046,70 @@ TEST_F(TermSplitTest, ASplitFieldLeftWithOneTermMatchesTheOracle) {
   EXPECT_LE(2, TermParts(plan)[kIdField]);
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, CutsBalanceTermCountsWhateverTheTermLengths) {
+  const std::vector<size_t> sizes{40000, 12000, 3000, 500, 1};
+  std::mt19937_64 rng{7};
+  std::vector<std::string> terms;
+  Open();
+  for (size_t s = 0; s != sizes.size(); ++s) {
+    std::vector<std::string> keys;
+    for (size_t n = 0; n != sizes[s]; ++n) {
+      auto key = Key("k", n * sizes.size() + s);
+      if (2 * n >= sizes[s]) {
+        for (size_t c = 0; c != 300; ++c) {
+          key.push_back(Letter(rng()));
+        }
+      }
+      keys.push_back(std::move(key));
+    }
+    AddKeySegment(keys);
+    terms.insert(terms.end(), keys.begin(), keys.end());
+  }
+  ExpectBalancedCuts(std::move(terms), 8);
+}
+
+TEST_F(TermSplitTest, CutsBalanceInputsWhoseLongTermsComeFirst) {
+  constexpr size_t kInputs = 16;
+  std::mt19937_64 rng{13};
+  std::vector<std::string> terms;
+  Open();
+  for (size_t s = 0; s != kInputs; ++s) {
+    std::vector<std::string> keys;
+    for (size_t n = 0; n != 3000; ++n) {
+      if (2 * n < 3000) {
+        auto key = Key("a", n * kInputs + s);
+        for (size_t c = 0; c != 300; ++c) {
+          key.push_back(Letter(rng()));
+        }
+        keys.push_back(std::move(key));
+      } else {
+        keys.push_back(Key("b", n * kInputs + s));
+      }
+    }
+    AddKeySegment(keys);
+    terms.insert(terms.end(), keys.begin(), keys.end());
+  }
+  ExpectBalancedCuts(std::move(terms), 8);
+}
+
+TEST_F(TermSplitTest, CutsStayBalancedOverManyInputs) {
+  constexpr size_t kInputs = 64;
+  std::mt19937_64 rng{11};
+  std::vector<std::string> terms;
+  Open();
+  for (size_t s = 0; s != kInputs; ++s) {
+    std::vector<std::string> keys;
+    for (size_t n = 0; n != 3000; ++n) {
+      keys.push_back(Key("k", rng() % 100000 * kInputs + s));
+    }
+    absl::c_sort(keys);
+    keys.erase(std::ranges::unique(keys).begin(), keys.end());
+    AddKeySegment(keys);
+    terms.insert(terms.end(), keys.begin(), keys.end());
+  }
+  ExpectBalancedCuts(std::move(terms), 8);
 }
 
 TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {

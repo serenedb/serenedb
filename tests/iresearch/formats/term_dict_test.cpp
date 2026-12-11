@@ -1708,6 +1708,68 @@ TEST_P(TermDictTest, many_blocks) {
   AssertField(*reader, fields[0].entries);
 }
 
+TEST_P(TermDictTest, sampled_keys_land_a_step_of_terms_apart) {
+  std::mt19937 rng{29};
+  std::vector<irs::bstring> keys;
+  for (size_t i = 0; i != 30000; ++i) {
+    auto key = Bytes(absl::StrCat("w", absl::Dec(i, absl::kZeroPad5)));
+    if (i >= 15000) {
+      for (size_t c = 0; c != 200; ++c) {
+        key.push_back(static_cast<irs::byte_type>('a' + rng() % 26));
+      }
+    }
+    keys.push_back(std::move(key));
+  }
+  const Field fields[]{
+    {.id = 1, .entries = MakeEntries({Bytes("x"), Bytes("y"), Bytes("z")})},
+    {.id = 2, .entries = MakeEntries(std::move(keys))},
+    {.id = 3, .entries = MakeEntries({Bytes("false"), Bytes("true")})},
+  };
+  Write(fields);
+  const auto* reader = Get(2);
+  ASSERT_NE(nullptr, reader);
+  const auto& impl = Blocks(*reader);
+  const uint32_t blocks = impl.Blocks();
+  ASSERT_LT(64, blocks);
+  ASSERT_NE(0, impl.FirstEntry());
+  const auto& entries = fields[1].entries;
+  std::vector<uint64_t> block_terms(blocks);
+  for (const auto& entry : entries) {
+    ++block_terms[BlockOf(impl, entry.key)];
+  }
+  ASSERT_LT(4 * absl::c_min_element(block_terms)[0],
+            absl::c_max_element(block_terms)[0]);
+  struct Sampling {
+    uint64_t step = 0;
+    uint64_t offset = 0;
+  };
+  const Sampling samplings[]{
+    {1, 0}, {7, 3}, {13, 0}, {1000, 0}, {4285, 2000}, {100000, 7},
+  };
+  for (const auto& [step, offset] : samplings) {
+    SCOPED_TRACE(testing::Message("step ") << step << " offset " << offset);
+    std::vector<uint64_t> ranks{0};
+    for (uint64_t rank = offset; rank < entries.size(); rank += step) {
+      if (rank != 0) {
+        ranks.push_back(rank);
+      }
+    }
+    ranks.push_back(entries.size());
+    size_t sample = 0;
+    reader->SampleKeys(step, offset, [&](irs::bytes_view before,
+                                         irs::bytes_view key, uint64_t weight) {
+      ASSERT_LT(sample + 1, ranks.size());
+      const auto rank = ranks[sample++];
+      EXPECT_EQ(irs::bytes_view{entries[rank].key}, key);
+      EXPECT_EQ(rank == 0 ? irs::bytes_view{}
+                          : irs::bytes_view{entries[rank - 1].key},
+                before);
+      EXPECT_EQ(ranks[sample] - rank, weight);
+    });
+    EXPECT_EQ(ranks.size() - 1, sample);
+  }
+}
+
 TEST_P(TermDictTest, seeks_find_every_term_in_any_order) {
   std::vector<irs::bstring> keys;
   for (size_t i = 0; i != 30000; ++i) {

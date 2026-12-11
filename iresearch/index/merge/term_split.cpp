@@ -49,16 +49,6 @@ uint32_t CommonKeyWidth(std::span<const SplitInput> inputs) noexcept {
            : 0;
 }
 
-std::vector<duckdb::shared_ptr<TermKeys>> KeysOf(
-  std::span<const SplitInput> inputs) {
-  std::vector<duckdb::shared_ptr<TermKeys>> keys;
-  keys.reserve(inputs.size());
-  for (const auto& input : inputs) {
-    keys.push_back(duckdb::make_shared_ptr<TermKeys>(*input.terms));
-  }
-  return keys;
-}
-
 uint32_t Stride(uint32_t width) noexcept {
   return width <= term_dict::kMaxStride ? width : 0;
 }
@@ -73,12 +63,10 @@ class PartTerms final : public SplitTerms {
 
   TermOnlyIterator::ptr iterator() const final {
     _it.Reset(_dict.Meta());
-    const auto inputs = _dict.Inputs();
-    const auto keys = _dict.Keys();
-    for (size_t i = 0; i != inputs.size(); ++i) {
-      _it.AddInput(*inputs[i].terms, *inputs[i].remap, *keys[i]);
+    for (const auto& input : _dict.Inputs()) {
+      _it.Add(*input.terms, *input.remap);
     }
-    _it.Range(_dict.Merge(), _part);
+    _it.Range(_dict.PartBegin(_part), _dict.PartEnd(_part));
     return memory::to_managed<TermOnlyIterator>(_it);
   }
 
@@ -108,18 +96,21 @@ uint64_t TermVolume(const TermReader& terms) noexcept {
 }
 
 SplitDict::SplitDict(DictKey key, FieldProperties props,
-                     std::vector<SplitInput> inputs, const Target& target,
-                     const MergeProgress& progress)
+                     std::vector<SplitInput> inputs, size_t parts,
+                     const Target& target, const MergeProgress& progress)
   : _key{key},
     _meta{key.id, props.index_features},
     _props{props},
     _inputs{std::move(inputs)},
-    _keys{KeysOf(_inputs)},
-    _merge{duckdb::vector<duckdb::shared_ptr<duckdb::PresortedMergeInput>>(
-      _keys.begin(), _keys.end())},
+    _wanted{parts},
+    _samples(_inputs.size()),
     _target{target},
     _progress{progress},
     _docs{target.docs},
+    _terms{absl::c_accumulate(_inputs, uint64_t{0},
+                              [](uint64_t terms, const SplitInput& input) {
+                                return terms + input.terms->size();
+                              })},
     _volume{absl::c_accumulate(_inputs, uint64_t{0},
                                [](uint64_t volume, const SplitInput& input) {
                                  return volume + TermVolume(*input.terms);
@@ -132,25 +123,70 @@ SplitDict::~SplitDict() {
   }
 }
 
-void SplitDict::BeginPartition(size_t parts) {
-  _partition = _merge.BeginPartition(parts, true);
+void SplitDict::Sample(size_t input) {
+  const auto& terms = *_inputs[input].terms;
+  const uint64_t step =
+    std::max<uint64_t>(1, _terms / (kSamplesPerPart * _wanted));
+  const uint64_t offset =
+    step * (2 * input + 1) / (2 * static_cast<uint64_t>(_inputs.size()));
+  auto& samples = _samples[input];
+  terms.SampleKeys(
+    step, offset, [&](bytes_view before, bytes_view head, uint64_t weight) {
+      samples.push_back({
+        .key = bstring{head.substr(0, CommonPrefixLength(before, head) + 1)},
+        .terms = weight,
+      });
+    });
 }
 
-void SplitDict::Sample(size_t input) const {
-  _merge.Sample(*_partition, input);
-}
-
-void SplitDict::Split() const { _merge.Split(*_partition); }
-
-void SplitDict::Locate(size_t input) const {
-  _merge.Locate(*_partition, input);
-}
-
-size_t SplitDict::EndPartition() {
-  _merge.EndPartition(*_partition);
-  _partition.reset();
-  _parts.resize(_merge.PartitionCount());
-  return _parts.size();
+void SplitDict::Cut() {
+  struct Weighted {
+    bytes_view key;
+    size_t input;
+    double weight;
+  };
+  std::vector<Weighted> samples;
+  double total = 0;
+  for (size_t i = 0; i != _inputs.size(); ++i) {
+    for (const auto& sample : _samples[i]) {
+      const auto weight = static_cast<double>(sample.terms);
+      samples.push_back({.key = sample.key, .input = i, .weight = weight});
+      total += weight;
+    }
+  }
+  absl::c_sort(samples, [](const Weighted& lhs, const Weighted& rhs) {
+    return lhs.key < rhs.key;
+  });
+  const auto target = [&](size_t part) {
+    return total * static_cast<double>(part) / static_cast<double>(_wanted);
+  };
+  std::vector<double> last(_inputs.size());
+  double passed = 0;
+  double halves = 0;
+  size_t part = 1;
+  for (size_t i = 0; i != samples.size() && part < _wanted;) {
+    const auto key = samples[i].key;
+    auto end = i;
+    double own = 0;
+    for (; end != samples.size() && samples[end].key == key; ++end) {
+      own += last[samples[end].input];
+    }
+    const double before = passed - halves + own / 2;
+    if (before >= target(part)) {
+      _cuts.emplace_back(key);
+      while (part < _wanted && before >= target(part)) {
+        ++part;
+      }
+    }
+    for (; i != end; ++i) {
+      const auto& sample = samples[i];
+      passed += sample.weight;
+      halves += (sample.weight - last[sample.input]) / 2;
+      last[sample.input] = sample.weight;
+    }
+  }
+  _samples = {};
+  _parts.resize(_cuts.size() + 1);
 }
 
 void SplitDict::Train() {

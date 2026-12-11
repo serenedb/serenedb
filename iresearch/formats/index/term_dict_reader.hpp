@@ -88,6 +88,9 @@ class TermReaderImpl final : public TermReader {
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  void SampleKeys(
+    uint64_t step, uint64_t offset,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const final;
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
 
   const BlockStore& Store() const noexcept;

@@ -504,43 +504,40 @@ TEST_F(PresortedMergeTest, PartitionStepsInAnyOrderCutLikePartition) {
     std::vector<idx_t> order(inputs.size());
     absl::c_iota(order, idx_t{0});
     std::mt19937_64 gen{seed};
-    for (const bool keep_equal_keys : {false, true}) {
-      SCOPED_TRACE(absl::StrCat(seed, " ", keep_equal_keys));
-      const auto serial = MakeMerge(keys, inputs);
-      serial->Partition(16, keep_equal_keys);
-      const auto stepped = MakeMerge(keys, inputs);
-      const auto state = stepped->BeginPartition(16, keep_equal_keys);
-      absl::c_shuffle(order, gen);
-      for (const auto i : order) {
-        stepped->Sample(*state, i);
-      }
-      stepped->Split(*state);
-      absl::c_shuffle(order, gen);
-      for (const auto i : order) {
-        stepped->Locate(*state, i);
-      }
-      stepped->EndPartition(*state);
-      ASSERT_EQ(serial->PartitionCount(), stepped->PartitionCount());
-      ASSERT_LT(1, stepped->PartitionCount());
-      std::vector<idx_t> taken(inputs.size());
-      size_t at = 0;
-      for (idx_t p = 0; p <= stepped->PartitionCount(); ++p) {
-        idx_t cut = 0;
-        for (idx_t i = 0; i != inputs.size(); ++i) {
-          EXPECT_EQ(serial->PartitionBegin(p, i),
-                    stepped->PartitionBegin(p, i));
-          cut += stepped->PartitionBegin(p, i);
-        }
-        ASSERT_LE(at, cut);
-        for (; at != cut; ++at) {
-          ++taken[expected[at].first];
-        }
-        for (idx_t i = 0; i != inputs.size(); ++i) {
-          EXPECT_EQ(taken[i], stepped->PartitionBegin(p, i));
-        }
-      }
-      EXPECT_EQ(expected, Expand(MergeAll(*stepped)));
+    SCOPED_TRACE(seed);
+    const auto serial = MakeMerge(keys, inputs);
+    serial->Partition(16);
+    const auto stepped = MakeMerge(keys, inputs);
+    const auto state = stepped->BeginPartition(16);
+    absl::c_shuffle(order, gen);
+    for (const auto i : order) {
+      stepped->Sample(*state, i);
     }
+    stepped->Split(*state);
+    absl::c_shuffle(order, gen);
+    for (const auto i : order) {
+      stepped->Locate(*state, i);
+    }
+    stepped->EndPartition(*state);
+    ASSERT_EQ(serial->PartitionCount(), stepped->PartitionCount());
+    ASSERT_LT(1, stepped->PartitionCount());
+    std::vector<idx_t> taken(inputs.size());
+    size_t at = 0;
+    for (idx_t p = 0; p <= stepped->PartitionCount(); ++p) {
+      idx_t cut = 0;
+      for (idx_t i = 0; i != inputs.size(); ++i) {
+        EXPECT_EQ(serial->PartitionBegin(p, i), stepped->PartitionBegin(p, i));
+        cut += stepped->PartitionBegin(p, i);
+      }
+      ASSERT_LE(at, cut);
+      for (; at != cut; ++at) {
+        ++taken[expected[at].first];
+      }
+      for (idx_t i = 0; i != inputs.size(); ++i) {
+        EXPECT_EQ(taken[i], stepped->PartitionBegin(p, i));
+      }
+    }
+    EXPECT_EQ(expected, Expand(MergeAll(*stepped)));
   }
 }
 

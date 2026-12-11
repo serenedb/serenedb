@@ -26,7 +26,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/common/sorting/presorted_merge.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -42,10 +41,10 @@
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_memory.hpp"
 #include "iresearch/index/merge/merge_progress.hpp"
-#include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/string.hpp"
 
 namespace irs {
 
@@ -80,8 +79,10 @@ class SplitDict {
     MergeMemory* memory = nullptr;
   };
 
+  static constexpr uint64_t kSamplesPerPart = 64;
+
   SplitDict(DictKey key, FieldProperties props, std::vector<SplitInput> inputs,
-            const Target& target, const MergeProgress& progress);
+            size_t parts, const Target& target, const MergeProgress& progress);
   ~SplitDict();
 
   SplitDict(const SplitDict&) = delete;
@@ -94,19 +95,18 @@ class SplitDict {
   uint32_t KeyWidth() const noexcept { return _key_width; }
   uint64_t Volume() const noexcept { return _volume; }
   std::span<const SplitInput> Inputs() const noexcept { return _inputs; }
-  std::span<const duckdb::shared_ptr<TermKeys>> Keys() const noexcept {
-    return _keys;
-  }
-  const duckdb::PresortedMerge& Merge() const noexcept { return _merge; }
 
-  void BeginPartition(size_t parts);
-  void Sample(size_t input) const;
-  void Split() const;
-  void Locate(size_t input) const;
-  size_t EndPartition();
+  void Sample(size_t input);
+  void Cut();
   void Train();
 
   size_t PartCount() const noexcept { return _parts.size(); }
+  bytes_view PartBegin(size_t part) const noexcept {
+    return part == 0 ? bytes_view{} : bytes_view{_cuts[part - 1]};
+  }
+  bytes_view PartEnd(size_t part) const noexcept {
+    return part == _cuts.size() ? bytes_view{} : bytes_view{_cuts[part]};
+  }
 
   void SampleTerms(
     uint64_t bytes,
@@ -126,6 +126,11 @@ class SplitDict {
   term_dict::SplitDocs& Docs() noexcept { return _docs; }
 
  private:
+  struct KeySample {
+    bstring key;
+    uint64_t terms = 0;
+  };
+
   struct PartState {
     std::unique_ptr<SplitTerms> terms;
     std::unique_ptr<FileTracker> files;
@@ -141,14 +146,15 @@ class SplitDict {
   FieldMeta _meta;
   FieldProperties _props;
   std::vector<SplitInput> _inputs;
-  std::vector<duckdb::shared_ptr<TermKeys>> _keys;
-  duckdb::PresortedMerge _merge;
-  std::unique_ptr<duckdb::PresortedPartitionState> _partition;
+  size_t _wanted;
+  std::vector<std::vector<KeySample>> _samples;
+  std::vector<bstring> _cuts;
   Target _target;
   const MergeProgress& _progress;
   term_dict::DictFsst _fsst;
   term_dict::SplitDocs _docs;
   std::vector<PartState> _parts;
+  uint64_t _terms = 0;
   uint64_t _volume = 0;
   uint32_t _key_width = 0;
   std::atomic_bool _docs_held{false};

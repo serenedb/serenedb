@@ -87,14 +87,13 @@ class PresortedMerge {
 public:
 	PresortedMerge(vector<LogicalType> key_types, vector<OrderModifiers> modifiers,
 	               vector<shared_ptr<PresortedMergeInput>> inputs);
-	explicit PresortedMerge(vector<shared_ptr<PresortedMergeInput>> inputs);
 	~PresortedMerge();
 
 	PresortedMerge(const PresortedMerge &) = delete;
 	PresortedMerge &operator=(const PresortedMerge &) = delete;
 
-	void Partition(idx_t max_partitions, bool keep_equal_keys = false);
-	unique_ptr<PresortedPartitionState> BeginPartition(idx_t max_partitions, bool keep_equal_keys = false) const;
+	void Partition(idx_t max_partitions);
+	unique_ptr<PresortedPartitionState> BeginPartition(idx_t max_partitions) const;
 	void Sample(PresortedPartitionState &state, idx_t input) const;
 	void Split(PresortedPartitionState &state) const;
 	void Locate(PresortedPartitionState &state, idx_t input) const;
@@ -110,7 +109,6 @@ private:
 	vector<OrderModifiers> modifiers;
 	vector<shared_ptr<PresortedMergeInput>> inputs;
 	vector<vector<idx_t>> bounds;
-	bool byte_keys = false;
 };
 
 } // namespace duckdb

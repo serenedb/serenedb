@@ -567,9 +567,9 @@ void MergePlan::PlanTermSplits() {
       _part_root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "merge/",
                                 NextPartRoot());
     }
-    auto& split = _candidates.emplace_back(std::make_unique<SplitDict>(
+    _candidates.push_back(std::make_unique<SplitDict>(
       candidate.key, FieldProperties{.index_features = candidate.features},
-      std::move(candidate.inputs),
+      std::move(candidate.inputs), parts,
       SplitDict::Target{
         .fs = _db.GetInternalFileSystem(),
         .root = _part_root,
@@ -580,7 +580,6 @@ void MergePlan::PlanTermSplits() {
         .memory = &_memory,
       },
       _progress));
-    split->BeginPartition(parts);
   }
 }
 
@@ -890,9 +889,6 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
       static_cast<uint32_t>(_candidates[split]->Inputs().size());
     AddPrepUnits(group, 0, inputs, 1);
     AddPrepUnits(group, 1, 1, 1);
-    AddPrepUnits(group, 2, inputs, 1);
-    AddPrepUnits(group, 3, 1, 1);
-    AddPrepUnits(group, 4, 1, 1);
   }
   _prep_units.push_back({.group = kPlanGroup, .cost = 1});
 }
@@ -942,21 +938,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
       });
     case 1:
       return make(nullptr, [&split] {
-        split.Split();
-        return true;
-      });
-    case 2:
-      return make(nullptr, [&split, input = work.index] {
-        split.Locate(input);
-        return true;
-      });
-    case 3:
-      return make(nullptr, [&split] {
-        split.EndPartition();
-        return true;
-      });
-    case 4:
-      return make(nullptr, [&split] {
+        split.Cut();
         if (split.PartCount() > 1) {
           split.Train();
         }

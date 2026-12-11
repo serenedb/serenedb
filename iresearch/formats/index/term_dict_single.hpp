@@ -70,6 +70,12 @@ class SingleTermReader final : public TermReader {
     const auto term = min();
     visit({&term, 1});
   }
+  void SampleKeys(
+    uint64_t, uint64_t,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit)
+    const final {
+    visit({}, min(), 1);
+  }
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
 
   TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,

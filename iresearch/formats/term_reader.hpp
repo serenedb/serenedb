@@ -129,6 +129,10 @@ struct TermReader {
   virtual void SampleTerms(
     uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
 
+  virtual void SampleKeys(
+    uint64_t, uint64_t,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>) const {}
+
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;
 

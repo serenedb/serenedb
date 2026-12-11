@@ -291,6 +291,22 @@ void PieceTermReader::SampleTerms(
   }
 }
 
+void PieceTermReader::SampleKeys(
+  uint64_t step, uint64_t offset,
+  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
+  SDB_ASSERT(step != 0);
+  const uint64_t terms = _entries.size();
+  for (uint64_t at = 0, next = offset; at < terms;) {
+    while (next <= at) {
+      next += step;
+    }
+    const auto end = std::min(next, terms);
+    visit(at == 0 ? bytes_view{} : TermOf(static_cast<size_t>(at - 1)),
+          TermOf(static_cast<size_t>(at)), end - at);
+    at = end;
+  }
+}
+
 PostingsHandles PieceTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
 }

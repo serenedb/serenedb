@@ -834,4 +834,58 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
 }
 
+struct SampledKey {
+  std::string before;
+  std::string head;
+  uint64_t terms = 0;
+
+  bool operator==(const SampledKey&) const = default;
+};
+
+TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
+  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(),
+                        TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
+  InsertDocs(trx, 50);
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  std::vector<std::string> terms;
+  for (auto it = field.iterator(); it->next();) {
+    terms.emplace_back(ViewCast<char>(it->value()));
+  }
+  ASSERT_EQ(17, terms.size());
+  struct Sampling {
+    uint64_t step = 0;
+    uint64_t offset = 0;
+  };
+  const Sampling samplings[]{{1, 0}, {4, 1}, {5, 0}, {17, 3}, {40, 0}};
+  for (const auto& [step, offset] : samplings) {
+    SCOPED_TRACE(testing::Message("step ") << step << " offset " << offset);
+    std::vector<uint64_t> ranks{0};
+    for (auto rank = offset == 0 ? step : offset; rank < terms.size();
+         rank += step) {
+      ranks.push_back(rank);
+    }
+    std::vector<SampledKey> expected;
+    for (size_t i = 0; i != ranks.size(); ++i) {
+      const auto end = i + 1 == ranks.size() ? terms.size() : ranks[i + 1];
+      expected.emplace_back(ranks[i] == 0 ? std::string{} : terms[ranks[i] - 1],
+                            terms[ranks[i]], end - ranks[i]);
+    }
+    std::vector<SampledKey> sampled;
+    field.SampleKeys(step, offset,
+                     [&](bytes_view before, bytes_view head, uint64_t weight) {
+                       sampled.emplace_back(std::string{ViewCast<char>(before)},
+                                            std::string{ViewCast<char>(head)},
+                                            weight);
+                     });
+    EXPECT_EQ(expected, sampled);
+  }
+}
+
 }  // namespace

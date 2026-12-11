@@ -26,7 +26,6 @@
 
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/merge/merged_terms.hpp"
-#include "iresearch/index/merge/term_keys.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -37,17 +36,7 @@ void CompoundTermIterator<Postings>::Add(const TermReader& reader,
                                          const DocRemap& remap) {
   auto it = reader.iterator();
   SDB_ASSERT(it);
-  _term_iterators.emplace_back(std::move(it), &remap, nullptr, nullptr,
-                               reader.size());
-}
-
-template<typename Postings>
-void CompoundTermIterator<Postings>::AddInput(const TermReader& reader,
-                                              const DocRemap& remap,
-                                              const TermKeys& keys) {
-  auto it = reader.iterator();
-  SDB_ASSERT(it);
-  _term_iterators.emplace_back(std::move(it), &remap, &keys);
+  _term_iterators.emplace_back(std::move(it), &remap, nullptr, reader.size());
 }
 
 template<typename Postings>
@@ -55,16 +44,13 @@ void CompoundTermIterator<Postings>::Start() {
   _started = true;
   _heads.reserve(_term_iterators.size());
   for (size_t i = 0; i != _term_iterators.size(); ++i) {
-    if (_shared) {
-      auto& input = _term_iterators[i];
-      SDB_ASSERT(input.keys);
-      const auto begin = _shared->PartitionBegin(_partition, i);
-      input.left = _shared->PartitionBegin(_partition + 1, i) - begin;
-      if (input.left != 0) {
-        input.keys->SeekBefore(*input.it, begin);
-      }
+    if (_begin.empty()) {
+      Advance(i);
+    } else if (_term_iterators[i].it->seek_ge(_begin) == SeekResult::End) {
+      _term_iterators[i].left = 0;
+    } else {
+      Push(i);
     }
-    Advance(i);
   }
 }
 
@@ -75,10 +61,24 @@ void CompoundTermIterator<Postings>::Advance(size_t input) {
     return;
   }
   --entry.left;
-  const bool next = entry.it->next();
-  SDB_ENSURE(next, "CompoundTermIterator: merge input ", input, " of field ",
-             _meta->id, " ran out of terms");
-  _heads.push_back({entry.it->value(), input});
+  if (!entry.it->next()) {
+    SDB_ENSURE(_ranged, "CompoundTermIterator: merge input ", input,
+               " of field ", _meta->id, " ran out of terms");
+    entry.left = 0;
+    return;
+  }
+  Push(input);
+}
+
+template<typename Postings>
+void CompoundTermIterator<Postings>::Push(size_t input) {
+  auto& entry = _term_iterators[input];
+  const auto term = entry.it->value();
+  if (!_end.empty() && term >= _end) {
+    entry.left = 0;
+    return;
+  }
+  _heads.push_back({term, input});
   absl::c_push_heap(_heads, Later);
 }
 

@@ -134,11 +134,11 @@ add_library(
     index/merge/merge_plan_tests.cpp
     index/merge/merge_work_tests.cpp
     index/merge/merged_postings_tests.cpp
+    index/merge/merged_terms_tests.cpp
     index/merge/norms_unit_tests.cpp
     index/merge/sorted_merge_tests.cpp
     index/merge/support/segment_dump.cpp
     index/merge/support/segment_gen.cpp
-    index/merge/term_keys_tests.cpp
     index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp

@@ -25,6 +25,7 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
 #include <chrono>
@@ -464,7 +465,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
 	{
-		std::unique_lock<mutex> l(executor_lock);
+		absl::MutexLock l(executor_lock);
 		auto end = TimePoint::Tick();
 		blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(begin, end));
 		{

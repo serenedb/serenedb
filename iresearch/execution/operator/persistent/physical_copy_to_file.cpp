@@ -29,6 +29,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
 #include <algorithm>
 #include <exception>
 #include <functional>
@@ -138,7 +139,6 @@ private:
 
 private:
 	mutex lock;
-	absl::CondVar condition;
 	unordered_map<string, DirectoryEntry> directories;
 };
 
@@ -1738,28 +1738,20 @@ void CopyFileLifecycleExecutor::ThrowError() {
 // Copy File State Helpers
 //===--------------------------------------------------------------------===//
 bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_path) {
-#ifdef D_ASSERT_IS_ENABLED
-	bool created_entry = false;
-#endif
+	DirectoryEntry *entry = nullptr;
 	{
-		std::unique_lock<mutex> guard(lock);
-		while (true) {
-			auto entry = directories.find(dir_path);
-			if (entry == directories.end()) {
-				directories.emplace(dir_path, DirectoryEntry());
-#ifdef D_ASSERT_IS_ENABLED
-				created_entry = true;
-#endif
-				break;
+		absl::MutexLock guard(lock);
+		auto [slot, inserted] = directories.try_emplace(dir_path);
+		entry = &slot->second;
+		if (!inserted) {
+			const auto settled = [entry] {
+				return entry->state != CopyDirectoryState::PENDING;
+			};
+			lock.Await(absl::Condition(&settled));
+			if (entry->state == CopyDirectoryState::FAILED) {
+				std::rethrow_exception(entry->error);
 			}
-
-			if (entry->second.state == CopyDirectoryState::COMPLETE) {
-				return entry->second.created;
-			}
-			if (entry->second.state == CopyDirectoryState::FAILED) {
-				std::rethrow_exception(entry->second.error);
-			}
-			condition.Wait(guard.mutex());
+			return entry->created;
 		}
 	}
 
@@ -1772,17 +1764,11 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_pat
 	}
 
 	{
-		lock_guard<mutex> guard(lock);
-		auto entry = directories.find(dir_path);
-		D_ASSERT(entry != directories.end());
-#ifdef D_ASSERT_IS_ENABLED
-		D_ASSERT(created_entry);
-#endif
-		entry->second.state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
-		entry->second.error = error;
-		entry->second.created = created;
+		absl::MutexLock guard(lock);
+		entry->state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
+		entry->error = error;
+		entry->created = created;
 	}
-	condition.SignalAll();
 
 	if (error) {
 		std::rethrow_exception(error);
@@ -4336,8 +4322,8 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCopyToFile", "FlushBatch",
 			           {{"file", ready_file_state->path},
-			            {"rows", to_string(batch_analyzer.current_batch_size)},
-			            {"size", to_string(batch_analyzer.current_batch_size_bytes)},
+			            {"rows", absl::AlphaNum(batch_analyzer.current_batch_size).Piece()},
+			            {"size", absl::AlphaNum(batch_analyzer.current_batch_size_bytes).Piece()},
 			            {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
 			if (UsesLegacyCopyBatchAPI(function)) {
 				FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state, *prepared_batch);

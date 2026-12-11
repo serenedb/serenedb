@@ -353,8 +353,8 @@ private:
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
 	BufferOffset FirstReadable() const noexcept;
-	void AddCommitted(size_t size) noexcept {
-		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_release);
+	void AddCommitted(size_t size, std::memory_order order = std::memory_order_relaxed) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, order);
 	}
 
 	std::function<void(SequenceView)> _flush_callback;

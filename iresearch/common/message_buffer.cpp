@@ -72,7 +72,7 @@ std::span<uint8_t> Buffer::Reserve(size_t min_capacity, size_t chunk_bytes) {
 void Buffer::CommitWrite(size_t size) {
 	_tail->AdjustEnd(size);
 	_committed.store(BufferOffset {_tail, _tail->GetEnd()}, std::memory_order_release);
-	AddCommitted(size);
+	AddCommitted(size, std::memory_order_release);
 }
 
 namespace {

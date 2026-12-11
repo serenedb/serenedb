@@ -24,10 +24,9 @@ fork introduces, on our version branch.
 
 35 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
-6 wrappers: `azure-cmake`, `jemalloc-cmake`, `libpq-cmake`,
-`libstemmer_c-cmake`, `libxml2-cmake`, `openssl-cmake`. Three of them carry
-generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
-`openssl-cmake`.
+5 wrappers: `azure-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
+`libxml2-cmake`, `openssl-cmake`. Three of them carry generated per-arch config
+headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.

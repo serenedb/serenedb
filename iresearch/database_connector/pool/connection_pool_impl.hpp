@@ -1,12 +1,14 @@
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/mutex.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 
 #include <memory>
 #include <string>
 #include <vector>
-
-#include "iresearch/database_connector/defer.hpp"
 
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
@@ -33,17 +35,19 @@ ConnectionPool<ConnectionT>::~ConnectionPool() {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::Shutdown() {
+	std::thread reaper;
 	{
-		std::unique_lock<std::mutex> lock(pool_lock);
-		ShutdownReaperInternal(lock);
-		if (shutdown_flag.load(std::memory_order_relaxed)) {
-			return;
+		const absl::MutexLock lock(pool_lock);
+		reaper = StopReaper();
+		if (!shutdown_flag.load(std::memory_order_relaxed)) {
+			shutdown_flag.store(true, std::memory_order_relaxed);
+			available.clear();
+			available_connections.store(available.size(), std::memory_order_relaxed);
 		}
-		shutdown_flag.store(true, std::memory_order_relaxed);
-		available.clear();
-		available_connections.store(available.size(), std::memory_order_relaxed);
 	}
-	pool_cv.notify_all();
+	if (reaper.joinable()) {
+		reaper.join();
+	}
 	//! Other threads' TL caches self-cleanup via ThreadLocalConnectionCache destructors
 	//! (owner.lock() returns nullptr after pool destruction).
 }
@@ -110,7 +114,7 @@ bool ConnectionPool<ConnectionT>::TryReturnToThreadLocal(std::unique_ptr<Connect
 		return false;
 	}
 
-	std::lock_guard<std::mutex> lock(pool_lock);
+	const absl::MutexLock lock(pool_lock);
 	if (shutdown_flag.load(std::memory_order_relaxed)) {
 		return false;
 	}
@@ -133,17 +137,14 @@ void ConnectionPool<ConnectionT>::ReturnFromThreadLocalCache(CachedConnection<Co
 	auto now = GetNowForTimeoutPurposes();
 	bool expired = IsExpired(cached_conn, now);
 
-	{
-		std::lock_guard<std::mutex> lock(pool_lock);
-		if (expired || shutdown_flag.load(std::memory_order_relaxed) ||
-		    total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
-			DecrementTotalConnections();
-			return;
-		}
-		available.emplace_back(std::move(cached_conn));
-		available_connections.store(available.size(), std::memory_order_relaxed);
+	const absl::MutexLock lock(pool_lock);
+	if (expired || shutdown_flag.load(std::memory_order_relaxed) ||
+	    total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
+		DecrementTotalConnections();
+		return;
 	}
-	pool_cv.notify_one();
+	available.emplace_back(std::move(cached_conn));
+	available_connections.store(available.size(), std::memory_order_relaxed);
 }
 
 template <typename ConnectionT>
@@ -151,7 +152,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 	bool pool_disabled = false;
 	AcquireMode mode = AcquireMode::FORCE;
 	{
-		std::lock_guard<std::mutex> lock(pool_lock);
+		const absl::MutexLock lock(pool_lock);
 		pool_disabled = IsPoolDisabled();
 		mode = GetAcquireMode();
 	}
@@ -175,7 +176,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 template <typename ConnectionT>
 PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 	{
-		std::lock_guard<std::mutex> lock(pool_lock);
+		const absl::MutexLock lock(pool_lock);
 		if (IsPoolDisabled()) {
 			throw PoolException("Connection pool is disabled (pool_size=0). Use "
 			                    "the force acquire mode to create connections without pooling.");
@@ -189,66 +190,56 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 		return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(tl_conn));
 	}
 
-	std::unique_lock<std::mutex> lock(pool_lock);
-
-	auto deadline = std::chrono::steady_clock::now() +
-	                std::chrono::milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
+	const auto deadline = absl::Now() + absl::Milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
 
 	while (true) {
+		CachedConnection<ConnectionT> cached_conn;
+		{
+			const absl::MutexLock lock(pool_lock);
+			const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
+				return shutdown_flag.load(std::memory_order_relaxed) || !available.empty() ||
+				       total_connections.load(std::memory_order_relaxed) <
+				           max_connections.load(std::memory_order_relaxed);
+			};
+			if (!pool_lock.AwaitWithDeadline(absl::Condition(&ready), deadline)) {
+				throw PoolException(absl::StrCat("Connection pool timeout: all ",
+				                                 max_connections.load(std::memory_order_relaxed),
+				                                 " connections in use, waited ",
+				                                 wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
+			}
+			if (shutdown_flag.load(std::memory_order_relaxed)) {
+				throw PoolException("Connection pool has been shut down");
+			}
+			if (available.empty()) {
+				total_connections.fetch_add(1, std::memory_order_relaxed);
+				break;
+			}
+			cached_conn = PopAvailable();
+		}
+
+		now = GetNowForTimeoutPurposes();
+		bool healthy = CheckConnectionNotExpiredAndHealthy(cached_conn, now);
+
+		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
+			DecrementTotalConnections();
 			throw PoolException("Connection pool has been shut down");
 		}
 
-		while (!available.empty()) {
-			auto cached_conn = std::move(available.front());
-			available.pop_front();
-			available_connections.store(available.size(), std::memory_order_relaxed);
-
-			now = GetNowForTimeoutPurposes();
-			bool healthy = CheckConnectionNotExpiredAndHealthy(lock, cached_conn, now);
-
-			if (shutdown_flag.load(std::memory_order_relaxed)) {
-				DecrementTotalConnections();
-				throw PoolException("Connection pool has been shut down");
-			}
-
-			if (healthy) {
-				cache_hits.fetch_add(1, std::memory_order_relaxed);
-				return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(cached_conn));
-			}
-			DecrementTotalConnections();
+		if (healthy) {
+			cache_hits.fetch_add(1, std::memory_order_relaxed);
+			return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(cached_conn));
 		}
-
-		if (total_connections.load(std::memory_order_relaxed) < max_connections.load(std::memory_order_relaxed)) {
-			total_connections.fetch_add(1, std::memory_order_relaxed);
-			lock.unlock();
-
-			try {
-				cache_misses.fetch_add(1, std::memory_order_relaxed);
-				auto conn = CreateNewConnection();
-				return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(conn), now);
-			} catch (...) {
-				lock.lock();
-				DecrementTotalConnections();
-				pool_cv.notify_one();
-				throw;
-			}
-		}
-
-		// Spurious wakeups re-evaluate all conditions above. The deadline is not reset.
-		if (pool_cv.wait_until(lock, deadline) == std::cv_status::timeout) {
-			throw PoolException(absl::StrCat("Connection pool timeout: all ",
-			                                 max_connections.load(std::memory_order_relaxed),
-			                                 " connections in use, waited ",
-			                                 wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
-		}
+		DecrementTotalConnections();
 	}
+
+	return CreatePooledConnection(now);
 }
 
 template <typename ConnectionT>
 PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::TryAcquire() {
 	{
-		std::lock_guard<std::mutex> lock(pool_lock);
+		const absl::MutexLock lock(pool_lock);
 		if (IsPoolDisabled()) {
 			throw PoolException("Connection pool is disabled (pool_size=0). Use "
 			                    "the force acquire mode to create connections without pooling.");
@@ -263,19 +254,28 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::TryAcquire() {
 		return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(tl_conn));
 	}
 
-	std::unique_lock<std::mutex> lock(pool_lock);
+	while (true) {
+		CachedConnection<ConnectionT> cached_conn;
+		{
+			const absl::MutexLock lock(pool_lock);
+			if (shutdown_flag.load(std::memory_order_relaxed)) {
+				return PooledConnection<ConnectionT>();
+			}
+			if (available.empty()) {
+				if (total_connections.load(std::memory_order_relaxed) >=
+				    max_connections.load(std::memory_order_relaxed)) {
+					try_failures.fetch_add(1, std::memory_order_relaxed);
+					return PooledConnection<ConnectionT>();
+				}
+				total_connections.fetch_add(1, std::memory_order_relaxed);
+				break;
+			}
+			cached_conn = PopAvailable();
+		}
 
-	if (shutdown_flag.load(std::memory_order_relaxed)) {
-		return PooledConnection<ConnectionT>();
-	}
+		bool healthy = CheckConnectionNotExpiredAndHealthy(cached_conn, now);
 
-	while (!available.empty()) {
-		auto cached_conn = std::move(available.front());
-		available.pop_front();
-		available_connections.store(available.size(), std::memory_order_relaxed);
-
-		bool healthy = CheckConnectionNotExpiredAndHealthy(lock, cached_conn, now);
-
+		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
 			DecrementTotalConnections();
 			return PooledConnection<ConnectionT>();
@@ -288,24 +288,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::TryAcquire() {
 		DecrementTotalConnections();
 	}
 
-	if (total_connections.load(std::memory_order_relaxed) < max_connections.load(std::memory_order_relaxed)) {
-		total_connections.fetch_add(1, std::memory_order_relaxed);
-		lock.unlock();
-
-		try {
-			cache_misses.fetch_add(1, std::memory_order_relaxed);
-			auto conn = CreateNewConnection();
-			return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(conn), now);
-		} catch (...) {
-			lock.lock();
-			DecrementTotalConnections();
-			pool_cv.notify_one();
-			throw;
-		}
-	}
-
-	try_failures.fetch_add(1, std::memory_order_relaxed);
-	return PooledConnection<ConnectionT>();
+	return CreatePooledConnection(now);
 }
 
 template <typename ConnectionT>
@@ -322,7 +305,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::ForceAcquire() {
 
 	bool pooling_disabled = false;
 	{
-		std::lock_guard<std::mutex> lock(pool_lock);
+		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
 			throw PoolException("Connection pool has been shut down");
 		}
@@ -335,45 +318,49 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::ForceAcquire() {
 		return PooledConnection<ConnectionT>(nullptr, std::move(conn), now);
 	}
 
-	{
-		std::unique_lock<std::mutex> lock(pool_lock);
+	while (true) {
+		CachedConnection<ConnectionT> cached_conn;
+		{
+			const absl::MutexLock lock(pool_lock);
+			if (shutdown_flag.load(std::memory_order_relaxed)) {
+				throw PoolException("Connection pool has been shut down");
+			}
+			if (available.empty()) {
+				total_connections.fetch_add(1, std::memory_order_relaxed);
+				break;
+			}
+			cached_conn = PopAvailable();
+		}
 
+		bool healthy = CheckConnectionNotExpiredAndHealthy(cached_conn, now);
+
+		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
+			DecrementTotalConnections();
 			throw PoolException("Connection pool has been shut down");
 		}
 
-		while (!available.empty()) {
-			auto cached_conn = std::move(available.front());
-			available.pop_front();
-			available_connections.store(available.size(), std::memory_order_relaxed);
-
-			bool healthy = CheckConnectionNotExpiredAndHealthy(lock, cached_conn, now);
-
-			if (shutdown_flag.load(std::memory_order_relaxed)) {
-				DecrementTotalConnections();
-				throw PoolException("Connection pool has been shut down");
-			}
-
-			if (healthy) {
-				cache_hits.fetch_add(1, std::memory_order_relaxed);
-				return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(cached_conn));
-			}
-			DecrementTotalConnections();
+		if (healthy) {
+			cache_hits.fetch_add(1, std::memory_order_relaxed);
+			return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(cached_conn));
 		}
-
-		total_connections.fetch_add(1, std::memory_order_relaxed);
-	}
-
-	try {
-		cache_misses.fetch_add(1, std::memory_order_relaxed);
-		auto conn = CreateNewConnection();
-		return PooledConnection<ConnectionT>(this->shared_from_this(), std::move(conn), now);
-	} catch (...) {
-		std::lock_guard<std::mutex> lock(pool_lock);
 		DecrementTotalConnections();
-		pool_cv.notify_one();
-		throw;
 	}
+
+	return CreatePooledConnection(now);
+}
+
+template <typename ConnectionT>
+PooledConnection<ConnectionT>
+ConnectionPool<ConnectionT>::CreatePooledConnection(std::chrono::steady_clock::time_point now) {
+	absl::Cleanup release = [this] {
+		const absl::MutexLock lock(pool_lock);
+		DecrementTotalConnections();
+	};
+	cache_misses.fetch_add(1, std::memory_order_relaxed);
+	PooledConnection<ConnectionT> result(this->shared_from_this(), CreateNewConnection(), now);
+	std::move(release).Cancel();
+	return result;
 }
 
 template <typename ConnectionT>
@@ -408,30 +395,24 @@ void ConnectionPool<ConnectionT>::Return(std::unique_ptr<ConnectionT> conn,
 		return;
 	}
 
-	{
-		std::lock_guard<std::mutex> lock(pool_lock);
-		if (shutdown_flag.load(std::memory_order_relaxed)) {
-			DecrementTotalConnections();
-			return;
-		}
-		if (total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
-			DecrementTotalConnections();
-			return;
-		}
-		CachedConnection<ConnectionT> cached_conn(std::move(conn), created_at, now);
-		available.emplace_back(std::move(cached_conn));
-		available_connections.store(available.size(), std::memory_order_relaxed);
+	const absl::MutexLock lock(pool_lock);
+	if (shutdown_flag.load(std::memory_order_relaxed)) {
+		DecrementTotalConnections();
+		return;
 	}
-	pool_cv.notify_one();
+	if (total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
+		DecrementTotalConnections();
+		return;
+	}
+	CachedConnection<ConnectionT> cached_conn(std::move(conn), created_at, now);
+	available.emplace_back(std::move(cached_conn));
+	available_connections.store(available.size(), std::memory_order_relaxed);
 }
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::Discard() {
-	{
-		std::lock_guard<std::mutex> lock(pool_lock);
-		DecrementTotalConnections();
-	}
-	pool_cv.notify_one();
+	const absl::MutexLock lock(pool_lock);
+	DecrementTotalConnections();
 }
 
 template <typename ConnectionT>
@@ -441,7 +422,7 @@ AcquireMode ConnectionPool<ConnectionT>::GetAcquireMode() const {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetAcquireMode(AcquireMode mode) {
-	std::lock_guard<std::mutex> lock(pool_lock);
+	const absl::MutexLock lock(pool_lock);
 	acquire_mode.store(mode, std::memory_order_relaxed);
 }
 
@@ -459,18 +440,15 @@ uint64_t ConnectionPool<ConnectionT>::GetMaxConnections() const {
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetMaxConnections(uint64_t new_max) {
 	std::deque<CachedConnection<ConnectionT>> to_evict;
-	{
-		std::lock_guard<std::mutex> lock(pool_lock);
-		this->max_connections.store(new_max, std::memory_order_relaxed);
-		while (!available.empty() &&
-		       total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
-			to_evict.push_back(std::move(available.back()));
-			available.pop_back();
-			available_connections.store(available.size(), std::memory_order_relaxed);
-			DecrementTotalConnections();
-		}
+	const absl::MutexLock lock(pool_lock);
+	this->max_connections.store(new_max, std::memory_order_relaxed);
+	while (!available.empty() &&
+	       total_connections.load(std::memory_order_relaxed) > max_connections.load(std::memory_order_relaxed)) {
+		to_evict.push_back(std::move(available.back()));
+		available.pop_back();
+		available_connections.store(available.size(), std::memory_order_relaxed);
+		DecrementTotalConnections();
 	}
-	pool_cv.notify_all();
 }
 
 template <typename ConnectionT>
@@ -480,7 +458,7 @@ uint64_t ConnectionPool<ConnectionT>::GetWaitTimeoutMillis() const {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetWaitTimeoutMillis(uint64_t timeout_millis) {
-	std::lock_guard<std::mutex> lock(pool_lock);
+	const absl::MutexLock lock(pool_lock);
 	wait_timeout_millis.store(timeout_millis, std::memory_order_relaxed);
 }
 
@@ -511,8 +489,8 @@ uint64_t ConnectionPool<ConnectionT>::GetTryFailures() const {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetMaxLifetimeMillis(uint64_t new_max_lifetime_millis) {
+	const absl::MutexLock lock(pool_lock);
 	this->max_lifetime_millis.store(new_max_lifetime_millis, std::memory_order_relaxed);
-	reaper_cv.notify_all();
 }
 
 template <typename ConnectionT>
@@ -522,8 +500,8 @@ uint64_t ConnectionPool<ConnectionT>::GetMaxLifetimeMillis() const {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetIdleTimeoutMillis(uint64_t new_idle_timeout_millis) {
+	const absl::MutexLock lock(pool_lock);
 	this->idle_timeout_millis.store(new_idle_timeout_millis, std::memory_order_relaxed);
-	reaper_cv.notify_all();
 }
 
 template <typename ConnectionT>
@@ -587,18 +565,18 @@ bool ConnectionPool<ConnectionT>::IsExpired(std::chrono::steady_clock::time_poin
 	return TimePointExpired(created_at, max_lifetime_val, now);
 }
 
-template <typename ConnectionT> // specified lock must be held
-bool ConnectionPool<ConnectionT>::CheckConnectionNotExpiredAndHealthy(std::unique_lock<std::mutex> &lock,
-                                                                      CachedConnection<ConnectionT> &cached_conn,
+template <typename ConnectionT>
+bool ConnectionPool<ConnectionT>::CheckConnectionNotExpiredAndHealthy(CachedConnection<ConnectionT> &cached_conn,
                                                                       std::chrono::steady_clock::time_point now) {
-	if (IsExpired(cached_conn, now)) {
-		return false;
-	}
+	return !IsExpired(cached_conn, now) && CheckConnectionHealthy(cached_conn.GetConnection());
+}
 
-	lock.unlock();
-	auto deferred = Defer([&lock] { lock.lock(); });
-
-	return CheckConnectionHealthy(cached_conn.GetConnection());
+template <typename ConnectionT>
+CachedConnection<ConnectionT> ConnectionPool<ConnectionT>::PopAvailable() {
+	auto cached_conn = std::move(available.front());
+	available.pop_front();
+	available_connections.store(available.size(), std::memory_order_relaxed);
+	return cached_conn;
 }
 
 template <typename ConnectionT>
@@ -623,23 +601,34 @@ uint64_t ConnectionPool<ConnectionT>::CalcReaperSleepSeconds() const {
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::ReaperLoop() {
-	std::unique_lock<std::mutex> lock(pool_lock);
-	while (!reaper_shutdown_flag.load(std::memory_order_acquire)) {
-		uint64_t sleep_seconds = CalcReaperSleepSeconds();
-		reaper_cv.wait_for(lock, std::chrono::seconds(sleep_seconds),
-		                   [this]() { return reaper_shutdown_flag.load(std::memory_order_acquire); });
+	const auto self = std::this_thread::get_id();
+	while (true) {
+		std::vector<CachedConnection<ConnectionT>> expired;
+		const absl::MutexLock lock(pool_lock);
+		const auto stopped = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
+			return reaper_thread.get_id() != self;
+		};
+		if (stopped()) {
+			return;
+		}
+		const auto slept_max_lifetime = max_lifetime_millis.load(std::memory_order_relaxed);
+		const auto slept_idle_timeout = idle_timeout_millis.load(std::memory_order_relaxed);
+		const auto woken = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
+			return stopped() || max_lifetime_millis.load(std::memory_order_relaxed) != slept_max_lifetime ||
+			       idle_timeout_millis.load(std::memory_order_relaxed) != slept_idle_timeout;
+		};
+		pool_lock.AwaitWithTimeout(absl::Condition(&woken), absl::Seconds(CalcReaperSleepSeconds()));
 
 		uint64_t max_lifetime_val = max_lifetime_millis.load(std::memory_order_relaxed);
 		uint64_t idle_timeout_val = idle_timeout_millis.load(std::memory_order_relaxed);
 
 		if (max_lifetime_val == 0 && idle_timeout_val == 0) {
 			reaper_shutdown_flag.store(true, std::memory_order_release);
-			break;
+			return;
 		}
 
 		auto now = std::chrono::steady_clock::now();
 
-		std::vector<CachedConnection<ConnectionT>> expired;
 		for (auto it = available.begin(); it != available.end();) {
 			auto &cached_conn = *it;
 			if (TimePointExpired(cached_conn.GetCreatedAt(), max_lifetime_val, now) ||
@@ -652,14 +641,6 @@ void ConnectionPool<ConnectionT>::ReaperLoop() {
 			}
 		}
 		available_connections.store(available.size(), std::memory_order_relaxed);
-
-		if (expired.size() > 0) {
-			// release lock while destroying expired connections
-			lock.unlock();
-			auto deferred = Defer([&lock] { lock.lock(); });
-			pool_cv.notify_all();
-			expired.clear();
-		}
 	}
 }
 
@@ -674,54 +655,47 @@ bool ConnectionPool<ConnectionT>::EnsureReaperRunning() {
 		return false;
 	}
 
-	std::unique_lock<std::mutex> lock(pool_lock);
+	std::thread exited;
+	absl::Cleanup join = [&exited] {
+		if (exited.joinable()) {
+			exited.join();
+		}
+	};
+	const absl::MutexLock lock(pool_lock);
 
 	if (shutdown_flag.load(std::memory_order_relaxed)) {
 		return false;
 	}
 
-	if (reaper_thread.joinable()) {
-		if (!reaper_shutdown_flag.load(std::memory_order_acquire)) {
-			return true;
-		}
-		// There could be a situation where the reaper is dead but is
-		// perceived to be running. If the reaper_shutdown_flag = true
-		// and the thread is joinable then we could avoid any issue by
-		// joining the dead thread first before starting a new one
-		{
-			lock.unlock();
-			auto deferred = Defer([&lock] { lock.lock(); });
-			reaper_cv.notify_all();
-			reaper_thread.join();
-		}
-		// Re-checking the state after re-acquiring the lock
-		if (reaper_thread.joinable()) {
-			// The reaper was just restarted from another thread
-			return true;
-		}
+	if (reaper_thread.joinable() && !reaper_shutdown_flag.load(std::memory_order_acquire)) {
+		return true;
 	}
 
+	exited = std::move(reaper_thread);
 	reaper_shutdown_flag.store(false, std::memory_order_release);
 	this->reaper_thread = std::thread(&ConnectionPool<ConnectionT>::ReaperLoop, this);
 	return true;
 }
 
 template <typename ConnectionT>
-void ConnectionPool<ConnectionT>::ShutdownReaperInternal(std::unique_lock<std::mutex> &lock) {
+std::thread ConnectionPool<ConnectionT>::StopReaper() {
 	if (!reaper_thread.joinable()) {
-		return;
+		return {};
 	}
 	reaper_shutdown_flag.store(true, std::memory_order_release);
-	lock.unlock();
-	auto deferred = Defer([&lock] { lock.lock(); });
-	reaper_cv.notify_all();
-	reaper_thread.join();
+	return std::move(reaper_thread);
 }
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::ShutdownReaper() {
-	std::unique_lock<std::mutex> lock(pool_lock);
-	ShutdownReaperInternal(lock);
+	std::thread reaper;
+	{
+		const absl::MutexLock lock(pool_lock);
+		reaper = StopReaper();
+	}
+	if (reaper.joinable()) {
+		reaper.join();
+	}
 }
 
 template <typename ConnectionT>
@@ -750,15 +724,6 @@ bool ConnectionPool<ConnectionT>::IsThreadLocalCacheEnabled() const {
 }
 
 template <typename ConnectionT>
-template <typename Fn>
-void ConnectionPool<ConnectionT>::ForEachIdleConnection(Fn &&fn) {
-	std::lock_guard<std::mutex> lock(pool_lock);
-	for (auto &cached_conn : available) {
-		fn(cached_conn.GetConnection());
-	}
-}
-
-template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::DecrementTotalConnections() {
 	// Note, this function is only called when holding the lock
 	// it is not supposed to be atomic.
@@ -782,10 +747,9 @@ uint64_t ConnectionPool<ConnectionT>::PinConnection(PooledConnection<ConnectionT
 		throw PoolException(absl::StrCat("Specified connection, ID:", conn.Id(), " is invalid"));
 	}
 
-	std::lock_guard<std::mutex> guard(pinned_connections_lock);
+	const absl::MutexLock guard(pinned_connections_lock);
 	uint64_t conn_id = conn.Id();
-	auto inserted = pinned_connections.emplace(conn_id, std::move(conn));
-	if (!inserted.second) {
+	if (!pinned_connections.try_emplace(conn_id, std::move(conn)).second) {
 		throw PoolException(absl::StrCat("Error inserting pinned connection, ID: ", conn_id));
 	}
 	return conn_id;
@@ -793,35 +757,32 @@ uint64_t ConnectionPool<ConnectionT>::PinConnection(PooledConnection<ConnectionT
 
 template <typename ConnectionT>
 PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::UnpinConnection(uint64_t conn_id) {
-	std::lock_guard<std::mutex> guard(pinned_connections_lock);
+	const absl::MutexLock guard(pinned_connections_lock);
 	auto it = pinned_connections.find(conn_id);
 	if (it == pinned_connections.end()) {
 		throw PoolException(
 		    absl::StrCat("Pinned connection, ID: ", conn_id, " not found in the specified attached database"));
 	}
 	PooledConnection<ConnectionT> res = std::move(it->second);
-	bool erased = pinned_connections.erase(conn_id);
-	if (!erased) {
-		throw PoolException(absl::StrCat("Error erasing pinned connection, ID:", conn_id));
-	}
+	pinned_connections.erase(it);
 	return res;
 }
 
 template <typename ConnectionT>
 uint64_t ConnectionPool<ConnectionT>::GetPinnedConnections() const {
-	std::lock_guard<std::mutex> guard(pinned_connections_lock);
+	const absl::ReaderMutexLock guard(pinned_connections_lock);
 	return pinned_connections.size();
 }
 
 template <typename ConnectionT>
 std::string ConnectionPool<ConnectionT>::GetHealthCheckQuery() const {
-	std::lock_guard<std::mutex> guard(config_lock);
+	const absl::ReaderMutexLock guard(config_lock);
 	return health_check_query;
 }
 
 template <typename ConnectionT>
 void ConnectionPool<ConnectionT>::SetHealthCheckQuery(std::string_view query) {
-	std::lock_guard<std::mutex> guard(config_lock);
+	const absl::MutexLock guard(config_lock);
 	this->health_check_query = query;
 }
 

@@ -2,14 +2,12 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
-#include <mutex>
 #include <stdexcept>
 
 #include "iresearch/parser/keyword_helper.hpp"
-
-#include "iresearch/database_connector/defer.hpp"
 
 #include "iresearch/postgres/postgres_secrets.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
@@ -62,7 +60,9 @@ std::string PostgresAws::GenerateRdsAuthToken(AttachedDatabase &attached_db,
 	Connection conn(db);
 	RunQuery(conn, "LOAD aws");
 	RunQuery(conn, "BEGIN TRANSACTION");
-	auto deferred_rollback = dbconnector::Defer([&conn] { conn.Query("ROLLBACK"); });
+	absl::Cleanup rollback = [&conn] {
+		conn.Query("ROLLBACK");
+	};
 
 	SecretManager &secret_manager = SecretManager::Get(db);
 	auto template_secret = GetRdsSecret(secret_manager, conn, token_config.rds_secret_name);
@@ -76,8 +76,9 @@ std::string PostgresAws::GenerateRdsAuthToken(AttachedDatabase &attached_db,
 	std::string drop_secret_query = absl::StrCat("DROP SECRET ", PostgresUtils::WriteIdentifier(secret_name));
 	RunQuery(conn, create_secret_query,
 	         absl::StrCat("error creating RDS secret from template: ", token_config.rds_secret_name));
-	auto deferred_drop_secret =
-	    dbconnector::Defer([&conn, &drop_secret_query] { conn.Query(drop_secret_query); });
+	absl::Cleanup drop_secret = [&conn, &drop_secret_query] {
+		conn.Query(drop_secret_query);
+	};
 
 	auto secret = GetRdsSecret(secret_manager, conn, secret_name);
 	const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret->secret);

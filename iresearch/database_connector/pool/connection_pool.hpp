@@ -1,19 +1,20 @@
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <deque>
 #include <memory>
-#include <mutex>
+#include <string>
 #include <thread>
-#include <unordered_map>
 
 #include "iresearch/database_connector/pool/acquire_mode.hpp"
 #include "iresearch/database_connector/pool/cached_connection.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pooled_connection.hpp"
 #include "iresearch/database_connector/pool/thread_local_connection_cache.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -78,11 +79,6 @@ protected:
 		return false;
 	}
 
-	//! Calls fn(conn) for each idle connection while holding pool_lock.
-	//! fn MUST NOT call any pool method that acquires pool_lock.
-	template <typename Fn>
-	void ForEachIdleConnection(Fn &&fn);
-
 private:
 	friend class PooledConnection<ConnectionT>;
 	friend struct ThreadLocalConnectionCache<ConnectionT>;
@@ -101,32 +97,33 @@ private:
 	                             std::chrono::steady_clock::time_point now);
 	bool IsExpired(const CachedConnection<ConnectionT> &cached_conn, std::chrono::steady_clock::time_point now) const;
 	bool IsExpired(std::chrono::steady_clock::time_point created_at, std::chrono::steady_clock::time_point now) const;
-	bool CheckConnectionNotExpiredAndHealthy(std::unique_lock<std::mutex> &lock,
-	                                         CachedConnection<ConnectionT> &cached_conn,
-	                                         std::chrono::steady_clock::time_point now);
+	bool CheckConnectionNotExpiredAndHealthy(CachedConnection<ConnectionT> &cached_conn,
+	                                         std::chrono::steady_clock::time_point now) ABSL_LOCKS_EXCLUDED(pool_lock);
+	CachedConnection<ConnectionT> PopAvailable() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock);
+	PooledConnection<ConnectionT> CreatePooledConnection(std::chrono::steady_clock::time_point now)
+	    ABSL_LOCKS_EXCLUDED(pool_lock);
 	uint64_t CalcReaperSleepSeconds() const;
-	void ReaperLoop();
-	void ShutdownReaperInternal(std::unique_lock<std::mutex> &lock);
+	void ReaperLoop() ABSL_LOCKS_EXCLUDED(pool_lock);
+	std::thread StopReaper() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock);
 
 	CachedConnection<ConnectionT> TryAcquireFromThreadLocal(std::chrono::steady_clock::time_point now);
 	bool TryReturnToThreadLocal(std::unique_ptr<ConnectionT> &conn, std::chrono::steady_clock::time_point created_at,
 	                            std::chrono::steady_clock::time_point returned_at);
 	void ReturnFromThreadLocalCache(CachedConnection<ConnectionT> cached_conn);
-	void DecrementTotalConnections();
+	void DecrementTotalConnections() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock);
 	bool IsPoolDisabled();
 
-	mutable std::mutex pool_lock;
-	std::condition_variable pool_cv;
+	mutable absl::Mutex pool_lock;
 
 	// function-scoped use only for config access
-	mutable std::mutex config_lock;
+	mutable absl::Mutex config_lock;
 
 	std::atomic<AcquireMode> acquire_mode {AcquireMode::FORCE};
 
 	std::atomic<uint64_t> max_connections {0};
 	std::atomic<uint64_t> wait_timeout_millis {0};
 
-	std::deque<CachedConnection<ConnectionT>> available;
+	std::deque<CachedConnection<ConnectionT>> available ABSL_GUARDED_BY(pool_lock);
 	std::atomic<uint64_t> available_connections {0};
 	std::atomic<uint64_t> total_connections {0};
 	std::atomic<bool> shutdown_flag {false};
@@ -138,18 +135,18 @@ private:
 	std::atomic<uint64_t> max_lifetime_millis {0};
 	std::atomic<uint64_t> idle_timeout_millis {0};
 
-	std::thread reaper_thread;
-	std::condition_variable reaper_cv;
+	std::thread reaper_thread ABSL_GUARDED_BY(pool_lock);
 	std::atomic<bool> reaper_shutdown_flag {true};
 
 	std::atomic<bool> tl_cache_enabled {false};
 	std::atomic<uint64_t> tl_cache_hits {0};
 	std::atomic<uint64_t> tl_cache_misses {0};
 
-	mutable std::mutex pinned_connections_lock;
-	std::unordered_map<uint64_t, PooledConnection<ConnectionT>> pinned_connections;
+	mutable absl::Mutex pinned_connections_lock;
+	irs::containers::FlatHashMap<uint64_t, PooledConnection<ConnectionT>>
+	    pinned_connections ABSL_GUARDED_BY(pinned_connections_lock);
 
-	std::string health_check_query;
+	std::string health_check_query ABSL_GUARDED_BY(config_lock);
 };
 
 } // namespace pool

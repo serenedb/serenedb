@@ -2754,7 +2754,7 @@ ProgressData PhysicalHashJoin::GetProgress(ClientContext &context, GlobalSourceS
 
 InsertionOrderPreservingMap<string> PhysicalHashJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Join Type"] = EnumUtil::ToString(join_type);
+	result["Join Type"] = magic_enum::enum_name(join_type);
 
 	string condition_info;
 	for (idx_t i = 0; i < conditions.size(); i++) {

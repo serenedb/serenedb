@@ -60,7 +60,7 @@ static irs::http::Response MakeRequest(ClientContext &context, const IcebergLoad
 	    ic_catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
 	if (!response.Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  EnumUtil::ToString(ToHTTPStatusCode(response.status)), response.body);
+		                  magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
 	}
 	return response;
 }

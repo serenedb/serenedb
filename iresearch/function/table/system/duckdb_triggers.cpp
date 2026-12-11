@@ -4,7 +4,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/attached_database.hpp"
 
@@ -127,15 +127,15 @@ void DuckDBTriggersFunction(ClientContext &context, TableFunctionInput &data_p, 
 		trigger_name.Append(Value(trigger.name));
 		trigger_oid.Append(Value::BIGINT(NumericCast<int64_t>(trigger.oid)));
 		table_name.Append(Value(trigger.base_table->Table()));
-		action_timing.Append(Value(EnumUtil::ToString(trigger.timing)));
-		event_manipulation.Append(Value(EnumUtil::ToString(trigger.event_type)));
+		action_timing.Append(Value(magic_enum::enum_name(trigger.timing)));
+		event_manipulation.Append(Value(magic_enum::enum_name(trigger.event_type)));
 		vector<Value> col_vals;
 		col_vals.reserve(trigger.columns.size());
 		for (auto &col_name : trigger.columns) {
 			col_vals.emplace_back(col_name);
 		}
 		columns.Append(Value::LIST(LogicalType::VARCHAR, std::move(col_vals)));
-		for_each.Append(Value(EnumUtil::ToString(trigger.for_each)));
+		for_each.Append(Value(magic_enum::enum_name(trigger.for_each)));
 		comment.Append(Value(trigger.comment));
 		tags.Append(Value::MAP(trigger.tags));
 		temporary.Append(Value::BOOLEAN(trigger.temporary));

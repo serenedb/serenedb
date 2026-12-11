@@ -149,6 +149,7 @@ class ServiceSet:
         self.started = set()
         self.env = {}
         self.tmp_dirs = []
+        self.volumes = []
 
     def _ensure_network(self):
         if self.network is None:
@@ -185,8 +186,8 @@ class ServiceSet:
             network = ["--network", self._ensure_network()]
             for port in ports:
                 network += ["-p", f"{self.bind}::{port}"]
-        _docker("run", "-d", "--name", name, *_owner_args(), *network, *extra, image, *args)
         self.containers[service] = name
+        _docker("run", "-d", "--name", name, *_owner_args(), *network, *extra, image, *args)
         return name
 
     def oneshot(self, service, image, args, extra=(), peer=None, timeout=300):
@@ -201,6 +202,20 @@ class ServiceSet:
                       check=False, capture=True, timeout=timeout)
         if res.returncode != 0:
             raise RuntimeError(f"{service} failed: {res.stderr.decode()[-1000:]}")
+
+    def volatile_volume(self, service, target):
+        root = Path(os.environ.get("SDB_TEST_TMP_ROOT", tempfile.gettempdir()))
+        root.mkdir(parents=True, exist_ok=True)
+        base = Path(tempfile.mkdtemp(prefix=f"sdb-{service}-", dir=root))
+        self.tmp_dirs.append(base)
+        for part in ("lower", "upper", "work"):
+            (base / part).mkdir()
+        (base / "upper").chmod(0o1777)
+        volume = f"{self.name}-{service}-data"
+        _docker("volume", "create", *_owner_args(), "--opt", "type=overlay", "--opt", "device=overlay", "--opt",
+                f"o=lowerdir={base}/lower,upperdir={base}/upper,workdir={base}/work,volatile", volume)
+        self.volumes.append(volume)
+        return ["--mount", f"type=volume,src={volume},dst={target},volume-nocopy"]
 
     def address(self, name, port):
         return self.host, self._port(name, port)
@@ -233,6 +248,7 @@ class ServiceSet:
         access, secret, bucket = "minioadmin", "minioadmin", "testbucket"
         name = self._run("minio", MINIO_IMAGE, "server", "/data", "--console-address", ":9001",
                          ports=(9000,), extra=["--ulimit", "nofile=65536:65536",
+                                               *self.volatile_volume("minio", "/data"),
                                                "-e", f"MINIO_ROOT_USER={access}",
                                                "-e", f"MINIO_ROOT_PASSWORD={secret}"])
         _wait("MinIO", lambda: _docker("exec", name, "mc", "alias", "set", "local",
@@ -293,7 +309,7 @@ class ServiceSet:
             "-e", "CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO",
             "-e", f"CATALOG_S3_ENDPOINT=http://{minio}:9000",
             "-e", "CATALOG_S3_PATH__STYLE__ACCESS=true",
-            "-e", "CATALOG_URI=jdbc:sqlite:/tmp/iceberg_catalog.db?journal_mode=WAL&busy_timeout=30000",
+            "-e", "CATALOG_URI=jdbc:sqlite:/tmp/iceberg_catalog.db?journal_mode=WAL&synchronous=OFF&busy_timeout=30000",
         ])
         url = f"http://{self.host}:{self._port(name, 8181)}"
         warehouse = "demo"
@@ -358,9 +374,11 @@ class ServiceSet:
         image = f"serenedb/serenedb-test-postgres:{fixture_image_tag('postgres')}"
         name = self._run("postgres", image, "-c", "wal_level=logical",
                          "-c", "max_replication_slots=64", "-c", "max_wal_senders=64",
-                         "-c", "max_connections=1000", ports=(5432,), extra=["-v", f"{sock}:/var/run/postgresql",
-                                               "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
-                                               "-e", "POSTGRES_DB=postgres"])
+                         "-c", "max_connections=1000", "-c", "fsync=off", ports=(5432,),
+                         extra=["-v", f"{sock}:/var/run/postgresql",
+                                "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                                "-e", "POSTGRES_INITDB_ARGS=--no-sync",
+                                "-e", "POSTGRES_DB=postgres"])
         _wait("postgres", lambda: _docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U",
                                          "postgres", check=False).returncode == 0, 60)
         self.env.update(PGHOST=self.host, PGPORT=self._port(name, 5432), PGUSER="postgres",
@@ -417,9 +435,9 @@ class ServiceSet:
         if not self.log_dir:
             return
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        for service, name in self.containers.items():
+        for name in self.containers.values():
             res = _docker("logs", name, check=False, capture=True)
-            (self.log_dir / f"{service}.log").write_bytes(res.stdout + res.stderr)
+            (self.log_dir / f"{name}.log").write_bytes(res.stdout + res.stderr)
 
     def health(self):
         dead = []
@@ -436,6 +454,9 @@ class ServiceSet:
         for name in self.containers.values():
             _docker("rm", "-fv", name, check=False)
         self.containers.clear()
+        for volume in self.volumes:
+            _docker("volume", "rm", "-f", volume, check=False)
+        self.volumes.clear()
         if self.network:
             _docker("network", "rm", self.network, check=False)
             self.network = None

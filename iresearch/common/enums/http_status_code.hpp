@@ -10,6 +10,8 @@
 
 #include "iresearch/common/common.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 namespace duckdb {
 
 //! Numeric HTTP status codes; valid values need not have a named enumerator.
@@ -93,3 +95,9 @@ HTTPStatusCode ToHTTPStatusCode(int32_t status_code);
 string HTTPStatusMessage(HTTPStatusCode status);
 
 } // namespace duckdb
+
+template <>
+struct magic_enum::customize::enum_range<duckdb::HTTPStatusCode> {
+	static constexpr int min = 0;
+	static constexpr int max = 511;
+};

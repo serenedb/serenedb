@@ -34,10 +34,10 @@ void CommitResult::Throw(const string &url) const {
 		error_copy._error.stack = vector<string>();
 		throw HTTPException(
 		    *this, "Request to '%s' returned a non-200 status code (%s). \n message: %s\n type: %s\n reason: %s\n", url,
-		    EnumUtil::ToString(ToHTTPStatusCode(status)), error_copy._error.message, error_copy._error.type, reason);
+		    magic_enum::enum_name(ToHTTPStatusCode(status)), error_copy._error.message, error_copy._error.type, reason);
 	}
 	throw HTTPException(*this, "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s", url,
-	                    EnumUtil::ToString(ToHTTPStatusCode(status)), reason, body);
+	                    magic_enum::enum_name(ToHTTPStatusCode(status)), reason, body);
 }
 
 vector<string> IRCAPI::ParseSchemaName(const string &namespace_name) {
@@ -85,7 +85,7 @@ static IRCEntryLookupStatus CheckVerificationResponse(ClientContext &context, ui
 	case 500:
 #endif
 		DUCKDB_LOG(context, IcebergLogType, "VerifySchemaExistence returned status code %s",
-		           EnumUtil::ToString(ToHTTPStatusCode(status)));
+		           magic_enum::enum_name(ToHTTPStatusCode(status)));
 		return IRCEntryLookupStatus::API_ERROR;
 	default:
 		break;
@@ -300,7 +300,7 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
 				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    EnumUtil::ToString(ToHTTPStatusCode(response.status))));
+				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
 				// no listing if the user cannot list tables for a schema.
 				return nullopt;
 			}
@@ -356,7 +356,7 @@ IcebergListSchemasResult IcebergListSchemasRequest::Execute(ClientContext &conte
 				// we log a warning to notify the user. We do not error, otherwise the user won't be able to see any
 				// results.
 				context.WarnUser(StringUtil::Format("GET %s returned %s", url_builder.GetURLEncoded(),
-				                                    EnumUtil::ToString(ToHTTPStatusCode(response.status))));
+				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
 				// return empty result if user cannot list schemas.
 				result.complete = false;
 				return result;
@@ -479,7 +479,7 @@ void IRCAPI::CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, 
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
 		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 		                    response.body);
 	}
 }
@@ -497,7 +497,7 @@ void IRCAPI::CommitTableRename(ClientContext &context, IcebergCatalog &catalog, 
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
 		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 		                    response.body);
 	}
 }
@@ -512,7 +512,7 @@ void IRCAPI::CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catal
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, body);
 	if (response.status != 200) {
 		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 		                    response.body);
 	}
 }
@@ -530,7 +530,7 @@ void IRCAPI::CommitNamespaceDrop(ClientContext &context, IcebergCatalog &catalog
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
 		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 		                    response.body);
 	}
 }
@@ -552,7 +552,7 @@ void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCata
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, body);
 	if (response.status != 200) {
 		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 		                    response.body);
 	}
 }
@@ -582,7 +582,7 @@ rest_api_objects::LoadTableResult IRCAPI::CommitNewTable(ClientContext &context,
 		if (response.status != 200) {
 			throw HTTPException(
 			    int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-			    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+			    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
 		}
 		auto doc = ICUtils::APIResultToDoc(response.body);
 		auto root = doc->GetRoot();
@@ -633,7 +633,7 @@ IcebergListViewsResult IcebergListViewsRequest::Execute(ClientContext &context, 
 			if (response.status == 403 ||
 			    response.status == 401) {
 				context.WarnUser(StringUtil::Format("GET %s returned status code %s", url_builder.GetURLEncoded(),
-				                                    EnumUtil::ToString(ToHTTPStatusCode(response.status))));
+				                                    magic_enum::enum_name(ToHTTPStatusCode(response.status))));
 				return nullopt;
 			}
 			auto url = url_builder.GetURLEncoded();
@@ -711,7 +711,7 @@ void IRCAPI::CommitNewView(ClientContext &context, IcebergCatalog &catalog, cons
 	if (response.status != 200) {
 		throw InvalidConfigurationException(
 		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+		    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
 	}
 }
 
@@ -729,7 +729,7 @@ void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, c
 	if (response.status != 204 && response.status != 200) {
 		throw InvalidConfigurationException(
 		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+		    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
 	}
 }
 
@@ -746,7 +746,7 @@ rest_api_objects::CatalogConfig IRCAPI::GetCatalogConfig(ClientContext &context,
 	if (response.status != 200) {
 		// Attach-time config read (not a commit path), so this keeps InvalidConfigurationException.
 		throw InvalidConfigurationException("Request to '%s' returned a non-200 status code (%s), with reason: %s",
-		                                    url_builder.GetURLEncoded(), EnumUtil::ToString(ToHTTPStatusCode(response.status)),
+		                                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)),
 		                                    HTTPStatusMessage(ToHTTPStatusCode(response.status)));
 	}
 	auto doc = ICUtils::APIResultToDoc(response.body);

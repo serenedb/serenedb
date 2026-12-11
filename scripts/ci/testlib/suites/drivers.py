@@ -2,7 +2,7 @@ import os
 import re
 import subprocess
 
-from ..scheduler import CRASHED, FAILED, PASSED, Outcome, Unit
+from ..scheduler import CRASHED, FAILED, Outcome, Unit
 from ..servers import Server, ServerPool
 from . import plan, skipped
 
@@ -103,7 +103,7 @@ def _driver_run(ctx, lang, own, only):
                 pool.release(i)
             out = r.outcome(res)
             crash = pool.crashed_during(i, generation)
-        if crash and out.status != PASSED:
+        if crash:
             return Outcome(CRASHED, f"serened died during this unit: {crash}", signature=crash)
         summary = _summary_line(r.log.read_text(errors="replace") if r.log.exists() else "", lang)
         if out.status != FAILED:

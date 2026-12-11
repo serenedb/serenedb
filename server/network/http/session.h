@@ -324,7 +324,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<std::optional<H1Event>> ReadHead();
   // Assembles the request body (chunked into _dechunk, otherwise a pinned
   // view over _recv). Returns false when the connection died / parse failed.
-  yaclib::Task<bool> ReadBody(HttpRequest& request, size_t& pinned_body);
+  yaclib::Task<bool> ReadBody(HttpRequest& request, size_t& pinned);
 
   struct BodyDecoding {
     http::HttpStatus status = http::HttpStatus::None;

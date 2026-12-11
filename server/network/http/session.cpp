@@ -83,11 +83,11 @@ void HttpSession::OnDeadline() {
 yaclib::Task<std::optional<H1Event>> HttpSession::ReadHead() {
   for (;;) {
     const size_t avail = _recv.ReadableSize();
-    if (avail != 0) {
-      const auto fed = _codec.ParseHead(_recv.Front());
-      _recv.Consume(fed.consumed);
-      if (fed.event == H1Event::Error || fed.event == H1Event::Head ||
-          fed.event == H1Event::Continue) {
+    if (const size_t parsed = _codec.HeadSize(); avail > parsed) {
+      auto unparsed = _recv.ReadableView();
+      unparsed.RemovePrefix(parsed);
+      const auto fed = _codec.ParseHead(message::AsChars(*unparsed.begin()));
+      if (fed.event != H1Event::NeedMore) {
         co_return fed.event;
       }
       if (fed.consumed != 0) {
@@ -103,8 +103,9 @@ yaclib::Task<std::optional<H1Event>> HttpSession::ReadHead() {
 }
 
 yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request,
-                                         size_t& pinned_body) {
+                                         size_t& pinned) {
   if (_codec.IsChunked()) {
+    _recv.Consume(_codec.HeadSize());
     _dechunk.Clear();
     message::Writer writer{_dechunk};
     for (;;) {
@@ -131,10 +132,11 @@ yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request,
     request.body = _dechunk.Written();
     co_return true;
   }
+  const size_t head = _codec.HeadSize();
   const auto length = static_cast<size_t>(_codec.ContentLength());
   for (;;) {
     const size_t avail = _recv.ReadableSize();
-    if (avail >= length) {
+    if (avail >= head + length) {
       break;
     }
     SetDeadline(Clock::now() + gHttpBodyTimeout);
@@ -142,8 +144,9 @@ yaclib::Task<bool> HttpSession::ReadBody(HttpRequest& request,
       co_return false;
     }
   }
-  request.body = _recv.ReadableView(length);
-  pinned_body = length;
+  pinned = head + length;
+  request.body = _recv.ReadableView(pinned);
+  request.body.RemovePrefix(head);
   co_return true;
 }
 
@@ -188,7 +191,11 @@ yaclib::Task<> HttpSession::Serve() {
       if (!event) {
         break;
       }
-      if (*event == H1Event::Error) {
+      HttpRequest request;
+      if (*event == H1Event::Head) {
+        request = _codec.TakeHead(_recv.ReadableView(_codec.HeadSize()));
+      }
+      if (_codec.Failed()) {
         http::HttpResponseWriter error_writer{_send, *this,
                                               /*keep_alive=*/false,
                                               /*head_only=*/false};
@@ -196,15 +203,14 @@ yaclib::Task<> HttpSession::Serve() {
         co_await DrainSendOnTask();
         break;
       }
-      if (*event == H1Event::Continue) {
+      if (_codec.ExpectsContinue()) {
         message::Writer writer{_send};
         writer.Write("HTTP/1.1 100 Continue\r\n\r\n");
         writer.Commit(true);
       }
 
-      HttpRequest request = _codec.TakeHead();
-      size_t pinned_body = 0;
-      if (!co_await ReadBody(request, pinned_body)) {
+      size_t pinned = 0;
+      if (!co_await ReadBody(request, pinned)) {
         if (!SendBroken()) {
           http::HttpResponseWriter error_writer{_send, *this, false, false};
           error_writer.Error(_codec.ErrorStatus(), "bad_request");
@@ -333,8 +339,8 @@ yaclib::Task<> HttpSession::Serve() {
         break;
       }
 
-      if (pinned_body != 0) {
-        _recv.Consume(pinned_body);
+      if (pinned != 0) {
+        _recv.Consume(pinned);
       }
       if (!keep_alive || SendBroken()) {
         break;

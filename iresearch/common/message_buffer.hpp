@@ -99,8 +99,8 @@ public:
 		return _next;
 	}
 
-	std::span<const uint8_t> Data(size_t end) const {
-		return {Bytes() + _begin, end - _begin};
+	std::span<const uint8_t> Data(size_t begin, size_t end) const {
+		return {Bytes() + begin, end - begin};
 	}
 	uint8_t *WritableData() {
 		return reinterpret_cast<uint8_t *>(this + 1);
@@ -129,6 +129,10 @@ struct BufferOffset {
 		return chunk;
 	}
 };
+
+inline std::string_view AsChars(std::span<const uint8_t> bytes) {
+	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
 
 class SequenceView {
 public:
@@ -168,9 +172,12 @@ public:
 		}
 		value_type operator*() const {
 			D_ASSERT(_it != _end);
-			return _it.chunk->Data(_it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
+			return _it.chunk->Data(_it.in_chunk, _it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
 		}
 		bool operator==(const ConstIterator &it) const = default;
+		BufferOffset Position() const {
+			return _it;
+		}
 
 	private:
 		BufferOffset _it;
@@ -182,6 +189,37 @@ public:
 	}
 	ConstIterator end() const {
 		return ConstIterator {_end, _end};
+	}
+
+	void RemovePrefix(size_t size) {
+		auto piece = begin();
+		for (; size != 0 && size >= (*piece).size(); ++piece) {
+			size -= (*piece).size();
+		}
+		_begin = piece.Position();
+		_begin.in_chunk += size;
+	}
+
+	void CopyTo(uint8_t *out) const {
+		for (const auto piece : *this) {
+			std::memcpy(out, piece.data(), piece.size());
+			out += piece.size();
+		}
+	}
+
+	std::string_view Copy(std::string &scratch) const {
+		scratch.clear();
+		for (const auto piece : *this) {
+			scratch.append(AsChars(piece));
+		}
+		return scratch;
+	}
+
+	std::string_view Contiguous(std::string &scratch) const {
+		if (_begin.chunk != _end.chunk) {
+			return Copy(scratch);
+		}
+		return Empty() ? std::string_view {} : AsChars(*begin());
 	}
 
 private:
@@ -255,7 +293,7 @@ public:
 	Buffer &operator=(const Buffer &) = delete;
 
 	size_t TotalCommitted() const {
-		return _total_committed;
+		return _total_committed.load(std::memory_order_relaxed);
 	}
 
 	void Flush();
@@ -268,7 +306,7 @@ public:
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);
 	void CommitWrite(size_t size);
 	size_t Backlog() const noexcept {
-		return _total_committed - _total_consumed.load(std::memory_order_acquire);
+		return _total_committed.load(std::memory_order_acquire) - _total_consumed.load(std::memory_order_acquire);
 	}
 	bool Readable() noexcept {
 		RefreshReadable();
@@ -284,6 +322,7 @@ public:
 	}
 
 	size_t ReadableSize() noexcept;
+	SequenceView ReadableView() noexcept;
 	SequenceView ReadableView(size_t length) noexcept;
 
 	SequenceView Written() const noexcept {
@@ -314,11 +353,15 @@ private:
 	void RefreshReadable() noexcept {
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
+	BufferOffset FirstReadable() const noexcept;
+	void AddCommitted(size_t size, std::memory_order order = std::memory_order_relaxed) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, order);
+	}
 
 	std::function<void(SequenceView)> _flush_callback;
 	const size_t _flush_size;
 	size_t _volatile_size {0};
-	size_t _total_committed {0};
+	std::atomic<size_t> _total_committed {0};
 	std::atomic<size_t> _total_consumed {0};
 
 	const size_t _max_growth;
@@ -414,7 +457,7 @@ public:
 
 	[[gnu::always_inline]] size_t Commit(bool need_flush) {
 		auto *buf = std::exchange(_buffer, nullptr);
-		buf->_total_committed += _written;
+		buf->AddCommitted(_written);
 		buf->_volatile_size += _written;
 		if (need_flush || buf->_volatile_size >= buf->_flush_size) [[unlikely]] {
 			buf->FlushStart();

@@ -86,7 +86,7 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		// User should not if they do not have permission or if they are not authorized (or 500)
 		throw HTTPException(
 		    StringUtil::Format("GetTableInformation endpoint returned response code %s with message \"%s\"",
-		                       EnumUtil::ToString(ToHTTPStatusCode(get_table_result.status_)), get_table_result.error_->_error.message));
+		                       magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), get_table_result.error_->_error.message));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -619,7 +619,7 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
 		throw HTTPException(StringUtil::Format("GetView endpoint returned response code %s with message \"%s\"",
-		                                       EnumUtil::ToString(ToHTTPStatusCode(get_view_result.status_)),
+		                                       magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)),
 		                                       get_view_result.error_->_error.message));
 	}
 	auto &load_result = *get_view_result.result_;

@@ -38,12 +38,6 @@ void SetSchemaMetadata(ArrowSchema *schema, const vector<pair<string, string>> &
 	ArrowSchemaSetMetadata(*schema, ArrowMetadataEncode(pairs));
 }
 
-// The <namespace>:type value: DuckDB's name for the type without its parameters, or
-// its alias such as JSON
-string GetTypeName(const LogicalType &type) {
-	return type.HasAlias() ? type.GetAlias() : LogicalTypeIdToString(type.id());
-}
-
 // The child types in the order Arrow lays out the children of the field
 vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 	vector<LogicalType> children;
@@ -79,7 +73,13 @@ vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 // every nested list, array, struct, map and union child is described as well
 void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const string &type_metadata_namespace) {
 	vector<pair<string, string>> metadata;
-	metadata.emplace_back(type_metadata_namespace + kTypeKey, GetTypeName(type));
+	// The <namespace>:type value: DuckDB's name for the type without its parameters, or
+	// its alias such as JSON
+	if (type.HasAlias()) {
+		metadata.emplace_back(type_metadata_namespace + kTypeKey, type.GetAlias());
+	} else {
+		metadata.emplace_back(type_metadata_namespace + kTypeKey, magic_enum::enum_name(type.id()));
+	}
 	metadata.emplace_back(type_metadata_namespace + kTypeDetailsKey, type.ToString());
 	if (type.id() == LogicalTypeId::DECIMAL) {
 		uint8_t width, scale;

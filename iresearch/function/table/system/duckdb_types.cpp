@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -176,7 +176,7 @@ void DuckDBTypesFunction(ClientContext &context, TableFunctionInput &data_p, Dat
 		type_size.Append(internal_type == PhysicalType::INVALID
 		                     ? Value()
 		                     : Value::BIGINT(NumericCast<int64_t>(GetTypeIdSize(internal_type))));
-		logical_type.Append(Value(EnumUtil::ToString(type.id())));
+		logical_type.Append(Value(magic_enum::enum_name(type.id())));
 		string category;
 		switch (type.id()) {
 		case LogicalTypeId::TINYINT:

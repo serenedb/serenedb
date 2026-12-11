@@ -96,6 +96,7 @@ add_library(
     duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/row_lexer_tests.cpp
+    duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp

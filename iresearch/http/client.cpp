@@ -1112,14 +1112,10 @@ void Exchange::Log() {
   duckdb::Value response;
   if (_head) {
     const auto code = duckdb::ToHTTPStatusCode(_head->status);
-    std::string status;
-    try {
-      status = duckdb::EnumUtil::ToString(code);
-    } catch (...) {
-      status = std::to_string(_head->status);
-    }
+    const auto name = magic_enum::enum_name(code);
     duckdb::child_list_t<duckdb::Value> fields = {
-      {"status", duckdb::Value(std::move(status))},
+      {"status", duckdb::Value(name.empty() ? std::to_string(_head->status)
+                                            : std::string{name})},
       {"reason", duckdb::Value(duckdb::HTTPStatusMessage(code))},
       {"headers", map([&](auto&& add) {
          for (const auto& [name, value] : _head_headers) {

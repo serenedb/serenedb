@@ -11,6 +11,10 @@
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <span>
+#include <string_view>
+#include <utility>
+
 namespace duckdb {
 
 struct FileHandle;
@@ -103,10 +107,11 @@ public:
 	static LogicalType GetLogType();
 
 	static string ConstructLogMessage(const PhysicalOperator &op, std::string_view class_p, std::string_view event,
-	                                  const vector<pair<string, string>> &info);
+	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
 	static string ConstructLogMessage(PhysicalOperatorType operator_type,
 	                                  const vector<pair<string, string>> &parameters, std::string_view class_p,
-	                                  std::string_view event, const vector<pair<string, string>> &info);
+	                                  std::string_view event,
+	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
 };
 
 class MetricsLogType : public LogType {
@@ -158,7 +163,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const string &pool, idx_t task_count);
+	static string ConstructLogMessage(std::string_view pool, idx_t task_count);
 };
 
 class ProgressVerificationLogType : public LogType {
@@ -170,7 +175,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const string &invariant, const string &operator_name, const string &pipeline,
+	static string ConstructLogMessage(std::string_view invariant, const string &operator_name, const string &pipeline,
 	                                  const string &detail);
 };
 

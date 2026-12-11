@@ -23,6 +23,7 @@
 #include <absl/strings/match.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,13 +47,13 @@ enum class HttpMethod : uint8_t {
 struct HttpRequest {
   struct Field {
     HttpHeader name = HttpHeader::Unknown;
-    std::string raw;
-    std::string value;
+    std::string_view raw;
+    std::string_view value;
   };
 
   HttpMethod method = HttpMethod::Other;
-  std::string target;
-  std::vector<Field> headers;
+  std::string_view target;
+  std::span<const Field> headers;
   std::vector<std::pair<std::string, std::string>> params;
   std::vector<std::pair<std::string, std::string>> query;
   message::SequenceView body;

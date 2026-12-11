@@ -235,7 +235,8 @@ A table can declare a sort key after the column list as `SORTED BY (column [ASC 
 -   A merge in key order takes at most 1024 segments: background compaction merges at most 1024 at a time. `VACUUM (COMPACT_TABLE)` still merges a table of more segments into one, in rounds: it splits the segments into groups of at most 1024, merges up to `threads` groups at once and then merges their results. Each round rewrites every row once; up to 1,048,576 segments take two rounds.
 -   An `UPDATE` that sets a key column writes the changed rows anew, as an `INSERT` does, rather than updating them in place.
 -   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key. A key column cannot be dropped or change its type: `ALTER TABLE ... DROP COLUMN` fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`, and `ALTER COLUMN ... TYPE` with `cannot alter column "<column>" because it is part of the sort key of relation "<table>"`.
--   A key is a stored column: an expression, a `COLLATE` clause, a column declared with a collation or a generated column is rejected.
+-   A key is a stored column: an expression, a `COLLATE` clause or a generated column is rejected.
+-   Text keys are stored in byte order, the order `ORDER BY` gives text with the `C`, `POSIX`, `binary` or `default` collation or with none. A text column declared with another collation is rejected as a key, and so is a text column without a collation while `default_collation` names another collation in the session that creates the table.
 -   A column of type `VARIANT`, `INTERVAL`, `TIMETZ` or `BIT`, or a struct, list or array holding one, is rejected as a key, because `ORDER BY` orders these values by a normalized form rather than as stored; a `MAP` or `UNION` holding one is accepted.
 
 ## Partition Keys

@@ -20,49 +20,19 @@
 
 #include "catalog/sort_keys.h"
 
-#include <absl/algorithm/container.h>
-
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/column_id.h"
 
 namespace sdb::catalog {
-namespace {
-
-bool OrdersThroughConversion(const duckdb::LogicalType& type) {
-  if (!type.HasAlias()) {
-    if (duckdb::StructType::IsStruct(type)) {
-      return absl::c_any_of(duckdb::StructType::GetChildTypes(type),
-                            [](const auto& child) {
-                              return OrdersThroughConversion(child.second);
-                            });
-    }
-    if (type.id() == duckdb::LogicalTypeId::LIST) {
-      return OrdersThroughConversion(duckdb::ListType::GetChildType(type));
-    }
-    if (type.id() == duckdb::LogicalTypeId::ARRAY) {
-      return OrdersThroughConversion(duckdb::ArrayType::GetChildType(type));
-    }
-  }
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::VARCHAR:
-      return !duckdb::StringType::GetCollation(type).empty();
-    case duckdb::LogicalTypeId::VARIANT:
-    case duckdb::LogicalTypeId::INTERVAL:
-    case duckdb::LogicalTypeId::TIME_TZ:
-    case duckdb::LogicalTypeId::BIT:
-      return true;
-    default:
-      return false;
-  }
-}
-
-}  // namespace
 
 std::vector<SortKey> ResolveSortKeys(
   duckdb::ClientContext& context, const duckdb::ColumnList& columns,
@@ -90,17 +60,22 @@ std::vector<SortKey> ResolveSortKeys(
                       ERR_MSG("SORTED BY cannot use generated column \"",
                               name.GetIdentifierName(), "\""));
     }
-    if (column.Type().id() == duckdb::LogicalTypeId::VARCHAR) {
-      if (const auto collation =
-            duckdb::StringType::GetCollation(column.Type());
-          !collation.empty()) {
+    duckdb::unique_ptr<duckdb::Expression> probe =
+      duckdb::make_uniq<duckdb::BoundReferenceExpression>(column.Type(),
+                                                          duckdb::storage_t{0});
+    if (duckdb::ExpressionBinder::PushCollation(context, probe,
+                                                column.Type())) {
+      if (column.Type().id() == duckdb::LogicalTypeId::VARCHAR) {
+        auto collation = duckdb::StringType::GetCollation(column.Type());
+        if (collation.empty()) {
+          collation =
+            duckdb::Settings::Get<duckdb::DefaultCollationSetting>(context);
+        }
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("SORTED BY cannot use column \"", name.GetIdentifierName(),
                   "\" with collation \"", collation, "\""));
       }
-    }
-    if (OrdersThroughConversion(column.Type())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("SORTED BY cannot use column \"", name.GetIdentifierName(),

@@ -360,6 +360,57 @@ CREATE TABLE srt_bad (a VARCHAR COLLATE nocase) SORTED BY (a);
 db error: ERROR: SORTED BY cannot use column "a" with collation "nocase"
 
 
+statement ok
+SET SESSION default_collation = 'nocase';
+
+statement error
+CREATE TABLE srt_bad (a VARCHAR) SORTED BY (a);
+----
+db error: ERROR: SORTED BY cannot use column "a" with collation "nocase"
+
+
+statement ok
+RESET SESSION default_collation;
+
+statement ok
+CREATE TABLE srt_bytes (k TEXT COLLATE "C") SORTED BY (k) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO srt_bytes VALUES ('b'), ('B'), ('ab'), ('a'), ('A');
+
+statement ok
+VACUUM (FLUSH_TABLE) srt_bytes;
+
+query
+SELECT k FROM srt_bytes ORDER BY rowid;
+----
+k
+A
+B
+a
+ab
+b
+
+query
+SELECT k FROM srt_bytes ORDER BY k;
+----
+k
+A
+B
+a
+ab
+b
+
+statement ok
+DROP TABLE srt_bytes;
+
+statement ok
+CREATE TABLE srt_bytes (k1 TEXT COLLATE "POSIX", k2 TEXT COLLATE pg_catalog."default", k3 TEXT COLLATE "binary") SORTED BY (k1, k2, k3);
+
+statement ok
+DROP TABLE srt_bytes;
+
+
 statement error
 CREATE TABLE srt_bad (a INTERVAL) SORTED BY (a);
 ----

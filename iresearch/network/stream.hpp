@@ -68,6 +68,7 @@ class Stream final {
   IoExecutor& Executor() noexcept { return _io; }
   bool IsOpen() const noexcept { return _socket.is_open(); }
   bool IsTls() const noexcept { return _ssl != nullptr; }
+  bool ReadsInto() const noexcept { return _ssl == nullptr && !_injected; }
   SSL* Tls() const noexcept { return _ssl; }
   void Close() noexcept;
 

@@ -33,8 +33,7 @@
 
 namespace sdb::test {
 
-using HttpAcceptor =
-  network::Acceptor<network::HttpSession<irs::network::SocketKind::Tcp>>;
+using HttpAcceptor = network::Acceptor<network::HttpSession>;
 
 inline asio_ns::ip::tcp::endpoint Loopback(std::uint16_t port) {
   return {asio_ns::ip::make_address("127.0.0.1"), port};

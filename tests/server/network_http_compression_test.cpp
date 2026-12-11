@@ -71,8 +71,7 @@ using network::http::ParseContentEncoding;
 
 namespace {
 
-using HttpAcceptor =
-  network::Acceptor<network::HttpSession<irs::network::SocketKind::Tcp>>;
+using HttpAcceptor = network::Acceptor<network::HttpSession>;
 
 std::string Payload(size_t size) {
   std::string body;

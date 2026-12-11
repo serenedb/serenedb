@@ -11,6 +11,7 @@ target_sources(
         http/router.cpp
         http/routes.cpp
         http/h1_codec.cpp
+        http/session.cpp
         http/response_writer.cpp
         http/copy_response.cpp
         http/result_texts.cpp

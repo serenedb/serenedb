@@ -1,0 +1,534 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/cleanup/cleanup.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iresearch/network/stream.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <optional>
+#include <span>
+#include <string>
+#include <yaclib/coro/task.hpp>
+
+#include "network/cancel_registry.h"
+#include "network/connection.h"
+#include "network/cpu_resumer.h"
+#include "network/pg/login.h"
+#include "network/pg/tls_peer.h"
+#include "network/proxy_protocol.h"
+#include "network/send_gate.h"
+#include "server/utils/message_buffer.h"
+
+namespace sdb::network {
+
+template<typename Session>
+class StreamTransport : public TransportBase {
+ public:
+  using Clock = std::chrono::steady_clock;
+  using Status = irs::network::Stream::Status;
+
+  explicit StreamTransport(irs::network::IoExecutor& exec)
+    : _stream{exec}, _task{MakeResumer()}, _timer{exec.Context()} {
+    _recv.UsePool(&_recv_chunks);
+  }
+
+  auto& Lowest() noexcept { return _stream.Lowest(); }
+
+  void Stop() final {
+    if (_stopping.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    asio_ns::post(_stream.Lowest().get_executor(),
+                  [this, self = Self().shared_from_this()] {
+                    _stream.Cancel();
+                    _timer.cancel();
+                  });
+    _task->RequestRun();
+    Self().OnStop();
+  }
+
+ protected:
+  bool SendBroken() const noexcept {
+    return _stopping.load(std::memory_order_acquire);
+  }
+
+  bool HasUnsentBytes() const noexcept {
+    return _send.TotalCommitted() !=
+           _send_written.load(std::memory_order_acquire);
+  }
+
+  bool OverSendHighWater() const noexcept {
+    return _send.TotalCommitted() -
+             _send_written.load(std::memory_order_acquire) +
+             _stream.PendingOutput() >
+           kSendHighWater;
+  }
+
+  void KickSend() {
+    Poll();
+    if (HasUnsentBytes()) {
+      _send.Flush();
+    }
+  }
+
+  void ReleaseWriters() {
+    if (_send_gate.Blocked()) {
+      _send_gate.Release(SendBroken());
+    }
+  }
+
+  yaclib::Task<> Flush() {
+    KickSend();
+    while ((HasUnsentBytes() || _stream.WriteArmed() ||
+            _stream.PendingOutput() != 0) &&
+           !SendBroken()) {
+      co_await _task->Park();
+      Poll();
+    }
+    co_return {};
+  }
+
+  yaclib::Task<> DrainSendOnTask() { return Flush(); }
+
+  yaclib::Task<> AwaitSendBelowHighWater() {
+    Poll();
+    while (OverSendHighWater() && !SendBroken()) {
+      co_await _task->Park();
+      Poll();
+    }
+    co_return {};
+  }
+
+  yaclib::Task<bool> ReadMore() {
+    const auto before = _recv.ReadableSize();
+    for (;;) {
+      Poll();
+      if (_recv.ReadableSize() > before) {
+        co_return true;
+      }
+      if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
+        co_return false;
+      }
+      if (!_stream.ReadArmed()) {
+        if (!TryReadNow()) {
+          co_return false;
+        }
+        if (_recv.ReadableSize() > before) {
+          co_return true;
+        }
+      }
+      co_await _task->Park();
+    }
+  }
+
+  yaclib::Task<bool> AwaitMoreBytes(size_t seen) {
+    while (_recv.ReadableSize() <= seen) {
+      if (!co_await ReadMore()) {
+        co_return false;
+      }
+    }
+    co_return true;
+  }
+
+  void WatchInput() {
+    if (!_stream.ReadArmed() && !_read_failed.load(std::memory_order_acquire) &&
+        !SendBroken()) {
+      ArmRead();
+    }
+  }
+
+  yaclib::Task<bool> Handshake(SSL_CTX* context) {
+    if (!_stream.AcceptTls(context)) {
+      co_return false;
+    }
+    for (;;) {
+      Poll();
+      if (SendBroken()) {
+        co_return false;
+      }
+      if (_stream.ReadArmed()) {
+        co_await _task->Park();
+        continue;
+      }
+      const auto status = _stream.TryHandshake();
+      FlushCipher();
+      if (status == Status::Done) {
+        co_return true;
+      }
+      if (status != Status::Again) {
+        co_return false;
+      }
+      ArmRead();
+      co_await _task->Park();
+    }
+  }
+
+  yaclib::Task<> Quiesce() {
+    Stop();
+    while (_stream.ReadArmed() || _stream.WriteArmed()) {
+      co_await _task->Park();
+    }
+    _stream.Close();
+    co_return {};
+  }
+
+  void SetDeadline(Clock::time_point at) {
+    _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
+    if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
+      asio_ns::post(_stream.Lowest().get_executor(),
+                    [this, self = Self().shared_from_this()] { WaitTimer(); });
+    }
+  }
+
+  void ClearDeadline() { _deadline.store(0, std::memory_order_release); }
+
+  Clock::time_point Deadline() const noexcept {
+    return Clock::time_point{
+      Clock::duration{_deadline.load(std::memory_order_acquire)}};
+  }
+
+  yaclib::Task<bool> ReadProxyPreface(
+    ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
+    if (mode == ProxyMode::Off) {
+      co_return true;
+    }
+    if (!IsLocal()) {
+      const auto peer = ClientAddress();
+      if (!peer || !pg::hba::Contains(proxies, *peer)) {
+        co_return mode == ProxyMode::Optional;
+      }
+    }
+    std::array<uint8_t, 256> head;
+    for (;;) {
+      const auto have = std::min(_recv.ReadableSize(), head.size());
+      size_t copied = 0;
+      for (auto bytes : _recv.ReadableView(have)) {
+        std::memcpy(head.data() + copied, bytes.data(), bytes.size());
+        copied += bytes.size();
+      }
+      const auto parsed =
+        ParseProxyHeader(std::span<const uint8_t>{head.data(), copied});
+      switch (parsed.status) {
+        case ProxyParse::NeedMore:
+          if (copied == head.size() || !co_await ReadMore()) {
+            co_return false;
+          }
+          continue;
+        case ProxyParse::Invalid:
+          co_return false;
+        case ProxyParse::NotProxy:
+          co_return mode != ProxyMode::Require;
+        case ProxyParse::Done:
+          _recv.Consume(parsed.length);
+          _proxy_client = parsed.source_addr;
+          _proxy_port = parsed.source_port;
+          co_return true;
+      }
+    }
+  }
+
+  bool IsLocal() {
+    asio_ns::error_code ec;
+    const auto endpoint = _stream.Lowest().local_endpoint(ec);
+    return !ec && endpoint.data()->sa_family == AF_UNIX;
+  }
+
+  std::optional<asio_ns::ip::address> ClientAddress() {
+    if (_proxy_client) {
+      asio_ns::error_code ec;
+      const auto address = asio_ns::ip::make_address(*_proxy_client, ec);
+      return ec ? std::nullopt
+                : std::optional<asio_ns::ip::address>{
+                    pg::hba::Canonical(address)};
+    }
+    if (!_remote_read) {
+      _remote_read = true;
+      asio_ns::error_code ec;
+      const auto remote = _stream.Lowest().remote_endpoint(ec);
+      if (!ec) {
+        _remote = Address(remote, _remote_port);
+      }
+    }
+    return _remote;
+  }
+
+  void CaptureNetwork() {
+    _client = ClientAddress();
+    _client_port = _proxy_client ? _proxy_port : _remote_port;
+    asio_ns::error_code ec;
+    if (const auto local = _stream.Lowest().local_endpoint(ec); !ec) {
+      _local = Address(local, _local_port);
+    }
+    if (_stream.IsTls()) {
+      _tls = pg::CaptureSslFacts(_stream.Tls());
+    }
+  }
+
+  std::shared_ptr<const sdb::pg::ClientNetwork> Network(
+    std::string_view hostname) const {
+    auto network = std::make_shared<sdb::pg::ClientNetwork>();
+    if (_client) {
+      network->address = _client->to_string();
+      network->hostname = hostname;
+      network->port = _client_port;
+    }
+    if (_local) {
+      network->server_address = _local->to_string();
+      network->server_port = _local_port;
+    }
+    if (_tls.cipher) {
+      auto status = pg::ReadSslStatus(_tls);
+      network->ssl = true;
+      network->ssl_version = status.version;
+      network->ssl_cipher = status.cipher;
+      network->ssl_bits = status.bits;
+      network->ssl_client_dn = std::move(status.client_dn);
+      network->ssl_client_serial = std::move(status.client_serial);
+      network->ssl_issuer_dn = std::move(status.issuer_dn);
+    }
+    return network;
+  }
+
+  pg::LoginPeer Peer() {
+    const auto address = ClientAddress();
+    return {.address = address ? *address : asio_ns::ip::address{},
+            .is_local = IsLocal() && !_proxy_client,
+            .is_ssl = _stream.IsTls(),
+            .ssl = _stream.Tls()};
+  }
+
+  irs::network::Stream _stream;
+  message::ChunkPool _recv_chunks{0};
+  message::Buffer _recv{kReadBlock, kWireChunkMax};
+  message::Buffer _send{
+    kWireChunkMin, kWireChunkMax, kSendFlushSize,
+    [this](message::SequenceView view) { OnSendViewReady(view); }};
+  std::atomic<size_t> _send_written{0};
+  std::atomic<bool> _stopping{false};
+  const duckdb::shared_ptr<CpuResumer> _task;
+  SendGate _send_gate{_send_written, *_task};
+
+ private:
+  Session& Self() noexcept { return *static_cast<Session*>(this); }
+
+  static duckdb::shared_ptr<CpuResumer> MakeResumer() {
+    return duckdb::make_shared_ptr<CpuResumer>(
+      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+  }
+
+  static std::optional<asio_ns::ip::address> Address(
+    const irs::network::Stream::Socket::endpoint_type& endpoint,
+    uint16_t& port) {
+    const auto* address = endpoint.data();
+    if (address->sa_family == AF_INET) {
+      const auto* v4 = reinterpret_cast<const sockaddr_in*>(address);
+      port = ntohs(v4->sin_port);
+      return pg::hba::Canonical(
+        asio_ns::ip::address_v4{ntohl(v4->sin_addr.s_addr)});
+    }
+    if (address->sa_family == AF_INET6) {
+      const auto* v6 = reinterpret_cast<const sockaddr_in6*>(address);
+      asio_ns::ip::address_v6::bytes_type bytes;
+      std::memcpy(bytes.data(), v6->sin6_addr.s6_addr, bytes.size());
+      port = ntohs(v6->sin6_port);
+      return pg::hba::Canonical(
+        asio_ns::ip::address_v6{bytes, v6->sin6_scope_id});
+    }
+    return std::nullopt;
+  }
+
+  void Poll() {
+    if (_write_done.exchange(false, std::memory_order_acq_rel)) {
+      if (!_stream.IsTls() && _view_pending &&
+          !_write_failed.load(std::memory_order_acquire)) {
+        CompleteView();
+      }
+      PumpSend();
+    }
+  }
+
+  bool TryReadNow() {
+    auto into = _recv.Reserve(kReadBlock);
+    size_t read = 0;
+    const auto status = _stream.TryRead(
+      {reinterpret_cast<char*>(into.data()), into.size()}, read);
+    FlushCipher();
+    switch (status) {
+      case Status::Done:
+        _recv.CommitWrite(read);
+        return true;
+      case Status::Again:
+        ArmRead();
+        return true;
+      default:
+        _read_failed.store(true, std::memory_order_release);
+        return false;
+    }
+  }
+
+  void ArmRead() {
+    auto into = _recv.Reserve(kReadBlock);
+    const bool direct = _stream.ReadsInto();
+    _stream.ArmRead({reinterpret_cast<char*>(into.data()), into.size()},
+                    [this, direct](const asio_ns::error_code& ec, size_t read) {
+                      if (direct && !ec && read != 0) {
+                        _recv.CommitWrite(read);
+                      }
+                      const bool failed = direct
+                                            ? (ec || read == 0)
+                                            : (ec && ec != asio_ns::error::eof);
+                      if (failed || ec == asio_ns::error::eof) {
+                        _read_failed.store(true, std::memory_order_release);
+                        Stop();
+                      }
+                      _task->RequestRun();
+                    });
+  }
+
+  void OnSendViewReady(message::SequenceView view) {
+    _view = view;
+    _view_pending = true;
+    if (!_pumping) {
+      PumpSend();
+    }
+  }
+
+  void PumpSend() {
+    _pumping = true;
+    absl::Cleanup pumped = [this] { _pumping = false; };
+    while (_view_pending && !SendBroken()) {
+      if (_stream.WriteArmed() &&
+          (!_stream.IsTls() || _stream.PendingOutput() >= kSendFlushSize)) {
+        return;
+      }
+      if (_rest.empty()) {
+        _view_bytes = 0;
+        for (auto bytes : _view) {
+          _rest.emplace_back(bytes.data(), bytes.size());
+          _view_bytes += bytes.size();
+        }
+      }
+      const auto status = _stream.TryWrite(_rest);
+      if (status == Status::Failed || status == Status::End) {
+        Stop();
+        return;
+      }
+      if (_stream.IsTls() || status == Status::Done) {
+        CompleteView();
+        continue;
+      }
+      ArmWrite();
+      return;
+    }
+    FlushCipher();
+  }
+
+  void CompleteView() {
+    _rest.clear();
+    _view_pending = false;
+    _send_written.fetch_add(_view_bytes, std::memory_order_release);
+    _send.FlushDone();
+  }
+
+  void FlushCipher() {
+    if (!_stream.IsTls() || _stream.WriteArmed() ||
+        _stream.PendingOutput() == 0 || SendBroken()) {
+      return;
+    }
+    irs::network::Stream::Buffers none;
+    const auto status = _stream.TryWrite(none);
+    if (status == Status::Failed || status == Status::End) {
+      Stop();
+    } else if (status == Status::Again) {
+      ArmWrite();
+    }
+  }
+
+  void ArmWrite() {
+    _stream.ArmWrite(_rest, [this](const asio_ns::error_code& ec, size_t) {
+      if (ec) {
+        _write_failed.store(true, std::memory_order_release);
+        Stop();
+      }
+      _write_done.store(true, std::memory_order_release);
+      _task->RequestRun();
+    });
+  }
+
+  void WaitTimer() {
+    const auto at = _deadline.load(std::memory_order_acquire);
+    if (at == 0 || SendBroken()) {
+      _timer_running.store(false, std::memory_order_release);
+      if (_deadline.load(std::memory_order_acquire) != 0 && !SendBroken() &&
+          !_timer_running.exchange(true, std::memory_order_acq_rel)) {
+        WaitTimer();
+      }
+      return;
+    }
+    _timer.expires_at(Clock::time_point{Clock::duration{at}});
+    _timer.async_wait(
+      [this, self = Self().shared_from_this()](const asio_ns::error_code& ec) {
+        if (ec) {
+          _timer_running.store(false, std::memory_order_release);
+          return;
+        }
+        const auto at = _deadline.load(std::memory_order_acquire);
+        if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
+          _deadline.store(0, std::memory_order_release);
+          Self().OnDeadline();
+        }
+        WaitTimer();
+      });
+  }
+
+  asio_ns::steady_timer _timer;
+  std::atomic<int64_t> _deadline{0};
+  std::atomic<bool> _timer_running{false};
+  std::atomic<bool> _read_failed{false};
+  std::atomic<bool> _write_failed{false};
+  std::atomic<bool> _write_done{false};
+  message::SequenceView _view;
+  irs::network::Stream::Buffers _rest;
+  size_t _view_bytes = 0;
+  bool _view_pending = false;
+  bool _pumping = false;
+  std::optional<std::string> _proxy_client;
+  uint16_t _proxy_port = 0;
+  bool _remote_read = false;
+  std::optional<asio_ns::ip::address> _remote;
+  uint16_t _remote_port = 0;
+  std::optional<asio_ns::ip::address> _client;
+  uint16_t _client_port = 0;
+  std::optional<asio_ns::ip::address> _local;
+  uint16_t _local_port = 0;
+  pg::SslFacts _tls;
+};
+
+}  // namespace sdb::network

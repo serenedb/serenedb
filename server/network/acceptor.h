@@ -72,14 +72,21 @@ struct AcceptorOptions {
 };
 
 template<typename Session>
-class Acceptor final : public AcceptorBase,
-                       public std::enable_shared_from_this<Acceptor<Session>> {
-  static constexpr bool kUnix =
-    Session::kSocketKind == irs::network::SocketKind::Unix;
+constexpr bool UnixSession() {
+  if constexpr (requires { Session::kSocketKind; }) {
+    return Session::kSocketKind == irs::network::SocketKind::Unix;
+  } else {
+    return false;
+  }
+}
+
+template<typename Session, bool kUnix = UnixSession<Session>()>
+class Acceptor final
+  : public AcceptorBase,
+    public std::enable_shared_from_this<Acceptor<Session, kUnix>> {
   using Protocol = std::conditional_t<kUnix, asio_ns::local::stream_protocol,
                                       asio_ns::ip::tcp>;
   using EndpointType = typename Protocol::endpoint;
-  using SocketType = typename Protocol::socket;
 
  public:
   Acceptor(irs::network::IoThreadPool& pool, const EndpointType& bind,
@@ -247,7 +254,8 @@ class Acceptor final : public AcceptorBase,
     co_return {};
   }
 
-  [[nodiscard]] auto AcceptInto(SocketType& peer) {
+  template<typename Socket>
+  [[nodiscard]] auto AcceptInto(Socket& peer) {
     return irs::network::Async<void>([this, &peer](auto&& handler) {
       _acceptor.async_accept(peer, std::forward<decltype(handler)>(handler));
     });

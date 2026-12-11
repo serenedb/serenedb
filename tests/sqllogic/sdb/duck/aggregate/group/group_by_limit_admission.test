@@ -52,11 +52,6 @@ EXPLAIN SELECT g, count(*) FROM t GROUP BY g ORDER BY g LIMIT 10
 physical_plan	<REGEX>:.*Group Limit: 10.*
 
 query
-EXPLAIN SELECT g, count(*) FROM t GROUP BY g ORDER BY count(*) DESC, g LIMIT 10
-----
-physical_plan	<!REGEX>:.*Group Limit.*
-
-query
 SELECT count(*), bool_and(c = 2000 AND sm = (SELECT sum(i) FROM t WHERE t.g = r.g)) FROM (SELECT g, count(*) AS c, sum(i) AS sm FROM t GROUP BY g LIMIT 10) r
 ----
 10	t

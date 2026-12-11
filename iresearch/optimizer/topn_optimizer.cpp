@@ -216,6 +216,46 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op, idx_t total) {
 	return true;
 }
 
+static optional_idx OrderGroupColumn(const Expression &expr, optional_ptr<LogicalProjection> projection,
+                                     const LogicalAggregate &aggregate) {
+	if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		return optional_idx();
+	}
+	auto binding = expr.Cast<BoundColumnRefExpression>().Binding();
+	if (projection) {
+		if (binding.table_index != projection->table_index) {
+			return optional_idx();
+		}
+		auto &projected = *projection->expressions[binding.column_index];
+		if (projected.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return optional_idx();
+		}
+		binding = projected.Cast<BoundColumnRefExpression>().Binding();
+	}
+	if (binding.table_index != aggregate.group_index) {
+		return optional_idx();
+	}
+	const idx_t column = binding.column_index;
+	return column;
+}
+
+void TopN::ReserveGroupFilter(LogicalTopN &op) {
+	if (!op.dynamic_filter) {
+		return;
+	}
+	optional_ptr<LogicalProjection> projection;
+	auto aggregate = GroupLimitAggregate(op, projection);
+	if (!aggregate) {
+		return;
+	}
+	const auto column = OrderGroupColumn(*op.orders[0].expression, projection, *aggregate);
+	if (!column.IsValid()) {
+		return;
+	}
+	aggregate->group_limit.filter = op.dynamic_filter;
+	aggregate->group_limit.columns = {column.GetIndex()};
+}
+
 bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	idx_t total;
 	if (!TryAddOperator::Operation(op.limit, op.offset, total) || total == 0) {
@@ -229,24 +269,11 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	vector<idx_t> columns;
 	vector<OrderModifiers> order;
 	for (auto &node : op.orders) {
-		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		const auto group_column = OrderGroupColumn(*node.expression, projection, *aggregate);
+		if (!group_column.IsValid()) {
 			return false;
 		}
-		auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		if (projection) {
-			if (binding.table_index != projection->table_index) {
-				return false;
-			}
-			auto &expr = *projection->expressions[binding.column_index];
-			if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-				return false;
-			}
-			binding = expr.Cast<BoundColumnRefExpression>().Binding();
-		}
-		if (binding.table_index != aggregate->group_index) {
-			return false;
-		}
-		const idx_t column = binding.column_index;
+		const idx_t column = group_column.GetIndex();
 		if (std::find(columns.begin(), columns.end(), column) == columns.end()) {
 			columns.push_back(column);
 			order.emplace_back(node.type, node.null_order);
@@ -458,6 +485,7 @@ unique_ptr<LogicalOperator> TopN::Optimize(unique_ptr<LogicalOperator> op) {
 	}
 	if (op->type == LogicalOperatorType::LOGICAL_TOP_N && !PushdownGroupOrderBound(op->Cast<LogicalTopN>())) {
 		PushdownDynamicFilters(op->Cast<LogicalTopN>());
+		ReserveGroupFilter(op->Cast<LogicalTopN>());
 	}
 	if (op->type == LogicalOperatorType::LOGICAL_LIMIT) {
 		PushdownGroupLimitFilter(op->Cast<LogicalLimit>());

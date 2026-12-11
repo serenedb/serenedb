@@ -88,6 +88,9 @@ public:
 	inline idx_t GetAggrOffset() const {
 		return flag_width + data_width;
 	}
+	inline idx_t GetAggrOffset(idx_t aggr_idx) const {
+		return offsets[ColumnCount() + aggr_idx];
+	}
 	//! Returns the total width required for the aggregates, including padding
 	inline idx_t GetAggrWidth() const {
 		return aggr_width;

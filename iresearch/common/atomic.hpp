@@ -48,6 +48,13 @@ inline void FillRacy(T *target, idx_t count, T value) {
 #endif
 }
 
+template <class T>
+inline void AtomicMax(atomic<T> &target, T value) {
+	auto current = target.load(std::memory_order_relaxed);
+	while (current < value && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
+	}
+}
+
 //! NOTE: When repeatedly trying to atomically set a value in a loop, you can use as the loop condition:
 //! * std::atomic_compare_exchange_weak
 //! * std::atomic::compare_exchange_weak

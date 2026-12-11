@@ -233,6 +233,7 @@ class SegmentWriter {
   bool KeepsIndex() const noexcept {
     return _kept.from && _kept.part == SegmentPart::Index;
   }
+  bool Sorts() const noexcept { return _options.sort && !_kept.from; }
 
   FieldInverter* Field(field_id id, DictRef dict,
                        IndexFeatures index_features) {
@@ -284,6 +285,7 @@ class SegmentWriter {
   }
 
   void CopyColumns();
+  void SetDeferral() noexcept;
   void ResetState() noexcept;
   std::shared_ptr<const DocumentMask> TakeRemoved(const DocOrder& order);
 

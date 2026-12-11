@@ -107,7 +107,7 @@ void SegmentWriter::Rollback() noexcept {
 
 size_t SegmentWriter::MemoryActive() const noexcept {
   const auto held = _removed.ByteSize() + _fields.MemoryActive();
-  if (!_options.sort || !_col_writer) {
+  if (!Sorts() || !_col_writer) {
     return held;
   }
   const auto staged = _col_writer->Staged();
@@ -141,12 +141,10 @@ void SegmentWriter::Start(uint64_t id) {
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
-  _col_writer->SetDeferredSeal(_deferred || _options.sort);
   _col_writer->SetFieldOptions(active);
-  auto& norms = _norms_writer.emplace(tracker);
-  norms.SetDeferred(_options.sort != nullptr);
-  _fields.SetNormsWriter(&norms);
+  _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
   _fields.SetFieldOptions(active);
+  SetDeferral();
 }
 
 void SegmentWriter::Keep(const Segment& base, SegmentPart part) {
@@ -155,6 +153,14 @@ void SegmentWriter::Keep(const Segment& base, SegmentPart part) {
   if (part == SegmentPart::Columns) {
     _col_writer.reset();
   }
+  SetDeferral();
+}
+
+void SegmentWriter::SetDeferral() noexcept {
+  if (_col_writer) {
+    _col_writer->SetDeferredSeal(_deferred || Sorts());
+  }
+  _norms_writer->SetDeferred(Sorts());
 }
 
 std::shared_ptr<const DocumentMask> SegmentWriter::TakeRemoved(
@@ -180,7 +186,7 @@ WrittenSegment SegmentWriter::Flush() {
   DocOrder order;
   std::shared_ptr<SegmentReader> columns;
   if (_col_writer) {
-    if (_options.sort && !_kept.from) {
+    if (Sorts()) {
       order = MakeDocOrder(FlushOrder(*_options.sort, *_col_writer, _docs));
     }
     _col_writer->Commit(_docs, order.new2old);

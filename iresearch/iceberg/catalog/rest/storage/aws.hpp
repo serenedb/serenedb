@@ -7,9 +7,7 @@
 
 namespace duckdb {
 
-//! A SigV4-signed request to an AWS-hosted Iceberg REST catalog. Signing is done here with
-//! duckdb_mbedtls and the request goes out over duckdb's HTTPUtil, so this needs nothing from
-//! aws-sdk-cpp.
+//! A SigV4-signed request to an AWS-hosted Iceberg REST catalog.
 class AWSInput {
 public:
 	irs::http::Response Request(irs::http::Method method, ClientContext &context, irs::http::HeaderMap &headers,

@@ -87,6 +87,7 @@ add_library(
     analysis/tokenizer_tests.cpp
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
+    cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/immutable_strings_tests.cpp

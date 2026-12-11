@@ -317,6 +317,25 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	}
 }
 
+optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(PhysicalOperator &plan,
+                                                                        optional_ptr<PhysicalProjection> &projection) {
+	reference<PhysicalOperator> child = plan;
+	if (child.get().type == PhysicalOperatorType::PROJECTION) {
+		projection = child.get().Cast<PhysicalProjection>();
+		child = child.get().children[0].get();
+	}
+	if (child.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
+		return nullptr;
+	}
+	auto &aggregate = child.get().Cast<PhysicalHashAggregate>();
+	auto &data = aggregate.grouped_aggregate_data;
+	if (!GroupedAggregateData::CanLimitGroups(data.groups, data.aggregates, aggregate.grouping_sets,
+	                                          !data.GetGroupingFunctions().empty())) {
+		return nullptr;
+	}
+	return &aggregate;
+}
+
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//

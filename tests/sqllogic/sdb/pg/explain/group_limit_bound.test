@@ -75,7 +75,7 @@ EXPLAIN (FORMAT compact) SELECT a, count(*) FROM group_limit_bound_t GROUP BY a 
 QUERY PLAN
 TOP_N (est=3) Top: 3; Order By: count DESC, a ASC
   PROJECTION (est=63212) Projections: CAST(#0 AS BIGINT), count_star()
-    HASH_GROUP_BY (est=63212) Groups: #0; Aggregates: count_star()
+    HASH_GROUP_BY (est=63212) Groups: #0; Aggregates: count_star(); Group Limit: 3
       PROJECTION (est=100000) Projections: CAST(a AS INTEGER)
         IRESEARCH_SCAN (est=100000) Table: group_limit_bound_t; Projections: a
 

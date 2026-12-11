@@ -62,6 +62,8 @@ struct RowOperations {
 	//! finalize - unaligned addresses, updated
 	static void FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, DataChunk &result,
 	                           idx_t aggr_idx);
+	static void FinalizeState(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
+	                          Vector &result);
 };
 
 } // namespace duckdb

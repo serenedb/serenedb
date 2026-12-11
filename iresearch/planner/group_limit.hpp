@@ -19,6 +19,15 @@ struct GroupLimit {
 	vector<idx_t> columns;
 	vector<OrderModifiers> order;
 	shared_ptr<DynamicFilterData> filter;
+
+	bool RanksByAggregate(idx_t group_count) const {
+		for (auto column : columns) {
+			if (column >= group_count) {
+				return true;
+			}
+		}
+		return false;
+	}
 };
 
 } // namespace duckdb

@@ -41,7 +41,7 @@ protected:
 
 class GroupLimitBound {
 public:
-	GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit);
+	GroupLimitBound(const vector<LogicalType> &group_types, const GroupLimit &group_limit, bool unique_keys);
 
 	static unique_ptr<GroupLimitBound> TryCreate(const vector<LogicalType> &group_types, const GroupLimit &group_limit);
 

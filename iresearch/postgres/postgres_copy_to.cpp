@@ -209,7 +209,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		state.wire.SetCardinality(chunk.size());
 		rows = &state.wire;
 	}
-	irs::pg::RowShape shape {.tag = PQ_MSG_COPY_DATA};
+	irs::pg::RowShape shape {.group_tag = PQ_MSG_COPY_DATA};
 	if (state.format == PostgresCopyFormat::BINARY) {
 		shape.field_count = true;
 		shape.first = std::exchange(state.header, false) ? irs::pg::kPgCopyHeader : std::string_view();

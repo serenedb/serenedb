@@ -148,6 +148,7 @@ class TextNode;
 
 struct RowShape {
   char tag = '\0';
+  char group_tag = '\0';
   bool field_count = false;
   bool delimited = false;
   std::string_view first;

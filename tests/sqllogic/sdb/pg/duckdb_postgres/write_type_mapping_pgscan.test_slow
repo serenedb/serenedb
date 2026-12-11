@@ -38,6 +38,25 @@ row
 (,,,,,,,,,,,,,,,,,,,,,)
 
 statement ok
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE many (id int, s text)');
+
+statement ok
+CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE many_text (id int, s text, va varchar[])');
+
+statement ok
+INSERT INTO pgwt_${__DATABASE__}.public.many SELECT i, repeat('x', i % 300) FROM range(100000) t(i);
+
+statement ok
+INSERT INTO pgwt_${__DATABASE__}.public.many_text SELECT i, repeat('y', i % 300), [i::VARCHAR] FROM range(100000) t(i);
+
+query
+SELECT * FROM postgres_query('pgwt_${__DATABASE__}', 'SELECT count(*) AS n, sum(id) AS ids, sum(length(s)) AS chars FROM many UNION ALL SELECT count(*), sum(va[1]::int), sum(length(s)) FROM many_text');
+----
+n	ids	chars
+100000	4999950000	14940000
+100000	4999950000	14940000
+
+statement ok
 CALL postgres_execute('pgwt_${__DATABASE__}', 'CREATE TABLE textual (jb jsonb, tv tsvector, va varchar[], id int)');
 
 statement ok

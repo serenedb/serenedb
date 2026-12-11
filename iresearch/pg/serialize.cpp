@@ -45,6 +45,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/tid.hpp>
 #include <iresearch/pg/types/xml.hpp>
+#include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/log.hpp>
@@ -2443,6 +2444,7 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
       CheckMessageSize(_rows.RowSize(row) - 1);
     }
   }
+  const size_t header = shape.group_tag != '\0' ? kFrameHeader : 0;
   for (size_t first = 0; first < count;) {
     duckdb::message::Writer writer{out};
     const auto room = writer.Room();
@@ -2450,13 +2452,21 @@ void ChunkSerializer::Write(duckdb::message::Buffer& out,
                           ? kMaxRowGroupBytes
                           : std::min(room, kMaxRowGroupBytes);
     auto last = first + 1;
-    auto total = _rows.RowSize(first);
+    auto total = header + _rows.RowSize(first);
     for (; last < count && total + _rows.RowSize(last) <= budget; ++last) {
       total += _rows.RowSize(last);
     }
+    if (header != 0) {
+      CheckMessageSize(total - kFrameTag);
+    }
     writer.Write(total, [&](uint8_t* base) {
-      return _rows.Write(_text, text_shape, first, last,
-                         reinterpret_cast<char*>(base));
+      if (header != 0) {
+        base[0] = static_cast<uint8_t>(shape.group_tag);
+        absl::big_endian::Store32(base + kFrameTag,
+                                  static_cast<uint32_t>(total - kFrameTag));
+      }
+      return header + _rows.Write(_text, text_shape, first, last,
+                                  reinterpret_cast<char*>(base) + header);
     });
     writer.Commit(false);
     first = last;

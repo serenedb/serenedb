@@ -49,10 +49,10 @@ public:
 	ParsedGrammar(const ParsedGrammar &) = delete;
 	ParsedGrammar &operator=(const ParsedGrammar &) = delete;
 
-	DUCKDB_API static ParsedGrammar Parse(const string &grammar);
+	DUCKDB_API static ParsedGrammar Parse(const char *grammar);
 	DUCKDB_API static ParsedGrammar CreateDefault();
 
-	DUCKDB_API optional_ptr<const ParsedGrammarRule> GetRule(const string &rule_name) const;
+	DUCKDB_API optional_ptr<const ParsedGrammarRule> GetRule(std::string_view rule_name) const;
 	DUCKDB_API void AddRule(const string &rule_definition,
 	                        grammar_transform_process_function_t transform_process = nullptr);
 	DUCKDB_API void ReplaceRule(const string &rule_definition,

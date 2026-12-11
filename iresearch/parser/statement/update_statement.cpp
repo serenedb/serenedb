@@ -2,6 +2,8 @@
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 UpdateSetInfo::UpdateSetInfo() {
@@ -17,16 +19,11 @@ UpdateSetInfo::UpdateSetInfo(const UpdateSetInfo &other) : columns(other.columns
 }
 
 string UpdateSetInfo::ToString() const {
-	string result;
-	result += "SET ";
+	string result = "SET ";
 	D_ASSERT(columns.size() == expressions.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
-		if (i > 0) {
-			result += ", ";
-		}
-		result += SQLIdentifier(columns[i]);
-		result += " = ";
-		result += expressions[i]->ToString();
+		absl::StrAppend(&result, i > 0 ? ", " : "", SQLIdentifier::ToString(columns[i]), " = ",
+		                expressions[i]->ToString());
 	}
 	return result;
 }

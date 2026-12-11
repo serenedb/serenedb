@@ -21,6 +21,7 @@
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -214,7 +215,7 @@ QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const vec
 		return result;
 	}
 	throw ParserException("Expected at most 4 entries (catalog.schema.table.column), but found %zu entries (input: %s)",
-	                      input.size(), StringUtil::Join(input, "."));
+	                      input.size(), absl::StrJoin(input, "."));
 }
 
 LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {

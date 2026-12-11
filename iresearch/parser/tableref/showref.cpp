@@ -1,6 +1,8 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType::DESCRIBE) {
@@ -9,36 +11,29 @@ ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType:
 string ShowRef::ToString() const {
 	string result;
 	if (show_type == ShowType::SHOW) {
-		result += "SHOW ";
+		result = "SHOW ";
 		if (!GetTableName().empty()) {
 			// "SHOW name" / "SHOW schema.table" keeps a describe fallback query, but its canonical form is the name
 			result += qualified_name.ToString();
 		} else if (query) {
 			// "SHOW (SELECT ...)"
-			result += "(" + query->ToString() + ")";
+			absl::StrAppend(&result, "(", query->ToString(), ")");
 		}
 		return result;
 	}
 	if (show_type == ShowType::SUMMARY) {
-		result += "SUMMARIZE ";
+		result = "SUMMARIZE ";
 	} else if (show_type == ShowType::SHOW_FROM) {
-		result += "SHOW TABLES FROM ";
-		string name = "";
+		result = "SHOW TABLES FROM ";
 		if (!GetCatalogName().empty()) {
-			name += SQLIdentifier(GetCatalogName());
-			if (!GetSchemaName().empty()) {
-				name += ".";
-			}
+			absl::StrAppend(&result, SQLIdentifier::ToString(GetCatalogName()), GetSchemaName().empty() ? "" : ".");
 		}
-		name += SQLIdentifier(GetSchemaName());
-		result += name;
+		result += SQLIdentifier::ToString(GetSchemaName());
 	} else {
-		result += "DESCRIBE ";
+		result = "DESCRIBE ";
 	}
 	if (query) {
-		result += "(";
-		result += query->ToString();
-		result += ")";
+		absl::StrAppend(&result, "(", query->ToString(), ")");
 	} else if (show_type == ShowType::SHOW_SPECIAL) {
 		// The special-form names are stored pre-quoted (e.g. "\"databases\"") so the binder can recognize them;
 		// emit them as-is so re-parsing yields the special form again

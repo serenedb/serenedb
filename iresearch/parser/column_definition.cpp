@@ -149,7 +149,7 @@ bool ColumnDefinition::Generated() const {
 }
 
 string ColumnDefinition::ToSQLString() const {
-	string result = SQLIdentifier(Name()) + " ";
+	auto result = absl::StrCat(SQLIdentifier::ToString(Name()), " ");
 	auto &column_type = Type();
 	if (column_type.id() != LogicalTypeId::ANY) {
 		result += Type().ToString();
@@ -158,7 +158,7 @@ string ColumnDefinition::ToSQLString() const {
 	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
 		auto &string_info = type_info.Cast<StringTypeInfo>();
 		if (!string_info.collation.empty()) {
-			result += " COLLATE " + string_info.collation;
+			absl::StrAppend(&result, " COLLATE ", string_info.collation);
 		}
 	}
 	if (Generated()) {
@@ -170,12 +170,12 @@ string ColumnDefinition::ToSQLString() const {
 			auto &cast_expr = expr.Cast<CastExpression>();
 			generated_expression = cast_expr.Child();
 		}
-		result += " GENERATED ALWAYS AS(" + generated_expression.get().ToString() + ")";
+		absl::StrAppend(&result, " GENERATED ALWAYS AS(", generated_expression.get().ToString(), ")");
 		if (category == TableColumnType::GENERATED_STORED) {
 			result += " STORED";
 		}
 	} else if (HasDefaultValue()) {
-		result += " DEFAULT(" + DefaultValue().ToString() + ")";
+		absl::StrAppend(&result, " DEFAULT(", DefaultValue().ToString(), ")");
 	}
 	if (CompressionType() != CompressionType::COMPRESSION_AUTO) {
 		absl::StrAppend(&result, " USING COMPRESSION ", CompressionTypeToString(CompressionType()));

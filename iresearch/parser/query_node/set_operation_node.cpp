@@ -1,4 +1,6 @@
 #include "iresearch/parser/query_node/set_operation_node.hpp"
+
+#include <absl/strings/str_cat.h>
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 
@@ -8,9 +10,7 @@ SetOperationNode::SetOperationNode() : QueryNode(QueryNodeType::SET_OPERATION_NO
 }
 
 string SetOperationNode::ToString() const {
-	string result;
-	result = cte_map.ToString();
-	result += "(" + children[0]->ToString() + ") ";
+	auto result = absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ");
 
 	for (idx_t i = 1; i < children.size(); i++) {
 		switch (setop_type) {
@@ -29,9 +29,10 @@ string SetOperationNode::ToString() const {
 		default:
 			throw InternalException("Unsupported set operation type");
 		}
-		result += " (" + children[i]->ToString() + ")";
+		absl::StrAppend(&result, " (", children[i]->ToString(), ")");
 	}
-	return result + ResultModifiersToString();
+	result += ResultModifiersToString();
+	return result;
 }
 
 bool SetOperationNode::Equals(const QueryNode *other_p) const {

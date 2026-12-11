@@ -1,5 +1,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/binding_alias.hpp"
@@ -73,14 +75,9 @@ Identifier ColumnRefExpression::GetName() const {
 }
 
 string ColumnRefExpression::ToString() const {
-	string result;
-	for (idx_t i = 0; i < column_names.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_names[i]);
-	}
-	return result;
+	return absl::StrJoin(column_names, ".", [](std::string *out, const Identifier &name) {
+		out->append(SQLIdentifier::ToString(name));
+	});
 }
 
 } // namespace duckdb

@@ -1,5 +1,7 @@
 #include "iresearch/parser/expression/parameter_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/hash.hpp"
 
@@ -10,7 +12,7 @@ ParameterExpression::ParameterExpression()
 }
 
 string ParameterExpression::ToString() const {
-	return "$" + identifier;
+	return absl::StrCat("$", identifier.GetIdentifierName());
 }
 
 } // namespace duckdb

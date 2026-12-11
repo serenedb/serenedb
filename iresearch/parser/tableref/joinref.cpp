@@ -1,5 +1,6 @@
 #include "iresearch/parser/tableref/joinref.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -63,14 +64,12 @@ string JoinRef::ToString() const {
 		D_ASSERT(using_columns.empty());
 		absl::StrAppend(&result, " ON (", condition->ToString(), ")");
 	} else if (!using_columns.empty()) {
-		result += " USING (";
-		for (idx_t i = 0; i < using_columns.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += SQLIdentifier(using_columns[i]);
-		}
-		result += ")";
+		absl::StrAppend(&result, " USING (",
+		                absl::StrJoin(using_columns, ", ",
+		                              [](std::string *out, const Identifier &column) {
+			                              out->append(SQLIdentifier::ToString(column));
+		                              }),
+		                ")");
 	}
 	if (!is_implicit) {
 		result += ")";

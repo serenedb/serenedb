@@ -1,5 +1,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <string_view>
 
@@ -35,12 +37,10 @@ string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_pr) {
 	auto name = transformer.Transform<QualifiedName>(qname_pr);
 	string result;
 	if (!name.Catalog().empty()) {
-		result += name.Catalog();
-		result += ".";
+		absl::StrAppend(&result, name.Catalog().GetIdentifierName(), ".");
 	}
 	if (!name.Schema().empty()) {
-		result += name.Schema();
-		result += ".";
+		absl::StrAppend(&result, name.Schema().GetIdentifierName(), ".");
 	}
 	result += name.Name();
 	return result;
@@ -50,9 +50,9 @@ string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_pr) {
 // literal is parsed here so the value travels typed; a bad literal is a parse
 // error (sqlstate diverges from PG's 22007, which is accepted).
 int64_t TransformValidUntil(ParseResult &opt) {
-	string literal(opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().result);
+	const auto literal = opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().result;
 	timestamp_t parsed;
-	if (Timestamp::TryConvertTimestamp(literal.c_str(), literal.size(), parsed,
+	if (Timestamp::TryConvertTimestamp(literal.data(), literal.size(), parsed,
 	                                   /*use_offset=*/true) != TimestampCastResult::SUCCESS) {
 		throw InvalidInputException("invalid input syntax for type timestamp with time zone: \"%s\"", literal);
 	}
@@ -141,7 +141,7 @@ Identifier TransformNewRoleName(PEGTransformer &transformer, ParseResult &spec) 
 	auto role = PEGTransformerFactory::TransformOwnerRoleSpec(transformer, spec);
 	if (role.type != RoleSpecType::NAME) {
 		throw Exception({{"error_subtype", "RESERVED_NAME"}}, ExceptionType::INVALID_INPUT,
-		                StringUtil::Format("%s cannot be used as a role name here", role.ToString()));
+		                absl::StrCat(role.ToString(), " cannot be used as a role name here"));
 	}
 	return std::move(role.name);
 }
@@ -226,11 +226,10 @@ string ObjectTypeKeyword(ParseResult &objtype) {
 	if (chosen.type == ParseResultType::KEYWORD) {
 		return StringUtil::Upper(chosen.Cast<KeywordParseResult>().keyword);
 	}
-	vector<string> words;
-	for (auto &child : chosen.Cast<ListParseResult>().GetChildren()) {
-		words.push_back(StringUtil::Upper(child.get().Cast<KeywordParseResult>().keyword));
-	}
-	return StringUtil::Join(words, " ");
+	return absl::StrJoin(chosen.Cast<ListParseResult>().GetChildren(), " ",
+	                     [](std::string *out, const reference<ParseResult> &child) {
+		                     absl::StrAppend(out, StringUtil::Upper(child.get().Cast<KeywordParseResult>().keyword));
+	                     });
 }
 
 void SetObjectTarget(AlterPermissionsInfo &info, CatalogType type, QualifiedName name) {
@@ -272,7 +271,7 @@ void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, Par
 	}
 	SettingInfo setting;
 	setting.name = transformer.Transform<Identifier>(clause.GetChild(1));
-	const auto name = setting.name.GetIdentifierName();
+	const auto &name = setting.name.GetIdentifierName();
 	auto &value = clause.Child<ListParseResult>(2).Child<ChoiceParseResult>(0).GetResult();
 	if (value.Name() == "AlterRoleSetFromCurrent") {
 		set_config.push_back(name);
@@ -293,13 +292,10 @@ void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, Par
 		text = CatalogSearchEntry::ListToString(CatalogSearchEntry::ParseList(ConfigValueText(assigned)));
 	} else {
 		for (auto &expr : values) {
-			if (!text.empty()) {
-				text += ", ";
-			}
-			text += ConfigValueText(*expr);
+			absl::StrAppend(&text, text.empty() ? "" : ", ", ConfigValueText(*expr));
 		}
 	}
-	set_config.push_back(name + "=" + text);
+	set_config.push_back(absl::StrCat(name, "=", text));
 }
 
 unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateRoleStatement(PEGTransformer &transformer,

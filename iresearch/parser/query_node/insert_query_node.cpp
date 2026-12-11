@@ -5,6 +5,9 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
@@ -13,33 +16,24 @@ InsertQueryNode::InsertQueryNode()
 }
 
 string InsertQueryNode::ToString() const {
-	bool or_replace_shorthand_set = false;
-	string result;
-
-	result = cte_map.ToString();
-	result += "INSERT";
-	if (on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE) {
-		or_replace_shorthand_set = true;
-		result += " OR REPLACE";
-	}
-	result += " INTO ";
-	result += qualified_name.ToString();
+	const bool or_replace_shorthand_set =
+	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
+	auto result = absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
+	                           qualified_name.ToString());
 	// Write the (optional) alias of the insert target
 	if (table_ref && !table_ref->alias.empty()) {
-		result += StringUtil::Format(" AS %s", SQLIdentifier(table_ref->alias));
+		absl::StrAppend(&result, " AS ", SQLIdentifier::ToString(table_ref->alias));
 	}
 	if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
 		result += " BY NAME";
 	}
 	if (!columns.empty()) {
-		result += " (";
-		for (idx_t i = 0; i < columns.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += SQLIdentifier(columns[i]);
-		}
-		result += ")";
+		absl::StrAppend(&result, " (",
+		                absl::StrJoin(columns, ", ",
+		                              [](std::string *out, const Identifier &column) {
+			                              out->append(SQLIdentifier::ToString(column));
+		                              }),
+		                ")");
 	}
 	result += " ";
 	auto values_list = GetValuesList();
@@ -58,22 +52,19 @@ string InsertQueryNode::ToString() const {
 		result += " ON CONFLICT ";
 		// (optional) conflict target
 		if (!conflict_info.indexed_columns.empty()) {
-			result += "(";
-			auto &cols = conflict_info.indexed_columns;
-			for (auto it = cols.begin(); it != cols.end();) {
-				result += StringUtil::Lower(it->GetIdentifierName());
-				if (++it != cols.end()) {
-					result += ", ";
-				}
-			}
-			result += " )";
+			absl::StrAppend(&result, "(",
+			                absl::StrJoin(conflict_info.indexed_columns, ", ",
+			                              [](std::string *out, const Identifier &column) {
+				                              out->append(StringUtil::Lower(column.GetIdentifierName()));
+			                              }),
+			                " )");
 		}
 
 		// (optional) where clause
 		if (conflict_info.condition) {
-			result += " WHERE " + conflict_info.condition->ToString();
+			absl::StrAppend(&result, " WHERE ", conflict_info.condition->ToString());
 		}
-		result += " " + OnConflictInfo::ActionToString(conflict_info.action_type);
+		absl::StrAppend(&result, " ", OnConflictInfo::ActionToString(conflict_info.action_type));
 		if (conflict_info.set_info) {
 			D_ASSERT(conflict_info.action_type == OnConflictAction::UPDATE);
 			result += " SET ";
@@ -83,29 +74,17 @@ string InsertQueryNode::ToString() const {
 			for (idx_t i = 0; i < set_info.columns.size(); i++) {
 				auto &column = set_info.columns[i];
 				auto &expr = set_info.expressions[i];
-				if (i) {
-					result += ", ";
-				}
-				result += StringUtil::Lower(column.GetIdentifierName()) + " = " + expr->ToString();
+				absl::StrAppend(&result, i ? ", " : "", StringUtil::Lower(column.GetIdentifierName()), " = ",
+				                expr->ToString());
 			}
 			// (optional) where clause
 			if (set_info.condition) {
-				result += " WHERE " + set_info.condition->ToString();
+				absl::StrAppend(&result, " WHERE ", set_info.condition->ToString());
 			}
 		}
 	}
 	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto col = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				col += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += col;
-		}
+		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
 	}
 	return result;
 }

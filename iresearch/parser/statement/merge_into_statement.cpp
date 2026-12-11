@@ -1,6 +1,9 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 MergeIntoStatement::MergeIntoStatement()
@@ -56,54 +59,34 @@ bool MergeIntoAction::Equals(const MergeIntoAction &left, const MergeIntoAction 
 }
 
 string MergeIntoAction::ToString() const {
-	string result;
-	if (condition) {
-		result += " AND " + condition->ToString() + " ";
-	}
-	result += "THEN ";
+	string result = condition ? absl::StrCat(" AND ", condition->ToString(), " THEN ") : "THEN ";
+	const std::string_view by_name = column_order == InsertColumnOrder::INSERT_BY_NAME ? "BY NAME " : "";
 	switch (action_type) {
 	case MergeActionType::MERGE_UPDATE:
-		result += "UPDATE ";
-		if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
-			result += "BY NAME ";
-		}
-		if (update_info) {
-			result += update_info->ToString();
-		}
+		absl::StrAppend(&result, "UPDATE ", by_name, update_info ? update_info->ToString() : "");
 		break;
 	case MergeActionType::MERGE_DELETE:
 		result += "DELETE";
 		break;
 	case MergeActionType::MERGE_INSERT:
-		result += "INSERT ";
-		if (column_order == InsertColumnOrder::INSERT_BY_NAME) {
-			result += "BY NAME ";
-		}
+		absl::StrAppend(&result, "INSERT ", by_name);
 		if (!insert_columns.empty()) {
-			result += "(";
-			for (idx_t c = 0; c < insert_columns.size(); c++) {
-				if (c > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(insert_columns[c]);
-			}
-			result += ") ";
+			absl::StrAppend(&result, "(",
+			                absl::StrJoin(insert_columns, ", ",
+			                              [](std::string *out, const Identifier &column) {
+				                              out->append(SQLIdentifier::ToString(column));
+			                              }),
+			                ") ");
 		}
 		if (expressions.empty()) {
-			if (default_values) {
-				result += "DEFAULT VALUES";
-			} else {
-				result += "*";
-			}
+			result += default_values ? "DEFAULT VALUES" : "*";
 		} else {
-			result += "VALUES (";
-			for (idx_t c = 0; c < expressions.size(); c++) {
-				if (c > 0) {
-					result += ", ";
-				}
-				result += expressions[c]->ToString();
-			}
-			result += ")";
+			absl::StrAppend(&result, "VALUES (",
+			                absl::StrJoin(expressions, ", ",
+			                              [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
+				                              out->append(expression->ToString());
+			                              }),
+			                ")");
 		}
 		break;
 	case MergeActionType::MERGE_DO_NOTHING:
@@ -112,7 +95,7 @@ string MergeIntoAction::ToString() const {
 	case MergeActionType::MERGE_ERROR:
 		result += "ERROR";
 		if (!expressions.empty()) {
-			result += " " + expressions[0]->ToString();
+			absl::StrAppend(&result, " ", expressions[0]->ToString());
 		}
 		break;
 	default:

@@ -4,6 +4,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/to_string.hpp"
 
@@ -12,18 +13,16 @@ namespace duckdb {
 string TableRef::AliasToString(const vector<Identifier> &column_name_alias) const {
 	string result;
 	if (!alias.empty()) {
-		result += StringUtil::Format(" AS %s", SQLIdentifier(alias));
+		result = absl::StrCat(" AS ", SQLIdentifier::ToString(alias));
 	}
 	if (!column_name_alias.empty()) {
 		D_ASSERT(!alias.empty());
-		result += "(";
-		for (idx_t i = 0; i < column_name_alias.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += SQLIdentifier(column_name_alias[i]);
-		}
-		result += ")";
+		absl::StrAppend(&result, "(",
+		                absl::StrJoin(column_name_alias, ", ",
+		                              [](std::string *out, const Identifier &name) {
+			                              out->append(SQLIdentifier::ToString(name));
+		                              }),
+		                ")");
 	}
 	return result;
 }
@@ -41,8 +40,7 @@ string TableRef::SampleToString() const {
 }
 
 string TableRef::BaseToString(string result, const vector<Identifier> &column_name_alias) const {
-	result += AliasToString(column_name_alias);
-	result += SampleToString();
+	absl::StrAppend(&result, AliasToString(column_name_alias), SampleToString());
 	return result;
 }
 

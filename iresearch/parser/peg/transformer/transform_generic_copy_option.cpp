@@ -233,7 +233,7 @@ void PEGTransformerFactory::CollectGenericOptions(const vector<GenericCopyOption
                                                   case_insensitive_map_t<unique_ptr<ParsedExpression>> &options,
                                                   const char *statement_name) {
 	for (const auto &option : options_in) {
-		auto name = option.name.GetIdentifierName();
+		const auto &name = option.name.GetIdentifierName();
 		if (option.expression) {
 			options[name] = option.expression->Copy();
 			continue;

@@ -2,6 +2,8 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr) {
@@ -55,7 +57,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
 			    "Can not combine a non-constant expression for the secret type with a default-named secret. Either "
 			    "provide an explicit secret name or use a constant expression for the secret type.");
 		}
-		info->SetSecretName(Identifier("__default_" + StringUtil::Lower(value.ToString())));
+		info->SetSecretName(Identifier(absl::StrCat("__default_", StringUtil::Lower(value.ToString()))));
 	}
 	result->info = std::move(info);
 	return result;

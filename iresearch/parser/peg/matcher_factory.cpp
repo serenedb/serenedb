@@ -107,7 +107,7 @@ Matcher &MatcherFactory::CreateMatcher(const PEGExpression &expression, const st
 	}
 }
 
-optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(const string &rule_name) const {
+optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(std::string_view rule_name) const {
 	auto entry = rules.find(rule_name);
 	if (entry == rules.end()) {
 		return nullptr;
@@ -150,7 +150,7 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 
 	// fill the matcher from the given set of rules
 	// look up the rule
-	auto entry = grammar.rules.find(rule_name.GetString());
+	auto entry = grammar.rules.find(rule_name.AsView());
 	if (entry == grammar.rules.end()) {
 		throw InvalidConfigurationException("Failed to create matcher for rule %s - rule is missing",
 		                                    rule_name.GetString());
@@ -170,10 +170,10 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, vector<reference<Matc
 		matcher.matchers.push_back(expression_matcher);
 	}
 
-	auto rule_name_str = rule_name.GetString();
-	auto rule_p = GetRule(rule_name_str);
+	auto rule_p = GetRule(rule_name.AsView());
 	if (!rule_p) {
-		throw InvalidInputException("Failed to compile rule '%s', no registered data exists for it", rule_name_str);
+		throw InvalidInputException("Failed to compile rule '%s', no registered data exists for it",
+		                            rule_name.AsView());
 	}
 	auto &compiled_rule = *rule_p;
 

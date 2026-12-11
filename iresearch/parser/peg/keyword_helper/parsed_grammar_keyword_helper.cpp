@@ -13,7 +13,7 @@ static void ExpressionToKeyword(const ParsedGrammar &grammar, const string &root
                                 const PEGExpression &expression, case_insensitive_set_t &keyword_map,
                                 case_insensitive_set_t &active_rules) {
 	if (expression.type == PEGExpression::Type::LITERAL) {
-		keyword_map.insert(StringUtil::Lower(expression.text.GetString()));
+		keyword_map.insert(StringUtil::Lower(expression.text.AsView()));
 	} else if (expression.type == PEGExpression::Type::REFERENCE) {
 		PopulateKeywordMap(grammar, root_rule_name, expression.text.GetString(), keyword_map, active_rules);
 	} else if (expression.type == PEGExpression::Type::CHOICE) {

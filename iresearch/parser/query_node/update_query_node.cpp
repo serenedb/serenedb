@@ -2,6 +2,8 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {
@@ -9,30 +11,15 @@ UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE)
 
 string UpdateQueryNode::ToString() const {
 	D_ASSERT(table && set_info);
-	string result;
-	result = cte_map.ToString();
-	result += "UPDATE ";
-	result += table->ToString();
-	result += " ";
-	result += set_info->ToString();
+	auto result = absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString());
 	if (from_table) {
-		result += " FROM " + from_table->ToString();
+		absl::StrAppend(&result, " FROM ", from_table->ToString());
 	}
 	if (set_info->condition) {
-		result += " WHERE " + set_info->condition->ToString();
+		absl::StrAppend(&result, " WHERE ", set_info->condition->ToString());
 	}
 	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto col = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				col += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += col;
-		}
+		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
 	}
 	return result;
 }

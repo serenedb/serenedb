@@ -1,5 +1,7 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/to_string.hpp"
 
@@ -18,23 +20,16 @@ unique_ptr<SQLStatement> PrepareStatement::Copy() const {
 }
 
 string PrepareStatement::ToString() const {
-	string result = "";
-	result += "PREPARE";
-	result += " ";
-	result += SQLIdentifier(name);
+	auto result = absl::StrCat("PREPARE ", SQLIdentifier::ToString(name));
 	for (idx_t i = 1;; i++) {
 		auto hint = parameter_type_hints.find(to_string(i));
 		if (hint == parameter_type_hints.end()) {
 			result += i == 1 ? "" : ")";
 			break;
 		}
-		result += i == 1 ? "(" : ", ";
-		result += hint->second.ToString();
+		absl::StrAppend(&result, i == 1 ? "(" : ", ", hint->second.ToString());
 	}
-	result += " ";
-	result += "AS";
-	result += " ";
-	result += statement->ToString();
+	absl::StrAppend(&result, " AS ", statement->ToString());
 	// NOTE: We expect SQLStatement->ToString() to always end in a ';' ^
 	return result;
 }

@@ -102,7 +102,7 @@ static vector<AutoCompleteSuggestion> ComputeSuggestions(vector<AutoCompleteCand
 		}
 		score += match_score;
 		suggestion.score = match_score;
-		scores.emplace_back(str, score);
+		scores.emplace_back(std::move(str), score);
 	}
 	idx_t fuzzy_suggestion_count = parameters.max_suggestion_count;
 	if (parameters.suggestion_contains_files) {
@@ -261,7 +261,7 @@ vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatal
 			available_suggestions.push_back(std::move(new_suggestion));
 		}
 	}
-	return ComputeSuggestions(available_suggestions, behavior.last_word, parameters);
+	return ComputeSuggestions(std::move(available_suggestions), behavior.last_word, parameters);
 }
 
 } // namespace duckdb

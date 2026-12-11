@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -62,8 +64,8 @@ public:
 public:
 	template <class T, class BASE>
 	static string ToString(const T &entry) {
-		return (entry.IsTryCast() ? "TRY_CAST(" : "CAST(") + entry.Child().ToString() + " AS " +
-		       entry.TargetType().ToString() + ")";
+		return absl::StrCat(entry.IsTryCast() ? "TRY_CAST(" : "CAST(", entry.Child().ToString(), " AS ",
+		                    entry.TargetType().ToString(), ")");
 	}
 
 private:

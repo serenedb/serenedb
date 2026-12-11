@@ -8,6 +8,9 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -88,43 +91,34 @@ string FunctionExpression::ToString() const {
 		D_ASSERT(!distinct);
 		if (arguments.size() == 1) {
 			if (StringUtil::Contains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
-				return "((" + arguments[0].ToString() + ")" +
-				       StringUtil::Replace(qualified_name.Name().GetIdentifierName(), "__postfix", "") + ")";
+				return absl::StrCat("((", arguments[0].ToString(), ")",
+				                    absl::StrReplaceAll(qualified_name.Name().GetIdentifierName(), {{"__postfix", ""}}),
+				                    ")");
 			}
-			return "(" + qualified_name.Name().GetIdentifierName() + "(" + arguments[0].ToString() + "))";
+			return absl::StrCat("(", qualified_name.Name().GetIdentifierName(), "(", arguments[0].ToString(), "))");
 		}
 		if (arguments.size() == 2) {
-			return StringUtil::Format("(%s %s %s)", arguments[0].ToString(), qualified_name.Name().GetIdentifierName(),
-			                          arguments[1].ToString());
+			return absl::StrCat("(", arguments[0].ToString(), " ", qualified_name.Name().GetIdentifierName(), " ",
+			                    arguments[1].ToString(), ")");
 		}
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
-	string result = builtin ? BuiltinPrefix() : qualified_name.QualificationToString();
-	result += SQLIdentifier(qualified_name.Name());
-	result += "(";
-	if (distinct) {
-		result += "DISTINCT ";
-	}
-	result += StringUtil::Join(arguments, arguments.size(), ", ",
-	                           [&](const FunctionArgument &child) { return child.ToString(); });
+	auto result = absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	                           SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
+	                           absl::StrJoin(arguments, ", ", [](std::string *out, const FunctionArgument &argument) {
+		                           out->append(argument.ToString());
+	                           }));
 	// ordered aggregate
 	if (order_bys && !order_bys->orders.empty()) {
-		if (arguments.empty()) {
-			result += ") WITHIN GROUP (";
-		}
-		result += " ORDER BY ";
-		for (idx_t i = 0; i < order_bys->orders.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += order_bys->orders[i].ToString();
-		}
+		absl::StrAppend(&result, arguments.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
+		                absl::StrJoin(order_bys->orders, ", ",
+		                              [](std::string *out, const OrderByNode &order) { out->append(order.ToString()); }));
 	}
 	result += ")";
 
 	// filtered aggregate
 	if (filter) {
-		result += " FILTER (WHERE " + filter->ToString() + ")";
+		absl::StrAppend(&result, " FILTER (WHERE ", filter->ToString(), ")");
 	}
 
 	if (export_state) {

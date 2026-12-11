@@ -40,7 +40,7 @@ public:
 	void Serialize(Serializer &serializer) const;
 	static unique_ptr<OnConflictInfo> Deserialize(Deserializer &deserializer);
 
-	static string ActionToString(OnConflictAction action);
+	static std::string_view ActionToString(OnConflictAction action);
 
 public:
 	OnConflictAction action_type;

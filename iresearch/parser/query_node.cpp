@@ -1,5 +1,9 @@
 #include "iresearch/parser/query_node.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
@@ -15,62 +19,47 @@ string CommonTableExpressionMap::ToString() const {
 	if (map.empty()) {
 		return string();
 	}
-	// check if there are any recursive CTEs
-	bool has_recursive = false;
-	for (auto &kv : map) {
-		if (kv.second->query_node && kv.second->query_node->type == QueryNodeType::RECURSIVE_CTE_NODE) {
-			has_recursive = true;
-			break;
+	const bool has_recursive = absl::c_any_of(map, [](const auto &kv) {
+		return kv.second->query_node && kv.second->query_node->type == QueryNodeType::RECURSIVE_CTE_NODE;
+	});
+	const auto alias_formatter = [](std::string *out, const Identifier &alias) {
+		out->append(SQLIdentifier::ToString(alias));
+	};
+	const auto key_target_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &target) {
+		out->append(target->ToString());
+		if (target->HasAlias()) {
+			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(target->GetAlias()));
 		}
-	}
-	string result = "WITH ";
-	if (has_recursive) {
-		result += "RECURSIVE ";
-	}
-	bool first_cte = true;
-
-	for (auto &kv : map) {
-		if (!first_cte) {
-			result += ", ";
-		}
+	};
+	auto result = absl::StrJoin(map, ", ", [&](std::string *out, const auto &kv) {
 		auto &cte = *kv.second;
-		result += SQLIdentifier(kv.first);
+		out->append(SQLIdentifier::ToString(kv.first));
 		if (!cte.aliases.empty()) {
-			result += " (";
-			for (idx_t k = 0; k < cte.aliases.size(); k++) {
-				if (k > 0) {
-					result += ", ";
-				}
-				result += SQLIdentifier(cte.aliases[k]);
-			}
-			result += ")";
+			absl::StrAppend(out, " (", absl::StrJoin(cte.aliases, ", ", alias_formatter), ")");
 		}
 		if (!cte.key_targets.empty()) {
-			result += " USING KEY (";
-			for (idx_t k = 0; k < cte.key_targets.size(); k++) {
-				if (k > 0) {
-					result += ", ";
-				}
-				result += cte.key_targets[k]->ToString();
-				if (cte.key_targets[k]->HasAlias()) {
-					result += StringUtil::Format(" AS %s", SQLIdentifier(cte.key_targets[k]->GetAlias()));
-				}
-			}
-			result += ") ";
+			absl::StrAppend(out, " USING KEY (", absl::StrJoin(cte.key_targets, ", ", key_target_formatter), ") ");
 		}
-		if (kv.second->materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
-			result += " AS MATERIALIZED (";
-		} else if (kv.second->materialized == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
-			result += " AS NOT MATERIALIZED (";
+		if (cte.materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
+			out->append(" AS MATERIALIZED (");
+		} else if (cte.materialized == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
+			out->append(" AS NOT MATERIALIZED (");
 		} else {
-			result += " AS (";
+			out->append(" AS (");
 		}
 		D_ASSERT(cte.query_node);
-		result += cte.query_node->ToString();
-		result += ")";
-		first_cte = false;
-	}
-	return result + " ";
+		absl::StrAppend(out, cte.query_node->ToString(), ")");
+	});
+	return absl::StrCat(has_recursive ? "WITH RECURSIVE " : "WITH ", result, " ");
+}
+
+string QueryNode::SelectListToString(const vector<unique_ptr<ParsedExpression>> &select_list) {
+	return absl::StrJoin(select_list, ", ", [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
+		out->append(expression->ToString());
+		if (expression->HasAlias()) {
+			absl::StrAppend(out, " AS ", SQLIdentifier::ToString(expression->GetAlias()));
+		}
+	});
 }
 
 string QueryNode::ResultModifiersToString() const {
@@ -79,24 +68,21 @@ string QueryNode::ResultModifiersToString() const {
 		auto &modifier = *modifiers[modifier_idx];
 		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
 			auto &order_modifier = modifier.Cast<OrderModifier>();
-			result += " ORDER BY ";
-			for (idx_t k = 0; k < order_modifier.orders.size(); k++) {
-				if (k > 0) {
-					result += ", ";
-				}
-				result += order_modifier.orders[k].ToString();
-			}
+			absl::StrAppend(&result, " ORDER BY ",
+			                absl::StrJoin(order_modifier.orders, ", ", [](std::string *out, const OrderByNode &order) {
+				                out->append(order.ToString());
+			                }));
 		} else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
 			auto &limit_modifier = modifier.Cast<LimitModifier>();
 			if (limit_modifier.limit) {
 				if (limit_modifier.limit_type == LimitValueType::PERCENTAGE) {
-					result += " LIMIT (" + limit_modifier.limit->ToString() + ") %";
+					absl::StrAppend(&result, " LIMIT (", limit_modifier.limit->ToString(), ") %");
 				} else {
-					result += " LIMIT " + limit_modifier.limit->ToString();
+					absl::StrAppend(&result, " LIMIT ", limit_modifier.limit->ToString());
 				}
 			}
 			if (limit_modifier.offset) {
-				result += " OFFSET " + limit_modifier.offset->ToString();
+				absl::StrAppend(&result, " OFFSET ", limit_modifier.offset->ToString());
 			}
 		}
 	}

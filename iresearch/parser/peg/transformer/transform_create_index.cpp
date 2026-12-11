@@ -3,6 +3,9 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
@@ -72,11 +75,10 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 
 string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const string &col_label,
                                                       const optional<vector<string>> &dot_col_label) {
-	vector<string> parts {col_label};
-	if (dot_col_label) {
-		parts.insert(parts.end(), dot_col_label->begin(), dot_col_label->end());
+	if (!dot_col_label || dot_col_label->empty()) {
+		return col_label;
 	}
-	return StringUtil::Join(parts, ".");
+	return absl::StrCat(col_label, ".", absl::StrJoin(*dot_col_label, "."));
 }
 
 Identifier PEGTransformerFactory::TransformIndexType(PEGTransformer &transformer, const Identifier &identifier) {
@@ -148,8 +150,7 @@ PEGTransformerFactory::TransformIndexOpclass(PEGTransformer &transformer, const 
 	IndexOpclassDefinition result;
 	result.name = KeywordHelper::WriteOptionallyQuoted(identifier.GetIdentifierName(), '"', false);
 	if (dot_col_label) {
-		result.name += ".";
-		result.name += KeywordHelper::WriteOptionallyQuoted(*dot_col_label, '"', false);
+		absl::StrAppend(&result.name, ".", KeywordHelper::WriteOptionallyQuoted(*dot_col_label, '"', false));
 	}
 	result.options = std::move(index_opclass_options);
 	return result;

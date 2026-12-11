@@ -64,7 +64,7 @@ protected:
 	                       vector<reference<Matcher>> &parameters);
 
 private:
-	optional_ptr<const CompiledGrammarRule> GetRule(const string &name) const;
+	optional_ptr<const CompiledGrammarRule> GetRule(std::string_view name) const;
 
 private:
 	MatcherAllocator &allocator;

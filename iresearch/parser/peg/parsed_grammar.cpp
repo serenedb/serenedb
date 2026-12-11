@@ -16,9 +16,9 @@ ParsedGrammar::ParsedGrammar(ParsedGrammar &&other) noexcept
 	string_heap.Move(other.string_heap);
 }
 
-ParsedGrammar ParsedGrammar::Parse(const string &grammar) {
+ParsedGrammar ParsedGrammar::Parse(const char *grammar) {
 	PEGParser parser;
-	parser.ParseRules(grammar.c_str());
+	parser.ParseRules(grammar);
 	ParsedGrammar result;
 	for (auto &entry : parser.rules) {
 		result.AddParsedRule(ParsedGrammarRule(entry.first, std::move(entry.second)));
@@ -42,7 +42,7 @@ ParsedGrammar ParsedGrammar::CreateDefault() {
 	return result;
 }
 
-optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(const string &rule_name) const {
+optional_ptr<const ParsedGrammarRule> ParsedGrammar::GetRule(std::string_view rule_name) const {
 	auto entry = rules.find(rule_name);
 	if (entry == rules.end()) {
 		return nullptr;

@@ -10,6 +10,7 @@
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
 #include <bit>
@@ -206,7 +207,7 @@ Literal Literal::Negate() const {
 	if (!text.empty() && text[0] == '-') {
 		return Literal(kind, text.substr(1));
 	}
-	return Literal(kind, "-" + text);
+	return Literal(kind, absl::StrCat("-", text));
 }
 
 static Value NumberToValue(const string &val) {
@@ -326,9 +327,9 @@ string Literal::ToString() const {
 	case LiteralKind::STRING:
 		return SQLString::ToString(text);
 	case LiteralKind::HEX:
-		return "X'" + text + "'";
+		return absl::StrCat("X'", text, "'");
 	case LiteralKind::BIT:
-		return "B'" + text + "'";
+		return absl::StrCat("B'", text, "'");
 	case LiteralKind::POINTER:
 		return text;
 	default:

@@ -16,6 +16,9 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
+
 #include <cmath>
 
 namespace duckdb {
@@ -361,13 +364,7 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		auto &bytes = StringValue::Get(value);
-		string hex;
-		hex.reserve(bytes.size() * 2);
-		for (auto byte : bytes) {
-			hex += StringUtil::Format("%02X", static_cast<uint8_t>(byte));
-		}
-		return LiteralOrCast(Literal::Hex(std::move(hex)), value);
+		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
 	}
 	case LogicalTypeId::BIT:
 		return LiteralOrCast(Literal::Bit(value.ToString()), value);

@@ -1,5 +1,8 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 
@@ -14,33 +17,38 @@ StarExpression::StarExpression(Identifier relation_name_p)
 }
 
 string StarExpression::ToString() const {
-	string result;
 	if (expr) {
-		result += columns ? "COLUMNS(" + expr->ToString() + ")" : "(" + expr->ToString() + ").*";
-		return result;
+		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
 	}
-	if (columns) {
-		result += "COLUMNS(";
+	string result = columns ? "COLUMNS(" : "";
+	if (relation_name.empty()) {
+		result += "*";
+	} else {
+		absl::StrAppend(&result, SQLIdentifier::ToString(relation_name), ".*");
 	}
-	result += relation_name.empty() ? "*" : SQLIdentifier(relation_name) + ".*";
 	if (!exclude_list.empty()) {
-		result += " EXCLUDE (";
-		result += StringUtil::Join(exclude_list, ", ", [](const auto &entry) { return entry.ToString(); });
-		result += ")";
+		absl::StrAppend(&result, " EXCLUDE (",
+		                absl::StrJoin(exclude_list, ", ",
+		                              [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.ToString()); }),
+		                ")");
 	}
 	if (!replace_list.empty()) {
-		result += " REPLACE (";
-		result += StringUtil::Join(replace_list, ", ", [](const auto &entry) {
-			return entry.second->ToString() + " AS " + SQLIdentifier(entry.first);
-		});
-		result += ")";
+		absl::StrAppend(&result, " REPLACE (",
+		                absl::StrJoin(replace_list, ", ",
+		                              [](std::string *out, const auto &entry) {
+			                              absl::StrAppend(out, entry.second->ToString(), " AS ",
+			                                              SQLIdentifier::ToString(entry.first));
+		                              }),
+		                ")");
 	}
 	if (!rename_list.empty()) {
-		result += " RENAME (";
-		result += StringUtil::Join(rename_list, ", ", [](const auto &entry) {
-			return entry.first.ToString() + " AS " + SQLIdentifier(entry.second);
-		});
-		result += ")";
+		absl::StrAppend(&result, " RENAME (",
+		                absl::StrJoin(rename_list, ", ",
+		                              [](std::string *out, const auto &entry) {
+			                              absl::StrAppend(out, entry.first.ToString(), " AS ",
+			                                              SQLIdentifier::ToString(entry.second));
+		                              }),
+		                ")");
 	}
 	if (columns) {
 		result += ")";

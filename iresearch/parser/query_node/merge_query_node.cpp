@@ -3,6 +3,9 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 MergeQueryNode::MergeQueryNode() : QueryNode(QueryNodeType::MERGE_QUERY_NODE) {
@@ -22,45 +25,24 @@ string MergeQueryNode::ActionConditionToString(MergeActionCondition condition) {
 }
 
 string MergeQueryNode::ToString() const {
-	string result;
-	result = cte_map.ToString();
-	result += "MERGE INTO ";
-	result += target->ToString();
-	result += " USING ";
-	result += source->ToString();
+	auto result = absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString());
 	if (join_condition) {
-		result += " ON ";
-		result += join_condition->ToString();
+		absl::StrAppend(&result, " ON ", join_condition->ToString());
 	} else {
-		result += " USING (";
-		for (idx_t c = 0; c < using_columns.size(); c++) {
-			if (c > 0) {
-				result += ", ";
-			}
-			result += using_columns[c].GetIdentifierName();
-		}
-		result += ")";
+		absl::StrAppend(&result, " USING (",
+		                absl::StrJoin(using_columns, ", ",
+		                              [](std::string *out, const Identifier &column) {
+			                              out->append(column.GetIdentifierName());
+		                              }),
+		                ")");
 	}
 	for (auto &entry : actions) {
 		for (auto &action : entry.second) {
-			result += " ";
-			result += MergeQueryNode::ActionConditionToString(entry.first);
-			result += " ";
-			result += action->ToString();
+			absl::StrAppend(&result, " ", MergeQueryNode::ActionConditionToString(entry.first), " ", action->ToString());
 		}
 	}
 	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto column = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				column += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += column;
-		}
+		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
 	}
 	return result;
 }

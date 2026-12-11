@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
@@ -161,8 +164,8 @@ public:
 		return arguments;
 	}
 
-	static inline string ToUnits(const WindowBoundary boundary, const WindowBoundary rows, const WindowBoundary range,
-	                             const WindowBoundary groups) {
+	static inline std::string_view ToUnits(const WindowBoundary boundary, const WindowBoundary rows,
+	                                       const WindowBoundary range, const WindowBoundary groups) {
 		if (boundary == rows) {
 			return "ROWS";
 		} else if (boundary == range) {
@@ -175,35 +178,31 @@ public:
 	template <class T, class BASE, class ORDER_NODE>
 	static string ToString(const T &entry, const string &qualification, const string &function_name) {
 		// Start with function call - the qualification (if any) already ends in a "."
-		string result = qualification + function_name;
-		result += "(";
+		const auto expression_formatter = [](std::string *out, const unique_ptr<BASE> &expression) {
+			out->append(expression->ToString());
+		};
+		const auto order_formatter = [](std::string *out, const ORDER_NODE &order) {
+			out->append(order.ToString());
+		};
+		auto result = absl::StrCat(qualification, function_name, "(");
 
+		//	Only one DISTINCT is allowed (on the first argument)
 		if constexpr (std::is_same_v<T, WindowExpression>) {
 			auto &children = entry.GetArguments();
-			if (children.size()) {
-				//	Only one DISTINCT is allowed (on the first argument)
-				int distincts = entry.Distinct() ? 0 : 1;
-				result += StringUtil::Join(children, children.size(), ", ", [&](const FunctionArgument &child) {
-					return (distincts++ ? "" : "DISTINCT ") + child.ToString();
-				});
-			}
+			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
+			                absl::StrJoin(children, ", ", [](std::string *out, const FunctionArgument &child) {
+				                out->append(child.ToString());
+			                }));
 		} else {
 			auto &children = entry.GetChildren();
-			if (children.size()) {
-				//	Only one DISTINCT is allowed (on the first argument)
-				int distincts = entry.Distinct() ? 0 : 1;
-				result += StringUtil::Join(children, children.size(), ", ", [&](const unique_ptr<BASE> &child) {
-					return (distincts++ ? "" : "DISTINCT ") + child->ToString();
-				});
-			}
+			absl::StrAppend(&result, entry.Distinct() && !children.empty() ? "DISTINCT " : "",
+			                absl::StrJoin(children, ", ", expression_formatter));
 		}
 
 		// ORDER BY arguments
 		auto &arg_orders = entry.ArgOrders();
 		if (!arg_orders.empty()) {
-			result += " ORDER BY ";
-			result += StringUtil::Join(arg_orders, arg_orders.size(), ", ",
-			                           [](const ORDER_NODE &order) { return order.ToString(); });
+			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(arg_orders, ", ", order_formatter));
 		}
 
 		// IGNORE NULLS
@@ -212,34 +211,29 @@ public:
 		}
 		// FILTER
 		if (entry.Filter()) {
-			result += ") FILTER (WHERE " + entry.Filter()->ToString();
+			absl::StrAppend(&result, ") FILTER (WHERE ", entry.Filter()->ToString());
 		}
 
 		// Over clause
 		result += ") OVER (";
-		string sep;
+		std::string_view sep;
 
 		// Partitions
 		auto &partitions = entry.Partitions();
 		if (!partitions.empty()) {
-			result += "PARTITION BY ";
-			result += StringUtil::Join(partitions, partitions.size(), ", ",
-			                           [](const unique_ptr<BASE> &partition) { return partition->ToString(); });
+			absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(partitions, ", ", expression_formatter));
 			sep = " ";
 		}
 
 		// Orders
 		auto &orders = entry.OrderBy();
 		if (!orders.empty()) {
-			result += sep;
-			result += "ORDER BY ";
-			result +=
-			    StringUtil::Join(orders, orders.size(), ", ", [](const ORDER_NODE &order) { return order.ToString(); });
+			absl::StrAppend(&result, sep, "ORDER BY ", absl::StrJoin(orders, ", ", order_formatter));
 			sep = " ";
 		}
 
 		// Rows/Range
-		string units = "ROWS";
+		std::string_view units = "ROWS";
 		string from;
 		auto window_start = entry.WindowStart();
 		auto window_end = entry.WindowEnd();
@@ -261,14 +255,14 @@ public:
 		case WindowBoundary::EXPR_PRECEDING_ROWS:
 		case WindowBoundary::EXPR_PRECEDING_RANGE:
 		case WindowBoundary::EXPR_PRECEDING_GROUPS:
-			from = start_expr->ToString() + " PRECEDING";
+			from = absl::StrCat(start_expr->ToString(), " PRECEDING");
 			units = ToUnits(window_start, WindowBoundary::EXPR_PRECEDING_ROWS, WindowBoundary::EXPR_PRECEDING_RANGE,
 			                WindowBoundary::EXPR_PRECEDING_GROUPS);
 			break;
 		case WindowBoundary::EXPR_FOLLOWING_ROWS:
 		case WindowBoundary::EXPR_FOLLOWING_RANGE:
 		case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-			from = start_expr->ToString() + " FOLLOWING";
+			from = absl::StrCat(start_expr->ToString(), " FOLLOWING");
 			units = ToUnits(window_start, WindowBoundary::EXPR_FOLLOWING_ROWS, WindowBoundary::EXPR_FOLLOWING_RANGE,
 			                WindowBoundary::EXPR_FOLLOWING_GROUPS);
 			break;
@@ -300,14 +294,14 @@ public:
 		case WindowBoundary::EXPR_PRECEDING_ROWS:
 		case WindowBoundary::EXPR_PRECEDING_RANGE:
 		case WindowBoundary::EXPR_PRECEDING_GROUPS:
-			to = end_expr->ToString() + " PRECEDING";
+			to = absl::StrCat(end_expr->ToString(), " PRECEDING");
 			units = ToUnits(window_end, WindowBoundary::EXPR_PRECEDING_ROWS, WindowBoundary::EXPR_PRECEDING_RANGE,
 			                WindowBoundary::EXPR_PRECEDING_GROUPS);
 			break;
 		case WindowBoundary::EXPR_FOLLOWING_ROWS:
 		case WindowBoundary::EXPR_FOLLOWING_RANGE:
 		case WindowBoundary::EXPR_FOLLOWING_GROUPS:
-			to = end_expr->ToString() + " FOLLOWING";
+			to = absl::StrCat(end_expr->ToString(), " FOLLOWING");
 			units = ToUnits(window_end, WindowBoundary::EXPR_FOLLOWING_ROWS, WindowBoundary::EXPR_FOLLOWING_RANGE,
 			                WindowBoundary::EXPR_FOLLOWING_GROUPS);
 			break;
@@ -327,19 +321,14 @@ public:
 		}
 
 		if (!from.empty() || !to.empty()) {
-			result += sep + units;
+			absl::StrAppend(&result, sep, units);
 		}
 		if (!from.empty() && !to.empty()) {
-			result += " BETWEEN ";
-			result += from;
-			result += " AND ";
-			result += to;
+			absl::StrAppend(&result, " BETWEEN ", from, " AND ", to);
 		} else if (!from.empty()) {
-			result += " ";
-			result += from;
+			absl::StrAppend(&result, " ", from);
 		} else if (!to.empty()) {
-			result += " ";
-			result += to;
+			absl::StrAppend(&result, " ", to);
 		}
 
 		if (exclude_clause != WindowExcludeMode::NO_OTHER) {

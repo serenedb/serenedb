@@ -166,7 +166,7 @@ static PEGExpression BuildExpression(vector<PEGToken> &tokens) {
 } // namespace
 
 void PEGParser::AddRule(string_t rule_name, PEGRule &&rule) {
-	auto entry = rules.find(rule_name.GetString());
+	auto entry = rules.find(rule_name.AsView());
 	if (entry != rules.end()) {
 		throw InternalException("Failed to parse grammar - duplicate rule name %s", rule_name.GetString());
 	}
@@ -344,7 +344,7 @@ void PEGParser::ParseRules(const char *grammar) {
 				c++;
 			} else {
 				throw InternalException("Unrecognized rule contents in rule %s (character %s)", rule_name.GetString(),
-				                        string(1, grammar[c]));
+				                        std::string_view(grammar + c, 1));
 			}
 			break;
 		}

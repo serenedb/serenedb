@@ -1,5 +1,8 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression_util.hpp"
 
@@ -73,32 +76,31 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 // Table reference
 //===--------------------------------------------------------------------===//
 string MatchRecognizeRef::ToString() const {
-	string result = input->ToString();
-	result += " MATCH_RECOGNIZE(";
+	const auto expression_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &expression) {
+		out->append(expression->ToString());
+	};
+	const auto name_formatter = [](std::string *out, const string &name) {
+		out->append(SQLIdentifier::ToString(name));
+	};
+	auto result = absl::StrCat(input->ToString(), " MATCH_RECOGNIZE(");
 	if (!config->partition_expressions.empty()) {
-		result += "PARTITION BY ";
-		for (idx_t i = 0; i < config->partition_expressions.size(); i++) {
-			result += i > 0 ? ", " : "";
-			result += config->partition_expressions[i]->ToString();
-		}
-		result += " ";
+		absl::StrAppend(&result, "PARTITION BY ", absl::StrJoin(config->partition_expressions, ", ", expression_formatter),
+		                " ");
 	}
 	if (!config->order_by_expressions.empty()) {
-		result += "ORDER BY ";
-		for (idx_t i = 0; i < config->order_by_expressions.size(); i++) {
-			result += i > 0 ? ", " : "";
-			result += config->order_by_expressions[i].ToString();
-		}
-		result += " ";
+		absl::StrAppend(&result, "ORDER BY ",
+		                absl::StrJoin(config->order_by_expressions, ", ",
+		                              [](std::string *out, const OrderByNode &order) { out->append(order.ToString()); }),
+		                " ");
 	}
 	if (!config->measures_expression_list.empty()) {
-		result += "MEASURES ";
-		for (idx_t i = 0; i < config->measures_expression_list.size(); i++) {
-			auto &measure = config->measures_expression_list[i];
-			result += i > 0 ? ", " : "";
-			result += measure->ToString() + " AS " + SQLIdentifier::ToString(measure->GetAlias());
-		}
-		result += " ";
+		absl::StrAppend(&result, "MEASURES ",
+		                absl::StrJoin(config->measures_expression_list, ", ",
+		                              [](std::string *out, const unique_ptr<ParsedExpression> &measure) {
+			                              absl::StrAppend(out, measure->ToString(), " AS ",
+			                                              SQLIdentifier::ToString(measure->GetAlias()));
+		                              }),
+		                " ");
 	}
 	switch (config->rows_per_match) {
 	case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
@@ -124,40 +126,36 @@ string MatchRecognizeRef::ToString() const {
 		result += "AFTER MATCH SKIP PAST LAST ROW ";
 		break;
 	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR:
-		result += "AFTER MATCH SKIP TO FIRST " + SQLIdentifier::ToString(config->after_match_variable) + " ";
+		absl::StrAppend(&result, "AFTER MATCH SKIP TO FIRST ", SQLIdentifier::ToString(config->after_match_variable),
+		                " ");
 		break;
 	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR:
-		result += "AFTER MATCH SKIP TO LAST " + SQLIdentifier::ToString(config->after_match_variable) + " ";
+		absl::StrAppend(&result, "AFTER MATCH SKIP TO LAST ", SQLIdentifier::ToString(config->after_match_variable),
+		                " ");
 		break;
 	default:
 		break;
 	}
-	result += "PATTERN (" + config->pattern->ToString() + ")";
+	absl::StrAppend(&result, "PATTERN (", config->pattern->ToString(), ")");
 	if (!config->subsets.empty()) {
-		result += " SUBSET ";
-		for (idx_t i = 0; i < config->subsets.size(); i++) {
-			auto &subset = config->subsets[i];
-			result += i > 0 ? ", " : "";
-			result += SQLIdentifier::ToString(subset.name) + " = (";
-			for (idx_t member_idx = 0; member_idx < subset.members.size(); member_idx++) {
-				result += member_idx > 0 ? ", " : "";
-				result += SQLIdentifier::ToString(subset.members[member_idx]);
-			}
-			result += ")";
-		}
+		absl::StrAppend(&result, " SUBSET ",
+		                absl::StrJoin(config->subsets, ", ", [&](std::string *out, const MatchRecognizeSubset &subset) {
+			                absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
+			                                absl::StrJoin(subset.members, ", ", name_formatter), ")");
+		                }));
 	}
 	if (config->define_auto) {
 		result += " DEFINE AUTO";
 	} else if (!config->defines_expression_list.empty()) {
-		result += " DEFINE ";
-		for (idx_t i = 0; i < config->defines_expression_list.size(); i++) {
-			auto &define = config->defines_expression_list[i];
-			result += i > 0 ? ", " : "";
-			result += SQLIdentifier::ToString(define->GetAlias()) + " AS " + define->ToString();
-		}
+		absl::StrAppend(&result, " DEFINE ",
+		                absl::StrJoin(config->defines_expression_list, ", ",
+		                              [](std::string *out, const unique_ptr<ParsedExpression> &define) {
+			                              absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ",
+			                                              define->ToString());
+		                              }));
 	}
 	result += ")";
-	return BaseToString(result, column_name_alias);
+	return BaseToString(std::move(result), column_name_alias);
 }
 
 bool MatchRecognizeRef::Equals(const TableRef &other_p) const {

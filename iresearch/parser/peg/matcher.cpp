@@ -21,6 +21,7 @@
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -436,8 +437,7 @@ ParseResultAllocator::ParseResultAllocator() : arena(Allocator::DefaultAllocator
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {
-	auto first = std::find_if(text.begin(), text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
-	if (first == text.end()) {
+	if (absl::c_none_of(text, [](char c) { return c >= 'A' && c <= 'Z'; })) {
 		return text;
 	}
 	auto data = AllocateText(text.size());
@@ -446,8 +446,7 @@ std::string_view ParseResultAllocator::Lower(std::string_view text) {
 }
 
 std::string_view ParseResultAllocator::Upper(std::string_view text) {
-	auto first = std::find_if(text.begin(), text.end(), [](char c) { return c >= 'a' && c <= 'z'; });
-	if (first == text.end()) {
+	if (absl::c_none_of(text, [](char c) { return c >= 'a' && c <= 'z'; })) {
 		return text;
 	}
 	auto data = AllocateText(text.size());

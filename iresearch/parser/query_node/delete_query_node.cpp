@@ -2,6 +2,9 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE) {
@@ -9,48 +12,24 @@ DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE)
 
 string DeleteQueryNode::ToString() const {
 	if (is_truncate) {
-		string result = "TRUNCATE ";
-		if (truncate_group.empty()) {
-			result += table->ToString();
-		} else {
-			result += StringUtil::Join(truncate_group, ", ", [](const auto &target) { return target->ToString(); });
-		}
-		if (truncate_restart_identity) {
-			result += " RESTART IDENTITY";
-		}
-		if (truncate_cascade) {
-			result += " CASCADE";
-		}
-		return result;
+	const auto table_formatter = [](std::string *out, const unique_ptr<TableRef> &target) {
+		out->append(target->ToString());
+	};
+	if (is_truncate) {
+		return absl::StrCat("TRUNCATE ",
+		                    truncate_group.empty() ? table->ToString()
+		                                           : absl::StrJoin(truncate_group, ", ", table_formatter),
+		                    truncate_restart_identity ? " RESTART IDENTITY" : "", truncate_cascade ? " CASCADE" : "");
 	}
-	string result;
-	result = cte_map.ToString();
-	result += "DELETE FROM ";
-	result += table->ToString();
+	auto result = absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString());
 	if (!using_clauses.empty()) {
-		result += " USING ";
-		for (idx_t i = 0; i < using_clauses.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			result += using_clauses[i]->ToString();
-		}
+		absl::StrAppend(&result, " USING ", absl::StrJoin(using_clauses, ", ", table_formatter));
 	}
 	if (condition) {
-		result += " WHERE " + condition->ToString();
+		absl::StrAppend(&result, " WHERE ", condition->ToString());
 	}
 	if (!returning_list.empty()) {
-		result += " RETURNING ";
-		for (idx_t i = 0; i < returning_list.size(); i++) {
-			if (i > 0) {
-				result += ", ";
-			}
-			auto col = returning_list[i]->ToString();
-			if (!returning_list[i]->GetAlias().empty()) {
-				col += StringUtil::Format(" AS %s", SQLIdentifier(returning_list[i]->GetAlias()));
-			}
-			result += col;
-		}
+		absl::StrAppend(&result, " RETURNING ", SelectListToString(returning_list));
 	}
 	return result;
 }

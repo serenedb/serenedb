@@ -1,5 +1,7 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 ExplainStatement::ExplainStatement(unique_ptr<SQLStatement> stmt, ExplainType explain_type,
@@ -23,16 +25,10 @@ string ExplainStatement::OptionsToString() const {
 	}
 	string options;
 	if (explain_type == ExplainType::EXPLAIN_ANALYZE) {
-		options += "(";
-		options += "ANALYZE";
+		options = "(ANALYZE";
 	}
 	if (format != ProfilerPrintFormat::Default()) {
-		if (options.empty()) {
-			options += "(";
-		} else {
-			options += ", ";
-		}
-		options += StringUtil::Format("FORMAT %s", StringUtil::Upper(format.ToString()));
+		absl::StrAppend(&options, options.empty() ? "(" : ", ", "FORMAT ", StringUtil::Upper(format.ToString()));
 	}
 	if (!options.empty()) {
 		options += ")";
@@ -41,13 +37,8 @@ string ExplainStatement::OptionsToString() const {
 }
 
 string ExplainStatement::ToString() const {
-	string result = "EXPLAIN";
-	auto options = OptionsToString();
-	if (!options.empty()) {
-		result += " " + options;
-	}
-	result += " " + stmt->ToString();
-	return result;
+	const auto options = OptionsToString();
+	return absl::StrCat("EXPLAIN", options.empty() ? "" : " ", options, " ", stmt->ToString());
 }
 
 } // namespace duckdb

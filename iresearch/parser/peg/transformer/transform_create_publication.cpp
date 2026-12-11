@@ -1,4 +1,8 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/statement/pragma_statement.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -48,21 +52,14 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreatePublicationStatem
 			//  1: the List(...) inline expansion — a ListParseResult of BaseTableName results
 			auto table_results =
 			    ExtractParseResultsFromList(for_choice.Cast<ListParseResult>().Child<ListParseResult>(1));
-			string tables_value;
-			for (idx_t i = 0; i < table_results.size(); i++) {
-				auto base_ref = transformer.Transform<unique_ptr<BaseTableRef>>(table_results[i].get());
-				auto &qualified_name = base_ref->GetQualifiedName();
-				if (i > 0) {
-					tables_value += ",";
-				}
-				if (!qualified_name.Schema().empty()) {
-					tables_value +=
-					    qualified_name.Schema().GetIdentifierName() + "." + qualified_name.Name().GetIdentifierName();
-				} else {
-					tables_value += qualified_name.Name().GetIdentifierName();
-				}
-			}
-			result->info->named_parameters["tables"] = ConstantExpression::String(tables_value);
+			auto tables_value =
+			    absl::StrJoin(table_results, ",", [&](std::string *out, const reference<ParseResult> &table_result) {
+				    auto base_ref = transformer.Transform<unique_ptr<BaseTableRef>>(table_result.get());
+				    auto &qualified_name = base_ref->GetQualifiedName();
+				    const auto &schema = qualified_name.Schema().GetIdentifierName();
+				    absl::StrAppend(out, schema, schema.empty() ? "" : ".", qualified_name.Name().GetIdentifierName());
+			    });
+			result->info->named_parameters["tables"] = ConstantExpression::String(std::move(tables_value));
 		}
 	}
 

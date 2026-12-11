@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/vector.hpp"
 
@@ -62,17 +65,13 @@ public:
 public:
 	template <class T, class BASE>
 	static string ToString(const T &entry, optional_ptr<const BASE> operand = nullptr) {
-		string case_str = "CASE ";
-		if (operand) {
-			case_str += operand->ToString();
-		}
-		for (auto &check : entry.CaseChecks()) {
-			case_str += " WHEN (" + check.when_expr->ToString() + ")";
-			case_str += " THEN (" + check.then_expr->ToString() + ")";
-		}
-		case_str += " ELSE " + entry.Else().ToString();
-		case_str += " END";
-		return case_str;
+		return absl::StrCat("CASE ", operand ? operand->ToString() : "",
+		                    absl::StrJoin(entry.CaseChecks(), "",
+		                                  [](std::string *out, const auto &check) {
+			                                  absl::StrAppend(out, " WHEN (", check.when_expr->ToString(), ") THEN (",
+			                                                  check.then_expr->ToString(), ")");
+		                                  }),
+		                    " ELSE ", entry.Else().ToString(), " END");
 	}
 
 private:

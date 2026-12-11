@@ -1,5 +1,7 @@
 #include "iresearch/parser/statement/execute_statement.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
@@ -19,21 +21,18 @@ unique_ptr<SQLStatement> ExecuteStatement::Copy() const {
 }
 
 string ExecuteStatement::ToString() const {
-	string result = "";
-	result += "EXECUTE";
-	result += " " + SQLIdentifier(name);
-	vector<string> stringified;
+	auto result = absl::StrCat("EXECUTE ", SQLIdentifier::ToString(name));
+	std::string_view separator = "(";
 	for (auto &val : named_values) {
-		stringified.push_back(StringUtil::Format("%s := %s", SQLIdentifier(val.first), val.second->ToString()));
+		absl::StrAppend(&result, separator, SQLIdentifier::ToString(val.first), " := ", val.second->ToString());
+		separator = ", ";
 	}
 	for (auto &val : bound_values) {
-		stringified.push_back(
-		    StringUtil::Format("%s := %s", SQLIdentifier(val.first), val.second.GetValue().ToSQLString()));
+		absl::StrAppend(&result, separator, SQLIdentifier::ToString(val.first), " := ",
+		                val.second.GetValue().ToSQLString());
+		separator = ", ";
 	}
-	if (!stringified.empty()) {
-		result += "(" + StringUtil::Join(stringified, ", ") + ")";
-	}
-	result += ";";
+	absl::StrAppend(&result, named_values.empty() && bound_values.empty() ? "" : ")", ";");
 	return result;
 }
 

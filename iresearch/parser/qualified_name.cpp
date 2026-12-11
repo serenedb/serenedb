@@ -1,4 +1,6 @@
 #include "iresearch/parser/qualified_name.hpp"
+
+#include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -32,16 +34,18 @@ string QualifiedName::QualificationToString(QualifiedNameToStringMode mode) cons
 			// the only qualification is the default schema - hide it
 			continue;
 		}
-		result += SQLIdentifier(component) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(component), ".");
 	}
 	return result;
 }
 
 string QualifiedName::ToString(QualifiedNameToStringMode mode) const {
 	if (path.empty()) {
-		return string();
+		return {};
 	}
-	return QualificationToString(mode) + SQLIdentifier(Name());
+	auto result = QualificationToString(mode);
+	result += SQLIdentifier::ToString(Name());
+	return result;
 }
 
 //! This parses a superset of the strings that the actual SQL parser accepts: it allows whitespace, most special
@@ -130,28 +134,28 @@ QualifiedColumnName::QualifiedColumnName(const BindingAlias &alias, Identifier c
 string QualifiedColumnName::ToString() const {
 	string result;
 	if (!catalog.empty()) {
-		result += SQLIdentifier(catalog) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(catalog), ".");
 	}
 	if (!schema.empty()) {
-		result += SQLIdentifier(schema) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(schema), ".");
 	}
 	if (!table.empty()) {
-		result += SQLIdentifier(table) + ".";
+		absl::StrAppend(&result, SQLIdentifier::ToString(table), ".");
 	}
-	result += SQLIdentifier(column);
+	result += SQLIdentifier::ToString(column);
 	return result;
 }
 
 string QualifiedColumnName::ToDisplayString() const {
 	string result;
 	if (!catalog.empty()) {
-		result += SQLQuotedIdentifier::ToString(catalog) + ".";
+		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(catalog), ".");
 	}
 	if (!schema.empty()) {
-		result += SQLQuotedIdentifier::ToString(schema) + ".";
+		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(schema), ".");
 	}
 	if (!table.empty()) {
-		result += SQLQuotedIdentifier::ToString(table) + ".";
+		absl::StrAppend(&result, SQLQuotedIdentifier::ToString(table), ".");
 	}
 	result += SQLQuotedIdentifier::ToString(column);
 	return result;

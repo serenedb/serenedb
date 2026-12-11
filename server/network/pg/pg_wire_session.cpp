@@ -501,6 +501,7 @@ bool PgWireSession<Kind>::SetupConnection() {
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+  SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   sdb::pg::CheckConnectionLimits(login, DatabaseName());
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
   client_config.get_result_collector = MakeWireCollector;
@@ -1855,13 +1856,7 @@ yaclib::Task<> PgWireSession<Kind>::RunCopyInFeeder(
       co_await WaitCopyInput();
     }
     std::array<uint8_t, kHeader> head;
-    {
-      size_t off = 0;
-      for (const auto buffer : this->_recv.ReadableView(kHeader)) {
-        std::memcpy(head.data() + off, buffer.data(), buffer.size());
-        off += buffer.size();
-      }
-    }
+    this->_recv.ReadableView(kHeader).CopyTo(head.data());
     const char type = static_cast<char>(head[0]);
     const uint32_t length = absl::big_endian::Load32(head.data() + 1);
     if (length < sizeof(uint32_t)) {
@@ -2886,6 +2881,7 @@ yaclib::Task<> PgWireSession<Kind>::Run() {
     // Bring-up (catalog snapshot, CreateConnection, GUC application) is heavy
     // and runs once on the duck worker, not here; hand the recv/send roles to
     // the duck-side half and degrade into a byte pump.
+    this->CaptureNetwork();
     auto cpu = SpawnSession();
     try {
       co_await PumpRecv();

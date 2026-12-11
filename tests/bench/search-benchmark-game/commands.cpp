@@ -18,42 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <gtest/gtest.h>
+#include "commands.h"
 
-#include <string_view>
-#include <vector>
+#include <iresearch/utils/command.hpp>
 
-#include "server/utils/registry.h"
-
-namespace sdb {
 namespace {
 
-struct Color {
-  static constexpr std::string_view kKind = "color";
-
-  int value = 0;
-};
-
-using Colors = Registry<Color>;
-
-const Colors::Register kRed{"red", 1};
-const Colors::Register kBlue{"blue", 2};
-
-void RegisterRedAgain() { const Colors::Register red{"red", 3}; }
-
-TEST(Registry, FindsWhatItsFilesRegistered) {
-  ASSERT_TRUE(Colors::Find("red"));
-  EXPECT_EQ(Colors::Find("red")->value, 1);
-  ASSERT_TRUE(Colors::Find("blue"));
-  EXPECT_EQ(Colors::Find("blue")->value, 2);
-  EXPECT_FALSE(Colors::Find("green"));
-  EXPECT_EQ(Colors::Names(), (std::vector<std::string_view>{"blue", "red"}));
+int RunBuild(int argc, char** argv) {
+  return bench::BuildIndex(argc, const_cast<const char**>(argv));
 }
 
-TEST(Registry, ANameRegisteredTwiceStopsTheProcess) {
-  EXPECT_DEATH(RegisterRedAgain(),
-               "serenedb: the color red is registered twice");
+int RunQuery(int argc, char** argv) {
+  return bench::DoQuery(argc, const_cast<const char**>(argv));
 }
+
+SDB_COMMAND kBuild{"search-benchmark-game-build", &RunBuild};
+SDB_COMMAND kQuery{"search-benchmark-game-query", &RunQuery};
 
 }  // namespace
-}  // namespace sdb

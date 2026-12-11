@@ -235,8 +235,8 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
 
   connector::RegisterSereneDBOptimizers(db);
 
-  for (const auto name : Registry<SqlFunctions>::Names()) {
-    Registry<SqlFunctions>::Find(name)->register_functions(db);
+  for (const auto name : irs::Registry<SqlFunctions>::Names()) {
+    irs::Registry<SqlFunctions>::Find(name)->register_functions(db);
   }
 
   duckdb::IndexType inverted;

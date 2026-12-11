@@ -63,7 +63,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[]);
+  static int initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }

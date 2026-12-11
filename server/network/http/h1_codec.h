@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "network/http/common.h"
@@ -35,7 +36,6 @@ namespace sdb::network {
 
 enum class H1Event : uint8_t {
   NeedMore,
-  Continue,
   Head,
   Error,
 };
@@ -62,7 +62,9 @@ class H1Codec final {
 
   [[nodiscard]] H1FeedResult ParseHead(std::string_view input) noexcept;
 
-  [[nodiscard]] HttpRequest TakeHead() noexcept;
+  [[nodiscard]] size_t HeadSize() const noexcept { return _head_size; }
+
+  [[nodiscard]] HttpRequest TakeHead(message::SequenceView head);
 
   [[nodiscard]] H1BodyResult DecodeBody(std::string_view input,
                                         message::Writer& out) noexcept;
@@ -71,19 +73,32 @@ class H1Codec final {
     return _content_length;
   }
   [[nodiscard]] bool IsChunked() const noexcept { return _chunked; }
+  [[nodiscard]] bool ExpectsContinue() const noexcept {
+    return _expects_continue;
+  }
   [[nodiscard]] uint64_t MaxBodyBytes() const noexcept {
     return _limits.max_body_bytes;
   }
   [[nodiscard]] bool KeepAlive() const noexcept { return _keep_alive; }
+  [[nodiscard]] bool Failed() const noexcept {
+    return _error_status != http::HttpStatus::None;
+  }
   [[nodiscard]] http::HttpStatus ErrorStatus() const noexcept {
-    return _error_status == http::HttpStatus::None
-             ? http::HttpStatus::BadRequest
-             : _error_status;
+    return Failed() ? _error_status : http::HttpStatus::BadRequest;
   }
 
   void Reset() noexcept;
 
  private:
+  struct Range {
+    uint32_t offset = 0;
+    uint32_t size = 0;
+  };
+  struct FieldRange {
+    Range raw;
+    Range value;
+  };
+
   static int OnUrl(llhttp_t* parser, const char* at, size_t length);
   static int OnHeaderField(llhttp_t* parser, const char* at, size_t length);
   static int OnHeaderValue(llhttp_t* parser, const char* at, size_t length);
@@ -92,22 +107,26 @@ class H1Codec final {
   static int OnMessageComplete(llhttp_t* parser);
 
   int Fail(http::HttpStatus status) noexcept;
+  void Extend(Range& range, const char* at, size_t length) noexcept;
 
   H1Limits _limits;
   llhttp_t _parser;
-  std::string _target;
+  const char* _input{nullptr};
+  Range _target;
+  std::vector<FieldRange> _ranges;
   std::vector<HttpRequest::Field> _fields;
+  std::string _head_copy;
   uint64_t _content_length{0};
   uint64_t _body_bytes{0};
-  size_t _head_bytes{0};
+  size_t _head_size{0};
   message::Writer* _body_out{nullptr};
   bool _chunked{false};
+  bool _expects_continue{false};
   bool _last_was_value{false};
   bool _keep_alive{true};
   bool _paused{false};
   bool _body_done{false};
   http::HttpStatus _error_status = http::HttpStatus::None;
-  H1Event _event{H1Event::NeedMore};
 };
 
 }  // namespace sdb::network

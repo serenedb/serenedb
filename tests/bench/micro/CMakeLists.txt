@@ -1,12 +1,13 @@
-add_executable(serenedb-bench-micro main.cpp)
+add_library(serenedb-bench-micro OBJECT main.cpp)
 target_link_libraries(
     serenedb-bench-micro
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         benchmark
         search-benchmark-common
         iresearch-test-writer
+        iresearch-test-engine
         simdutf
         simdjson
         faiss

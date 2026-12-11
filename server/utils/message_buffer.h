@@ -24,6 +24,7 @@
 
 namespace sdb::message {
 
+using duckdb::message::AsChars;
 using duckdb::message::Buffer;
 using duckdb::message::BufferOffset;
 using duckdb::message::Chain;

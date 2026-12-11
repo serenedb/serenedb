@@ -19,6 +19,7 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -f resources/otel/otel_schema.
 Add an HTTP listener with the `otel` API and SereneDB serves the three OTLP export endpoints directly — no collector component to install:
 
 ```bash
+mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel'
 ```
 
@@ -112,6 +113,7 @@ Each table gets one inverted index covering what dashboards filter, group and fa
 The shipped tables and their indexes are defined in [`resources/otel/otel_schema.sql`](https://github.com/serenedb/serenedb/blob/main/resources/otel/otel_schema.sql). To run your own, for example with another codec for a column or an index of your own, start the listener with `create_schema=false` and create the seven tables from your own copy of that file:
 
 ```bash
+mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://0.0.0.0:7890,http://0.0.0.0:4318?api=otel&create_schema=false'
 psql -h 127.0.0.1 -p 7890 -U postgres -d postgres -f my_otel_schema.sql
 ```

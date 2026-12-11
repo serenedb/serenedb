@@ -48,6 +48,7 @@ Passwords are stored as SCRAM-SHA-256 verifiers, or as MD5 hashes when `password
 For containers and provisioning, the `POSTGRES_PASSWORD` environment variable seeds the superuser's password when the server directory is first created:
 
 ```sh
+mkdir -p /data && chmod 700 /data
 POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:7890
 ```
 
@@ -180,6 +181,7 @@ A listener behind a load balancer or proxy that sends the PROXY protocol header 
 - `proxy_from`: the address or CIDR block of a proxy trusted to send a client's address; repeat it for several proxies. A connection from any other address never has its header read: with `optional` it keeps the address it connected from, and with `require` it is closed.
 
 ```bash
+mkdir -p /data && chmod 700 /data
 serened /data --listen 'postgres://0.0.0.0:7890?proxy_protocol=require&proxy_from=10.0.0.5&proxy_from=10.0.1.0/24'
 ```
 

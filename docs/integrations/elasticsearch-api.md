@@ -18,6 +18,7 @@ Every index is an ordinary table, so the same documents are queryable with SQL, 
 Add an HTTP listener with `?api=es`:
 
 ```bash
+mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es'
 ```
 

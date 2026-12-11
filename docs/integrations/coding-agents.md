@@ -53,6 +53,7 @@ The published docs describe the latest release. For the docs of the version you 
 A SereneDB server serves the docs of its own version over MCP, and checks SQL against your tables. Add an HTTP endpoint with `?api=mcp` to `--listen`:
 
 ```bash
+mkdir -p data && chmod 700 data
 serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:8080?api=mcp'
 ```
 

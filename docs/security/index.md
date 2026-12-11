@@ -33,6 +33,7 @@ ALTER ROLE postgres PASSWORD 'a-strong-password';
 or at first boot with the `POSTGRES_PASSWORD` environment variable, which seeds the password when the server directory is created — handy for containers:
 
 ```sh
+mkdir -p /data && chmod 700 /data
 POSTGRES_PASSWORD=a-strong-password serened /data --listen postgres://0.0.0.0:7890
 ```
 

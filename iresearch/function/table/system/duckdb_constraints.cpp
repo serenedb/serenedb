@@ -182,32 +182,30 @@ ExtraConstraintInfo GetExtraConstraintInfo(const TableCatalogEntry &table, const
 }
 
 string GetConstraintName(const TableCatalogEntry &table, Constraint &constraint, const ExtraConstraintInfo &info) {
-	auto result = absl::StrCat(table.name.GetIdentifierName(), "_");
+	string columns;
 	for (auto &col : info.column_names) {
-		absl::StrAppend(&result, StringUtil::Lower(col.GetIdentifierName()), "_");
+		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
 	}
 	for (auto &col : info.referenced_columns) {
-		absl::StrAppend(&result, StringUtil::Lower(col.GetIdentifierName()), "_");
+		absl::StrAppend(&columns, StringUtil::Lower(col.GetIdentifierName()), "_");
 	}
-	switch (constraint.type) {
-	case ConstraintType::CHECK:
-		result += "check";
-		break;
-	case ConstraintType::NOT_NULL:
-		result += "not_null";
-		break;
-	case ConstraintType::UNIQUE: {
-		auto &unique = constraint.Cast<UniqueConstraint>();
-		result += unique.IsPrimaryKey() ? "pkey" : "key";
-		break;
-	}
-	case ConstraintType::FOREIGN_KEY:
-		result += "fkey";
-		break;
-	default:
-		throw InternalException("Unsupported type for constraint name");
-	}
-	return result;
+	const auto kind = [&]() -> std::string_view {
+		switch (constraint.type) {
+		case ConstraintType::CHECK:
+			return "check";
+		case ConstraintType::NOT_NULL:
+			return "not_null";
+		case ConstraintType::UNIQUE: {
+			auto &unique = constraint.Cast<UniqueConstraint>();
+			return unique.IsPrimaryKey() ? "pkey" : "key";
+		}
+		case ConstraintType::FOREIGN_KEY:
+			return "fkey";
+		default:
+			throw InternalException("Unsupported type for constraint name");
+		}
+	}();
+	return absl::StrCat(table.name.GetIdentifierName(), "_", columns, kind);
 }
 
 void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {

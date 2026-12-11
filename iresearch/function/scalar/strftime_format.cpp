@@ -476,9 +476,12 @@ string StrfTimeFormat::Format(timestamp_t timestamp, const string &format_str) {
 	auto time = Timestamp::GetTime(timestamp);
 
 	auto len = format.GetLength(date, time, 0, nullptr);
-	auto result = make_unsafe_uniq_array_uninitialized<char>(len);
-	format.FormatString(date, time, result.get());
-	return string(result.get(), len);
+	string result;
+	result.resize_and_overwrite(len, [&](char *buffer, size_t size) {
+		format.FormatString(date, time, buffer);
+		return size;
+	});
+	return result;
 }
 
 string StrTimeFormat::ParseFormatSpecifier(const string &format_string, StrTimeFormat &format) {

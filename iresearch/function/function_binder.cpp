@@ -23,7 +23,6 @@
 #include "iresearch/planner/binder.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -315,7 +314,7 @@ static string UnknownNamedArgumentHint(const FunctionSet<T> &functions,
 			return absl::StrCat("\nDid you mean \"", closest[0], "\"?");
 		}
 	}
-	return {};
+	return string();
 }
 
 template <class T>
@@ -393,14 +392,17 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
+	string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
+	string candidate_str;
+	for (auto &conf : candidate_functions) {
+		const auto &f = functions.GetFunctionByOffset(conf);
+		absl::StrAppend(&candidate_str, "\t", f->ToString(), "\n");
+	}
 	error = ErrorData(
 	    ExceptionType::BINDER,
-	    absl::StrCat("Could not choose a best candidate function for the function call \"",
-	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	    absl::StrCat("Could not choose a best candidate function for the function call \"", call_str,
 	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
-	                 absl::StrJoin(candidate_functions, "", [&](string *out, idx_t conf) {
-		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
-	                 })));
+	                 candidate_str));
 	return optional_idx();
 }
 
@@ -673,21 +675,18 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 				}
 			}
 		}
+		string candidate_list;
 		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
+			absl::StrAppend(&candidate_list, "    ", candidate.first, " ", candidate.second, "\n");
 			candidate_names.push_back(candidate.first);
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
 		const auto suggestion = closest.empty() ? string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
-		throw BinderException(
-		    "Invalid named parameter %s for function %s\n%s%s", named_argument.first, name.GetIdentifierName(),
-		    suggestion,
-		    candidates.empty() ? "Function does not accept any named parameters."
-		                       : absl::StrCat("Candidates:\n",
-		                                      absl::StrJoin(candidates, "", [](string *out, const auto &candidate) {
-			                                      absl::StrAppend(out, "    ", candidate.first, " ", candidate.second,
-			                                                      "\n");
-		                                      })));
+		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
+		                      name.GetIdentifierName(), suggestion,
+		                      candidate_list.empty() ? "Function does not accept any named parameters."
+		                                             : absl::StrCat("Candidates:\n", candidate_list));
 	}
 }
 
@@ -1260,7 +1259,8 @@ static void PropagateCollations(ClientContext &, BoundSimpleFunction &bound_func
 		return;
 	}
 	// propagate the collation to the return type
-	bound_function.SetReturnType(LogicalType::VARCHAR_COLLATION(string(collation)));
+	auto collation_type = LogicalType::VARCHAR_COLLATION(string(collation));
+	bound_function.SetReturnType(std::move(collation_type));
 }
 
 static void PushCollations(ClientContext &context, BoundSimpleFunction &bound_function,
@@ -1371,22 +1371,23 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 		}
 
 		// If we reach here, it means the types are incompatible
-		const auto &template_name = TemplateType::GetName(source);
-		auto msg = absl::StrCat("Cannot deduce template type '", template_name, "' in function: '", function.ToString(),
-		                        "'\nType '", template_name, "' was inferred to be:\n");
 		const auto &steps = it->second;
-
+		string inferred_steps;
 		for (idx_t i = 0; i < steps.size(); i += 2) {
 			if (i == 0) {
 				// Normalize the first step to ensure it is a valid type
-				absl::StrAppend(&msg, " - '", steps[i].ToString(), "', from first occurrence\n");
+				absl::StrAppend(&inferred_steps, " - '", steps[i].ToString(), "', from first occurrence\n");
 			} else {
-				absl::StrAppend(&msg, " - '", steps[i].ToString(), "', by promoting '", steps[i - 2].ToString(),
-				                "' + '", steps[i - 1].ToString(), "'\n");
+				absl::StrAppend(&inferred_steps, " - '", steps[i].ToString(), "', by promoting '",
+				                steps[i - 2].ToString(), "' + '", steps[i - 1].ToString(), "'\n");
 			}
 		}
-		absl::StrAppend(&msg, " - '", target.ToString(), "', which is incompatible with previously inferred type!");
-		throw BinderException(current_expr.GetQueryLocation(), msg);
+		const auto &template_name = TemplateType::GetName(source);
+		throw BinderException(current_expr.GetQueryLocation(),
+		                      absl::StrCat("Cannot deduce template type '", template_name, "' in function: '",
+		                                   function.ToString(), "'\nType '", template_name, "' was inferred to be:\n",
+		                                   inferred_steps, " - '", target.ToString(),
+		                                   "', which is incompatible with previously inferred type!"));
 	}
 
 	// Otherwise, recurse downwards into nested types, and try to infer nested type members

@@ -177,17 +177,6 @@ static void ICUCollateFunction(DataChunk &args, ExpressionState &state, Vector &
 	});
 }
 
-static duckdb::unique_ptr<FunctionData> BindLanguageCollation(std::string_view collation) {
-	auto splits = StringUtil::Split(collation, "_");
-	if (splits.size() == 1) {
-		return make_uniq<IcuBindData>(std::move(splits[0]), "");
-	}
-	if (splits.size() == 2) {
-		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
-	}
-	throw InvalidInputException("Expected one or two splits");
-}
-
 static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 
@@ -196,7 +185,15 @@ static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &
 		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
 	}
 
-	return BindLanguageCollation(IcuBindData::DecodeFunctionName(bound_function.GetName()));
+	const auto collation = IcuBindData::DecodeFunctionName(bound_function.GetName());
+	auto splits = StringUtil::Split(collation, "_");
+	if (splits.size() == 1) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), "");
+	} else if (splits.size() == 2) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
+	} else {
+		throw InvalidInputException("Expected one or two splits");
+	}
 }
 
 static duckdb::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &input) {
@@ -208,7 +205,14 @@ static duckdb::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &
 	if (!bound_function.GetExtraInfo().empty()) {
 		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
 	}
-	return BindLanguageCollation(StringValue::Get(val));
+	auto splits = StringUtil::Split(StringValue::Get(val), "_");
+	if (splits.size() == 1) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), "");
+	} else if (splits.size() == 2) {
+		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
+	} else {
+		throw InvalidInputException("Expected one or two splits");
+	}
 }
 
 //! The function a collation pushes into a query, it writes the sort key as a blob
@@ -286,7 +290,11 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 		}
 
 		// Step 1: Strip leading zeros
-		remainder.remove_prefix(std::min(remainder.find_first_not_of('0'), remainder.size()));
+		idx_t start = 0;
+		while (start < remainder.size() && remainder[start] == '0') {
+			++start;
+		}
+		remainder = remainder.substr(start);
 
 		// Step 2: Parse hours based on whether colon is present
 		std::string_view hours_str;

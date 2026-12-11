@@ -38,59 +38,42 @@ namespace duckdb {
 
 template <class OP>
 static scalar_function_t GetScalarIntegerFunction(PhysicalType type) {
-	scalar_function_t function;
 	switch (type) {
 	case PhysicalType::INT8:
-		function = &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
 	case PhysicalType::INT16:
-		function = &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
 	case PhysicalType::INT32:
-		function = &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
 	case PhysicalType::INT64:
-		function = &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
 	case PhysicalType::INT128:
-		function = &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
 	case PhysicalType::UINT8:
-		function = &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
 	case PhysicalType::UINT16:
-		function = &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
 	case PhysicalType::UINT32:
-		function = &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
 	case PhysicalType::UINT64:
-		function = &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
 	case PhysicalType::UINT128:
-		function = &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetScalarBinaryFunction: %s", magic_enum::enum_name(type));
 	}
-	return function;
 }
 
 template <class OP>
 static scalar_function_t GetScalarBinaryFunction(PhysicalType type) {
-	scalar_function_t function;
 	switch (type) {
 	case PhysicalType::FLOAT:
-		function = &ScalarFunction::BinaryFunction<float, float, float, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<float, float, float, OP>;
 	case PhysicalType::DOUBLE:
-		function = &ScalarFunction::BinaryFunction<double, double, double, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<double, double, double, OP>;
 	default:
-		function = GetScalarIntegerFunction<OP>(type);
-		break;
+		return GetScalarIntegerFunction<OP>(type);
 	}
-	return function;
 }
 
 template <class T>

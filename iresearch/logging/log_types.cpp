@@ -230,10 +230,11 @@ LogicalType AdaptiveFilterLogType::GetLogType() {
 string AdaptiveFilterLogType::ConstructLogMessage(const char *event, std::string_view file_path,
                                                   const vector<idx_t> &permutation,
                                                   const vector<pair<string, string>> &info) {
+	auto permutation_str = absl::StrCat("[", absl::StrJoin(permutation, ", "), "]");
 	child_list_t<Value> child_list = {
 	    {"event", Value(event)},
 	    {"file_path", Value(file_path)},
-	    {"permutation", Value(absl::StrCat("[", absl::StrJoin(permutation, ", "), "]"))},
+	    {"permutation", Value(std::move(permutation_str))},
 	    {"info", StringPairIterableToMap(info)},
 	};
 	return Value::STRUCT(std::move(child_list)).ToString();

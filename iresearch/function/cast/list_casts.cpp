@@ -207,9 +207,9 @@ static bool ListToArrayCast(Vector &source, Vector &result, idx_t count, CastPar
 		auto ldata = ConstantVector::GetData<list_entry_t>(source)[0];
 		if (!ConstantVector::IsNull(source) && ldata.length != array_size) {
 			// Cant cast to array, list size mismatch
-			HandleCastError::AssignError(absl::StrCat("Cannot cast list with length ", ldata.length,
-			                                          " to array with length ", array_size),
-			                             parameters);
+			auto msg =
+			    absl::StrCat("Cannot cast list with length ", ldata.length, " to array with length ", array_size);
+			HandleCastError::AssignError(msg, parameters);
 			ConstantVector::SetNull(result, count_t(count));
 			return false;
 		}
@@ -258,9 +258,9 @@ static bool ListToArrayCast(Vector &source, Vector &result, idx_t count, CastPar
 			} else if (ldata[i].length != array_size) {
 				if (all_ok) {
 					all_ok = false;
-					HandleCastError::AssignError(absl::StrCat("Cannot cast list with length ", ldata[i].length,
-					                                          " to array with length ", array_size),
-					                             parameters);
+					auto msg = absl::StrCat("Cannot cast list with length ", ldata[i].length, " to array with length ",
+					                        array_size);
+					HandleCastError::AssignError(msg, parameters);
 				}
 				FlatVector::SetNull(result, i, true);
 				for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {

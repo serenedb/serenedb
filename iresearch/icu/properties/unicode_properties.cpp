@@ -253,6 +253,10 @@ std::string MungeName(std::string_view name, bool &fits) {
 }
 
 bool ParseNumber(std::string_view text, double &value) {
+	if (text.empty()) {
+		value = 0;
+		return true;
+	}
 	auto number = absl::StripLeadingAsciiWhitespace(text);
 	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
 		return false;

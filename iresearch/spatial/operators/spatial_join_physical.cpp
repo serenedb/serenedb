@@ -28,6 +28,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+
 namespace duckdb {
 
 //======================================================================================================================
@@ -188,10 +190,8 @@ public:
 		const auto num_vertical_slices = static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
 		const auto slice_size = (item_count + num_vertical_slices - 1) / num_vertical_slices;
 
-		vector<uint32_t> indexes;
-		for (uint32_t i = 0; i < item_count; i++) {
-			indexes.push_back(i);
-		}
+		vector<uint32_t> indexes(item_count);
+		absl::c_iota(indexes, 0U);
 
 		// Sort by x-axis into vertical slices
 		absl::c_sort(indexes, [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
@@ -200,8 +200,8 @@ public:
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
 			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
-			std::sort(indexes.begin() + slice_beg, indexes.begin() + slice_end,
-			          [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
+			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
+			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
 
 		// Reorder the box_array and idx_array based on the sorted indexes

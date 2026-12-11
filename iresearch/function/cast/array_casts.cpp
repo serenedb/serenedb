@@ -50,9 +50,9 @@ static bool ArrayToArrayCast(Vector &source, Vector &result, idx_t count, CastPa
 	auto target_array_size = ArrayType::GetSize(result.GetType());
 	if (source_array_size != target_array_size) {
 		// Cant cast between arrays of different sizes
-		HandleCastError::AssignError(absl::StrCat("Cannot cast array of size ", source_array_size,
-		                                          " to array of size ", target_array_size),
-		                             parameters);
+		auto msg =
+		    absl::StrCat("Cannot cast array of size ", source_array_size, " to array of size ", target_array_size);
+		HandleCastError::AssignError(msg, parameters);
 		// every row fails, so just return null
 		ConstantVector::SetNull(result, count_t(count));
 		return false;

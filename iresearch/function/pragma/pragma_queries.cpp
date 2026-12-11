@@ -164,16 +164,19 @@ static string PragmaPlatform(ClientContext &context, const FunctionParameters &p
 static string PragmaImportDatabase(ClientContext &context, const FunctionParameters &parameters) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
+	const auto directory = parameters.values[0].ToString();
 	string final_query;
 	// read the "schema.sql" and "load.sql" files
-	vector<string> files = {"schema.sql", "load.sql"};
-	for (auto &file : files) {
-		auto file_path = fs.JoinPath(parameters.values[0].ToString(), file);
+	constexpr std::string_view files[] = {"schema.sql", "load.sql"};
+	for (auto file : files) {
+		auto file_path = fs.JoinPath(directory, file);
 		auto handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ);
 		auto fsize = fs.GetFileSize(*handle);
-		auto buffer = make_unsafe_uniq_array<char>(UnsafeNumericCast<size_t>(fsize));
-		fs.Read(*handle, buffer.get(), fsize);
-		auto query = string(buffer.get(), UnsafeNumericCast<uint32_t>(fsize));
+		string query;
+		query.resize_and_overwrite(UnsafeNumericCast<size_t>(fsize), [&](char *buffer, size_t size) {
+			fs.Read(*handle, buffer, fsize);
+			return size;
+		});
 		// Replace the placeholder with the path provided to IMPORT
 		if (file == "load.sql") {
 			auto parser = Parser::GetBuiltinParser();
@@ -185,7 +188,7 @@ static string PragmaImportDatabase(ClientContext &context, const FunctionParamet
 				auto &statement = statement_p->Cast<CopyStatement>();
 				auto &info = *statement.info;
 				auto file_name = fs.ExtractName(info.file_path);
-				info.file_path = fs.JoinPath(parameters.values[0].ToString(), file_name);
+				info.file_path = fs.JoinPath(directory, file_name);
 				absl::StrAppend(&query, statement.ToString(), ";");
 			}
 		}

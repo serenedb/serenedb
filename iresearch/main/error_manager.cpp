@@ -58,17 +58,16 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 		return InvalidInputException(
 		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
-	std::string_view base_message;
-	switch (reason) {
-	case UnicodeInvalidReason::BYTE_MISMATCH:
-		base_message = "Invalid unicode (byte sequence mismatch)";
-		break;
-	case UnicodeInvalidReason::INVALID_UNICODE:
-		base_message = "Invalid unicode";
-		break;
-	default:
-		break;
-	}
+	const auto base_message = [&]() -> std::string_view {
+		switch (reason) {
+		case UnicodeInvalidReason::BYTE_MISMATCH:
+			return "Invalid unicode (byte sequence mismatch)";
+		case UnicodeInvalidReason::INVALID_UNICODE:
+			return "Invalid unicode";
+		default:
+			return {};
+		}
+	}();
 	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 

@@ -245,7 +245,8 @@ void NormalizeRing(POINTS &ring, const bool clockwise) {
 			first = i;
 		}
 	}
-	std::rotate(ring.begin(), ring.begin() + first, ring.end() - 1);
+	const auto open_ring = std::span {ring}.first(ring.size() - 1);
+	absl::c_rotate(open_ring, open_ring.begin() + first);
 	ring.back() = ring.front();
 	if (IsCounterClockwise(ring) == clockwise) {
 		absl::c_reverse(ring);

@@ -159,11 +159,10 @@ const Identifier &QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 unique_ptr<ClientContextLock> QueryResult::LockContext() {
 	if (!context) {
-		if (HasError()) {
-			throw InvalidInputException(
-			    absl::StrCat("Attempting to execute an unsuccessful or closed query result\nError: ", GetError()));
-		}
-		throw InvalidInputException("Attempting to execute an unsuccessful or closed query result");
+		const bool has_error = HasError();
+		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
+		                                         has_error ? "\nError: " : "",
+		                                         has_error ? std::string_view(GetError()) : std::string_view()));
 	}
 	return context->LockContext();
 }
@@ -177,11 +176,10 @@ bool QueryResult::IsOpenInternal(ClientContextLock &lock) {
 
 void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 	if (!IsOpenInternal(lock)) {
-		if (HasError()) {
-			throw InvalidInputException(
-			    absl::StrCat("Attempting to execute an unsuccessful or closed query result\nError: ", GetError()));
-		}
-		throw InvalidInputException("Attempting to execute an unsuccessful or closed query result");
+		const bool has_error = HasError();
+		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
+		                                         has_error ? "\nError: " : "",
+		                                         has_error ? std::string_view(GetError()) : std::string_view()));
 	}
 }
 

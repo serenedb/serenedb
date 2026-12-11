@@ -615,11 +615,10 @@ void SecretManager::InitializeSecrets(CatalogTransaction transaction) {
 }
 
 void SecretManager::ThrowTypeNotFoundError(const Identifier &type, const string &secret_path) {
-	if (secret_path.empty()) {
-		throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type), " not found"));
-	}
-	throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type),
-	                                         " not found, try removing the secret at path '", secret_path, "'."));
+	const bool has_path = !secret_path.empty();
+	throw InvalidInputException(absl::StrCat("Secret type ", SQLQuotedIdentifier::ToString(type), " not found",
+	                                         has_path ? ", try removing the secret at path '" : "", secret_path,
+	                                         has_path ? "'." : ""));
 }
 
 void SecretManager::ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider) {

@@ -56,9 +56,8 @@ vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const vector<
 		if (!column_index.IsValid()) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
-		result.push_back(
-		    {column_index.GetIndex(),
-		     CopyOptionKeyValues(values[i], absl::StrCat("field_metadata entry for column \"", column, "\""), true)});
+		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
+		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
 	}
 	return result;
 }

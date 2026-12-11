@@ -194,27 +194,29 @@ auto FunctionSignature::ExtendTypedKwargs(const std::function<void(TypedKwargs &
 }
 
 string FunctionSignature::ToString() const {
+	vector<string> params;
+	params.reserve(parameters.size());
 	// A keyword-only parameter that no "*args" precedes closes the positional parameters by itself, which Python
 	// spells as a bare "*" in that position; a "/" likewise closes the positional-only parameters
 	const auto positional_only_count = GetPositionalOnlyParameterCount();
 	auto needs_separator = !GetArgs();
-	idx_t param_idx = 0;
-	const auto params = absl::StrJoin(parameters, ", ", [&](string *out, const FunctionParameter &param) {
-		if (param_idx++ == positional_only_count && positional_only_count > 0) {
-			absl::StrAppend(out, "/, ");
+	for (idx_t i = 0; i < parameters.size(); i++) {
+		auto &param = parameters[i];
+		if (i == positional_only_count && positional_only_count > 0) {
+			params.push_back("/");
 		}
 		if (needs_separator && param.GetKind() == FunctionParameterKind::KEYWORD_ONLY) {
-			absl::StrAppend(out, "*, ");
+			params.push_back("*");
 			needs_separator = false;
 		}
-		absl::StrAppend(out, param.ToString());
-	});
-	const std::string_view closing =
-	    positional_only_count > 0 && positional_only_count == parameters.size() ? ", /)" : ")";
-	if (!return_type.IsValid()) {
-		return absl::StrCat("(", params, closing);
+		params.push_back(param.ToString());
 	}
-	return absl::StrCat("(", params, closing, " -> ", return_type.ToString());
+	if (positional_only_count > 0 && positional_only_count == parameters.size()) {
+		params.push_back("/");
+	}
+	const bool has_return_type = return_type.IsValid();
+	return absl::StrCat("(", absl::StrJoin(params, ", "), ")", has_return_type ? " -> " : "",
+	                    has_return_type ? return_type.ToString() : string());
 }
 
 string SimpleFunction::ToString() const {
@@ -364,22 +366,23 @@ string Function::CallToString(const Identifier &catalog_name, const Identifier &
                               const vector<LogicalType> &arguments,
                               const vector<pair<Identifier, LogicalType>> &named_arguments,
                               const LogicalType &varargs) {
-	const auto positional = absl::StrJoin(arguments, ", ", ToStringFormatter());
-	const auto named =
-	    absl::StrJoin(named_arguments, ", ", [](string *out, const pair<Identifier, LogicalType> &arg) {
-		    absl::StrAppend(out, SQLQuotedIdentifier::ToString(arg.first), " := ", arg.second.ToString());
-	    });
-	const auto variadic = varargs.IsValid() ? absl::StrCat("[", varargs.ToString(), "...]") : string();
-	const std::string_view named_separator = arguments.empty() || named_arguments.empty() ? "" : ", ";
-	const std::string_view variadic_separator =
-	    variadic.empty() || (arguments.empty() && named_arguments.empty()) ? "" : ", ";
+	vector<string> string_arguments;
+	for (auto &arg : arguments) {
+		string_arguments.push_back(arg.ToString());
+	}
+
+	for (const auto &[arg_name, arg_type] : named_arguments) {
+		string_arguments.push_back(absl::StrCat(SQLQuotedIdentifier::ToString(arg_name), " := ", arg_type.ToString()));
+	}
+
+	if (varargs.IsValid()) {
+		string_arguments.push_back(absl::StrCat("[", varargs.ToString(), "...]"));
+	}
 	if (RequiresCatalogAndSchemaNamePrefix(catalog_name, schema_name)) {
 		return absl::StrCat(catalog_name.GetIdentifierName(), ".", schema_name.GetIdentifierName(), ".",
-		                    name.GetIdentifierName(), "(", positional, named_separator, named, variadic_separator,
-		                    variadic, ")");
+		                    name.GetIdentifierName(), "(", absl::StrJoin(string_arguments, ", "), ")");
 	}
-	return absl::StrCat(name.GetIdentifierName(), "(", positional, named_separator, named, variadic_separator,
-	                    variadic, ")");
+	return absl::StrCat(name.GetIdentifierName(), "(", absl::StrJoin(string_arguments, ", "), ")");
 }
 
 string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,

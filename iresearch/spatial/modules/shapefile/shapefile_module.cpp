@@ -407,32 +407,28 @@ struct ST_ReadSHP {
 		for (int i = 0; i < field_count; i++) {
 			auto field_type = DBFGetFieldInfo(dbf_handle.get(), i, field_name, &field_width, &field_precision);
 
-			LogicalType type;
-			switch (field_type) {
-			case FTString:
-				type = result->attribute_encoding == AttributeEncoding::BLOB ? LogicalType::BLOB : LogicalType::VARCHAR;
-				break;
-			case FTInteger:
-				type = LogicalType::INTEGER;
-				break;
-			case FTDouble:
-				if (field_precision == 0 && field_width < 19) {
-					type = LogicalType::BIGINT;
-				} else {
-					type = LogicalType::DOUBLE;
+			const auto type = [&]() -> LogicalType {
+				switch (field_type) {
+				case FTString:
+					return result->attribute_encoding == AttributeEncoding::BLOB ? LogicalType::BLOB
+					                                                              : LogicalType::VARCHAR;
+				case FTInteger:
+					return LogicalType::INTEGER;
+				case FTDouble:
+					if (field_precision == 0 && field_width < 19) {
+						return LogicalType::BIGINT;
+					}
+					return LogicalType::DOUBLE;
+				case FTDate:
+					// Dates are stored as 8-char strings
+					// YYYYMMDD
+					return LogicalType::DATE;
+				case FTLogical:
+					return LogicalType::BOOLEAN;
+				default:
+					throw InvalidInputException("DBF field type %d not supported", field_type);
 				}
-				break;
-			case FTDate:
-				// Dates are stored as 8-char strings
-				// YYYYMMDD
-				type = LogicalType::DATE;
-				break;
-			case FTLogical:
-				type = LogicalType::BOOLEAN;
-				break;
-			default:
-				throw InvalidInputException("DBF field type %d not supported", field_type);
-			}
+			}();
 			names.emplace_back(field_name);
 			return_types.push_back(type);
 			result->attribute_types.push_back(type);

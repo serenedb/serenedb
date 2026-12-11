@@ -174,7 +174,7 @@ void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
 				DUCKDB_LOG(
 				    logger, AdaptiveFilterLogType, "REORDER", log_file_path, permutation,
 				    (vector<pair<string, string>> {{"action", action},
-				                                   {"swap_idx", to_string(swap_idx)},
+				                                   {"swap_idx", absl::StrCat(swap_idx)},
 				                                   {"prev_mean_us", absl::StrFormat("%.3f", prev_mean * 1e6)},
 				                                   {"trial_mean_us", absl::StrFormat("%.3f", trial_mean * 1e6)}}));
 			}

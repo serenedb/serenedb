@@ -669,9 +669,9 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &context, 
 
 InsertionOrderPreservingMap<string> PhysicalTopN::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Top"] = to_string(limit);
+	result["Top"] = absl::StrCat(limit);
 	if (offset > 0) {
-		result["Offset"] = to_string(offset);
+		result["Offset"] = absl::StrCat(offset);
 	}
 
 	result["Order By"] = absl::StrJoin(orders, "\n", [](string *out, const BoundOrderByNode &order) {

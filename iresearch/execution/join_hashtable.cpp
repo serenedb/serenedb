@@ -19,6 +19,7 @@
 #include "iresearch/planner/joinside.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -1088,8 +1089,8 @@ void JoinHashTable::AllocatePointerTable() {
 	bitmask = capacity - 1;
 
 	DUCKDB_LOG(context, PhysicalOperatorLogType, op, "JoinHashTable", "Build",
-	           {{"rows", to_string(data_collection->Count())},
-	            {"size", to_string(data_collection->SizeInBytes() + hash_map.GetSize())}});
+	           {{"rows", absl::AlphaNum(data_collection->Count()).Piece()},
+	            {"size", absl::AlphaNum(data_collection->SizeInBytes() + hash_map.GetSize()).Piece()}});
 }
 
 void JoinHashTable::PrepareBloomFilterForFinalize() {

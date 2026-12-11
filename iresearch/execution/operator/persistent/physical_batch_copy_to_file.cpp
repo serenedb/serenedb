@@ -20,6 +20,8 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 
 namespace duckdb {
@@ -625,8 +627,8 @@ bool PhysicalBatchCopyToFile::FlushBatchData(ClientContext &context, GlobalSinkS
 		}
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalBatchCopyToFile", "FlushBatch",
 		           {{"file", file_path},
-		            {"rows", to_string(batch_data->batch_analyzer.current_batch_size)},
-		            {"size", to_string(batch_data->batch_analyzer.current_batch_size_bytes)},
+		            {"rows", absl::AlphaNum(batch_data->batch_analyzer.current_batch_size).Piece()},
+		            {"size", absl::AlphaNum(batch_data->batch_analyzer.current_batch_size_bytes).Piece()},
 		            {"reason", magic_enum::enum_name(batch_data->batch_analyzer.ToReason())}});
 		function.flush_batch(context, *bind_data, *gstate.global_state, *batch_data->prepared_data);
 		batch_data->prepared_data.reset();

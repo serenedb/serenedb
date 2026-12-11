@@ -1051,7 +1051,7 @@ InsertionOrderPreservingMap<string> PhysicalHashAggregate::ParamsToString() cons
 		}
 	});
 	if (grouped_aggregate_data.group_limit.limit.IsValid()) {
-		result["Group Limit"] = to_string(grouped_aggregate_data.group_limit.limit.GetIndex());
+		result["Group Limit"] = absl::StrCat(grouped_aggregate_data.group_limit.limit.GetIndex());
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

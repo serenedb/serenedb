@@ -100,7 +100,7 @@ static Value CreateHTTPHeadersValue(const HTTPHeaders &headers) {
 static Value HTTPStatusToLogValue(HTTPStatusCode status) {
 	const auto name = magic_enum::enum_name(status);
 	if (name.empty()) {
-		return Value(to_string(static_cast<uint16_t>(status)));
+		return Value(absl::StrCat(static_cast<uint16_t>(status)));
 	}
 	return Value(name);
 }

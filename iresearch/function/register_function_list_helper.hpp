@@ -13,6 +13,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
+#include <span>
+#include <string_view>
+
 namespace duckdb {
 
 static void FillFunctionParameters(FunctionDescription &function_description, const char *function_name,
@@ -32,7 +35,7 @@ static void FillFunctionParameters(FunctionDescription &function_description, co
 }
 
 static vector<string> GetExamplesForFunctionAlias(const Identifier &function_name, const Identifier &alias_of,
-                                                  vector<string> &all_examples) {
+                                                  std::span<const std::string_view> all_examples) {
 	vector<string> filtered_examples;
 	auto &function_name_str = function_name.GetIdentifierName();
 	auto &alias_of_str = alias_of.GetIdentifierName();
@@ -41,24 +44,23 @@ static vector<string> GetExamplesForFunctionAlias(const Identifier &function_nam
 	bool alias_of_is_operator = (!alias_of_str.empty() && !(alias_of_str[0] >= 'a' && alias_of_str[0] <= 'z') &&
 	                             !(alias_of_str[0] >= 'A' && alias_of_str[0] <= 'Z'));
 	// select examples with matching function name
-	for (string &example : all_examples) {
-		if (example.compare(0, function_name_str.size(), function_name_str) == 0 ||
-		    (is_operator && example.find(function_name_str) != string::npos)) {
-			filtered_examples.emplace_back(std::move(example));
+	for (const auto example : all_examples) {
+		if (example.starts_with(function_name_str) ||
+		    (is_operator && example.find(function_name_str) != std::string_view::npos)) {
+			filtered_examples.emplace_back(example);
 		}
 	}
 	// fallback 1: create fitting examples by replacing canonical name by function_name
 	if (filtered_examples.empty() && !alias_of.empty() && !alias_of_is_operator && !is_operator) {
-		for (string &example : all_examples) {
-			if (example.compare(0, alias_of_str.size(), alias_of_str) == 0) {
-				filtered_examples.emplace_back(
-				    absl::StrCat(function_name_str, std::string_view(example).substr(alias_of_str.size())));
+		for (const auto example : all_examples) {
+			if (example.starts_with(alias_of_str)) {
+				filtered_examples.emplace_back(absl::StrCat(function_name_str, example.substr(alias_of_str.size())));
 			}
 		}
 	}
 	// fallback 2: use available examples anyway
 	if (filtered_examples.empty()) {
-		filtered_examples = std::move(all_examples);
+		filtered_examples.assign(all_examples.begin(), all_examples.end());
 	}
 	return filtered_examples;
 }
@@ -101,7 +103,10 @@ static void FillFunctionDescriptions(const FunctionDefinition &function, T &info
 		} else if (!examples.empty()) {
 			throw InternalException("Incorrect number of function examples for function '%s'", function.name);
 		}
-		auto variant_examples = StringUtil::Split(variant_example_list, '\2');
+		vector<std::string_view> variant_examples = absl::StrSplit(variant_example_list, '\2');
+		if (variant_examples.back().empty()) {
+			variant_examples.pop_back();
+		}
 		function_description.examples = GetExamplesForFunctionAlias(function.name, info.alias_of, variant_examples);
 		// categories
 		std::string_view variant_categories;

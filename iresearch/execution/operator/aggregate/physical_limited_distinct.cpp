@@ -246,7 +246,7 @@ InsertionOrderPreservingMap<string> PhysicalLimitedDistinct::ParamsToString() co
 	result["Groups"] = absl::StrJoin(groups, "\n", [](string *out, const unique_ptr<Expression> &group) {
 		absl::StrAppend(out, group->GetName().GetIdentifierName());
 	});
-	result["Limit"] = to_string(limit);
+	result["Limit"] = absl::StrCat(limit);
 	return result;
 }
 

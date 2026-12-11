@@ -30,6 +30,8 @@
 #include "iresearch/planner/operator/logical_explain.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 Planner::Planner(ClientContext &context) : binder(Binder::CreateBinder(context)), context(context) {
@@ -192,7 +194,7 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 		return;
 	}
 	idx_t unused = 1;
-	while (parameters.contains(to_string(unused))) {
+	while (parameters.contains(absl::AlphaNum(unused).Piece())) {
 		unused++;
 	}
 	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);

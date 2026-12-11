@@ -10,6 +10,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/standard_buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static constexpr const idx_t PIPELINE_BROADCAST_HIGH_WATERMARK_CHUNKS = 32;
@@ -2003,8 +2005,8 @@ void PipelineBroadcastExchange::LogTransitions(const vector<ExchangeLogEntry> &l
 			throw InternalException("Unknown pipeline broadcast exchange log event");
 		}
 		DUCKDB_LOG(context, PhysicalOperatorLogType, *log_operator, "PipelineBroadcastExchange", event,
-		           {{"active_consumers", to_string(entry.consumer_count)},
-		            {"buffered_chunks", to_string(entry.buffered_chunks)}});
+		           {{"active_consumers", absl::AlphaNum(entry.consumer_count).Piece()},
+		            {"buffered_chunks", absl::AlphaNum(entry.buffered_chunks).Piece()}});
 	}
 }
 

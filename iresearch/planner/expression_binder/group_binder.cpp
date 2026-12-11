@@ -6,8 +6,9 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -83,9 +84,11 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 	// we need to switch them around - the select list expression needs to become a group
 	// it will then instead refer to the group entry
 
+	if (select_list_idx >= node.select_list.size()) {
+		throw BinderException("GROUP BY term out of range - should be between 1 and %d", (int)node.select_list.size());
+	}
 	// check if we already have a reference to this group
-	auto &used_aliases = bind_state.used_group_aliases;
-	if (used_aliases.find(select_list_idx) != used_aliases.end()) {
+	if (!bind_state.used_group_aliases.insert(select_list_idx).second) {
 		// the alias has already been bound to before!
 		// this happens if we group on the same alias twice
 		// e.g. GROUP BY k, k or GROUP BY 1, 1
@@ -94,16 +97,12 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 		expr_ptr = ConstantExpression::Integer(42);
 		return;
 	}
-	if (select_list_idx >= node.select_list.size()) {
-		throw BinderException("GROUP BY term out of range - should be between 1 and %d", (int)node.select_list.size());
-	}
 	// move the expression that this refers to into the group expression
 	expr_ptr = std::move(node.select_list[select_list_idx]);
 	// now replace the original expression in the select list with a reference to this group
-	bind_state.group_alias_map[Identifier(to_string(select_list_idx))] = group_index;
-	node.select_list[select_list_idx] = make_uniq<ColumnRefExpression>(Identifier(to_string(select_list_idx)));
-	// insert into the set of used aliases
-	used_aliases.insert(select_list_idx);
+	Identifier alias(absl::StrCat(select_list_idx));
+	bind_state.group_alias_map[alias] = group_index;
+	node.select_list[select_list_idx] = make_uniq<ColumnRefExpression>(std::move(alias));
 }
 
 bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,

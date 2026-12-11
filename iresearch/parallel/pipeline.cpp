@@ -23,6 +23,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -1117,11 +1118,11 @@ void PipelineBuildState::ResolveExternalInputs(const vector<shared_ptr<MetaPipel
 		if (candidate.UsesExternalInput()) {
 			cte.RegisterDirectConsumer(pipeline, candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(candidate.consumer_idx)}, {"mode", "DIRECT"}});
+			           {{"consumer", absl::AlphaNum(candidate.consumer_idx).Piece()}, {"mode", "DIRECT"}});
 		} else {
 			cte.RegisterMaterializedConsumer(candidate.consumer_idx);
 			DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
-			           {{"consumer", to_string(candidate.consumer_idx)},
+			           {{"consumer", absl::AlphaNum(candidate.consumer_idx).Piece()},
 			            {"mode", "MATERIALIZED"},
 			            {"reason", candidate.input_mode == PipelineExternalInputCandidate::InputMode::MATERIALIZED_CYCLE
 			                           ? "CYCLE"

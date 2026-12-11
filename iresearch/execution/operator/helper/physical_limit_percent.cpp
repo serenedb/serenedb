@@ -6,6 +6,7 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
 namespace duckdb {
@@ -197,7 +198,7 @@ InsertionOrderPreservingMap<string> PhysicalLimitPercent::ParamsToString() const
 	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
 		auto offset = offset_val.GetConstantValue();
 		if (offset > 0) {
-			result["Offset"] = to_string(offset);
+			result["Offset"] = absl::StrCat(offset);
 		}
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);

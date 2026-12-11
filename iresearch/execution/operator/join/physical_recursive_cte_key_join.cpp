@@ -8,6 +8,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -549,7 +550,7 @@ string PhysicalRecursiveCTEKeyJoin::GetName() const {
 InsertionOrderPreservingMap<string> PhysicalRecursiveCTEKeyJoin::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
 	result["Join Type"] = "INNER";
-	result["Key Columns"] = to_string(layout.ProbeKeyIndices().size());
+	result["Key Columns"] = absl::StrCat(layout.ProbeKeyIndices().size());
 	result["Key Mode"] = layout.IsPartial() ? "PARTIAL" : "COMPLETE";
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

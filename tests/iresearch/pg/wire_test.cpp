@@ -214,6 +214,38 @@ TEST(PgWire, FrontendMessages) {
   EXPECT_TRUE(rest.empty());
 }
 
+TEST(PgWire, UnnamedAndEmptyValues) {
+  duckdb::message::Buffer out{64, 1024};
+  WriteParse(out, {}, "SELECT 1", {});
+  const std::string_view values[] = {std::string_view{"", 0}};
+  WriteBind(out, {}, {}, {.values = values});
+  WriteDescribe(out, 'P', {});
+  WriteExecute(out, {}, 0);
+  WriteCopyData(out, {});
+  WriteSaslResponse(out, {});
+  WriteSaslInitialResponse(out, "OAUTHBEARER", {});
+  WriteQuery(out, {});
+  const auto bytes = Bytes(out);
+  std::string_view rest{bytes};
+  const auto next = [&](char type) {
+    const auto frame = ParseFrame(rest, FrameKind::Typed, kMax);
+    EXPECT_EQ(frame.status, FrameStatus::Ok);
+    EXPECT_EQ(frame.type, type);
+    rest.remove_prefix(frame.consumed);
+    return std::string{frame.payload};
+  };
+  EXPECT_EQ(next(PQ_MSG_PARSE), std::string("\0SELECT 1\0\0\0", 12));
+  EXPECT_EQ(next(PQ_MSG_BIND), std::string("\0\0\0\0\0\x01\0\0\0\0\0\0", 12));
+  EXPECT_EQ(next(PQ_MSG_DESCRIBE), std::string("P\0", 2));
+  EXPECT_EQ(next(PQ_MSG_EXECUTE), std::string("\0\0\0\0\0", 5));
+  EXPECT_EQ(next(PQ_MSG_COPY_DATA), "");
+  EXPECT_EQ(next(PQ_MSG_SASL_RESPONSE), "");
+  EXPECT_EQ(next(PQ_MSG_SASL_INITIAL_RESPONSE),
+            std::string("OAUTHBEARER\0\0\0\0\0", 16));
+  EXPECT_EQ(next(PQ_MSG_QUERY), std::string("\0", 1));
+  EXPECT_TRUE(rest.empty());
+}
+
 TEST(PgWire, ParseErrorResponse) {
   const auto body = Diagnostic({{'S', "ERROR"},
                                 {'C', "42P01"},

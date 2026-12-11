@@ -123,9 +123,6 @@ static std::string CreatePoolNote(const std::string &option) {
 }
 
 void duckdb::RegisterPostgresScannerExtension(ExtensionLoader &loader) {
-	// Register the OAuth bearer token hook before any connections are made
-	PostgresInitOAuthHook();
-
 	PostgresScanFunction postgres_fun;
 	loader.RegisterFunction(postgres_fun);
 

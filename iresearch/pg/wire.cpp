@@ -200,8 +200,14 @@ void AppendPosition(std::string& out, std::string_view query, int location) {
   out += "^\n";
 }
 
+void WriteBytes(Writer& w, std::string_view value) {
+  if (!value.empty()) {
+    w.Write(value);
+  }
+}
+
 void WriteStrings(Writer& w, std::string_view value) {
-  w.Write(value);
+  WriteBytes(w, value);
   w.Write(kNull);
 }
 
@@ -282,16 +288,17 @@ void WriteSaslInitialResponse(duckdb::message::Buffer& out,
     WriteStrings(w, mechanism);
     absl::big_endian::Store32(w.Alloc(kInt32),
                               static_cast<int32_t>(data.size()));
-    w.Write(data);
+    WriteBytes(w, data);
   });
 }
 
 void WriteSaslResponse(duckdb::message::Buffer& out, std::string_view data) {
-  WriteFrame(out, PQ_MSG_SASL_RESPONSE, [&](Writer& w) { w.Write(data); });
+  WriteFrame(out, PQ_MSG_SASL_RESPONSE,
+             [&](Writer& w) { WriteBytes(w, data); });
 }
 
 void WriteCopyData(duckdb::message::Buffer& out, std::string_view data) {
-  WriteFrame(out, PQ_MSG_COPY_DATA, [&](Writer& w) { w.Write(data); });
+  WriteFrame(out, PQ_MSG_COPY_DATA, [&](Writer& w) { WriteBytes(w, data); });
 }
 
 void WriteCopyDone(duckdb::message::Buffer& out) {
@@ -335,7 +342,7 @@ void WriteBind(duckdb::message::Buffer& out, std::string_view portal,
       }
       absl::big_endian::Store32(w.Alloc(kInt32),
                                 static_cast<uint32_t>(value.size()));
-      w.Write(value);
+      WriteBytes(w, value);
     }
     absl::big_endian::Store16(
       w.Alloc(kInt16), static_cast<uint16_t>(parameters.result_formats.size()));

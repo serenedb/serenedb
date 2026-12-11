@@ -441,7 +441,7 @@ PostgresReadResult PostgresTextReader::Read(DataChunk &output) {
 
 	bool finished = row_offset >= result->Count();
 	if (finished) {
-		// The result set is fully consumed. Reset immediately to free the PGresult.
+		// The result set is fully consumed. Reset immediately to free the result.
 		Reset();
 		return PostgresReadResult::FINISHED;
 	}

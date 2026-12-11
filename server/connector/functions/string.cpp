@@ -27,7 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
-#include <libpq-fe.h>
 #include <openssl/evp.h>
 #include <re2/re2.h>
 #include <simdutf.h>
@@ -59,6 +58,7 @@
 
 #include "connector/common.h"
 #include "pg/catalog/oids.h"
+#include "pg/encoding.h"
 #include "pg/serialize.h"
 #include "pg/sql_utils.h"
 #include "pg/types/logical.h"
@@ -238,16 +238,16 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-struct EncodingName {
+struct LastEncoding {
   std::string name;
   int32_t encoding = -1;
 };
 
-int32_t Encoding(EncodingName& last, duckdb::string_t name,
+int32_t Encoding(LastEncoding& last, duckdb::string_t name,
                  std::string_view role) {
   if (last.encoding < 0 || name.AsView() != last.name) {
     last.name = name.AsView();
-    last.encoding = pg_char_to_encoding(last.name.c_str());
+    last.encoding = pg::EncodingId(last.name);
     if (last.encoding < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -260,8 +260,8 @@ int32_t Encoding(EncodingName& last, duckdb::string_t name,
 [[noreturn]] void ThrowNoConversion(int32_t from, int32_t to) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                   ERR_MSG("default conversion function for encoding \"",
-                          pg_encoding_to_char(from), "\" to \"",
-                          pg_encoding_to_char(to), "\" does not exist"));
+                          pg::EncodingName(from), "\" to \"",
+                          pg::EncodingName(to), "\" does not exist"));
 }
 
 std::string ByteSequence(std::string_view bytes, size_t length) {
@@ -284,14 +284,14 @@ void CheckEncoding(int32_t encoding, std::string_view bytes) {
   if (const auto end = bytes.find('\0'); end != std::string_view::npos) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("invalid byte sequence for encoding \"",
-                            pg_encoding_to_char(encoding),
+                            pg::EncodingName(encoding),
                             "\": ", ByteSequence(bytes.substr(end), 1)));
   }
 }
 
 void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
-  EncodingName last;
+  LastEncoding last;
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
@@ -324,7 +324,7 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
-  EncodingName last;
+  LastEncoding last;
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),

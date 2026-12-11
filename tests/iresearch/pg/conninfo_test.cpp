@@ -43,9 +43,7 @@ void ExpectInvalid(std::string_view conninfo, std::string_view reason) {
     (void)ParseConnInfo(conninfo, false);
     ADD_FAILURE() << "accepted: " << conninfo;
   } catch (const SqlException& ex) {
-    EXPECT_EQ(ex.message(), std::string{"invalid connection string syntax: "} +
-                              std::string{reason})
-      << conninfo;
+    EXPECT_EQ(ex.message(), reason) << conninfo;
   }
 }
 

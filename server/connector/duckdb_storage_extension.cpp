@@ -20,11 +20,11 @@
 
 #include "connector/duckdb_storage_extension.h"
 
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
-#include <duckdb/planner/planner_extension.hpp>
-#include <duckdb/storage/storage_extension.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/storage/storage_extension.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -52,7 +52,8 @@ duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
       ERR_MSG("cannot attach \"", info.path,
               "\" as a SereneDB database: a SereneDB database is created "
               "with CREATE DATABASE"),
-      ERR_HINT("Attach the data directory of another server with READ_ONLY."));
+      ERR_HINT(
+        "Attach the server directory of another server with READ_ONLY."));
   }
   return catalog::AttachForeignDatabase(context, db, info, options);
 }

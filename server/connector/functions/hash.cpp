@@ -24,10 +24,10 @@
 
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -84,7 +84,7 @@ std::string_view ValueBytes(duckdb::PhysicalType type,
                             const duckdb::data_t* data, duckdb::idx_t idx) {
   if (type == duckdb::PhysicalType::VARCHAR) {
     const auto& value = reinterpret_cast<const duckdb::string_t*>(data)[idx];
-    return {value.GetData(), value.GetSize()};
+    return value.AsView();
   }
   const auto width = duckdb::GetTypeIdSize(type);
   return {reinterpret_cast<const char*>(data + idx * width), width};

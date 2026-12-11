@@ -1,0 +1,43 @@
+mode skip https://github.com/serenedb/serenedb/issues/3010
+query
+SELECT 1 AS one FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING 1 < 2;
+----
+one
+1
+
+query
+SELECT 1 AS one FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING false;
+----
+one
+
+statement error
+select a FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING true
+----
+db error: ERROR: column "t.a" must appear in the GROUP BY clause or be used in an aggregate function
+
+
+query
+select sum(a) FROM (
+	values
+	(1,2),
+	(3,2)
+) t(a, b)
+HAVING true
+----
+sum
+4

@@ -1,5 +1,7 @@
 ---
-title: Pragmas
+title: "Pragmas: PRAGMA statements for metadata and settings"
+sidebar_label: Pragmas
+description: "Use PRAGMA statements in SereneDB to list tables and read table_info or database_size. Change settings for memory, profiling and the optimizer."
 split: headings
 ---
 
@@ -81,7 +83,7 @@ This call returns the following information for the given table, one row per sto
 | `compression`  | `VARCHAR` | Compression type used for this column; `Uncompressed` for the rows a table still holds in memory                                                  |
 | `stats`        | `VARIANT` |                                                                                                                                                    |
 | `has_updates`  | `BOOLEAN` |                                                                                                                                                    |
-| `persistent`   | `BOOLEAN` | `true` for a table of the server's databases; in an attached DuckDB database, `false` if temporary table                                          |
+| `persistent`   | `BOOLEAN` | Always `true`                                                                                                                                      |
 | `block_id`     | `BIGINT`  | Empty unless persistent                                                                                                                            |
 | `block_offset` | `BIGINT`  | Empty unless persistent                                                                                                                            |
 | `segment_info` | `VARCHAR` | Only from `pragma_storage_info('<table>', include_segment_info := true)` |
@@ -160,12 +162,6 @@ To allow this behavior, use the `order_by_non_integer_literal` option:
 The following statement returns the user agent that HTTP requests carry, `serenedb/<version>(<platform>) cpp`:
 
 <SqlLogicTest id="configuration/pragmas/example_022" />
-
-#### Metadata Information
-
-The following statement returns information on the metadata store (`block_id`, `total_blocks`, `free_blocks`, and `free_list`):
-
-<SqlLogicTest id="configuration/pragmas/example_023" />
 
 ## Progress Bar
 
@@ -299,7 +295,7 @@ Disable query logging:
 
 #### Compression
 
-Column data gets compressed when a table writes its segments, and in an attached DuckDB database file during checkpointing. There exist a couple of pragmas to influence which compression functions are considered.
+Column data gets compressed when a table writes its segments. There exist a couple of pragmas to influence which compression functions are considered.
 
 ##### Force Compression
 
@@ -313,25 +309,9 @@ Avoid using any of the listed compression methods from the comma separated list:
 
 <SqlLogicTest id="configuration/pragmas/example_057" />
 
-#### Force Checkpoint
-
-When `CHECKPOINT` is called on an attached DuckDB database file that has no changes, force a checkpoint regardless:
-
-<SqlLogicTest id="configuration/pragmas/example_058" />
-
-#### Checkpoint on Shutdown
-
-Run a `CHECKPOINT` of the attached DuckDB database files on successful shutdown and delete their WAL, to leave only a single database file behind:
-
-<SqlLogicTest id="configuration/pragmas/example_059" />
-
-Don't run a `CHECKPOINT` on shutdown:
-
-<SqlLogicTest id="configuration/pragmas/example_060" />
-
 ## Temp Directory for Spilling Data to Disk
 
-By default, the server spills to disk in the `tmp` directory of its data directory (`<datadir>/tmp`). To change this, use:
+By default, the server spills to disk in the `temp` directory of its server directory, or in the directory the `--temp_directory` flag names. The directory takes at most `max_temp_directory_size`, 90% of the disk space available where it lies by default, or what the `--max_temp_directory_size` flag sets at startup, such as when several servers share a disk. To change the directory, use:
 
 <SqlLogicTest id="configuration/pragmas/example_061" />
 
@@ -377,7 +357,7 @@ Disable force parallel query processing:
 
 ## Block Sizes
 
-A table compresses its columns in blocks, and a DuckDB database file holds its data in a list of blocks. For a table or a file that only holds very little data, the default block size of 256 kB might not be ideal. Therefore, SereneDB supports different block sizes.
+A table compresses its columns in blocks. For a table that only holds very little data, the default block size of 256 kB might not be ideal. Therefore, SereneDB supports different block sizes.
 
 There are a few constraints on possible block size values.
 
@@ -385,7 +365,7 @@ There are a few constraints on possible block size values.
 -   Must be greater or equal to 16384 (16 kB).
 -   Must be lesser or equal to 262144 (256 kB).
 
-You can set the default block size of new DuckDB database files, and of new tables in databases created without `BLOCK_SIZE`, like so:
+You can set the default block size of new tables in databases created without `BLOCK_SIZE` like so:
 
 <SqlLogicTest id="configuration/pragmas/example_069" />
 

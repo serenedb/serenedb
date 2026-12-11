@@ -25,10 +25,10 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -89,7 +89,7 @@ class Values final : public State {
       if (value.IsInlined()) {
         return absl::HashOf(std::bit_cast<std::array<uint64_t, 2>>(value));
       }
-      return absl::HashOf(std::string_view{value.GetData(), value.GetSize()});
+      return absl::HashOf(value.AsView());
     }
 
     size_t operator()(uint32_t code) const noexcept {

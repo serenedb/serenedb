@@ -1,0 +1,50 @@
+mode skip https://github.com/serenedb/serenedb/issues/3048
+show-column-names false
+control comparemode duckdb
+
+# description: Test create qualified types with array
+
+# Original issue: https://github.com/duckdb/duckdb/issues/20142
+
+statement ok
+create type u as struct (i int, j int);
+
+statement error
+select cast (null as huh.what.u array);
+----
+<slt:ignore>Type with name "huh.what.u" does not exist because schema "huh.what" does not exist.<slt:ignore>
+
+
+statement error
+select cast (null as what.u array);
+----
+<REGEX>:.*Type with name u does not exist.*
+
+
+query
+select cast (null as u array);
+----
+NULL
+
+query
+select cast (null as main.u);
+----
+NULL
+
+query
+select cast (null as main.u[]);
+----
+NULL
+
+query
+select cast (null as main.u ARRAY);
+----
+NULL
+
+statement error syntax error
+select cast (null as SETOF main.u ARRAY);
+
+query
+select cast (null as main.u ARRAY[1]);
+----
+NULL

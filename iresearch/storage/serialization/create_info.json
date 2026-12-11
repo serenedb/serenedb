@@ -1,0 +1,1053 @@
+[
+  {
+    "class": "CreateInfo",
+    "class_type": "type",
+    "set_parameters": [
+      "type"
+    ],
+    "includes": [
+      "iresearch/parser/parsed_data/create_info.hpp"
+    ],
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult->qualified_name = std::move(qualified_name);",
+      "}"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "CatalogType"
+      },
+      {
+        "id": 101,
+        "name": "catalog",
+        "serialize_property": "qualified_name.Catalog()",
+        "type": "Identifier",
+        "serialize_until": "v2.0.0"
+      },
+      {
+        "id": 102,
+        "name": "schema",
+        "serialize_property": "qualified_name.Schema()",
+        "type": "Identifier",
+        "serialize_until": "v2.0.0"
+      },
+      {
+        "id": 103,
+        "name": "temporary",
+        "type": "bool"
+      },
+      {
+        "id": 104,
+        "name": "internal",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "on_conflict",
+        "type": "OnCreateConflict"
+      },
+      {
+        "id": 106,
+        "name": "sql",
+        "type": "string"
+      },
+      {
+        "id": 107,
+        "name": "comment",
+        "type": "Value",
+        "default": "Value()"
+      },
+      {
+        "id": 108,
+        "name": "tags",
+        "type": "InsertionOrderPreservingMap<string>"
+      },
+      {
+        "id": 109,
+        "name": "dependencies",
+        "type": "LogicalDependencyList",
+        "default": "LogicalDependencyList()",
+        "version": "v0.10.3"
+      },
+      {
+        "id": 110,
+        "name": "extension_name",
+        "type": "Identifier"
+      },
+      {
+        "id": 111,
+        "name": "qualified_name",
+        "serialize_property": "qualified_name",
+        "deserialize_property": "qualified_name",
+        "type": "QualifiedName",
+        "version": "v2.0.0",
+        "serialize_condition": "qualified_name.Path().size() > 3",
+        "deserialize_default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      },
+      {
+        "id": 16484,
+        "name": "permissions",
+        "type": "CreatePermissions",
+        "default": "CreatePermissions()"
+      },
+      {
+        "id": 16485,
+        "name": "oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16486,
+        "name": "schema_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16487,
+        "name": "tablespace_oid",
+        "type": "idx_t",
+        "default": 0,
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetQualification": [
+        "catalog",
+        "schema"
+      ]
+    }
+  },
+  {
+    "class": "CreateIndexInfo",
+    "base": "CreateInfo",
+    "enum": "INDEX_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_index_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "table",
+        "type": "Identifier"
+      },
+      {
+        "id": 202,
+        "name": "index_type",
+        "type": "DeprecatedIndexType",
+        "status": "deleted"
+      },
+      {
+        "id": 203,
+        "name": "constraint_type",
+        "type": "IndexConstraintType"
+      },
+      {
+        "id": 204,
+        "name": "parsed_expressions",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 205,
+        "name": "scan_types",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 206,
+        "name": "names",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 207,
+        "name": "column_ids",
+        "type": "vector<column_t>"
+      },
+      {
+        "id": 208,
+        "name": "options",
+        "type": "case_insensitive_map_t<Value>"
+      },
+      {
+        "id": 209,
+        "name": "index_type_name",
+        "type": "string",
+        "property": "index_type"
+      },
+      {
+        "id": 16584,
+        "name": "where_clause",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 16585,
+        "name": "column_opclasses",
+        "type": "vector<string>",
+        "serialize_property": "GetOpclassesForSerialization()"
+      },
+      {
+        "id": 16586,
+        "name": "column_opclass_options",
+        "type": "vector<optional<case_insensitive_map_t<Value>>>",
+        "serialize_property": "GetOpclassOptionsForSerialization()"
+      },
+      {
+        "id": 16587,
+        "name": "table_oid",
+        "type": "idx_t",
+        "version": "sdb_v1"
+      }
+    ],
+    "finalize_deserialization": [
+      "result->FinalizeDeserialization();"
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateTableInfo",
+    "base": "CreateInfo",
+    "enum": "TABLE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_table_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "table",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "columns",
+        "type": "ColumnList"
+      },
+      {
+        "id": 202,
+        "name": "constraints",
+        "type": "vector<Constraint*>"
+      },
+      {
+        "id": 203,
+        "name": "query",
+        "type": "SelectStatement*"
+      },
+      {
+        "id": 204,
+        "name": "partition_keys",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 205,
+        "name": "sort_keys",
+        "type": "vector<ParsedExpression*>"
+      },
+      {
+        "id": 206,
+        "name": "options",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
+      },
+      {
+        "id": 16584,
+        "name": "row_type_oid",
+        "type": "idx_t",
+        "default": 0,
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "table"
+      ]
+    }
+  },
+  {
+    "class": "CreateSchemaInfo",
+    "base": "CreateInfo",
+    "enum": "SCHEMA_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_schema_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "options",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "CreateViewInfo",
+    "base": "CreateInfo",
+    "enum": "VIEW_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_view_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "view_name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "aliases",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 202,
+        "name": "types",
+        "type": "vector<LogicalType>"
+      },
+      {
+        "id": 203,
+        "name": "query",
+        "type": "SelectStatement*"
+      },
+      {
+        "id": 204,
+        "name": "names",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 205,
+        "name": "column_comments",
+        "type": "vector<Value>",
+        "status": "read_only",
+        "serialize_property": "GetColumnCommentsList()",
+        "version": "v1.5.0"
+      },
+      {
+        "id": 206,
+        "name": "column_comments_map",
+        "type": "identifier_map_t<Value>",
+        "default": "identifier_map_t<Value>()",
+        "version": "v1.5.0"
+      },
+      {
+        "id": 207,
+        "name": "security_type",
+        "type": "ViewSecurityType",
+        "default": "ViewSecurityType::REGULAR_VIEW",
+        "version": "v2.0.0"
+      },
+      {
+        "id": 16584,
+        "name": "security_invoker",
+        "type": "bool"
+      },
+      {
+        "id": 16585,
+        "name": "rule_oid",
+        "type": "idx_t",
+        "default": 0,
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16586,
+        "name": "row_type_oid",
+        "type": "idx_t",
+        "default": 0,
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16587,
+        "name": "column_acls",
+        "type": "vector<ColumnAcl>",
+        "default": "vector<ColumnAcl>()"
+      },
+      {
+        "id": 16589,
+        "name": "immutable_indexes",
+        "type": "bool",
+        "default": "false",
+        "version": "sdb_v1"
+      }
+    ],
+    "constructor": [
+      "names",
+      "column_comments",
+      "column_comments_map"
+    ],
+    "methods": {
+      "SetName": [
+        "view_name"
+      ]
+    }
+  },
+  {
+    "class": "CreateTypeInfo",
+    "base": "CreateInfo",
+    "enum": "TYPE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_type_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "logical_type",
+        "property": "type",
+        "type": "LogicalType"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateMacroInfo",
+    "base": "CreateInfo",
+    "enum": [
+      "MACRO_ENTRY",
+      "TABLE_MACRO_ENTRY"
+    ],
+    "includes": [
+      "iresearch/parser/parsed_data/create_macro_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "function",
+        "serialize_property": "macros[0]",
+        "type": "MacroFunction*"
+      },
+      {
+        "id": 202,
+        "name": "extra_functions",
+        "type": "vector<MacroFunction*>",
+        "serialize_property": "GetAllButFirstFunction()"
+      },
+      {
+        "id": 16584,
+        "name": "is_procedure",
+        "type": "bool",
+        "version": "sdb_v1"
+      }
+    ],
+    "constructor": [
+      "$CatalogType",
+      "function",
+      "extra_functions"
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateSequenceInfo",
+    "base": "CreateInfo",
+    "enum": "SEQUENCE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_sequence_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "usage_count",
+        "type": "uint64_t"
+      },
+      {
+        "id": 202,
+        "name": "increment",
+        "type": "int64_t"
+      },
+      {
+        "id": 203,
+        "name": "min_value",
+        "type": "int64_t"
+      },
+      {
+        "id": 204,
+        "name": "max_value",
+        "type": "int64_t"
+      },
+      {
+        "id": 205,
+        "name": "start_value",
+        "type": "int64_t"
+      },
+      {
+        "id": 206,
+        "name": "cycle",
+        "type": "bool"
+      },
+      {
+        "id": 207,
+        "name": "last_value",
+        "type": "optional<int64_t>",
+        "version": "v2.0.0"
+      },
+      {
+        "id": 16584,
+        "name": "cache",
+        "type": "uint64_t",
+        "default": "1ULL",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16585,
+        "name": "recorded_start",
+        "type": "optional<int64_t>",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16586,
+        "name": "owned_by",
+        "type": "vector<Identifier>",
+        "version": "sdb_v1"
+      },
+      {
+        "id": 16587,
+        "name": "owner_column",
+        "type": "optional_idx",
+        "default": "optional_idx()",
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateTriggerInfo",
+    "base": "CreateInfo",
+    "enum": "TRIGGER_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_trigger_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "trigger_name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "base_table",
+        "type": "BaseTableRef*",
+        "base": "TableRef"
+      },
+      {
+        "id": 204,
+        "name": "timing",
+        "type": "TriggerTiming"
+      },
+      {
+        "id": 205,
+        "name": "event_type",
+        "type": "TriggerEventType"
+      },
+      {
+        "id": 206,
+        "name": "columns",
+        "type": "vector<Identifier>"
+      },
+      {
+        "id": 207,
+        "name": "for_each",
+        "type": "TriggerForEach"
+      },
+      {
+        "id": 208,
+        "name": "trigger_action",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 209,
+        "name": "referencing_new_table",
+        "type": "Identifier"
+      },
+      {
+        "id": 210,
+        "name": "referencing_old_table",
+        "type": "Identifier"
+      },
+      {
+        "id": 16595,
+        "name": "firing",
+        "type": "TriggerFiring",
+        "default": "TriggerFiring::ORIGIN",
+        "version": "sdb_v1"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "trigger_name"
+      ]
+    }
+  },
+  {
+    "class": "CreateRoleInfo",
+    "base": "CreateInfo",
+    "enum": "ROLE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_role_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "options",
+        "type": "RoleOption"
+      },
+      {
+        "id": 202,
+        "name": "conn_limit",
+        "type": "int32_t"
+      },
+      {
+        "id": 203,
+        "name": "valid_until",
+        "type": "int64_t"
+      },
+      {
+        "id": 204,
+        "name": "password",
+        "type": "string"
+      },
+      {
+        "id": 205,
+        "name": "member_of",
+        "type": "vector<Membership>"
+      },
+      {
+        "id": 206,
+        "name": "config",
+        "type": "vector<string>"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateDatabaseInfo",
+    "base": "CreateInfo",
+    "enum": "DATABASE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_database_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "options",
+        "type": "case_insensitive_map_t<Value>"
+      },
+      {
+        "id": 202,
+        "name": "settings",
+        "type": "vector<DatabaseSetting>"
+      },
+      {
+        "id": 203,
+        "name": "connection_limit",
+        "type": "int32_t",
+        "default": "-1"
+      },
+      {
+        "id": 204,
+        "name": "allow_connections",
+        "type": "bool",
+        "default": "true"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateForeignServerInfo",
+    "base": "CreateInfo",
+    "enum": "FOREIGN_SERVER_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_foreign_server_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "server_type",
+        "type": "string"
+      },
+      {
+        "id": 202,
+        "name": "version",
+        "type": "string"
+      },
+      {
+        "id": 203,
+        "name": "fdw_name",
+        "type": "string"
+      },
+      {
+        "id": 204,
+        "name": "options",
+        "type": "case_insensitive_map_t<string>"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateTablespaceInfo",
+    "base": "CreateInfo",
+    "enum": "TABLESPACE_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_tablespace_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "location",
+        "type": "string"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateForeignDataWrapperInfo",
+    "base": "CreateInfo",
+    "enum": "FOREIGN_DATA_WRAPPER_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_foreign_data_wrapper_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateSubscriptionInfo",
+    "base": "CreateInfo",
+    "enum": "SUBSCRIPTION_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_subscription_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "conninfo",
+        "type": "string"
+      },
+      {
+        "id": 202,
+        "name": "publications",
+        "type": "vector<string>"
+      },
+      {
+        "id": 203,
+        "name": "slot_name",
+        "type": "string"
+      },
+      {
+        "id": 204,
+        "name": "enabled",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 205,
+        "name": "binary",
+        "type": "bool"
+      },
+      {
+        "id": 206,
+        "name": "copy_data",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 207,
+        "name": "create_slot",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 208,
+        "name": "disable_on_error",
+        "type": "bool"
+      },
+      {
+        "id": 209,
+        "name": "password_required",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 210,
+        "name": "run_as_owner",
+        "type": "bool"
+      },
+      {
+        "id": 211,
+        "name": "failover",
+        "type": "bool"
+      },
+      {
+        "id": 212,
+        "name": "origin",
+        "type": "string",
+        "default": "\"any\""
+      },
+      {
+        "id": 213,
+        "name": "synchronous_commit",
+        "type": "string",
+        "default": "\"off\""
+      },
+      {
+        "id": 214,
+        "name": "remote_lsn",
+        "type": "uint64_t"
+      },
+      {
+        "id": 215,
+        "name": "skip_lsn",
+        "type": "uint64_t"
+      },
+      {
+        "id": 216,
+        "name": "streaming",
+        "type": "string",
+        "default": "\"off\""
+      },
+      {
+        "id": 217,
+        "name": "relations",
+        "type": "vector<SubscriptionRelation>"
+      },
+      {
+        "id": 218,
+        "name": "options",
+        "type": "case_insensitive_map_t<Value>"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateReplicationOriginInfo",
+    "base": "CreateInfo",
+    "enum": "REPLICATION_ORIGIN_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_replication_origin_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "remote_lsn",
+        "type": "uint64_t"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "CreateTokenizerInfo",
+    "base": "CreateInfo",
+    "enum": "TOKENIZER_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_tokenizer_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "features",
+        "type": "uint64_t"
+      },
+      {
+        "id": 202,
+        "name": "config",
+        "type": "string"
+      },
+      {
+        "id": 203,
+        "name": "definition",
+        "type": "string"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ]
+    }
+  },
+  {
+    "class": "SubscriptionRelation",
+    "includes": [
+      "iresearch/parser/parsed_data/create_subscription_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "schema",
+        "type": "string"
+      },
+      {
+        "id": 101,
+        "name": "table",
+        "type": "string"
+      },
+      {
+        "id": 102,
+        "name": "state",
+        "type": "uint8_t",
+        "default": "'i'"
+      },
+      {
+        "id": 103,
+        "name": "lsn",
+        "type": "uint64_t"
+      },
+      {
+        "id": 104,
+        "name": "sync_id",
+        "type": "idx_t"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "CreateJobInfo",
+    "base": "CreateInfo",
+    "enum": "JOB_ENTRY",
+    "includes": [
+      "iresearch/parser/parsed_data/create_job_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "name",
+        "serialize_property": "qualified_name.Name()",
+        "type": "Identifier"
+      },
+      {
+        "id": 201,
+        "name": "schedule",
+        "type": "JobSchedule"
+      },
+      {
+        "id": 202,
+        "name": "suspended",
+        "type": "bool"
+      },
+      {
+        "id": 203,
+        "name": "body",
+        "type": "string",
+        "serialize_property": "BodyToString(body)"
+      }
+    ],
+    "methods": {
+      "SetName": [
+        "name"
+      ],
+      "SetBody": [
+        "body"
+      ]
+    }
+  }
+]

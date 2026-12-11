@@ -29,10 +29,11 @@
 #include <array>
 #include <bit>
 #include <cstring>
-#include <duckdb/inet/inet_html_table.hpp>
+#include <iresearch/inet/inet_html_table.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -463,9 +464,8 @@ class TextRuns {
 
 }  // namespace
 
-Tokenizer::ptr HtmlStripTokenizer::Make(Options opts) {
-  return std::make_unique<HtmlStripTokenizer>(opts);
-}
+HtmlStripTokenizer::HtmlStripTokenizer(Options opts) noexcept
+  : TypedTokenizer{kTraits}, _options{opts} {}
 
 template<TokenLayout Layout>
 bool HtmlStripTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {

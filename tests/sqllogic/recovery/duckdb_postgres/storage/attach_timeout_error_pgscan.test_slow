@@ -1,0 +1,43 @@
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Attach with timeout error
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__} sslmode=allow options=''-c statement_timeout=1000''' AS s (TYPE POSTGRES, READ_ONLY);
+
+# DUCKDB_ERROR: canceling statement due to statement timeout
+statement error
+SELECT * FROM postgres_query('s', 'select count(*) from tpch.lineitem, tpch.lineitem t2, tpch.lineitem t3');
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__} sslmode=allow options=''-c idle_in_transaction_session_timeout=100''' AS idle_timeout (TYPE POSTGRES, READ_ONLY);
+
+statement ok
+BEGIN;
+
+query
+CALL postgres_query('idle_timeout', 'SELECT 1');
+----
+1
+
+statement ok
+SELECT sum(i) FROM range_st(1000000000) t(i);
+
+statement error server closed the connection unexpectedly
+CALL postgres_query('idle_timeout', 'SELECT 1');
+
+statement ok
+ROLLBACK;

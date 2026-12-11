@@ -24,16 +24,16 @@
 #include <compare>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -206,10 +206,6 @@ class ChainGroups {
   ScratchVector<uint64_t> _offsets;
 };
 
-inline std::string_view View(const duckdb::string_t& s) noexcept {
-  return {s.GetData(), s.GetSize()};
-}
-
 struct EntryScan {
   template<typename Frames>
   explicit EntryScan(const Frames& s) : entry_decoded(s.header.entry_count, 0) {
@@ -250,7 +246,7 @@ struct EntryScan {
         const auto e = static_cast<uint32_t>(i);
         const auto f = s.FrameOf(e);
         if (s.decoded[f] || self.entry_decoded[e]) {
-          return before(View(s.values[e]));
+          return before(s.values[e].AsView());
         }
         return before(self.Decode(s, e, f, self.probe));
       }));

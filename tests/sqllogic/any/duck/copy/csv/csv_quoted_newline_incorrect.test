@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a CSV with an incorrect quoted newline, is expected that the csv reader manages to skip dirty lines
+
+# force parallelism of the queries
+# CSV reader skips malformed lines
+statement ok
+from '${TEST_RESOURCES}/duckdb/data/csv/csv_quoted_newline_odd.csv';

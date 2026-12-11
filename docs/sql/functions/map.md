@@ -1,5 +1,7 @@
 ---
-title: Map Functions
+title: "Map Functions: look up, list and merge map entries"
+sidebar_label: Map Functions
+description: "Get the value for a key from a MAP column, or check whether a key or value is present. List keys and values, and merge maps with map_concat."
 split: headings
 ---
 

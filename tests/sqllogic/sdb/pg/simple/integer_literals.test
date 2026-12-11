@@ -1,0 +1,18 @@
+query
+SELECT bool_or(trim(suggestion) = 'FROM') AS suggests_from FROM sql_auto_complete('SELECT 0o17 FR');
+----
+suggests_from
+t
+
+
+query
+SELECT count(*) AS suggestions FROM sql_auto_complete('SELECT 0o8 FROM ');
+----
+suggestions
+0
+
+
+statement error
+SELECT ?0o1;
+----
+db error: ERROR: trailing junk after parameter at or near "?0o1"

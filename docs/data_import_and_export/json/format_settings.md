@@ -1,5 +1,6 @@
 ---
 title: Format Settings
+description: "Set the format option of read_json to newline_delimited, array or unstructured to match a JSON file, and use records to choose whether objects become columns."
 sidebar_position: 7
 split: headings
 ---

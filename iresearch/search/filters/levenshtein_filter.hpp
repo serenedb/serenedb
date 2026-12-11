@@ -99,7 +99,7 @@ auto ExecuteLevenshtein(uint8_t max_distance,
 
 class ByEditDistance final : public FilterWithField<ByEditDistanceOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;
@@ -127,6 +127,9 @@ struct LevenshteinAutomatonOptions {
                               bool with_transpositions, bool starts_with,
                               bool bytes, bytes_view prefix, bytes_view term,
                               size_t max_terms);
+  LevenshteinAutomatonOptions(const ParametricDescription&&,
+                              ByEditDistanceAllOptions::pdp_f, bool, bool, bool,
+                              bytes_view, bytes_view, size_t) = delete;
 
   bool operator==(const LevenshteinAutomatonOptions& rhs) const noexcept {
     return target == rhs.target && utf8_target_size == rhs.utf8_target_size &&
@@ -142,12 +145,12 @@ class LevenshteinAutomatonFilter final
   : public FilterWithField<LevenshteinAutomatonOptions> {
  public:
   static QueryBuilder::ptr PrepareSegment(
-    const SubReader& segment, const PrepareContext& ctx, irs::field_id id,
+    const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
     DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
 
   static field_visitor visitor(const LevenshteinAutomatonOptions& options);
 
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

@@ -20,13 +20,17 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/serializer.hpp>
+#include <memory>
 #include <string>
 #include <variant>
 
+#include "../../engine_context.h"
 #include "catalog/entry/tokenizer.h"
 
 namespace sdb::catalog {
@@ -79,7 +83,7 @@ std::string PackAs(const Config& config) {
 
 std::string UnpackError(const std::string& bytes) {
   try {
-    UnpackTokenizerConfig("dict", bytes);
+    UnpackTokenizerOptions("dict", bytes);
   } catch (const std::exception& e) {
     return e.what();
   }
@@ -93,7 +97,7 @@ TEST(TokenizerEntry, OptionMissingFromAnOlderReleaseReadsItsDefault) {
     .preserve_original = false,
     .start_marker = irs::bstring{irs::byte_type{'^'}},
   }});
-  const auto config = UnpackTokenizerConfig("dict", bytes);
+  const auto config = UnpackTokenizerOptions("dict", bytes);
   const auto& options = std::get<NGramTokenizer::Options>(config.config);
   EXPECT_EQ(options.min_gram, 2u);
   EXPECT_EQ(options.max_gram, 4u);
@@ -108,12 +112,13 @@ TEST(TokenizerEntry, NewerOptionAtItsDefaultIsReadAsIfAbsent) {
     .max_gram = 3,
     .ngram_mode = NGramMode::Prefix,
   }});
-  EXPECT_EQ(bytes, PackTokenizerConfig({NGramTokenizer::Options{
-                     .min_gram = 2,
-                     .max_gram = 3,
-                     .ngram_mode = NGramMode::Prefix,
-                   }}));
-  const auto config = UnpackTokenizerConfig("dict", bytes);
+  EXPECT_EQ(bytes, PackTokenizerOptions(
+                     irs::analysis::TokenizerOptions{NGramTokenizer::Options{
+                       .min_gram = 2,
+                       .max_gram = 3,
+                       .ngram_mode = NGramMode::Prefix,
+                     }}));
+  const auto config = UnpackTokenizerOptions("dict", bytes);
   EXPECT_EQ(std::get<NGramTokenizer::Options>(config.config).ngram_mode,
             NGramMode::Prefix);
 }
@@ -131,10 +136,59 @@ TEST(TokenizerEntry, NewerOptionInUseIsRefused) {
 }
 
 TEST(TokenizerEntry, TrailingBytesAreRefused) {
-  auto bytes = PackTokenizerConfig(
-    {NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
+  auto bytes = PackTokenizerOptions(irs::analysis::TokenizerOptions{
+    NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
   bytes.push_back('\0');
   EXPECT_FALSE(UnpackError(bytes).empty());
+}
+
+TEST(TokenizerEntry, AnAnalyzerKeepsTheInputItWasBoundFor) {
+  irs::analysis::WildcardTokenizer::Options options;
+  options.base_analyzer = std::make_unique<irs::analysis::TokenizerOptions>(
+    irs::analysis::TokenizerOptions{.config =
+                                      irs::KeywordTokenizer::Options{}});
+  const auto wildcard = std::make_shared<Tokenizer>(
+    search::Features{},
+    irs::analysis::TokenizerOptions{.config = std::move(options)});
+  auto& context = sdb::test::EngineContext();
+  const auto binary_terms = [&](duckdb::LogicalTypeId input) {
+    const auto analyzer = irs::analysis::TokenizerPool::Acquire(
+      wildcard->Bind(context, duckdb::LogicalType{input}), context);
+    return irs::utils::downCast<irs::analysis::WildcardTokenizer>(*analyzer)
+      .BinaryTerms();
+  };
+  EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
+  EXPECT_FALSE(binary_terms(duckdb::LogicalTypeId::VARCHAR));
+  EXPECT_TRUE(binary_terms(duckdb::LogicalTypeId::BLOB));
+  EXPECT_EQ(wildcard->Bind(context, duckdb::LogicalType::BLOB),
+            wildcard->Bind(context, duckdb::LogicalType::BLOB));
+  EXPECT_NE(wildcard->Bind(context, duckdb::LogicalType::BLOB),
+            wildcard->Bind(context, duckdb::LogicalType::VARCHAR));
+}
+
+TEST(TokenizerEntry, DictionariesAndIndexFieldsWithOneBindingShareAPool) {
+  const auto make = [] {
+    return std::make_shared<Tokenizer>(
+      search::Features{},
+      irs::analysis::TokenizerOptions{
+        NGramTokenizer::Options{.min_gram = 2, .max_gram = 3}});
+  };
+  auto& context = sdb::test::EngineContext();
+  auto& db = duckdb::DatabaseInstance::GetDatabase(context);
+  const auto first = make()->Bind(context, duckdb::LogicalType::VARCHAR);
+  const auto second = make()->Bind(context, duckdb::LogicalType::VARCHAR);
+  EXPECT_EQ(first, second);
+  EXPECT_EQ(first, PoolOf(db, first->Config()));
+  EXPECT_NE(first, make()->Bind(context, duckdb::LogicalType::BLOB));
+}
+
+TEST(TokenizerEntry, AnInfoThatWasNeverParsedCopies) {
+  duckdb::CreateTokenizerInfo info;
+  info.definition = "keyword()";
+  const auto copy = info.Copy();
+  const auto& tokenizer = copy->Cast<duckdb::CreateTokenizerInfo>();
+  EXPECT_EQ("keyword()", tokenizer.definition);
+  EXPECT_FALSE(tokenizer.parsed_definition);
 }
 
 }  // namespace

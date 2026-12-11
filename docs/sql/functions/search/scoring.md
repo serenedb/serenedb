@@ -1,6 +1,7 @@
 ---
 title: Relevance Scoring
 sidebar_label: Scoring
+description: "Rank full-text search results with BM25, TF-IDF or language-model scorers in ORDER BY. Boost query terms and see how a score was computed with ts_explain."
 sidebar_position: 5
 split: headings
 ---
@@ -318,6 +319,8 @@ An unscored branch makes `0` a legitimate score, which matters for `ORDER BY <sc
 
 A negation keeps every row except its matches, and each row it keeps scores what the query's scorer gives a row that matches every document: `0` for `BM25` in `NOT body @@ 'fox'`. A scorer inside the negation belongs to the matches it excludes, so `NOT body @@ 'fox'::score('constant(1)')` scores the same. A scorer given to the negation itself, as in `(NOT body @@ 'fox')::score('constant(2)')`, scores its constant on every row the negation keeps. A negation counts once, whatever it negates: `(NOT (body @@ 'fox' AND body @@ 'cat'))::score('constant(2)')` scores `2` on every row it keeps, a row with neither word included. Next to a match in an `AND`, a negation adds nothing: `body @@ 'dog' AND NOT (body @@ 'fox' AND body @@ 'cat')` scores what `body @@ 'dog'` does, as `body @@ 'dog' AND NOT body @@ 'fox'` does.
 
+Only the conditions the query writes on the scored index count, and only when the index answers them. The conditions every branch of an `OR` shares are taken out of it and count once; the rest of the `OR` adds nothing when a branch still tests a column the index does not cover: with `note` not indexed, `(kind = 'a' AND note = 'a') OR (kind = 'b' AND note = 'b')` scores `0` on every row it keeps, `(kind = 'a' AND note = 'a') OR (kind = 'a' AND note = 'b')` scores as `kind = 'a'` alone, and `(id < 2 AND note = 'a') OR (id < 3 AND note = 'a')` scores as `id < 2 OR id < 3`, since only the shared `note = 'a'` tests `note`. A condition on another table adds nothing either, even when a join equality makes it select the same rows, and also beside the scored table's own condition on the joined column: in `FROM picks JOIN docs_idx ON picks.id = docs_idx.id WHERE picks.id < 3`, every row of `docs_idx` scores `0`, and with `AND docs_idx.id > 1` added only `docs_idx.id > 1` counts.
+
 ### Combining the two {#combining}
 
 The modifiers compose in either order, and `::score` wraps the group while `::merge` applies to the node whose branches actually combine:
@@ -447,4 +450,4 @@ SereneDB has no single `function_score`-style query type. Because a scorer is ju
 - [Full-Text Search Functions](./full-text.md) — operators, constructors, parsers
 - [Inverted Index](../../indexes/inverted/index.md) · [Relevance ranking guide](../../indexes/inverted/ranking.md)
 - [Text Analysis](../../indexes/inverted/text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
-- [BM25/TFIDF Ranking recipe](../../../cookbook/search/ranking.md) — parameter tuning
+- [BM25 vs TF-IDF](../../../cookbook/search/ranking.md) — how the two scorers differ, and parameter tuning

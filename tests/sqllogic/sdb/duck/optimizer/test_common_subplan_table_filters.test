@@ -1,0 +1,32 @@
+mode skip https://github.com/serenedb/serenedb/issues/3028
+show-column-names false
+control comparemode duckdb
+
+# description: Common subplan signatures preserve table filter column identities
+
+statement ok
+CREATE TABLE csp_filter_key(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO csp_filter_key VALUES (1, 0), (2, 2), (3, 0), (4, 4);
+
+statement ok
+PRAGMA explain_output='optimized_only';
+
+# Different table filters must not be extracted as a common subplan
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT 'a', count(*) FROM csp_filter_key WHERE a > 1
+UNION ALL
+SELECT 'b', count(*) FROM csp_filter_key WHERE b > 1;
+----
+logical_opt	<!REGEX>:.*CTE.*
+
+query
+EXPLAIN SELECT 'x', count(*) FROM csp_filter_key WHERE a > 1
+UNION ALL
+SELECT 'y', count(*) FROM csp_filter_key WHERE a > 1;
+----
+logical_opt	<REGEX>:.*CTE.*

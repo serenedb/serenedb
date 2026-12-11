@@ -5,11 +5,9 @@ import signal
 import subprocess
 import time
 
-from serened import pg_startup_reachable
-
 from .. import proc, reports
 from ..scheduler import CRASHED, FAILED, PASSED, STUCK, Fixture, Outcome, Unit
-from ..servers import Server
+from ..servers import Server, psql
 from . import gtest, plan, skipped, sqllogic
 
 CANCEL_FILES = 4
@@ -20,20 +18,8 @@ ACTIVE_QUERIES = ("SELECT count(*) FROM pg_stat_activity "
                   "WHERE state = 'active' AND pid NOT IN (0, pg_backend_pid())")
 
 
-def _psql(server, sql, timeout=60):
-    if not server.alive() or not pg_startup_reachable("127.0.0.1", server.port, timeout=10):
-        return None
-    try:
-        res = subprocess.run(["psql", f"host=127.0.0.1 port={server.port} user=postgres dbname=postgres "
-                              "connect_timeout=10", "-tAc", sql], capture_output=True,
-                             text=True, timeout=timeout, env={**os.environ, "PGPASSWORD": "postgres"})
-    except subprocess.TimeoutExpired:
-        return None
-    return res.stdout.strip() if res.returncode == 0 else None
-
-
 def _responsive(server, timeout=60):
-    return _psql(server, "SELECT 1", timeout) == "1"
+    return psql(server, "SELECT 1", timeout) == "1"
 
 
 def sqlsmith_units(ctx, args, skips):
@@ -95,18 +81,21 @@ def _cancellable_files(ctx):
     return files
 
 
+def cancellation_files(files, skips, engine):
+    return [f for f in files if not skipped(skips, f"sqllogic:{engine}:{f}")]
+
+
 def cancellation_units(ctx, args, skips):
     files = _cancellable_files(ctx)
-    if not files:
-        return []
     seconds = args.fuzz_seconds
     timeout = seconds + max(ctx.timeout_floor, 2 * CANCEL_STOP_SECONDS * ctx.config.slowdown)
     units = []
     for engine in sqllogic.ENGINES:
         uid = f"cancellation:{engine}"
-        if skipped(skips, uid):
+        mine = cancellation_files(files, skips, engine)
+        if not mine or skipped(skips, uid):
             continue
-        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, files, engine, seconds),
+        units.append(Unit(uid, "cancellation", _cancellation_run(ctx, mine, engine, seconds),
                           cpus=CANCEL_FILES, mem_gb=4.0, cost=seconds, timeout=timeout,
                           label=False))
     return units
@@ -162,7 +151,7 @@ def _cancellation_run(ctx, files, engine, seconds):
             drain_end = time.monotonic() + CANCEL_STOP_SECONDS * slowdown
             active = None
             while server.alive() and time.monotonic() < drain_end:
-                active = _psql(server, ACTIVE_QUERIES)
+                active = psql(server, ACTIVE_QUERIES)
                 if active == "0":
                     break
                 time.sleep(1.0)
@@ -256,11 +245,11 @@ def iresearch_load_units(ctx, args, skips):
     uid = "iresearch-load:LoadTest"
     if not ctx.build.gtests or skipped(skips, uid):
         return []
-    binary = gtest.required_binary(ctx.build.bin("iresearch-load-tests"), "iresearch-load-tests")
+    binary = gtest.required_binary(ctx)
     cost, timeout = plan(ctx, uid, 600.0)
 
     def run(r):
-        res = r.exec([binary, "--gtest_filter=LoadTest*",
+        res = r.exec([binary, "iresearch-load-test", "--gtest_filter=LoadTest*",
                       f"--ires_resource_dir={ctx.root / 'resources' / 'tests' / 'iresearch'}",
                       f"--gtest_output=xml:{r.dir / 'report.xml'}"],
                      env={"MALLOC_ARENA_MAX": "1"}, cwd=ctx.build.dir / "bin")

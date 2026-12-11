@@ -20,9 +20,9 @@
 
 #include <array>
 #include <bit>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <memory>
@@ -129,7 +129,7 @@ TEST(scan_profile, a_filter_never_prepared_shows_no_counts) {
   tree.boxes.push_back({.filter = &root});
   tree.boxes.push_back({.filter = &inner, .parent = 0, .node = 1});
   ScanProfile profile{std::move(tree), {}, "", false, 0};
-  profile.Query().Prepare(root, irs::SubReader::empty(), {});
+  profile.Query().Prepare(root, irs::SegmentView::Empty(), {});
 
   duckdb::OperatorMetrics metrics;
   profile.Report(metrics);

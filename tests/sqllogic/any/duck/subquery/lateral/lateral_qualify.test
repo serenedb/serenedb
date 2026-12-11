@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test LATERAL joins and QUALIFY clause interaction
+
+query
+FROM (SELECT 42) t(x), (SELECT x, row_number() OVER () QUALIFY NULL);
+----
+
+query
+FROM (SELECT 42) t(x), (SELECT x * 2 QUALIFY row_number() OVER () < 10);
+----
+42	84

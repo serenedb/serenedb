@@ -20,22 +20,17 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
 #include <array>
-#include <duckdb/common/file_system.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
-#include <iresearch/index/index_meta.hpp>
-#include <iresearch/index/index_reader_options.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <span>
 #include <string>
 
 #include "executor.h"
+#include "index_dir.hpp"
 #include "line_source.h"
+#include "test_resources.hpp"
 
 namespace bench {
 
@@ -66,8 +61,7 @@ class Batch {
 
 struct IBatchHandler {
   virtual ~IBatchHandler() = default;
-  virtual void operator()(const Batch& batch,
-                          irs::IndexWriter::Transaction& ctx) = 0;
+  virtual void operator()(const Batch& batch, irs::SegmentSession& ctx) = 0;
 };
 
 using BatchHandlerFactory = std::unique_ptr<IBatchHandler> (*)();
@@ -89,28 +83,17 @@ class IndexBuilder {
 
   void IndexFrom(LineSource& source, BatchHandlerFactory factory);
 
-  irs::CompositeReader GetReader();
-  void Remove(const irs::DocRemoval& removal);
+  tests::Reader GetReader() const { return _dir.Read(); }
+  void Remove(const irs::DocRemoval& removal) { _dir.Remove(removal); }
 
  private:
-  void Add(std::span<const irs::IndexWriter::FlushedSegment> flushed);
   void Compact(const irs::CompactionPolicy& policy);
   void WriteSegmentList();
 
   IndexBuilderOptions _opts;
   irs::Scorer::ptr _scorer;
-  irs::Scorer* _scorer_ptr{_scorer.get()};
-  duckdb::FileSystem& _fs;
-  std::string _root;
-  irs::IndexReaderOptions _reader_options;
-  std::shared_ptr<irs::ReleasedSegments> _released =
-    std::make_shared<irs::ReleasedSegments>();
-  irs::IndexWriter::ptr _writer;
-  absl::Mutex _mutex;
-  std::vector<irs::SegmentMeta> _segments ABSL_GUARDED_BY(_mutex);
-  irs::containers::FlatHashMap<std::string,
-                               std::shared_ptr<const irs::FileTracker>>
-    _files ABSL_GUARDED_BY(_mutex);
+  tests::IndexDir _dir;
+  tests::IndexOptions _options;
 };
 
 inline constexpr auto kTextIndexFeatures =
@@ -123,7 +106,7 @@ struct TextField {
   irs::field_id id{irs::field_limits::invalid()};
   std::string_view text;
   irs::analysis::Tokenizer::ptr tokenizer{irs::analysis::TextTokenizer::Make(
-    irs::analysis::TextTokenizer::Options{})};
+    irs::analysis::TextTokenizer::Options{}, tests::MakeCtx())};
 
   irs::field_id Id() const noexcept { return id; }
 

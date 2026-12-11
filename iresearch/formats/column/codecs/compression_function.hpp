@@ -24,16 +24,16 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/enums/scan_vector_type.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/enums/scan_vector_type.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -73,7 +73,7 @@ struct SegmentScanState {
 };
 
 struct SharedScanState {
-  uint64_t file_id = 0;
+  uint64_t cache_id = 0;
   uint64_t offset = 0;
   uint64_t size = 0;
   std::shared_ptr<const SegmentScanState> decoded;
@@ -90,7 +90,8 @@ struct ColumnSegment {
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;
-  CodecType codec = CodecType::Uncompressed;
+  duckdb::CompressionType codec =
+    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
   SharedScanState* shared_state = nullptr;
@@ -150,14 +151,12 @@ enum class StateId : uint8_t {
   TextLz4,
   TextZstd,
   TextFsst,
-  TextZxc,
   TextFsstPlus,
   TextOnPair,
   TextFsst12,
   TextDictLz4,
   TextDictZstd,
   TextDictFsst,
-  TextDictZxc,
   TextDictFsstPlus,
   TextDictOnPair,
   TextDictFsst12,
@@ -166,7 +165,6 @@ enum class StateId : uint8_t {
   Fsst12Encoder,
   TextLz4Sizes,
   TextZstdSizes,
-  TextZxcSizes,
   AlpSample,
   AlprdSample,
   WideEntries,
@@ -294,7 +292,8 @@ struct DecompressionFunction {
 };
 
 struct Codec {
-  CodecType type = CodecType::Uncompressed;
+  duckdb::CompressionType type =
+    duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   CompressionFunctions compression;
   const DecompressionFunction& decompression;
 };
@@ -303,23 +302,24 @@ void CompressAuto(ColumnDataCheckpointData& data);
 
 inline constexpr CodecSet kCodesGroup =
   CodecSet{}
-    .set(std::to_underlying(CodecType::Bitpacking))
-    .set(std::to_underlying(CodecType::Rle));
+    .set(std::to_underlying(duckdb::CompressionType::COMPRESSION_BITPACKING))
+    .set(std::to_underlying(duckdb::CompressionType::COMPRESSION_RLE));
 
-constexpr bool CodesCodec(CodecType type) noexcept {
+constexpr bool CodesCodec(duckdb::CompressionType type) noexcept {
   const auto index = std::to_underlying(type);
   return index < kCodesGroup.size() && kCodesGroup.test(index);
 }
 
 void CompressAutoCodes(
   std::span<uint32_t> codes,
-  absl::FunctionRef<void(CodecType codec, std::string_view bytes)> write);
+  absl::FunctionRef<void(duckdb::CompressionType codec, std::string_view bytes)>
+    write);
 
 bool CompressAs(const Codec& codec, ColumnDataCheckpointData& data);
 
 void CompressUncompressed(ColumnDataCheckpointData& data);
 
-void Compress(CodecType method, ColumnDataCheckpointData& data);
+void Compress(duckdb::CompressionType method, ColumnDataCheckpointData& data);
 
 [[noreturn]] void ThrowCorrupted(std::string_view codec, std::string_view what);
 

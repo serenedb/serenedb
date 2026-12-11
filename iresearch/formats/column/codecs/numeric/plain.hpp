@@ -210,7 +210,8 @@ class PlainReader final : public FrameReader<T> {
   }
 
   PlainReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              CodecType codec, const ReadContext::CacheSlot& slot = {})
+              duckdb::CompressionType codec,
+              const ReadContext::CacheSlot& slot = {})
     : Base{base, frames, codec, slot},
       _own{duckdb::Load<PlainHeader>(base + OwnHeaderOffset(frames.flags))} {
     if constexpr (!kPacks) {

@@ -194,7 +194,7 @@ std::vector<Query> Queries() {
   return queries;
 }
 
-std::vector<irs::ScoreDoc> ScoreHits(const irs::CompositeReader& reader,
+std::vector<irs::ScoreDoc> ScoreHits(const tests::Reader& reader,
                                      const irs::Filter& filter,
                                      const irs::Scorer& scorer, bool masked,
                                      bool prune, size_t k) {
@@ -260,8 +260,11 @@ std::vector<doc_id_t> Drain(irs::lead::Node& lead) {
 class DocsMaskPlanTest : public tests::IndexTestBase {
  protected:
   void Build(Pattern pattern, uint32_t segment_docs) {
-    auto options = tests::CsDefaultWriterOptions();
-    options.segment_docs_max = segment_docs;
+    auto options = tests::IndexOptions{};
+    if (segment_docs != 0) {
+      options.limits.docs = segment_docs;
+    }
+
     auto writer = open_writer(tests::kOmCreate, std::move(options));
     std::vector<std::shared_ptr<tests::StringField>> fields;
     tests::Document doc;
@@ -281,9 +284,9 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
       fields[4]->value(std::to_string((i / 512) % 40));
       fields[5]->value(std::to_string(i * 50 / kDocs));
       fields[6]->value(i % 2 == 0 ? "y" : "n");
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
 
     std::vector<std::pair<irs::field_id, std::string>> removals;
     switch (pattern) {
@@ -313,22 +316,19 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
         removals = {{kBucket, "7"}, {kRange, "20"}};
         break;
     }
-    const auto snapshot = writer->GetSnapshot();
+    const auto snapshot = dir().Read();
     for (const auto& [field, value] : removals) {
       irs::DocRemovalBuilder removal;
       for (uint32_t index = 0; index != snapshot.size(); ++index) {
-        snapshot[index].field(field)->ReadDocs(
+        snapshot[index].Field(field)->ReadDocs(
           irs::ViewCast<irs::byte_type>(std::string_view{value}),
           [&](doc_id_t doc) {
             removal.Add(index, doc);
             return true;
           });
       }
-      auto trx = writer->GetBatch();
-      trx.Remove(std::move(removal).Finish(snapshot));
-      trx.Commit();
+      dir().Remove(*std::move(removal).Finish(snapshot));
     }
-    writer->RefreshCommit();
   }
 
   void Check(std::optional<irs::MaskKind> kind) {
@@ -336,8 +336,8 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     ASSERT_GT(reader.size(), 0);
     if (kind) {
       ASSERT_EQ(1, reader.size());
-      ASSERT_NE(nullptr, reader[0].docs_mask());
-      ASSERT_EQ(*kind, reader[0].docs_mask()->Kind());
+      ASSERT_NE(nullptr, reader[0].Deleted());
+      ASSERT_EQ(*kind, reader[0].Deleted()->Kind());
     } else {
       ASSERT_LT(1, reader.size());
     }
@@ -345,13 +345,13 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   }
 
  private:
-  void CheckQueries(const irs::CompositeReader& reader) {
+  void CheckQueries(const tests::Reader& reader) {
     const auto scorer = irs::BM25::Make(irs::BM25::Options{});
     for (const auto& query : Queries()) {
       SCOPED_TRACE(query.name);
       uint64_t total = 0;
       for (const auto& segment : reader) {
-        ASSERT_LT(segment.live_docs_count(), segment.docs_count());
+        ASSERT_LT(segment.LiveDocs(), segment.Docs());
         const auto expected = query.parts.empty()
                                 ? Expected(*query.filter, segment)
                                 : ExpectedUnion(query.parts, segment);
@@ -370,14 +370,14 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     CheckFlattened(reader, *scorer);
   }
 
-  static void CheckScores(const irs::CompositeReader& reader,
+  static void CheckScores(const tests::Reader& reader,
                           const irs::Filter& filter, const irs::Scorer& scorer,
                           uint64_t total) {
-    const auto unmasked_k = static_cast<size_t>(reader.docs_count()) + 1;
+    const auto unmasked_k = static_cast<size_t>(reader.Docs()) + 1;
     auto expected = ScoreHits(reader, filter, scorer, false, false, unmasked_k);
     std::erase_if(expected, [&](const irs::ScoreDoc& hit) {
       const auto& segment = reader[hit.segment_idx];
-      const auto* mask = segment.docs_mask();
+      const auto* mask = segment.Deleted();
       return mask != nullptr && mask->Contains(hit.doc);
     });
     ASSERT_EQ(total, expected.size());
@@ -404,7 +404,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     }
   }
 
-  static void CheckFlattened(const irs::CompositeReader& reader,
+  static void CheckFlattened(const tests::Reader& reader,
                              const irs::Scorer& scorer) {
     irs::BooleanFilter filter;
     filter.Add(Clause(kThird, "y"), irs::Occur::Should);
@@ -444,7 +444,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   }
 
   static void CheckUnmaskedCount(const irs::Filter& filter,
-                                 const irs::SubReader& segment) {
+                                 const irs::SegmentView& segment) {
     auto query = filter.PrepareSegment(segment, {});
     if (!query) {
       return;
@@ -468,7 +468,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   }
 
   static std::vector<doc_id_t> Expected(const irs::Filter& filter,
-                                        const irs::SubReader& segment) {
+                                        const irs::SegmentView& segment) {
     auto unmasked = filter.PrepareSegment(segment, {});
     std::vector<doc_id_t> docs;
     if (!unmasked) {
@@ -478,7 +478,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
     if (!lead) {
       return docs;
     }
-    const auto* mask = segment.docs_mask();
+    const auto* mask = segment.Deleted();
     for (const auto doc : Drain(*lead)) {
       if (mask == nullptr || !mask->Contains(doc)) {
         docs.push_back(doc);
@@ -488,7 +488,7 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   }
 
   static std::vector<doc_id_t> ExpectedUnion(
-    std::span<const irs::Filter::ptr> parts, const irs::SubReader& segment) {
+    std::span<const irs::Filter::ptr> parts, const irs::SegmentView& segment) {
     std::vector<doc_id_t> docs;
     for (const auto& part : parts) {
       const auto own = Expected(*part, segment);
@@ -500,12 +500,12 @@ class DocsMaskPlanTest : public tests::IndexTestBase {
   }
 
   static void CheckSegment(const irs::Filter& filter,
-                           const irs::SubReader& segment,
+                           const irs::SegmentView& segment,
                            const std::vector<doc_id_t>& expected) {
     auto query = irs::PrepareMasked(filter, segment, {});
     ASSERT_NE(nullptr, query);
     const auto end =
-      static_cast<doc_id_t>(irs::doc_limits::min() + segment.docs_count());
+      static_cast<doc_id_t>(irs::doc_limits::min() + segment.Docs());
 
     auto lead = query->PlanLead({});
     if (expected.empty() && !lead) {

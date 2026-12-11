@@ -124,7 +124,7 @@ set(ZLIBNG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(WITH_GTEST OFF CACHE BOOL "" FORCE)
 set(WITH_OPTIM ON CACHE BOOL "" FORCE)
 set(WITH_REDUCED_MEM OFF CACHE BOOL "" FORCE)
-set(WITH_NEW_STRATEGIES OFF CACHE BOOL "" FORCE)
+set(WITH_NEW_STRATEGIES ON CACHE BOOL "" FORCE)
 set(WITH_NATIVE_INSTRUCTIONS OFF CACHE BOOL "" FORCE)
 set(WITH_RUNTIME_CPU_DETECTION ON CACHE BOOL "" FORCE)
 set(WITH_INFLATE_STRICT OFF CACHE BOOL "" FORCE)
@@ -148,19 +148,14 @@ sdb_add_module(boost)
 add_library(Boost::headers ALIAS boost_boost)
 
 ################################################################################
-### text, collation, datetime and property headers of duckdb's icu extension
+### property headers of the icu extension, which re2 reads
 ################################################################################
 
 add_library(sdb_icu INTERFACE)
 set_property(TARGET sdb_icu PROPERTY SYSTEM OFF)
 target_include_directories(
     sdb_icu
-    INTERFACE
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/extension/icu/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/extension/icu/collation/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/extension/icu/datetime/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/extension/icu/properties/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/extension/icu/text/include
+    INTERFACE ${CMAKE_SOURCE_DIR}/iresearch/icu/properties
 )
 
 add_library(icu ALIAS sdb_icu)
@@ -176,8 +171,7 @@ sdb_add_module(abseil-cpp NO_WARNINGS)
 target_link_libraries(absl_strings PUBLIC simdutf)
 
 ################################################################################
-### zxc library -- lossless compression built for fast decode, an HTTP
-### response content-coding
+### zxc library -- lossless compression built for fast decode
 ################################################################################
 
 set(ZXC_BUILD_CLI OFF CACHE BOOL "" FORCE)
@@ -188,18 +182,7 @@ set(ZXC_ENABLE_LTO OFF CACHE BOOL "" FORCE)
 sdb_add_module(zxc)
 
 ################################################################################
-### protozero library -- header-only protobuf wire format, used for OTLP
-################################################################################
-
-sdb_update_module(protozero)
-add_library(protozero INTERFACE)
-target_include_directories(
-    protozero
-    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/protozero/include"
-)
-
-################################################################################
-### geographiclib-c library -- geodesic computations, used by duckdb_spatial
+### geographiclib-c library -- geodesic computations, used by the spatial extension
 ################################################################################
 
 sdb_update_module(geographiclib-c)
@@ -226,14 +209,16 @@ if(SDB_GTEST)
 endif()
 sdb_add_module(re2 COVERAGE)
 if(SDB_GTEST)
-    target_link_libraries(re2_tests PRIVATE icu_extension)
-    set_target_properties(
-        re2_tests
-        PROPERTIES
-            OUTPUT_NAME re2-tests
-            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+    get_target_property(re2_test_dir re2_tests SOURCE_DIR)
+    get_target_property(re2_test_sources re2_tests SOURCES)
+    list(TRANSFORM re2_test_sources PREPEND ${re2_test_dir}/)
+    add_library(re2-test-objects OBJECT ${re2_test_sources})
+    get_target_property(re2_test_features re2_tests COMPILE_FEATURES)
+    target_compile_features(re2-test-objects PUBLIC ${re2_test_features})
+    target_link_libraries(
+        re2-test-objects
+        PUBLIC re2 testing icu_extension gtest
     )
-    add_custom_target(re2-tests DEPENDS re2_tests)
 endif()
 
 ################################################################################
@@ -260,18 +245,6 @@ set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 sdb_add_module(benchmark)
-
-################################################################################
-### sse2neon library -- need this after abseil and highway
-################################################################################
-
-add_library(sse2neon INTERFACE)
-if(ARCH_AARCH64)
-    target_include_directories(
-        sse2neon
-        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/sse2neon"
-    )
-endif()
 
 ################################################################################
 ### fastText library
@@ -333,13 +306,10 @@ if(ARCH_AMD64 AND DYNAMIC_ARCH)
 endif()
 
 ################################################################################
-### pcg, header-only, vendored by duckdb
+### pcg, header-only
 ################################################################################
 add_library(pcg INTERFACE)
-target_include_directories(
-    pcg
-    INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/pcg
-)
+target_include_directories(pcg INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/pcg)
 
 ################################################################################
 ### faiss library
@@ -431,7 +401,25 @@ target_include_directories(
 set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
 set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
 set(CURL_ENABLE_EXPORT_TARGET OFF CACHE BOOL "" FORCE)
-set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+foreach(
+    protocol
+    DICT
+    FILE
+    FTP
+    GOPHER
+    IMAP
+    IPFS
+    LDAP
+    LDAPS
+    MQTT
+    POP3
+    RTSP
+    SMTP
+    TELNET
+    TFTP
+)
+    set(CURL_DISABLE_${protocol} ON CACHE BOOL "" FORCE)
+endforeach()
 # nghttp2 was removed from third_party; force HTTP/2 off so curl does not pick
 # up a system libnghttp2.
 set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
@@ -462,24 +450,9 @@ set(HAVE_SSL_SET1_ECH_CONFIG_LIST 0 CACHE INTERNAL "")
 
 sdb_add_module(curl)
 
-# Expose curl to downstream find_package(CURL) consumers (duckdb/httpfs).
-# FindCURL.cmake short-circuits when these variables are already set.
 if(NOT TARGET CURL::libcurl)
     add_library(CURL::libcurl ALIAS libcurl_static)
 endif()
-set(CURL_FOUND TRUE CACHE INTERNAL "")
-set(CURL_INCLUDE_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/curl/include"
-    CACHE INTERNAL
-    ""
-)
-set(CURL_INCLUDE_DIRS
-    "${CMAKE_CURRENT_SOURCE_DIR}/curl/include"
-    CACHE INTERNAL
-    ""
-)
-set(CURL_LIBRARIES CURL::libcurl CACHE INTERNAL "")
-set(CURL_LIBRARY CURL::libcurl CACHE INTERNAL "")
 
 ################################################################################
 ## clickhouse-cpp (submodule; compiled into our own static lib; do NOT
@@ -593,26 +566,6 @@ endif()
 sdb_add_module(fmt)
 
 ################################################################################
-## jansson
-################################################################################
-
-set(JANSSON_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(JANSSON_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(JANSSON_WITHOUT_TESTS ON CACHE BOOL "" FORCE)
-set(JANSSON_INSTALL OFF CACHE BOOL "" FORCE)
-sdb_add_module(jansson)
-
-################################################################################
-## AVRO
-################################################################################
-
-set(ZLIB_FOUND ON CACHE BOOL "" FORCE)
-set(SNAPPY_FOUND ON CACHE BOOL "" FORCE)
-set(JANSSON_FOUND ON CACHE BOOL "" FORCE)
-set(THREADSAFE ON CACHE BOOL "" FORCE)
-sdb_add_module(avro DIR avro/lang/c NO_WARNINGS)
-
-################################################################################
 ## libxml2
 ################################################################################
 
@@ -645,175 +598,17 @@ target_include_directories(
 )
 
 ################################################################################
-## duckdb
+## libraries bundled with the DuckDB-derived code in iresearch/
 ################################################################################
 
-set(DUCKDB_OPTIMIZATION_PROFILE NONE CACHE STRING "" FORCE)
-set(BUILD_SHELL FALSE CACHE BOOL "" FORCE)
-set(BUILD_SHELL_STATIC_LIB TRUE CACHE BOOL "" FORCE)
-option(
-    SDB_BUILD_DUCKDB_UNITTESTS
-    "Build DuckDB's unittest binary for vendored-extension test suites"
-    ON
-)
-option(
-    SDB_BUILD_DUCKDB_BENCHMARKS
-    "Build DuckDB's benchmark_runner for its benchmark suites"
-    ON
-)
-if(IRESEARCH_BENCH)
-    set(BUILD_UNITTESTS FALSE CACHE BOOL "" FORCE)
-    set(ENABLE_UNITTEST_CPP_TESTS FALSE CACHE BOOL "" FORCE)
-    set(BUILD_BENCHMARKS FALSE CACHE BOOL "" FORCE)
-else()
-    set(BUILD_UNITTESTS ${SDB_BUILD_DUCKDB_UNITTESTS} CACHE BOOL "" FORCE)
-    set(ENABLE_UNITTEST_CPP_TESTS
-        ${SDB_BUILD_DUCKDB_UNITTESTS}
-        CACHE BOOL
-        ""
-        FORCE
-    )
-    set(BUILD_BENCHMARKS ${SDB_BUILD_DUCKDB_BENCHMARKS} CACHE BOOL "" FORCE)
-endif()
-set(BUILD_COMPLETE_EXTENSION_SET FALSE CACHE BOOL "" FORCE)
-set(BUILD_EXTENSIONS_ONLY FALSE CACHE BOOL "" FORCE)
-# No dynamic extension load/install (we link a fixed BUILD_EXTENSIONS set).
-set(ENABLE_EXTENSION_LOAD FALSE CACHE BOOL "" FORCE)
-set(DUCKDB_CAPABILITIES "none" CACHE STRING "" FORCE)
-set(EXTENSION_STATIC_BUILD TRUE CACHE BOOL "" FORCE)
-set(ENABLE_SANITIZER FALSE CACHE BOOL "" FORCE)
-set(ENABLE_UBSAN FALSE CACHE BOOL "" FORCE)
-set(ENABLE_THREAD_SANITIZER FALSE CACHE BOOL "" FORCE)
-set(EXPORT_DLL_SYMBOLS FALSE CACHE BOOL "" FORCE)
-set(DUCKDB_SKIP_INSTALL TRUE CACHE BOOL "" FORCE)
-set(LATEST_STORAGE FALSE CACHE BOOL "" FORCE)
-# Suppress the per-extension "vcpkg.json present but VCPKG_BUILD not set" warning.
-set(VCPKG_BUILD ON CACHE BOOL "" FORCE)
-set(SPATIAL_USE_GEOS FALSE CACHE BOOL "" FORCE)
-set(SPATIAL_USE_BOOST TRUE CACHE BOOL "" FORCE)
-set(SPATIAL_USE_RTREE FALSE CACHE BOOL "" FORCE)
-if(IRESEARCH_BENCH)
-    set(BUILD_EXTENSIONS "icu" CACHE STRING "" FORCE)
-    set(STATICALLY_LINK_EXTENSIONS "icu" CACHE STRING "" FORCE)
-    set(DUCKDB_EXTENSION_CONFIGS "" CACHE STRING "" FORCE)
-else()
-    set(SDB_TPC_EXTENSION_NAMES "")
-    if(SDB_TPC_EXTENSIONS)
-        set(SDB_TPC_EXTENSION_NAMES "tpch;tpcds;")
-    endif()
-    set(BUILD_EXTENSIONS
-        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial"
-        CACHE STRING
-        ""
-        FORCE
-    )
-    set(STATICALLY_LINK_EXTENSIONS
-        "core_functions;parquet;${SDB_TPC_EXTENSION_NAMES}json;httpfs;avro;iceberg;postgres_scanner;autocomplete;icu;inet;azure;spatial;markdown;clickhouse_scanner"
-        CACHE STRING
-        ""
-        FORCE
-    )
-    # Extensions whose build config lives NEXT TO the extension instead of as a
-    # shim inside the duckdb fork (.github/config/extensions/): duckdb includes
-    # these files after the BUILD_EXTENSIONS list is resolved.
-    set(DUCKDB_EXTENSION_CONFIGS
-        "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_clickhouse/extension_config.cmake"
-        "${CMAKE_CURRENT_SOURCE_DIR}/duckdb_markdown/extension_config.cmake"
-        CACHE STRING
-        ""
-        FORCE
-    )
-endif()
-
-sdb_update_module(
-    duckdb_httpfs
-    duckdb_azure
-    duckdb_avro
-    duckdb_iceberg
-    duckdb_postgres
-    postgres
-    duckdb_inet
-    duckdb_markdown
-    duckdb_spatial
-    database-connector
-)
-
-# duckdb's in-tree extensions resolve their includes from directory scope (not from duckdb_static's
-# INTERFACE), so expose simdutf's header to the whole duckdb subtree here. The duckdb_static PUBLIC link
-# to simdutf (added below) is what pulls the compiled simdutf object code into the final binary.
-include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/simdutf/include)
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include)
-
-sdb_add_module(duckdb COVERAGE)
-target_compile_options(duckdb_storage PRIVATE -Wno-thread-safety-analysis)
-if(TARGET iceberg_planning_scan_plan)
-    target_compile_options(
-        iceberg_planning_scan_plan
-        PRIVATE -Wno-thread-safety-analysis
-    )
-endif()
-if(TARGET libpq)
-    target_compile_options(libpq PRIVATE -w)
-endif()
-
-if(TARGET duckdb_shell)
-    target_compile_definitions(
-        duckdb_shell
-        PRIVATE SERENEDB_SHELL_VERSION="${SERENEDB_VERSION}"
-    )
-endif()
-
-target_include_directories(
-    duckdb_static
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/src/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/duckdb_versions/include
-)
-target_include_directories(
-    duckdb_static
-    SYSTEM
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/duckdb/third_party/utf8proc/include
-)
-
-# Link extension objects that aren't automatically included in duckdb_static
-target_link_libraries(
-    duckdb_static
-    PUBLIC
-        icu_extension
-        # SIMD string-encoding routines (base64 + UTF-8/UTF-16/Latin-1). This
-        # one PUBLIC edge propagates the simdutf include to duckdb core and to
-        # every static extension (they each link duckdb_static).
-        simdutf
-)
-
-if(NOT IRESEARCH_BENCH)
-    target_link_libraries(
-        iceberg_catalog_rest_storage_authorization
-        PRIVATE OpenSSL::Crypto
-    )
-
-    set(SDB_TPC_EXTENSION_TARGETS "")
-    if(SDB_TPC_EXTENSIONS)
-        set(SDB_TPC_EXTENSION_TARGETS tpch_extension tpcds_extension)
-    endif()
-    target_link_libraries(
-        duckdb_static
-        PUBLIC
-            core_functions_extension
-            parquet_extension
-            ${SDB_TPC_EXTENSION_TARGETS}
-            json_extension
-            httpfs_extension
-            azure_extension
-            avro_extension
-            iceberg_extension
-            postgres_scanner_extension
-            autocomplete_extension
-            inet_extension
-            markdown_extension
-            spatial_extension
-    )
-endif()
+add_subdirectory(fastpforlib)
+add_subdirectory(fsst)
+add_subdirectory(hyperloglog)
+add_subdirectory(mbedtls)
+add_subdirectory(shapelib)
+add_subdirectory(skiplist)
+add_subdirectory(utf8proc)
+sdb_add_module(postgres DIR libpq-cmake NO_WARNINGS)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

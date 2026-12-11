@@ -20,24 +20,19 @@
 
 #pragma once
 
-#include <duckdb/common/enums/compression_type.hpp>
-#include <duckdb/common/types.hpp>
-#include <string_view>
+#include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/types.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 namespace irs::codecs {
 
-const Codec* GetCodec(CodecType type, duckdb::PhysicalType physical);
+const Codec* GetCodec(duckdb::CompressionType type,
+                      duckdb::PhysicalType physical);
 
-bool Writes(CodecType type, duckdb::PhysicalType physical) noexcept;
+bool Writes(duckdb::CompressionType type,
+            duckdb::PhysicalType physical) noexcept;
 
-inline constexpr auto kNoCodec =
-  static_cast<CodecType>(magic_enum::enum_count<CodecType>());
-
-CodecType FindCodec(std::string_view name);
-CodecType FindCodec(duckdb::CompressionType type);
-
-uint8_t MaxLevel(CodecType type) noexcept;
+uint8_t MaxLevel(duckdb::CompressionType type) noexcept;
 
 }  // namespace irs::codecs

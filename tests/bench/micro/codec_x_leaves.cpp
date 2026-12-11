@@ -22,7 +22,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/bitpacking.hpp>
+#include <iresearch/common/bitpacking.hpp>
 #include <stdexcept>
 #include <vector>
 

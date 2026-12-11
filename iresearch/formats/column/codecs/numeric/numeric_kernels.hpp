@@ -20,26 +20,24 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/vector_size.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector_size.hpp>
 #include <limits>
 #include <span>
 #include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -129,7 +127,7 @@ inline uint64_t ShuffledSum(const uint8_t* in, size_t n, uint8_t stored,
   return sum;
 }
 
-using U8x16 = uint8_t __attribute__((vector_size(16)));
+using simd::U8x16;
 
 template<size_t N>
 using U8x16s = std::array<U8x16, N>;
@@ -137,7 +135,7 @@ using U8x16s = std::array<U8x16, N>;
 template<typename Unit, bool kHigh, size_t... I>
 IRS_FORCE_INLINE U8x16 Zip(U8x16 a, U8x16 b,
                            std::index_sequence<I...>) noexcept {
-  using Units = Unit __attribute__((vector_size(16)));
+  using Units = simd::Vec<Unit, 16 / sizeof(Unit)>;
   constexpr size_t kUnits = sizeof...(I);
   constexpr size_t kFirst = size_t{kHigh} * (kUnits / 2);
   return std::bit_cast<U8x16>(
@@ -272,8 +270,8 @@ void WidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
 template<typename U, typename S>
 size_t UnshuffleWidenAddAs(const uint8_t* in, size_t n, U base,
                            U* out) noexcept {
-  using Stored = S __attribute__((vector_size(16)));
-  using Wide = U __attribute__((vector_size(16 / sizeof(S) * sizeof(U))));
+  using Stored = simd::Vec<S, 16 / sizeof(S)>;
+  using Wide = simd::Vec<U, 16 / sizeof(S)>;
   size_t i = 0;
   for (; i + 16 <= n; i += 16) {
     const auto items = UnshuffledItems<sizeof(S)>(in, n, i);
@@ -301,92 +299,34 @@ void UnshuffleWidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
 }
 
 template<typename U>
-using Lanes = U __attribute__((vector_size(32)));
+using Lanes = simd::Vec<U, 32 / sizeof(U)>;
 
 template<typename U>
 inline constexpr size_t kLaneCount = sizeof(Lanes<U>) / sizeof(U);
-
-#ifdef __AVX2__
-struct LanePacks {
-  alignas(32) uint32_t narrow[256][8];
-  alignas(32) uint32_t wide[16][8];
-};
-
-consteval LanePacks MakeLanePacks() {
-  LanePacks packs{};
-  for (uint32_t mask = 0; mask < 256; ++mask) {
-    uint32_t out = 0;
-    for (uint32_t lane = 0; lane < 8; ++lane) {
-      if ((mask >> lane & 1) == 0) {
-        continue;
-      }
-      packs.narrow[mask][out] = lane;
-      if (mask < 16) {
-        packs.wide[mask][2 * out] = 2 * lane;
-        packs.wide[mask][2 * out + 1] = 2 * lane + 1;
-      }
-      ++out;
-    }
-  }
-  return packs;
-}
-
-inline constexpr LanePacks kLanePacks = MakeLanePacks();
 
 template<typename U>
 size_t LocateChangesLanes(const U* values, size_t n, uint32_t first,
                           U* out_values, uint32_t* out_rows,
                           uint32_t& run) noexcept {
   static_assert(sizeof(U) == 4 || sizeof(U) == 8);
-  auto rows = _mm256_add_epi32(_mm256_set1_epi32(static_cast<int32_t>(first)),
-                               _mm256_setr_epi32(1, 2, 3, 4, 5, 6, 7, 8));
-  const auto step = _mm256_set1_epi32(static_cast<int32_t>(kLaneCount<U>));
+  constexpr auto kN = static_cast<uint32_t>(kLaneCount<U>);
+  auto rows = simd::U32x8{1, 2, 3, 4, 5, 6, 7, 8} + first;
   size_t i = 1;
-  for (; i + kLaneCount<U> <= n; i += kLaneCount<U>) {
-    const auto now =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i));
-    const auto before =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i - 1));
-    uint32_t mask = 0;
-    const uint32_t* lanes = nullptr;
-    if constexpr (sizeof(U) == 8) {
-      mask = ~static_cast<uint32_t>(_mm256_movemask_pd(
-               _mm256_castsi256_pd(_mm256_cmpeq_epi64(now, before)))) &
-             0xF;
-      lanes = kLanePacks.wide[mask];
-    } else {
-      mask = ~static_cast<uint32_t>(_mm256_movemask_ps(
-               _mm256_castsi256_ps(_mm256_cmpeq_epi32(now, before)))) &
-             0xFF;
-      lanes = kLanePacks.narrow[mask];
-    }
-    _mm256_storeu_si256(
-      reinterpret_cast<__m256i*>(out_values + run),
-      _mm256_permutevar8x32_epi32(
-        now, _mm256_load_si256(reinterpret_cast<const __m256i*>(lanes))));
-    const auto packed = _mm256_permutevar8x32_epi32(
-      rows, _mm256_load_si256(
-              reinterpret_cast<const __m256i*>(kLanePacks.narrow[mask])));
-    if constexpr (sizeof(U) == 8) {
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(out_rows + run),
-                       _mm256_castsi256_si128(packed));
-    } else {
-      _mm256_storeu_si256(reinterpret_cast<__m256i*>(out_rows + run), packed);
-    }
-    rows = _mm256_add_epi32(rows, step);
-    run += static_cast<uint32_t>(std::popcount(mask));
+  for (; i + kN <= n; i += kN) {
+    const auto now = simd::Load<Lanes<U>>(values + i);
+    const uint32_t changed =
+      simd::MoveMask(now != simd::Load<Lanes<U>>(values + i - 1));
+    CompressStore(out_values + run, now, changed);
+    run += CompressStore(out_rows + run, rows, changed);
+    rows += kN;
   }
   return i;
 }
 
-#endif
-
 template<typename U, typename S>
 IRS_FORCE_INLINE Lanes<U> WidenLanes(const uint8_t* in) noexcept {
-  using Stored = S __attribute__((vector_size(kLaneCount<U> * sizeof(S))));
-  Stored stored;
-  std::memcpy(&stored, in, sizeof(stored));
-  return __builtin_convertvector(stored, Lanes<U>);
+  return __builtin_convertvector(simd::Load<simd::Vec<S, kLaneCount<U>>>(in),
+                                 Lanes<U>);
 }
 
 IRS_FORCE_INLINE inline Lanes<uint32_t> PrefixSums(Lanes<uint32_t> x) noexcept {
@@ -548,9 +488,6 @@ void MultiplyBy(U* v, size_t n, U factor) noexcept {
 
 inline constexpr size_t kRunPad = 8;
 
-#ifdef __AVX2__
-inline constexpr bool kExpandsRuns = true;
-
 inline constexpr auto kRunPicks = [] {
   std::array<uint64_t, 256> picks{};
   for (uint32_t ended = 0; ended < picks.size(); ++ended) {
@@ -592,54 +529,41 @@ inline constexpr auto kRunWidePicks = [] {
 template<typename U>
 IRS_FORCE_INLINE void ExpandRunRows(const U* runs, uint32_t ended,
                                     void* out) noexcept {
+  const auto picks = [](const uint64_t& lanes) IRS_FORCE_INLINE {
+    return __builtin_convertvector(simd::Load<simd::U8x8>(&lanes), simd::U32x8);
+  };
   if constexpr (sizeof(U) == 8) {
     const auto low = ended & 15;
-    _mm256_storeu_si256(
-      static_cast<__m256i*>(out),
-      _mm256_permutevar8x32_epi32(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(runs)),
-        _mm256_cvtepu8_epi32(_mm_loadl_epi64(
-          reinterpret_cast<const __m128i*>(&kRunWidePicks[low])))));
-    _mm256_storeu_si256(
-      static_cast<__m256i*>(out) + 1,
-      _mm256_permutevar8x32_epi32(
-        _mm256_loadu_si256(
-          reinterpret_cast<const __m256i*>(runs + std::popcount(low))),
-        _mm256_cvtepu8_epi32(_mm_loadl_epi64(
-          reinterpret_cast<const __m128i*>(&kRunWidePicks[ended >> 4])))));
+    simd::Store(out, simd::Permute(simd::Load<simd::U32x8>(runs),
+                                   picks(kRunWidePicks[low])));
+    simd::Store(
+      static_cast<simd::U32x8*>(out) + 1,
+      simd::Permute(simd::Load<simd::U32x8>(runs + std::popcount(low)),
+                    picks(kRunWidePicks[ended >> 4])));
   } else if constexpr (sizeof(U) == 4) {
-    _mm256_storeu_si256(
-      static_cast<__m256i*>(out),
-      _mm256_permutevar8x32_epi32(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(runs)),
-        _mm256_cvtepu8_epi32(_mm_loadl_epi64(
-          reinterpret_cast<const __m128i*>(&kRunPicks[ended])))));
+    simd::Store(out, simd::Permute(simd::Load<simd::U32x8>(runs),
+                                   picks(kRunPicks[ended])));
   } else if constexpr (sizeof(U) == 2) {
-    _mm_storeu_si128(
-      static_cast<__m128i*>(out),
-      _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(runs)),
-                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(
-                         kRunWordPicks[ended].data()))));
+    simd::Store(out, simd::Lookup16(
+                       simd::Load<simd::U8x16>(runs),
+                       simd::Load<simd::U8x16>(kRunWordPicks[ended].data())));
   } else {
-    _mm_storel_epi64(
-      static_cast<__m128i*>(out),
-      _mm_shuffle_epi8(
-        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(runs)),
-        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&kRunPicks[ended]))));
+    simd::U8x16 bytes{};
+    simd::U8x16 index{};
+    std::memcpy(&bytes, runs, sizeof(uint64_t));
+    std::memcpy(&index, &kRunPicks[ended], sizeof(uint64_t));
+    const auto picked = simd::Lookup16(bytes, index);
+    std::memcpy(out, &picked, sizeof(uint64_t));
   }
 }
-#else
-inline constexpr bool kExpandsRuns = false;
-#endif
 
 template<typename U, typename T>
 void ExpandMarkedRuns(const uint8_t* ended, const U* runs, size_t rows,
                       T* out) noexcept {
   size_t i = 0;
-#ifdef __AVX2__
   for (; i + 16 <= rows; i += 16) {
-    const auto mask = static_cast<uint32_t>(_mm_movemask_epi8(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(ended + i))));
+    const uint32_t mask =
+      simd::MoveMask(simd::Load<simd::I8x16>(ended + i) < 0);
     const auto low = mask & 0xFF;
     const auto* next = runs + std::popcount(low);
     ExpandRunRows(runs, low, out + i);
@@ -647,13 +571,13 @@ void ExpandMarkedRuns(const uint8_t* ended, const U* runs, size_t rows,
     runs = next + std::popcount(mask >> 8);
   }
   if (i + 8 <= rows) {
-    const auto mask = static_cast<uint32_t>(_mm_movemask_epi8(
-      _mm_loadl_epi64(reinterpret_cast<const __m128i*>(ended + i))));
+    simd::I8x16 marks{};
+    std::memcpy(&marks, ended + i, sizeof(uint64_t));
+    const uint32_t mask = simd::MoveMask(marks < 0);
     ExpandRunRows(runs, mask, out + i);
     runs += std::popcount(mask);
     i += 8;
   }
-#endif
   for (; i < rows; ++i) {
     out[i] = std::bit_cast<T>(*runs);
     runs += ended[i] & 1;

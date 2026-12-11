@@ -27,8 +27,8 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <string>
@@ -69,7 +69,8 @@ class EchoHandler final : public HttpHandler {
       HttpStatus::Ok,
       content_type.empty() ? "application/octet-stream" : content_type, length);
     for (const auto buffer : request.body) {
-      writer.Write({static_cast<const char*>(buffer.data()), buffer.size()});
+      writer.Write(
+        {reinterpret_cast<const char*>(buffer.data()), buffer.size()});
     }
     writer.Finish();
     return yaclib::MakeTask();
@@ -123,11 +124,13 @@ class FuzzHandler final : public HttpHandler {
   }
 };
 
-class SessionUserHandler final : public HttpHandler {
+class ScalarQueryHandler final : public HttpHandler {
  public:
+  explicit ScalarQueryHandler(std::string_view query) : _query{query} {}
+
   yaclib::Task<> Handle(RequestContext& context, const HttpRequest&,
                         http::HttpResponseWriter& writer) override {
-    auto result = co_await context.RunQuery("SELECT current_user", false);
+    auto result = co_await context.RunQuery(_query, false);
     if (result->HasError()) {
       writer.Error(HttpStatus::InternalError, "query_failed");
     } else {
@@ -136,6 +139,9 @@ class SessionUserHandler final : public HttpHandler {
     }
     co_return {};
   }
+
+ private:
+  std::string_view _query;
 };
 
 class CopyHandler final : public HttpHandler {
@@ -203,7 +209,10 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
     case Endpoint::Status:
       return std::make_unique<StatusHandler>();
     case Endpoint::SessionUser:
-      return std::make_unique<SessionUserHandler>();
+      return std::make_unique<ScalarQueryHandler>("SELECT current_user");
+    case Endpoint::IsSuperuser:
+      return std::make_unique<ScalarQueryHandler>(
+        "SELECT current_setting('is_superuser')");
     case Endpoint::Copy:
       return std::make_unique<CopyHandler>();
   }

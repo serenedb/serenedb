@@ -25,7 +25,7 @@
 #include <exception>
 #include <optional>
 
-#include "pg/commands/create_subscription.h"
+#include "pg/types/pg_lsn.h"
 #include "replication/conninfo.h"
 
 namespace sdb {
@@ -63,7 +63,8 @@ TEST(SubscriptionLsn, FormatsLikePostgres) {
 TEST(SubscriptionConnInfo, ParsesKeywordValuePairs) {
   const auto info = replication::ParseConnInfo(
     "host=publisher port=6543 user=repl password=secret dbname=source "
-    "application_name=app sslmode=require connect_timeout=7");
+    "application_name=app sslmode=require connect_timeout=7",
+    false);
   ASSERT_EQ(info.hosts.size(), 1);
   EXPECT_EQ(info.hosts[0].host, "publisher");
   EXPECT_EQ(info.hosts[0].port, "6543");
@@ -76,7 +77,7 @@ TEST(SubscriptionConnInfo, ParsesKeywordValuePairs) {
 }
 
 TEST(SubscriptionConnInfo, DefaultsHostAndPort) {
-  const auto info = replication::ParseConnInfo("dbname=source");
+  const auto info = replication::ParseConnInfo("dbname=source", false);
   ASSERT_EQ(info.hosts.size(), 1);
   EXPECT_EQ(info.hosts[0].host, "/tmp");
   EXPECT_EQ(info.hosts[0].port, "5432");
@@ -86,7 +87,7 @@ TEST(SubscriptionConnInfo, DefaultsHostAndPort) {
 
 TEST(SubscriptionConnInfo, ParsesQuotedValues) {
   const auto info = replication::ParseConnInfo(
-    R"(host=publisher password='it\'s a \\secret' dbname = 'my db')");
+    R"(host=publisher password='it\'s a \\secret' dbname = 'my db')", false);
   EXPECT_EQ(info.password, R"(it's a \secret)");
   EXPECT_EQ(info.dbname, "my db");
 }
@@ -94,7 +95,8 @@ TEST(SubscriptionConnInfo, ParsesQuotedValues) {
 TEST(SubscriptionConnInfo, ParsesUri) {
   const auto info = replication::ParseConnInfo(
     "postgresql://repl:p%40ss@pub1:6000,pub2/source?sslmode=verify-full&"
-    "application_name=sub");
+    "application_name=sub",
+    false);
   ASSERT_EQ(info.hosts.size(), 2);
   EXPECT_EQ(info.hosts[0].host, "pub1");
   EXPECT_EQ(info.hosts[0].port, "6000");
@@ -108,8 +110,8 @@ TEST(SubscriptionConnInfo, ParsesUri) {
 }
 
 TEST(SubscriptionConnInfo, MatchesPortsToHosts) {
-  const auto info =
-    replication::ParseConnInfo("host=a,b,c port=1,2,3 hostaddr=1.1.1.1,,");
+  const auto info = replication::ParseConnInfo(
+    "host=a,b,c port=1,2,3 hostaddr=1.1.1.1,,", false);
   ASSERT_EQ(info.hosts.size(), 3);
   EXPECT_EQ(info.hosts[1].host, "b");
   EXPECT_EQ(info.hosts[2].port, "3");
@@ -118,12 +120,13 @@ TEST(SubscriptionConnInfo, MatchesPortsToHosts) {
 }
 
 TEST(SubscriptionConnInfo, RejectsInvalidStrings) {
-  EXPECT_THROW(replication::ParseConnInfo("host"), std::exception);
-  EXPECT_THROW(replication::ParseConnInfo("bogus=1"), std::exception);
-  EXPECT_THROW(replication::ParseConnInfo("sslmode=sometimes"), std::exception);
-  EXPECT_THROW(replication::ParseConnInfo("host=a,b port=1,2,3"),
+  EXPECT_THROW(replication::ParseConnInfo("host", false), std::exception);
+  EXPECT_THROW(replication::ParseConnInfo("bogus=1", false), std::exception);
+  EXPECT_THROW(replication::ParseConnInfo("sslmode=sometimes", false),
                std::exception);
-  EXPECT_THROW(replication::ParseConnInfo("connect_timeout=soon"),
+  EXPECT_THROW(replication::ParseConnInfo("host=a,b port=1,2,3", false),
+               std::exception);
+  EXPECT_THROW(replication::ParseConnInfo("connect_timeout=soon", false),
                std::exception);
 }
 

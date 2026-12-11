@@ -1,6 +1,7 @@
 ---
 title: CREATE INDEX … USING inverted
 sidebar_label: Inverted Indexes
+description: "Build an inverted index for full-text, vector or geospatial search with CREATE INDEX. Pick a dictionary per column, add INCLUDE columns and set index options."
 split: headings
 ---
 
@@ -22,7 +23,7 @@ Each entry in the `USING inverted (...)` list is an **indexed column**.
 - **Array columns** — a `TEXT[]` / `VARCHAR[]` column is indexed element-by-element; a row matches if any element matches.
 - **`INET` and `CIDR` columns** take no dictionary. The index answers `=`, `IN`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `<<=`, `>>=`, `<<`, `>>` and `&&`; see [Inet](../../data_types/inet.md#indexing).
 
-Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be indexed, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays; such a column fails with `Column '<name>' has unsupported type <type> and can not be indexed`. Without `USING inverted`, a `CREATE INDEX` on a table stores such a column in the index instead of failing, and `CREATE UNIQUE INDEX` enforces its uniqueness. A `GEOMETRY` column is indexed only with a [geo dictionary](../../indexes/inverted/geospatial-search.md). `INCLUDE` stores values of every type. A column or expression is listed once as an indexed key, with one dictionary or none; besides that, only `included()` can list it again. For a guided treatment of these choices, see [What to Index](../../indexes/inverted/modeling.md).
+Columns of type `BIGNUM`, `INTERVAL`, `BIT`, `ENUM`, `MAP`, `UNION`, `VARIANT` or `STRUCT` (`ROW(...)`) cannot be indexed, and neither can arrays of these types, arrays of arrays or `GEOMETRY` arrays; such a column fails with `Column '<name>' has unsupported type <type> and can not be indexed`. Without `USING inverted`, a `CREATE INDEX` on a table stores such a column in the index instead of failing, and `CREATE UNIQUE INDEX` enforces its uniqueness; the index's definition, as `pg_get_indexdef` and `EXPORT DATABASE` print it, gives such a column the operator class `plain ()`, which `USING inverted` accepts for a column of any type. A `GEOMETRY` column is indexed only with a [geo dictionary](../../indexes/inverted/geospatial-search.md). `INCLUDE` stores values of every type. A column or expression takes at most one dictionary as an indexed key: listing it again without a dictionary or with `included()` is allowed, while listing it with a second dictionary, or with a dictionary next to its bare form, fails. For a guided treatment of these choices, see [What to Index](../../indexes/inverted/modeling.md).
 
 ### Feature flags
 
@@ -105,7 +106,7 @@ Other transactions write as if a `UNIQUE` index did not exist until it commits: 
 
 `CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging the table's segments to finish, and no other compaction of the table starts meanwhile. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it rebuilds alone and merges only the segments written during it.
 
-The build writes every existing segment of the table again with the new index, a group of [`search_backfill_group_bytes`](../../../configuration/overview.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of about twice one group while it runs.
+The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../../configuration/overview.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of at most about twice one group while it runs.
 
 The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
 

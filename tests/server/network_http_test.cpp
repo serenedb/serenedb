@@ -63,7 +63,7 @@ class EchoHandler final : public network::HttpHandler {
                         network::http::HttpResponseWriter& writer) override {
     std::string body;
     for (const auto buffer : request.body) {
-      body.append(static_cast<const char*>(buffer.data()), buffer.size());
+      body.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
     }
     writer.Json(network::http::HttpStatus::Ok, body);
     return yaclib::MakeTask();

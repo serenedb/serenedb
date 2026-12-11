@@ -1,17 +1,17 @@
-add_executable(serenedb-bench-micro main.cpp)
+add_library(serenedb-bench-micro OBJECT main.cpp)
 target_link_libraries(
     serenedb-bench-micro
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         benchmark
         search-benchmark-common
         iresearch-test-writer
+        iresearch-test-engine
         simdutf
         simdjson
         faiss
 )
-sdb_link_duckdb_extensions(serenedb-bench-micro)
 target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
@@ -20,8 +20,8 @@ target_include_directories(
     serenedb-bench-micro
     SYSTEM
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
+        ${CMAKE_SOURCE_DIR}/third_party/fsst
+        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/zstd/lib/common
 )
 target_sources(
@@ -36,7 +36,7 @@ target_sources(
 )
 target_link_libraries(
     serenedb-bench-micro
-    PRIVATE zstd::zstd lz4_static brotlienc brotlidec brotlicommon
+    PUBLIC zstd::zstd lz4_static brotlienc brotlidec brotlicommon
 )
 
 function(add_bench name)
@@ -58,6 +58,7 @@ add_bench(bm25_byte_norm)
 add_bench(col_codecs)
 add_bench(col_codecs_real)
 add_bench(codec_lab)
+add_bench(validity_codecs)
 add_bench(numeric_term_encoding)
 add_bench(ascii_probe)
 add_bench(vector_access)
@@ -71,6 +72,7 @@ add_bench(insertion_order_map)
 add_bench(tokenizer_pool)
 add_bench(invert_kernels)
 add_bench(lower_bound)
+add_bench(bits)
 add_bench(exclude_costs)
 add_bench(hits_window_skip)
 add_bench(multi_delimited_tokenizer)
@@ -143,7 +145,6 @@ add_bench(stemming)
 add_bench(stringzilla_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(table_fetch)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 

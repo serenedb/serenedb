@@ -27,8 +27,8 @@
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/common/fault_points.hpp>
 #include <filesystem>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/resource_manager.hpp>
 #include <iresearch/utils/string.hpp>
@@ -63,7 +63,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[]);
+  static int initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }

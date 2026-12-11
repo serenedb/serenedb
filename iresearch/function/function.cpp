@@ -1,0 +1,523 @@
+#include "iresearch/function/function.hpp"
+
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/hash.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+
+namespace duckdb {
+
+TypedKwarg::TypedKwarg(Identifier name_p, LogicalType type_p) : name(std::move(name_p)), type(std::move(type_p)) {
+}
+
+TypedKwargs &TypedKwargs::Add(Identifier name, LogicalType type) {
+	options.emplace_back(std::move(name), std::move(type));
+	return *this;
+}
+
+TypedKwargs &TypedKwargs::Alias(Identifier alias) {
+	if (options.empty()) {
+		throw InternalException("TypedKwargs::Alias called before any option was added");
+	}
+	options.back().aliases.push_back(std::move(alias));
+	return *this;
+}
+
+TypedKwargs TypedKwargs::Merge(const TypedKwargs &other) const {
+	auto result = *this;
+	result.options.insert(result.options.end(), other.options.begin(), other.options.end());
+	return result;
+}
+
+optional_ptr<const TypedKwarg> TypedKwargs::Find(const Identifier &name) const {
+	// names are matched case-insensitively, like parameter names
+	for (auto &option : options) {
+		if (option.name == name) {
+			return option;
+		}
+		for (auto &alias : option.aliases) {
+			if (alias == name) {
+				return option;
+			}
+		}
+	}
+	return nullptr;
+}
+
+const vector<TypedKwarg> &TypedKwargs::GetOptions() const {
+	return options;
+}
+
+void TypedKwargs::Verify() const {
+	identifier_set_t names;
+	for (auto &option : options) {
+		if (!names.insert(option.name).second) {
+			throw InvalidInputException("Duplicate option name: %s", option.name);
+		}
+		for (auto &alias : option.aliases) {
+			if (!names.insert(alias).second) {
+				throw InvalidInputException("Duplicate option name: %s", alias);
+			}
+		}
+	}
+}
+
+vector<Identifier> TypedKwargs::GetNames() const {
+	vector<Identifier> result;
+	for (auto &option : options) {
+		result.push_back(option.name);
+		for (auto &alias : option.aliases) {
+			result.push_back(alias);
+		}
+	}
+	return result;
+}
+
+bool FunctionProperties::operator==(const FunctionProperties &rhs) const {
+	return stability == rhs.stability && null_handling == rhs.null_handling && errors == rhs.errors &&
+	       collation_handling == rhs.collation_handling && capture_argument_aliases == rhs.capture_argument_aliases &&
+	       requires_expression_names == rhs.requires_expression_names &&
+	       requires_ordered_execution == rhs.requires_ordered_execution && parallel_unsafe == rhs.parallel_unsafe &&
+	       lazy_arguments == rhs.lazy_arguments;
+}
+
+FunctionData::~FunctionData() {
+}
+
+bool FunctionData::Equals(const FunctionData *left, const FunctionData *right) {
+	if (left == right) {
+		return true;
+	}
+	if (!left || !right) {
+		return false;
+	}
+	return left->Equals(*right);
+}
+
+TableFunctionData::~TableFunctionData() {
+}
+
+unique_ptr<FunctionData> TableFunctionData::Copy() const {
+	throw InternalException("Copy not supported for TableFunctionData");
+}
+
+bool TableFunctionData::Equals(const FunctionData &other) const {
+	return false;
+}
+
+bool FunctionData::SupportStatementCache() const {
+	return true;
+}
+
+bool FunctionData::ReadsParametersAtExecution() const {
+	return false;
+}
+
+bool FunctionData::RegistersDataVersions() const {
+	return false;
+}
+
+bool FunctionData::IsPointRead() const {
+	return false;
+}
+
+Function::Function(Identifier name_p) : name(std::move(name_p)) {
+}
+Function::~Function() {
+}
+
+SimpleFunction::SimpleFunction(Identifier name_p, FunctionSignature signature_p)
+    : Function(std::move(name_p)), signature(std::move(signature_p)) {
+}
+
+SimpleFunction::SimpleFunction(Identifier name_p, vector<LogicalType> arguments_p, LogicalType return_type,
+                               LogicalType varargs_p)
+    : Function(std::move(name_p)), signature(std::move(arguments_p), std::move(return_type)) {
+	if (varargs_p.id() != LogicalTypeId::INVALID) {
+		signature.AddArgs("args", varargs_p).AddKwargs("kwargs", std::move(varargs_p));
+	}
+}
+
+SimpleFunction::~SimpleFunction() {
+}
+
+static bool RequiresCatalogAndSchemaNamePrefix(const Identifier &catalog_name, const Identifier &schema_name) {
+	return !catalog_name.empty() && catalog_name != Identifier::SystemCatalog() && !schema_name.empty() &&
+	       schema_name != Identifier::DefaultSchema();
+}
+
+string FunctionParameter::ToString() const {
+	if (kind == FunctionParameterKind::VAR_POSITIONAL) {
+		return StringUtil::Format("*%s %s", SQLIdentifier(name), type.ToString());
+	}
+	if (kind == FunctionParameterKind::VAR_KEYWORD) {
+		return StringUtil::Format("**%s %s", SQLIdentifier(name), type.ToString());
+	}
+	if (default_value) {
+		return StringUtil::Format("%s %s := %s", SQLIdentifier(name), type.ToString(), default_value->ToString());
+	}
+	return StringUtil::Format("%s %s", SQLIdentifier(name), type.ToString());
+}
+
+// signatures are copied and moved freely - keep the move cheap
+static_assert(std::is_nothrow_move_constructible<FunctionSignature>::value, "FunctionSignature must stay movable");
+static_assert(std::is_nothrow_move_assignable<FunctionSignature>::value, "FunctionSignature must stay movable");
+
+auto FunctionSignature::AddTypedKwargs(Identifier name, TypedKwargs schema) -> FunctionSignature & {
+	typed_kwargs = make_shared_ptr<TypedKwargs>(std::move(schema));
+	return AddKwargs(std::move(name), LogicalType::ANY);
+}
+
+auto FunctionSignature::WithTypedKwargs(Identifier name, const std::function<void(TypedKwargs &)> &configure)
+    -> FunctionSignature & {
+	TypedKwargs schema;
+	configure(schema);
+	return AddTypedKwargs(std::move(name), std::move(schema));
+}
+
+auto FunctionSignature::ExtendTypedKwargs(const std::function<void(TypedKwargs &)> &configure) -> FunctionSignature & {
+	if (!typed_kwargs) {
+		throw InternalException("ExtendTypedKwargs called on a signature without typed \"**kwargs\"");
+	}
+	if (typed_kwargs.use_count() > 1) {
+		// other signatures copied from this one share its schema - extend a copy of it
+		typed_kwargs = make_shared_ptr<TypedKwargs>(*typed_kwargs);
+	}
+	configure(*typed_kwargs);
+	return *this;
+}
+
+string FunctionSignature::ToString() const {
+	vector<string> params;
+	params.reserve(parameters.size());
+	// A keyword-only parameter that no "*args" precedes closes the positional parameters by itself, which Python
+	// spells as a bare "*" in that position; a "/" likewise closes the positional-only parameters
+	const auto positional_only_count = GetPositionalOnlyParameterCount();
+	auto needs_separator = !GetArgs();
+	for (idx_t i = 0; i < parameters.size(); i++) {
+		auto &param = parameters[i];
+		if (i == positional_only_count && positional_only_count > 0) {
+			params.push_back("/");
+		}
+		if (needs_separator && param.GetKind() == FunctionParameterKind::KEYWORD_ONLY) {
+			params.push_back("*");
+			needs_separator = false;
+		}
+		params.push_back(param.ToString());
+	}
+	if (positional_only_count > 0 && positional_only_count == parameters.size()) {
+		params.push_back("/");
+	}
+	auto head = StringUtil::Format("(%s)", StringUtil::Join(params, ", "));
+	if (return_type.IsValid()) {
+		return head + " -> " + return_type.ToString();
+	}
+	return head;
+}
+
+string SimpleFunction::ToString() const {
+	if (RequiresCatalogAndSchemaNamePrefix(GetCatalogName(), GetSchemaName())) {
+		return StringUtil::Format("%s.%s.%s%s", SQLIdentifier(GetCatalogName()), SQLIdentifier(GetSchemaName()),
+		                          SQLIdentifier(name), signature.ToString());
+	}
+	return SQLIdentifier::ToString(name.GetIdentifierName()) + signature.ToString();
+}
+
+// add your initializer for new functions here
+void BuiltinFunctions::Initialize() {
+	RegisterSQLiteFunctions();
+	RegisterReadFunctions();
+	RegisterTableFunctions();
+	RegisterArrowFunctions();
+
+	RegisterPragmaFunctions();
+
+	RegisterCopyFunctions();
+
+	// initialize collations
+	AddCollation("nocase", LowerFun::GetFunction(), true);
+	AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
+	AddCollation("nfc", NFCNormalizeFun::GetFunction());
+}
+
+LogicalType FunctionSignature::LambdaSourceType() {
+	return LogicalType(LogicalTypeId::VARCHAR).WithAlias("lambda");
+}
+
+void FunctionSignature::FillNamedDefaults(ClientContext &context, named_argument_map_t &named_parameters) const {
+	// keyword-only parameters are slots, bound in the order they are declared - the arguments "**kwargs" receives
+	// follow them in the order they were passed
+	named_argument_map_t result;
+	for (auto &param : parameters) {
+		if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
+			continue;
+		}
+		auto entry = named_parameters.find(param.GetName());
+		if (entry != named_parameters.end()) {
+			result.insert(param.GetName(), std::move(entry->second));
+		} else if (param.HasDefaultValue()) {
+			result.insert(param.GetName(),
+			              FunctionBinder::CastToParameterType(context, *param.GetDefaultValue(), param.GetType()));
+		}
+	}
+	if (result.empty()) {
+		return;
+	}
+	for (auto &entry : named_parameters) {
+		if (!result.contains(entry.first)) {
+			result.insert(entry.first, std::move(entry.second));
+		}
+	}
+	named_parameters = std::move(result);
+}
+
+void FunctionSignature::Verify() const {
+	// Check for duplicate parameter names
+	identifier_set_t seen_names;
+	for (const auto &param : parameters) {
+		if (seen_names.find(param.GetName()) != seen_names.end()) {
+			throw InvalidInputException("Duplicate parameter name: %s", param.GetName());
+		}
+		seen_names.insert(param.GetName());
+	}
+
+	// Also check for default values that are not at the end of the positional parameters
+	bool found_default_value = false;
+	for (const auto &param : parameters) {
+		if (param.GetKind() != FunctionParameterKind::STANDARD) {
+			continue;
+		}
+		if (param.HasDefaultValue()) {
+			found_default_value = true;
+		} else if (found_default_value) {
+			throw InvalidInputException(
+			    "Parameters with default values must be at the end of the parameter list. Parameter %s does not "
+			    "have a default value but follows a parameter with a default value.",
+			    param.GetName());
+		}
+	}
+
+	// And that the parameter kinds are in order:
+	// positional-only, "/", standard parameters, "*args", keyword-only parameters, "**kwargs"
+	bool found_args = false;
+	bool found_kwargs = false;
+	bool found_keyword_only = false;
+	bool found_standard = false;
+	for (const auto &param : parameters) {
+		if (found_kwargs) {
+			throw InvalidInputException("Parameter '%s' follows '**kwargs', which must be the last parameter",
+			                            param.ToString());
+		}
+		if (param.IsVariadic() && param.HasDefaultValue()) {
+			throw InvalidInputException("Variadic parameter '%s' cannot have a default value", param.ToString());
+		}
+		switch (param.GetKind()) {
+		case FunctionParameterKind::POSITIONAL_ONLY:
+			if (found_standard || found_args || found_keyword_only) {
+				throw InvalidInputException(
+				    "Positional-only parameter '%s' must be declared before every parameter that can be passed by name",
+				    param.ToString());
+			}
+			break;
+		case FunctionParameterKind::STANDARD:
+			if (found_args || found_keyword_only) {
+				throw InvalidInputException("Parameter '%s' follows '*args' and must therefore be keyword-only",
+				                            param.ToString());
+			}
+			found_standard = true;
+			break;
+		case FunctionParameterKind::VAR_POSITIONAL:
+			if (found_args) {
+				throw InvalidInputException("A function signature can only have one '*args' parameter");
+			}
+			if (found_keyword_only) {
+				throw InvalidInputException("Parameter '%s' cannot follow a keyword-only parameter", param.ToString());
+			}
+			found_args = true;
+			break;
+		case FunctionParameterKind::VAR_KEYWORD:
+			found_kwargs = true;
+			break;
+		case FunctionParameterKind::KEYWORD_ONLY:
+			found_keyword_only = true;
+			break;
+		}
+	}
+
+	if (typed_kwargs) {
+		if (!found_kwargs) {
+			throw InvalidInputException("A function signature with options must have a '**kwargs' parameter");
+		}
+		typed_kwargs->Verify();
+		// a named argument binds to a parameter of its name first, so an option of the same name is never reached
+		for (auto &param : parameters) {
+			if (param.AcceptsName() && typed_kwargs->Find(param.GetName())) {
+				throw InvalidInputException("Option %s has the same name as a parameter", param.GetName());
+			}
+		}
+	}
+}
+
+string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
+                              const vector<LogicalType> &arguments,
+                              const vector<pair<Identifier, LogicalType>> &named_arguments,
+                              const LogicalType &varargs) {
+	string result;
+	if (RequiresCatalogAndSchemaNamePrefix(catalog_name, schema_name)) {
+		result += catalog_name + "." + schema_name + ".";
+	}
+	result += name + "(";
+	vector<string> string_arguments;
+	for (auto &arg : arguments) {
+		string_arguments.push_back(arg.ToString());
+	}
+
+	for (const auto &[arg_name, arg_type] : named_arguments) {
+		string_arguments.push_back(StringUtil::Format("%s := %s", arg_name, arg_type.ToString()));
+	}
+
+	if (varargs.IsValid()) {
+		string_arguments.push_back("[" + varargs.ToString() + "...]");
+	}
+	result += StringUtil::Join(string_arguments, ", ");
+	return result + ")";
+}
+
+string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
+                              const vector<LogicalType> &arguments, const LogicalType &varargs,
+                              const LogicalType &return_type) {
+	string result =
+	    CallToString(catalog_name, schema_name, name, arguments, vector<pair<Identifier, LogicalType>> {}, varargs);
+	result += " -> " + return_type.ToString();
+	return result;
+}
+
+hash_t BoundSimpleFunction::Hash() const {
+	hash_t hash = return_type.Hash();
+	for (auto &arg : arguments) {
+		hash = duckdb::CombineHash(hash, arg.Hash());
+	}
+	return hash;
+}
+
+string BoundSimpleFunction::ToString() const {
+	return Function::CallToString(GetCatalogName(), GetSchemaName(), GetName(), arguments, LogicalTypeId::INVALID,
+	                              return_type);
+}
+
+bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
+	// the parameters a caller can pass by position, "*args" and "**kwargs", in declaration order
+	auto ordered = [](const FunctionSignature &signature) {
+		vector<reference<const FunctionParameter>> result;
+		for (auto &param : signature.GetParameters()) {
+			if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
+				result.push_back(param);
+			}
+		}
+		return result;
+	};
+	auto lhs_ordered = ordered(*this);
+	auto rhs_ordered = ordered(other);
+	if (lhs_ordered.size() != rhs_ordered.size()) {
+		return false;
+	}
+	for (idx_t i = 0; i < lhs_ordered.size(); i++) {
+		auto &lhs = lhs_ordered[i].get();
+		auto &rhs = rhs_ordered[i].get();
+		// a positional-only and a standard parameter both take a position, which is all a call can tell apart
+		auto takes_position = lhs.AcceptsPosition();
+		if (takes_position != rhs.AcceptsPosition() || (!takes_position && lhs.GetKind() != rhs.GetKind())) {
+			return false;
+		}
+		if (lhs.GetType() != rhs.GetType()) {
+			return false;
+		}
+	}
+	// the keyword-only parameters, by name
+	auto keywords = [](const FunctionSignature &signature) {
+		identifier_map_t<LogicalType> result;
+		for (auto &param : signature.GetParameters()) {
+			if (param.GetKind() == FunctionParameterKind::KEYWORD_ONLY) {
+				result.emplace(param.GetName(), param.GetType());
+			}
+		}
+		return result;
+	};
+	auto lhs_keywords = keywords(*this);
+	auto rhs_keywords = keywords(other);
+	if (lhs_keywords.size() != rhs_keywords.size()) {
+		return false;
+	}
+	for (auto &entry : lhs_keywords) {
+		auto match = rhs_keywords.find(entry.first);
+		if (match == rhs_keywords.end() || match->second != entry.second) {
+			return false;
+		}
+	}
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Bind Function Input
+//----------------------------------------------------------------------------------------------------------------------
+unique_ptr<Expression> BindFunctionInput::CastToParameter(idx_t arg_idx) const {
+	auto &types = function.GetArguments();
+	auto &expr = *arguments[arg_idx];
+	if (arg_idx >= types.size() || !types[arg_idx].IsComplete() || expr.GetReturnType() == types[arg_idx]) {
+		return nullptr;
+	}
+	return BoundCastExpression::AddCastToType(context, expr.Copy(), types[arg_idx]);
+}
+
+Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
+	if (arg_idx >= arguments.size()) {
+		throw InternalException("%s: Argument index %llu is out of range", function.GetName(), arg_idx);
+	}
+	const auto &expr = *arguments[arg_idx];
+	// an unresolved parameter or an as-yet-unknown type (e.g. a macro/prepared argument) - defer binding
+	if (expr.HasParameter() || expr.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+		throw ParameterNotResolvedException();
+	}
+	// Use the argument name if available, otherwise use the argument index
+	string argument_name;
+	if (argument_names && arg_idx < argument_names->size() && !argument_names->at(arg_idx).empty()) {
+		argument_name = StringUtil::Format("The %s argument", argument_names->at(arg_idx));
+	} else {
+		argument_name = StringUtil::Format("Argument #%llu", arg_idx + 1);
+	}
+	if (!expr.IsFoldable()) {
+		throw BinderException(expr, "%s in function %s must be a constant expression", argument_name,
+		                      function.GetName());
+	}
+	const auto cast = CastToParameter(arg_idx);
+	auto value = ExpressionExecutor::EvaluateScalar(context, cast ? *cast : expr);
+	if (!accept_null && value.IsNull()) {
+		throw BinderException(expr, "%s in function %s must not be NULL", argument_name, function.GetName());
+	}
+	return value;
+}
+
+optional<Value> BindFunctionInput::TryGetConstant(idx_t arg_idx) const {
+	if (arg_idx >= arguments.size()) {
+		return {};
+	}
+	const auto &expr = *arguments[arg_idx];
+	if (expr.HasParameter() || expr.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+		return {};
+	}
+	if (!expr.IsFoldable()) {
+		return {};
+	}
+	const auto cast = CastToParameter(arg_idx);
+	Value result;
+	if (!ExpressionExecutor::TryEvaluateFoldable(context, cast ? *cast : expr, result)) {
+		return {};
+	}
+	return result;
+}
+
+} // namespace duckdb

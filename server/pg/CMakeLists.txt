@@ -1,4 +1,3 @@
-add_subdirectory(commands)
 target_sources(
     sereneserver
     PRIVATE
@@ -24,6 +23,7 @@ target_sources(
         catalog/functions/pg_catalog/subscription.cpp
         catalog/table_functions/pg_catalog/pg_config.cpp
         catalog/table_functions/pg_catalog/pg_hba_file_rules.cpp
+        catalog/table_functions/pg_catalog/pg_ident_file_mappings.cpp
         catalog/table_functions/pg_catalog/pg_prepared_statement.cpp
         catalog/table_functions/pg_catalog/pg_show_all_settings.cpp
         catalog/tables/information_schema/columns.cpp
@@ -58,6 +58,7 @@ target_sources(
         catalog/tables/pg_catalog/pg_rewrite.cpp
         catalog/tables/pg_catalog/pg_sequence.cpp
         catalog/tables/pg_catalog/pg_shdepend.cpp
+        catalog/tables/pg_catalog/pg_shdescription.cpp
         catalog/tables/pg_catalog/pg_subscription.cpp
         catalog/tables/pg_catalog/pg_subscription_rel.cpp
         catalog/tables/pg_catalog/pg_tablespace.cpp
@@ -73,12 +74,14 @@ target_sources(
         catalog/utils/columns.cpp
         catalog/utils/lookup.cpp
         catalog/utils/session.cpp
+        catalog/views/information_schema/foreign_server_options.cpp
         catalog/views/information_schema/triggers.cpp
         catalog/views/pg_catalog/pg_stat_progress_basebackup.cpp
         catalog/views/pg_catalog/pg_stat_progress_create_index.cpp
         catalog/views/sdb/pg_stat_progress_create_table_as.cpp
         command_tag.cpp
         copy_in_batches.cpp
+        copy_in_stream.cpp
         copy_batch_builder.cpp
         connection_context.cpp
         types/aclitem.cpp
@@ -88,6 +91,7 @@ target_sources(
         types/float.cpp
         types/function.cpp
         types/geometric.cpp
+        types/json.cpp
         types/mac.cpp
         types/mapping.cpp
         types/money.cpp
@@ -97,15 +101,16 @@ target_sources(
         types/reg.cpp
         types/register.cpp
         types/tid.cpp
+        types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
         serialize.cpp
         deserialize.cpp
+        input_error.cpp
         progress_registry.cpp
         sql_utils.cpp
         option_help.cpp
         tokenizer_options.cpp
         geo_tokenizer_options.cpp
         tsdictionary.cpp
-        tsdictionary_spec.cpp
 )

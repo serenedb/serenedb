@@ -1,0 +1,68 @@
+mode skip https://github.com/serenedb/serenedb/issues/3044
+show-column-names false
+
+# description: Test sqlite_master function
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+query
+SELECT * FROM sqlite_master;
+----
+table	integers	integers	0	CREATE TABLE integers(i INTEGER);
+
+query
+SELECT EXISTS(SELECT * FROM sqlite_master)
+----
+t
+
+query
+SELECT EXISTS(SELECT * FROM sqlite_master OFFSET 1)
+----
+f
+
+query
+SELECT COUNT(*) FROM sqlite_master WHERE name='test'
+----
+0
+
+query
+SELECT COUNT(*) FROM sqlite_master WHERE name='integers'
+----
+1
+
+statement ok
+create table tconstraint1(i integer primary key default(3), j blob not null);
+
+query
+SELECT * FROM sqlite_master WHERE name='tconstraint1';
+----
+table	tconstraint1	tconstraint1	0	CREATE TABLE tconstraint1(i INTEGER DEFAULT(3) PRIMARY KEY, j BLOB NOT NULL);
+
+statement ok
+create table tconstraint2(i integer, j integer, k integer, l integer unique, primary key(i, j, k));
+
+query
+SELECT * FROM sqlite_master WHERE name='tconstraint2';
+----
+table	tconstraint2	tconstraint2	0	CREATE TABLE tconstraint2(i INTEGER, j INTEGER, k INTEGER, l INTEGER UNIQUE, PRIMARY KEY(i, j, k));
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+query
+SELECT * REPLACE (trim(sql, chr(10)) as sql) FROM sqlite_master WHERE name='i_index';
+----
+index	i_index	integers	0	CREATE INDEX i_index ON integers(i);
+
+statement ok
+CREATE VIEW v1 AS SELECT 42
+
+query
+SELECT "type", "name", "tbl_name", rootpage FROM sqlite_master WHERE name='v1';
+----
+view	v1	v1	0

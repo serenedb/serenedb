@@ -25,20 +25,22 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <duckdb.hpp>
-#include <duckdb/common/enum_util.hpp>
-#include <duckdb/common/memory_file_system.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
+#include <iresearch/common/enum_util.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
+#include <iresearch/formats/format_utils.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/utils/duckdb_engine.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -86,8 +88,6 @@ constexpr Shape kShapes[] = {
   {"text64", 64, "fsst_plus"},
   {"text4096", 4096, "onpair"},
   {"text4096", 4096, "fsst_plus"},
-  {"text512", 512, "zxc"},
-  {"text4096", 4096, "zxc"},
 };
 
 constexpr uint32_t kPercents[] = {1,  2,  5,  10, 20, 30, 40,
@@ -138,7 +138,7 @@ std::string Key(uint64_t i) {
 
 struct Column {
   duckdb::MemoryFileSystem fs;
-  std::unique_ptr<irs::ColReader> reader;
+  std::unique_ptr<irs::SegmentReader> reader;
   std::unique_ptr<irs::ReadContext> ctx;
   const irs::ColumnReader* col = nullptr;
   uint64_t windows = 0;
@@ -161,6 +161,8 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   con.Query(std::string{"SET force_compression = '"} + shape.codec + "'");
   Words words;
   std::mt19937_64 rng{11};
+  irs::SegmentMeta meta;
+  uint64_t col_size = 0;
   {
     irs::FileTracker tracker{c->fs, kRoot, kSegName};
     irs::ColWriter writer{CsDb(), tracker, irs::WriteTier::Merge};
@@ -180,10 +182,21 @@ std::unique_ptr<Column> Build(const Shape& shape) {
       cw.Append(pos, v, kWindow);
     }
     writer.Commit(c->windows * kWindow);
+    const auto reader = writer.TakeReader();
+    meta = irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+                                 irs::format_utils::View(irs::WriteSegment(
+                                   tracker, [&](duckdb::BinarySerializer& out) {
+                                     irs::WriteSegmentColumns(out, *reader);
+                                   })));
+    col_size = tracker.Written(0).Size(irs::kColFile);
   }
   con.Query("SET force_compression = 'auto'");
-  c->reader = std::make_unique<irs::ColReader>(
-    CsDb(), c->fs, kRoot, kSegName, true, duckdb::MappedFileAccess::SEQUENTIAL);
+  c->reader = std::make_unique<irs::SegmentReader>(
+    CsDb(),
+    irs::format_utils::OpenInput(
+      c->fs, kRoot, irs::FileName(kSegName, irs::kColFile), col_size,
+      duckdb::MappedFileAccess::SEQUENTIAL),
+    std::move(meta));
   c->col = c->reader->Column(kField);
   if (!c->col) {
     std::fprintf(stderr, "Build(%s): column missing\n", shape.name);
@@ -191,10 +204,11 @@ std::unique_ptr<Column> Build(const Shape& shape) {
   }
   c->ctx = std::make_unique<irs::ReadContext>(*c->reader);
   const auto blocks = c->col->DataBlocks();
-  std::fprintf(
-    stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n", shape.name,
-    shape.codec, static_cast<unsigned long long>(c->windows * kWindow),
-    blocks.size(), magic_enum::enum_name(blocks[0].codec->type).data());
+  std::fprintf(stderr, "shape %-9s %-4s rows=%llu blocks=%zu codec=%s\n",
+               shape.name, shape.codec,
+               static_cast<unsigned long long>(c->windows * kWindow),
+               blocks.size(),
+               duckdb::CompressionTypeToString(blocks[0].codec->type).data());
   return c;
 }
 
@@ -285,7 +299,7 @@ void RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   RegisterAll();
   benchmark::Initialize(&argc, argv);
   benchmark::RunSpecifiedBenchmarks();
@@ -293,7 +307,7 @@ static int Main(int argc, char** argv) {
   for (auto& column : gColumns) {
     column.reset();
   }
-  irs::DuckDBEngine::Instance().Shutdown();
+  sdb::bench::StopEngine();
   return 0;
 }
 

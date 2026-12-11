@@ -28,19 +28,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/planner/filter/zonemap_checker.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
 #include <functional>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -59,6 +58,7 @@
 #include "iresearch/formats/column/codecs/numeric/runs.hpp"
 #include "iresearch/formats/column/codecs/numeric/wide.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/enum_name.hpp"
@@ -235,7 +235,8 @@ class DeltaReader final : public FrameReader<T> {
   }
 
   DeltaReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-              CodecType codec, const ReadContext::CacheSlot& slot = {})
+              duckdb::CompressionType codec,
+              const ReadContext::CacheSlot& slot = {})
     : Base{base, frames, codec, slot},
       _own{duckdb::Load<DeltaHeader>(base + OwnHeaderOffset(frames.flags))} {
     if constexpr (!kPacks) {
@@ -607,7 +608,8 @@ class DictionaryReader final : public FrameReader<T> {
 
  public:
   DictionaryReader(duckdb::const_data_ptr_t base, const FrameHeader& frames,
-                   CodecType codec, const ReadContext::CacheSlot& slot = {})
+                   duckdb::CompressionType codec,
+                   const ReadContext::CacheSlot& slot = {})
     : Base{base, frames, codec, slot},
       _own{
         duckdb::Load<DictionaryHeader>(base + OwnHeaderOffset(frames.flags))} {
@@ -1026,8 +1028,8 @@ bool FilterRuns(ScanState<R>& scan, uint64_t start, idx_t count,
   }
   duckdb::SelectionVector accepted;
   idx_t accepted_count = runs.count;
-  duckdb::ColumnSegment::FilterSelection(accepted, batch.vector, filter_state,
-                                         runs.count, accepted_count);
+  FilterSelection(accepted, batch.vector, filter_state, runs.count,
+                  accepted_count);
   auto* out = duckdb::FlatVector::GetDataMutable<T>(result);
   auto* picked = sel.data();
   SDB_ASSERT(picked != accepted.data());
@@ -1087,8 +1089,8 @@ IRS_NO_INLINE void CountMatchingEntries(
     scan.frames.Entries(first, batch_count, batch.values);
     duckdb::SelectionVector accepted;
     idx_t accepted_count = batch_count;
-    duckdb::ColumnSegment::FilterSelection(accepted, batch.vector, filter_state,
-                                           batch_count, accepted_count);
+    FilterSelection(accepted, batch.vector, filter_state, batch_count,
+                    accepted_count);
     matches.count += static_cast<uint32_t>(accepted_count);
     if (matches.count != 0 && matches.count != first + batch_count) {
       break;
@@ -1298,12 +1300,14 @@ inline constexpr DecompressionFunction kDecompression{
   .get_segment_info = SegmentInfo,
 };
 
-constexpr bool StoresHalves(CodecType codec) noexcept {
-  return codec == CodecType::Bitpacking || codec == CodecType::Delta ||
-         codec == CodecType::Rle || codec == CodecType::Dict;
+constexpr bool StoresHalves(duckdb::CompressionType codec) noexcept {
+  using enum duckdb::CompressionType;
+  return codec == COMPRESSION_BITPACKING || codec == COMPRESSION_COL_DELTA ||
+         codec == COMPRESSION_RLE || codec == COMPRESSION_COL_DICT;
 }
 
-template<typename W, CodecType kCodec, const CompressionFunction& kInner>
+template<typename W, duckdb::CompressionType kCodec,
+         const CompressionFunction& kInner>
 double AnalyzeWide(ColumnDataCheckpointData& data, double bound) {
   auto& wide = data.Get<WideValues<W>>();
   if (!wide.Offers(StoresHalves(kCodec), ShapeOf(kCodec), data)) {
@@ -1328,7 +1332,8 @@ inline bool CompressPart(const CompressionFunction& inner, const Codec& codec,
   return inner.compress(codec, part.data);
 }
 
-template<typename W, CodecType kCodec, const CompressionFunction& kInner>
+template<typename W, duckdb::CompressionType kCodec,
+         const CompressionFunction& kInner>
 bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
   auto& wide = data.Get<WideValues<W>>();
   if (!wide.Offers(StoresHalves(kCodec), ShapeOf(kCodec), data) ||
@@ -1360,7 +1365,8 @@ bool CompressWide(const Codec& codec, ColumnDataCheckpointData& data) {
   return true;
 }
 
-template<typename W, CodecType kCodec, const CompressionFunction& kInner>
+template<typename W, duckdb::CompressionType kCodec,
+         const CompressionFunction& kInner>
 inline constexpr CompressionFunction kWide{
   .analyze = AnalyzeWide<W, kCodec, kInner>,
   .compress = CompressWide<W, kCodec, kInner>,
@@ -1583,7 +1589,7 @@ class WideReader {
   }
 
   static FrameHeader Frames(duckdb::const_data_ptr_t base, uint64_t size,
-                            uint64_t rows, CodecType codec) {
+                            uint64_t rows, duckdb::CompressionType codec) {
     return ParseFrames(base, size, rows, codec);
   }
 
@@ -1710,9 +1716,8 @@ class WideDictionaryReader {
       _verdicts.assign(_count, 0);
       duckdb::SelectionVector accepted;
       idx_t accepted_count = _count;
-      duckdb::ColumnSegment::FilterSelection(
-        accepted, Dictionary(result.GetType())->data, filter_state, _count,
-        accepted_count);
+      FilterSelection(accepted, Dictionary(result.GetType())->data,
+                      filter_state, _count, accepted_count);
       for (idx_t i = 0; i < accepted_count; ++i) {
         _verdicts[accepted.get_index(i)] = 1;
       }

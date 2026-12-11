@@ -1,0 +1,73 @@
+show-column-names false
+
+# ST_Azimuth tests
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(1, 0)));
+----
+90
+
+query
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(0, 1)));
+----
+0
+
+query
+SELECT Degrees(ST_Azimuth(ST_Point(0, 0), ST_Point(-1, 0)));
+----
+270
+
+query
+SELECT Degrees(ST_Azimuth(ST_Point(1, 1), ST_Point(2, 2)));
+----
+45
+
+# Coincident points should return NULL
+query
+SELECT ST_Azimuth(ST_Point(1, 1), ST_Point(1, 1)) IS NULL;
+----
+t
+
+# NULL handling - NULLs should return NULL
+query
+SELECT ST_Azimuth(NULL, ST_Point(1, 1)) IS NULL;
+----
+t
+
+query
+SELECT ST_Azimuth(ST_Point(1, 1), NULL) IS NULL;
+----
+t
+
+query
+SELECT ST_Azimuth(NULL, NULL) IS NULL;
+----
+t
+
+# POINT_2D type
+query
+SELECT Degrees(ST_Azimuth(ST_Point2D(0, 0), ST_Point2D(1, 0)));
+----
+90
+
+# Empty geometries should return NULL
+query
+SELECT ST_Azimuth('POINT EMPTY'::geometry, 'POINT(1 1)'::geometry) IS NULL;
+----
+t
+
+query
+SELECT ST_Azimuth('POINT(1 1)'::geometry, 'POINT EMPTY'::geometry) IS NULL;
+----
+t
+
+# Non-point geometries should error
+statement error ST_Azimuth only accepts POINT geometries
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+
+statement error ST_Azimuth only accepts POINT geometries
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);

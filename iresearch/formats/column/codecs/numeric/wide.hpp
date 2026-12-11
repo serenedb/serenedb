@@ -28,14 +28,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/hugeint.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/uhugeint.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/hugeint.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/uhugeint.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -74,7 +74,7 @@ inline constexpr uint32_t kMostWideDictionaryEntries = 2048;
 
 struct WideHeader {
   WideForm form{};
-  CodecType codes{};
+  duckdb::CompressionType codes{};
   uint8_t reserved[2] = {};
   uint32_t entries = 0;
   uint64_t low_size = 0;
@@ -662,11 +662,12 @@ struct WideEntries final : State {
       .entries = static_cast<uint32_t>(values.size()),
     };
     out.resize(sizeof(WideHeader) + values.size() * sizeof(W));
-    CompressAutoCodes({codes.data(), codes.size()},
-                      [&](CodecType codec, std::string_view bytes) {
-                        header.codes = codec;
-                        out.append(bytes);
-                      });
+    CompressAutoCodes(
+      {codes.data(), codes.size()},
+      [&](duckdb::CompressionType codec, std::string_view bytes) {
+        header.codes = codec;
+        out.append(bytes);
+      });
     SDB_ASSERT(CodesCodec(header.codes));
     std::memcpy(out.data(), &header, sizeof(WideHeader));
     std::memcpy(out.data() + sizeof(WideHeader), values.data(),

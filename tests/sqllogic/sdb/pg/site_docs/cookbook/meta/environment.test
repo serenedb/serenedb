@@ -81,7 +81,7 @@ WHERE name IN ('DuckDB', 'Zstandard')
 ORDER BY name;
 ----
 name	license	license_file
-DuckDB	MIT	third_party/duckdb/LICENSE
+DuckDB	MIT	iresearch/LICENSE.duckdb
 Zstandard	BSD-3-Clause OR GPL-2.0-only	third_party/zstd/LICENSE
 
 # DOCS_TEST: example_007

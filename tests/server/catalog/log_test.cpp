@@ -19,24 +19,30 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdint>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/local_file_system.hpp>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "catalog/log.h"
+#include "storage_versions.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -66,7 +72,6 @@ std::vector<std::vector<uint8_t>> Keep(
 
 class FailingFileSystem final : public duckdb::LocalFileSystem {
  public:
-  bool fail_listing = false;
   bool fail_reads = false;
   bool fail_writes = false;
   bool fail_removal = false;
@@ -94,45 +99,77 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
     }
     return LocalFileSystem::TryRemoveFile(filename, opener);
   }
-
- protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(duckdb::OpenFileInfo& info)>& callback,
-    duckdb::optional_ptr<duckdb::FileOpener> opener,
-    const duckdb::ListFilesOptions& options) final {
-    if (fail_listing) {
-      throw duckdb::IOException("the disk refused the listing");
-    }
-    return LocalFileSystem::ListFilesExtended(directory, callback, opener,
-                                              options);
-  }
 };
 
 class LogTest : public ::testing::Test {
  protected:
   void SetUp() final {
-    _dir = std::filesystem::temp_directory_path() /
-           absl::StrCat("log_test_", ::getpid());
-    std::filesystem::remove_all(_dir);
+    _root = std::filesystem::temp_directory_path() /
+            absl::StrCat("log_test_", ::getpid());
+    _dir = _root / "wal";
+    Reset();
   }
 
-  void TearDown() final { std::filesystem::remove_all(_dir); }
+  void TearDown() final { std::filesystem::remove_all(_root); }
+
+  void Reset() const {
+    std::filesystem::remove_all(_root);
+    std::filesystem::create_directories(_root);
+  }
+
+  std::filesystem::path SnapshotPath() const { return _root / "snapshot"; }
 
   std::unique_ptr<Log> Open() {
     _records.clear();
-    auto log = std::make_unique<Log>(*_fs, _dir);
-    log->Replay(
-      [&](std::span<uint8_t> payload) {
+    _versions.clear();
+    auto log =
+      std::make_unique<Log>(*_fs, _dir.string(), SnapshotPath().string());
+    _replayed = log->Replay(
+      [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         _records.emplace_back(payload.begin(), payload.end());
+        _versions.push_back(version);
       },
       [](std::span<uint8_t> payload) { return payload; });
     return log;
   }
 
-  static void Snapshot(Log& log, Lsn covered) {
+  duckdb::StorageVersion WalVersion(uint64_t number) const {
+    uint64_t version = 0;
+    const auto bytes = ReadBytes(number, 0, sizeof(version));
+    std::memcpy(&version, bytes.data(), sizeof(version));
+    return duckdb::StorageVersionFromDisk(version);
+  }
+
+  std::string Refusal() {
+    try {
+      Open();
+    } catch (const irs::SqlException& e) {
+      return e.what();
+    }
+    return {};
+  }
+
+  void ExpectRead(const ::tests::VersionCase& c, std::string_view file,
+                  const std::vector<std::string>& records) {
+    if (!c.reads) {
+      const auto refusal = Refusal();
+      EXPECT_NE(refusal.find(absl::StrCat(file, " '")), std::string::npos)
+        << refusal;
+      EXPECT_NE(refusal.find("has storage version"), std::string::npos)
+        << refusal;
+      return;
+    }
+    Open();
+    EXPECT_EQ(_records, records);
+    EXPECT_EQ(_versions,
+              std::vector(records.size(), ::tests::SdbVersion(c.data)));
+  }
+
+  static void Snapshot(Log& log, Lsn covered, bool clean = false,
+                       std::span<const uint64_t> segments = {}) {
     log.WriteSnapshot(
-      covered, {}, [](std::span<uint8_t> payload) { return payload; }, &Keep);
+      covered, 0, segments, {},
+      [](std::span<uint8_t> payload) { return payload; }, &Keep, clean);
   }
 
   struct Written {
@@ -149,10 +186,6 @@ class LogTest : public ::testing::Test {
 
   std::filesystem::path Chunk(uint64_t number) const {
     return _dir / Log::ChunkName(number);
-  }
-
-  std::filesystem::path SnapshotFile(uint64_t sequence) const {
-    return _dir / absl::StrFormat("%016x.snapshot", sequence);
   }
 
   void Overwrite(uint64_t number, uint64_t at, const std::string& bytes) const {
@@ -183,8 +216,11 @@ class LogTest : public ::testing::Test {
 
   std::unique_ptr<FailingFileSystem> _fs =
     std::make_unique<FailingFileSystem>();
+  std::filesystem::path _root;
   std::filesystem::path _dir;
   std::vector<std::string> _records;
+  std::vector<duckdb::StorageVersion> _versions;
+  Log::Replayed _replayed;
 };
 
 TEST_F(LogTest, ReplayFollowsTheChunks) {
@@ -216,7 +252,8 @@ TEST_F(LogTest, ChunksAfterALostTailAreRemoved) {
     WriteUnsynced(*log, Half('E'));
   }
   EXPECT_TRUE(std::filesystem::exists(Chunk(2)));
-  Overwrite(0, lost.begin, std::string(lost.end - lost.begin, '\0'));
+  Overwrite(0, Log::kChunkHeaderBytes + lost.begin,
+            std::string(lost.end - lost.begin, '\0'));
   {
     auto log = Open();
     EXPECT_EQ(_records, std::vector{Payload('A')});
@@ -279,73 +316,58 @@ TEST_F(LogTest, ASnapshotOfTheWholeLogKeepsTheCurrentChunk) {
   EXPECT_FALSE(std::filesystem::exists(Chunk(2)));
 }
 
-TEST_F(LogTest, EachSnapshotIsWrittenOnceUnderItsOwnNumber) {
+TEST_F(LogTest, ASnapshotReplacesThePreviousOne) {
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Payload('A')));
     Snapshot(*log, a);
-    EXPECT_TRUE(std::filesystem::exists(SnapshotFile(1)));
+    const auto first = std::filesystem::file_size(SnapshotPath());
     const auto b = log->Append(Bytes(Payload('B')));
     Snapshot(*log, b);
-    EXPECT_FALSE(std::filesystem::exists(SnapshotFile(1)));
-    EXPECT_TRUE(std::filesystem::exists(SnapshotFile(2)));
+    EXPECT_GT(std::filesystem::file_size(SnapshotPath()), first);
     log->Append(Bytes(Payload('C')));
   }
+  EXPECT_EQ(std::distance(std::filesystem::directory_iterator{_root},
+                          std::filesystem::directory_iterator{}),
+            2);
   Open();
+  EXPECT_TRUE(_replayed.snapshot);
+  EXPECT_FALSE(_replayed.clean);
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B'), Payload('C')}));
 }
 
-TEST_F(LogTest, ASnapshotThePointerDoesNotNameYetIsRemoved) {
+TEST_F(LogTest, AnInterruptedReplaceKeepsThePreviousSnapshot) {
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Payload('A')));
     Snapshot(*log, a);
     log->Append(Bytes(Payload('B')));
   }
-  std::ofstream{SnapshotFile(2)} << "cut short by a crash";
+  const auto replacing = _root / "snapshot.tmp";
+  std::ofstream{replacing} << "cut short by a crash";
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
-  EXPECT_FALSE(std::filesystem::exists(SnapshotFile(2)));
-  EXPECT_TRUE(std::filesystem::exists(SnapshotFile(1)));
+  EXPECT_FALSE(std::filesystem::exists(replacing));
+  EXPECT_TRUE(std::filesystem::exists(SnapshotPath()));
 }
 
-TEST_F(LogTest, TheSnapshotThePointerMovedFromIsRemoved) {
-  {
-    auto log = Open();
-    const auto a = log->Append(Bytes(Payload('A')));
-    Snapshot(*log, a);
-    const auto b = log->Append(Bytes(Payload('B')));
-    Snapshot(*log, b);
-  }
-  std::ofstream{SnapshotFile(1)} << "left by a crash";
-  Open();
-  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
-  EXPECT_FALSE(std::filesystem::exists(SnapshotFile(1)));
-  EXPECT_TRUE(std::filesystem::exists(SnapshotFile(2)));
-}
-
-TEST_F(LogTest, ADamagedSnapshotPointerIsRefused) {
+TEST_F(LogTest, ASnapshotWithoutItsLogIsRefused) {
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Payload('A')));
     Snapshot(*log, a);
   }
-  {
-    std::fstream pointer{_dir / "current_snapshot",
-                         std::ios::in | std::ios::out | std::ios::binary};
-    pointer.seekp(8);
-    pointer.put('\x7f');
-  }
+  std::filesystem::remove_all(_dir);
   EXPECT_THROW(Open(), irs::SqlException);
 }
 
-TEST_F(LogTest, AMissingSnapshotIsRefused) {
+TEST_F(LogTest, ASnapshotAtTheStartOfItsChunkWithoutItsLogIsRefused) {
   {
     auto log = Open();
-    const auto a = log->Append(Bytes(Payload('A')));
-    Snapshot(*log, a);
+    Snapshot(*log, 0);
+    log->Append(Bytes(Payload('A')));
   }
-  std::filesystem::remove(SnapshotFile(1));
+  std::filesystem::remove_all(_dir);
   EXPECT_THROW(Open(), irs::SqlException);
 }
 
@@ -355,44 +377,209 @@ TEST_F(LogTest, ADamagedSnapshotIsRefused) {
     const auto a = log->Append(Bytes(Payload('A')));
     Snapshot(*log, a);
   }
-  Damage(SnapshotFile(1), "cut short");
+  Damage(SnapshotPath(), "cut short");
   EXPECT_THROW(Open(), irs::SqlException);
 }
 
-TEST_F(LogTest, ACutBeforeTheSnapshotIsRefused) {
-  Lsn a = 0;
+TEST_F(LogTest, ASnapshotIsReadAcrossBuilds) {
+  for (const auto& c : ::tests::kVersionCases) {
+    SCOPED_TRACE(c.name);
+    Reset();
+    {
+      const ::tests::FakeBuild writer{c.data, c.data, c.data};
+      auto log = Open();
+      Snapshot(*log, log->Append(Bytes(Payload('A'))), true);
+      log->Clear();
+    }
+    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
+    ExpectRead(c, "snapshot", {Payload('A')});
+  }
+}
+
+TEST_F(LogTest, AWalFileIsReadAcrossBuilds) {
+  for (const auto& c : ::tests::kVersionCases) {
+    SCOPED_TRACE(c.name);
+    Reset();
+    {
+      const ::tests::FakeBuild writer{c.data, c.data, c.data};
+      Open()->Append(Bytes(Payload('A')));
+    }
+    EXPECT_EQ(WalVersion(0), ::tests::SdbVersion(c.data));
+    const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
+    ExpectRead(c, "WAL file", {Payload('A')});
+  }
+}
+
+TEST_F(LogTest, EveryWalFileStartsWithTheVersionOfItsBuild) {
   {
     auto log = Open();
-    a = log->Append(Bytes(Payload('A')));
-    const auto b = log->Append(Bytes(Payload('B')));
-    Snapshot(*log, b);
+    log->Append(Bytes(Half('A')));
+    log->Append(Bytes(Half('B')));
   }
-  EXPECT_THROW(Log::Cut(*_fs, _dir.string(), a), irs::SqlException);
+  EXPECT_EQ(WalVersion(0), duckdb::StorageVersion::SDB_LATEST);
+  EXPECT_EQ(WalVersion(1), duckdb::StorageVersion::SDB_LATEST);
 }
 
-TEST_F(LogTest, AnEmptyLogIsCutAtItsStart) {
-  std::filesystem::create_directories(_dir);
-  Log::Cut(*_fs, _dir.string(), 0);
-  EXPECT_TRUE(std::filesystem::is_empty(_dir));
-}
-
-TEST_F(LogTest, ALogDirectoryWithForeignFilesIsKept) {
+TEST_F(LogTest, ABuildAppendsOnlyToAWalFileOfItsVersion) {
+  const auto v1 = ::tests::SdbVersion(1);
+  const auto v2 = ::tests::SdbVersion(2);
   {
-    Open()->Append(Bytes(Payload('A')));
+    const ::tests::FakeBuild old{1, 1, 1};
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    log->Append(Bytes(Payload('B')));
   }
-  std::filesystem::create_directory(_dir / "foreign");
-  EXPECT_FALSE(Log::Remove(*_fs, _dir.string()));
+  {
+    const ::tests::FakeBuild next{2, 1, 2};
+    Open()->Append(Bytes(Payload('C')));
+  }
+  EXPECT_EQ(WalVersion(0), v1);
+  EXPECT_EQ(WalVersion(1), v2);
+  {
+    const ::tests::FakeBuild next{2, 1, 2};
+    Open();
+    EXPECT_EQ(_records,
+              (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+    EXPECT_EQ(_versions, (std::vector{v1, v1, v2}));
+  }
+  {
+    const ::tests::FakeBuild old{1, 1, 1};
+    const auto refusal = Refusal();
+    EXPECT_NE(refusal.find(Chunk(1).string()), std::string::npos) << refusal;
+  }
+  {
+    const ::tests::FakeBuild newer{2, 2, 2};
+    const auto refusal = Refusal();
+    EXPECT_NE(refusal.find("snapshot '"), std::string::npos) << refusal;
+  }
+  {
+    const ::tests::FakeBuild next{2, 1, 2};
+    auto log = Open();
+    Snapshot(*log, log->End());
+    log->DropCovered();
+  }
   EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
-  EXPECT_TRUE(std::filesystem::exists(_dir / "foreign"));
+  {
+    const ::tests::FakeBuild newer{2, 2, 2};
+    Open();
+    EXPECT_EQ(_records,
+              (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+    EXPECT_EQ(_versions, (std::vector{v2, v2, v2}));
+  }
 }
 
-TEST_F(LogTest, ALogThatCannotBeListedIsKept) {
+TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
   {
     Open()->Append(Bytes(Payload('A')));
   }
-  _fs->fail_listing = true;
-  EXPECT_FALSE(Log::Remove(*_fs, _dir.string()));
-  EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+  Damage(Chunk(1), std::string(2 * Log::kChunkHeaderBytes, '\0'));
+  {
+    auto log = Open();
+    EXPECT_EQ(_records, std::vector{Payload('A')});
+    EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
+    log->Append(Bytes(Payload('B')));
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+}
+
+TEST_F(LogTest, ASnapshotKeepsTheIdentityOfItsServer) {
+  const Log::Identity identity{.server_id = UniqueId::New(), .mock_nonce = {7}};
+  const auto path = SnapshotPath().string();
+  EXPECT_FALSE(Log::ReadHead(*_fs, path));
+  {
+    auto log = Open();
+    EXPECT_FALSE(_replayed.identity);
+    log->SetIdentity(identity);
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    EXPECT_FALSE(log->SnapshotClean());
+  }
+  const auto head = Log::ReadHead(*_fs, path);
+  ASSERT_TRUE(head);
+  EXPECT_EQ(head->identity, identity);
+  EXPECT_FALSE(head->clean);
+  {
+    auto log = Open();
+    EXPECT_EQ(_replayed.identity, identity);
+    EXPECT_FALSE(log->SnapshotClean());
+    log->SetIdentity(identity);
+    Snapshot(*log, log->End(), true);
+    EXPECT_TRUE(log->SnapshotClean());
+  }
+  const auto clean = Log::ReadHead(*_fs, path);
+  ASSERT_TRUE(clean);
+  EXPECT_EQ(clean->identity, identity);
+  EXPECT_TRUE(clean->clean);
+  EXPECT_TRUE(Open()->SnapshotClean());
+  EXPECT_EQ(_replayed.identity, identity);
+  std::filesystem::resize_file(SnapshotPath(), 4);
+  EXPECT_THROW(Log::ReadHead(*_fs, path), irs::SqlException);
+}
+
+TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
+  const std::vector<uint64_t> segments{7, 3, 11};
+  const auto path = SnapshotPath().string();
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))), false, segments);
+    log->Append(Bytes(Payload('B')));
+  }
+  EXPECT_EQ(Log::ReadSegments(*_fs, path), segments);
+  Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+  std::filesystem::resize_file(SnapshotPath(), 4);
+  EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
+}
+
+TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
+  {
+    auto log = Open();
+    log->Append(Bytes(Half('A')));
+    const auto b = log->Append(Bytes(Half('B')));
+    Snapshot(*log, b, true);
+    log->Clear();
+  }
+  EXPECT_TRUE(std::filesystem::is_empty(_dir));
+  {
+    auto log = Open();
+    EXPECT_TRUE(_replayed.clean);
+    EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+    log->Append(Bytes(Payload('C')));
+  }
+  Open();
+  EXPECT_FALSE(_replayed.clean);
+  EXPECT_EQ(_records, (std::vector{Half('A'), Half('B'), Payload('C')}));
+}
+
+TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {
+  {
+    auto log = Open();
+    const auto a = log->Append(Bytes(Half('A')));
+    Snapshot(*log, a);
+    log->Append(Bytes(Half('B')));
+    log->Append(Bytes(Half('C')));
+  }
+  EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
+  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
+  {
+    auto log = Open();
+    EXPECT_FALSE(_replayed.clean);
+    EXPECT_EQ(_records, std::vector{Half('A')});
+    log->Append(Bytes(Payload('D')));
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Half('A'), Payload('D')}));
+}
+
+TEST_F(LogTest, NoLogIsDiscardedWithoutASnapshot) {
+  {
+    Open()->Append(Bytes(Payload('A')));
+  }
+  EXPECT_THROW(Log::Discard(*_fs, _dir.string(), SnapshotPath().string()),
+               irs::SqlException);
+  Open();
+  EXPECT_EQ(_records, std::vector{Payload('A')});
 }
 
 TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
@@ -411,18 +598,20 @@ TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
 }
 
-TEST_F(LogTest, ALinkOverAnExistingFileIsRefused) {
-  const auto copy = _dir.string() + "_copy";
-  std::filesystem::remove_all(copy);
+TEST_F(LogTest, APinKeepsTheSnapshotItCopied) {
+  const auto pin = (_root / "pin").string();
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Payload('A')));
     Snapshot(*log, a);
-    log->Append(Bytes(Payload('B')));
-    EXPECT_EQ(log->Link(copy), log->Durable());
-    EXPECT_THROW(log->Link(copy), irs::SqlException);
+    log->Pin(pin);
+    const auto b = log->Append(Bytes(Payload('B')));
+    Snapshot(*log, b);
   }
-  std::filesystem::remove_all(copy);
+  Log::Copy(*_fs, pin, SnapshotPath().string());
+  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  Open();
+  EXPECT_EQ(_records, std::vector{Payload('A')});
 }
 
 TEST_F(LogTest, ARecordOverTheSizeLimitIsRefused) {
@@ -444,7 +633,8 @@ TEST_F(LogTest, ARecordCopiedToAnotherLsnIsNotReplayed) {
     a = log->Append(Bytes(Payload('A')));
     b = log->Append(Bytes(Payload('B')));
   }
-  Overwrite(0, b, ReadBytes(0, a, b - a));
+  Overwrite(0, Log::kChunkHeaderBytes + b,
+            ReadBytes(0, Log::kChunkHeaderBytes + a, b - a));
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
 }
@@ -496,6 +686,40 @@ TEST_F(LogTest, AFoldedTailReachesTheNextSnapshot) {
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B'), Payload('C')}));
+}
+
+TEST_F(LogTest, AFailedSnapshotLeavesTheTailToTheNextOne) {
+  const auto replacing =
+    std::filesystem::path{absl::StrCat(SnapshotPath().string(), ".tmp")};
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))));
+    const auto end = log->Append(Bytes(Payload('B')));
+    std::filesystem::create_directory(replacing);
+    EXPECT_ANY_THROW(Snapshot(*log, end));
+    EXPECT_EQ(log->TailBytes(), kPayload);
+    std::filesystem::remove(replacing);
+    Snapshot(*log, end);
+    EXPECT_EQ(log->TailBytes(), 0);
+    log->DropCovered();
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+}
+
+TEST_F(LogTest, AFailedFoldLeavesTheTail) {
+  auto log = Open();
+  const auto end = log->Append(Bytes(Payload('A')));
+  const auto refuse = [](std::span<const std::span<uint8_t>>)
+    -> std::vector<std::vector<uint8_t>> {
+    throw std::runtime_error{"compaction failed"};
+  };
+  EXPECT_THROW(
+    log->FoldTail(
+      end, [](std::span<uint8_t> payload) { return payload; }, refuse),
+    std::runtime_error);
+  EXPECT_EQ(log->TailBytes(), kPayload);
+  EXPECT_EQ(log->HistoryBytes(), 0);
 }
 
 TEST_F(LogTest, AFoldAfterASnapshotTookTheTailCompactsNothing) {

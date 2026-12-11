@@ -20,23 +20,21 @@
 
 #include "connector/duckdb_physical_search_insert.h"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
 #include <bitset>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/drop_info.hpp>
-#include <duckdb/planner/operator/logical_insert.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/planner/operator/logical_insert.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
@@ -89,9 +87,9 @@ struct SearchInsertLocalState : duckdb::LocalSinkState {
 struct SearchUpsertLocalState final : SearchInsertLocalState {
   duckdb::SelectionVector kept{STANDARD_VECTOR_SIZE};
   irs::DocRemovalBuilder replaced;
-  search::UnitRows unit_rows;
+  search::SegmentRows segment_rows;
   search::ConflictArbiter::Scratch conflict;
-  std::optional<search::UnitPatchBuilder> patches;
+  std::optional<search::SegmentPatchBuilder> patches;
 };
 
 void ReportProgress(duckdb::ExecutionContext& context,
@@ -202,8 +200,8 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
   }
   ReportProgress(context, chunk);
   if (_table) {
-    duckdb::DataTable::VerifyRowConstraints(context.client, *_table,
-                                            _constraints, chunk);
+    duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, *_table,
+                                                    _constraints, chunk);
   }
   AppendRows(context, gstate, lstate, chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;
@@ -326,8 +324,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   auto& gstate = input.global_state.Cast<SearchUpsertGlobalState>();
   auto& lstate = input.local_state.Cast<SearchUpsertLocalState>();
   ReportProgress(context, chunk);
-  duckdb::DataTable::VerifyRowConstraints(context.client, *_table, _constraints,
-                                          chunk);
+  duckdb::TableCatalogEntry::VerifyRowConstraints(context.client, *_table,
+                                                  _constraints, chunk);
   const auto& column_ids = gstate.table.column_ids;
   if (!_replace) {
     const auto kept =
@@ -345,19 +343,19 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     gstate.arbiter->Replace(
       chunk, column_ids,
       [&](duckdb::idx_t, const search::KeyHolder& holder) {
-        lstate.replaced.Add(static_cast<uint32_t>(holder.unit), holder.doc);
+        lstate.replaced.Add(static_cast<uint32_t>(holder.segment), holder.doc);
       },
       lstate.conflict);
     AppendRows(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  auto& order = lstate.unit_rows.order;
+  auto& order = lstate.segment_rows.order;
   order.clear();
   gstate.arbiter->Replace(
     chunk, column_ids,
     [&](duckdb::idx_t row, const search::KeyHolder& holder) {
       order.emplace_back(
-        MakeRowPosition(static_cast<uint32_t>(holder.unit), holder.doc),
+        MakeRowPosition(static_cast<uint32_t>(holder.segment), holder.doc),
         static_cast<duckdb::sel_t>(row));
     },
     lstate.conflict);
@@ -373,28 +371,11 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   for (const auto& [position, row] : order) {
     patched_rows.set(row);
   }
-  if (!_patched.empty()) {
-    absl::c_sort(order);
-    if (!lstate.patches) {
-      std::vector<search::UnitPatchBuilder::Column> columns;
-      columns.reserve(_patched.size());
-      for (const auto& column : _patched) {
-        columns.push_back({.field = column.field, .type = column.type});
-      }
-      lstate.patches.emplace(std::move(columns));
-    }
-    search::ForEachUnitRows(gstate.sdb_txn->SearchTxn().PinnedReader(
-                              context.client, *gstate.table.store),
-                            lstate.unit_rows,
-                            [&](uint64_t unit, std::span<const uint64_t> rows,
-                                const duckdb::SelectionVector& sel) {
-                              lstate.patches->Add(unit, rows, [&](size_t c) {
-                                return duckdb::Vector{
-                                  chunk.data[_patched[c].input], sel,
-                                  rows.size()};
-                              });
-                            });
-  }
+  search::PatchSegmentRows(lstate.patches, _patched,
+                           gstate.sdb_txn->SearchTxn()
+                             .PinnedVersion(context.client, *gstate.table.store)
+                             .Segments(),
+                           lstate.segment_rows, chunk);
   duckdb::idx_t inserted = 0;
   for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
     if (!patched_rows[row]) {

@@ -1,0 +1,162 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+
+# description: Test inet type
+
+# host
+query
+SELECT host(INET '127.0.0.1/17')
+----
+host
+127.0.0.1
+
+# we support auto-cast from string literals to inet
+query
+SELECT host('127.0.0.1/17')
+----
+host
+127.0.0.1
+
+# we don't support auto-casting of VARCHAR to INET
+statement error No function matches
+SELECT host(a) from (values ('127.0.0.1/17')) t(a);
+
+query
+SELECT family('127.0.0.1/17');
+----
+family
+4
+
+# netmask
+query
+SELECT netmask(INET '192.168.1.5/32')
+----
+netmask
+255.255.255.255
+
+query
+SELECT netmask(INET '192.168.1.5/24')
+----
+netmask
+255.255.255.0
+
+query
+SELECT netmask(INET '192.168.1.5/16')
+----
+netmask
+255.255.0.0
+
+query
+SELECT netmask(INET '192.168.1.5/8')
+----
+netmask
+255.0.0.0
+
+query
+SELECT netmask(INET '192.168.1.5/0')
+----
+netmask
+0.0.0.0
+
+# network
+query
+SELECT network(INET '192.168.1.5/24')
+----
+network
+192.168.1.0/24
+
+query
+SELECT network(INET '192.168.1.5/16')
+----
+network
+192.168.0.0/16
+
+# broadcast
+query
+SELECT broadcast(INET '192.168.1.5/24')
+----
+broadcast
+192.168.1.255/24
+
+query
+SELECT broadcast(INET '192.168.1.5/16')
+----
+broadcast
+192.168.255.255/16
+
+# broadcast result should equal the equivalent directly-parsed address
+query
+SELECT broadcast(INET '192.168.1.5/24') = INET '192.168.1.255/24';
+----
+?column?
+t
+
+# broadcast result should sort correctly
+query
+SELECT broadcast(INET '192.168.1.5/24') > INET '0.0.0.1';
+----
+?column?
+t
+
+# broadcast of /0 should work
+query
+SELECT broadcast(INET '10.0.0.1/0')
+----
+broadcast
+255.255.255.255/0
+
+# subtract
+query
+SELECT INET '127.0.0.255' - 32;
+----
+?column?
+127.0.0.223
+
+query
+SELECT INET '127.0.0.255' + 0;
+----
+?column?
+127.0.0.255
+
+query
+SELECT INET '127.0.0.31' - 32;
+----
+?column?
+126.255.255.255
+
+query
+SELECT INET '127.0.0.31' - -32;
+----
+?column?
+127.0.0.63
+
+statement error
+SELECT INET '0.0.0.0' - 32;
+----
+db error: ERROR: result is out of range
+
+
+query
+SELECT INET '255.255.255.254' + 1;
+----
+?column?
+255.255.255.255
+
+query
+SELECT INET '0.0.0.0' + 0;
+----
+?column?
+0.0.0.0
+
+statement error
+select INET '255.255.255.255' + 1
+----
+db error: ERROR: result is out of range
+
+
+query rowsort
+SELECT * FROM (VALUES (netmask('10.10.10.1/12')), (broadcast('10.10.10.2/8')), (network('10.10.10.3')));
+----
+column1
+10.10.10.3
+10.255.255.255/8
+255.240.0.0

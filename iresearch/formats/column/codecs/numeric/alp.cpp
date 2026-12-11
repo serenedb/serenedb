@@ -28,19 +28,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/planner/filter/zonemap_checker.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -60,9 +59,14 @@
 namespace irs::codecs {
 namespace {
 
+using alp::AlpTypedConstants;
+using alp::kEncodingUpperLimit;
 using alp::kExceptionPositionSize;
 using alp::kExceptionsCountSize;
+using alp::kFactArr;
+using alp::kMaxCombinations;
 using alp::kMetadataPointerSize;
+using alp::kSamplingEarlyExitThreshold;
 using alp::kVectorSize;
 using duckdb::idx_t;
 
@@ -75,106 +79,8 @@ constexpr uint32_t kBitWidthSize = sizeof(uint8_t);
 constexpr uint32_t kVectorHeaderSize =
   kExponentSize + kFactorSize + kExceptionsCountSize + kForSize + kBitWidthSize;
 constexpr uint8_t kMaxBitWidth = sizeof(uint64_t) * 8;
-constexpr idx_t kSamplingEarlyExitThreshold = 2;
-constexpr double kEncodingUpperLimit = 9223372036854774784.0;
 constexpr double kEncodingLowerLimit = -9223372036854774784.0;
 constexpr auto kEncodedUpperLimit = static_cast<int64_t>(kEncodingUpperLimit);
-constexpr size_t kMaxCombinations = 5;
-
-constexpr int64_t kFactArr[] = {
-  1,
-  10,
-  100,
-  1000,
-  10000,
-  100000,
-  1000000,
-  10000000,
-  100000000,
-  1000000000,
-  10000000000,
-  100000000000,
-  1000000000000,
-  10000000000000,
-  100000000000000,
-  1000000000000000,
-  10000000000000000,
-  100000000000000000,
-  1000000000000000000,
-};
-
-template<typename T>
-struct AlpTypedConstants;
-
-template<>
-struct AlpTypedConstants<float> {
-  static constexpr float kMagicNumber = 12582912.0F;
-  static constexpr uint8_t kMaxExponent = 10;
-  static constexpr float kExpArr[] = {
-    1.0F,         10.0F,         100.0F,         1000.0F,
-    10000.0F,     100000.0F,     1000000.0F,     10000000.0F,
-    100000000.0F, 1000000000.0F, 10000000000.0F,
-  };
-  static constexpr float kFracArr[] = {
-    1.0F,      0.1F,       0.01F,       0.001F,       0.0001F,       0.00001F,
-    0.000001F, 0.0000001F, 0.00000001F, 0.000000001F, 0.0000000001F,
-  };
-};
-
-template<>
-struct AlpTypedConstants<double> {
-  static constexpr double kMagicNumber = 6755399441055744.0;
-  static constexpr uint8_t kMaxExponent = 18;
-  static constexpr double kExpArr[] = {
-    1.0,
-    10.0,
-    100.0,
-    1000.0,
-    10000.0,
-    100000.0,
-    1000000.0,
-    10000000.0,
-    100000000.0,
-    1000000000.0,
-    10000000000.0,
-    100000000000.0,
-    1000000000000.0,
-    10000000000000.0,
-    100000000000000.0,
-    1000000000000000.0,
-    10000000000000000.0,
-    100000000000000000.0,
-    1000000000000000000.0,
-    10000000000000000000.0,
-    100000000000000000000.0,
-    1000000000000000000000.0,
-    10000000000000000000000.0,
-    100000000000000000000000.0,
-  };
-  static constexpr double kFracArr[] = {
-    1.0,
-    0.1,
-    0.01,
-    0.001,
-    0.0001,
-    0.00001,
-    0.000001,
-    0.0000001,
-    0.00000001,
-    0.000000001,
-    0.0000000001,
-    0.00000000001,
-    0.000000000001,
-    0.0000000000001,
-    0.00000000000001,
-    0.000000000000001,
-    0.0000000000000001,
-    0.00000000000000001,
-    0.000000000000000001,
-    0.0000000000000000001,
-    0.00000000000000000001,
-  };
-};
 
 [[noreturn]] IRS_NO_INLINE void ThrowAlpVectorOutOfRange() {
   ThrowCorrupted("ALP", "vector exceeds its data range");
@@ -541,8 +447,8 @@ void Compress(const T* input_vector, idx_t n_values,
 template<typename T>
 void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
                 uint8_t vector_factor, uint8_t vector_exponent,
-                uint16_t exceptions_count, const T* exceptions,
-                const uint16_t* exceptions_positions,
+                uint16_t exceptions_count, duckdb::const_data_ptr_t exceptions,
+                duckdb::const_data_ptr_t exceptions_positions,
                 uint64_t frame_of_reference, uint8_t bit_width) {
   const AlpEncodingIndices encoding_indices{
     .exponent = vector_exponent,
@@ -585,7 +491,12 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
     }
   }
   for (idx_t i = 0; i < exceptions_count; ++i) {
-    output[exceptions_positions[i]] = exceptions[i];
+    const auto position =
+      duckdb::Load<uint16_t>(exceptions_positions + i * kExceptionPositionSize);
+    if (position >= count) [[unlikely]] {
+      ThrowAlpExceptionPositionOutOfRange(position, count);
+    }
+    output[position] = duckdb::Load<T>(exceptions + i * sizeof(T));
   }
 }
 
@@ -684,7 +595,12 @@ idx_t AlpAnalyzeChunks(ColumnDataCheckpointData& data) {
       kExponentSize + sizeof(T) * vector_to_compress.size();
     const idx_t compressed_size = RequiredSpace(analyze_state.compression_data);
     const idx_t vector_size =
-      compressed_size < uncompressed_size ? compressed_size : uncompressed_size;
+      compressed_size < uncompressed_size
+        ? alp::PackedPadding(
+            kMetadataPointerSize + current_bytes_used_in_segment,
+            kVectorHeaderSize) +
+            compressed_size
+        : uncompressed_size;
     if (duckdb::AlignValue(current_bytes_used_in_segment + vector_size) >
         kBlockSize - kMetadataPointerSize) {
       total_bytes_used += current_bytes_used_in_segment + kMetadataPointerSize;
@@ -772,7 +688,9 @@ class AlpCompressionState {
     const idx_t compressed_size = RequiredSpace(_compression_data);
     const bool should_compress = compressed_size < uncompressed_size;
     const idx_t vector_size =
-      should_compress ? compressed_size : uncompressed_size;
+      should_compress
+        ? alp::PackedPadding(UsedSpace(), kVectorHeaderSize) + compressed_size
+        : uncompressed_size;
 
     if (!HasEnoughSpace(vector_size)) {
       FlushSegment();
@@ -797,6 +715,10 @@ class AlpCompressionState {
   }
 
   void FlushCompressedVector() {
+    const auto padding = alp::PackedPadding(UsedSpace(), kVectorHeaderSize);
+    std::memset(_segment.Data() + UsedSpace(), 0, padding);
+    _data_bytes_used += padding;
+    _next_vector_byte_index_start = duckdb::NumericCast<uint32_t>(UsedSpace());
     auto* data_ptr = _segment.Data() + UsedSpace();
     duckdb::Store<uint8_t>(_compression_data.vector_encoding_indices.exponent,
                            data_ptr);
@@ -910,9 +832,6 @@ template<typename T>
 struct AlpVectorState {
   idx_t index = 0;
   T decoded_values[kVectorSize];
-  T exceptions[kVectorSize];
-  uint16_t exceptions_positions[kVectorSize];
-  uint64_t for_encoded[kVectorSize];
 };
 
 struct AlpVector {
@@ -1014,8 +933,7 @@ T* ResultValues(const AlpScanState<T>&, duckdb::Vector& result) {
 
 template<typename T>
 void LoadVector(AlpScanState<T>& state, T* value_buffer) {
-  auto& vector_state = *state.vector_state;
-  vector_state.index = 0;
+  state.vector_state->index = 0;
 
   const idx_t vector_size =
     std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
@@ -1025,29 +943,10 @@ void LoadVector(AlpScanState<T>& state, T* value_buffer) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;
   }
-
-  static_assert(sizeof(vector_state.for_encoded) ==
-                kVectorSize * kMaxBitWidth / 8);
-  std::memcpy(vector_state.for_encoded, vector.packed,
-              duckdb::BitpackingPrimitives::GetRequiredSize(vector_size,
-                                                            vector.bit_width));
-  std::memcpy(vector_state.exceptions, vector.exceptions,
-              vector.exceptions_count * sizeof(T));
-  std::memcpy(vector_state.exceptions_positions, vector.positions,
-              vector.exceptions_count * kExceptionPositionSize);
-  for (idx_t i = 0; i < vector.exceptions_count; ++i) {
-    if (vector_state.exceptions_positions[i] >= vector_size) {
-      ThrowAlpExceptionPositionOutOfRange(vector_state.exceptions_positions[i],
-                                          vector_size);
-    }
-  }
-
-  Decompress<T>(
-    reinterpret_cast<duckdb::const_data_ptr_t>(vector_state.for_encoded),
-    value_buffer, vector_size, vector.factor, vector.exponent,
-    vector.exceptions_count, vector_state.exceptions,
-    vector_state.exceptions_positions, vector.frame_of_reference,
-    vector.bit_width);
+  alp::CheckPackedAlignment(state.layout, vector.packed, "ALP");
+  Decompress<T>(vector.packed, value_buffer, vector_size, vector.factor,
+                vector.exponent, vector.exceptions_count, vector.exceptions,
+                vector.positions, vector.frame_of_reference, vector.bit_width);
 }
 
 template<typename T>
@@ -1187,9 +1086,10 @@ constexpr DecompressionFunction kDecompression{
 
 template<typename T>
 constexpr Codec kCodec{
-  .type = CodecType::Alp,
-  .compression =
-    {&kSampled<CodecType::Alp, AlpAnalyzeChunks<T>, AlpCompressChunks<T>>, 1},
+  .type = duckdb::CompressionType::COMPRESSION_ALP,
+  .compression = {&kSampled<duckdb::CompressionType::COMPRESSION_ALP,
+                            AlpAnalyzeChunks<T>, AlpCompressChunks<T>>,
+                  1},
   .decompression = kDecompression<T>,
 };
 

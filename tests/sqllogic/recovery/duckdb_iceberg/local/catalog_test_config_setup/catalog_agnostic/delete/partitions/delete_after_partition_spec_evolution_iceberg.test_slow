@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: A delete against a data file written under a previous partition spec must go into a manifest declaring that spec, so that reads still see the delete partition and the data partition as equal
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution (id INT, ts TIMESTAMP, val VARCHAR)
+PARTITIONED BY (day(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution VALUES
+    (1, '2021-05-01 09:00:00'::TIMESTAMP, 'a'),
+    (2, '2021-05-01 10:30:00'::TIMESTAMP, 'b');
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution SET PARTITIONED BY (hour(ts));
+
+# The predicate is on a non-partition column, so the whole data file is scanned and the delete takes
+# the row-level path. The data file it targets was written under the old spec.
+statement count 1
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution WHERE val = 'b';
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution ORDER BY id;
+----
+1	2021-05-01 09:00:00	a
+
+# The delete file is committed and live either way - what matters is that reads apply it.
+query
+SELECT count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution')
+WHERE content = 'POSITION_DELETES' AND status != 'DELETED';
+----
+1
+
+# Deleting the remaining row of a file written under the older spec must empty the table.
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution WHERE val = 'a';
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution;
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_after_spec_evolution;

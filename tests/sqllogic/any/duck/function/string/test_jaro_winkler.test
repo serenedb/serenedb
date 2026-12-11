@@ -198,15 +198,11 @@ statement ok
 create table test as select '0000' || range::varchar s from range(10000);
 
 # results should be the same regardless of the constant being first or second arg!
-# because of floating point arithmetic this is off slightly at smaller vector sizes
 
-query rowsort q0
-select avg(jaro_winkler_similarity('00000000', s)) from test;
+query I
+select count(*) from test where jaro_winkler_similarity('00000000', s) is distinct from jaro_winkler_similarity(s, '00000000');
 ----
-
-query rowsort q0
-select avg(jaro_winkler_similarity(s, '00000000')) from test;
-----
+0
 
 # Jaro similarity with flat inputs and per-row score cutoffs
 query rowsort

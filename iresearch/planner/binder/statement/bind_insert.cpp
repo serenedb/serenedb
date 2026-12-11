@@ -730,10 +730,13 @@ unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, 
 		update_action->column_order = node.column_order;
 		update_action->on_conflict_update = per_row;
 		if (on_conflict_info.set_info) {
-			for (auto &col : on_conflict_info.set_info->expressions) {
+			auto &set_info = *on_conflict_info.set_info;
+			for (idx_t i = 0; i < set_info.expressions.size(); i++) {
 				vector<identifier_set_t> lambda_params;
-				DoUpdateSetQualify(col, table_name, lambda_params);
-				CastProposedValues(col, columns);
+				DoUpdateSetQualify(set_info.expressions[i], table_name, lambda_params);
+				if (!set_info.expressions[i]->Equals(ColumnRefExpression(set_info.columns[i], "excluded"))) {
+					CastProposedValues(set_info.expressions[i], columns);
+				}
 			}
 			if (on_conflict_info.set_info->condition) {
 				vector<identifier_set_t> lambda_params;

@@ -41,8 +41,6 @@ void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan);
 
-void PushTsDictColumnFilters(duckdb::unique_ptr<duckdb::LogicalOperator>& op);
-
 void ClaimTsDictFilter(
   duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters,
   PlannedScan& scan, duckdb::ClientContext& context);

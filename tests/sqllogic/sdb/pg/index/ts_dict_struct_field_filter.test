@@ -1,0 +1,103 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY sff_words AS split_text(case := 'lower')
+
+
+statement ok
+CREATE TABLE sff(id INT PRIMARY KEY, sev VARCHAR NOT NULL, tier VARCHAR NOT NULL, svc VARCHAR NOT NULL,
+                 attrs STRUCT(region VARCHAR, zone INT), body VARCHAR NOT NULL)
+
+
+statement ok
+CREATE INDEX sff_idx ON sff USING inverted(sev, tier, body sff_words) INCLUDE (svc, attrs)
+
+
+statement ok
+INSERT INTO sff VALUES
+  (1, 'ERROR', 'gold', 'frontend', {'region': 'us', 'zone': 1}, 'disk failed'),
+  (2, 'INFO', 'gold', 'frontend', {'region': 'us', 'zone': 1}, 'all ok'),
+  (3, 'ERROR', 'iron', 'backend', {'region': 'eu', 'zone': 2}, 'net failed'),
+  (4, 'WARN', 'iron', 'frontend', {'region': 'us', 'zone': 2}, 'failed retry'),
+  (5, 'ERROR', 'zinc', 'frontend', {'region': 'us', 'zone': 1}, 'fine'),
+  (6, 'ERROR', 'gold', 'backend', {'region': 'us', 'zone': 1}, 'failed hard'),
+  (7, 'ERROR', 'lead', 'frontend', {'region': 'us', 'zone': 2}, 'failed again')
+
+
+query
+SELECT sev, count(*) AS n FROM sff_idx WHERE body @@ 'failed' AND (attrs).region = 'us' GROUP BY sev ORDER BY sev
+----
+sev	n
+ERROR	3
+WARN	1
+
+
+query
+SELECT sev, count(*) AS n FROM sff WHERE body LIKE '%failed%' AND (attrs).region = 'us' GROUP BY sev ORDER BY sev
+----
+sev	n
+ERROR	3
+WARN	1
+
+
+query
+SELECT sev, count(*) AS n FROM sff_idx WHERE body @@ 'failed' AND (attrs).region LIKE 'u%s' GROUP BY sev ORDER BY sev
+----
+sev	n
+ERROR	3
+WARN	1
+
+
+query
+EXPLAIN (FORMAT compact) SELECT sev, count(*) AS n FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region LIKE 'u%s' GROUP BY sev
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: ((attrs.region >= 'u') AND (attrs.region < 'v') AND (attrs.region ~~ 'u%s')); TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev
+      Index Filter:
+        Term {Field: body(string); Value: failed}
+
+
+query
+SELECT list_sort(ts_dict_agg(sev)) AS sevs FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region = 'us' AND svc LIKE 'fro%d'
+----
+sevs
+{ERROR,WARN}
+
+
+query
+SELECT list_sort(array_agg(DISTINCT sev)) AS sevs FROM sff
+WHERE body LIKE '%failed%' AND (attrs).region = 'us' AND svc LIKE 'fro%d'
+----
+sevs
+{ERROR,WARN}
+
+
+query
+SELECT list_sort(ts_dict_agg(sev)) AS sevs, list_sort(ts_dict_agg(tier)) AS tiers FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region = 'us' AND sev GLOB 'ERR*R'
+----
+sevs	tiers
+{ERROR}	{gold,lead}
+
+
+query
+SELECT list_sort(array_agg(DISTINCT sev)) AS sevs, list_sort(array_agg(DISTINCT tier)) AS tiers FROM sff
+WHERE body LIKE '%failed%' AND (attrs).region = 'us' AND sev GLOB 'ERR*R'
+----
+sevs	tiers
+{ERROR}	{gold,lead}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT ts_dict_agg(sev) AS sevs, ts_dict_agg(tier) AS tiers FROM sff_idx
+WHERE body @@ 'failed' AND (attrs).region = 'us' AND sev GLOB 'ERR*R'
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1, list(#2) FILTER (WHERE #3) Filter: #3
+  PROJECTION (est=0) Projections: sdb_inverted_index_term$sev, (sdb_inverted_index_term$sev IS NOT NULL), sdb_inverted_index_term$tier, (sdb_inverted_index_term$tier IS NOT NULL)
+    HASH_GROUP_BY (est=0) Groups: #0, #1
+      IRESEARCH_SCAN (est=1) Index: sff_idx; Lookup: search; Column Filter: (attrs.region = 'us'), (constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND constant_or_null(true, sev, 'ERR') AND (sev < 'ERS') AND (sev ~~~ 'ERR*R')); TsDict: sev, tier; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term$tier
+        Index Filter:
+          Term {Field: body(string); Value: failed}

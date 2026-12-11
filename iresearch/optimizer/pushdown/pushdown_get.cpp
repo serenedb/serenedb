@@ -108,6 +108,32 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 		}
 		barrier_filters.clear();
 	};
+	auto take_filters = [&]() {
+		vector<unique_ptr<Expression>> expressions;
+		expressions.reserve(filters.size());
+		for (auto &filter : filters) {
+			expressions.push_back(std::move(filter->filter));
+		}
+		filters.clear();
+		return expressions;
+	};
+	auto keep_filters = [&](vector<unique_ptr<Expression>> expressions) {
+		for (auto &expr : expressions) {
+			auto f = make_uniq<Filter>();
+			f->filter = std::move(expr);
+			f->ExtractBindings();
+			filters.push_back(std::move(f));
+		}
+	};
+	auto push_remaining_filters = [&]() {
+		restore_barrier_filters();
+		if (!get.function.pushdown_remaining_filters || filters.empty()) {
+			return;
+		}
+		auto expressions = take_filters();
+		get.function.pushdown_remaining_filters(get, expressions);
+		keep_filters(std::move(expressions));
+	};
 
 	bool has_parameters = false;
 	if (get.function.pushdown_complex_filter || get.function.filter_pushdown) {
@@ -126,12 +152,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 	const bool assigns_ordinality = get.ordinality_idx.IsValid();
 	if (get.function.pushdown_complex_filter && !assigns_ordinality) {
 		// for the remaining filters, check if we can push any of them into the scan as well
-		vector<unique_ptr<Expression>> expressions;
-		expressions.reserve(filters.size());
-		for (auto &filter : filters) {
-			expressions.push_back(std::move(filter->filter));
-		}
-		filters.clear();
+		auto expressions = take_filters();
 
 		get.function.pushdown_complex_filter(optimizer.context, get, get.bind_data.get(), expressions);
 
@@ -139,16 +160,11 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 			require_rebind();
 		}
 		if (expressions.empty()) {
-			restore_barrier_filters();
+			push_remaining_filters();
 			return PushFinalFilters(std::move(op));
 		}
 		// re-generate the filters
-		for (auto &expr : expressions) {
-			auto f = make_uniq<Filter>();
-			f->filter = std::move(expr);
-			f->ExtractBindings();
-			filters.push_back(std::move(f));
-		}
+		keep_filters(std::move(expressions));
 	} else {
 		require_rebind();
 	}
@@ -159,7 +175,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 	if (get.table_filters.HasFilters() || !get.function.filter_pushdown || requires_partial_pushdown ||
 	    assigns_ordinality) {
 		// these filters cannot be pushed into the scan: push a LogicalFilter on top
-		restore_barrier_filters();
+		push_remaining_filters();
 		return FinishPushdown(std::move(op));
 	}
 	if (PushFilters() == FilterResult::UNSATISFIABLE) {
@@ -217,7 +233,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(unique_ptr<LogicalOperat
 	}
 
 	PushdownBarrierFilters(get, barrier_filters);
-	restore_barrier_filters();
+	push_remaining_filters();
 
 	//! Now we try to pushdown the remaining filters to perform zonemap checking
 	return FinishPushdown(std::move(op));

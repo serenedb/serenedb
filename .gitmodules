@@ -84,10 +84,6 @@
 	path = third_party/snappy
 	url = https://github.com/serenedb/snappy.git
 	shallow = true
-[submodule "third_party/curl"]
-	path = third_party/curl
-	url = https://github.com/serenedb/curl.git
-	shallow = true
 [submodule "third_party/postgres"]
 	path = third_party/postgres
 	url = https://github.com/serenedb/postgres.git
@@ -119,10 +115,6 @@
 [submodule "third_party/brotli"]
 	path = third_party/brotli
 	url = https://github.com/serenedb/brotli.git
-	shallow = true
-[submodule "third_party/azure-sdk-for-cpp"]
-	path = third_party/azure-sdk-for-cpp
-	url = https://github.com/serenedb/azure-sdk-for-cpp.git
 	shallow = true
 [submodule "third_party/libxml2"]
 	path = third_party/libxml2

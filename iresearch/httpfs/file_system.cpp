@@ -196,11 +196,15 @@ void QueryState::Forget(const std::string& path) {
 }
 
 void QueryState::QueryEnd(duckdb::ClientContext&) {
-  for (auto& requests : stats.requests) {
-    requests.store(0, std::memory_order_relaxed);
+  for (auto* counters : {&stats, &azure}) {
+    for (auto& requests : counters->requests) {
+      requests.store(0, std::memory_order_relaxed);
+    }
+    counters->bytes_sent.store(0, std::memory_order_relaxed);
+    counters->bytes_received.store(0, std::memory_order_relaxed);
   }
-  stats.bytes_sent.store(0, std::memory_order_relaxed);
-  stats.bytes_received.store(0, std::memory_order_relaxed);
+  stats_used.store(false, std::memory_order_relaxed);
+  azure_used.store(false, std::memory_order_relaxed);
   absl::MutexLock lock{&_mutex};
   _files.clear();
 }
@@ -210,27 +214,41 @@ void QueryState::WriteProfilingInformation(std::ostream& out) {
   auto line = [&](std::string_view text) {
     out << "││" << duckdb::QueryProfiler::DrawPadded(text, kWidth) << "││\n";
   };
-  auto count = [&](http::Method method) {
-    return stats.requests[static_cast<size_t>(method)].load(
-      std::memory_order_relaxed);
+  auto box = [&](std::string_view title, const http::Stats& counters,
+                 size_t methods) {
+    auto count = [&](http::Method method) {
+      return counters.requests[static_cast<size_t>(method)].load(
+        std::memory_order_relaxed);
+    };
+    out << "┌─────────────────────────────────────┐\n";
+    out << "│┌───────────────────────────────────┐│\n";
+    line(title);
+    out << "││                                   ││\n";
+    line("in: " + duckdb::StringUtil::BytesToHumanReadableString(
+                    counters.bytes_received.load(std::memory_order_relaxed)));
+    line("out: " + duckdb::StringUtil::BytesToHumanReadableString(
+                     counters.bytes_sent.load(std::memory_order_relaxed)));
+    constexpr std::pair<std::string_view, http::Method> kRows[] = {
+      {"#HEAD: ", http::Method::Head},
+      {"#GET: ", http::Method::Get},
+      {"#PUT: ", http::Method::Put},
+      {"#POST: ", http::Method::Post},
+      {"#DELETE: ", http::Method::Delete},
+      {"#OPTIONS: ", http::Method::Options},
+      {"#PATCH: ", http::Method::Patch},
+    };
+    for (size_t i = 0; i != methods; ++i) {
+      line(absl::StrCat(kRows[i].first, count(kRows[i].second)));
+    }
+    out << "│└───────────────────────────────────┘│\n";
+    out << "└─────────────────────────────────────┘\n";
   };
-  out << "┌─────────────────────────────────────┐\n";
-  out << "│┌───────────────────────────────────┐│\n";
-  line("HTTPFS HTTP Stats");
-  out << "││                                   ││\n";
-  line("in: " + duckdb::StringUtil::BytesToHumanReadableString(
-                  stats.bytes_received.load(std::memory_order_relaxed)));
-  line("out: " + duckdb::StringUtil::BytesToHumanReadableString(
-                   stats.bytes_sent.load(std::memory_order_relaxed)));
-  line(absl::StrCat("#HEAD: ", count(http::Method::Head)));
-  line(absl::StrCat("#GET: ", count(http::Method::Get)));
-  line(absl::StrCat("#PUT: ", count(http::Method::Put)));
-  line(absl::StrCat("#POST: ", count(http::Method::Post)));
-  line(absl::StrCat("#DELETE: ", count(http::Method::Delete)));
-  line(absl::StrCat("#OPTIONS: ", count(http::Method::Options)));
-  line(absl::StrCat("#PATCH: ", count(http::Method::Patch)));
-  out << "│└───────────────────────────────────┘│\n";
-  out << "└─────────────────────────────────────┘\n";
+  if (stats_used.load(std::memory_order_relaxed)) {
+    box("HTTPFS HTTP Stats", stats, 7);
+  }
+  if (azure_used.load(std::memory_order_relaxed)) {
+    box("Azure HTTP Stats", azure, 4);
+  }
 }
 
 bool MetadataCache::Find(const std::string& path, ObjectMeta& meta) {
@@ -384,6 +402,12 @@ void RemoteFileSystem::Forget(std::string_view path) {
   }
 }
 
+http::Stats* RemoteFileSystem::StatsOf(
+  QueryState& query, duckdb::optional_ptr<duckdb::FileOpener>) {
+  query.stats_used.store(true, std::memory_order_relaxed);
+  return &query.stats;
+}
+
 bool RemoteFileSystem::ProbeWithRange(const Failure& failure) const {
   return failure.status != 404 && failure.status != 301;
 }
@@ -445,7 +469,7 @@ void RemoteFileSystem::Configure(
   }
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
-  handle.store->MutableOptions().stats = &handle.query->stats;
+  handle.store->MutableOptions().stats = StatsOf(*handle.query, opener);
   if (context) {
     handle.logger = context->logger;
   } else if (db) {
@@ -528,7 +552,7 @@ void RemoteFileSystem::Initialize(
     return;
   }
   Finalize(handle);
-  if (reading && !handle.metadata_only) {
+  if (reading && !handle.metadata_only && !handle.meta.directory) {
     const auto size = handle.meta.size;
     if (size == 0 || (size < handle.download_threshold) ||
         handle.full_download) {
@@ -577,6 +601,7 @@ void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
     bool OnHead(const http::Head& head) {
       ReadMeta(head, meta);
       meta.version = handle.store->VersionOf(head.headers);
+      meta.directory = handle.store->Directory(handle.key, head.headers);
       meta.valid_until =
         FreshUntil(head.headers, requested, handle.store->Options());
       return true;
@@ -1012,9 +1037,51 @@ void RemoteFileSystem::ReadAt(RemoteHandle& handle,
 
 void RemoteFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
                             int64_t nr_bytes, duckdb::idx_t location) {
+  auto& remote = handle.Cast<RemoteHandle>();
+  if (remote.read_buffer_size != 0 && nr_bytes > 0 &&
+      !remote.flags.RequireParallelAccess() && !remote.flags.DirectIO()) {
+    ReadBuffered(remote, static_cast<char*>(buffer),
+                 static_cast<uint64_t>(nr_bytes), location);
+    return;
+  }
   const duckdb::FileReadTarget target{static_cast<duckdb::data_ptr_t>(buffer),
                                       static_cast<duckdb::idx_t>(nr_bytes)};
-  ReadAt(handle.Cast<RemoteHandle>(), {&target, 1}, location, nullptr);
+  ReadAt(remote, {&target, 1}, location, nullptr);
+}
+
+void RemoteFileSystem::ReadBuffered(RemoteHandle& handle, char* out,
+                                    uint64_t size, uint64_t location) {
+  absl::MutexLock lock{&handle.buffer_mutex};
+  for (uint64_t done = 0; done < size;) {
+    const auto position = location + done;
+    if (position >= handle.buffer_start && position < handle.buffer_end) {
+      const auto count = std::min(handle.buffer_end - position, size - done);
+      std::memcpy(out + done,
+                  handle.read_buffer.get() + (position - handle.buffer_start),
+                  count);
+      done += count;
+      continue;
+    }
+    const auto length = handle.meta.size;
+    const auto fill = position < length
+                        ? std::min(handle.read_buffer_size, length - position)
+                        : 0;
+    if (size - done >= fill) {
+      const duckdb::FileReadTarget target{
+        reinterpret_cast<duckdb::data_ptr_t>(out + done), size - done};
+      ReadAt(handle, {&target, 1}, position, nullptr);
+      return;
+    }
+    if (!handle.read_buffer) {
+      handle.read_buffer =
+        std::make_unique_for_overwrite<char[]>(handle.read_buffer_size);
+    }
+    const duckdb::FileReadTarget target{
+      reinterpret_cast<duckdb::data_ptr_t>(handle.read_buffer.get()), fill};
+    ReadAt(handle, {&target, 1}, position, nullptr);
+    handle.buffer_start = position;
+    handle.buffer_end = position + fill;
+  }
 }
 
 void RemoteFileSystem::ReadScattered(
@@ -1039,9 +1106,7 @@ int64_t RemoteFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
   }
   const auto size =
     std::min<uint64_t>(length - remote.cursor, static_cast<uint64_t>(nr_bytes));
-  const duckdb::FileReadTarget target{static_cast<duckdb::data_ptr_t>(buffer),
-                                      size};
-  ReadAt(remote, {&target, 1}, remote.cursor, nullptr);
+  Read(handle, buffer, static_cast<int64_t>(size), remote.cursor);
   remote.cursor += size;
   return static_cast<int64_t>(size);
 }

@@ -8,7 +8,7 @@ usage() {
 bench_remote_fs.sh -- remote file read/write benchmark: serenedb shell vs upstream duckdb CLI.
 
 Engines (BRFS_ENGINES):
-  sdb               serenedb shell (patched httpfs, curl-only; azure routed through duckdb's HTTPUtil)
+  sdb               serenedb shell (its own HTTP client for every backend)
   duckdb-curl       duckdb CLI, SET httpfs_client_implementation='curl'    (s3/http backends)
   duckdb-azure-sdk  duckdb CLI, Azure SDK transport (libcurl on Linux)     (az backend)
 

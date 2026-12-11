@@ -498,6 +498,33 @@ bool Changed(const duckdb::KeyValueSecret& before,
   return false;
 }
 
+void RegisterType(duckdb::ExtensionLoader& loader, const char* name) {
+  duckdb::SecretType type;
+  type.name = duckdb::Identifier{name};
+  type.deserializer =
+    duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
+  type.default_provider = "config";
+  type.extension = "httpfs";
+  loader.RegisterSecretType(type);
+}
+
+}  // namespace
+
+absl::Mutex& SecretRefreshMutex() {
+  static absl::NoDestructor<absl::Mutex> mutex;
+  return *mutex;
+}
+
+bool Expiring(int64_t expiration_ms) {
+  return NowMs() + kRefreshMarginMs >= expiration_ms;
+}
+
+bool Expiring(const duckdb::KeyValueSecret& secret) {
+  duckdb::Value expiration;
+  return secret.TryGetValue("expiration_epoch_ms", expiration) &&
+         !expiration.IsNull() && Expiring(expiration.GetValue<int64_t>());
+}
+
 bool RefreshSecret(duckdb::ClientContext& context,
                    const duckdb::SecretEntry& entry) {
   const auto& secret = entry.secret->Cast<duckdb::KeyValueSecret>();
@@ -526,27 +553,6 @@ bool RefreshSecret(duckdb::ClientContext& context,
   }
 }
 
-void RegisterType(duckdb::ExtensionLoader& loader, const char* name) {
-  duckdb::SecretType type;
-  type.name = duckdb::Identifier{name};
-  type.deserializer =
-    duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
-  type.default_provider = "config";
-  type.extension = "httpfs";
-  loader.RegisterSecretType(type);
-}
-
-}  // namespace
-
-absl::Mutex& SecretRefreshMutex() {
-  static absl::NoDestructor<absl::Mutex> mutex;
-  return *mutex;
-}
-
-bool Expiring(int64_t expiration_ms) {
-  return NowMs() + kRefreshMarginMs >= expiration_ms;
-}
-
 bool RefreshSecrets(duckdb::ClientContext& context, std::string_view path,
                     bool expiring_only) {
   auto transaction =
@@ -559,14 +565,9 @@ bool RefreshSecrets(duckdb::ClientContext& context, std::string_view path,
     if (!match.HasMatch()) {
       continue;
     }
-    if (expiring_only) {
-      const auto& secret =
-        match.secret_entry->secret->Cast<duckdb::KeyValueSecret>();
-      duckdb::Value expiration;
-      if (!secret.TryGetValue("expiration_epoch_ms", expiration) ||
-          expiration.IsNull() || !Expiring(expiration.GetValue<int64_t>())) {
-        continue;
-      }
+    if (expiring_only &&
+        !Expiring(match.secret_entry->secret->Cast<duckdb::KeyValueSecret>())) {
+      continue;
     }
     refreshed |= RefreshSecret(context, *match.secret_entry);
   }

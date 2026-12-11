@@ -2,7 +2,6 @@
 
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -18,6 +17,7 @@
 #endif
 
 #include <absl/strings/str_cat.h>
+#include <sys/resource.h>
 #include <cinttypes>
 #include <cstdio>
 
@@ -507,6 +507,21 @@ idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem &fs) {
 #endif
 }
 
+idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
+	if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
+		return options.http_client_pool_capacity;
+	}
+	auto &fs = *file_system;
+	auto capacity = MinValue<idx_t>(MaxValue<idx_t>(2 * GetSystemMaxThreads(fs), 16), 256);
+	capacity = MaxValue<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads(fs)
+	                                                       : NumericCast<idx_t>(async_threads));
+	struct rlimit limit;
+	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
+		capacity = MinValue<idx_t>(capacity, MaxValue<idx_t>(limit.rlim_cur / 8, 1));
+	}
+	return capacity;
+}
+
 idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
 	// System memory detection
 	auto memory = FileSystem::GetAvailableMemory();
@@ -818,22 +833,6 @@ bool DBConfig::CanAccessFile(const string &input_path, FileType type) {
 	}
 	D_ASSERT(StringUtil::EndsWith(prefix, "/"));
 	return true;
-}
-
-void DBConfig::SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util) {
-	http_transport_manager->SetHTTPUtil(new_http_util);
-}
-
-HTTPUtil &DBConfig::GetHTTPUtil() const {
-	return http_transport_manager->GetHTTPUtil();
-}
-
-HTTPTransportManager &DBConfig::GetHTTPTransportManager() {
-	return *http_transport_manager;
-}
-
-const HTTPTransportManager &DBConfig::GetHTTPTransportManager() const {
-	return *http_transport_manager;
 }
 
 } // namespace duckdb

@@ -14,7 +14,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/http/http_util.hpp"
 
 namespace duckdb {
 class DatabaseInstance;
@@ -42,9 +41,6 @@ public:
 
 	optional_ptr<DatabaseInstance> TryGetDatabase() override {
 		return &db;
-	}
-	HTTPUtil &GetHTTPUtil() override {
-		return HTTPUtil::Get(*TryGetDatabase());
 	}
 
 private:

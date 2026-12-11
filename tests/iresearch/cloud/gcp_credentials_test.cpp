@@ -33,6 +33,8 @@
 #include <iresearch/cloud/gcp/credentials.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 
@@ -98,6 +100,22 @@ std::shared_ptr<const cloud::Token> FreshDefault() {
 std::string Token(std::string_view value) {
   return Ok(absl::StrCat(R"({"access_token": ")", value,
                          R"(", "expires_in": 3599, "token_type": "Bearer"})"));
+}
+
+std::string Claim(std::string_view body, std::string_view name) {
+  const std::vector<std::string> parts =
+    absl::StrSplit(Form(body, "assertion"), '.');
+  std::string claims;
+  if (parts.size() != 3 || !absl::WebSafeBase64Unescape(parts[1], &claims)) {
+    return {};
+  }
+  auto parsed = cloud::Json::Parse(claims);
+  return parsed ? std::string{parsed->Text(name)} : std::string{};
+}
+
+std::string Execute(duckdb::Connection& connection, const std::string& sql) {
+  auto result = connection.Query(sql);
+  return result->HasError() ? result->GetError() : std::string{};
 }
 
 TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
@@ -227,6 +245,100 @@ TEST(GcpCredentialsTest, AsksTheMetadataServer) {
   auto token = FreshDefault();
   ASSERT_TRUE(token);
   EXPECT_EQ(token->value, "ya29.metadata");
+}
+
+TEST(GcpCredentialsTest, AuthorizesIcebergCatalogs) {
+  constexpr std::string_view kScopes =
+    "https://www.googleapis.com/auth/bigquery,"
+    "https://www.googleapis.com/auth/devstorage.read_only";
+  Environment env;
+  Directory directory;
+  Key key;
+  std::atomic<int> tokens = 0;
+  std::atomic<int> configs = 0;
+  Server server{[&](const std::string& head, const std::string& body) {
+    if (head.starts_with("POST /token ")) {
+      EXPECT_EQ(Claim(body, "iss"), "robot@project.iam.gserviceaccount.com");
+      EXPECT_EQ(Claim(body, "scope"),
+                absl::StrReplaceAll(kScopes, {{",", " "}}));
+      return Reply{Token(absl::StrCat("ya29.", ++tokens))};
+    }
+    if (head.starts_with("GET /computeMetadata/")) {
+      EXPECT_TRUE(absl::StrContains(
+        head,
+        "/token?scopes=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fbigquery%2C"
+        "https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdevstorage.read_only "))
+        << head;
+      return Reply{Token("ya29.metadata")};
+    }
+    EXPECT_TRUE(head.starts_with("GET /v1/config?warehouse=warehouse "))
+      << head;
+    EXPECT_TRUE(absl::StrContains(head, "\r\nx-goog-user-project: project\r\n"))
+      << head;
+    if (++configs == 1) {
+      EXPECT_TRUE(
+        absl::StrContains(head, "\r\nAuthorization: Bearer ya29.2\r\n"))
+        << head;
+      return Reply{"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"};
+    }
+    EXPECT_TRUE(absl::StrContains(head, "\r\nAuthorization: Bearer ya29.3\r\n"))
+      << head;
+    return Reply{Ok(R"({"defaults": {}, "overrides": {}})")};
+  }};
+  auto connection = Runtime::Get().CreateConnection();
+  EXPECT_EQ(
+    Execute(
+      *connection,
+      absl::StrCat(
+        "CREATE SECRET gcp_iceberg_key (TYPE ICEBERG, PROVIDER google, "
+        "CLIENT_EMAIL 'robot@project.iam.gserviceaccount.com', PRIVATE_KEY '",
+        key.pem, "', TOKEN_URI '", server.Url("/token"), "', OAUTH2_SCOPE '",
+        kScopes,
+        "', EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': 'project'})")),
+    "");
+  EXPECT_EQ(tokens.load(), 1);
+  EXPECT_EQ(
+    Execute(*connection,
+            absl::StrCat("ATTACH 'warehouse' AS gcp_iceberg (TYPE ICEBERG, "
+                         "URI '",
+                         server.Url(""),
+                         "', SECRET 'gcp_iceberg_key', "
+                         "ACCESS_DELEGATION_MODE 'none')")),
+    "");
+  EXPECT_EQ(tokens.load(), 3);
+  EXPECT_EQ(configs.load(), 2);
+  EXPECT_EQ(Execute(*connection, "DETACH gcp_iceberg"), "");
+  EXPECT_EQ(Execute(*connection, "DROP SECRET gcp_iceberg_key"), "");
+
+  EXPECT_TRUE(absl::StrContains(
+    Execute(*connection,
+            "CREATE SECRET gcp_iceberg_half (TYPE ICEBERG, PROVIDER google, "
+            "CLIENT_EMAIL 'robot@project.iam.gserviceaccount.com')"),
+    "require both 'client_email' and 'private_key'"));
+  EXPECT_TRUE(absl::StrContains(
+    Execute(
+      *connection,
+      absl::StrCat("CREATE SECRET gcp_iceberg_uri (TYPE ICEBERG, PROVIDER "
+                   "google, TOKEN_URI '",
+                   server.Url("/token"), "')")),
+    "'token_uri' belongs to a service account key"));
+
+  env.Unset("GOOGLE_APPLICATION_CREDENTIALS");
+  env.Set("CLOUDSDK_CONFIG", directory.Path("none"));
+  env.Set("GCE_METADATA_HOST", server.Url("").substr(7));
+  EXPECT_EQ(Execute(*connection,
+                    absl::StrCat("CREATE SECRET gcp_iceberg_vm (TYPE ICEBERG, "
+                                 "PROVIDER google, OAUTH2_SCOPE '",
+                                 kScopes, "')")),
+            "");
+  EXPECT_EQ(Execute(*connection, "DROP SECRET gcp_iceberg_vm"), "");
+  env.Set("GCE_METADATA_HOST", "127.0.0.1:1");
+  EXPECT_TRUE(absl::StrContains(
+    Execute(*connection,
+            "CREATE SECRET gcp_iceberg_none (TYPE ICEBERG, PROVIDER google, "
+            "OAUTH2_SCOPE "
+            "'https://www.googleapis.com/auth/cloud-platform.read-only')"),
+    "No Google credentials found"));
 }
 
 }  // namespace

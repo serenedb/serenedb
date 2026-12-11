@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         aws/credentials.cpp
         aws/sigv4.cpp
+        azure/credentials.cpp
         command.cpp
         gcp/credentials.cpp
         json.cpp

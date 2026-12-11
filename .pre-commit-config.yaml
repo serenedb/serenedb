@@ -13,7 +13,6 @@ exclude: |
     arrow|
     autocomplete|
     avro|
-    azure|
     catalog|
     clickhouse|
     common|

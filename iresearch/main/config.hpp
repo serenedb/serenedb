@@ -57,8 +57,6 @@ class StorageExtension;
 class ExtensionCallback;
 class SecretManager;
 class EncryptionUtil;
-class HTTPTransportManager;
-class HTTPUtil;
 class ExtensionCallbackManager;
 class TypeManager;
 class AttachedDatabase;
@@ -273,6 +271,7 @@ public:
 	DUCKDB_API IndexTypeSet &GetIndexTypes();
 	static idx_t GetSystemMaxThreads(FileSystem &fs);
 	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
+	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
 	static idx_t GetSystemAvailableMemory(FileSystem &fs);
 	static optional_idx ParseMemoryLimitSlurm(const string &arg);
 	void SetDefaultMaxMemory();
@@ -302,11 +301,6 @@ public:
 	ExtensionCallbackManager &GetCallbackManager();
 	const ExtensionCallbackManager &GetCallbackManager() const;
 
-	void SetHTTPUtil(const shared_ptr<HTTPUtil> &new_http_util);
-	HTTPUtil &GetHTTPUtil() const;
-	DUCKDB_API HTTPTransportManager &GetHTTPTransportManager();
-	DUCKDB_API const HTTPTransportManager &GetHTTPTransportManager() const;
-
 private:
 	mutable mutex config_lock;
 	//! Guards allowed_paths and allowed_directories, which a running instance can extend while files are being opened
@@ -320,8 +314,6 @@ private:
 	unique_ptr<IndexTypeSet> index_types;
 	unique_ptr<ExtensionCallbackManager> callback_manager;
 	bool is_user_config = true;
-	//! HTTP provider publication and bounded client ownership
-	unique_ptr<HTTPTransportManager> http_transport_manager;
 };
 
 } // namespace duckdb

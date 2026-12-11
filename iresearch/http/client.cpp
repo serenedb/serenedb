@@ -48,7 +48,7 @@ namespace {
 constexpr size_t kHeadLimit = 64 * 1024;
 constexpr size_t kBufferSize = 16 * 1024;
 constexpr uint32_t kMaxRedirects = 30;
-constexpr size_t kIdlePerOrigin = 256;
+constexpr size_t kDefaultPoolCapacity = 256;
 constexpr auto kIdleLimit = std::chrono::seconds{60};
 constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
@@ -360,6 +360,8 @@ class Connection {
   std::string head;
   std::string error;
   Clock::time_point idle_since;
+  Connection* older = nullptr;
+  Connection* newer = nullptr;
   bool reusable = false;
 
   bool Open(const Url& url, const Options& options);
@@ -722,6 +724,7 @@ class Pool {
         }
         connection = std::move(it->second.back());
         it->second.pop_back();
+        Unlink(*connection);
       }
       if (now - connection->idle_since < kIdleLimit &&
           connection->stream.Alive()) {
@@ -734,18 +737,64 @@ class Pool {
     connection->idle_since = Clock::now();
     std::unique_ptr<Connection> evicted;
     absl::MutexLock lock{&_mutex};
-    auto& idle = _idle[connection->key];
-    if (idle.size() >= kIdlePerOrigin) {
-      evicted = std::move(idle.front());
-      idle.erase(idle.begin());
+    if (_count >= _capacity) {
+      evicted = EvictOldest();
     }
-    idle.push_back(std::move(connection));
+    Link(*connection);
+    _idle[connection->key].push_back(std::move(connection));
+  }
+
+  void Resize(size_t capacity) {
+    std::vector<std::unique_ptr<Connection>> evicted;
+    absl::MutexLock lock{&_mutex};
+    _capacity = std::max<size_t>(capacity, 1);
+    while (_count > _capacity) {
+      evicted.push_back(EvictOldest());
+    }
+  }
+
+  size_t Capacity() {
+    absl::MutexLock lock{&_mutex};
+    return _capacity;
   }
 
  private:
+  void Link(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    connection.older = _newest;
+    connection.newer = nullptr;
+    (_newest != nullptr ? _newest->newer : _oldest) = &connection;
+    _newest = &connection;
+    ++_count;
+  }
+
+  void Unlink(Connection& connection) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    (connection.older != nullptr ? connection.older->newer : _oldest) =
+      connection.newer;
+    (connection.newer != nullptr ? connection.newer->older : _newest) =
+      connection.older;
+    --_count;
+  }
+
+  std::unique_ptr<Connection> EvictOldest()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    auto it = _idle.find(_oldest->key);
+    auto& idle = it->second;
+    auto connection = std::move(idle.front());
+    idle.erase(idle.begin());
+    if (idle.empty()) {
+      _idle.erase(it);
+    }
+    Unlink(*connection);
+    return connection;
+  }
+
   absl::Mutex _mutex;
   containers::FlatHashMap<std::string, std::vector<std::unique_ptr<Connection>>>
     _idle ABSL_GUARDED_BY(_mutex);
+  Connection* _oldest ABSL_GUARDED_BY(_mutex) = nullptr;
+  Connection* _newest ABSL_GUARDED_BY(_mutex) = nullptr;
+  size_t _count ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _capacity ABSL_GUARDED_BY(_mutex) = kDefaultPoolCapacity;
 };
 
 std::string ConnectionKey(const Url& url, const Options& options) {
@@ -1062,6 +1111,10 @@ void Exchange::Log() {
 }
 
 }  // namespace detail
+
+void SetPoolCapacity(size_t capacity) { detail::Pool::Get().Resize(capacity); }
+
+size_t PoolCapacity() { return detail::Pool::Get().Capacity(); }
 
 Response Fetch(const Request& request, const Options& options) {
   struct Sink {

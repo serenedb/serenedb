@@ -337,7 +337,7 @@ Local paths, remote object stores and the external file cache.
 | Name | Description | Type | Scope | Default value |
 | --- | --- | --- | --- | --- |
 | `azure_account_name` | Azure storage account name. When set, credentials are detected automatically. | `VARCHAR` | `SESSION` | NULL |
-| `azure_context_caching` | Keep some request context per connection between queries. Turn it off if you suspect the cache causes problems. | `BOOLEAN` | `SESSION` | `true` |
+| `azure_context_caching` | Has no effect. | `BOOLEAN` | `SESSION` | `true` |
 | `azure_credential_chain` | Ordered list of Azure credential providers, separated by `;`, for example `'cli;workload_identity;managed_identity;env'`. | `VARCHAR` | `SESSION` | NULL |
 | `azure_endpoint` | The Azure endpoint used with the Azure credential providers. | `VARCHAR` | `SESSION` | `blob.core.windows.net` |
 | `azure_http_proxy` | Proxy for Azure requests, login included. | `VARCHAR` | `SESSION` | the server's `HTTP_PROXY` environment variable, if set |
@@ -351,7 +351,7 @@ Local paths, remote object stores and the external file cache.
 | `azure_write_staged_blocks_per_commit` | How many blocks a write stages before it commits the blocks written so far; 0 commits only when the file is closed. Non-zero values make partial writes visible sooner at the cost of extra requests. | `UBIGINT` | `SESSION` | `0` |
 | `ca_cert_file` | Path to a custom certificate file for self-signed certificates. | `VARCHAR` | `SESSION` |  |
 | `cache_local_files` | Whether the external file cache also caches local files (remote files are always cached). | `BOOLEAN` | `GLOBAL` | `off` |
-| `enable_server_cert_verification` | Enable server side certificate verification. | `BOOLEAN` | `SESSION` | `false` |
+| `enable_server_cert_verification` | Has no effect; `enable_curl_server_cert_verification` turns certificate verification off. | `BOOLEAN` | `SESSION` | `false` |
 | `external_file_cache_local_max_block_size` | Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
 | `external_file_cache_min_memory` | The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first. | `VARCHAR` | `GLOBAL` | 5% of `memory_limit` |
 | `external_file_cache_remote_max_block_size` | Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel. | `UBIGINT` | `GLOBAL` | `4194304` |
@@ -364,7 +364,7 @@ Local paths, remote object stores and the external file cache.
 | `gcs_user_project` | GCS billing project for Requester Pays. | `VARCHAR` | `SESSION` |  |
 | `hf_max_per_page` | Debug option to limit number of items returned in list requests. | `UBIGINT` | `SESSION` | `0` |
 | `home_directory` | Sets the home directory used by the system | `VARCHAR` | `SESSION` |  |
-| `http_client_pool_capacity` | Capacity of the HTTP client pool. Unless set, the larger of twice the number of CPU cores (at least 16) and the number of async I/O threads (`async_threads`), at most an eighth of the server's open-file limit. | `BIGINT` | `GLOBAL` | automatic |
+| `http_client_pool_capacity` | The most idle HTTP connections the server keeps open for reuse; past it, the connection idle the longest closes. Unless set, the larger of twice the number of CPU cores (at least 16, at most 256) and the number of async I/O threads (`async_threads`), at most an eighth of the server's open-file limit. | `BIGINT` | `GLOBAL` | automatic |
 | `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried (in milliseconds); never longer than http_timeout | `UBIGINT` | `SESSION` | `2000` |
 | `http_keep_alive` | Keep alive connections. Setting this to false can help when running into connection failures | `BOOLEAN` | `SESSION` | `true` |
 | `http_proxy` | HTTP proxy host | `VARCHAR` | `GLOBAL` |  |
@@ -504,7 +504,7 @@ Everything that does not fall into the groups above.
 | `default_secret_storage` | Allows switching the default storage for secrets | `VARCHAR` | `GLOBAL` | `local_file` |
 | `disabled_filesystems` | Disable specific file systems preventing access (e.g., LocalFileSystem) | `VARCHAR` | `GLOBAL` |  |
 | `disabled_log_types` | Sets the list of disabled loggers | `VARCHAR` | `GLOBAL` |  |
-| `enable_curl_server_cert_verification` | Enable server side certificate verification for CURL backend. | `BOOLEAN` | `SESSION` | `true` |
+| `enable_curl_server_cert_verification` | Verify the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_external_file_cache` | Allow the database to cache external files (e.g., Parquet) in memory. | `BOOLEAN` | `GLOBAL` | `true` |
 | `enable_geoparquet_conversion` | Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present. | `BOOLEAN` | `SESSION` | `true` |
 | `enable_global_s3_configuration` | Automatically fetch AWS credentials from environment variables. | `BOOLEAN` | `SESSION` | `true` |
@@ -513,7 +513,7 @@ Everything that does not fall into the groups above.
 | `experimental_metadata_reuse` | Deprecated. EXPERIMENTAL: Re-use row group and table metadata when checkpointing. | `BOOLEAN` | `GLOBAL` | `true` |
 | `external_threads` | The number of external threads that work on SereneDB tasks. | `UBIGINT` | `GLOBAL` | `0` |
 | `geometry_always_xy` | Ignore the axis order a coordinate reference system defines and always treat coordinates as (easting, northing) instead of, for example, (latitude, longitude). | `BOOLEAN` | `SESSION` | NULL |
-| `httpfs_connection_caching` | Enable connection caching for HTTP requests | `BOOLEAN` | `GLOBAL` | `true` |
+| `httpfs_connection_caching` | Keep HTTP connections open between requests to the same server; off, every request opens its own connection. | `BOOLEAN` | `GLOBAL` | `true` |
 | `ieee_floating_point_ops` | Use IEEE 754 floating-point operations: dividing a floating-point number by zero returns `Infinity`, `-Infinity` or `NaN` instead of failing or returning NULL, and math functions such as `ln` and `sqrt` return `NaN` or `±Infinity` for an argument outside their domain instead of failing. | `BOOLEAN` | `SESSION` | `false` |
 | `ignore_unknown_crs` | Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data. | `BOOLEAN` | `SESSION` | `false` |
 | `integer_division` | Whether or not the / operator defaults to integer division, or to floating point division | `BOOLEAN` | `SESSION` | `true` |

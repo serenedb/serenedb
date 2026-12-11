@@ -192,12 +192,16 @@ void RegisterSettings(duckdb::DBConfig& config) {
   config.AddExtensionOption("allow_asterisks_in_http_paths",
                             "Allow '*' character in URLs users can query",
                             LogicalType::BOOLEAN, Value::BOOLEAN(false));
-  config.AddExtensionOption("enable_curl_server_cert_verification",
-                            "Enable server side certificate verification.",
-                            LogicalType::BOOLEAN, Value::BOOLEAN(true));
-  config.AddExtensionOption("enable_server_cert_verification",
-                            "Enable server side certificate verification.",
-                            LogicalType::BOOLEAN, Value::BOOLEAN(false));
+  config.AddExtensionOption(
+    "enable_curl_server_cert_verification",
+    "Verify the certificates of HTTPS servers; a secret's VERIFY_SSL "
+    "overrides it for its paths.",
+    LogicalType::BOOLEAN, Value::BOOLEAN(true));
+  config.AddExtensionOption(
+    "enable_server_cert_verification",
+    "Has no effect; enable_curl_server_cert_verification turns certificate "
+    "verification off.",
+    LogicalType::BOOLEAN, Value::BOOLEAN(false));
   config.AddExtensionOption(
     "ca_cert_file",
     "Path to a custom certificate file for self-signed certificates.",
@@ -224,7 +228,8 @@ void RegisterSettings(duckdb::DBConfig& config) {
     LogicalType::UBIGINT, Value::UBIGINT(0));
   config.AddExtensionOption(
     "httpfs_connection_caching",
-    "Keep HTTP connections open between requests to the same server",
+    "Keep HTTP connections open between requests to the same server; off, "
+    "every request opens its own connection.",
     LogicalType::BOOLEAN, Value::BOOLEAN(true),
     [](duckdb::ClientContext&, duckdb::SetScope scope, Value&) {
       GlobalOnly(scope, "httpfs_connection_caching");

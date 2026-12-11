@@ -5,6 +5,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/synchronization/mutex.h"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -79,6 +80,7 @@ void FaultPoints::WaitWhileArmed(std::string_view name) {
 	if (!Armed(name)) {
 		return;
 	}
+	TaskScheduler::BlockingScope blocking;
 	auto &registry = GetRegistry();
 	const absl::MutexLock guard(&registry.lock);
 	const auto disarmed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
@@ -91,6 +93,7 @@ void FaultPoints::ParkOnce(std::string_view name) {
 	if (!Armed(name)) {
 		return;
 	}
+	TaskScheduler::BlockingScope blocking;
 	auto &registry = GetRegistry();
 	const absl::MutexLock guard(&registry.lock);
 	if (registry.armed.erase(name) == 0) {

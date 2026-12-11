@@ -504,6 +504,30 @@ n	k
 3	k6
 
 
+# The option is a boolean, so 1 and 0 switch it as well.
+statement ok
+CREATE OR REPLACE VIEW corpg_v WITH (security_invoker = 1) AS SELECT a, b, c, a + c AS s, 'k7' AS k FROM corpg_t;
+
+
+connection reader user=corpg_reader password=corpg_reader_pw
+statement error
+SELECT a, k FROM corpg_v;
+----
+db error: ERROR: permission denied for table corpg_t
+
+
+statement ok
+CREATE OR REPLACE VIEW corpg_v WITH (security_invoker = 0) AS SELECT a, b, c, a + c AS s, 'k8' AS k FROM corpg_t;
+
+
+connection reader user=corpg_reader password=corpg_reader_pw
+query
+SELECT count(*) AS n, max(k) AS k FROM corpg_v;
+----
+n	k
+3	k8
+
+
 # ── Quoted mixed-case names are separate objects ──
 
 statement ok

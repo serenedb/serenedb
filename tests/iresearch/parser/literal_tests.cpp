@@ -18,9 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <cstdint>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
 #include <iresearch/parser/literal.hpp>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +38,17 @@ using duckdb::Literal;
 using duckdb::LiteralKind;
 using duckdb::LogicalType;
 using duckdb::Value;
+
+Literal RoundTrip(const Literal& literal) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer::Serialize(literal, stream);
+  stream.Rewind();
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Begin();
+  auto result = Literal::Deserialize(deserializer);
+  deserializer.End();
+  return result;
+}
 
 TEST(LiteralTest, IntegerBindsToTheFirstTypeThatHoldsIt) {
   struct IntegerLiteral {
@@ -136,10 +152,76 @@ TEST(LiteralTest, IntegerIsWrittenInDecimal) {
 }
 
 TEST(LiteralTest, IntegerSpellingsOfOneValueAreEqual) {
-  EXPECT_TRUE(Literal::Number("16") == Literal::Number("0x10"));
-  EXPECT_EQ(Literal::Number("16").Hash(), Literal::Number("0x10").Hash());
-  EXPECT_TRUE(Literal::Number("1") == Literal::Number("01"));
+  const std::vector<std::vector<std::string>> spellings = {
+    {"16", "0x10", "016", "1_6", "0o20", "0b1_0000", "0X0010"},
+    {"-16", "-0x10", "-016", "-1_6"},
+    {"0", "00", "-0", "0x0", "-0b0"},
+    {"18446744073709551615", "0xFFFF_FFFF_FFFF_FFFF"},
+    {"-9223372036854775808", "-0x8000_0000_0000_0000"}};
+  for (const auto& same : spellings) {
+    const auto first = Literal::Number(same.front());
+    for (const auto& text : same) {
+      SCOPED_TRACE(text);
+      const auto literal = Literal::Number(text);
+      EXPECT_TRUE(literal == first);
+      EXPECT_EQ(literal.Hash(), first.Hash());
+    }
+  }
+  EXPECT_FALSE(Literal::Number("16") == Literal::Number("-16"));
   EXPECT_FALSE(Literal::Number("1") == Literal::String("1"));
+}
+
+TEST(LiteralTest, NegatingANumberFlipsItsSign) {
+  const std::vector<std::pair<std::string, std::string>> numbers = {
+    {"0", "0"},
+    {"5", "-5"},
+    {"-5", "5"},
+    {"0x10", "-16"},
+    {"18446744073709551615", "-18446744073709551615"},
+    {"1_000_000_000_000_000_000_000", "-1000000000000000000000"},
+    {"-1_000_000_000_000_000_000_000", "1000000000000000000000"},
+    {"0x1_0000_0000_0000_0000", "-0x1_0000_0000_0000_0000"},
+    {"1.5", "-1.5"}};
+  for (const auto& [text, negated] : numbers) {
+    SCOPED_TRACE(text);
+    const auto literal = Literal::Number(text).Negate();
+    EXPECT_TRUE(literal == Literal::Number(negated));
+    EXPECT_EQ(literal.ToString(), negated);
+  }
+}
+
+TEST(LiteralTest, IntegerFromInt64IsTheLiteralOfItsDecimal) {
+  for (const int64_t value : {int64_t{0}, int64_t{-5}, int64_t{42},
+                              std::numeric_limits<int64_t>::min(),
+                              std::numeric_limits<int64_t>::max()}) {
+    SCOPED_TRACE(value);
+    const auto literal = Literal::Integer(value);
+    EXPECT_TRUE(literal == Literal::Number(std::to_string(value)));
+    EXPECT_EQ(literal.ToString(), std::to_string(value));
+    int64_t result = 1;
+    EXPECT_TRUE(literal.TryGetInt64(result));
+    EXPECT_EQ(result, value);
+  }
+}
+
+TEST(LiteralTest, IntegerIsStoredInDecimalAndReadBackFromAnySpelling) {
+  const std::vector<std::pair<std::string, std::string>> integers = {
+    {"0x10", "16"},
+    {"-0x10", "-16"},
+    {"1_000", "1000"},
+    {"016", "16"},
+    {"-0", "0"},
+    {"0x1_0000_0000_0000_0000", "0x1_0000_0000_0000_0000"},
+    {"1_000_000_000_000_000_000_000", "1000000000000000000000"}};
+  for (const auto& [text, decimal] : integers) {
+    SCOPED_TRACE(text);
+    EXPECT_TRUE(RoundTrip(Literal::Number(text)) == Literal::Number(text));
+    const auto stored = RoundTrip(Literal(LiteralKind::INTEGER, text));
+    EXPECT_TRUE(stored == Literal::Number(text));
+    EXPECT_EQ(stored.ToString(), decimal);
+  }
+  EXPECT_TRUE(RoundTrip(Literal::Number("1.5")) == Literal::Number("1.5"));
+  EXPECT_TRUE(RoundTrip(Literal::String("16")) == Literal::String("16"));
 }
 
 }  // namespace

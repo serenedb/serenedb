@@ -9,7 +9,10 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/types/hash.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -25,7 +28,8 @@ enum class LiteralKind : uint8_t {
 	NULL_LITERAL = 1,
 	//! TRUE / FALSE - text is "true" or "false"
 	BOOLEAN = 2,
-	//! Decimal digits, or 0x, 0o or 0b and digits of that base, with an optional leading '-' and '_' separators
+	//! An integer: with empty text when its magnitude fits in 64 bits, held in negative and magnitude; otherwise
+	//! decimal digits, or 0x, 0o or 0b and digits of that base, with an optional leading '-' and '_' separators
 	INTEGER = 3,
 	//! Number text with a '.' and/or an exponent
 	NUMERIC = 4,
@@ -48,6 +52,7 @@ public:
 	static Literal Null();
 	static Literal Boolean(bool value);
 	static Literal Integer(int64_t value);
+	static Literal Integer(bool negative, uint64_t magnitude);
 	//! Classifies the number text as INTEGER or NUMERIC
 	static Literal Number(std::string_view text);
 	static Literal String(string text);
@@ -63,7 +68,7 @@ public:
 	bool IsNull() const;
 	//! Whether this is an INTEGER literal that fits in an int64_t
 	bool TryGetInt64(int64_t &result) const;
-	//! Negates a numeric literal by toggling the leading '-'
+	//! Negates a numeric literal
 	Literal Negate() const;
 
 	//! Converts the literal into a Value
@@ -80,7 +85,42 @@ public:
 
 public:
 	LiteralKind kind = LiteralKind::INVALID;
+	bool negative = false;
+	uint64_t magnitude = 0;
 	string text;
+
+private:
+	static Literal SpelledNumber(std::string_view text, idx_t pos, uint64_t value);
 };
+
+inline Literal Literal::Integer(bool negative, uint64_t magnitude) {
+	Literal result;
+	result.kind = LiteralKind::INTEGER;
+	result.negative = negative && magnitude != 0;
+	result.magnitude = magnitude;
+	return result;
+}
+
+inline Literal Literal::Number(std::string_view text) {
+	const auto unchecked_end = MinValue<idx_t>(text.size(), std::numeric_limits<uint64_t>::digits10);
+	uint64_t value = 0;
+	idx_t pos = 0;
+	for (; pos != unchecked_end; pos++) {
+		const auto digit = static_cast<uint8_t>(text[pos] - '0');
+		if (digit > 9) {
+			break;
+		}
+		value = value * 10 + digit;
+	}
+	if (pos != text.size()) {
+		return SpelledNumber(text, pos, value);
+	}
+	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
+		if (text.size() > 1 && text[0] == '0') {
+			return Literal(LiteralKind::INTEGER, string(text));
+		}
+	}
+	return Integer(false, value);
+}
 
 } // namespace duckdb

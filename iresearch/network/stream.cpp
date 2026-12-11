@@ -905,20 +905,19 @@ void Stream::PostWakeCancel() {
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {
-  const bool pipelined =
+  const bool warming =
     _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
-  auto* warmed = reinterpret_cast<char*>(
-    reinterpret_cast<uintptr_t>(into.data()) & ~uintptr_t{kLineBytes - 1});
+  char* warmed = into.data();
   size_t total = 0;
   while (true) {
     size_t read = 0;
     auto rest = into.subspan(total);
-    if (pipelined) {
+    if (warming) {
       rest = rest.first(std::min(rest.size(), kWarmBytes));
-      auto* const until =
-        into.data() + std::min(into.size(), total + 2 * kWarmBytes);
-      for (; warmed < until; warmed += kLineBytes) {
-        __builtin_prefetch(warmed, 1, 3);
+      for (char* const end = rest.data() + rest.size(); warmed < end;) {
+        *reinterpret_cast<volatile char*>(warmed) = 0;
+        warmed = reinterpret_cast<char*>(
+          (reinterpret_cast<uintptr_t>(warmed) | (kLineBytes - 1)) + 1);
       }
     }
     const auto status = TryRead(rest, read);
